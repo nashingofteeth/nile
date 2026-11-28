@@ -2020,6 +2020,78 @@ fn a_tail_cut_synthesizes_cap_crossings() {
     );
 }
 
+/// The same cut at 24 fps, with no cap crossing at all: the cut window itself
+/// is sampled into an f64 key (x ≈ 31.67%), and an ulp below the whole pass's
+/// integer pixel made the crop filter truncate a frame early.
+#[test]
+fn a_tail_cut_synthesizes_cap_crossings_at_24fps() {
+    let s = Sandbox::new();
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=24:duration=2.2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            "ramp24.mp4",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "testsrc2 generation failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    s.ok(&["init", "--force"]);
+    let mut project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    project["sequences"][0]["fps"] = serde_json::json!("24/1");
+    s.write(P, &serde_json::to_string_pretty(&project).unwrap());
+    s.ok(&["import", "ramp24.mp4"]);
+    s.ok(&["add", "ramp24.mp4", "--in", "0", "--out", "2.2"]);
+    // Base x=0,w=50 toward x=40,w=50: same size, so x never reaches the cap.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "2", "--x", "40", "--w", "50",
+    ]);
+
+    s.ok(&["export", "-o", "whole24.mp4", "--crf", "0"]);
+    s.ok(&["split", "--at", "1.6"]);
+    s.ok(&["export", "-o", "split24.mp4", "--crf", "0"]);
+    let whole_frames = s.frame_count("whole24.mp4");
+    assert_eq!(
+        s.frame_count("split24.mp4"),
+        whole_frames,
+        "a 24 fps cut must not grow the export"
+    );
+    // 1.6 s snaps to frame 38 at 24 fps (19/12 s).
+    for frame in 0..38 {
+        let psnr = frame_psnr(&s, "whole24.mp4", "split24.mp4", frame);
+        assert!(
+            psnr >= 60.0,
+            "frame {frame} before the 24 fps cut must match, got {psnr:.2} dB"
+        );
+    }
+    let psnr = frame_psnr(&s, "whole24.mp4", "split24.mp4", 42);
+    assert!(
+        psnr >= 60.0,
+        "the frame after the 24 fps cut must still match, got {psnr:.2} dB"
+    );
+}
+
 #[test]
 fn a_full_width_head_ramp_has_no_travel_and_stays_pinned() {
     let s = Sandbox::new();
