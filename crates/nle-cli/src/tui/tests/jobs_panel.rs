@@ -200,11 +200,18 @@ fn opening_jobs_does_not_put_key_hints_in_the_message() {
 fn opening_jobs_from_the_pool_hands_the_monitor_back() {
     let mut app = App::new(asset_project(), temp_project_path("jobs-pool"));
     open_pool_mode(&mut app, 0);
-    app.command_from_pool = true;
+    app.command_from_pool = Some(PoolState {
+        sel: 0,
+        pos: 0.0,
+        resume: app.playhead,
+    });
 
     let notice = super::cmd(&mut app, "jobs");
     assert!(matches!(app.mode, Mode::Jobs(_)), "{notice}");
-    assert!(!app.command_from_pool, "the pool command hand-off is done");
+    assert!(
+        app.command_from_pool.is_none(),
+        "the pool command hand-off is done"
+    );
     assert!(app.reload_requested, "the timeline EDL is rebuilt");
 }
 
