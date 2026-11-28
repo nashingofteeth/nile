@@ -19,16 +19,22 @@ use crate::timeline::{Segment, TransitionSource, source_time};
 /// The report schema version, independent of `nile.json`/history versions.
 pub const REPORT_VERSION: u32 = 1;
 
+/// Why a render report could not be read or written.
 #[derive(Debug, Error)]
 pub enum ReportError {
+    /// No report file at the path.
     #[error("report file {0:?} does not exist")]
     NotFound(PathBuf),
+    /// The underlying file could not be read or written.
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    /// The file is not valid JSON for the report schema.
     #[error("invalid report file: {0}")]
     Json(#[from] serde_json::Error),
+    /// The report's [`REPORT_VERSION`] differs from this build's.
     #[error("report version {0} is not supported (this build reads v{expected})", expected = REPORT_VERSION)]
     Version(u32),
+    /// The report is internally inconsistent; the string says how.
     #[error("invalid report: {0}")]
     Invalid(String),
 }
@@ -36,19 +42,26 @@ pub enum ReportError {
 /// One exported render.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RenderReport {
+    /// Report schema version ([`REPORT_VERSION`]).
     pub version: u32,
+    /// Id of the sequence that was rendered.
     pub sequence: u32,
+    /// Project revision at render time.
     pub revision: u64,
     /// The output path as the caller named it.
     pub output: String,
+    /// Output frame rate.
     #[serde(with = "rational_ser")]
     pub fps: Seconds,
+    /// Timeline length rendered, in seconds.
     #[serde(with = "rational_ser")]
     pub duration: Seconds,
     /// Actual decoded frames in the finished file.
     pub frame_count: i64,
+    /// Contiguous output windows (a chunked export has several).
     #[serde(default)]
     pub windows: Vec<RenderWindow>,
+    /// Output frame spans back to their source.
     #[serde(default)]
     pub frame_map: Vec<FrameSpan>,
 }
@@ -89,6 +102,7 @@ impl RenderReport {
         PathBuf::from(path)
     }
 
+    /// Atomically write the report as JSON.
     pub fn save(&self, path: &Path) -> Result<(), ReportError> {
         let mut json = serde_json::to_string_pretty(self)?;
         json.push('\n');
@@ -102,6 +116,7 @@ impl RenderReport {
         Ok(())
     }
 
+    /// Read and validate a report, refusing a version mismatch.
     pub fn load(path: &Path) -> Result<Self, ReportError> {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
@@ -204,8 +219,11 @@ impl RenderReport {
 /// One contiguous output window (a chunked export has several).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RenderWindow {
+    /// First output frame in this window.
     pub start_frame: i64,
+    /// Number of frames in the window.
     pub frames: i64,
+    /// Encoder description, when the export recorded one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encoder: Option<String>,
 }
@@ -213,44 +231,64 @@ pub struct RenderWindow {
 /// A contiguous composite span in the output.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FrameSpan {
+    /// First output frame in the span.
     pub start_frame: i64,
+    /// Number of output frames in the span.
     pub frames: i64,
+    /// Start of the composite span on the timeline, in seconds.
     #[serde(with = "rational_ser")]
     pub timeline_start: Seconds,
+    /// End of the composite span on the timeline, in seconds.
     #[serde(with = "rational_ser")]
     pub timeline_end: Seconds,
+    /// What the span's output frames show.
     pub source: FrameSource,
 }
 
+/// What a run of output frames shows: a clip, a blend, or black.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FrameSource {
+    /// One clip's source material.
     Clip {
+        /// Clip id.
         clip: u32,
+        /// Asset id.
         asset: u32,
+        /// Source in-point in seconds.
         #[serde(with = "rational_ser")]
         source_start: Seconds,
+        /// Source out-point in seconds.
         #[serde(with = "rational_ser")]
         source_end: Seconds,
+        /// Clip rate (1 = normal).
         #[serde(with = "rational_ser")]
         speed: Seconds,
     },
+    /// A crossfade between two sides.
     Blend {
+        /// Transition (segment) id.
         id: u32,
+        /// Outgoing side's asset, if it has one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         a: Option<SourceSide>,
+        /// Incoming side's asset, if it has one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         b: Option<SourceSide>,
     },
+    /// Black (a gap, or no video at this point).
     Black,
 }
 
 /// One asset side of a blend.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SourceSide {
+    /// Asset id.
     pub asset: u32,
+    /// Source in-point in seconds.
     #[serde(with = "rational_ser")]
     pub source_start: Seconds,
+    /// Source out-point in seconds.
     #[serde(with = "rational_ser")]
     pub source_end: Seconds,
 }
@@ -258,17 +296,27 @@ pub struct SourceSide {
 /// What an output frame resolves to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FrameLocation {
+    /// A clip's source frame.
     Clip {
+        /// Timeline time of the output frame.
         timeline: Seconds,
+        /// Clip id.
         clip: u32,
+        /// Asset id.
         asset: u32,
+        /// Source time inside the asset.
         source: Seconds,
     },
+    /// A blend frame.
     Blend {
+        /// Timeline time of the output frame.
         timeline: Seconds,
+        /// Transition (segment) id.
         id: u32,
     },
+    /// Black.
     Black {
+        /// Timeline time of the output frame.
         timeline: Seconds,
     },
 }

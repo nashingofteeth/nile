@@ -39,7 +39,9 @@ use crate::state;
 /// The on-disk job schema. Local state, no migrations: a different version is
 /// rejected with a clear error and the fix is to delete the job directory.
 pub const JOB_VERSION: u32 = 1;
+/// File name of a job's record inside its directory.
 pub const JOB_FILE: &str = "job.json";
+/// File name of the project snapshot a job renders.
 pub const SNAPSHOT_FILE: &str = "project.json";
 
 /// The high-water mark for job ids. It lives beside the job directories so
@@ -51,34 +53,48 @@ const NEXT_ID_FILE: &str = ".next-id";
 /// 86 400 seconds; job timestamps are epoch seconds, so age is wall-clock.
 pub const DAY_SECS: u64 = 86_400;
 
+/// Why a job record could not be read, written, or found.
 #[derive(Debug, thiserror::Error)]
 pub enum JobError {
+    /// Reading or writing a job file failed.
     #[error("job store io ({path}): {source}")]
     Io {
+        /// The file that failed.
         path: PathBuf,
+        /// The OS error.
         #[source]
         source: std::io::Error,
     },
+    /// A job file is not valid JSON for the schema.
     #[error("job store json ({path}): {source}")]
     Json {
+        /// The file that failed.
         path: PathBuf,
+        /// The serde error.
         #[source]
         source: serde_json::Error,
     },
+    /// The job's [`JOB_VERSION`] differs from this build's.
     #[error(
         "job {path} has schema version {found}; this build reads {supported} — delete the job directory"
     )]
     Version {
+        /// Path of the offending record.
         path: PathBuf,
+        /// Version found on disk.
         found: u32,
+        /// Version this build reads.
         supported: u32,
     },
+    /// No job with that id.
     #[error("job #{0} not found")]
     NotFound(u64),
+    /// The persisted high-water mark is corrupt.
     #[error(
         "job id high-water mark {path} is not a positive integer — repair it before submitting jobs"
     )]
-    NextId { path: PathBuf },
+    NextId { /** Path of the high-water-mark file. */ path: PathBuf },
+    /// The snapshot names a sequence the project does not have.
     #[error("sequence #{0} not found")]
     Sequence(u32),
 }
@@ -103,16 +119,23 @@ impl JobError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JobState {
+    /// Submitted, not started.
     #[default]
     Queued,
+    /// Currently rendering.
     Running,
+    /// Rendered successfully.
     Done,
+    /// The render failed; see [`JobRecord::error`].
     Failed,
+    /// Cancelled by a client.
     Cancelled,
+    /// The server stopped mid-render; never resumed.
     Interrupted,
 }
 
 impl JobState {
+    /// Whether the job will not change again.
     pub fn is_terminal(self) -> bool {
         matches!(
             self,
@@ -120,6 +143,7 @@ impl JobState {
         )
     }
 
+    /// The serialized `snake_case` label.
     pub fn label(self) -> &'static str {
         match self {
             JobState::Queued => "queued",
@@ -136,13 +160,17 @@ impl JobState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportPreset {
+    /// Fast, low-quality preview.
     Preview,
+    /// The default quality/speed balance.
     #[default]
     Balanced,
+    /// Best quality.
     Max,
 }
 
 impl ExportPreset {
+    /// The serialized `snake_case` label.
     pub fn label(self) -> &'static str {
         match self {
             ExportPreset::Preview => "preview",
@@ -162,8 +190,10 @@ impl ExportPreset {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JobExport {
+    /// Quality tier.
     #[serde(default)]
     pub preset: ExportPreset,
+    /// Constant-rate factor, when the caller chose one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crf: Option<u8>,
     /// The encoder's own preset name (`fast`, `medium`, an SVT-AV1 number);
@@ -177,11 +207,14 @@ pub struct JobExport {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JobProgress {
+    /// Frames rendered so far.
     pub done: u64,
+    /// Total frames, or 0 before the first probe.
     pub total: u64,
 }
 
 impl JobProgress {
+    /// Completed fraction in `[0, 1]`; 0 while `total` is unknown.
     pub fn fraction(self) -> f64 {
         if self.total == 0 {
             0.0
@@ -198,22 +231,31 @@ impl JobProgress {
 /// failing with a generic JSON error.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JobRecord {
+    /// Schema version ([`JOB_VERSION`]).
     pub version: u32,
+    /// Job id, never reused.
     pub id: u64,
+    /// Current lifecycle state.
     pub state: JobState,
     /// The project revision the snapshot was taken at: what the render report
     /// records, not whatever the live project says when the job finishes.
     pub revision: u64,
     /// The sequence the snapshot was rendering.
     pub sequence: u32,
+    /// Where the render is written.
     pub output: PathBuf,
+    /// Export knobs.
     #[serde(default)]
     pub export: JobExport,
+    /// Creation time, epoch seconds.
     pub created_at: u64,
+    /// Start time, epoch seconds, once it began.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<u64>,
+    /// Finish time, epoch seconds, once it ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<u64>,
+    /// Render progress.
     #[serde(default)]
     pub progress: JobProgress,
     /// The retained render report (`<output>.report.json`), when a render
@@ -258,20 +300,24 @@ pub struct JobStore {
 }
 
 impl JobStore {
+    /// A store rooted at the project's job directory.
     pub fn at(project_path: &Path) -> Self {
         Self {
             dir: state::jobs_dir(project_path),
         }
     }
 
+    /// The job directory itself.
     pub fn dir(&self) -> &Path {
         &self.dir
     }
 
+    /// The directory of job `id`.
     pub fn job_dir(&self, id: u64) -> PathBuf {
         self.dir.join(id.to_string())
     }
 
+    /// The snapshot file of job `id`.
     pub fn snapshot_path(&self, id: u64) -> PathBuf {
         self.job_dir(id).join(SNAPSHOT_FILE)
     }
