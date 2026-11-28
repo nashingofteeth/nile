@@ -10,16 +10,18 @@ use crate::project::Project;
 use crate::time::{Seconds, frame_of, grid_time, secs_f64};
 use crate::timeline::{CropKey, Effect, Segment};
 
+mod ops;
 mod sync;
 
 use super::parse::transition_frames;
+use ops::{arm, delete_batch, resolve_track, segment_at, yank_desc};
 use sync::{apply_synced, is_base_video_track, next_id_after};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
 use super::{
-    Action, GapLen, Outcome, Register, Target, TransitionLen, annotation_point_at, arm,
-    delete_batch, land_on_blend, purge_stumps, resolve_track,
-    segment_at, track_label, track_rm, yank_desc,
+    Action, GapLen, Outcome, Register, Target, TransitionLen, annotation_point_at,
+    land_on_blend, purge_stumps,
+    track_label, track_rm,
 };
 
 /// Run `action`, recording undo history when it edits the timeline.
