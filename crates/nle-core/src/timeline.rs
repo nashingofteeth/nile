@@ -117,11 +117,11 @@ impl CropKey {
     Offset { /** Horizontal move, as a percentage of the distance to the edge. */ x: f64, /** Vertical move, as a percentage of the distance to the edge. */ y: f64 },
     /// `eq=brightness=…:contrast=…:saturation=…`.
     Eq {
-        /// Brightness adjustment, in percent.
+        /// Brightness as an ffmpeg `eq` fraction: −1..1, neutral 0.
         brightness: f64,
-        /// Contrast adjustment, in percent.
+        /// Contrast as an ffmpeg `eq` fraction: neutral 1.
         contrast: f64,
-        /// Saturation adjustment, in percent.
+        /// Saturation as an ffmpeg `eq` fraction: neutral 1.
         saturation: f64,
     },
     /// `lut3d=file=…`.
@@ -149,6 +149,10 @@ impl Effect {
     }
 
     /// Why this effect cannot be persisted, or `None` when it is valid.
+    ///
+    /// Refuses non-finite parameters, and an out-of-range [`Effect::Crop`]
+    /// window or key. Other effects' numeric bounds are enforced where they
+    /// are authored (the CLI and TUI), not here.
     pub fn validation_error(&self) -> Option<&'static str> {
         if !self.is_finite() {
             return Some("effect parameter is non-finite");
@@ -172,7 +176,8 @@ impl Effect {
         }
     }
 
-    /// Every parameter is finite and inside its range.
+    /// Whether [`Effect::validation_error`] reports no problem: every numeric
+    /// parameter is finite and a crop (including its keys) is in range.
     pub fn is_valid(&self) -> bool {
         self.validation_error().is_none()
     }

@@ -476,18 +476,18 @@ pub struct EffectArgs {
     pub x: Option<f64>,
     /// crop/offset: y as a percentage of the picture.
     pub y: Option<f64>,
-    /// `eq` brightness adjustment, in percent.
+    /// `eq` brightness as an ffmpeg fraction: −1..1, neutral 0.
     pub brightness: Option<f64>,
-    /// `eq` contrast adjustment, in percent.
+    /// `eq` contrast as an ffmpeg fraction: neutral 1.
     pub contrast: Option<f64>,
-    /// `eq` saturation adjustment, in percent.
+    /// `eq` saturation as an ffmpeg fraction: neutral 1.
     pub saturation: Option<f64>,
     /// `lut` file path.
     pub path: Option<String>,
 }
 
 /// Build a typed [`Effect`] from `kind` and its parameters. The one place the
-/// defaults and the percentage ranges live.
+/// defaults and accepted ranges live.
 pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError> {
     let pct = |v: Option<f64>, n: &str, default: f64, min: f64, max: f64| {
         let v = v.unwrap_or(default);

@@ -21,7 +21,8 @@ pub enum EdlError {
     /// An event line did not match the CMX3600 grammar.
     #[error("event {event}: malformed line: {line:?}")]
     Malformed {
-        /// 0-based event position in the file.
+        /// 1-based index among kept events (zero-length events are skipped
+        /// before numbering).
         event: usize,
         /// The offending line.
         line: String,
@@ -29,7 +30,8 @@ pub enum EdlError {
     /// A timecode field could not be parsed.
     #[error("event {event}: bad timecode {value:?}")]
     Timecode {
-        /// 0-based event position in the file.
+        /// 1-based index among kept events (zero-length events are skipped
+        /// before numbering).
         event: usize,
         /// The offending timecode text.
         value: String,

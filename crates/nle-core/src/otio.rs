@@ -93,7 +93,7 @@ pub struct OtioClip {
     pub asset_in: Seconds,
     /// Source out-point in media seconds.
     pub asset_out: Seconds,
-    /// Media rate / project rate, as a rational.
+    /// Project rate / media rate, as a rational.
     pub speed: Seconds,
 }
 
