@@ -22,15 +22,16 @@
 
 use crate::analysis::{AnalysisStores, ProductResult, SAMPLE_VERSION};
 use crate::annotation::{Annotation, AnnotationKind};
-use crate::project::{Project, Sequence};
-use crate::report::{FrameLocation, FrameSource, FrameSpan, RenderReport, frame_edge};
+use crate::project::Project;
+use crate::report::{FrameLocation, FrameSpan, RenderReport, frame_edge};
 use crate::time::{Seconds, format_seconds, secs_f64};
 use crate::timeline::{
-    Clip, CropPass, CropWindow, Effect, Segment, TransitionSource, clamp_crop_window, crop_passes,
+    CropPass, CropWindow, Effect, Segment, TransitionSource, clamp_crop_window, crop_passes,
     offset_of_source,
 };
 
 mod report;
+mod run;
 mod types;
 
 pub use types::{
@@ -38,6 +39,7 @@ pub use types::{
 };
 
 use report::{check_absent, check_cam};
+use run::{RunId, check_no_sliver, clip_start, run_window, runs};
 
 /// Evaluate one annotation's expectation against one render.
 ///
@@ -257,134 +259,6 @@ fn failed(mut out: CheckOutcome, detail: String) -> CheckOutcome {
 fn passed(mut out: CheckOutcome) -> CheckOutcome {
     out.result = CheckResult::Pass;
     out
-}
-
-/// A maximal run of adjacent spans with one identity — the unit `no_sliver`
-/// measures. An overlay cut can split a clip's spans without changing what is
-/// on screen, so runs merge on the clip id (or blend id, or black), not on the
-/// span.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RunId {
-    Clip(u32),
-    Blend(u32),
-    Black,
-}
-
-#[derive(Debug, Clone)]
-struct Run {
-    id: RunId,
-    /// The topmost clip's asset, for [`Expectation::NoSliver`]'s filter.
-    asset: Option<u32>,
-    start: i64,
-    frames: i64,
-    timeline_start: Seconds,
-    timeline_end: Seconds,
-}
-
-impl Run {
-    fn overlaps_timeline(&self, span: (Seconds, Seconds)) -> bool {
-        self.timeline_start < span.1 && self.timeline_end > span.0
-    }
-}
-
-fn runs(report: &RenderReport) -> Vec<Run> {
-    let mut runs: Vec<Run> = Vec::new();
-    for span in &report.frame_map {
-        let (id, asset) = match &span.source {
-            FrameSource::Clip { clip, asset, .. } => (RunId::Clip(*clip), Some(*asset)),
-            FrameSource::Blend { id, .. } => (RunId::Blend(*id), None),
-            FrameSource::Black => (RunId::Black, None),
-        };
-        if let Some(last) = runs.last_mut()
-            && last.id == id
-            && last.start + last.frames == span.start_frame
-            && last.timeline_end == span.timeline_start
-        {
-            last.frames += span.frames;
-            last.timeline_end = span.timeline_end;
-            continue;
-        }
-        runs.push(Run {
-            id,
-            asset,
-            start: span.start_frame,
-            frames: span.frames,
-            timeline_start: span.timeline_start,
-            timeline_end: span.timeline_end,
-        });
-    }
-    runs
-}
-
-fn describe_run(run: &Run) -> String {
-    match run.id {
-        RunId::Clip(id) => match run.asset {
-            Some(asset) => format!("clip #{id} (asset #{asset})"),
-            None => format!("clip #{id}"),
-        },
-        RunId::Blend(id) => format!("blend #{id}"),
-        RunId::Black => "black".to_string(),
-    }
-}
-
-fn check_no_sliver(
-    ctx: &Ctx<'_>,
-    out: CheckOutcome,
-    min_frames: i64,
-    asset: &Option<u32>,
-) -> CheckOutcome {
-    for run in runs(ctx.report) {
-        if run.start + run.frames <= ctx.f0 || run.start >= ctx.f1 {
-            continue;
-        }
-        if let Some(filter) = asset
-            && run.asset != Some(*filter)
-        {
-            continue;
-        }
-        if run.frames < min_frames {
-            // The merged run is what is measured: clipping it to the anchor
-            // would turn a one-frame annotation on a long shot into a "sliver".
-            return failed(
-                out,
-                format!(
-                    "{} runs {} frame(s) from f{} (min {min_frames})",
-                    describe_run(&run),
-                    run.frames,
-                    run.start
-                ),
-            );
-        }
-    }
-    passed(out)
-}
-
-/// The clip with `id` in `sequence` and its timeline start, for the checks
-/// that need the project's effects.
-fn clip_start(sequence: &Sequence, id: u32) -> Option<(&Clip, Seconds)> {
-    for track in &sequence.timeline.tracks {
-        for (index, segment) in track.segments.iter().enumerate() {
-            if let Segment::Clip(clip) = segment
-                && clip.id == id
-            {
-                return Some((clip, track.start_of(index)));
-            }
-        }
-    }
-    None
-}
-
-/// The part of `run` that overlaps the anchor, in clip-relative seconds. A
-/// point anchor yields a degenerate window (`from == to`); the caller decides
-/// whether a point is meaningful for it.
-fn run_window(
-    run: &Run,
-    span: (Seconds, Seconds),
-    clip_start: Seconds,
-) -> Option<(Seconds, Seconds)> {
-    let from = run.timeline_start.max(span.0) - clip_start;
-    let to = run.timeline_end.min(span.1) - clip_start;
-    (to >= from).then_some((from, to))
 }
 
 fn check_crop_stable(
@@ -1253,9 +1127,9 @@ mod tests {
     use crate::group::MediaPart;
     use crate::media::{RawFormat, RawProbe, RawStream};
     use crate::provenance::{Actor, Provenance};
-    use crate::report::{REPORT_VERSION, RenderWindow, SourceSide};
+    use crate::report::{FrameSource, REPORT_VERSION, RenderWindow, SourceSide};
     use crate::timeline::{
-        CropKey, Gap, Track, TrackKind, Transition, TransitionKind, TransitionSource,
+        Clip, CropKey, Gap, Track, TrackKind, Transition, TransitionKind, TransitionSource,
     };
     use std::path::Path;
 
