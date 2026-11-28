@@ -31,8 +31,10 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 
+mod retention;
 mod store;
 
+pub use retention::{DAY_SECS, prune_plan};
 pub use store::{JobStore, TempSweep, copy_path, now_secs, partial_path};
 
 /// The on-disk job schema. Local state, no migrations: a different version is
@@ -47,10 +49,6 @@ pub const SNAPSHOT_FILE: &str = "project.json";
 /// removing (or pruning) the highest id cannot make `next_id` recycle it: a
 /// stale client's `job.get 3` must not find a newer job.
 const NEXT_ID_FILE: &str = ".next-id";
-
-/// Seconds in a retention day (`--older-than`). A day is a calendar day of
-/// 86 400 seconds; job timestamps are epoch seconds, so age is wall-clock.
-pub const DAY_SECS: u64 = 86_400;
 
 /// Why a job record could not be read, written, or found.
 #[derive(Debug, thiserror::Error)]
@@ -289,44 +287,6 @@ pub struct Recovery {
     pub interrupted: Vec<JobRecord>,
     /// Corrupt or newer records the store skipped (directories untouched).
     pub skipped: Vec<JobError>,
-}
-
-/// Which terminal jobs a retention pass removes, oldest first.
-///
-/// Retention order is the time a job **finished**, or its creation time for a
-/// record that never started, with the id as the tiebreak (ids are monotonic,
-/// so equal timestamps keep submission order). The newest `keep` terminal jobs
-/// are always retained; beyond those, `older_than_days` (when set) further
-/// requires the same timestamp to be older than `now - days`, so a fresh job
-/// is never pruned just because `keep` is small. Queued and running jobs are
-/// not candidates at all.
-pub fn prune_plan(
-    jobs: &[JobRecord],
-    keep: usize,
-    older_than_days: Option<u64>,
-    now: u64,
-) -> Vec<u64> {
-    let mut terminal: Vec<&JobRecord> = jobs.iter().filter(|job| job.state.is_terminal()).collect();
-    terminal.sort_by_key(|job| {
-        (
-            std::cmp::Reverse(retention_time(job)),
-            std::cmp::Reverse(job.id),
-        )
-    });
-    let cutoff = older_than_days.map(|days| now.saturating_sub(days.saturating_mul(DAY_SECS)));
-    terminal
-        .into_iter()
-        .skip(keep)
-        .filter(|job| cutoff.is_none_or(|cutoff| retention_time(job) < cutoff))
-        // The plan is oldest first: the natural order to report deletions.
-        .rev()
-        .map(|job| job.id)
-        .collect()
-}
-
-/// The timestamp a job is aged by: its finish if it ran, else its creation.
-fn retention_time(job: &JobRecord) -> u64 {
-    job.finished_at.unwrap_or(job.created_at)
 }
 
 #[cfg(test)]
