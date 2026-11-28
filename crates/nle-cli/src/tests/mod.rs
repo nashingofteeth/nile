@@ -1,0 +1,31 @@
+//! CLI unit tests, split by the command family under test.
+//!
+//! Shared fixtures and the argv helpers live here; each child reaches them,
+//! the crate-root re-exports and `to_action` through `use super::*`.
+
+use super::*;
+
+use crate::cmd::detect::{append_spans, snap_fps_for};
+use crate::cmd::import::match_asset;
+use crate::cmd::project::show_report;
+use std::path::Path;
+
+use nle_core::Edge;
+use nle_core::timeline::{Clip, Gap, Segment, TrackKind};
+use nle_core::{Action, GapLen, Project, Target};
+
+mod actions;
+mod annotation;
+mod grammar;
+mod import;
+mod project;
+
+/// Parse one argv through clap into the catalog, exactly as `main` does.
+fn clap_action(argv: &[&str]) -> Action {
+    let mut full = vec!["nile"];
+    full.extend_from_slice(argv);
+    let cli = Cli::try_parse_from(&full).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
+    to_action(&cli.command)
+        .unwrap_or_else(|| panic!("{argv:?} is not an edit command"))
+        .unwrap_or_else(|e| panic!("{argv:?}: {e}"))
+}

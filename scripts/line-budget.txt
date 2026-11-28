@@ -7,7 +7,6 @@ crates/nle-cli/src/cmd/import.rs 1236
 crates/nle-cli/src/cmd/project.rs 927
 crates/nle-cli/src/cmd/schedule.rs 1062
 crates/nle-cli/src/jobs.rs 1745
-crates/nle-cli/src/main.rs 3002
 crates/nle-cli/src/preview.rs 1816
 crates/nle-cli/src/proxy.rs 1230
 crates/nle-cli/src/serve.rs 2166
