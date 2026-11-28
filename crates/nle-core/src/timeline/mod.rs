@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::time::{Seconds, checked_add, checked_div, checked_sub, format_seconds, rational_ser};
+use crate::time::{Seconds, checked_add, format_seconds};
 
 /// Why a timeline operation or validation failed.
 #[derive(Debug, Error)]
@@ -33,12 +33,17 @@ use crate::time::{Seconds, checked_add, checked_div, checked_sub, format_seconds
 
 mod crop;
 mod effects;
+mod model;
 
 pub use crop::{CropPass, CropWindow, crop_passes};
 #[cfg(test)]
 use crop::{cap_crossings, keyed_passes};
 pub(crate) use crop::clamp_crop_window;
 pub use effects::{CROP_RUNGS, CropKey, Effect, EffectGeometry};
+pub use model::{
+    Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, clip_position,
+    offset_of_source, source_time,
+};
 
 /// The longest timeline we accept, in seconds — a day. Not a workflow
 /// limit (nobody edits a day): it is the guard that keeps duration sums
@@ -55,208 +60,6 @@ pub enum TrackKind {
     Audio,
 }
 
-
-/// One piece of media on a track. Its timeline position is derived from
-/// the segments before it — a clip only owns its source range.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Clip {
-    /// Segment id, unique within the sequence.
-    pub id: u32,
-    /// Id of the pooled asset this clip reads.
-    pub asset: u32,
-    /// Source in-point in exact seconds.
-    #[serde(with = "rational_ser")]
-    pub asset_in: Seconds,
-    /// Source out-point in exact seconds.
-    #[serde(with = "rational_ser")]
-    pub asset_out: Seconds,
-    /// Playback rate relative to the source: timeline duration is
-    /// `(asset_out - asset_in) / speed`. `1` is normal speed; a Kdenlive
-    /// rate conform (e.g. 24 fps project over 29.97 fps media) is
-    /// `project_rate / media_rate`. Never zero or negative.
-    #[serde(with = "rational_ser")]
-    pub speed: Seconds,
-    /// Per-clip video effects, applied in order at export.
-    #[serde(default)]
-    pub effects: Vec<Effect>,
-}
-
-impl Clip {
-    /// A normal-speed clip (`speed = 1`) with no effects.
-    pub fn new(id: u32, asset: u32, asset_in: Seconds, asset_out: Seconds) -> Self {
-        Self {
-            id,
-            asset,
-            asset_in,
-            asset_out,
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
-        }
-    }
-
-    /// The source span the clip reads, before the speed factor.
-    pub fn source_duration(&self) -> Seconds {
-        self.asset_out - self.asset_in
-    }
-
-    /// The timeline span the clip occupies (source scaled by `speed`).
-    pub fn duration(&self) -> Seconds {
-        self.source_duration() / self.speed
-    }
-
-    /// [`Clip::duration`] with checked arithmetic: `None` when the source
-    /// span or the division by `speed` exceeds the exact rational. A clip can
-    /// be *validated* (its reduced duration fits) yet still make the raw
-    /// subtraction overflow on a large common denominator — an extreme rate
-    /// leaves asset bounds like `1 - 1/M`.
-    pub(crate) fn checked_duration(&self) -> Option<Seconds> {
-        checked_div(&checked_sub(&self.asset_out, &self.asset_in)?, &self.speed)
-    }
-
-    /// Source time at a timeline offset inside the clip (timeline →
-    /// source). Edits move in timeline time but `asset_in/out` live in
-    /// source time, so crossing that boundary scales by `speed`.
-    pub fn source_at(&self, timeline_offset: Seconds) -> Seconds {
-        source_time(self.asset_in, self.speed, timeline_offset)
-    }
-
-    /// Timeline offset of a source time inside the clip (source →
-    /// timeline) — the inverse of [`Clip::source_at`].
-    pub fn timeline_offset_of(&self, source: Seconds) -> Seconds {
-        offset_of_source(self.asset_in, self.speed, source)
-    }
-}
-
-/// Source time at a timeline offset, given a span's `asset_in` and `speed` —
-/// the one definition of the timeline↔source boundary. A `Clip` calls this;
-/// so does a recorded `FrameSource`, which has no `Clip` to ask.
-pub fn source_time(asset_in: Seconds, speed: Seconds, timeline_offset: Seconds) -> Seconds {
-    asset_in + timeline_offset * speed
-}
-
-/// The inverse of [`source_time`]: a source time's offset from the span start.
-pub fn offset_of_source(asset_in: Seconds, speed: Seconds, source: Seconds) -> Seconds {
-    (source - asset_in) / speed
-}
-
-/// Absolute timeline position of `clip`'s `source` time, across tracks.
-/// One helper so the annotation resolver and the model agree.
-pub fn clip_position(tracks: &[Track], clip: u32, source: Seconds) -> Option<Seconds> {
-    for track in tracks {
-        for (index, segment) in track.segments.iter().enumerate() {
-            if let Segment::Clip(c) = segment
-                && c.id == clip
-            {
-                return Some(track.start_of(index) + c.timeline_offset_of(source));
-            }
-        }
-    }
-    None
-}
-
-/// A stretch of nothing: black + silence. Leading, interior, and
-/// trailing space are all just Gap segments.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Gap {
-    /// Length of the gap in exact seconds.
-    #[serde(with = "rational_ser")]
-    pub duration: Seconds,
-}
-
-/// Where one side of a transition comes from.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum TransitionSource {
-    /// A trimmed span of a pooled asset, in source seconds. Rendered into
-    /// `dur` of timeline, so the side's rate is implied by the span.
-    Clip {
-        /// Id of the pooled asset.
-        asset: u32,
-        /// Source in-point in exact seconds.
-        #[serde(with = "rational_ser")]
-        src_in: Seconds,
-        /// Source out-point in exact seconds.
-        #[serde(with = "rational_ser")]
-        src_out: Seconds,
-        /// The neighbour's effects, copied when the side was built and kept in
-        /// sync when the neighbour's list changes: the transition renders that
-        /// neighbour's material, effects included.
-        #[serde(default)]
-        effects: Vec<Effect>,
-    },
-    /// Generated black — toward a gap or the timeline edge.
-    Black,
-}
-
-impl TransitionSource {
-    /// The pooled asset this side reads, if it is a clip side.
-    pub fn asset(&self) -> Option<u32> {
-        match self {
-            TransitionSource::Clip { asset, .. } => Some(*asset),
-            TransitionSource::Black => None,
-        }
-    }
-}
-
-/// The crossfade shape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TransitionKind {
-    /// `xfade=transition=fade` — blend the outgoing side into the incoming.
-    Dissolve,
-    /// `xfade=transition=fadeblack` — fade through black.
-    FadeBlack,
-}
-
-/// A transition between two source sides, occupying `dur` of timeline. It
-/// *owns* both source spans (as a clip owns its own), so it never dangles
-/// when neighbours change. A transition needs at least one clip side —
-/// black↔black is meaningless.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Transition {
-    /// Segment id, unique within the sequence.
-    pub id: u32,
-    /// Blend length in exact seconds.
-    #[serde(with = "rational_ser")]
-    pub dur: Seconds,
-    /// Visual blend kind.
-    pub kind: TransitionKind,
-    /// Outgoing (left) side.
-    pub a: TransitionSource,
-    /// Incoming (right) side.
-    pub b: TransitionSource,
-}
-
-/// One entry in a track's sequence: a clip, a gap, or a blend.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum Segment {
-    /// Playable media.
-    Clip(Clip),
-    /// Black + silence.
-    Gap(Gap),
-    /// A crossfade between its neighbours.
-    Transition(Transition),
-}
-
-impl Segment {
-    /// The segment's timeline length in seconds.
-    pub fn duration(&self) -> Seconds {
-        match self {
-            Segment::Clip(c) => c.duration(),
-            Segment::Gap(g) => g.duration,
-            Segment::Transition(t) => t.dur,
-        }
-    }
-
-    /// [`Segment::duration`], or `None` if the arithmetic would overflow.
-    /// `validate` sums with this: a hand-edited project (a speed near zero, an
-    /// extreme span) must be rejected, not panic the caller.
-    pub(crate) fn checked_duration(&self) -> Option<Seconds> {
-        match self {
-            Segment::Clip(c) => c.checked_duration(),
-            Segment::Gap(g) => Some(g.duration),
-            Segment::Transition(t) => Some(t.dur),
-        }
-    }
-}
 
 /// One track: a kind, a mute flag, and a back-to-back sequence of segments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
