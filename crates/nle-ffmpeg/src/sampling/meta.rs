@@ -131,7 +131,7 @@ pub(super) fn entry_paths(root: &Path, entry: u64) -> (PathBuf, PathBuf) {
 pub struct SampleMeta {
     /// The `SAMPLE_VERSION` the entry was written with.
     pub version: u32,
-    /// The 16-hex spec fingerprint (see [`SampleEntry::params`]).
+    /// The 16-hex spec fingerprint (see [`crate::sampling::SampleEntry::params`]).
     pub params: String,
     /// The source path as recorded for the offline lookup (lossy UTF-8).
     pub source: String,

@@ -76,8 +76,6 @@ pub const MAX_SAMPLE_FRAMES: u64 = 100_000;
 pub const MAX_INDEX_FRAMES: u64 = 96;
 
 /// Why a sampling request was refused or failed.
-// `rustfmt::skip` (and inline field docs below) keeps the grandfathered
-// code-line count in `scripts/line-budget.txt`; docs must not grow it.
 #[derive(Debug, Error)] #[rustfmt::skip]
 pub enum SampleError {
     /// The source file is missing and the cache has no matching generation.
