@@ -1,0 +1,264 @@
+//! Process-bound commands that are not imports: add, seek, export, detect.
+
+use std::path::PathBuf;
+
+use nle_core::action::{self, Action};
+use nle_core::frame_of;
+
+use crate::mpv::Mpv;
+
+use super::super::super::actions::run_action;
+use super::super::super::jobs::start_job;
+use super::super::super::motion::fmt_timecode;
+use super::super::super::{App, persist_playhead, secs};
+use super::flags::{flag_time, flag_usize};
+
+/// `:add FILE [--at T] [--in T --out T] [--track N]` — pool the file and
+/// ripple-insert it (the CLI's `nile add`; here `--at` defaults to the
+/// playhead, like every other command).
+pub(crate) fn add_command(
+    app: &mut App,
+    player: &dyn Mpv,
+    f: &mut action::Flags,
+) -> Option<String> {
+    let file = match f.positional() {
+        Some(p) => PathBuf::from(p),
+        None => return Some("usage: :add FILE [--at T] [--in T --out T] [--track N]".to_string()),
+    };
+    let mut track = app.active();
+    let mut at = app.playhead;
+    let mut in_point = None;
+    let mut out_point = None;
+    match (|| -> Result<(), String> {
+        if let Some(n) = flag_usize(f, "track")? {
+            track = crate::cmd::cli_index(n, "--track")?;
+        }
+        at = flag_time(f, "at")?.unwrap_or(at);
+        in_point = f.take("in");
+        out_point = f.take("out");
+        f.finish(":add FILE [--at T] [--in T --out T] [--track N]")
+            .map_err(|e| e.to_string())
+    })() {
+        Ok(()) => {}
+        Err(e) => return Some(e),
+    }
+    if app.project.is_remote() {
+        return Some("server owns this project — stop `nile serve` first".to_string());
+    }
+    let playhead = frame_of(app.project.fps.as_ref(), app.playhead);
+    let Some(kind) = app.project.timeline.track(track).map(|t| t.kind) else {
+        return Some(format!("no track #{}", track + 1));
+    };
+    let Some(document) = app.project.document_mut() else {
+        return Some("server owns this project — stop `nile serve` first".to_string());
+    };
+    let (scratch, imported) = match crate::cmd::project::stage_clip(
+        document,
+        &file,
+        in_point.as_deref(),
+        out_point.as_deref(),
+        playhead,
+        kind,
+    ) {
+        Ok(v) => v,
+        Err(e) => return Some(format!("add failed: {e}")),
+    };
+    if imported {
+        // A recorded pool addition lands on disk before the edit does, so
+        // undo peels the insert and then the import.
+        if let Err(e) = app.project.save_project() {
+            return Some(format!("save failed: {e}"));
+        }
+        if let Err(e) = app.project.save_history() {
+            return Some(format!("history save failed: {e}"));
+        }
+        app.note_seen();
+    }
+    run_action(
+        app,
+        player,
+        &Action::Paste {
+            track,
+            at,
+            ripple: true,
+            segment: Some(scratch),
+        },
+    );
+    None
+}
+
+/// `:seek T` — move the playhead (and the monitor) to T. The stored
+/// playhead follows immediately, so a shell and the TUI share one cursor
+/// (`nile seek` reads the same slot).
+pub(crate) fn seek_command(
+    app: &mut App,
+    player: &dyn Mpv,
+    f: &mut action::Flags,
+) -> Option<String> {
+    let at = match f.positional().or_else(|| f.take("at")) {
+        Some(v) => v,
+        None => return Some("usage: :seek T".to_string()),
+    };
+    if let Err(e) = f.finish(":seek T") {
+        return Some(e.to_string());
+    }
+    let t = match nle_core::parse_signed_time(&at) {
+        Ok(t) => secs(&t),
+        Err(e) => return Some(format!("invalid time {at:?} ({e})")),
+    };
+    // Same clamp as every other seek: onto the timeline's last frame.
+    app.seek_to(player, t.clamp(0.0, app.last_frame()));
+    match persist_playhead(app) {
+        Ok(true) => {}
+        Ok(false) => {
+            app.reload_pending = true;
+            let file = app.foreign_file().unwrap_or("the project file").to_string();
+            return Some(format!("not saved: {file} changed on disk — reloading"));
+        }
+        Err(e) => return Some(format!("save failed: {e}")),
+    }
+    Some(format!(
+        "playhead → {}",
+        fmt_timecode(app.playhead, app.project.fps.as_ref())
+    ))
+}
+
+/// `:export -o FILE [--preset preview|balanced|max] [--encoder …]
+/// [--encoder-preset P] [--crf N] [--bitrate B]` — render in a worker; the
+/// monitor keeps playing and the notice lands when ffmpeg finishes.
+pub(crate) fn export_command(app: &mut App, f: &mut action::Flags) -> Option<String> {
+    use crate::cmd::export::{ExportOptions, QualityPreset};
+
+    const USAGE: &str = "usage: :export -o FILE [--preset preview|balanced|max] \
+        [--encoder cpu|vaapi|qsv|videotoolbox|vt|x265|svtav1] [--encoder-preset P] \
+        [--crf N] [--bitrate B] [--parallel N]";
+    let output = match f.take("out").or_else(|| f.positional()) {
+        Some(o) => PathBuf::from(o),
+        None => return Some(USAGE.to_string()),
+    };
+    let preset = match f.take("preset").as_deref() {
+        None | Some("balanced") => QualityPreset::Balanced,
+        Some("preview") => QualityPreset::Preview,
+        Some("max") => QualityPreset::Max,
+        Some(other) => {
+            return Some(format!(
+                "--preset expects preview|balanced|max, got {other:?}"
+            ));
+        }
+    };
+    let encoder = match f.take("encoder").as_deref() {
+        None => None,
+        Some("cpu") => Some(crate::Encoder::Cpu),
+        Some("vaapi") => Some(crate::Encoder::Vaapi),
+        Some("qsv") => Some(crate::Encoder::Qsv),
+        Some("videotoolbox") | Some("vt") => Some(crate::Encoder::VideoToolbox),
+        Some("x265") => Some(crate::Encoder::X265),
+        Some("svtav1") | Some("svt-av1") => Some(crate::Encoder::SvtAv1),
+        Some(other) => {
+            return Some(format!(
+                "--encoder expects cpu|vaapi|qsv|videotoolbox|x265|svtav1, got {other:?}"
+            ));
+        }
+    };
+    let crf = match f.take("crf") {
+        Some(v) => match v.parse() {
+            Ok(crf) if crf <= 51 => Some(crf),
+            _ => return Some("--crf expects a number 0-51".to_string()),
+        },
+        None => None,
+    };
+    let encoder_preset = f.take("encoder-preset");
+    let bitrate = f.take("bitrate");
+    let parallel = match f.take("parallel") {
+        Some(v) => match v.parse() {
+            Ok(n) => Some(n),
+            Err(_) => return Some("--parallel expects a number".to_string()),
+        },
+        None => None,
+    };
+    if let Err(e) = f.finish(USAGE) {
+        return Some(e.to_string());
+    }
+    let options = ExportOptions {
+        preset,
+        encoder,
+        crf,
+        encoder_preset,
+        bitrate,
+        parallel,
+        use_cache: true,
+    };
+    let notice = format!("exporting to {}…", output.display());
+    let Some(job) = start_job(app, "export", false) else {
+        return Some("a job is already running — wait for it".to_string());
+    };
+    let project_path = app.project.path().to_path_buf();
+    std::thread::spawn(move || {
+        let result = crate::cmd::export::run_export(&project_path, &output, None, &options, true)
+            .map_err(|e| e.to_string());
+        let _ = job.send(result);
+    });
+    Some(notice)
+}
+
+/// `:detect FILE [--threshold T] [--min-shot S] [--black-min S]
+/// [--no-gaps] [--fps R] [--video-only] [--list] [--append] [--track N]
+/// [--force]` — the CLI's `detect-edits`, in a worker (it can chew
+/// through minutes of footage). The project reloads when it lands.
+pub(crate) fn detect_command(app: &mut App, f: &mut action::Flags) -> Option<String> {
+    const USAGE: &str = "usage: :detect FILE [--append] [--list] [--threshold T] [--force]";
+    let file = match f.positional() {
+        Some(p) => PathBuf::from(p),
+        None => return Some(USAGE.to_string()),
+    };
+    let threshold = f
+        .take("threshold")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0.4);
+    let min_shot = f.take("min-shot").unwrap_or_else(|| "0.5".to_string());
+    let black_min = f.take("black-min").unwrap_or_else(|| "0.1".to_string());
+    let no_gaps = f.take_bool("no-gaps");
+    let fps = f.take("fps");
+    let video_only = f.take_bool("video-only");
+    let list = f.take_bool("list");
+    let append = f.take_bool("append");
+    let track = match flag_usize(f, "track") {
+        Ok(track) => track,
+        Err(error) => return Some(error.to_string()),
+    };
+    let force = f.take_bool("force");
+    if let Err(e) = f.finish(USAGE) {
+        return Some(e.to_string());
+    }
+    let reload = !list;
+    let notice = format!("detecting cuts in {}…", file.display());
+    let Some(job) = start_job(app, "detect-edits", reload) else {
+        return Some("a job is already running — wait for it".to_string());
+    };
+    let project_path = app.project.path().to_path_buf();
+    std::thread::spawn(move || {
+        let result = crate::cmd::detect::detect_edits_work(crate::cmd::detect::DetectArgs {
+            project: &project_path,
+            file: &file,
+            threshold,
+            min_shot: &min_shot,
+            black_min: &black_min,
+            no_gaps,
+            fps: fps.as_deref(),
+            video_only,
+            list,
+            append,
+            track,
+            force,
+        })
+        .map_err(|e| e.to_string())
+        .map(|r| {
+            for w in &r.warnings {
+                crate::log::line(w);
+            }
+            r.summary
+        });
+        let _ = job.send(result);
+    });
+    Some(notice)
+}

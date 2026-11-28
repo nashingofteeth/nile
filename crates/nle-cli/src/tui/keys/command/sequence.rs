@@ -1,0 +1,225 @@
+//! `:sequence` — list, switch, add, derive and audio settings.
+
+use nle_core::action;
+
+use crate::mpv::Mpv;
+
+use super::super::super::App;
+use super::super::super::actions::{persist_and_refresh, select_sequence};
+
+/// `:sequence [ls|N|use N|add NAME [--width W --height H --fps RATE]
+/// |derive --from N --name NAME [--size WxH] [--fps RATE]]` — list, switch,
+/// add, or snapshot-copy sequences. Switching is session state: it saves the
+/// project (active + playhead), switches undo, and reloads the monitor.
+pub(crate) fn sequence_command(
+    app: &mut App,
+    player: &dyn Mpv,
+    f: &mut action::Flags,
+) -> Option<String> {
+    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H --fps RATE]|derive --from N --name NAME [--size WxH] [--fps RATE]|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
+    const AUDIO_USAGE: &str =
+        "usage: :sequence audio [--normalize [BOOL]] [--fade-in S] [--fade-out S]";
+    let verb = f.positional();
+    match verb.as_deref() {
+        None | Some("ls") => {
+            if let Err(e) = f.finish(USAGE) {
+                return Some(e.to_string());
+            }
+            let active = app.project.active_id();
+            let lines: Vec<String> = app
+                .project
+                .sequences
+                .iter()
+                .map(|sequence| {
+                    let mark = if sequence.id == active { "*" } else { " " };
+                    format!("{mark}#{} {}", sequence.id, sequence.name)
+                })
+                .collect();
+            for line in &lines {
+                crate::log::line(line);
+            }
+            Some(format!(
+                "{} sequence(s) · {}",
+                lines.len(),
+                lines.join(" · ")
+            ))
+        }
+        Some("use") => {
+            let Some(id) = f.positional() else {
+                return Some(USAGE.to_string());
+            };
+            let id = match id.parse::<u32>() {
+                Ok(id) => id,
+                Err(_) => return Some(format!("sequence id expects a number, got {id:?}")),
+            };
+            if let Err(e) = f.finish(USAGE) {
+                return Some(e.to_string());
+            }
+            select_sequence(app, player, id)
+        }
+        Some("audio") => {
+            let normalize = match f.take_opt("normalize") {
+                None => None,
+                Some(None) => Some(true),
+                Some(Some(value)) => match value.as_str() {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => {
+                        return Some(format!("--normalize expects true|false, got {value:?}"));
+                    }
+                },
+            };
+            let parse_fade = |name: &str, f: &mut action::Flags| match f.take(name) {
+                Some(value) => nle_core::parse_time(&value)
+                    .map(Some)
+                    .map_err(|e| format!("invalid --{name} {value:?} ({e})")),
+                None => Ok(None),
+            };
+            let fade_in = match parse_fade("fade-in", f) {
+                Ok(v) => v,
+                Err(e) => return Some(e),
+            };
+            let fade_out = match parse_fade("fade-out", f) {
+                Ok(v) => v,
+                Err(e) => return Some(e),
+            };
+            if let Err(e) = f.finish(AUDIO_USAGE) {
+                return Some(e.to_string());
+            }
+            if normalize.is_none() && fade_in.is_none() && fade_out.is_none() {
+                let sequence = app.project.active_sequence();
+                return Some(format!(
+                    "#{} {} · audio {}",
+                    sequence.id,
+                    sequence.name,
+                    sequence.audio.summary()
+                ));
+            }
+            let mut audio = app.project.audio;
+            if let Some(normalize) = normalize {
+                audio.normalize = normalize;
+            }
+            if let Some(fade_in) = fade_in {
+                audio.fade_in = fade_in;
+            }
+            if let Some(fade_out) = fade_out {
+                audio.fade_out = fade_out;
+            }
+            match app.project.set_audio(audio) {
+                Ok(desc) => {
+                    // `set_audio` already wrote both sidecars; mark them seen
+                    // before the standard refresh so it does not read our own
+                    // write as a foreign change and refuse to save.
+                    app.note_seen();
+                    if !persist_and_refresh(app, player) {
+                        return None;
+                    }
+                    Some(desc)
+                }
+                Err(e) => Some(format!("audio failed: {e}")),
+            }
+        }
+        Some("add") => {
+            let Some(name) = f.positional() else {
+                return Some(USAGE.to_string());
+            };
+            let parse_u32 = |flag: &str, value: Option<String>| match value {
+                Some(v) => v
+                    .parse::<u32>()
+                    .map(Some)
+                    .map_err(|_| format!("--{flag} expects a number, got {v:?}")),
+                None => Ok(None),
+            };
+            let width = match parse_u32("width", f.take("width")) {
+                Ok(w) => w,
+                Err(e) => return Some(e),
+            };
+            let height = match parse_u32("height", f.take("height")) {
+                Ok(h) => h,
+                Err(e) => return Some(e),
+            };
+            let video = match (width, height) {
+                (Some(width), Some(height)) => Some(nle_core::VideoSettings { width, height }),
+                (None, None) => None,
+                _ => return Some("--width and --height go together".to_string()),
+            };
+            if video
+                .as_ref()
+                .is_some_and(|video| video.width == 0 || video.height == 0)
+            {
+                return Some("--width and --height must be non-zero".to_string());
+            }
+            let fps = match f.take("fps") {
+                Some(rate) => match crate::parse_fps_arg(&rate) {
+                    Ok(rate) => Some(rate),
+                    Err(e) => return Some(format!("{e}")),
+                },
+                None => None,
+            };
+            if let Err(e) = f.finish(USAGE) {
+                return Some(e.to_string());
+            }
+            let id = match app.project.add_sequence(name.clone(), fps, video) {
+                Ok(id) => id,
+                Err(e) => return Some(e.to_string()),
+            };
+            if !persist_and_refresh(app, player) {
+                return None;
+            }
+            Some(format!(
+                "sequence #{id} {name} added (not active — `:sequence use {id}`)"
+            ))
+        }
+        Some("derive") => {
+            let from = match f.take("from") {
+                Some(value) => match value.parse::<u32>() {
+                    Ok(id) => id,
+                    Err(_) => return Some(format!("--from expects a number, got {value:?}")),
+                },
+                None => return Some(USAGE.to_string()),
+            };
+            let Some(name) = f.take("name") else {
+                return Some(USAGE.to_string());
+            };
+            let video = match f.take("size") {
+                Some(size) => match crate::cmd::import::parse_size_arg(&size) {
+                    Ok((width, height)) => Some(nle_core::VideoSettings { width, height }),
+                    Err(e) => return Some(e.to_string()),
+                },
+                None => None,
+            };
+            let fps = match f.take("fps") {
+                Some(rate) => match crate::parse_fps_arg(&rate) {
+                    Ok(rate) => Some(rate),
+                    Err(e) => return Some(e.to_string()),
+                },
+                None => None,
+            };
+            if let Err(e) = f.finish(USAGE) {
+                return Some(e.to_string());
+            }
+            let id = match app.project.derive_sequence(from, name.clone(), fps, video) {
+                Ok(id) => id,
+                Err(e) => return Some(e.to_string()),
+            };
+            if !persist_and_refresh(app, player) {
+                return None;
+            }
+            Some(format!(
+                "sequence #{id} {name} derived from #{from} (not active — `:sequence use {id}`)"
+            ))
+        }
+        Some(id) => {
+            let id = match id.parse::<u32>() {
+                Ok(id) => id,
+                Err(_) => {
+                    return Some(format!("unknown sequence command: {id} — {USAGE}"));
+                }
+            };
+            if let Err(e) = f.finish(USAGE) {
+                return Some(e.to_string());
+            }
+            select_sequence(app, player, id)
+        }
+    }
+}
