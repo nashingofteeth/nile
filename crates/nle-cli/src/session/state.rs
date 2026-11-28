@@ -1,0 +1,198 @@
+use std::time::{Duration, Instant};
+
+use nle_core::edit::Histories;
+use nle_core::{
+    ProjectError, Register, grid_time, load_register, register_path, save_register, secs_f64,
+};
+
+use super::{Backend, Session, SessionError, file_stamp};
+
+impl Session {
+
+    pub fn set_playhead(&mut self, at: f64) -> f64 {
+        match &mut self.backend {
+            Backend::Direct { document, .. } => document.set_playhead(at),
+            Backend::Remote(remote) => {
+                let snapped = grid_time(remote.project.fps.as_ref(), at);
+                match remote.call(|client| client.set_playhead(snapped)) {
+                    Ok(reply) => {
+                        remote.project.playhead = reply.at;
+                        remote.revision = reply.revision;
+                        remote.depth = reply.depth;
+                        let _ = remote.client.drain_buffered_events();
+                        secs_f64(&reply.at)
+                    }
+                    Err(error) => {
+                        remote.save_error = Some(error.to_string());
+                        secs_f64(&remote.project.playhead)
+                    }
+                }
+            }
+        }
+    }
+
+    #[allow(dead_code)] // the TUI tests read the shared register
+    pub fn register(&self) -> Option<&Register> {
+        match &self.backend {
+            Backend::Direct { register, .. } => register.as_ref(),
+            Backend::Remote(_) => None,
+        }
+    }
+
+    #[allow(dead_code)] // TUI dump
+    pub fn set_register(&mut self, register: Option<Register>) {
+        if let Backend::Direct {
+            register: current, ..
+        } = &mut self.backend
+        {
+            *current = register;
+        }
+    }
+
+
+    /// Re-fetch a remote session (a manual reload or a foreign edit).
+    #[allow(dead_code)] // TUI reload
+    pub fn refresh(&mut self) -> Result<bool, SessionError> {
+        match &mut self.backend {
+            Backend::Direct { .. } => Ok(false),
+            Backend::Remote(remote) => {
+                let before = remote.revision;
+                remote.refresh()?;
+                Ok(remote.revision != before)
+            }
+        }
+    }
+
+    /// Cheap remote revision poll for the TUI tick.
+    #[allow(dead_code)] // TUI poll
+    pub fn poll_remote(&mut self) -> Result<bool, SessionError> {
+        match &mut self.backend {
+            Backend::Direct { .. } => Ok(false),
+            Backend::Remote(remote) => {
+                if remote.failed.is_some() {
+                    return Ok(false);
+                }
+                if remote.last_poll.elapsed() < Duration::from_millis(200) {
+                    return Ok(false);
+                }
+                remote.last_poll = Instant::now();
+                let hello = remote
+                    .call(|client| client.hello())
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                if hello.revision == remote.revision && hello.active == remote.project.active_id() {
+                    remote.depth = hello.depth;
+                    let _ = remote.client.drain_buffered_events();
+                    return Ok(false);
+                }
+                remote.project = remote
+                    .call(|client| client.show())
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                remote.revision = hello.revision;
+                remote.depth = hello.depth;
+                let _ = remote.client.drain_buffered_events();
+                Ok(true)
+            }
+        }
+    }
+
+    /// Save project, history, and register. This is the CLI's one-shot path.
+    pub fn persist(&mut self) -> Result<(), SessionError> {
+        self.save_if(true, true)
+    }
+
+    pub fn save_register(&mut self) -> std::io::Result<()> {
+        match &mut self.backend {
+            Backend::Direct { register, .. } => {
+                save_register(&self.path, register.as_ref())?;
+                self.register_stamp = file_stamp(&register_path(&self.path));
+                Ok(())
+            }
+            Backend::Remote(remote) => match remote.take_save_error() {
+                Some(reason) => Err(std::io::Error::other(reason)),
+                None => Ok(()),
+            },
+        }
+    }
+
+    /// Save only the project (a playhead move, a TUI reload).
+    pub fn save_project(&mut self) -> Result<(), ProjectError> {
+        match &mut self.backend {
+            Backend::Direct { document, .. } => document.save(&self.path),
+            Backend::Remote(remote) => match remote.take_save_error() {
+                Some(reason) => Err(ProjectError::Io(std::io::Error::other(reason))),
+                None => Ok(()),
+            },
+        }
+    }
+
+    /// Save only the undo stack beside the project.
+    pub fn save_history(&mut self) -> std::io::Result<()> {
+        match &mut self.backend {
+            Backend::Direct { document, .. } => {
+                document.save_history(&Histories::sidecar_path(&self.path))
+            }
+            Backend::Remote(remote) => match remote.take_save_error() {
+                Some(reason) => Err(std::io::Error::other(reason)),
+                None => Ok(()),
+            },
+        }
+    }
+
+    /// Drop the undo stack and its sidecar (a rebuild).
+    #[allow(dead_code)] // used by the TUI rebuild tests
+    pub fn reset_history(&mut self) {
+        if let Backend::Direct { document, .. } = &mut self.backend {
+            document.reset_history(&self.path);
+        }
+    }
+
+    /// Replace the sidecar stacks (the TUI dump path).
+    #[allow(dead_code)] // TUI dump
+    pub fn set_histories(&mut self, histories: Histories) {
+        if let Backend::Direct { document, .. } = &mut self.backend {
+            document.set_histories(histories);
+        }
+    }
+
+    /// Save the parts a caller actually changed. A yank only needs the
+    /// register; a playhead-only move needs the project but not the stack.
+    pub fn save_if(&mut self, changed: bool, playhead_moved: bool) -> Result<(), SessionError> {
+        if let Backend::Remote(remote) = &mut self.backend {
+            return match remote.take_save_error() {
+                Some(reason) => Err(SessionError::Remote(reason)),
+                None => Ok(()),
+            };
+        }
+        if changed || playhead_moved {
+            self.save_project()?;
+        }
+        if changed {
+            self.save_history()?;
+        }
+        if self.register_changed() {
+            // A file writer got there first (`nile yank`): adopt its register
+            // instead of overwriting it. The action that triggered this save
+            // loses its register change, which is the no-clobber guarantee.
+            self.adopt_register();
+        } else {
+            self.save_register()?;
+        }
+        Ok(())
+    }
+
+    /// Whether a file writer changed the register since we loaded or last
+    /// saved it. A remote session leaves the file to the server.
+    fn register_changed(&self) -> bool {
+        !self.is_remote() && file_stamp(&register_path(&self.path)) != self.register_stamp
+    }
+
+    /// Take the register now on disk and re-baseline the stamp, so a later
+    /// save writes from the file writer's state rather than its old snapshot.
+    fn adopt_register(&mut self) {
+        if self.is_remote() {
+            return;
+        }
+        self.set_register(load_register(&self.path));
+        self.register_stamp = file_stamp(&register_path(&self.path));
+    }
+}
