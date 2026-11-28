@@ -1,0 +1,385 @@
+use super::*;
+
+#[test]
+fn crop_stable_passes_a_static_window_and_a_slow_pan() {
+    let report = report(&[(150, shot(1, 1))]);
+    let expect = Expectation::CropStable {
+        max_move_pct_per_sec: 25.0,
+        hold_size: true,
+    };
+    let static_crop = project_with(vec![track(vec![clip_with(vec![crop(Vec::new())])])]);
+    let outcome = evaluate(&static_crop, &report, &range(expect.clone(), 0, 5));
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // 10 → 20 percent over two seconds is 5 %/s.
+    let pan = project_with(vec![track(vec![clip_with(vec![crop(vec![
+        key(0, 10.0, 10.0, 80.0, 80.0),
+        key(2, 20.0, 10.0, 80.0, 80.0),
+    ])])])]);
+    let outcome = evaluate(&pan, &report, &range(expect, 0, 5));
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
+fn crop_stable_reads_pass_time_for_a_past_end_key() {
+    let expect = Expectation::CropStable {
+        max_move_pct_per_sec: 5.0,
+        hold_size: true,
+    };
+    let report = report(&[(300, shot(1, 1))]);
+    // Key 20 is past the 10 s clip end: the pass from 1 runs to 10, so
+    // 70 % / 9 s ≈ 7.78 %/s, not the raw 70 / 19 ≈ 3.68 %/s.
+    let moving = project_with(vec![track(vec![clip_with(vec![Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![key(1, 0.0, 0.0, 10.0, 10.0), key(20, 70.0, 0.0, 10.0, 10.0)],
+    }])])]);
+    let outcome = evaluate(&moving, &report, &range(expect.clone(), 1, 10));
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("7.78 %/s"));
+
+    // A lone past-end key starts no pass at all: the base is held, so it
+    // must not look like a slow 3.5 %/s pan.
+    let lone = project_with(vec![track(vec![clip_with(vec![Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![key(20, 70.0, 0.0, 10.0, 10.0)],
+    }])])]);
+    let outcome = evaluate(&lone, &report, &range(expect, 0, 10));
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
+fn crop_stable_fails_a_fast_pan_and_a_size_change() {
+    let expecting = Expectation::CropStable {
+        max_move_pct_per_sec: 25.0,
+        hold_size: true,
+    };
+    let fast = project_with(vec![track(vec![clip_with(vec![crop(vec![
+        key(0, 10.0, 10.0, 80.0, 80.0),
+        key(1, 50.0, 10.0, 80.0, 80.0),
+    ])])])]);
+    let report = report(&[(150, shot(1, 1))]);
+    let outcome = evaluate(&fast, &report, &range(expecting.clone(), 0, 5));
+    assert_eq!(outcome.result, CheckResult::Fail);
+    assert!(outcome.detail.unwrap().contains("40.00 %/s"));
+
+    let grows = project_with(vec![track(vec![clip_with(vec![crop(vec![
+        key(0, 10.0, 10.0, 80.0, 80.0),
+        key(2, 10.0, 10.0, 60.0, 80.0),
+    ])])])]);
+    let outcome = evaluate(&grows, &report, &range(expecting, 0, 5));
+    assert_eq!(outcome.result, CheckResult::Fail, "hold_size");
+    assert!(outcome.detail.unwrap().contains("hold_size"));
+
+    let free = Expectation::CropStable {
+        max_move_pct_per_sec: 25.0,
+        hold_size: false,
+    };
+    let outcome = evaluate(&grows, &report, &range(free, 0, 5));
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
+fn work_in_frame_passes_inside_the_margin_and_fails_outside_it() {
+    let report = report(&[(150, shot(1, 1))]);
+    let inside = with_crop(crop(Vec::new())); // x10 y10 w80 h80
+    let outcome = evaluate(
+        &inside,
+        &report,
+        &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    let outside = with_crop(Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 80.0,
+        h: 80.0,
+        keys: Vec::new(),
+    });
+    let outcome = evaluate(
+        &outside,
+        &report,
+        &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5),
+    );
+    assert_eq!(outcome.result, CheckResult::Fail);
+    assert!(outcome.detail.unwrap().contains("margin"));
+}
+
+#[test]
+fn work_in_frame_judges_only_a_clip_that_constrains_the_picture() {
+    let report = report(&[(150, shot(1, 1))]);
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+
+    // No crop/scale/offset: the source fills the frame by definition, so
+    // the margin rule has nothing to judge.
+    let plain = project_with(vec![track(vec![clip(1, 1, 10)])]);
+    let outcome = evaluate(&plain, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // A 200% zoom clips back to the full canvas: the picture touches
+    // every edge.
+    let zoomed = project_with(vec![track(vec![clip_with(vec![Effect::Scale {
+        w: 200.0,
+        h: 200.0,
+    }])])]);
+    let outcome = evaluate(&zoomed, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+}
+
+#[test]
+fn work_in_frame_composes_static_scale_and_offset() {
+    let report = report(&[(150, shot(1, 1))]);
+    let expect = |margin| range(Expectation::WorkInFrame { margin_pct: margin }, 0, 5);
+
+    // A 10% crop shrunk to 50% leaves a 30% margin on every side.
+    let shrunk = project_with(vec![track(vec![clip_with(vec![
+        crop(Vec::new()),
+        Effect::Scale { w: 50.0, h: 50.0 },
+    ])])]);
+    let outcome = evaluate(&shrunk, &report, &expect(5.0));
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // A small offset on that inset picture still keeps every margin.
+    let shifted = project_with(vec![track(vec![clip_with(vec![
+        crop(Vec::new()),
+        Effect::Scale { w: 50.0, h: 50.0 },
+        Effect::Offset { x: 10.0, y: 0.0 },
+    ])])]);
+    let outcome = evaluate(&shifted, &report, &expect(5.0));
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // An offset that pushes the picture to the edge loses its margin.
+    let pushed = project_with(vec![track(vec![clip_with(vec![Effect::Offset {
+        x: 50.0,
+        y: 0.0,
+    }])])]);
+    let outcome = evaluate(&pushed, &report, &expect(5.0));
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+}
+
+#[test]
+fn work_in_frame_refuses_a_keyed_crop_mixed_with_another_effect() {
+    // The exporter's `effect_chain` refuses this mix, so the check cannot
+    // pick one render path; it must agree with `subject-in-frame`, not
+    // silently judge the keyed window alone.
+    let project = project_with(vec![track(vec![clip_with(vec![
+        crop(vec![key(0, 10.0, 10.0, 80.0, 80.0)]),
+        Effect::Scale { w: 50.0, h: 50.0 },
+    ])])]);
+    let report = report(&[(150, shot(1, 1))]);
+    let outcome = evaluate(
+        &project,
+        &report,
+        &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5),
+    );
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("keyed crop"));
+}
+
+#[test]
+fn work_in_frame_reads_the_key_at_zero_not_the_static_fallback() {
+    // The static fields say 10,10,80,80, but the key at 0 opens the
+    // window to the full frame for the first two seconds.
+    let project = with_crop(Effect::Crop {
+        x: 10.0,
+        y: 10.0,
+        w: 80.0,
+        h: 80.0,
+        keys: vec![
+            key(0, 0.0, 0.0, 100.0, 100.0),
+            key(2, 10.0, 10.0, 80.0, 80.0),
+        ],
+    });
+    let report = report(&[(150, shot(1, 1))]);
+    let outcome = evaluate(
+        &project,
+        &report,
+        &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5),
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("x 0.0"));
+}
+
+#[test]
+fn work_in_frame_clamps_a_full_width_head_ramp() {
+    // Base w=100, next key w=10: the renderer has no travel (cap 0), so x
+    // stays pinned at 0. The raw pass window at 0.5 s is x=45,w=100; an
+    // unclamped margin check (0%) would reject it even though the render
+    // is still the full frame.
+    let project = with_crop(Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![key(1, 90.0, 0.0, 10.0, 100.0)],
+    });
+    let report = report(&[(150, shot(1, 1))]);
+    let outcome = evaluate(
+        &project,
+        &report,
+        &expectation(
+            Expectation::WorkInFrame { margin_pct: 0.0 },
+            1,
+            Seconds::new(1, 2),
+            Seconds::new(1, 2),
+        ),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
+fn keyed_crop_checks_agree_with_the_shared_planner() {
+    // One planner output drives both expectations: the head-to-key pass
+    // widens to 100% (the 5% margin fails), while the held key window
+    // sits inside it. If the checker recomputed the timeline, one of
+    // these would disagree with the pass it samples.
+    let effect = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![
+            key(0, 0.0, 0.0, 100.0, 100.0),
+            key(2, 10.0, 10.0, 70.0, 70.0),
+        ],
+    };
+    let passes = crop_passes(&effect, Seconds::from_integer(10));
+    assert_eq!(passes.len(), 2, "key at 0, then the key at 2");
+    let window_at = |at: i64| {
+        passes
+            .iter()
+            .rev()
+            .find(|pass| pass.start <= s(at))
+            .expect("a pass covers every sampled time")
+            .window_at(s(at))
+    };
+    let inside = |window: CropWindow| {
+        window.x >= 5.0
+            && window.y >= 5.0
+            && window.x + window.w <= 95.0
+            && window.y + window.h <= 95.0
+    };
+    let project = with_crop(effect);
+    let report = report(&[(150, shot(1, 1))]);
+    for at in [1, 3] {
+        let window = window_at(at);
+        let expected = if inside(window) {
+            CheckResult::Pass
+        } else {
+            CheckResult::Fail
+        };
+        let outcome = evaluate(
+            &project,
+            &report,
+            &point(Expectation::WorkInFrame { margin_pct: 5.0 }, at),
+        );
+        assert_eq!(
+            outcome.result, expected,
+            "at {at}s the planner window is {window:?}: {outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn keyed_crop_checks_use_the_pass_plan_not_the_raw_key_times() {
+    // Key 2 sits past the clip end, so the final pass ends at 10 s: at
+    // 5 s the rendered x is 0 + 70 × 4/9 ≈ 31.1. Sampling raw key times
+    // (0 + 70 × 4/19 ≈ 14.7) would leave the 25 % margin and fail.
+    let effect = Effect::Crop {
+        x: 0.0,
+        y: 25.0,
+        w: 20.0,
+        h: 20.0,
+        keys: vec![
+            key(1, 0.0, 25.0, 20.0, 20.0),
+            key(20, 70.0, 25.0, 20.0, 20.0),
+        ],
+    };
+    let rendered = crop_passes(&effect, Seconds::from_integer(10))
+        .iter()
+        .rev()
+        .find(|pass| pass.start <= Seconds::from_integer(5))
+        .expect("a pass covers the sample")
+        .window_at(Seconds::from_integer(5));
+    assert!(
+        (rendered.x - 280.0 / 9.0).abs() < 1e-9,
+        "the pass runs to the clip end: {rendered:?}"
+    );
+
+    let project = with_crop(effect);
+    let report = report(&[(300, shot(1, 1))]);
+    let outcome = evaluate(
+        &project,
+        &report,
+        &point(Expectation::WorkInFrame { margin_pct: 25.0 }, 5),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
+fn work_in_frame_checks_a_point_anchor() {
+    let report = report(&[(150, shot(1, 1))]);
+    let outside = with_crop(Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 50.0,
+        keys: Vec::new(),
+    });
+    let outcome = evaluate(
+        &outside,
+        &report,
+        &point(Expectation::WorkInFrame { margin_pct: 5.0 }, 1),
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+
+    let inside = with_crop(crop(Vec::new())); // 10,10,80,80
+    let outcome = evaluate(
+        &inside,
+        &report,
+        &point(Expectation::WorkInFrame { margin_pct: 5.0 }, 1),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
+fn a_blend_span_has_nothing_to_check_for_work_in_frame() {
+    let project = with_crop(crop(Vec::new()));
+    let report = report(&[(150, blend(7, Some(1), None))]);
+    let outcome = evaluate(
+        &project,
+        &report,
+        &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
+fn a_crop_outside_the_anchor_is_not_checked() {
+    // The clip pans too fast, but only after 4 s; the anchor ends at 2 s.
+    let project = with_crop(crop(vec![
+        key(4, 10.0, 10.0, 80.0, 80.0),
+        key(6, 90.0, 10.0, 5.0, 80.0),
+    ]));
+    let report = report(&[(150, shot(1, 1))]);
+    let outcome = evaluate(
+        &project,
+        &report,
+        &range(
+            Expectation::CropStable {
+                max_move_pct_per_sec: 5.0,
+                hold_size: false,
+            },
+            0,
+            2,
+        ),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
