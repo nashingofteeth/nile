@@ -65,7 +65,7 @@ macro_rules! say_err {
 pub(crate) use say_err;
 
 pub(crate) use cli::{
-    AnalysisCmd, AnnotationCmd, Cli, Cmd, ExpectCheck, JobCmd, MediaCmd,
+    AnalysisCmd, AnnotationCmd, Cli, Cmd, ExpectCheck, GroupCmd, JobCmd, MediaCmd,
 };
 
 use std::path::PathBuf;
@@ -77,18 +77,6 @@ use nle_core::{Seconds, parse_rate};
 use nle_ffmpeg::Encoder;
 #[cfg(test)]
 use nle_ffmpeg::RawProbe;
-
-/// Media-group subcommands.
-#[derive(Debug, Subcommand)]
-enum GroupCmd {
-    /// List groups, their parts and group end
-    Ls,
-    /// Remove a media group by id (undoable)
-    Rm {
-        /// Group id (from `nile group ls`)
-        id: u32,
-    },
-}
 
 #[derive(Debug, Subcommand)]
 enum CacheCmd {
