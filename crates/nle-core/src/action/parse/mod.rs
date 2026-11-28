@@ -3,19 +3,20 @@
 
 use crate::timeline::TrackKind;
 
-use super::{Action, Edge, GapLen};
+use super::{Action, Edge};
 
 pub use annotation::{ExpectArgs, expect_from_args};
 pub use effect::{EFFECT_USAGE, EffectArgs, effect_from_args};
 
 mod annotation;
 mod effect;
+mod gap;
 mod transition;
 mod trim;
 mod values;
 
 use values::{
-    opt_seg_range, opt_time, opt_u32, opt_usize, parse_at, parse_pos,
+    opt_seg_range, opt_u32, opt_usize, parse_at, parse_pos,
     parse_rate, parse_target, parse_track, reject_target_flags, zero_based,
 };
 
@@ -323,38 +324,7 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
         "trim-in" => trim::trim_in(&mut f, d),
         "trim-out" => trim::trim_out(&mut f, d),
         "split" => trim::split(&mut f, d),
-        "gap" => {
-            let (a, t) = (parse_at(&mut f, d)?, parse_track(&mut f, d)?);
-            let len = match (opt_usize(&mut f, "frames")?, opt_time(&mut f, "dur")?) {
-                (Some(_), Some(_)) => {
-                    return Err(ParseError::Invalid(
-                        "use either --frames N or --dur T".to_string(),
-                    ));
-                }
-                (Some(n), None) => GapLen::Frames(n as i64),
-                (None, Some(s)) => GapLen::Seconds(s),
-                (None, None) => GapLen::Frames(1),
-            };
-            match len {
-                GapLen::Frames(n) if n < 1 => {
-                    return Err(ParseError::Invalid(
-                        "a gap needs at least one frame".to_string(),
-                    ));
-                }
-                GapLen::Seconds(s) if s <= 0.0 => {
-                    return Err(ParseError::Invalid(
-                        "a gap needs a positive length".to_string(),
-                    ));
-                }
-                _ => {}
-            }
-            f.finish(":gap [--at T] [--frames N | --dur T] [--track N]")?;
-            Ok(Action::InsertGap {
-                track: t,
-                at: a,
-                len,
-            })
-        }
+        "gap" => gap::parse(&mut f, d),
         "transition" => transition::parse(&mut f, d),
         "effect" => effect::parse(&mut f, d),
         "annotation" => annotation::parse(&mut f, d),
