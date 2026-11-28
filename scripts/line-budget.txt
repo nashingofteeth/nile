@@ -6,5 +6,4 @@
 crates/nle-cli/src/tui/keys/command.rs 1038
 crates/nle-cli/src/tui/tests/command.rs 1154
 crates/nle-cli/src/tui/tests/render.rs 1180
-crates/nle-protocol/tests/wire.rs 1593
 AGENTS.md 315
