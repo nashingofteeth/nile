@@ -26,18 +26,22 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   the same source frame keeps its key. A tail trim keeps a key after the new
   end as the final pass's endpoint (interpolation runs to the clip end); a
   lone past-end key leaves the base held.
-- **Tail cuts synthesize the endpoint.** Split/slice/left-tail uses the
-  planner at the cut (against the **pre-cut duration**), clamps the sampled
-  window into the frame (`x+w ≤ 100`, `y+h ≤ 100`) and appends it as a key at
-  the cut when none sits exactly there, then drops later keys. Both halves
-  therefore meet on the same cut window. Every window `rebase_crop_keys`
-  writes back is clamped the same way, because a pass keeps the earlier key's
-  size while x/y move toward a differently sized next key.
-- **Deferred: cap-crossing size steps.** A pass with a shrinking
-  next key can cross the `100−w`/`100−h` cap *before* a cut. Cuts clamp the
-  sampled endpoint so the written key is valid, but no key is synthesized at
-  the crossing, so the left ramp before that cut can still differ from the
-  un-cut render. Pixel-level export parity is deferred alongside it.
+- **Tail cuts synthesize the endpoint and the cap crossings.** Split/slice/
+  left-tail samples the planner at the cut (against the **pre-cut duration**),
+  then inserts a key at every `100−w`/`100−h` crossing strictly before the cut
+  (`cap_crossings`: x and y independently, merged when they land together),
+  clamps and appends the cut window when none sits exactly there, and drops
+  later keys. The shortened ramp therefore keeps the un-cut render's clamped
+  shape; `a_tail_cut_synthesizes_cap_crossings` guards the pixels. Every
+  window `rebase_crop_keys` writes back is clamped the same way, because a
+  pass keeps the earlier key's size while x/y move toward a differently sized
+  next key.
+- **Only a shortened pass needs the crossing keys.** A head rebase leaves the
+  remaining plan as a sub-range of the original, so raw x/y keep the same ramp
+  and the renderer still clamps it. `crop_passes` stays raw for the same
+  reason: `move_expr` clamps each pass's x/y to its own travel (the crop filter
+  clamps its source rect, but `overlay` would otherwise slide the padded layer
+  off canvas).
 - **A keyed crop is alone.** Adding another effect to the clip is refused
   (`KeyedCropExclusive`), and so is a transition beside it
   (`KeyedCropTransition`); the renderer repeats the refusal as a backstop.
@@ -45,6 +49,9 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   (`CropKeysWouldBeLost`) — add a key, or clear the effect first.
 - **Height snapping respects `y`.** A key chooses the nearest rung that fits
   below `y`; no fitting rung is `CropKeyHeight`, not a corrupt timeline.
-- **Passes are frame-aligned and concatenated**, cropped/padded back to the
-  canvas with `overlay`, then normalized to the output size. Proxy hashes
-  serialize the clip, so the key list is part of the cache key.
+- **Passes are exact rational ranges and concatenated**, cropped/padded back
+  to the canvas with `overlay`, then normalized to the output size. Authored
+  keys sit on the action frame grid, but a synthesized cap crossing uses the
+  exact crossing time: a split there can add one boundary frame in the per-pass
+  `fps` filter. Proxy hashes serialize the clip, so the key list is part of the
+  cache key.
