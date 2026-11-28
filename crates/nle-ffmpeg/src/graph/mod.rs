@@ -20,7 +20,7 @@ use nle_core::project::Asset;
 use nle_core::timeline::{
     Clip, Effect, Segment, TrackKind, TransitionKind, TransitionSource, crop_passes,
 };
-use nle_core::{AudioSettings, Project, Seconds, format_seconds};
+use nle_core::{Project, Seconds, format_seconds};
 use tempfile::NamedTempFile;
 use thiserror::Error;
 
@@ -30,28 +30,9 @@ use crate::trim::{
     run_ffmpeg_progress_cancel, video_encode_args,
 };
 
-/// The sample rate of every rendered mix: 48 kHz.
-pub const AUDIO_RATE: u32 = 48_000;
-/// The channel layout of every rendered mix: stereo.
-pub const AUDIO_LAYOUT: &str = "stereo";
-
-/// EBU R128 target for speech-first delivery: -16 LUFS integrated, -1.5 dBTP
-/// true peak, LRA 11 (streaming-normal, not the -23 LUFS broadcast spec).
-pub const LOUDNORM_FILTER: &str = "loudnorm=I=-16:TP=-1.5:LRA=11";
-
-/// `loudnorm` measures a digital-silent programme as -inf and emits NaN (or
-/// ±inf) samples, which the AAC encoder refuses. Scrub non-finite samples to
-/// zero after the resample, before a fade can multiply them (NaN × 0 is still
-/// NaN). `aeval` is per-sample; `aformat` restores the planar float format the
-/// encoder wants. The mix is always stereo (`AUDIO_LAYOUT`), so there are two
-/// channel expressions.
-fn silence_guard() -> String {
-    format!(
-        "aeval=exprs='if(isnan(val(0))+isinf(val(0)),0,val(0))\
-|if(isnan(val(1))+isinf(val(1)),0,val(1))',\
-aformat=sample_fmts=fltp:sample_rates={AUDIO_RATE}:channel_layouts={AUDIO_LAYOUT}"
-    )
-}
+mod filter;
+pub use filter::{AUDIO_LAYOUT, AUDIO_RATE, LOUDNORM_FILTER, audio_post_filter};
+use filter::{audio_atempo, audio_post_chain, has_audio_material, secs_f64, video_setpts};
 
 /// Why a project could not be compiled into a filter graph.
 #[derive(Debug, Error)]
@@ -183,127 +164,6 @@ fn effect_chain(
     } else {
         Ok(format!("{chain},"))
     }
-}
-
-/// The video retime stage. At 1× this is exactly the old
-/// `setpts=PTS-STARTPTS`, so the simple-case graph stays byte-identical.
-fn video_setpts(speed: &Seconds) -> String {
-    if *speed == Seconds::from_integer(1) {
-        "setpts=PTS-STARTPTS".to_string()
-    } else {
-        format!("setpts=(PTS-STARTPTS)/{}", format_seconds(speed))
-    }
-}
-
-/// The audio retime stage (empty at 1×). `atempo` only accepts a limited
-/// factor range, so an extreme speed (e.g. 0.4×) is split into a chain.
-fn audio_atempo(speed: &Seconds) -> String {
-    if *speed == Seconds::from_integer(1) {
-        return String::new();
-    }
-    let mut f = secs_f64(speed);
-    let mut parts: Vec<f64> = Vec::new();
-    while f < 0.5 {
-        parts.push(0.5);
-        f /= 0.5;
-    }
-    while f > 2.0 {
-        parts.push(2.0);
-        f /= 2.0;
-    }
-    parts.push(f);
-    parts
-        .iter()
-        .map(|p| format!(",atempo={}", trim_f64(*p)))
-        .collect()
-}
-
-/// Compact decimal for a filter factor (avoids trailing zeros).
-fn trim_f64(v: f64) -> String {
-    let s = format!("{v:.6}");
-    let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s.is_empty() {
-        "0".to_string()
-    } else {
-        s.to_string()
-    }
-}
-
-/// Does any unmuted track hold a source with an audio stream? A video-only
-/// programme is padded with silence, and `loudnorm` errors on a fully digital
-/// silent input, so audio post is skipped when there is nothing to shape.
-fn has_audio_material(project: &Project) -> bool {
-    project
-        .timeline
-        .tracks
-        .iter()
-        .filter(|track| !track.muted)
-        .flat_map(|track| track.segments.iter())
-        .any(|segment| match segment {
-            Segment::Clip(clip) => project
-                .asset(clip.asset)
-                .is_some_and(|asset| asset.probe.has_audio()),
-            Segment::Transition(tr) => [&tr.a, &tr.b].iter().any(|side| {
-                side.asset()
-                    .and_then(|id| project.asset(id))
-                    .is_some_and(|asset| asset.probe.has_audio())
-            }),
-            Segment::Gap(_) => false,
-        })
-}
-
-/// The sequence's audio-post filters, appended to the final mixed chain.
-/// Empty when the sequence opts out — the classic graph stays byte-identical.
-/// Normalize is followed by the silence guard (see `silence_guard`); fades are
-/// clamped to the programme length, so `st` is never negative even when a
-/// setting outlives the clip it was set for.
-fn audio_post_chain(audio: &AudioSettings, duration: Seconds, audible: bool) -> String {
-    if !audible {
-        return String::new();
-    }
-    let mut chain = String::new();
-    if audio.normalize {
-        chain.push(',');
-        chain.push_str(LOUDNORM_FILTER);
-        // `loudnorm` upsamples its output to 192 kHz; pin the mix back to the
-        // graph's 48 kHz so the encoder and the monitor see one rate. A
-        // fades-only chain is already 48 kHz and needs no resample.
-        chain.push_str(",aresample=48000");
-        // A silent-but-present stream reaches loudnorm (the structural gate
-        // only sees the stream), so scrub its non-finite output to silence
-        // before the fades; otherwise the AAC encoder rejects the export.
-        chain.push(',');
-        chain.push_str(&silence_guard());
-    }
-    let zero = Seconds::from_integer(0);
-    let total = secs_f64(&duration).max(0.0);
-    if audio.fade_in > zero && total > 0.0 {
-        let d = secs_f64(&audio.fade_in).min(total);
-        chain.push_str(&format!(",afade=t=in:st=0:d={}", trim_f64(d)));
-    }
-    if audio.fade_out > zero && total > 0.0 {
-        let d = secs_f64(&audio.fade_out).min(total);
-        let start = (total - d).max(0.0);
-        chain.push_str(&format!(
-            ",afade=t=out:st={}:d={}",
-            trim_f64(start),
-            trim_f64(d)
-        ));
-    }
-    chain
-}
-
-/// The same chain as an `-af` argument for a caller that joins audio first
-/// (the chunk scheduler's final mux). `None` when the sequence opts out or
-/// there is no audio material to shape.
-pub fn audio_post_filter(project: &Project) -> Option<String> {
-    let chain = audio_post_chain(
-        &project.audio,
-        project.timeline.end(),
-        has_audio_material(project),
-    );
-    let chain = chain.strip_prefix(',').unwrap_or(&chain);
-    (!chain.is_empty()).then(|| chain.to_string())
 }
 
 fn keyed_crop(clip: &Clip) -> Option<&Effect> {
@@ -1220,10 +1080,6 @@ fn explain_old_ffmpeg(e: FfmpegError) -> FfmpegError {
         }
         other => other,
     }
-}
-
-fn secs_f64(t: &Seconds) -> f64 {
-    *t.numer() as f64 / *t.denom() as f64
 }
 
 #[cfg(test)]
