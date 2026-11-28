@@ -1,0 +1,351 @@
+//! Core stack behaviour: batching, depth, staleness and playhead restore.
+
+use super::*;
+
+#[test]
+fn failed_batches_leave_no_trace() {
+    let p = fixture();
+    let h = History::default();
+    assert!(trim_in(&p, 99.0).is_err()); // past the end
+    assert_eq!(clip_ids(&p), vec![1, 2]);
+    assert_eq!(p.timeline.end(), Seconds::from_integer(5));
+    let _ = h;
+}
+
+#[test]
+fn a_group_undoes_and_redoes_as_one_step() {
+    let mut p = fixture();
+    let before = p.clone();
+    let mut h = History::default();
+    let batch = split(&p, 4.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let batch = trim_in(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let after = p.clone();
+
+    h.group_newest(2, "batch: split + trim".into(), 0).unwrap();
+    assert_eq!(h.depth(), 1, "the two entries became one");
+
+    let undone = h.undo(&mut p).unwrap();
+    assert_eq!(undone.desc, "batch: split + trim");
+    assert_eq!(without_revision(&p), without_revision(&before));
+    assert!(h.can_redo());
+
+    h.redo(&mut p).unwrap();
+    assert_eq!(without_revision(&p), without_revision(&after));
+}
+
+#[test]
+fn clamp_notes_are_collected_for_preview() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let batch = Batch {
+        ops: vec![EditOp::Insert {
+            track: 0,
+            index: 0,
+            segment: Segment::Clip(Clip {
+                id: 99,
+                asset: 1,
+                asset_in: Seconds::from_integer(0),
+                asset_out: Seconds::from_integer(99),
+                speed: Seconds::from_integer(1),
+                effects: Vec::new(),
+            }),
+        }],
+        desc: "paste long clip".into(),
+    };
+    h.apply(&mut p, batch, 0).unwrap();
+    let warnings = h.drain_warnings();
+    assert!(
+        warnings.iter().any(|w| w.contains("clip #99")),
+        "{warnings:?}"
+    );
+    assert!(h.drain_warnings().is_empty(), "draining is one-shot");
+}
+
+#[test]
+fn media_groups_are_undoable() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let part = crate::group::MediaPart {
+        asset: 1,
+        group_start: Seconds::from_integer(0),
+        file_start: Seconds::from_integer(0),
+        duration: Seconds::from_integer(2),
+    };
+    let id = h.add_group(&mut p, "CAM 3", vec![part], 42).expect("group");
+    assert_eq!(p.groups.len(), 1);
+    let undone = h.undo(&mut p).unwrap();
+    assert!(undone.desc.contains("add media group"));
+    assert!(p.groups.is_empty());
+    h.redo(&mut p).unwrap();
+    assert_eq!(p.groups[0].id, id);
+    let removed = h.remove_group(&mut p, id, 0).unwrap();
+    assert!(removed.contains("remove media group"));
+    assert!(p.groups.is_empty());
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.groups[0].id, id);
+}
+
+#[test]
+fn history_stores_and_returns_the_playhead_frame() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let batch = split(&p, 4.0).unwrap();
+    h.apply(&mut p, batch, 42).unwrap();
+    // trim the tail of clip #1 at 1.0 (it spans [0..2)).
+    let batch = trim_out(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 90).unwrap();
+    // undo returns the frame its edit was made from
+    assert_eq!(h.undo(&mut p).unwrap().playhead, 90);
+    assert_eq!(h.undo(&mut p).unwrap().playhead, 42);
+    // redo returns the same frame (re-applies that edit)
+    assert_eq!(h.redo(&mut p).unwrap().playhead, 42);
+    // out-of-range frames can't occur (stored verbatim)
+    assert_eq!(h.undo(&mut p).unwrap().playhead, 42);
+}
+
+#[test]
+fn persisted_edits_undo_by_topology_after_reload() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let batch = split(&p, 4.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let batch = trim_in(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let snapshot = clip_by_id(&p, 1);
+    let batch = paste_ripple(&p, &Segment::Clip(snapshot.clone()), 2.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+
+    // Restart simulation: project and history both reloaded from disk
+    // (production saves both after every edit). The reloaded project
+    // is in the post-edit state; history is purely from the sidecar.
+    let saved_project = serde_json::to_string(&p).unwrap();
+    let mut p2: Project = serde_json::from_str(&saved_project).unwrap();
+    let mut h2 = load(&path);
+    h2.undo(&mut p2).unwrap(); // paste_ripple
+    h2.undo(&mut p2).unwrap(); // trim_in
+    let outcome = h2.undo(&mut p2).unwrap(); // split
+    assert!(outcome.desc.contains("split"), "{}", outcome.desc);
+    assert_eq!(clip_ids(&p2), vec![1, 2]);
+    assert_eq!(clip_by_id(&p2, 2).asset_out, Seconds::from_integer(2));
+    assert_eq!(p2.timeline.end(), Seconds::from_integer(5));
+    // redo was rebuilt live in-session
+    assert!(h2.can_redo());
+    h2.redo(&mut p2).unwrap();
+    assert_eq!(clip_ids(&p2), vec![1, 2, 3]);
+}
+
+#[test]
+fn stale_history_fails_cleanly_on_edited_project() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let batch = split(&p, 4.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+
+    // Hand-edit outside undo: renumber a clip id.
+    let mut p2 = fixture();
+    if let Segment::Clip(c) = &mut p2.timeline.video_track_mut().unwrap().segments[2] {
+        c.id = 99;
+    }
+    let mut h2 = load(&path);
+    assert!(matches!(h2.undo(&mut p2), Err(EditError::History(_))));
+    // project untouched by the failed undo
+    assert_eq!(clip_ids(&p2), vec![1, 99]);
+    assert_eq!(p2.timeline.end(), Seconds::from_integer(5));
+}
+
+// An unused pooled asset can be removed and undone; the whole pool is
+
+#[test]
+fn history_atom_is_lossless_for_speed_clips() {
+    // A rate conform's source range is off the project grid. The old
+    // frame-count Atom quantized it on every undo, perturbing the clip
+    // until a zero-frame sliver failed validation. The Atom now carries
+    // exact source times, so it round-trips bit-for-bit.
+    let mut p = fixture(); // fps 30, clip #1 first
+    let c = Clip {
+        id: 1,
+        asset: 1,
+        asset_in: Seconds::new(101 * 1001, 30000),
+        asset_out: Seconds::new(921 * 1001, 30000),
+        speed: Seconds::new(1001, 1250),
+        effects: Vec::new(),
+    };
+    p.timeline.video_track_mut().unwrap().segments[0] = Segment::Clip(c.clone());
+    let mut h = History::default();
+    let batch = trim_out(&p, 1.0).unwrap(); // edit the same track
+    h.apply(&mut p, batch, 0).unwrap();
+    h.undo(&mut p).unwrap();
+    let Segment::Clip(restored) = &p.timeline.video_track().unwrap().segments[0] else {
+        panic!("expected clip")
+    };
+    assert_eq!(*restored, c, "the conform clip round-trips exactly");
+}
+
+#[test]
+fn history_depth_is_capped_and_redo_clears() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let snapshot = clip_by_id(&p, 1);
+    for _ in 0..(MAX_HISTORY + 5) {
+        let end = p.timeline.end();
+        let end_f = *end.numer() as f64 / *end.denom() as f64;
+        let batch = paste_ripple(&p, &Segment::Clip(snapshot.clone()), end_f + 10.0).unwrap();
+        h.apply(&mut p, batch, 0).unwrap();
+    }
+    assert_eq!(h.depth(), MAX_HISTORY);
+    // cap survives a save/load round trip
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+    assert_eq!(load(&path).depth(), MAX_HISTORY);
+
+    // a new edit clears the redo stack
+    h.undo(&mut p).unwrap();
+    assert!(h.can_redo());
+    let end = p.timeline.end();
+    let end_f = *end.numer() as f64 / *end.denom() as f64;
+    let batch = paste_ripple(&p, &Segment::Clip(snapshot.clone()), end_f + 10.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(!h.can_redo());
+}
+
+#[test]
+fn failed_apply_restores_project_and_keeps_history_empty() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let before = p.clone();
+    // A gap past the timeline limit passes op application but fails validate
+    // (clamping does not touch gaps, so it cannot rescue this one).
+    let bad = Segment::Gap(Gap {
+        duration: Seconds::from_integer(crate::timeline::MAX_TIMELINE_SECONDS + 1),
+    });
+    let batch = Batch {
+        ops: vec![EditOp::Replace {
+            track: 0,
+            index: 0,
+            before: p.timeline.video_track().unwrap().segments[0].clone(),
+            after: bad,
+        }],
+        desc: "bad edit".into(),
+    };
+    assert!(h.apply(&mut p, batch, 0).is_err());
+    assert_eq!(p, before, "project untouched");
+    assert_eq!(h.depth(), 0, "nothing pushed");
+}
+
+#[test]
+fn a_batch_that_reintroduces_a_duplicate_segment_id_rolls_back() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let before = p.clone();
+    // Replace the gap with a clip that reuses clip #1's id. The op is
+    // structurally applicable; the sequence-wide uniqueness check must
+    // refuse it and restore the pre-batch track.
+    let duplicate = Segment::Clip(Clip {
+        id: 1,
+        asset: 1,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let batch = Batch {
+        ops: vec![EditOp::Replace {
+            track: 0,
+            index: 1,
+            before: p.timeline.video_track().unwrap().segments[1].clone(),
+            after: duplicate,
+        }],
+        desc: "duplicate segment id".into(),
+    };
+    assert!(matches!(
+        h.apply(&mut p, batch, 0),
+        Err(EditError::Project(ProjectError::SegmentDuplicate(SEQ, 1)))
+    ));
+    assert_eq!(p, before, "the duplicate-id edit is rolled back");
+    assert_eq!(h.depth(), 0, "nothing pushed");
+}
+
+#[test]
+fn failed_undo_keeps_its_history_entry() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let batch = split(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let expected = p.clone();
+    // External mutation: undo must refuse and keep its entry.
+    p.timeline.video_track_mut().unwrap().segments.pop();
+    assert!(h.undo(&mut p).is_err());
+    assert_eq!(h.depth(), 1, "entry preserved for retry");
+    assert!(!h.can_redo());
+    // Restoring the expected topology makes undo work again.
+    p = expected;
+    assert!(h.undo(&mut p).is_ok());
+    assert_eq!(h.depth(), 0);
+}
+
+#[test]
+fn history_entries_carry_actor_and_timestamp() {
+    let mut p = fixture();
+    let mut h = History::default();
+    assert_eq!(h.actor(), &Actor::Human);
+
+    let batch = split(&p, 4.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let entry = h.state().done.last().unwrap().clone();
+    assert_eq!(entry.provenance().actor, Actor::Human);
+    assert!(entry.provenance().at > 0, "a wall-clock timestamp");
+    let undone = h.undo(&mut p).unwrap();
+    assert_eq!(undone.provenance, *entry.provenance());
+
+    h.set_actor(Actor::Agent("planner".into()));
+    let batch = trim_in(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let state = h.state();
+    let entry = state.done.last().unwrap();
+    assert!(matches!(
+        &entry.provenance().actor,
+        Actor::Agent(name) if name == "planner"
+    ));
+}
+
+#[test]
+fn audio_settings_undo_and_redo_exactly() {
+    use crate::project::AudioSettings;
+
+    let mut p = fixture();
+    let mut h = History::default();
+    let revised = AudioSettings {
+        normalize: true,
+        fade_in: Seconds::new(1, 2),
+        fade_out: Seconds::new(1, 4),
+    };
+    let desc = h.set_audio(&mut p, revised, 3).unwrap();
+    assert_eq!(p.audio, revised);
+    assert!(desc.contains("normalize on"), "{desc}");
+    assert_eq!(h.depth(), 1);
+
+    let outcome = h.undo(&mut p).unwrap();
+    assert_eq!(p.audio, AudioSettings::default());
+    assert_eq!(outcome.playhead, 3, "the edit's frame is restored");
+    h.redo(&mut p).unwrap();
+    assert_eq!(p.audio, revised);
+
+    // Re-applying the live settings records nothing (no dead undo step).
+    let depth = h.depth();
+    h.set_audio(&mut p, revised, 0).unwrap();
+    assert_eq!(h.depth(), depth);
+
+    // An out-of-band change refuses rather than being overwritten.
+    p.audio.fade_in = Seconds::from_integer(1);
+    assert!(matches!(h.undo(&mut p), Err(EditError::History(_))));
+    assert_eq!(p.audio.fade_in, Seconds::from_integer(1));
+}
