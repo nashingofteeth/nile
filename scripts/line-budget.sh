@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Fail when a Rust source file outgrows its line budget.
 #
-# New files are capped at 800 lines (tests included). Files already over the
-# cap are grandfathered in scripts/line-budget.txt with their current count;
-# they may only shrink. `AGENTS.md` is ratcheted the same way (target 250).
+# New Rust files are capped at 800 code lines (blank and `//`-comment lines
+# excluded; tests included), so documentation can grow without failing the
+# budget. Files already over the cap are grandfathered in
+# scripts/line-budget.txt with their current count and may only shrink.
+# `AGENTS.md` is ratcheted by total lines (target 250).
 # After a split or prune, `--update` lowers or removes entries, preserving the
 # file's comments and order, and refuses to add or raise one.
 set -euo pipefail
@@ -29,9 +31,17 @@ next=$(mktemp)
 listed=$(mktemp)
 trap 'rm -f "$tracked" "$counts" "$next" "$listed"' EXIT
 
+count_lines() {
+  if [ "$1" = "AGENTS.md" ]; then
+    wc -l < "$1"
+  else
+    awk '!/^[[:space:]]*$/ && !/^[[:space:]]*\/\// { n++ } END { print n + 0 }' "$1"
+  fi
+}
+
 git ls-files '*.rs' 'AGENTS.md' > "$tracked"
 while IFS= read -r file; do
-  printf '%s %s\n' "$(wc -l < "$file")" "$file" >> "$counts"
+  printf '%s %s\n' "$(count_lines "$file")" "$file" >> "$counts"
 done < "$tracked"
 
 lines_of() {
