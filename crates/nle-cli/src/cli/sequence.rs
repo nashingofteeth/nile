@@ -1,0 +1,54 @@
+use clap::Subcommand;
+
+/// Sequence subcommands.
+#[derive(Debug, Subcommand)]
+pub(crate) enum SequenceCmd {
+    /// List sequences (id, name, settings, active marker)
+    Ls,
+    /// Add an empty sequence (not active)
+    Add {
+        /// Display name
+        name: String,
+        /// Output width in pixels (must accompany --height)
+        #[arg(long)]
+        width: Option<u32>,
+        /// Output height in pixels (must accompany --width)
+        #[arg(long)]
+        height: Option<u32>,
+        /// Output frame rate (e.g. 30000/1001, 29.97, 24)
+        #[arg(long, value_name = "RATE")]
+        fps: Option<String>,
+    },
+    /// Copy a sequence's timeline into a new sequence (not active)
+    Derive {
+        /// Source sequence id (from `nile sequence ls`)
+        #[arg(long)]
+        from: u32,
+        /// Display name for the copy
+        #[arg(long)]
+        name: String,
+        /// Output size WxH (default: copy the source)
+        #[arg(long, value_name = "WxH")]
+        size: Option<String>,
+        /// Output frame rate (default: copy the source)
+        #[arg(long, value_name = "RATE")]
+        fps: Option<String>,
+    },
+    /// Make a sequence active (edits and undo follow it)
+    Use {
+        /// Sequence id (from `nile sequence ls`)
+        id: u32,
+    },
+    /// Set the active sequence's audio post (normalization and fades)
+    Audio {
+        /// Normalize the mix to -16 LUFS / -1.5 dBTP (on, or off)
+        #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
+        normalize: Option<bool>,
+        /// Fade-in at the programme head, in seconds
+        #[arg(long, value_name = "SECONDS", allow_hyphen_values = true)]
+        fade_in: Option<String>,
+        /// Fade-out at the programme tail, in seconds
+        #[arg(long, value_name = "SECONDS", allow_hyphen_values = true)]
+        fade_out: Option<String>,
+    },
+}
