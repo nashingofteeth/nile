@@ -64,7 +64,7 @@ macro_rules! say_err {
 }
 pub(crate) use say_err;
 
-pub(crate) use cli::{Cli, Cmd, JobCmd};
+pub(crate) use cli::{Cli, Cmd, JobCmd, MediaCmd};
 
 use std::path::PathBuf;
 
@@ -75,18 +75,6 @@ use nle_core::{Seconds, parse_rate};
 use nle_ffmpeg::Encoder;
 #[cfg(test)]
 use nle_ffmpeg::RawProbe;
-
-/// Media-pool subcommands.
-#[derive(Debug, Subcommand)]
-enum MediaCmd {
-    /// List pooled assets and how many clips use each
-    Ls,
-    /// Remove an unused asset from the pool
-    Rm {
-        /// Asset id (from `nile media ls`)
-        id: u32,
-    },
-}
 
 /// Annotation subcommands.
 ///
