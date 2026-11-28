@@ -1,0 +1,133 @@
+use super::*;
+
+// The dump prints the model state and the grid — the diagnostic path.
+#[test]
+fn the_dump_prints_state_and_grid() {
+    let out = dump(asset_project(), temp_project_path("t"), (40, 8), "").unwrap();
+    assert!(out.contains("mode: Normal"), "{out}");
+    assert!(out.contains("=== grid 40x8 ==="), "{out}");
+    assert!(out.contains("clip #1"), "the model summary:\n{out}");
+    // Keys reach a state first.
+    let out = dump(asset_project(), temp_project_path("t"), (40, 8), "ll").unwrap();
+    assert!(out.contains("playhead: 2 s"), "{out}");
+}
+
+// The dump is read-only: it runs on a copy, so an editing key changes
+// nothing in the source project and a second dump sees the same model.
+#[test]
+fn the_dump_does_not_touch_the_project() {
+    let path = temp_project_path("dump-ro");
+    asset_project().save(&path).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    // `lllx` creates a blend at the 3 s cut — an edit that saves.
+    let first = dump(Project::load(&path).unwrap(), path.clone(), (40, 8), "lllx").unwrap();
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        before,
+        "the source project is untouched"
+    );
+    let second = dump(Project::load(&path).unwrap(), path.clone(), (40, 8), "lllx").unwrap();
+    let model = |s: &str| s.lines().nth(1).unwrap_or_default().to_string();
+    assert_eq!(
+        model(&first),
+        model(&second),
+        "the second dump starts from the same model"
+    );
+    assert!(
+        first.starts_with(&format!("project: {}\n", path.display())),
+        "the dump names what it diagnosed:\n{first}"
+    );
+}
+
+#[test]
+fn the_dump_does_not_migrate_a_legacy_register() {
+    let path = temp_project_path("dump-legacy-register");
+    asset_project().save(&path).unwrap();
+    let reg = nle_core::Register {
+        entries: vec![nle_core::RegisterEntry {
+            segment: TimelineSegment::Gap(TimelineGap {
+                duration: Seconds::from_integer(2),
+            }),
+            path: None,
+        }],
+    };
+    nle_core::save_register(&path, Some(&reg)).unwrap();
+    let new = nle_core::register_path(&path);
+    let legacy = path.with_extension("clipboard.json");
+    std::fs::copy(&new, &legacy).unwrap();
+    std::fs::remove_file(&new).unwrap();
+
+    let _ = dump(Project::load(&path).unwrap(), path.clone(), (40, 8), "").unwrap();
+    assert!(
+        !new.exists(),
+        "the dump must not copy a legacy register into the source state dir"
+    );
+    assert!(legacy.exists(), "the legacy sidecar is left alone");
+}
+
+#[test]
+fn the_dump_restores_the_active_track() {
+    use super::super::view_state;
+    let path = temp_project_path("dump-track");
+    let mut p = asset_project();
+    p.timeline.add_track(TrackKind::Audio);
+    p.save(&path).unwrap();
+    view_state::save(
+        &path,
+        view_state::SessionState {
+            view: Default::default(),
+            active_track: 1,
+            pool_marks: Default::default(),
+        },
+    )
+    .unwrap();
+
+    let out = dump(Project::load(&path).unwrap(), path, (40, 8), "").unwrap();
+    assert!(
+        out.contains("active: a1"),
+        "the saved track is active:\n{out}"
+    );
+}
+
+#[test]
+fn the_dump_carries_the_saved_undo_history() {
+    let path = temp_project_path("dump-undo");
+    let mut doc = Document::new(asset_project());
+    doc.edit_tracks(0, |p| {
+        p.timeline.add_track(TrackKind::Audio);
+        Ok("added track a1".to_string())
+    })
+    .unwrap();
+    doc.save(&path).unwrap();
+    doc.save_history(&Histories::sidecar_path(&path)).unwrap();
+
+    // `u` only works if the dump loaded the sidecar: `App::new` starts with
+    // an empty stack, so this is the distinguishing case.
+    let out = dump(Project::load(&path).unwrap(), path, (40, 8), "u").unwrap();
+    assert!(out.contains("message: \"undo: added track a1\""), "{out}");
+    assert!(!out.contains("  a1"), "the added track is undone:\n{out}");
+}
+
+// A hostile scratch root (a path under a regular file) used to panic in
+// `edit --dump` with exit 101, breaking the CLI's 0/1/2-only contract.
+#[test]
+fn dump_reports_a_scratch_dir_it_cannot_create() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("not-a-dir");
+    std::fs::write(&blocker, b"x").unwrap();
+    let root = blocker.join("child");
+    let err = dump_with_dir(
+        asset_project(),
+        temp_project_path("dump-scratch"),
+        (40, 8),
+        "",
+        root.clone(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("nle-dump-"), "{err}");
+    assert!(
+        err.contains(&format!("{}", root.display())),
+        "the error names the scratch root: {err}"
+    );
+}

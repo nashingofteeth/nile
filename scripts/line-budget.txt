@@ -3,7 +3,4 @@
 # AGENTS.md is ratcheted here by total lines (target 250; prune deliberately).
 # Shrink or remove entries with scripts/line-budget.sh --update after a split.
 # New files are capped at 800 code lines; this file must only get shorter.
-crates/nle-cli/src/tui/keys/command.rs 1038
-crates/nle-cli/src/tui/tests/command.rs 1154
-crates/nle-cli/src/tui/tests/render.rs 1180
 AGENTS.md 315
