@@ -1996,12 +1996,51 @@ fn a_tail_cut_synthesizes_cap_crossings() {
     s.ok(&["export", "-o", "whole.mp4", "--crf", "0"]);
     s.ok(&["split", "--at", "1.6"]);
     s.ok(&["export", "-o", "split.mp4", "--crf", "0"]);
-    for (frame, at) in [(36, "1.2"), (45, "1.5")] {
+    let whole_frames = s.frame_count("whole.mp4");
+    assert_eq!(
+        s.frame_count("split.mp4"),
+        whole_frames,
+        "a frame-aligned crossing must not grow the export"
+    );
+    // The cut at 1.6 s is frame 48: every frame before it must match the
+    // un-cut render, not just samples around the crossing.
+    for frame in 0..48 {
         let psnr = frame_psnr(&s, "whole.mp4", "split.mp4", frame);
         assert!(
-            psnr >= 40.0,
-            "frames before the cut must match the un-cut render: PSNR at \
-             {at} s (frame {frame}) is {psnr:.2} dB"
+            psnr >= 60.0,
+            "frame {frame} before the cut must match the un-cut render, \
+             got {psnr:.2} dB"
+        );
+    }
+    // The right half re-bases onto the cut and keeps animating after it.
+    let psnr = frame_psnr(&s, "whole.mp4", "split.mp4", 54);
+    assert!(
+        psnr >= 60.0,
+        "the frame after the cut must still match, got {psnr:.2} dB"
+    );
+}
+
+#[test]
+fn a_full_width_head_ramp_has_no_travel_and_stays_pinned() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    // A w=100 pass leaves no travel, so the raw x ramp toward the 10%-wide
+    // key must not slide the full-width window off the canvas.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "100"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "1", "--x", "50", "--w", "50",
+    ]);
+    s.export("pinned.mp4");
+    for (x, label) in [
+        (20, "the full-width head ramp stays pinned at the left edge"),
+        (300, "the full-width head ramp still reaches the right edge"),
+    ] {
+        let got = s.px_at("pinned.mp4", 0.5, x, 120);
+        assert!(
+            got[0] > 200 && got[1] < 20 && got[2] < 20,
+            "{label}: {got:?}"
         );
     }
 }
