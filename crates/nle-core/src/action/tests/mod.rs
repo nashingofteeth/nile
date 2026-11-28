@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::media::{RawFormat, RawProbe, RawStream};
-use crate::timeline::{Clip, Gap};
+use crate::project::ProjectError;
+use crate::timeline::{Clip, Gap, Track};
 
 mod parse;
 mod register;

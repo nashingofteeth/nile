@@ -10,10 +10,15 @@ use crate::project::Project;
 use crate::time::{Seconds, frame_of, grid_time, secs_f64};
 use crate::timeline::{CropKey, Effect, Segment};
 
+mod sync;
+
 use super::parse::transition_frames;
+use sync::{apply_synced, is_base_video_track, next_id_after};
+#[cfg(test)]
+pub(crate) use sync::track_shift;
 use super::{
-    Action, GapLen, Outcome, Register, Target, TransitionLen, annotation_point_at, arm, apply_synced,
-    delete_batch, is_base_video_track, land_on_blend, next_id_after, purge_stumps, resolve_track,
+    Action, GapLen, Outcome, Register, Target, TransitionLen, annotation_point_at, arm,
+    delete_batch, land_on_blend, purge_stumps, resolve_track,
     segment_at, track_label, track_rm, yank_desc,
 };
 
