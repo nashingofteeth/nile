@@ -1,0 +1,244 @@
+//! `nile show`/`seek`: the project report, JSON view and playhead.
+
+use super::*;
+
+fn secs_string(t: &Seconds) -> String {
+    format!("{}/{}", t.numer(), t.denom())
+}
+
+fn map_spans_json(map: &TimeMap) -> Vec<serde_json::Value> {
+    map.spans()
+        .iter()
+        .map(|span| {
+            let (timeline_start, timeline_end) = span.timeline();
+            let (source_start, source_end) = span.source();
+            serde_json::json!({
+                "timeline": [secs_string(&timeline_start), secs_string(&timeline_end)],
+                "source": [secs_string(&source_start), secs_string(&source_end)],
+            })
+        })
+        .collect()
+}
+
+fn show_json_with_maps(project: &Project) -> Result<serde_json::Value> {
+    let mut value = serde_json::to_value(project)?;
+    let mut maps = Vec::new();
+    for (track_index, track) in project.timeline.tracks.iter().enumerate() {
+        let assets: std::collections::BTreeSet<u32> = track
+            .segments
+            .iter()
+            .filter_map(|segment| match segment {
+                Segment::Clip(clip) => Some(clip.asset),
+                _ => None,
+            })
+            .collect();
+        for asset in assets {
+            let map = TimeMap::from_track_for_asset(track, asset)?;
+            if map.is_empty() {
+                continue;
+            }
+            maps.push(serde_json::json!({
+                "sequence": project.active_id(),
+                "track_index": track_index,
+                "asset": asset,
+                "spans": map_spans_json(&map),
+            }));
+        }
+    }
+    value["time_maps"] = serde_json::Value::Array(maps);
+
+    let mut group_maps = Vec::new();
+    for group in &project.groups {
+        for (track_index, track) in project.timeline.tracks.iter().enumerate() {
+            let assets: std::collections::BTreeSet<u32> = track
+                .segments
+                .iter()
+                .filter_map(|segment| match segment {
+                    Segment::Clip(clip) => Some(clip.asset),
+                    _ => None,
+                })
+                .collect();
+            for asset in assets {
+                let map =
+                    project.group_time_map(project.active_id(), track_index, group.id, asset)?;
+                if map.is_empty() {
+                    continue;
+                }
+                group_maps.push(serde_json::json!({
+                    "sequence": project.active_id(),
+                    "track_index": track_index,
+                    "group": group.id,
+                    "asset": asset,
+                    "spans": map_spans_json(&map),
+                }));
+            }
+        }
+    }
+    value["group_maps"] = serde_json::Value::Array(group_maps);
+    Ok(value)
+}
+
+pub(crate) fn cmd_show(
+    project_path: &Path,
+    json: bool,
+    maps: bool,
+    sequence: Option<u32>,
+) -> Result<()> {
+    let mut project = Project::load(project_path)?;
+    if json {
+        if sequence.is_some() {
+            bail!("--json prints the whole project; omit --sequence");
+        }
+        let value = if maps {
+            show_json_with_maps(&project)?
+        } else {
+            serde_json::to_value(&project)?
+        };
+        say!("{}", serde_json::to_string_pretty(&value)?);
+        return Ok(());
+    }
+    if let Some(id) = sequence {
+        project.select_sequence(id)?;
+    }
+    say!(
+        "{} — {}",
+        project_path.display(),
+        show_report(&project).trim_end()
+    );
+    Ok(())
+}
+
+/// `nile seek [TIME]` — move the stored playhead (snapped to the frame grid,
+/// clamped into the timeline) or print it. The TUI opens where it lands.
+pub(crate) fn cmd_seek(project_path: &Path, at: Option<&str>) -> Result<()> {
+    let mut project = Project::load(project_path)?;
+    let Some(s) = at else {
+        say!("{}", format_seconds(&project.playhead));
+        return Ok(());
+    };
+    let t = parse_signed_time(s).with_context(|| format!("invalid time {s:?}"))?;
+    let landed = project.set_playhead(secs_f64(&t));
+    let mut doc = Document::new(project);
+    doc.save(project_path)?;
+    log::line(&format!("seek -> {landed} s"));
+    let frame = frame_of(doc.fps.as_ref(), landed);
+    match doc.fps {
+        Some(_) => say!(
+            "✓ playhead → {} s (f{frame})",
+            format_seconds(&doc.playhead)
+        ),
+        None => say!("✓ playhead → {} s", format_seconds(&doc.playhead)),
+    }
+    Ok(())
+}
+
+pub(crate) fn show_report(project: &Project) -> String {
+    let clip_count: usize = project
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|t| t.segments.iter())
+        .filter(|s| matches!(s, Segment::Clip(_)))
+        .count();
+
+    let mut out = String::new();
+    if project.sequences.len() > 1 {
+        out += &format!(
+            "#{} {} · ",
+            project.active_id(),
+            project.active_sequence().name
+        );
+    }
+    out += &format!(
+        "{} clip(s) · {} s",
+        clip_count,
+        format_seconds(&project.timeline.end())
+    );
+    if let Some(fps) = &project.fps {
+        out += &format!(" · {}/{} fps", fps.numer(), fps.denom());
+    }
+    if let Some(v) = &project.video {
+        out += &format!(" · {}×{}", v.width, v.height);
+    }
+    if project.audio.is_active() {
+        out += &format!(" · audio {}", project.audio.summary());
+    }
+    out += &format!(" · at {} s", format_seconds(&project.playhead));
+    out.push('\n');
+
+    for (ti, track) in project.timeline.tracks.iter().enumerate() {
+        let mute = if track.muted { " (muted)" } else { "" };
+        out += &format!("  {}{mute}\n", track_label(project, ti));
+
+        let mut cursor = Seconds::from_integer(0);
+        for (si, seg) in track.segments.iter().enumerate() {
+            match seg {
+                Segment::Transition(t) => {
+                    let end = cursor + t.dur;
+                    let frames = project
+                        .fps
+                        .map_or(0, |fps| (t.dur * fps).round().to_integer());
+                    out += &format!(
+                        "      [{si}] ⟶ transition #{} {}–{} ({frames}f)\n",
+                        t.id,
+                        format_seconds(&cursor),
+                        format_seconds(&end)
+                    );
+                    cursor = end;
+                }
+                Segment::Gap(g) => {
+                    let end = cursor + g.duration;
+                    out += &format!(
+                        "      [{si}] ┄ gap {}–{}\n",
+                        format_seconds(&cursor),
+                        format_seconds(&end)
+                    );
+                    cursor = end;
+                }
+                Segment::Clip(clip) => {
+                    let asset = project
+                        .asset(clip.asset)
+                        .map(|a| a.path.display().to_string())
+                        .unwrap_or_else(|| "?".into());
+                    let start = cursor;
+                    let end = start + clip.duration();
+                    let speed = if clip.speed != Seconds::from_integer(1) {
+                        format!(" @{}×", format_seconds(&clip.speed))
+                    } else {
+                        String::new()
+                    };
+                    // A clip's effects apply in list order; show the kinds
+                    // (the parameters are one `X` away in the panel).
+                    let fx = if clip.effects.is_empty() {
+                        String::new()
+                    } else {
+                        let kinds: Vec<&str> = clip.effects.iter().map(|e| e.kind()).collect();
+                        format!("  · fx: {}", kinds.join(", "))
+                    };
+                    out += &format!(
+                        "    [{si}] #{:<4}{:>9} – {:<9} {}{speed}  (src {}–{}){fx}\n",
+                        clip.id,
+                        format_seconds(&start),
+                        format_seconds(&end),
+                        asset,
+                        format_seconds(&clip.asset_in),
+                        format_seconds(&clip.asset_out)
+                    );
+                    cursor = end;
+                }
+            }
+        }
+    }
+    if !project.groups.is_empty() {
+        out += "  media groups\n";
+        for group in &project.groups {
+            out += &format!(
+                "    group #{} {} · {} part(s)\n",
+                group.id,
+                group.name,
+                group.parts.len()
+            );
+        }
+    }
+    out
+}

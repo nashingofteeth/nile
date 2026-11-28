@@ -383,6 +383,13 @@ mod otio_import;
 #[cfg(test)]
 mod tests;
 
+// `import_edl_work`/`import_otio_work`/`match_asset` are consumed by the TUI
+// and the unit tests; the headless binary does not call them directly.
+#[allow(unused_imports)]
 pub(crate) use edl_import::{EdlImport, cmd_import_edl, import_edl_work};
-pub(crate) use media::{expand_import_paths, expand_tilde, match_asset, validate_import_path, validate_import_paths};
+#[allow(unused_imports)]
+pub(crate) use media::{
+    expand_import_paths, expand_tilde, match_asset, validate_import_path, validate_import_paths,
+};
+#[allow(unused_imports)]
 pub(crate) use otio_import::{OtioImport, cmd_import_otio, import_otio_work};
