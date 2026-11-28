@@ -718,6 +718,67 @@ pub fn edl_paths(edl: &str) -> Vec<PathBuf> {
     paths
 }
 
+/// PSNR between one frame of `export` and the same frame of `program`, both in
+/// `sandbox` (used by the golden show and the keyed-crop cut parity test).
+pub fn frame_psnr(sandbox: &Sandbox, export: &str, program: &str, frame: i64) -> f64 {
+    let select = format!("select=eq(n\\,{frame})");
+    for (input, output) in [(export, "export.png"), (program, "program.png")] {
+        let out = Command::new("ffmpeg")
+            .current_dir(sandbox.path())
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                input,
+                "-vf",
+                &select,
+                "-frames:v",
+                "1",
+                output,
+            ])
+            .output()
+            .expect("spawn ffmpeg");
+        assert!(
+            out.status.success(),
+            "frame extraction failed ({input}):\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let out = Command::new("ffmpeg")
+        .current_dir(sandbox.path())
+        .args([
+            "-v",
+            "info",
+            "-i",
+            "export.png",
+            "-i",
+            "program.png",
+            "-lavfi",
+            "psnr",
+            "-f",
+            "null",
+            "-",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let psnr = stderr
+        .split("average:")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|value| {
+            value
+                .parse::<f64>()
+                .ok()
+                .or_else(|| (value == "inf").then_some(f64::INFINITY))
+        })
+        .unwrap_or_else(|| panic!("no PSNR in ffmpeg output:\n{stderr}"));
+    let _ = std::fs::remove_file(sandbox.file("export.png"));
+    let _ = std::fs::remove_file(sandbox.file("program.png"));
+    psnr
+}
+
 // ------------------------------------------------------------------ fixtures
 
 const MEDIA: &[&str] = &[

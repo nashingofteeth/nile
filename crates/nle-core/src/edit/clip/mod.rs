@@ -25,6 +25,12 @@ use super::util::{
 };
 use super::{Batch, EditError, EditOp};
 
+/// The rate a synthesized crop cut is frame-aligned to. A no-fps project
+/// cannot export (`CompileError::NoFps`), so 30 only keeps planning total.
+fn fps(project: &Project) -> Seconds {
+    project.fps.unwrap_or_else(|| Seconds::from_integer(30))
+}
+
 pub fn split(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     split_on(project, video_track_index(project)?, playhead)
 }
@@ -62,7 +68,7 @@ pub fn split_on(project: &Project, track: usize, playhead: f64) -> Result<Batch,
         checked_sub(&clip_dur, &left_len).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     at_least_a_frame(project, &right_len)?;
 
-    let left = c.split_left_at(left_len, clip_dur);
+    let left = c.split_left_at(left_len, clip_dur, fps(project));
     let mut right = c.split_right_at(left_len, clip_dur);
     right.id = project.next_clip_id()?;
     let left = Segment::Clip(left);
@@ -352,7 +358,11 @@ pub fn paste_on(
             // A transition is opaque: the paste consumes it whole.
             Segment::Transition(_) => {}
             Segment::Gap(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
-            Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(left_len, c.duration()))),
+            Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(
+                left_len,
+                c.duration(),
+                fps(project),
+            ))),
         }
     }
     pieces.push(pasted.clone());
@@ -480,7 +490,7 @@ pub fn insert_gap_on(
             let mut next = project.next_clip_id().ok();
             let mut pieces: Vec<Segment> = Vec::new();
             if head_ok {
-                pieces.push(Segment::Clip(c.split_left_at(off, c.duration())));
+                pieces.push(Segment::Clip(c.split_left_at(off, c.duration(), fps)));
             }
             pieces.push(gap);
             if tail_ok {
@@ -567,7 +577,11 @@ pub fn paste_ripple_on(
             let (head_ok, tail_ok) = split_sides(project, c.duration(), head_len);
             let mut pieces = Vec::new();
             if head_ok {
-                pieces.push(Segment::Clip(c.split_left_at(head_len, c.duration())));
+                pieces.push(Segment::Clip(c.split_left_at(
+                    head_len,
+                    c.duration(),
+                    fps(project),
+                )));
             }
             let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
             pieces.push(pasted);
@@ -943,7 +957,7 @@ fn split_segment_at(
         Segment::Clip(c) => {
             at_least_a_frame(project, &offset)?;
             at_least_a_frame(project, &(c.duration() - offset))?;
-            let left = c.split_left_at(offset, c.duration());
+            let left = c.split_left_at(offset, c.duration(), fps(project));
             let mut right = c.split_right_at(offset, c.duration());
             right.id = take_id(next_id)?;
             Ok((Segment::Clip(left), Segment::Clip(right)))
@@ -1040,7 +1054,7 @@ pub(super) fn insert_segments_on_with(
             if !tail_ok {
                 return Ok(plain_insert(track, tr, si + 1, payload, &desc));
             }
-            let left = Segment::Clip(c.split_left_at(offset, c.duration()));
+            let left = Segment::Clip(c.split_left_at(offset, c.duration(), fps(project)));
             let mut right = c.split_right_at(offset, c.duration());
             right.id = take_id(next)?;
             let right = Segment::Clip(right);

@@ -28,7 +28,8 @@ use crate::project::{Project, Sequence};
 use crate::report::{FrameLocation, FrameSource, FrameSpan, RenderReport, SourceSide, frame_edge};
 use crate::time::{Seconds, format_seconds, rational_ser, secs_f64};
 use crate::timeline::{
-    Clip, CropPass, CropWindow, Effect, Segment, TransitionSource, crop_passes, offset_of_source,
+    Clip, CropPass, CropWindow, Effect, Segment, TransitionSource, clamp_crop_window, crop_passes,
+    offset_of_source,
 };
 
 fn default_move_pct() -> f64 {
@@ -1069,7 +1070,7 @@ fn check_work_in_frame(ctx: &Ctx<'_>, mut out: CheckOutcome, margin: f64) -> Che
                     .iter()
                     .rev()
                     .find(|pass| pass.start <= from)
-                    .map(|pass| vec![pass.window_at(from)])
+                    .map(|pass| vec![clamp_crop_window(pass.window_at(from))])
                     .unwrap_or_default()
             } else {
                 let mut windows = Vec::new();
@@ -1079,8 +1080,8 @@ fn check_work_in_frame(ctx: &Ctx<'_>, mut out: CheckOutcome, margin: f64) -> Che
                     if b <= a {
                         continue;
                     }
-                    windows.push(pass.window_at(a));
-                    windows.push(pass.window_at(b));
+                    windows.push(clamp_crop_window(pass.window_at(a)));
+                    windows.push(clamp_crop_window(pass.window_at(b)));
                 }
                 windows
             };
@@ -1351,7 +1352,7 @@ fn check_subject_in_frame(
                     .iter()
                     .rev()
                     .find(|pass| pass.start <= at)
-                    .map(|pass| pass.window_at(at))
+                    .map(|pass| clamp_crop_window(pass.window_at(at)))
                 {
                     Some(window) if window.w > 0.0 && window.h > 0.0 => window,
                     _ => {
@@ -4061,6 +4062,33 @@ mod tests {
         );
         assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
         assert!(outcome.detail.unwrap().contains("x 0.0"));
+    }
+
+    #[test]
+    fn work_in_frame_clamps_a_full_width_head_ramp() {
+        // Base w=100, next key w=10: the renderer has no travel (cap 0), so x
+        // stays pinned at 0. The raw pass window at 0.5 s is x=45,w=100; an
+        // unclamped margin check (0%) would reject it even though the render
+        // is still the full frame.
+        let project = with_crop(Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            keys: vec![key(1, 90.0, 0.0, 10.0, 100.0)],
+        });
+        let report = report(&[(150, shot(1, 1))]);
+        let outcome = evaluate(
+            &project,
+            &report,
+            &expectation(
+                Expectation::WorkInFrame { margin_pct: 0.0 },
+                1,
+                Seconds::new(1, 2),
+                Seconds::new(1, 2),
+            ),
+        );
+        assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
     }
 
     #[test]

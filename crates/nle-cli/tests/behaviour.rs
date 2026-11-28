@@ -8,6 +8,7 @@
 mod common;
 
 use std::fs;
+use std::process::Command;
 
 use common::*;
 
@@ -1910,18 +1911,21 @@ fn a_keyed_crop_moves_between_passes() {
     s.ok(&["init", "--force"]);
     s.ok(&["import", "red.mp4"]);
     s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
-    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "100"]);
+    // A same-size head ramp: the window starts at the left edge and reaches
+    // the key's position exactly when the key's pass starts. A full-width
+    // base (w=100) has no travel and would stay pinned at 0.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
     s.ok(&[
         "effect", "crop", "--clip", "1", "--at", "1", "--x", "50", "--w", "50",
     ]);
 
     s.export("keyed.mp4");
     assert_eq!(s.frame_count("keyed.mp4"), 60, "2 s at 30 fps");
-    // The lead-in keeps the authored full-size window from frame 0.
+    // The lead-in keeps the authored window from frame 0.
     let first = s.px_at("keyed.mp4", 0.0, 2, 120);
     assert!(
         first[0] > 200 && first[1] < 20 && first[2] < 20,
-        "frame 0 is full width: {first:?}"
+        "frame 0 keeps the authored window: {first:?}"
     );
     // Before the key, the window starts at the left edge and slides right;
     // by 0.5 s it already masks the left quarter.
@@ -1938,6 +1942,179 @@ fn a_keyed_crop_moves_between_passes() {
         kept[0] > 200 && kept[1] < 20 && kept[2] < 20,
         "the keyed window keeps picture: {kept:?}"
     );
+}
+
+/// A size-step pass keeps the earlier key's width while x moves toward a
+/// narrower next key, so the renderer clamps x at `100 - w` before the key.
+/// A tail cut must synthesize that crossing key: otherwise its left ramp
+/// clamps at the cut instead, and frames well before the cut change.
+#[test]
+fn a_tail_cut_synthesizes_cap_crossings() {
+    let s = Sandbox::new();
+    // Horizontal variation makes the moving crop edge visible per frame.
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=30:duration=2.2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            "ramp.mp4",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "testsrc2 generation failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "ramp.mp4"]);
+    s.ok(&["add", "ramp.mp4", "--in", "0", "--out", "2.2"]);
+    // Base 0→90 over [0, 2): x hits the 50% cap at 10/9 s, while the key at
+    // 2 s shrinks the window to 10%.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "2", "--x", "90", "--w", "10",
+    ]);
+
+    // Lossless so the PSNR measures the crop window, not x264's prediction
+    // difference between one pass and two concatenated ones.
+    s.ok(&["export", "-o", "whole.mp4", "--crf", "0"]);
+    s.ok(&["split", "--at", "1.6"]);
+    s.ok(&["export", "-o", "split.mp4", "--crf", "0"]);
+    let whole_frames = s.frame_count("whole.mp4");
+    assert_eq!(
+        s.frame_count("split.mp4"),
+        whole_frames,
+        "a frame-aligned crossing must not grow the export"
+    );
+    // The cut at 1.6 s is frame 48: every frame before it must match the
+    // un-cut render, not just samples around the crossing.
+    for frame in 0..48 {
+        let psnr = frame_psnr(&s, "whole.mp4", "split.mp4", frame);
+        assert!(
+            psnr >= 60.0,
+            "frame {frame} before the cut must match the un-cut render, \
+             got {psnr:.2} dB"
+        );
+    }
+    // The right half re-bases onto the cut and keeps animating after it.
+    let psnr = frame_psnr(&s, "whole.mp4", "split.mp4", 54);
+    assert!(
+        psnr >= 60.0,
+        "the frame after the cut must still match, got {psnr:.2} dB"
+    );
+}
+
+/// The same cut at 24 fps, with no cap crossing at all: the cut window itself
+/// is sampled into an f64 key (x ≈ 31.67%), and an ulp below the whole pass's
+/// integer pixel made the crop filter truncate a frame early.
+#[test]
+fn a_tail_cut_synthesizes_cap_crossings_at_24fps() {
+    let s = Sandbox::new();
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=24:duration=2.2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            "ramp24.mp4",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "testsrc2 generation failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    s.ok(&["init", "--force"]);
+    let mut project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    project["sequences"][0]["fps"] = serde_json::json!("24/1");
+    s.write(P, &serde_json::to_string_pretty(&project).unwrap());
+    s.ok(&["import", "ramp24.mp4"]);
+    s.ok(&["add", "ramp24.mp4", "--in", "0", "--out", "2.2"]);
+    // Base x=0,w=50 toward x=40,w=50: same size, so x never reaches the cap.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "2", "--x", "40", "--w", "50",
+    ]);
+
+    s.ok(&["export", "-o", "whole24.mp4", "--crf", "0"]);
+    s.ok(&["split", "--at", "1.6"]);
+    s.ok(&["export", "-o", "split24.mp4", "--crf", "0"]);
+    let whole_frames = s.frame_count("whole24.mp4");
+    assert_eq!(
+        s.frame_count("split24.mp4"),
+        whole_frames,
+        "a 24 fps cut must not grow the export"
+    );
+    // 1.6 s snaps to frame 38 at 24 fps (19/12 s).
+    for frame in 0..38 {
+        let psnr = frame_psnr(&s, "whole24.mp4", "split24.mp4", frame);
+        assert!(
+            psnr >= 60.0,
+            "frame {frame} before the 24 fps cut must match, got {psnr:.2} dB"
+        );
+    }
+    let psnr = frame_psnr(&s, "whole24.mp4", "split24.mp4", 42);
+    assert!(
+        psnr >= 60.0,
+        "the frame after the 24 fps cut must still match, got {psnr:.2} dB"
+    );
+}
+
+#[test]
+fn a_full_width_head_ramp_has_no_travel_and_stays_pinned() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    // A w=100 pass leaves no travel, so the raw x ramp toward the 10%-wide
+    // key must not slide the full-width window off the canvas.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "100"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "1", "--x", "50", "--w", "50",
+    ]);
+    s.export("pinned.mp4");
+    for (x, label) in [
+        (20, "the full-width head ramp stays pinned at the left edge"),
+        (300, "the full-width head ramp still reaches the right edge"),
+    ] {
+        let got = s.px_at("pinned.mp4", 0.5, x, 120);
+        assert!(
+            got[0] > 200 && got[1] < 20 && got[2] < 20,
+            "{label}: {got:?}"
+        );
+    }
 }
 
 #[test]
