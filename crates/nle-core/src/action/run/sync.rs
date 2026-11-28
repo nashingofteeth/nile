@@ -1,0 +1,200 @@
+//! Sync planning for edits on the base video track — the master sequence.
+//!
+//! A length change there shifts or removes the same span on every other
+//! track. Planning lives apart from the executor because it is a small pure
+//! algorithm (snapshot the track, diff its prefix sums) with its own error
+//! classification, and tests exercise it without a history or a register.
+
+use crate::edit::{self, EditError, EditOp, History};
+use crate::project::{Project, ProjectError};
+use crate::time::{Seconds, checked_sub, grid_time, secs_f64};
+use crate::timeline::{MAX_TIMELINE_SECONDS, Track, TrackKind};
+
+use super::super::{Outcome, track_label};
+use super::apply;
+
+/// Whether `track` is the first video track — the timeline's master
+/// sequence. Only inserts there ripple the other tracks; overlays and audio
+/// beds stay where they were put.
+pub(super) fn is_base_video_track(project: &Project, track: usize) -> bool {
+    project
+        .timeline
+        .tracks
+        .iter()
+        .position(|t| t.kind == TrackKind::Video)
+        == Some(track)
+}
+
+/// The shift a base-track edit causes on every other track: the old timeline
+/// position where the track's length changes and the signed delta. Comparing
+/// exact segment snapshots absorbs transition-handle restoration: the net
+/// delta is what followers move by.
+pub(crate) fn track_shift(
+    old: &Track,
+    new: &Track,
+) -> Result<Option<(Seconds, Seconds)>, EditError> {
+    let mut prefix = 0;
+    while prefix < old.segments.len()
+        && prefix < new.segments.len()
+        && old.segments[prefix] == new.segments[prefix]
+    {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < old.segments.len().saturating_sub(prefix)
+        && suffix < new.segments.len().saturating_sub(prefix)
+        && old.segments[old.segments.len() - 1 - suffix]
+            == new.segments[new.segments.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    // The old track is validated, but the edit's intermediate `new` track may
+    // hold a prefix sum that the exact rational can't represent (a one-frame
+    // transition at an extreme fps). Refuse the whole edit with a typed
+    // `TooLong` instead of panicking inside `Ratio`.
+    let precise = || EditError::TooLong(MAX_TIMELINE_SECONDS);
+    let old_end = old
+        .checked_start_of(old.segments.len() - suffix)
+        .ok_or_else(precise)?;
+    let new_end = new
+        .checked_start_of(new.segments.len() - suffix)
+        .ok_or_else(precise)?;
+    let delta = checked_sub(&new_end, &old_end).ok_or_else(precise)?;
+    if delta == Seconds::from_integer(0) {
+        Ok(None)
+    } else {
+        Ok(Some((old_end, delta)))
+    }
+}
+
+/// Classify a sync-planning error. A missing clip id is fatal — the base edit
+/// already committed to a split, so skipping it would land a half-synced
+/// timeline. Any other unrepresentable boundary just leaves that track local.
+fn sync_error(error: EditError, skip: impl FnOnce(&EditError) -> String) -> SyncError {
+    if matches!(&error, EditError::Project(ProjectError::IdExhausted(..))) {
+        SyncError::Fatal(error)
+    } else {
+        SyncError::Skip(skip(&error))
+    }
+}
+
+/// Shift every other track by the base edit's delta. Growth inserts a gap;
+/// shrink removes the span `[at + delta, at)`.
+fn shift_other_tracks(
+    project: &Project,
+    except: usize,
+    at: Seconds,
+    delta: Seconds,
+    next_id: &mut Option<u32>,
+) -> Result<Vec<EditOp>, SyncError> {
+    if delta > Seconds::from_integer(0) {
+        return edit::ripple_other_tracks(project, except, secs_f64(&at), delta, next_id)
+            .map_err(|e| sync_error(e, |e| e.to_string()));
+    }
+    let zero = Seconds::from_integer(0);
+    let start = {
+        let s = at + delta;
+        if s < zero { zero } else { s }
+    };
+    let mut ops = Vec::new();
+    for (ti, tr) in project.timeline.tracks.iter().enumerate() {
+        if ti == except || tr.segments.is_empty() || tr.end() <= start {
+            continue;
+        }
+        let batch = edit::remove_span_on(project, ti, start, at, next_id).map_err(|e| {
+            let label = track_label(project, ti);
+            sync_error(e, |e| format!("{label}: {e}"))
+        })?;
+        ops.extend(batch.ops);
+    }
+    Ok(ops)
+}
+
+/// The first free clip id once `batch` has been applied, or `None` when the
+/// id space is full. The base edit draws ids from the project counter when it
+/// is planned, so the sync ripple must start above them — otherwise a split on
+/// another track reuses an id the base edit just handed out, and a
+/// clip-addressed action (`--clip`, `x`, extend) resolves to the wrong track.
+///
+/// `None` is not an error here: a sync that only shifts/removes (or inserts a
+/// gap at a boundary) consumes no id. Only a sync split that actually takes one
+/// later turns the full space into `IdExhausted`.
+pub(super) fn next_id_after(
+    project: &Project,
+    batch: &edit::Batch,
+) -> Result<Option<u32>, EditError> {
+    let mut after = project.clone();
+    for op in &batch.ops {
+        op.apply(&mut after)?;
+    }
+    Ok(after.next_clip_id().ok())
+}
+
+/// Why the base edit's sync ripple could not be planned. `Skip` is the
+/// documented "that track stays local" case (a boundary a sync can't cut);
+/// `Fatal` means the edit's own length is not representable exactly, so the
+/// whole edit is refused with a typed error rather than landing half-applied.
+enum SyncError {
+    Skip(String),
+    Fatal(EditError),
+}
+
+/// Compute the sync ops for a base-track batch. `growth_at` overrides the
+/// shift point for an edit that grows (extend's armed edge, a gap insert);
+/// shrink always removes at the end of the changed region.
+fn sync_ops(
+    project: &Project,
+    track: usize,
+    batch: &edit::Batch,
+    growth_at: Option<f64>,
+) -> Result<Vec<EditOp>, SyncError> {
+    let old = project
+        .timeline
+        .track(track)
+        .ok_or_else(|| SyncError::Skip(format!("track {} not found", track + 1)))?;
+    let mut after = project.clone();
+    for op in &batch.ops {
+        op.apply(&mut after)
+            .map_err(|e| SyncError::Skip(e.to_string()))?;
+    }
+    let new = after
+        .timeline
+        .track(track)
+        .ok_or_else(|| SyncError::Skip(format!("track {} not found", track + 1)))?;
+    let Some((at, delta)) = track_shift(old, new).map_err(SyncError::Fatal)? else {
+        return Ok(Vec::new());
+    };
+    let at = if delta > Seconds::from_integer(0) {
+        growth_at
+            .map(|g| grid_time(project.fps.as_ref(), g))
+            .unwrap_or(at)
+    } else {
+        at
+    };
+    let mut next = after.next_clip_id().ok();
+    shift_other_tracks(project, track, at, delta, &mut next)
+}
+
+/// Apply a batch, extending it with the other-track shift when the target is
+/// the base video track. A sync that cannot be expressed (a transition
+/// boundary on another track) leaves that track local and says so; the base
+/// edit still lands.
+pub(super) fn apply_synced(
+    project: &mut Project,
+    history: &mut History,
+    track: usize,
+    mut batch: edit::Batch,
+    from: f64,
+    growth_at: Option<f64>,
+) -> Result<Outcome, EditError> {
+    if is_base_video_track(project, track) {
+        match sync_ops(project, track, &batch, growth_at) {
+            Ok(ops) => batch.ops.extend(ops),
+            Err(SyncError::Skip(reason)) => {
+                batch.desc.push_str(&format!(" — sync skipped: {reason}"));
+            }
+            Err(SyncError::Fatal(e)) => return Err(e),
+        }
+    }
+    apply(project, history, batch, from)
+}

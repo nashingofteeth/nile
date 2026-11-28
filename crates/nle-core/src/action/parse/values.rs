@@ -1,0 +1,190 @@
+//! Shared value parsers: flags into numbers, times and targets.
+//!
+//! Every verb family reads the same `--at`/`--track`/`--seg` vocabulary, so
+//! the defaults, the 1-based track rule and the "exactly one target" check
+//! live here rather than being repeated per family.
+
+use crate::time::{Seconds, parse_signed_time, secs_f64};
+
+use super::super::Target;
+use super::{Flags, ParseDefaults, ParseError};
+
+pub(super) fn opt_time(f: &mut Flags, name: &str) -> Result<Option<f64>, ParseError> {
+    match f.take(name) {
+        Some(v) => parse_pos(&v).map(Some),
+        None => Ok(None),
+    }
+}
+
+pub(super) fn opt_usize(f: &mut Flags, name: &str) -> Result<Option<usize>, ParseError> {
+    match f.take(name) {
+        Some(v) => v
+            .parse::<usize>()
+            .map(Some)
+            .map_err(|_| ParseError::Invalid(format!("--{name} expects a number, got {v:?}"))),
+        None => Ok(None),
+    }
+}
+
+pub(super) fn opt_u32(f: &mut Flags, name: &str) -> Result<Option<u32>, ParseError> {
+    match f.take(name) {
+        Some(v) => v
+            .parse::<u32>()
+            .map(Some)
+            .map_err(|_| ParseError::Invalid(format!("--{name} expects a number, got {v:?}"))),
+        None => Ok(None),
+    }
+}
+
+/// A signed count (`--tolerance-frames`, `--min-frames`). `i64`, because the
+/// model's tolerance fields are `i64` and a negative is a payload the check
+/// validation refuses with its own message.
+pub(super) fn opt_i64(f: &mut Flags, name: &str) -> Result<Option<i64>, ParseError> {
+    match f.take(name) {
+        Some(v) => v
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| ParseError::Invalid(format!("--{name} expects a number, got {v:?}"))),
+        None => Ok(None),
+    }
+}
+
+/// A percentage or fraction (`--max-move`, `--margin`, `--min-coverage`).
+pub(super) fn opt_f64(f: &mut Flags, name: &str) -> Result<Option<f64>, ParseError> {
+    match f.take(name) {
+        Some(v) => v
+            .parse::<f64>()
+            .map(Some)
+            .map_err(|_| ParseError::Invalid(format!("--{name} expects a number, got {v:?}"))),
+        None => Ok(None),
+    }
+}
+
+/// Inclusive whole-segment range: `--from-seg A --to-seg B` (0-based, as
+/// printed by `nile show`). Both or neither; the two forms are validated by
+/// the caller.
+pub(super) fn opt_seg_range(
+    f: &mut Flags,
+    usage: &str,
+) -> Result<Option<(usize, usize)>, ParseError> {
+    let from = opt_usize(f, "from-seg")?;
+    let to = opt_usize(f, "to-seg")?;
+    match (from, to) {
+        (None, None) => Ok(None),
+        (Some(a), Some(b)) if a <= b => Ok(Some((a, b))),
+        (Some(_), Some(_)) => Err(ParseError::Invalid(format!(
+            "{usage}: --from-seg must not be greater than --to-seg"
+        ))),
+        _ => Err(ParseError::Invalid(format!(
+            "{usage}: pass both --from-seg and --to-seg for a range"
+        ))),
+    }
+}
+
+/// A range cannot be mixed with a single-target selector.
+pub(super) fn reject_target_flags(f: &mut Flags, usage: &str) -> Result<(), ParseError> {
+    let at = opt_time(f, "at")?;
+    let clip = opt_u32(f, "clip")?;
+    let seg = opt_usize(f, "seg")?;
+    if at.is_some() || clip.is_some() || seg.is_some() {
+        return Err(ParseError::Invalid(format!(
+            "{usage}: use --from-seg/--to-seg or --at/--clip/--seg, not both"
+        )));
+    }
+    Ok(())
+}
+
+/// Exact rational seconds for a model time (no float round-trip).
+pub(super) fn parse_exact(s: &str) -> Result<Seconds, ParseError> {
+    parse_signed_time(s).map_err(|e| ParseError::Invalid(format!("invalid time {s:?} ({e})")))
+}
+
+/// Seconds or timecode, optionally negative (a gap head reaches back
+/// past time 0).
+pub(super) fn parse_pos(s: &str) -> Result<f64, ParseError> {
+    parse_signed_time(s)
+        .map(|t| secs_f64(&t))
+        .map_err(|e| ParseError::Invalid(format!("invalid time {s:?} ({e})")))
+}
+
+/// `--at T`, falling back to the front-end's playhead default.
+pub(super) fn parse_at(f: &mut Flags, d: &ParseDefaults) -> Result<f64, ParseError> {
+    match opt_time(f, "at")? {
+        Some(t) => Ok(t),
+        None => {
+            d.at.ok_or_else(|| ParseError::Invalid("no position given — pass --at T".to_string()))
+        }
+    }
+}
+
+/// `--at`/`--clip`/`--seg` — exactly one, falling back to the front-end's
+/// defaults (`--at` → playhead, `--clip` → clip under it).
+pub(super) fn parse_target(
+    f: &mut Flags,
+    d: &ParseDefaults,
+    usage: &str,
+) -> Result<Target, ParseError> {
+    let at = opt_time(f, "at")?;
+    let clip = opt_u32(f, "clip")?;
+    let seg = opt_usize(f, "seg")?;
+    let given = [at.is_some(), clip.is_some(), seg.is_some()]
+        .iter()
+        .filter(|g| **g)
+        .count();
+    if given > 1 {
+        return Err(ParseError::Invalid(format!(
+            "use only one of --at/--clip/--seg — {usage}"
+        )));
+    }
+    if let Some(t) = at {
+        return Ok(Target::At(t));
+    }
+    if let Some(c) = clip {
+        return Ok(Target::Clip(c));
+    }
+    if let Some(s) = seg {
+        return Ok(Target::Segment(s));
+    }
+    if let Some(t) = d.at {
+        return Ok(Target::At(t));
+    }
+    if let Some(c) = d.clip {
+        return Ok(Target::Clip(c));
+    }
+    Err(ParseError::Invalid(format!(
+        "no position given — pass --at T, --clip N, or --seg N ({usage})"
+    )))
+}
+
+/// `--track N` (1-based, matching `nile track ls` and the v1/a1 labels),
+/// defaulting to the front-end's active track.
+pub(super) fn parse_track(f: &mut Flags, d: &ParseDefaults) -> Result<usize, ParseError> {
+    match opt_usize(f, "track")? {
+        Some(n) => zero_based(n, "--track"),
+        None => Ok(d.track),
+    }
+}
+
+/// A 1-based CLI index → 0-based model index.
+pub(super) fn zero_based(n: usize, what: &str) -> Result<usize, ParseError> {
+    if n >= 1 {
+        Ok(n - 1)
+    } else {
+        Err(ParseError::Invalid(format!("{what} is 1-based, got {n}")))
+    }
+}
+
+/// A speed percentage: `100` = normal, `50` = half, `200` = double. Returns
+/// the model's rate (`percent / 100`, so 1 = normal).
+pub(super) fn parse_rate(s: &str) -> Result<Seconds, ParseError> {
+    let bad = || ParseError::Invalid(format!("invalid speed {s:?} (try 100, 200, or 50)"));
+    let percent: f64 = s.parse().map_err(|_| bad())?;
+    if !percent.is_finite() || percent <= 0.0 {
+        return Err(ParseError::Invalid(format!(
+            "speed must be positive (got {s:?})"
+        )));
+    }
+    Seconds::approximate_float(percent / 100.0)
+        .filter(|r| *r > Seconds::from_integer(0))
+        .ok_or_else(bad)
+}

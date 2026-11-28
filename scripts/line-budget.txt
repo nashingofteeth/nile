@@ -16,9 +16,6 @@ crates/nle-cli/src/tui/tests/command.rs 1154
 crates/nle-cli/src/tui/tests/render.rs 1180
 crates/nle-cli/tests/hostile.rs 1825
 crates/nle-cli/tests/serve.rs 2051
-crates/nle-core/src/action/mod.rs 1179
-crates/nle-core/src/action/parse.rs 1133
-crates/nle-core/src/action/tests/run.rs 1383
 crates/nle-ffmpeg/src/graph.rs 1695
 crates/nle-ffmpeg/src/sampling.rs 1977
 crates/nle-protocol/tests/wire.rs 1593
