@@ -1,0 +1,102 @@
+use super::*;
+use std::process::Command;
+
+use nle_core::VideoSettings;
+use nle_core::timeline::{Clip as TimelineClip, Gap as TimelineGap, Segment as TimelineSegment};
+
+#[test]
+fn a_continuous_audio_master_is_cached() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path().join("audio-source.mp4");
+    let status = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=320x240:r=30:d=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ])
+        .arg(&media)
+        .status()
+        .unwrap();
+    assert!(status.success(), "generate test media");
+
+    let probe = nle_ffmpeg::probe(&media).unwrap();
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let (asset, _) = p.add_asset(media, probe).expect("asset");
+    p.timeline.tracks[0].segments = vec![
+        TimelineSegment::Clip(TimelineClip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(1),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::new(1, 2),
+        }),
+    ];
+    let project_path = dir.path().join("nile.json");
+    let build = build_composite_preview_with(&p, &project_path, &mut |_, _, _| {}).unwrap();
+    let audio = build.audio.expect("audio master");
+    assert!(audio.is_file(), "{}", audio.display());
+    assert!(nle_ffmpeg::probe(&audio).unwrap().has_audio());
+    // The master's name is its versioned key, so a filter-graph bump
+    // orphans this render instead of serving stale audio.
+    let key = audio_hash(&p);
+    assert_eq!(
+        audio
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(str::to_owned),
+        Some(format!("{key:016x}.m4a")),
+        "the master's name is its key"
+    );
+    assert_eq!(
+        key,
+        audio_hash_for(&p, AUDIO_PREVIEW_VERSION),
+        "audio_hash uses the constant"
+    );
+    assert_ne!(
+        key,
+        audio_hash_for(&p, AUDIO_PREVIEW_VERSION + 1),
+        "the preview version is part of the key"
+    );
+    let again = build_composite_preview_with(&p, &project_path, &mut |_, _, _| {}).unwrap();
+    assert_eq!(again.audio, Some(audio), "the master is cached");
+
+    // A clean cut has no seam to hide, so the EDL's own audio is enough —
+    // until audio post shapes the whole programme, which needs the master.
+    p.timeline.tracks[0]
+        .segments
+        .retain(|seg| !matches!(seg, TimelineSegment::Gap { .. }));
+    let clean = build_composite_preview_with(&p, &project_path, &mut |_, _, _| {}).unwrap();
+    assert!(clean.audio.is_none(), "no seam and no audio post");
+    p.audio.normalize = true;
+    let post = build_composite_preview_with(&p, &project_path, &mut |_, _, _| {}).unwrap();
+    assert!(
+        post.audio.is_some_and(|path| path.is_file()),
+        "an active audio setting needs the continuous master"
+    );
+}
