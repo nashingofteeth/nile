@@ -10,16 +10,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::time::{Seconds, parse_rate, parse_time};
 
+/// An ffprobe report, kept as typed data so the project file is self-describing.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RawProbe {
+    /// Every stream the container reports.
     #[serde(default)]
     pub streams: Vec<RawStream>,
+    /// Container-level metadata.
     #[serde(default)]
     pub format: RawFormat,
 }
 
+/// Container-level fields from an ffprobe report. Numeric values stay strings
+/// because that is what ffprobe emits; callers reparse them into exact types.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RawFormat {
+    /// Comma-joined container name(s), e.g. `mov,mp4,m4a,3gp,3g2,mj2`.
     #[serde(default)]
     pub format_name: String,
     /// Seconds as a string ("12.500000") — ffprobe's quirk, we reparse.
@@ -35,48 +41,60 @@ pub struct RawFormat {
     pub tags: Option<BTreeMap<String, String>>,
 }
 
+/// One stream from an ffprobe report. Fields not relevant to the codec stay
+/// `None`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RawStream {
+    /// Stream index within the container.
     pub index: u32,
     /// "video" | "audio" | "subtitle" | "data"
     pub codec_type: Option<String>,
     /// "h264", "aac", ...
     pub codec_name: Option<String>,
+    /// Codec profile, e.g. "High".
     pub profile: Option<String>,
-    // video
+    /// Video width in pixels.
     pub width: Option<u32>,
+    /// Video height in pixels.
     pub height: Option<u32>,
     /// Frame rate as a fraction, e.g. "30000/1001".
     pub r_frame_rate: Option<String>,
+    /// Pixel format, e.g. "yuv420p".
     pub pix_fmt: Option<String>,
-    // audio
     /// Samples per second as a string ("48000").
     pub sample_rate: Option<String>,
+    /// Audio channel count.
     pub channels: Option<u32>,
+    /// Audio channel layout, e.g. "stereo".
     pub channel_layout: Option<String>,
-    // either
+    /// Stream bit rate (bits/second) as a string.
     pub bit_rate: Option<String>,
 }
 
 impl RawProbe {
+    /// The first stream whose `codec_type` equals `kind` ("video"/"audio").
     pub fn stream_of_kind(&self, kind: &str) -> Option<&RawStream> {
         self.streams
             .iter()
             .find(|s| s.codec_type.as_deref() == Some(kind))
     }
 
+    /// The first video stream, if any.
     pub fn video(&self) -> Option<&RawStream> {
         self.stream_of_kind("video")
     }
 
+    /// The first audio stream, if any.
     pub fn audio(&self) -> Option<&RawStream> {
         self.stream_of_kind("audio")
     }
 
+    /// Whether the probe reports a video stream.
     pub fn has_video(&self) -> bool {
         self.video().is_some()
     }
 
+    /// Whether the probe reports an audio stream.
     pub fn has_audio(&self) -> bool {
         self.audio().is_some()
     }

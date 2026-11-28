@@ -10,14 +10,19 @@ use thiserror::Error;
 use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub};
 use crate::timeline::{Segment, Track};
 
+/// Why a time map or span could not be built or evaluated.
 #[derive(Debug, Error, PartialEq)]
 pub enum TimeMapError {
+    /// A span's timeline or source range is empty or reversed.
     #[error("time-map span is empty or reversed")]
     EmptySpan,
+    /// Two spans overlap, or the list is not in timeline order.
     #[error("time-map spans overlap or are out of order")]
     Overlap,
+    /// Exact rational arithmetic overflowed.
     #[error("time-map arithmetic overflow")]
     Overflow,
+    /// The track mixes assets, so it has no single source axis.
     #[error("a track mixes assets; build one map per asset or use a MediaGroup")]
     MixedAssets,
 }
@@ -35,6 +40,11 @@ pub struct TimeSpan {
 }
 
 impl TimeSpan {
+    /// Build a span mapping `[timeline_start, timeline_end)` linearly onto
+    /// `[source_start, source_end)`, computing the source/timeline scale.
+    ///
+    /// Fails with [`TimeMapError::EmptySpan`] for an empty/reversed range and
+    /// [`TimeMapError::Overflow`] when the scale is not representable.
     pub fn new(
         timeline_start: Seconds,
         timeline_end: Seconds,
@@ -57,10 +67,12 @@ impl TimeSpan {
         })
     }
 
+    /// The half-open timeline range `[start, end)`.
     pub fn timeline(&self) -> (Seconds, Seconds) {
         (self.timeline_start, self.timeline_end)
     }
 
+    /// The half-open source range `[start, end)`.
     pub fn source(&self) -> (Seconds, Seconds) {
         (self.source_start, self.source_end)
     }
@@ -93,6 +105,8 @@ pub struct TimeMap {
 }
 
 impl TimeMap {
+    /// Build a map from spans that must already be in order. Adjacent spans
+    /// are allowed; overlapping ones are [`TimeMapError::Overlap`].
     pub fn new(spans: Vec<TimeSpan>) -> Result<Self, TimeMapError> {
         for pair in spans.windows(2) {
             if pair[0].timeline_end > pair[1].timeline_start {
@@ -102,10 +116,12 @@ impl TimeMap {
         Ok(Self { spans })
     }
 
+    /// The spans, in timeline order.
     pub fn spans(&self) -> &[TimeSpan] {
         &self.spans
     }
 
+    /// Whether the map has no spans (everything is a gap).
     pub fn is_empty(&self) -> bool {
         self.spans.is_empty()
     }
