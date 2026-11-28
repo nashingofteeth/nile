@@ -1,0 +1,1508 @@
+use super::*;
+
+use crate::cmd::detect::{append_spans, snap_fps_for};
+use crate::cmd::import::match_asset;
+use crate::cmd::project::show_report;
+use std::path::Path;
+
+use nle_core::Edge;
+use nle_core::timeline::{Clip, Gap, Segment, TrackKind};
+use nle_core::{Action, GapLen, Project, Target};
+
+/// Every catalog action is reachable from the CLI — through the same
+/// [`to_action`] mapping `main` dispatches with. A new `Action`
+/// variant without a CLI spelling fails this.
+#[test]
+fn every_action_is_reachable_from_the_cli() {
+    let cmds = [
+        Cmd::TrimIn {
+            at: "1".into(),
+            track: 1,
+            ripple: false,
+        },
+        Cmd::TrimOut {
+            at: "1".into(),
+            track: 1,
+            ripple: false,
+        },
+        Cmd::Split {
+            at: "1".into(),
+            track: 1,
+        },
+        Cmd::Gap {
+            at: "1".into(),
+            frames: Some(3),
+            dur: None,
+            track: 1,
+        },
+        Cmd::Delete {
+            at: Some("1".into()),
+            clip: None,
+            seg: None,
+            from_seg: None,
+            to_seg: None,
+            track: 1,
+            ripple: false,
+        },
+        Cmd::Delete {
+            at: None,
+            clip: None,
+            seg: None,
+            from_seg: Some(1),
+            to_seg: Some(2),
+            track: 1,
+            ripple: false,
+        },
+        Cmd::Yank {
+            at: Some("1".into()),
+            clip: None,
+            seg: None,
+            from_seg: None,
+            to_seg: None,
+            track: 1,
+        },
+        Cmd::Yank {
+            at: None,
+            clip: None,
+            seg: None,
+            from_seg: Some(1),
+            to_seg: Some(2),
+            track: 1,
+        },
+        Cmd::Paste {
+            at: "1".into(),
+            track: 1,
+            ripple: false,
+            range: false,
+        },
+        Cmd::Paste {
+            at: "1".into(),
+            track: 1,
+            ripple: false,
+            range: true,
+        },
+        Cmd::Speed {
+            id: 1,
+            rate: "2".into(),
+            track: 1,
+        },
+        Cmd::Extend {
+            clip: Some(1),
+            seg: None,
+            at: None,
+            edge: "in".into(),
+            to: "2".into(),
+            track: 1,
+            ripple: false,
+        },
+        Cmd::PurgeStumps { track: None },
+        Cmd::Track {
+            action: TrackCmd::Add {
+                kind: TrackKindArg::Video,
+            },
+        },
+        Cmd::Track {
+            action: TrackCmd::Mute { index: None },
+        },
+        Cmd::Track {
+            action: TrackCmd::Rm { index: 1 },
+        },
+        Cmd::Media {
+            action: MediaCmd::Rm { id: 1 },
+        },
+        Cmd::Undo {},
+        Cmd::Redo {},
+        Cmd::Transition {
+            kind: None,
+            at: "1".into(),
+            frames: Some(3),
+            dur: None,
+            percent: None,
+            track: 1,
+        },
+        Cmd::Effect {
+            kind: "crop".into(),
+            clip: 1,
+            track: 1,
+            index: None,
+            w: None,
+            h: None,
+            x: None,
+            y: None,
+            brightness: None,
+            contrast: None,
+            saturation: None,
+            at: None,
+            path: None,
+        },
+        Cmd::Effect {
+            kind: "crop".into(),
+            clip: 1,
+            track: 1,
+            index: None,
+            w: Some(90.0),
+            h: None,
+            x: Some(10.0),
+            y: None,
+            brightness: None,
+            contrast: None,
+            saturation: None,
+            at: Some("1".into()),
+            path: None,
+        },
+        Cmd::Effect {
+            kind: "rm".into(),
+            clip: 1,
+            track: 1,
+            index: Some(0),
+            w: None,
+            h: None,
+            x: None,
+            y: None,
+            brightness: None,
+            contrast: None,
+            saturation: None,
+            at: None,
+            path: None,
+        },
+        Cmd::Effect {
+            kind: "clear".into(),
+            clip: 1,
+            track: 1,
+            index: None,
+            w: None,
+            h: None,
+            x: None,
+            y: None,
+            brightness: None,
+            contrast: None,
+            saturation: None,
+            at: None,
+            path: None,
+        },
+        Cmd::Annotation {
+            action: AnnotationCmd::Add {
+                text: Some("hi".into()),
+                asset: Some(1),
+                group: None,
+                time: Some("0".into()),
+                timeline: false,
+                at: None,
+                to: None,
+                track: 1,
+                expect: None,
+                tolerance_frames: None,
+                max_move: None,
+                no_hold_size: false,
+                margin: None,
+                min_coverage: None,
+                transcript: None,
+                product: None,
+                label: None,
+                subject_id: None,
+                min_confidence: None,
+                black: false,
+                min_frames: None,
+            },
+        },
+        Cmd::Annotation {
+            action: AnnotationCmd::Add {
+                text: Some("pin".into()),
+                asset: None,
+                group: None,
+                time: None,
+                timeline: true,
+                at: Some("1".into()),
+                to: None,
+                track: 1,
+                expect: None,
+                tolerance_frames: None,
+                max_move: None,
+                no_hold_size: false,
+                margin: None,
+                min_coverage: None,
+                transcript: None,
+                product: None,
+                label: None,
+                subject_id: None,
+                min_confidence: None,
+                black: false,
+                min_frames: None,
+            },
+        },
+        Cmd::Annotation {
+            action: AnnotationCmd::Rm { id: 1 },
+        },
+        Cmd::Annotation {
+            action: AnnotationCmd::Resolve { id: 1 },
+        },
+    ];
+    let mut seen = vec![false; nle_core::action::SLOTS];
+    for cmd in &cmds {
+        let a = to_action(cmd)
+            .unwrap_or_else(|| panic!("{cmd:?} is an edit command"))
+            .unwrap_or_else(|e| panic!("{cmd:?}: {e}"));
+        let s = a.slot();
+        assert!(!seen[s], "{cmd:?} duplicates slot {s}");
+        seen[s] = true;
+    }
+    assert!(seen.iter().all(|&s| s), "CLI-unreachable actions: {seen:?}");
+}
+
+/// Parse one argv through clap into the catalog, exactly as `main` does.
+fn clap_action(argv: &[&str]) -> Action {
+    let mut full = vec!["nile"];
+    full.extend_from_slice(argv);
+    let cli = Cli::try_parse_from(&full).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
+    to_action(&cli.command)
+        .unwrap_or_else(|| panic!("{argv:?} is not an edit command"))
+        .unwrap_or_else(|e| panic!("{argv:?}: {e}"))
+}
+
+/// The three layers a front-end shares: clap's spelling, `to_action`'s
+/// mapping, and the `Action` wire form `nle-protocol` sends. The
+/// slot-reachability test builds `Cmd` values directly, so a mis-wired
+/// long flag (two arguments naming one field) would slip past it.
+#[test]
+fn clap_spellings_survive_the_action_wire_form() {
+    let argv: &[&[&str]] = &[
+        // `--at`, `--track` and `--ripple` in one command.
+        &["trim-in", "--at", "2", "--track", "2", "--ripple"],
+        &["split", "--at", "1.5"],
+        // The three ways to address a segment.
+        &["delete", "--at", "2"],
+        &["delete", "--clip", "7", "--ripple"],
+        &["delete", "--seg", "3"],
+        &["delete", "--from-seg", "1", "--to-seg", "2"],
+        // `--edge out`, and `--edge in` on a clip id.
+        &[
+            "extend", "--seg", "1", "--edge", "out", "--to", "3", "--track", "2",
+        ],
+        &["extend", "--clip", "1", "--edge", "in", "--to", "2"],
+        // The two gap lengths.
+        &["gap", "--at", "1", "--frames", "3"],
+        &["gap", "--at", "1", "--dur", "2.5"],
+        // Speed is a percentage on the CLI, a rate in the model.
+        &["speed", "1", "200"],
+        // One effect's argument set.
+        &[
+            "effect",
+            "eq",
+            "--clip",
+            "1",
+            "--brightness",
+            "0.5",
+            "--saturation",
+            "0.8",
+        ],
+        // One named transition kind.
+        &["transition", "fade", "--at", "3", "--frames", "15"],
+    ];
+    for argv in argv {
+        let action = clap_action(argv);
+        let json = serde_json::to_string(&action).expect("serialize the action");
+        let back: Action = serde_json::from_str(&json).expect("deserialize the action");
+        assert_eq!(action, back, "{argv:?} does not survive {json}");
+    }
+    // A defaulted `--track` is track 1, not a distinct spelling.
+    assert_eq!(
+        clap_action(&["split", "--at", "1"]),
+        clap_action(&["split", "--at", "1", "--track", "1"]),
+        "an omitted --track must mean track 1"
+    );
+}
+
+#[test]
+fn speed_is_a_percentage_not_a_ratio() {
+    // The CLI's `speed` argument is a percentage: `1` is 0.01×, never
+    // 1×, and a rational like `3/2` is refused rather than read as 1.5×.
+    let one = parse_speed_arg("1").unwrap();
+    assert_eq!(one, Seconds::new(1, 100));
+    assert_eq!(nle_core::time::format_seconds(&one), "0.01");
+    assert_eq!(parse_speed_arg("100").unwrap(), Seconds::from_integer(1));
+    assert!(
+        parse_speed_arg("3/2").is_err(),
+        "a ratio is not a percentage"
+    );
+}
+
+/// The same argv must mean the same action whether clap parsed it
+/// (through [`to_action`]) or the shared `:cmd` grammar did. The
+/// reachability test builds `Cmd` values directly, so a long flag wired
+/// to the wrong field (`--track` feeding `clip`, say) can still pass it;
+/// this sweep parses one argv per catalog slot both ways with
+/// CLI-equivalent defaults (an omitted `--track` is track 1 → 0 on both
+/// sides; every `--at` is explicit). For every case but `speed` the
+/// `:cmd` line is the argv itself, so the flags cannot drift between the
+/// two lists.
+#[test]
+fn same_flags_parse_identically_in_cli_and_catalog() {
+    let cases: &[&[&str]] = &[
+        &["trim-in", "--at", "2", "--track", "2", "--ripple"],
+        &["trim-out", "--at", "1"],
+        &["split", "--at", "1.5"],
+        &["gap", "--at", "1", "--frames", "3"],
+        &["delete", "--at", "2"],
+        &["yank", "--clip", "7"],
+        &["paste", "--at", "1", "--ripple"],
+        &[
+            "extend", "--seg", "1", "--edge", "out", "--to", "3", "--track", "2",
+        ],
+        &["purge-stumps", "--track", "2"],
+        &["track", "add", "audio"],
+        &["track", "mute", "2"],
+        &["track", "rm", "2"],
+        &["media", "rm", "3"],
+        &["undo"],
+        &["redo"],
+        &["transition", "fade", "--at", "3", "--frames", "15"],
+        &[
+            "effect",
+            "eq",
+            "--clip",
+            "1",
+            "--brightness",
+            "0.5",
+            "--saturation",
+            "0.8",
+        ],
+        &["effect", "rm", "--clip", "1", "--index", "0"],
+        &["effect", "clear", "--clip", "1"],
+        &["delete", "--from-seg", "1", "--to-seg", "2"],
+        &["yank", "--from-seg", "1", "--to-seg", "2"],
+        &["paste", "--range", "--at", "3"],
+        &["annotation", "add", "hi", "--asset", "1", "--time", "0"],
+        &["annotation", "rm", "1"],
+        &["annotation", "resolve", "1"],
+        &["annotation", "add", "hi", "--timeline", "--at", "1"],
+        &[
+            "effect", "crop", "--clip", "1", "--at", "1", "--x", "10", "--w", "90",
+        ],
+    ];
+    let defaults = nle_core::ParseDefaults::default();
+    let mut seen = vec![false; nle_core::action::SLOTS];
+    let mut check = |argv: &[&str], colon: &str| {
+        let cli = clap_action(argv);
+        let catalog = nle_core::action::parse(colon, &defaults)
+            .unwrap_or_else(|e| panic!("{colon:?}: {e}"));
+        assert_eq!(cli, catalog, "{argv:?} and {colon:?} disagree");
+        let slot = cli.slot();
+        assert!(!seen[slot], "{argv:?} duplicates slot {slot}");
+        seen[slot] = true;
+    };
+    for argv in cases {
+        check(argv, &argv.join(" "));
+    }
+    // `speed` is the one slot whose CLI takes the clip id positionally
+    // and the percentage as a second positional; `:cmd` spells the id
+    // `--clip`.
+    check(&["speed", "1", "200"], "speed 200 --clip 1");
+    assert!(seen.iter().all(|&s| s), "uncovered slots: {seen:?}");
+
+    // `:speed --rate` is a deliberate `:cmd` superset of the CLI's
+    // positional percentage (the `R` prompt's spelling); it must mean
+    // the same action, not a second grammar.
+    assert_eq!(
+        nle_core::action::parse("speed --rate 200 --clip 1", &defaults).unwrap(),
+        nle_core::action::parse("speed 200 --clip 1", &defaults).unwrap(),
+        ":speed --rate is the same action as the positional rate"
+    );
+
+    // `nile remove` is the other verb whose CLI spelling differs: its
+    // clip id is positional, and it lands on `Delete`.
+    assert_eq!(
+        clap_action(&["remove", "1", "--ripple"]),
+        nle_core::action::parse("delete --clip 1 --ripple", &defaults).unwrap()
+    );
+    // An omitted `--track` is track 1 on both sides (0 in the model).
+    assert_eq!(
+        clap_action(&["split", "--at", "1"]),
+        nle_core::action::parse("split --at 1", &defaults).unwrap()
+    );
+}
+
+/// The `:cmd` tokenizer's strict-bool list is only a mirror of clap if
+/// every strict clap bool is on it. Walk clap's command tree rather than
+/// write a second hand list: an option with a long spelling and clap's
+/// `SetTrue` action is a strict bool, and a missing one means
+/// `--flag=false` is tokenized as a value (so `take_bool` reads `true`).
+#[test]
+fn every_clap_strict_bool_is_a_strict_colon_bool() {
+    use clap::CommandFactory as _;
+
+    fn long_bools(cmd: &clap::Command, out: &mut Vec<String>) {
+        for arg in cmd.get_arguments() {
+            // Help/version are generated only when the command is built;
+            // positionals have no long spelling, and a value-taking
+            // option (including `--normalize [BOOL]`) is not `SetTrue`.
+            if let Some(long) = arg.get_long()
+                && matches!(arg.get_action(), clap::ArgAction::SetTrue)
+                && !matches!(arg.get_id().as_str(), "help" | "version")
+            {
+                out.push(long.to_string());
+            }
+        }
+        for sub in cmd.get_subcommands() {
+            long_bools(sub, out);
+        }
+    }
+
+    let mut clap_bools = Vec::new();
+    long_bools(&Cli::command(), &mut clap_bools);
+    clap_bools.sort();
+    clap_bools.dedup();
+    for flag in &clap_bools {
+        assert!(
+            nle_core::action::BOOL_FLAGS.contains(&flag.as_str()),
+            "--{flag} is a strict clap bool but missing from BOOL_FLAGS"
+        );
+    }
+    // Size parity catches an entry with no clap twin as well as a vacuous
+    // walk; `--dump` exists only with the `tui` feature.
+    assert_eq!(
+        clap_bools.len(),
+        nle_core::action::BOOL_FLAGS.len() - usize::from(!cfg!(feature = "tui")),
+        "the clap walk and BOOL_FLAGS must name the same flags: {clap_bools:?}"
+    );
+    // `--normalize` is the optional pair (`[BOOL]`), so it takes a value
+    // and must not be treated as strict.
+    assert!(!clap_bools.iter().any(|flag| flag == "normalize"));
+    assert!(!nle_core::action::BOOL_FLAGS.contains(&"normalize"));
+}
+
+/// Clap refuses `--flag=false` for a strict bool; the shared tokenizer
+/// must refuse the same spelling, or the two front-ends disagree about
+/// what a flag means. One valid argv per strict flag: the bare form
+/// parses, the inline form does not.
+#[test]
+fn clap_and_colon_agree_that_strict_bools_take_no_value() {
+    assert!(
+        Cli::try_parse_from(["nile", "paste", "--at", "3", "--range=false"]).is_err(),
+        "clap must refuse an inline value on a strict bool"
+    );
+
+    let cases: &[(&str, &[&str])] = &[
+        ("unset", &["default", "--unset"]),
+        ("force", &["init", "--force"]),
+        ("ripple", &["delete", "--at", "3", "--ripple"]),
+        ("range", &["paste", "--at", "3", "--range"]),
+        ("json", &["show", "--json"]),
+        ("maps", &["show", "--json", "--maps"]),
+        ("append", &["detect-edits", "in.mp4", "--append"]),
+        ("no-gaps", &["detect-edits", "in.mp4", "--no-gaps"]),
+        ("video-only", &["detect-edits", "in.mp4", "--video-only"]),
+        ("list", &["detect-edits", "in.mp4", "--list"]),
+        ("stdio", &["serve", "--stdio"]),
+        (
+            "copy",
+            &[
+                "trim", "in.mp4", "--in", "0", "--out", "1", "-o", "out.mp4", "--copy",
+            ],
+        ),
+        ("dry-run", &["cache", "prune", "--dry-run"]),
+        (
+            "timeline",
+            &["annotation", "add", "hi", "--timeline", "--at", "1"],
+        ),
+        (
+            "no-hold-size",
+            &[
+                "annotation",
+                "add",
+                "--expect",
+                "crop-stable",
+                "--timeline",
+                "--at",
+                "1",
+                "--no-hold-size",
+            ],
+        ),
+        (
+            "black",
+            &[
+                "annotation",
+                "add",
+                "--expect",
+                "absent",
+                "--timeline",
+                "--at",
+                "1",
+                "--black",
+            ],
+        ),
+    ];
+
+    let check = |flag: &str, argv: &[&str]| {
+        assert!(
+            nle_core::action::BOOL_FLAGS.contains(&flag),
+            "--{flag} has no strict-bool entry"
+        );
+        let mut bare = vec!["nile"];
+        bare.extend_from_slice(argv);
+        Cli::try_parse_from(&bare)
+            .unwrap_or_else(|e| panic!("nile {} should parse: {e}", argv.join(" ")));
+
+        let spell = format!("--{flag}");
+        let inline: Vec<String> = argv
+            .iter()
+            .map(|arg| {
+                if *arg == spell {
+                    format!("{spell}=false")
+                } else {
+                    (*arg).to_string()
+                }
+            })
+            .collect();
+        let mut full = vec!["nile".to_string()];
+        full.extend(inline.iter().cloned());
+        assert!(
+            Cli::try_parse_from(&full).is_err(),
+            "clap accepted {spell}=false"
+        );
+        match nle_core::action::split_args(&inline.join(" ")) {
+            Err(nle_core::ParseError::Invalid(msg)) => assert!(
+                msg.contains(&format!("--{flag} takes no value")),
+                "{spell}=false: {msg}"
+            ),
+            _ => panic!("{spell}=false was accepted"),
+        }
+    };
+    for &(flag, argv) in cases {
+        check(flag, argv);
+    }
+    // `edit` exists only with the `tui` feature, so this entry cannot sit
+    // in the shared slice without a `mut` that is unused headless.
+    #[cfg(feature = "tui")]
+    check("dump", &["edit", "--dump"]);
+}
+
+/// Parsing and wire round-tripping are not enough: a flag can survive both
+/// while mapping to the wrong unit or a default. Pin the ambiguous
+/// spellings by value.
+#[test]
+fn clap_spellings_map_to_their_values() {
+    match clap_action(&["speed", "1", "200"]) {
+        Action::SetSpeed { track, clip, rate } => {
+            assert_eq!(track, 0, "track is 0-based in the model");
+            assert_eq!(clip, 1);
+            assert_eq!(rate, Seconds::from_integer(2), "200% is 2×");
+        }
+        other => panic!("speed 200 parsed as {other:?}"),
+    }
+    match clap_action(&["gap", "--at", "1", "--frames", "3"]) {
+        Action::InsertGap { len, .. } => assert_eq!(len, GapLen::Frames(3)),
+        other => panic!("gap --frames parsed as {other:?}"),
+    }
+    // `--dur` is seconds (5/2), never frames.
+    match clap_action(&["gap", "--at", "1", "--dur", "2.5"]) {
+        Action::InsertGap { len, .. } => assert_eq!(len, GapLen::Seconds(2.5)),
+        other => panic!("gap --dur parsed as {other:?}"),
+    }
+    match clap_action(&["transition", "fade", "--at", "3", "--frames", "15"]) {
+        Action::Transition { kind, .. } => {
+            assert_eq!(
+                kind,
+                nle_core::TransitionKind::FadeBlack,
+                "fade is FadeBlack"
+            );
+        }
+        other => panic!("transition fade parsed as {other:?}"),
+    }
+    // The effect's arguments reach the effect, with `contrast` left at its
+    // neutral default rather than dropped.
+    let Action::AddEffect { effect, .. } = clap_action(&[
+        "effect",
+        "eq",
+        "--clip",
+        "1",
+        "--brightness",
+        "0.5",
+        "--saturation",
+        "0.8",
+    ]) else {
+        panic!("effect eq is not an AddEffect");
+    };
+    assert_eq!(
+        effect,
+        nle_core::timeline::Effect::Eq {
+            brightness: 0.5,
+            contrast: 1.0,
+            saturation: 0.8,
+        }
+    );
+
+    // The three addressing flags land on three different target shapes.
+    let target = |argv: &[&str]| match clap_action(argv) {
+        Action::Delete { target, .. } => target,
+        other => panic!("{argv:?} parsed as {other:?}"),
+    };
+    assert_eq!(target(&["delete", "--at", "2"]), Target::At(2.0));
+    assert_eq!(target(&["delete", "--clip", "7"]), Target::Clip(7));
+    assert_eq!(target(&["delete", "--seg", "3"]), Target::Segment(3));
+}
+
+// `nile show` names a clip's effects, in the order the export applies
+// them, so a shell-only session can see what is on a clip.
+#[test]
+fn show_report_names_a_clips_effects() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset(
+            "/media/red.mp4".into(),
+            nle_core::media::RawProbe::default(),
+        )
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(2),
+        speed: Seconds::from_integer(1),
+        effects: vec![
+            nle_core::timeline::Effect::Eq {
+                brightness: 0.0,
+                contrast: 1.0,
+                saturation: 1.0,
+            },
+            nle_core::timeline::Effect::Lut {
+                path: "/luts/warm.cube".into(),
+            },
+        ],
+    })];
+    let report = show_report(&p);
+    assert!(report.contains("· fx: eq, lut"), "{report}");
+}
+
+#[test]
+fn cli_flags_map_to_the_expected_action() {
+    let cmd = Cmd::Delete {
+        at: Some("1.5".into()),
+        clip: None,
+        seg: None,
+        from_seg: None,
+        to_seg: None,
+        track: 2,
+        ripple: true,
+    };
+    assert_eq!(
+        to_action(&cmd).unwrap().unwrap(),
+        Action::Delete {
+            track: 1,
+            target: Target::At(1.5),
+            ripple: true,
+        }
+    );
+    // --dur resolves against the project's frame rate at run time.
+    let cmd = Cmd::Gap {
+        at: "0".into(),
+        frames: None,
+        dur: Some("2".into()),
+        track: 1,
+    };
+    assert_eq!(
+        to_action(&cmd).unwrap().unwrap(),
+        Action::InsertGap {
+            track: 0,
+            at: 0.0,
+            len: GapLen::Seconds(2.0),
+        }
+    );
+    let cmd = Cmd::Annotation {
+        action: AnnotationCmd::Add {
+            text: Some("range".into()),
+            asset: None,
+            group: None,
+            time: None,
+            timeline: true,
+            at: Some("1".into()),
+            to: Some("2".into()),
+            track: 1,
+            expect: None,
+            tolerance_frames: None,
+            max_move: None,
+            no_hold_size: false,
+            margin: None,
+            min_coverage: None,
+            transcript: None,
+            product: None,
+            label: None,
+            subject_id: None,
+            min_confidence: None,
+            black: false,
+            min_frames: None,
+        },
+    };
+    assert_eq!(
+        to_action(&cmd).unwrap().unwrap(),
+        Action::AnnotationAddAt {
+            track: 0,
+            at: 1.0,
+            to: Some(2.0),
+            kind: nle_core::AnnotationKind::Note {
+                text: "range".into(),
+            },
+        }
+    );
+    // Conflicting addressing is refused, not silently picked.
+    let cmd = Cmd::Yank {
+        at: Some("1".into()),
+        clip: Some(3),
+        seg: None,
+        from_seg: None,
+        to_seg: None,
+        track: 1,
+    };
+    assert!(to_action(&cmd).unwrap().is_err());
+
+    let cmd = Cmd::Delete {
+        at: None,
+        clip: None,
+        seg: None,
+        from_seg: Some(1),
+        to_seg: Some(2),
+        track: 2,
+        ripple: false,
+    };
+    assert_eq!(
+        to_action(&cmd).unwrap().unwrap(),
+        Action::DeleteRange {
+            track: 1,
+            start: 1,
+            end: 2,
+        }
+    );
+    let cmd = Cmd::Paste {
+        at: "1.5".into(),
+        track: 2,
+        ripple: false,
+        range: true,
+    };
+    assert_eq!(
+        to_action(&cmd).unwrap().unwrap(),
+        Action::PasteRange { track: 1, at: 1.5 }
+    );
+    // Range forms reject mixed addressing and redundant ripple.
+    let cmd = Cmd::Delete {
+        at: Some("1".into()),
+        clip: None,
+        seg: None,
+        from_seg: Some(0),
+        to_seg: Some(1),
+        track: 1,
+        ripple: false,
+    };
+    assert!(to_action(&cmd).unwrap().is_err());
+    let cmd = Cmd::Paste {
+        at: "1".into(),
+        track: 1,
+        ripple: true,
+        range: true,
+    };
+    assert!(to_action(&cmd).unwrap().is_err());
+}
+
+/// A CLI edit records history — `nile undo` undoes it, and the
+/// playhead attribution comes back with the entry.
+/// Gap lengths are validated with our own message (a negative or zero
+/// length used to fall through to "shorter than one frame").
+#[test]
+fn gap_lengths_are_validated_with_a_clear_message() {
+    let gap = |frames: Option<i64>, dur: Option<&str>| {
+        to_action(&Cmd::Gap {
+            at: "1".into(),
+            frames,
+            dur: dur.map(String::from),
+            track: 1,
+        })
+        .unwrap()
+    };
+    assert!(
+        gap(Some(0), None)
+            .unwrap_err()
+            .contains("at least one frame")
+    );
+    assert!(
+        gap(Some(-5), None)
+            .unwrap_err()
+            .contains("at least one frame")
+    );
+    assert!(
+        gap(None, Some("-2"))
+            .unwrap_err()
+            .contains("positive length")
+    );
+    assert!(gap(Some(3), None).is_ok());
+}
+
+/// A negative `--to` is real (an edge reaching back past time 0) and
+/// must survive clap into the action; other negatives get our own
+/// error, not clap's "unexpected argument '-1'".
+#[test]
+fn negative_times_reach_the_action() {
+    let cmd = Cmd::Extend {
+        clip: None,
+        seg: Some(1),
+        at: None,
+        edge: "in".into(),
+        to: "-2".into(),
+        track: 1,
+        ripple: false,
+    };
+    assert_eq!(
+        to_action(&cmd).unwrap().unwrap(),
+        Action::Extend {
+            track: 0,
+            target: Target::Segment(1),
+            edge: Edge::In,
+            to: -2.0,
+            ripple: false,
+        }
+    );
+}
+
+/// The model counts tracks from 0; the message must speak the number
+/// you typed (1-based, like `v1`/`a1`).
+#[test]
+fn track_errors_report_the_number_you_typed() {
+    let dir = std::env::temp_dir().join(format!("nle-tracknum-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("p.json");
+    Project::new().save(&path).unwrap();
+
+    let err = run_cli_action(&path, &Action::TrackMute { track: 4 })
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("#5"), "mute track 5 → {err}");
+    let err = run_cli_action(&path, &Action::TrackRm { track: 9 })
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("#10"), "rm track 10 → {err}");
+}
+
+/// Track numbers are 1-based everywhere; `0` is not a track (it used
+/// to silently mean "track 1" in `add` and `edl`).
+#[test]
+fn track_numbers_are_one_based() {
+    let dir = std::env::temp_dir().join(format!("nle-track0-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("p.json");
+    Project::new().save(&path).unwrap();
+
+    let err = cmd_edl(&path, Some(0), None).unwrap_err().to_string();
+    assert!(err.contains("1-based"), "{err}");
+    let err = cmd_add(&path, Path::new("nope.mp4"), 0, None, None, None)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("1-based"), "{err}");
+    // …and the valid paths still work (the composite has nothing to play
+    // on an empty timeline either).
+    assert!(
+        cmd_edl(&path, Some(1), None).is_err(),
+        "an empty timeline has no EDL"
+    );
+    assert!(
+        cmd_edl(&path, None, None).is_err(),
+        "an empty timeline has no EDL"
+    );
+}
+
+/// `nile seek` stores a snapped, clamped playhead — the TUI opens there.
+#[test]
+fn seek_stores_a_clamped_playhead() {
+    let dir = std::env::temp_dir().join(format!("nle-seek-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("p.json");
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset(PathBuf::from("/media/red.mp4"), RawProbe::default())
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(4),
+    ))];
+    p.save(&path).unwrap();
+
+    cmd_seek(&path, Some("2")).unwrap();
+    assert_eq!(
+        Project::load(&path).unwrap().playhead,
+        Seconds::from_integer(2)
+    );
+    // Past the end clamps onto the last frame: 4 s spans [0, 4), so the
+    // final frame is 119/30, not the 4 s boundary.
+    cmd_seek(&path, Some("99")).unwrap();
+    assert_eq!(
+        Project::load(&path).unwrap().playhead,
+        Seconds::new(119, 30)
+    );
+    // …and an off-grid request snaps to a frame (1.02 s @ 30 = f30.6).
+    cmd_seek(&path, Some("1.02")).unwrap();
+    assert_eq!(Project::load(&path).unwrap().playhead, Seconds::new(31, 30));
+}
+
+#[test]
+fn cli_edits_go_through_the_undo_history() {
+    let dir = std::env::temp_dir().join(format!("nle-cli-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("p.json");
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset(PathBuf::from("/media/red.mp4"), RawProbe::default())
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(4),
+    ))];
+    p.save(&path).unwrap();
+
+    run_cli_action(&path, &Action::Split { track: 0, at: 2.0 }).unwrap();
+    assert_eq!(
+        Project::load(&path)
+            .unwrap()
+            .timeline
+            .video_track()
+            .unwrap()
+            .segments
+            .len(),
+        2
+    );
+    run_cli_action(&path, &Action::Undo {}).unwrap();
+    let after = Project::load(&path).unwrap();
+    assert_eq!(
+        after.timeline.video_track().unwrap().segments.len(),
+        1,
+        "undo restores the pre-split timeline"
+    );
+    run_cli_action(&path, &Action::Redo {}).unwrap();
+    assert_eq!(
+        Project::load(&path)
+            .unwrap()
+            .timeline
+            .video_track()
+            .unwrap()
+            .segments
+            .len(),
+        2,
+        "redo reapplies it"
+    );
+}
+
+fn gap(secs: i64) -> Segment {
+    Segment::Gap(Gap {
+        duration: Seconds::from_integer(secs),
+    })
+}
+
+#[test]
+fn append_spans_coalesces_a_padding_gap_into_a_leading_gap() {
+    let mut p = Project::new();
+    let ai = p.timeline.add_track(TrackKind::Audio);
+    // Appending at 5s pads 0..5, and the run starts with a 3s gap: the two
+    // must merge into one 8s gap, not sit adjacent.
+    append_spans(&mut p, ai, Seconds::from_integer(5), vec![gap(3), gap(2)]);
+    let segs = &p.timeline.track(ai).unwrap().segments;
+    assert_eq!(segs, &vec![gap(8), gap(2)], "{segs:?}");
+}
+
+#[test]
+fn append_spans_keeps_the_padding_when_the_run_leads_with_media() {
+    let mut p = Project::new();
+    let ai = p.timeline.add_track(TrackKind::Audio);
+    let clip = Segment::Clip(Clip::new(
+        1,
+        1,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ));
+    append_spans(&mut p, ai, Seconds::from_integer(5), vec![clip.clone()]);
+    let segs = &p.timeline.track(ai).unwrap().segments;
+    assert_eq!(segs, &vec![gap(5), clip], "{segs:?}");
+}
+
+#[test]
+fn append_snaps_to_the_project_grid_not_the_source() {
+    let file = Seconds::new(60000, 1001); // 59.94 source
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(24)); // 24 fps timeline
+    assert_eq!(snap_fps_for(Some(&p), file), Seconds::from_integer(24));
+    // A fresh project (no target) uses the source's fps.
+    assert_eq!(snap_fps_for(None, file), file);
+    // An append target with no fps falls back to the source's.
+    assert_eq!(snap_fps_for(Some(&Project::new()), file), file);
+}
+
+fn pool(names: &[&str]) -> Project {
+    let mut p = Project::new();
+    for n in names {
+        let (_, _) = p
+            .add_asset(PathBuf::from(n), RawProbe::default())
+            .expect("asset");
+    }
+    p
+}
+
+// Only exact tiers bind when several candidates contain the needle —
+// a first-match would pick by pool order, not by evidence.
+#[test]
+fn fuzzy_matches_must_be_unique() {
+    let p = pool(&["/media/red_a.mp4", "/media/red_b.mp4"]);
+    assert_eq!(match_asset(&p, "red_a"), Some(1));
+    assert_eq!(match_asset(&p, "red"), None, "two contain 'red'");
+}
+
+// A filename match is stronger evidence than a stem match.
+#[test]
+fn a_filename_beats_a_stem_match() {
+    let p = pool(&["/media/red.mkv", "/media/red.mp4"]);
+    assert_eq!(
+        match_asset(&p, "red.mp4"),
+        Some(2),
+        "the .mp4, not the .mkv"
+    );
+}
+
+// ... but an ambiguous exact match is refused by the same rule the
+// fuzzy tier follows.
+#[test]
+fn an_ambiguous_exact_name_stays_unresolved() {
+    let p = pool(&["/a/red.mp4", "/b/red.mp4"]);
+    assert_eq!(match_asset(&p, "red.mp4"), None, "two files named red.mp4");
+    let p = pool(&["/a/red.mp4", "/b/red.mkv"]);
+    assert_eq!(match_asset(&p, "red"), None, "two stems are 'red'");
+}
+
+#[test]
+fn a_generic_reel_stays_unresolved() {
+    // AX is a substring of unrelated stems; without hints it must not
+    // silently bind any of them (This was the "taxi" trap: reel AX +
+    // taxi.mp4 pooled resolves... nothing, and import-edl says so.)
+    let p = pool(&["/media/taxi.mp4"]);
+    assert_eq!(match_asset(&p, "AX"), None);
+    assert_eq!(match_asset(&p, "ax"), None);
+}
+
+#[test]
+fn unique_fuzzy_and_exact_hint_still_bind() {
+    let p = pool(&["/media/red_only.mp4"]);
+    assert_eq!(match_asset(&p, "red"), Some(1), "unique substring");
+    // A whole-path SOURCE FILE hint matches its basename stem.
+    let p = pool(&["/media/blue.mp4"]);
+    assert_eq!(match_asset(&p, "/media/blue.mp4"), Some(1));
+}
+
+#[test]
+fn an_empty_needle_never_fuzzy_matches() {
+    let p = pool(&["/media/a.mp4", "/media/b.mp4"]);
+    assert_eq!(match_asset(&p, ""), None);
+}
+
+/// Parse one argv through clap, without requiring it to be an action.
+fn try_clap(argv: &[&str]) -> Result<Cli, clap::Error> {
+    let mut full = vec!["nile"];
+    full.extend_from_slice(argv);
+    Cli::try_parse_from(&full)
+}
+
+/// A clap-valid command whose `to_action` mapping refuses it.
+fn action_error(argv: &[&str]) -> String {
+    let cli = try_clap(argv).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
+    to_action(&cli.command)
+        .unwrap_or_else(|| panic!("{argv:?} is not an edit command"))
+        .unwrap_err()
+}
+
+/// `--expect` is one grammar for six checks: the clap spelling and the
+/// shared `ExpectArgs` mapping must land on the model's payload, taking
+/// the core defaults for an omitted flag.
+#[test]
+fn expect_checks_parse_and_take_the_core_defaults() {
+    let expectation = |argv: &[&str]| match clap_action(argv) {
+        Action::AnnotationAddAt {
+            kind: nle_core::AnnotationKind::Expectation { expect },
+            ..
+        } => expect,
+        other => panic!("{argv:?} parsed as {other:?}"),
+    };
+
+    assert_eq!(
+        expectation(&[
+            "annotation",
+            "add",
+            "--expect",
+            "cam",
+            "--timeline",
+            "--at",
+            "1",
+            "--asset",
+            "2",
+        ]),
+        nle_core::Expectation::Cam {
+            asset: Some(2),
+            group: None,
+            tolerance_frames: 0,
+        }
+    );
+    assert_eq!(
+        expectation(&[
+            "annotation",
+            "add",
+            "--expect",
+            "cam",
+            "--timeline",
+            "--at",
+            "1",
+            "--group",
+            "3",
+            "--tolerance-frames",
+            "4",
+        ]),
+        nle_core::Expectation::Cam {
+            asset: None,
+            group: Some(3),
+            tolerance_frames: 4,
+        }
+    );
+    assert_eq!(
+        expectation(&[
+            "annotation",
+            "add",
+            "--expect",
+            "crop-stable",
+            "--timeline",
+            "--at",
+            "1",
+        ]),
+        nle_core::Expectation::CropStable {
+            max_move_pct_per_sec: 25.0,
+            hold_size: true,
+        }
+    );
+    assert_eq!(
+        expectation(&[
+            "annotation",
+            "add",
+            "--expect",
+            "crop-stable",
+            "--timeline",
+            "--at",
+            "1",
+            "--max-move",
+            "10",
+            "--no-hold-size",
+        ]),
+        nle_core::Expectation::CropStable {
+            max_move_pct_per_sec: 10.0,
+            hold_size: false,
+        }
+    );
+    assert_eq!(
+        expectation(&[
+            "annotation",
+            "add",
+            "--expect",
+            "work-in-frame",
+            "--timeline",
+            "--at",
+            "1",
+        ]),
+        nle_core::Expectation::WorkInFrame { margin_pct: 5.0 }
+    );
+    assert_eq!(
+        expectation(&[
+            "annotation",
+            "add",
+            "--expect",
+            "words-complete",
+            "--timeline",
+            "--at",
+            "1",
+        ]),
+        nle_core::Expectation::WordsComplete {
+            min_coverage: 1.0,
+            transcript: None,
+        }
+    );
+    assert_eq!(
+        expectation(&[
+            "annotation",
+            "add",
+            "--expect",
+            "absent",
+            "--timeline",
+            "--at",
+            "1",
+            "--black",
+        ]),
+        nle_core::Expectation::Absent {
+            asset: None,
+            group: None,
+            black: true,
+            tolerance_frames: 0,
+        }
+    );
+    assert_eq!(
+        expectation(&[
+            "annotation",
+            "add",
+            "--expect",
+            "no-sliver",
+            "--timeline",
+            "--at",
+            "1",
+            "--asset",
+            "1",
+        ]),
+        nle_core::Expectation::NoSliver {
+            min_frames: 2,
+            asset: Some(1),
+        }
+    );
+    // `--to` makes the expectation a range, exactly like a note.
+    match clap_action(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "1",
+        "--to",
+        "2",
+        "--asset",
+        "1",
+    ]) {
+        Action::AnnotationAddAt { at, to, .. } => {
+            assert_eq!(at, 1.0);
+            assert_eq!(to, Some(2.0));
+        }
+        other => panic!("expect range parsed as {other:?}"),
+    }
+}
+
+/// A check flag belongs to one check; passing it to another (or to a
+/// note) is refused instead of silently dropped.
+#[test]
+fn expect_flags_reject_the_wrong_check_and_the_wrong_anchor() {
+    let note_with_black = Cmd::Annotation {
+        action: AnnotationCmd::Add {
+            text: Some("hi".into()),
+            asset: Some(1),
+            group: None,
+            time: Some("0".into()),
+            timeline: false,
+            at: None,
+            to: None,
+            track: 1,
+            expect: None,
+            tolerance_frames: None,
+            max_move: None,
+            no_hold_size: false,
+            margin: None,
+            min_coverage: None,
+            transcript: None,
+            product: None,
+            label: None,
+            subject_id: None,
+            min_confidence: None,
+            black: true,
+            min_frames: None,
+        },
+    };
+    let err = to_action(&note_with_black).unwrap().unwrap_err();
+    assert!(err.contains("--black needs --expect"), "{err}");
+
+    let err = action_error(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+        "--black",
+    ]);
+    assert!(
+        err.contains("--black does not apply to the cam check"),
+        "{err}"
+    );
+
+    let err = action_error(&[
+        "annotation",
+        "add",
+        "pin",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+    ]);
+    assert!(err.contains("cannot carry --asset"), "{err}");
+}
+
+/// clap owns the usage-level refusals (exit 2), the mapping owns the
+/// rest: neither may accept a half-specified expectation.
+#[test]
+fn clap_maps_the_subject_in_frame_flags() {
+    let action = clap_action(&[
+        "annotation",
+        "add",
+        "--expect",
+        "subject-in-frame",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+        "--product",
+        "a1-0000000000000000",
+        "--label",
+        "face",
+        "--subject-id",
+        "spk-2",
+        "--margin",
+        "7",
+        "--min-confidence",
+        "0.5",
+        "--tolerance-frames",
+        "2",
+    ]);
+    let Action::AnnotationAddAt {
+        kind: nle_core::AnnotationKind::Expectation { expect },
+        ..
+    } = action
+    else {
+        panic!("subject-in-frame parsed as {action:?}");
+    };
+    assert_eq!(
+        expect,
+        nle_core::Expectation::SubjectInFrame {
+            product: "a1-0000000000000000".into(),
+            asset: 1,
+            label: "face".into(),
+            subject_id: Some("spk-2".into()),
+            margin_pct: 7.0,
+            min_confidence: 0.5,
+            tolerance_frames: 2,
+        }
+    );
+
+    // The product and label are required, not silently empty.
+    let err = action_error(&[
+        "annotation",
+        "add",
+        "--expect",
+        "subject-in-frame",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+        "--label",
+        "face",
+    ]);
+    assert!(err.contains("--product"), "{err}");
+}
+
+#[test]
+fn clap_refuses_text_with_expect_and_expect_without_timeline() {
+    assert!(
+        try_clap(&[
+            "annotation",
+            "add",
+            "note",
+            "--expect",
+            "cam",
+            "--timeline",
+            "--at",
+            "1",
+            "--asset",
+            "1",
+        ])
+        .is_err(),
+        "text and --expect conflict"
+    );
+    assert!(
+        try_clap(&[
+            "annotation",
+            "add",
+            "--expect",
+            "cam",
+            "--at",
+            "1",
+            "--asset",
+            "1",
+        ])
+        .is_err(),
+        "--expect needs --timeline"
+    );
+    assert!(
+        try_clap(&["annotation", "add", "--timeline", "--at", "1"]).is_err(),
+        "a note still needs TEXT"
+    );
+
+    // `to_action` is also called with hand-built values; it must refuse
+    // an expectation with no timeline rather than invent one.
+    let cmd = Cmd::Annotation {
+        action: AnnotationCmd::Add {
+            text: None,
+            asset: Some(1),
+            group: None,
+            time: None,
+            timeline: false,
+            at: Some("1".into()),
+            to: None,
+            track: 1,
+            expect: Some(ExpectCheck::Cam),
+            tolerance_frames: None,
+            max_move: None,
+            no_hold_size: false,
+            margin: None,
+            min_coverage: None,
+            transcript: None,
+            product: None,
+            label: None,
+            subject_id: None,
+            min_confidence: None,
+            black: false,
+            min_frames: None,
+        },
+    };
+    let err = to_action(&cmd).unwrap().unwrap_err();
+    assert!(err.contains("--expect needs --timeline"), "{err}");
+}
+
+/// `check` names its report with `--report`, matching the `:cmd` grammar
+/// the TUI will use; a positional is not accepted.
+#[test]
+fn annotation_check_takes_the_report_as_a_flag() {
+    assert!(
+        try_clap(&[
+            "annotation",
+            "check",
+            "--report",
+            "out.mp4",
+            "--sequence",
+            "1",
+            "--id",
+            "3",
+            "--json",
+        ])
+        .is_ok()
+    );
+    assert!(
+        try_clap(&["annotation", "check", "out.mp4"]).is_err(),
+        "the report is a --report flag, not a positional"
+    );
+    assert!(
+        try_clap(&["annotation", "check"]).is_err(),
+        "--report is required"
+    );
+}
