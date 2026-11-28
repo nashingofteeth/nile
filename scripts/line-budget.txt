@@ -29,7 +29,5 @@ crates/nle-core/src/edit/trim.rs 819
 crates/nle-core/src/expect.rs 3732
 crates/nle-core/src/jobs.rs 968
 crates/nle-core/src/timeline.rs 2110
-crates/nle-ffmpeg/src/graph.rs 1695
-crates/nle-ffmpeg/src/sampling.rs 1977
 crates/nle-protocol/tests/wire.rs 1593
 AGENTS.md 315
