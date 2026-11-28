@@ -8,6 +8,7 @@
 mod common;
 
 use std::fs;
+use std::process::Command;
 
 use common::*;
 
@@ -1941,6 +1942,68 @@ fn a_keyed_crop_moves_between_passes() {
         kept[0] > 200 && kept[1] < 20 && kept[2] < 20,
         "the keyed window keeps picture: {kept:?}"
     );
+}
+
+/// A size-step pass keeps the earlier key's width while x moves toward a
+/// narrower next key, so the renderer clamps x at `100 - w` before the key.
+/// A tail cut must synthesize that crossing key: otherwise its left ramp
+/// clamps at the cut instead, and frames well before the cut change.
+#[test]
+fn a_tail_cut_synthesizes_cap_crossings() {
+    let s = Sandbox::new();
+    // Horizontal variation makes the moving crop edge visible per frame.
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=30:duration=2.2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            "ramp.mp4",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "testsrc2 generation failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "ramp.mp4"]);
+    s.ok(&["add", "ramp.mp4", "--in", "0", "--out", "2.2"]);
+    // Base 0→90 over [0, 2): x hits the 50% cap at 10/9 s, while the key at
+    // 2 s shrinks the window to 10%.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "2", "--x", "90", "--w", "10",
+    ]);
+
+    // Lossless so the PSNR measures the crop window, not x264's prediction
+    // difference between one pass and two concatenated ones.
+    s.ok(&["export", "-o", "whole.mp4", "--crf", "0"]);
+    s.ok(&["split", "--at", "1.6"]);
+    s.ok(&["export", "-o", "split.mp4", "--crf", "0"]);
+    for (frame, at) in [(36, "1.2"), (45, "1.5")] {
+        let psnr = frame_psnr(&s, "whole.mp4", "split.mp4", frame);
+        assert!(
+            psnr >= 40.0,
+            "frames before the cut must match the un-cut render: PSNR at \
+             {at} s (frame {frame}) is {psnr:.2} dB"
+        );
+    }
 }
 
 #[test]
