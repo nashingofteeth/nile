@@ -11,8 +11,6 @@
 
 mod common;
 
-use std::fs;
-
 use common::*;
 use serde_json::json;
 
@@ -380,7 +378,7 @@ fn a_non_utf8_project_path_resolves_to_the_real_state_dir() {
         "undo restored the real p.json"
     );
 
-    let mut state: Vec<OsString> = fs::read_dir(s.path().join(".nile"))
+    let mut state: Vec<OsString> = std::fs::read_dir(s.path().join(".nile"))
         .expect(".nile")
         .map(|entry| entry.expect("entry").file_name())
         .collect();
