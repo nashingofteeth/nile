@@ -1,0 +1,289 @@
+//! Single- and multi-track graph compilation: clips, gaps, retime and transitions.
+
+use super::*;
+
+// A transition on an audio track never came from an edit path (they
+// refuse one there); a hand-edited project must not compile into a graph
+// whose xfade reads a stream that doesn't exist — refuse with a clear
+// error.
+#[test]
+fn a_transition_on_an_audio_track_is_refused() {
+    let mut p = project_with_two_clips();
+    let a = p.media[0].id;
+    let ti = p.timeline.add_track(TrackKind::Audio);
+    p.timeline.tracks[ti].segments = vec![Segment::Transition(Transition {
+        id: 1,
+        dur: Seconds::from_integer(1),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset: a,
+            src_in: Seconds::from_integer(0),
+            src_out: Seconds::from_integer(1),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Black,
+    })];
+    assert!(matches!(
+        compile_export(&p),
+        Err(CompileError::TransitionOnAudioTrack)
+    ));
+}
+
+#[test]
+fn compiles_clips_gap_and_concat() {
+    let p = project_with_two_clips();
+    let plan = compile_export(&p).unwrap();
+
+    // inputs: deduped, first-use order
+    assert_eq!(
+        plan.inputs,
+        vec![PathBuf::from("a.mp4"), PathBuf::from("b.mp4")]
+    );
+    assert_eq!(plan.width, 1920);
+    assert_eq!(plan.height, 1080);
+
+    let g = &plan.graph;
+    // clip 1: full 10s from input 0
+    assert!(g.contains("[0:v]trim=start=0:duration=10,"), "{g}");
+    assert!(g.contains("[0:a]atrim=start=0:duration=10,"), "{g}");
+    // gap → black + silence
+    assert!(g.contains("color=c=black:s=1920x1080:r=30/1:d=2"), "{g}");
+    // clip 2: src 2–5 from input 1; b.mp4 has no audio → anullsrc
+    assert!(g.contains("[1:v]trim=start=2:duration=3,"), "{g}");
+    assert!(
+        g.contains("anullsrc=r=48000:cl=stereo,atrim=duration=3"),
+        "{g}"
+    );
+    // concat of 3 segments, video then audio
+    assert!(g.contains("[v0][v1][v2]concat=n=3:v=1:a=0[vout]"), "{g}");
+    assert!(g.contains("[a0][a1][a2]concat=n=3:v=0:a=1[aout]"), "{g}");
+
+    // frame math: 300 + 60 + 90 = 450 frames @ 30fps
+    assert_eq!(plan.frames, 450);
+    assert_eq!(plan.duration, Seconds::from_integer(15));
+}
+
+#[test]
+fn speed_clip_retimes_the_graph() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(24));
+    p.video = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let (a, _) = p
+        .add_asset(
+            "a.mp4".into(),
+            probe_report("10", 1920, 1080, "30000/1001", true),
+        )
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(5),
+        speed: Seconds::new(1001, 1250), // 24 / (30000/1001) = 0.8008x
+        effects: Vec::new(),
+    })];
+    let plan = compile_export(&p).unwrap();
+    let g = &plan.graph;
+    assert!(g.contains("setpts=(PTS-STARTPTS)/0.8008"), "{g}");
+    assert!(g.contains("atempo=0.8008"), "{g}");
+    // the trim is the SOURCE span (5s), not the 6.24s timeline span
+    assert!(g.contains("duration=5,"), "{g}");
+    assert_eq!(
+        plan.duration,
+        Seconds::from_integer(5) / Seconds::new(1001, 1250)
+    );
+}
+
+#[test]
+fn extreme_slowdown_chains_atempo() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(24));
+    p.video = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let (a, _) = p
+        .add_asset(
+            "a.mp4".into(),
+            probe_report("10", 1920, 1080, "60000/1001", true),
+        )
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(4),
+        speed: Seconds::new(1001, 2500), // 24 / (60000/1001) = 0.4004x
+        effects: Vec::new(),
+    })];
+    let plan = compile_export(&p).unwrap();
+    // atempo can't do 0.4x in one step; it splits into 0.5 x 0.8008
+    assert!(
+        plan.graph.contains("atempo=0.5,atempo=0.8008"),
+        "{}",
+        plan.graph
+    );
+}
+
+#[test]
+fn one_x_graph_has_no_retime() {
+    let p = project_with_two_clips();
+    let plan = compile_export(&p).unwrap();
+    assert!(
+        !plan.graph.contains("setpts=(PTS-STARTPTS)/"),
+        "{}",
+        plan.graph
+    );
+    assert!(!plan.graph.contains("atempo"), "{}", plan.graph);
+}
+
+#[test]
+fn trailing_gap_segment_fills_the_export() {
+    let mut p = project_with_two_clips();
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Gap(Gap {
+            duration: Seconds::from_integer(5),
+        }));
+    let plan = compile_export(&p).unwrap();
+    assert!(
+        plan.graph.contains("color=c=black:s=1920x1080:r=30/1:d=5"),
+        "{}",
+        plan.graph
+    );
+    assert_eq!(plan.frames, 600);
+    assert_eq!(plan.duration, Seconds::from_integer(20));
+}
+
+#[test]
+fn rejects_empty() {
+    let empty = Project::new();
+    assert!(matches!(compile_export(&empty), Err(CompileError::Empty)));
+}
+
+#[test]
+fn single_track_graph_has_no_overlay_or_amix() {
+    let p = project_with_two_clips();
+    let g = compile_export(&p).unwrap().graph;
+    assert!(!g.contains("overlay"), "{g}");
+    assert!(!g.contains("amix"), "{g}");
+}
+
+#[test]
+fn two_video_tracks_composite_with_overlay() {
+    let p = project_with_two_video_tracks();
+    let plan = compile_export(&p).unwrap();
+    let g = &plan.graph;
+    assert!(g.contains("overlay=format=auto"), "{g}");
+    assert!(g.contains("[vout]"), "{g}");
+    // The upper layer's gap is transparent; the base layer's is opaque.
+    assert!(g.contains("color=c=black@0.0:s=1920x1080"), "{g}");
+    assert!(g.contains("color=c=black:s=1920x1080"), "{g}");
+    // The upper layer is padded from 2 s to the 15 s timeline.
+    assert!(g.contains("d=13"), "{g}");
+    assert_eq!(plan.duration, Seconds::from_integer(15));
+    assert_eq!(plan.frames, 450);
+}
+
+#[test]
+fn separate_audio_track_mixes_with_amix() {
+    let mut p = project_with_two_clips();
+    let a = p.media[0].id;
+    let ti = p.timeline.add_track(TrackKind::Audio);
+    p.timeline.tracks[ti].segments = vec![Segment::Clip(Clip {
+        id: 200,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(5),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let plan = compile_export(&p).unwrap();
+    let g = &plan.graph;
+    assert!(g.contains("amix=inputs=2:normalize=0[aout]"), "{g}");
+    // One video layer must flow straight to [vout] — no dangling
+    // `null[vcomp]` (which ffmpeg rejected with an unconnected pad).
+    assert!(g.contains("[vt0]format=yuv420p[vout]"), "{g}");
+    assert!(!g.contains("null[vcomp]"), "{g}");
+    assert_eq!(plan.duration, Seconds::from_integer(15));
+}
+
+#[test]
+fn a_muted_sole_video_track_is_not_silently_unmuted() {
+    // The fast path (one video track, no audio) ignored `muted`, so a
+    // muted sole video track exported its video anyway.
+    let mut p = project_with_two_clips();
+    p.timeline.tracks[0].muted = true;
+    assert!(matches!(compile_export(&p), Err(CompileError::AllMuted)));
+}
+
+#[test]
+fn muted_tracks_are_skipped() {
+    let mut p = project_with_two_clips();
+    let a = p.media[0].id;
+    let ti = p.timeline.add_track(TrackKind::Audio);
+    p.timeline.tracks[ti].segments = vec![Segment::Clip(Clip {
+        id: 200,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(5),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    p.timeline.tracks[ti].muted = true;
+    let g = compile_export(&p).unwrap().graph;
+    // The only remaining audio source is the video track's own audio,
+    // so there's nothing to mix.
+    assert!(!g.contains("amix"), "{g}");
+    assert!(g.contains("[aout]"), "{g}");
+}
+
+#[test]
+fn transition_composes_with_xfade_and_acrossfade() {
+    let mut p = project_with_two_clips();
+    let a = p.media[0].id;
+    // [clip1 src 0..2] [1 s dissolve] [clip2 src 1..3] — the two sides
+    // hold the trimmed-away source spans (each clip gave up 1 s).
+    let clip = |id, in_, out| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(in_),
+            asset_out: Seconds::from_integer(out),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1, 0, 2),
+        Segment::Transition(Transition {
+            id: 3,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(2),
+                src_out: Seconds::from_integer(3),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+            },
+        }),
+        clip(2, 1, 3),
+    ];
+    let plan = compile_export(&p).unwrap();
+    let g = &plan.graph;
+    // Two sides, each retimed to 1 s, crossfaded into one output.
+    assert!(g.contains("xfade=transition=fade:"), "{g}");
+    assert!(g.contains("acrossfade=d="), "{g}");
+    assert_eq!(plan.duration, Seconds::from_integer(5), "clip|trans|clip");
+}
