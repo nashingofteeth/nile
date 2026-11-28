@@ -1,0 +1,15 @@
+//! Unit tests for the action executor, split by action family.
+//!
+//! Fixtures and helpers live in the parent test module; each child reaches
+//! them and the catalog through `use super::*`.
+
+use super::*;
+
+mod clip;
+mod effect;
+mod extend;
+mod purge;
+mod speed;
+mod sync;
+mod tracks;
+mod transition;

@@ -1,0 +1,114 @@
+//! Track list actions: add/mute/rm and their undo identity.
+
+use super::*;
+
+#[test]
+fn track_edits_are_undoable() {
+    let mut p = fixture();
+    let mut reg = None;
+    let mut h = History::default();
+
+    // Add → undo → redo.
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::TrackAdd {
+            kind: TrackKind::Audio,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert_eq!(p.timeline.tracks.len(), 2);
+    run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0).unwrap();
+    assert_eq!(p.timeline.tracks.len(), 1, "the add undoes");
+    run_action(&mut p, &mut h, &mut reg, &Action::Redo, 0.0).unwrap();
+    assert_eq!(p.timeline.tracks.len(), 2, "and redoes");
+
+    // Mute → undo restores the flag.
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::TrackMute { track: 1 },
+        0.0,
+    )
+    .unwrap();
+    assert!(p.timeline.track(1).unwrap().muted);
+    run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0).unwrap();
+    assert!(!p.timeline.track(1).unwrap().muted, "the mute undoes");
+
+    // Put a clip on the new track through the catalog (so the stack
+    // stays in step), then remove the track: undo brings it back with
+    // its clip.
+    let a = p.media[0].id;
+    let clip = Segment::Clip(Clip {
+        id: 0,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(2),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 1,
+            at: 0.0,
+            ripple: true,
+            segment: Some(clip),
+        },
+        0.0,
+    )
+    .unwrap();
+    assert_eq!(p.timeline.track(1).unwrap().segments.len(), 1);
+    run_action(&mut p, &mut h, &mut reg, &Action::TrackRm { track: 1 }, 0.0).unwrap();
+    assert_eq!(p.timeline.tracks.len(), 1);
+    run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0).unwrap();
+    assert_eq!(p.timeline.tracks.len(), 2, "the track is back");
+    assert_eq!(
+        p.timeline.track(1).unwrap().segments.len(),
+        1,
+        "with its clip"
+    );
+}
+
+#[test]
+fn a_refused_track_edit_leaves_the_project_alone() {
+    let mut p = fixture();
+    let mut h = History::default();
+    // Removing the only video track fails validation — and the snapshot
+    // is rolled back, not left half-applied.
+    let err = h.edit_tracks(&mut p, 0, |p| {
+        p.timeline.tracks.remove(0);
+        Ok("removed the only video track".to_string())
+    });
+    assert!(err.is_err(), "a project needs a video track");
+    assert_eq!(p.timeline.tracks.len(), 1, "the edit rolled back");
+    assert!(!h.can_undo(), "nothing was recorded");
+}
+
+#[test]
+fn a_track_list_changed_outside_the_stack_refuses_to_undo() {
+    let mut p = fixture();
+    let mut reg = None;
+    let mut h = History::default();
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::TrackAdd {
+            kind: TrackKind::Audio,
+        },
+        0.0,
+    )
+    .unwrap();
+    // Something (a stale sidecar, an out-of-band write) moved the tracks.
+    p.timeline.add_track(TrackKind::Video);
+    assert!(matches!(
+        run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0),
+        Err(EditError::History(_))
+    ));
+}
