@@ -1,15 +1,16 @@
 //! The `:cmd` grammar: flags, defaults and the action parser. It is the same
 //! grammar the CLI uses — `to_action` calls this, not a second parser.
 
-use crate::timeline::{TrackKind, TransitionKind};
+use crate::timeline::TrackKind;
 
-use super::{Action, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, TransitionLen};
+use super::{Action, Edge, GapLen};
 
 pub use annotation::{ExpectArgs, expect_from_args};
 pub use effect::{EFFECT_USAGE, EffectArgs, effect_from_args};
 
 mod annotation;
 mod effect;
+mod transition;
 mod values;
 
 use values::{
@@ -381,50 +382,7 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
                 len,
             })
         }
-        "transition" => {
-            let (a, t) = (parse_at(&mut f, d)?, parse_track(&mut f, d)?);
-            let kind = match f.positional().as_deref() {
-                None | Some("dissolve") => TransitionKind::Dissolve,
-                Some("fade") => TransitionKind::FadeBlack,
-                Some(other) => {
-                    return Err(ParseError::Invalid(format!(
-                        "unknown kind {other:?} — use dissolve or fade"
-                    )));
-                }
-            };
-            let len = match (
-                opt_usize(&mut f, "frames")?,
-                opt_time(&mut f, "dur")?,
-                opt_time(&mut f, "percent")?,
-            ) {
-                (Some(_), Some(_), _) | (Some(_), _, Some(_)) | (_, Some(_), Some(_)) => {
-                    return Err(ParseError::Invalid(
-                        "use only one of --frames N, --dur T, or --percent P".to_string(),
-                    ));
-                }
-                (Some(n), None, None) => TransitionLen::Frames(n as i64),
-                (None, Some(s), None) => TransitionLen::Seconds(s),
-                (None, None, Some(p)) => {
-                    if !p.is_finite() || p <= 0.0 {
-                        return Err(ParseError::Invalid(format!(
-                            "transition percent must be positive (got {p})"
-                        )));
-                    }
-                    TransitionLen::Percent(p)
-                }
-                (None, None, None) => TransitionLen::Frames(DEFAULT_TRANSITION_FRAMES),
-            };
-            f.finish(
-                ":transition [dissolve|fade] [--at T] [--track N] \
-                 [--frames N | --dur T | --percent P]",
-            )?;
-            Ok(Action::Transition {
-                track: t,
-                at: a,
-                kind,
-                len,
-            })
-        }
+        "transition" => transition::parse(&mut f, d),
         "effect" => effect::parse(&mut f, d),
         "annotation" => annotation::parse(&mut f, d),
         "delete" | "del" => {
