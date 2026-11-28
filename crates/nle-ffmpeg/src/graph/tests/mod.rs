@@ -6,6 +6,7 @@
 use super::*;
 use nle_core::AudioSettings;
 use nle_core::VideoSettings;
+use nle_core::format_seconds;
 use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{
     Clip, CropKey, Effect, Gap, TrackKind, Transition, TransitionKind, TransitionSource,
