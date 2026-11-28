@@ -14,7 +14,6 @@ crates/nle-cli/src/serve.rs 2166
 crates/nle-cli/src/session.rs 1052
 crates/nle-cli/src/tui/keys/command.rs 1177
 crates/nle-cli/src/tui/keys/extend.rs 933
-crates/nle-cli/src/tui/mod.rs 1559
 crates/nle-cli/src/tui/panels/timeline.rs 820
 crates/nle-cli/src/tui/tests/command.rs 1322
 crates/nle-cli/src/tui/tests/fx.rs 827
