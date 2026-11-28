@@ -37,9 +37,13 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   (both exact rationals, snapped by the project `fps`); x and y keys are
   merged when they share a snapped frame. It then clamps and appends the cut
   window when none sits exactly there, and drops later keys. The shortened
-  ramp therefore matches the un-cut render frame for frame and stays on the
-  frame grid, so the export does not grow; `a_tail_cut_synthesizes_cap_crossings`
-  checks every pre-cut frame and the frame count. Every window
+  ramp therefore matches the un-cut render frame for frame **for authored keys
+  on the pixel lattice the tests exercise**, and stays on the frame grid so the
+  export does not grow; `a_tail_cut_synthesizes_cap_crossings` checks every
+  pre-cut frame and the frame count. A half-integer key (`--x 42.5`) can still
+  put the whole and split expressions on opposite sides of `.5` — the deferred
+  general f64 render parity, until planner and cut sampling share one lattice.
+  Every window
   `rebase_crop_keys` writes back is clamped the same way, because a pass keeps
   the earlier key's size while x/y move toward a differently sized next key.
 - **Only a shortened pass needs the crossing keys.** A head rebase leaves the

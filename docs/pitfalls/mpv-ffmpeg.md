@@ -135,7 +135,10 @@ just no longer drags the audio clock with it.
   expressions in `round(...)`: a cut samples its window into an f64 key, and
   an endpoint one ulp below the whole pass's integer pixel
   (`7.999999999999998`) is otherwise truncated by `crop` to the previous
-  pixel. Static crops/scale/offset do not use this formatter.
+  pixel. This settles the integer-boundary ulp only: a half-integer authored
+  value (e.g. `--x 42.5`) can still put the whole and split expressions on
+  opposite sides of `.5`, which is the deferred general f64 render parity.
+  Static crops/scale/offset do not use this formatter.
 
 - Export retimes with `setpts=(PTS-STARTPTS)/speed` + `atempo` (chained
   outside [0.5, 2]); the 1× graph stays byte-identical.
