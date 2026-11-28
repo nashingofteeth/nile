@@ -3,10 +3,11 @@
 Project and command: **nile**. Status: **M5 shipped; post-M5 polish shipped;
 M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
-complete**. **Clipgen port is tabled** for the other-device handoff; see
-`docs/clipgen-port.md`. Async job-event push remains deferred. This file is
-the design/roadmap; the README is the user-facing how-to. Keep it in sync as
-milestones land.
+complete; structural pass complete** (module trees, docs lint, line budget,
+per-slice gate, fixture cache, monitor PSNR). **Clipgen port is tabled** for
+the other-device handoff; see `docs/clipgen-port.md`. Async job-event push
+remains deferred. This file is the design/roadmap; the README is the
+user-facing how-to. Keep it in sync as milestones land.
 
 **Post-M5 additions:** transparent crop/scale masking and the offset effect
 (lower tracks show through); a TUI effects panel with one effect per kind,
@@ -713,11 +714,44 @@ existing renders in `fixtures/`.
 - Extraction decodes the clip's source span; very long spans can be slow.
   Keyframe-only sampling is a possible later optimization.
 
+## Structural pass (2026-11-28)
+
+- `project.rs`, `main.rs`, `preview.rs` and `tui/mod.rs` are module trees
+  (`project/*`, `cli/*`, `preview/*`, `tui/{run,persist,helpers,state}.rs`);
+  public paths and the CLI/`:cmd` grammar are unchanged.
+- `#![warn(missing_docs)]` is on `nle-core`, `nle-ffmpeg` and `nle-protocol`;
+  the `nile` bin has no undocumented public surface.
+- `scripts/line-budget.sh` caps new Rust files at 800 code lines (blank and
+  `//` comments excluded), ratchets 33 grandfathered files, and ratchets
+  `AGENTS.md` at 315 total lines (target 250). CI and both check modes run it.
+- `scripts/check.sh --quick` is the per-slice gate (fmt, shellcheck, clippy,
+  rustdoc, tests, headless); the full gate, with release/install/demo, is
+  still required before pushing/merging. The `behaviour` battery is eight
+  `behaviour_*` targets so a slice compiles only its part.
+- Fixture media/templates are content-addressed and atomically published under
+  `$CARGO_TARGET_TMPDIR/nle-fixtures/<key>` (recipe + model versions + ffmpeg
+  + `nile` binary stamp); `Sandbox` copies instead of re-encoding.
+- The monitor's composite proxy is pixel-checked: `tests/monitor.rs` compares
+  the proxy `nile edl` hands the monitor with the exported composite
+  (62.9 dB; corner/centre composition asserted). A retime now keeps crop keys
+  on their source frames (new/old, not old/new).
+
 ## Open / deferred
 
 - M7 GUI.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone TUI has no lock and is not detected.
+- Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
+  clean` is the escape hatch.
+- `AGENTS.md` is at 315 lines against its 250 target; prune deliberately.
+- `Effect::validation_error` range-checks only crop/crop-key windows; Eq,
+  scale and offset bounds are authoring-only (a hand-edited project can load
+  values the CLI refuses).
+- `TrackChange.start_frame` is serialized but unused; a candidate for a later
+  protocol/state cleanup.
+- The behaviour split's filing has two loose ends: `baseline_export` and the
+  relative-export-name smoke test live in `behaviour_sequence.rs`, and the
+  chunk-scheduler story spans `behaviour_export.rs`/`behaviour_preview.rs`.
 
 ## Open decisions (non-blocking)
 
