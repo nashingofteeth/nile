@@ -18,6 +18,12 @@ use super::util::{
 };
 use super::{Batch, EditError, EditOp};
 
+/// The rate a synthesized crop cut is frame-aligned to; matches the export's
+/// default when the project has no explicit rate.
+fn fps(project: &Project) -> Seconds {
+    project.fps.unwrap_or_else(|| Seconds::from_integer(30))
+}
+
 pub fn trim_in(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     trim_in_on(project, video_track_index(project)?, playhead)
 }
@@ -939,7 +945,7 @@ pub(super) fn trim_or_absorb_tail(
                 });
                 return Ok(());
             }
-            let after = c.split_left_at(remainder, c.duration());
+            let after = c.split_left_at(remainder, c.duration(), fps(project));
             absorbed.push(format!("trimmed clip #{}", c.id));
             ops.push(EditOp::Replace {
                 track: ti,

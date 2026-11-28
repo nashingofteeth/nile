@@ -460,7 +460,12 @@ fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> Vec<Track> {
                         }));
                         filled = at;
                     }
-                    let piece = trim_segment(seg, lo - pos, hi - lo);
+                    let piece = trim_segment(
+                        seg,
+                        lo - pos,
+                        hi - lo,
+                        project.fps.unwrap_or(Seconds::from_integer(30)),
+                    );
                     filled += piece.duration();
                     segments.push(piece);
                 }
@@ -496,7 +501,7 @@ fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> Vec<Track> {
 /// The `[offset, offset + len)` part of `seg`, in span-relative time. Clips and
 /// gaps only: a span is widened to contain a transition whole, because a
 /// partial crossfade isn't expressible.
-fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segment {
+fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds, fps: Seconds) -> Segment {
     match seg {
         Segment::Gap(_) => Segment::Gap(Gap { duration: len }),
         Segment::Clip(c) => {
@@ -519,7 +524,7 @@ fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segment {
             // the whole source clip. A slice that reaches the clip end keeps
             // the normal stretched-tail semantics.
             if offset + len < c.duration() {
-                piece.truncate_crop_keys(len, c.duration() - offset);
+                piece.truncate_crop_keys(len, c.duration() - offset, fps);
             }
             Segment::Clip(piece)
         }

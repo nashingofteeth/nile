@@ -315,14 +315,20 @@ fn window_pixels(canvas: (u32, u32), x: f64, y: f64, w: f64, h: f64) -> (i64, i6
 /// sized next key, so the raw interpolation can run past `100 - w`/`100 - h`;
 /// the crop filter would clamp its own source rect but `overlay` places the
 /// padded layer at the raw x/y, sliding it off the canvas. Clamp here so the
-/// rendered frame is pinned exactly like [`crop_window_at`]'s clamped window.
-///
-/// [`crop_window_at`]: nle_core::timeline::Effect::crop_window_at
-fn move_expr(a: i64, b: i64, dur: Seconds, cap: i64) -> String {
+/// rendered frame is pinned exactly like the window the model writes back and
+/// the CV checks sample (both run `clamp_crop_window`; a raw `crop_passes`
+/// window is *not* the rendered one).
+fn move_expr(a: f64, b: f64, dur: Seconds, cap: f64) -> String {
     let raw = if a == b {
         a.to_string()
+    } else if *dur.denom() == 1 {
+        format!("{a}+({b}-{a})*t/{}", dur.numer())
     } else {
-        format!("{a}+({b}-{a})*t/{}", format_seconds(&dur))
+        // Multiply by the exact rational duration. Formatting `11/10` as
+        // `1.1` and dividing loses the last bit on frames whose x lands on an
+        // integer pixel, and the crop filter truncates that to ±1 px; `*10/11`
+        // keeps the division integral where the cross product is.
+        format!("{a}+({b}-{a})*t*{}/{}", dur.denom(), dur.numer())
     };
     if b <= cap {
         raw
@@ -373,12 +379,18 @@ fn keyed_crop_video(
         };
         let dur = pass.end - pass.start;
         let dur_s = format_seconds(&dur);
-        let (pw, ph, px0, py0) = window_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
-        let (_, _, px1, py1) = window_pixels(canvas, pass.x1, pass.y1, pass.w, pass.h);
+        let (pw, ph, _, _) = window_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
+        // Keep the moving x/y in fractional pixels: rounding the pass endpoint
+        // to an even pixel would change the ramp slope, and a truncated split
+        // pass would then differ from the whole one by ±1 px between frames.
+        let px0 = canvas.0 as f64 * pass.x0 / 100.0;
+        let py0 = canvas.1 as f64 * pass.y0 / 100.0;
+        let px1 = canvas.0 as f64 * pass.x1 / 100.0;
+        let py1 = canvas.1 as f64 * pass.y1 / 100.0;
         // The pass's own size fixes the travel; a shrinking next key must not
         // push the visible window off the canvas between here and there.
-        let cap_x = (canvas.0 as i64 - pw).max(0);
-        let cap_y = (canvas.1 as i64 - ph).max(0);
+        let cap_x = (canvas.0 as f64 * (100.0 - pass.w) / 100.0).max(0.0);
+        let cap_y = (canvas.1 as f64 * (100.0 - pass.h) / 100.0).max(0.0);
         let xexpr = move_expr(px0, px1, dur, cap_x);
         let yexpr = move_expr(py0, py1, dur, cap_y);
         let c = format!("{label}_c{i}");
@@ -1377,10 +1389,15 @@ mod tests {
         assert!(graph.contains("split=3"), "{graph}");
         for pass in &passes {
             let dur = pass.end - pass.start;
-            let (pw, ph, px0, py0) = window_pixels((320, 180), pass.x0, pass.y0, pass.w, pass.h);
-            let (_, _, px1, py1) = window_pixels((320, 180), pass.x1, pass.y1, pass.w, pass.h);
-            let xexpr = move_expr(px0, px1, dur, 320 - pw);
-            let yexpr = move_expr(py0, py1, dur, 180 - ph);
+            let (pw, ph, _, _) = window_pixels((320, 180), pass.x0, pass.y0, pass.w, pass.h);
+            let px0 = 320.0 * pass.x0 / 100.0;
+            let py0 = 180.0 * pass.y0 / 100.0;
+            let px1 = 320.0 * pass.x1 / 100.0;
+            let py1 = 180.0 * pass.y1 / 100.0;
+            let cap_x = (320.0 * (100.0 - pass.w) / 100.0).max(0.0);
+            let cap_y = (180.0 * (100.0 - pass.h) / 100.0).max(0.0);
+            let xexpr = move_expr(px0, px1, dur, cap_x);
+            let yexpr = move_expr(py0, py1, dur, cap_y);
             assert!(
                 graph.contains(&format!(
                     "trim=start={}:end={}",
