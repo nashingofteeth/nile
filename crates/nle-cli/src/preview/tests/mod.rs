@@ -3,6 +3,10 @@ use nle_core::VideoSettings;
 use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{Clip as TimelineClip, Gap as TimelineGap, Segment as TimelineSegment};
 
+use super::composite::{
+    Window, WindowKind, composite_spans, composite_steps, composite_windows, step_needs_proxy,
+};
+
 mod audio;
 mod black;
 mod composite;
