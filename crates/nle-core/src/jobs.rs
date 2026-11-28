@@ -55,7 +55,7 @@ pub const DAY_SECS: u64 = 86_400;
 
 /// Why a job record could not be read, written, or found.
 #[derive(Debug, thiserror::Error)]
-pub enum JobError {
+#[rustfmt::skip] pub enum JobError {
     /// Reading or writing a job file failed.
     #[error("job store io ({path}): {source}")]
     Io {

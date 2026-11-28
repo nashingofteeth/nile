@@ -5,6 +5,8 @@
 //! spawned (the project save/load is I/O but pure-data I/O).
 //! Keeping it pure means it can be unit-tested exhaustively and instantly.
 
+#![warn(missing_docs)]
+
 pub mod action;
 pub mod analysis;
 pub mod annotation;

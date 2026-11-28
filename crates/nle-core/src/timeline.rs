@@ -16,7 +16,7 @@ use crate::time::{
 
 /// Why a timeline operation or validation failed.
 #[derive(Debug, Error)]
-pub enum TimelineError {
+#[rustfmt::skip] pub enum TimelineError {
     /// The timeline has no video track.
     #[error("no video track in timeline")]
     NoVideoTrack,
@@ -87,7 +87,7 @@ impl CropKey {
 /// the geometry normalize. Typed (not raw ffmpeg fragments) so it stays
 /// serializable and safe to hand to the graph.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum Effect {
+#[rustfmt::skip] pub enum Effect {
     /// A crop window, as percentages of the picture at this point in the
     /// chain: `x`/`y` are the top-left corner, `w`/`h` the window size. The kept picture stays where
     /// it is; the surrounding strips become transparent, so an upper track
