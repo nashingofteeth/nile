@@ -151,7 +151,11 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
 /// The actual plan over an ordered key slice. Kept separate from
 /// [`crop_passes`] so the release-safe negative-start skip can be tested
 /// without tripping the debug assertion above.
-pub(super) fn keyed_passes(base: CropWindow, keys: &[&CropKey], duration: Seconds) -> Vec<CropPass> {
+pub(super) fn keyed_passes(
+    base: CropWindow,
+    keys: &[&CropKey],
+    duration: Seconds,
+) -> Vec<CropPass> {
     let zero = Seconds::from_integer(0);
     let Some(first) = keys.first() else {
         return vec![CropPass {

@@ -27,9 +27,8 @@
 //! terminal record names, never a glob, so a live export's temp and an
 //! unexplained file are both left alone.
 
-use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
-
+use std::path::PathBuf;
 
 mod retention;
 mod store;

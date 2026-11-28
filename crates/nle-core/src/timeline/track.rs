@@ -4,8 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Clip, Effect, Gap, MAX_TIMELINE_SECONDS, Segment, TimelineError, TransitionSource,
-    source_time,
+    Clip, Effect, Gap, MAX_TIMELINE_SECONDS, Segment, TimelineError, TransitionSource, source_time,
 };
 use crate::time::{Seconds, checked_add, format_seconds};
 
