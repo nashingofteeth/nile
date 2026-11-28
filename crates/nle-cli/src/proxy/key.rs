@@ -53,13 +53,6 @@ pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u6
     hasher.finish()
 }
 
-/// A cached entry is a hit only when it is a *complete* file: a zero-length
-/// one (a disk that filled, an interrupted copy) would otherwise be served
-/// forever — the hash never changes, so nothing would ever re-render it.
-pub(super) fn complete(path: &std::path::Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|m| m.len() > 0)
-}
-
 /// Hash the LUT files a segment's effects read (path + mtime). The segment JSON
 /// carries only the LUT's *path*, so editing a `.cube` in place would otherwise
 /// serve the old grade from the cache while export bakes the new one.
