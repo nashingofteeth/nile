@@ -13,7 +13,7 @@ mod effect;
 mod values;
 
 use values::{
-    opt_seg_range, opt_time, opt_u32, opt_usize, parse_pos,
+    opt_seg_range, opt_time, opt_u32, opt_usize, parse_at, parse_pos,
     parse_rate, parse_target, parse_track, reject_target_flags, zero_based,
 };
 
@@ -317,18 +317,10 @@ impl Flags {
 /// Parse one `:cmd` line into an [`Action`].
 pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
     let (verb, mut f) = split_args(input)?;
-    let at = |f: &mut Flags, d: &ParseDefaults| -> Result<f64, ParseError> {
-        match opt_time(f, "at")? {
-            Some(t) => Ok(t),
-            None => d
-                .at
-                .ok_or_else(|| ParseError::Invalid("no position given — pass --at T".to_string())),
-        }
-    };
     match verb.as_str() {
         "trim-in" => {
             let (a, t, r) = (
-                at(&mut f, d)?,
+                parse_at(&mut f, d)?,
                 parse_track(&mut f, d)?,
                 f.take_bool("ripple"),
             );
@@ -341,7 +333,7 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
         }
         "trim-out" => {
             let (a, t, r) = (
-                at(&mut f, d)?,
+                parse_at(&mut f, d)?,
                 parse_track(&mut f, d)?,
                 f.take_bool("ripple"),
             );
@@ -353,12 +345,12 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
             })
         }
         "split" => {
-            let (a, t) = (at(&mut f, d)?, parse_track(&mut f, d)?);
+            let (a, t) = (parse_at(&mut f, d)?, parse_track(&mut f, d)?);
             f.finish(":split [--at T] [--track N]")?;
             Ok(Action::Split { track: t, at: a })
         }
         "gap" => {
-            let (a, t) = (at(&mut f, d)?, parse_track(&mut f, d)?);
+            let (a, t) = (parse_at(&mut f, d)?, parse_track(&mut f, d)?);
             let len = match (opt_usize(&mut f, "frames")?, opt_time(&mut f, "dur")?) {
                 (Some(_), Some(_)) => {
                     return Err(ParseError::Invalid(
@@ -390,7 +382,7 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
             })
         }
         "transition" => {
-            let (a, t) = (at(&mut f, d)?, parse_track(&mut f, d)?);
+            let (a, t) = (parse_at(&mut f, d)?, parse_track(&mut f, d)?);
             let kind = match f.positional().as_deref() {
                 None | Some("dissolve") => TransitionKind::Dissolve,
                 Some("fade") => TransitionKind::FadeBlack,
@@ -480,7 +472,7 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
         "paste" => {
             let range = f.take_bool("range");
             let ripple = f.take_bool("ripple");
-            let (a, t) = (at(&mut f, d)?, parse_track(&mut f, d)?);
+            let (a, t) = (parse_at(&mut f, d)?, parse_track(&mut f, d)?);
             if range && ripple {
                 return Err(ParseError::Invalid(
                     ":paste --range is already ripple — drop --ripple".to_string(),

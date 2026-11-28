@@ -104,6 +104,16 @@ pub(super) fn parse_pos(s: &str) -> Result<f64, ParseError> {
         .map_err(|e| ParseError::Invalid(format!("invalid time {s:?} ({e})")))
 }
 
+/// `--at T`, falling back to the front-end's playhead default.
+pub(super) fn parse_at(f: &mut Flags, d: &ParseDefaults) -> Result<f64, ParseError> {
+    match opt_time(f, "at")? {
+        Some(t) => Ok(t),
+        None => d
+            .at
+            .ok_or_else(|| ParseError::Invalid("no position given — pass --at T".to_string())),
+    }
+}
+
 /// `--at`/`--clip`/`--seg` — exactly one, falling back to the front-end's
 /// defaults (`--at` → playhead, `--clip` → clip under it).
 pub(super) fn parse_target(f: &mut Flags, d: &ParseDefaults, usage: &str) -> Result<Target, ParseError> {
