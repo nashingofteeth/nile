@@ -19,7 +19,7 @@ build — see "Learning Rust along the way".
 | `edl.rs`, `import-edl` | `docs/pitfalls/edl.md` |
 | `otio.rs`, `import-otio` | `docs/pitfalls/otio.md` |
 | `detect.rs`, `detect-edits` | `docs/pitfalls/detect-edits.md` |
-| `graph.rs`, `preview.rs`, `proxy.rs`, mpv | `docs/pitfalls/mpv-ffmpeg.md` |
+| `graph.rs`, `preview/`, `proxy.rs`, mpv | `docs/pitfalls/mpv-ffmpeg.md` |
 | actions, trims, playhead | `docs/pitfalls/playhead.md` |
 | transitions, blends | `docs/pitfalls/transitions.md` |
 | `nle-protocol`, `serve`, wire methods | `docs/pitfalls/protocol.md` |
@@ -218,9 +218,9 @@ plainly; never claim a pass you did not observe.
   `black@0.0`/`yuva420p`), audio `amix`es, and muted tracks drop out. A video
   track plus an audio one takes the multi-track path (fast = no audio).
 - **Jobs are server state.** `nile serve` owns `.nile/<stem>/jobs/<id>/`
-  (`job.json` + snapshot), renders the snapshot under a CAS submit, never
-  resumes `running`, and only `rm`s/prunes terminal jobs; a startup sweep
-  deletes only a terminal record's exact hidden temp (`cargo test -p nile jobs`).
+  (`job.json` + snapshot), renders under a CAS submit, never resumes
+  `running` or replaces an output, only `rm`s/prunes terminal jobs, and
+  sweeps only a terminal record's hidden temp (`cargo test -p nile jobs`).
 
 ## CV checks
 
@@ -290,17 +290,17 @@ plainly; never claim a pass you did not observe.
 
 ## Testing and debugging
 
-- **Three integration batteries back the unit tests.**
-  `crates/nle-cli/tests/behaviour.rs` asserts *results* (pixels, durations,
+- **Integration batteries back the unit tests.**
+  `crates/nle-cli/tests/behaviour_*.rs` assert *results* (pixels, durations,
   frame counts, structure); `hostile.rs` holds garbage input to *invariants*
   (never panic, exit 0/1/2 only, leave a project that loads with a finite
   non-negative length); `fixtures.rs` pins the 2-cam golden show (normalized
-  project/EDL, frame count, sampled PSNR). New end-to-end behaviour →
-  `behaviour.rs`; new "garbage in" → `hostile.rs` (a case is a list of argv
-  sequences); a fixture change → `fixtures.rs`. All run under `cargo test`
-  against the debug binary; `cargo test -p nle-core` is the sub-second loop.
-  `tests/common` rebuilds templates every run — a stale template poisons every
-  case.
+  project/EDL, frame count, sampled PSNR). New end-to-end behaviour → the
+  matching `behaviour_*` target; new "garbage in" → `hostile.rs` (a case is a
+  list of argv sequences); a fixture change → `fixtures.rs`. All run under
+  `cargo test` against the debug binary; `cargo test -p nle-core` is the
+  sub-second loop. `tests/common/fixtures.rs` caches templates per key; bump
+  `FIXTURE_REV` or `rm -rf` the key when a template looks stale.
 - **Split decide from apply** so logic is testable without mpv/ffmpeg:
   `plan_for_armed`/`apply_extend_plan`, `commit_batch` vs
   `run_commit_action`, `pool_step_target` vs `pool_step`,
