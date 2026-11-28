@@ -401,7 +401,7 @@ Landed with the sidecar/analyzer:
   removes the source and re-runs to prove the offline sample hit.
 - A malformed line, oversized line, relative path and escaping stage name are
   typed errors; a grid request carrying `rate`/`indices` (or the reverse) is a
-  `bad_request`; `hostile.rs` drives the child with garbage and asserts it
+  `bad_request`; `hostile_io.rs` drives the child with garbage and asserts it
   never panics.
 - **Product staleness:** `ProductStore` tests cover `Fresh`/`Stale`/`Offline`
   and an incompatible schema/sampler bump; a pruned sample leaves the product

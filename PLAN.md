@@ -286,7 +286,7 @@ below.)
   media, a timeline that wrapped negative on absurd input, sub-frame clips
   from `speed`, kind-mismatched exports, a byte-unstable project file, and a
   handful of misleading errors. Both sweeps are in the repo
-  (`crates/nle-cli/tests/behaviour_*.rs`, `tests/hostile.rs`) and run under
+  (`crates/nle-cli/tests/behaviour_*.rs`, `tests/hostile_*.rs`) and run under
   `cargo test`.
 
 **Deferred:** `nile paste --from-clip` (the register covers it); TUI `:probe`.

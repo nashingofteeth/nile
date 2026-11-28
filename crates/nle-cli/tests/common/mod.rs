@@ -16,6 +16,7 @@
 
 pub mod behaviour;
 pub mod fixtures;
+pub mod rpc;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
