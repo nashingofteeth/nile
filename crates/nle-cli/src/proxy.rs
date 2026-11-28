@@ -408,9 +408,10 @@ pub fn proxy_for_with(
 
 /// The cached composite of `[start, end)` — the span rendered the way the
 /// export renders it: every unmuted track's slice, video `overlay`ed and audio
-/// `amix`ed. The monitor plays this where more than one track contributes
-/// audio, which `edl://` (one source per span) cannot express. Reports this
-/// render's fraction (0–1).
+/// `amix`ed. The monitor plays this where `edl://` (one source per span) can't
+/// express the window: another track is audible, or the top layer is masked
+/// (a crop/scale) with picture below it, so both layers must be composited.
+/// Reports this render's fraction (0–1).
 pub fn composite_proxy_with(
     project: &Project,
     start: Seconds,
