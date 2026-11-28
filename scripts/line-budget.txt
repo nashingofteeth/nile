@@ -3,10 +3,6 @@
 # AGENTS.md is ratcheted here by total lines (target 250; prune deliberately).
 # Shrink or remove entries with scripts/line-budget.sh --update after a split.
 # New files are capped at 800 code lines; this file must only get shorter.
-crates/nle-cli/src/analysis.rs 2836
-crates/nle-cli/src/cmd/import.rs 1032
-crates/nle-cli/src/cmd/project.rs 826
-crates/nle-cli/src/cmd/schedule.rs 914
 crates/nle-cli/src/jobs.rs 1474
 crates/nle-cli/src/proxy.rs 990
 crates/nle-cli/src/serve.rs 1826
