@@ -12,7 +12,6 @@ crates/nle-cli/src/proxy.rs 990
 crates/nle-cli/src/serve.rs 1826
 crates/nle-cli/src/session.rs 885
 crates/nle-cli/src/tui/keys/command.rs 1038
-crates/nle-cli/src/tui/mod.rs 1093
 crates/nle-cli/src/tui/tests/command.rs 1154
 crates/nle-cli/src/tui/tests/render.rs 1180
 crates/nle-cli/tests/behaviour.rs 3672
