@@ -17,11 +17,13 @@
 use std::ops::Deref;
 use std::path::Path;
 
-use crate::action::{self, Action, Outcome, Register};
+use crate::action::Outcome;
 use crate::annotation::{Anchor, AnnotationKind};
-use crate::edit::{self, Actor, Batch, EditError, Histories, History, UndoOutcome};
+use crate::edit::{self, Actor, EditError, Histories, History};
 use crate::project::{AudioSettings, Project, ProjectDiff, ProjectError, VideoSettings};
-use crate::time::{Seconds, frame_of};
+use crate::time::Seconds;
+
+mod actions;
 
 /// A project plus one undo stack per sequence. Undo acts on the active
 /// sequence only, so a switch can never replay a change recorded against a
@@ -221,180 +223,6 @@ impl Document {
         if fps_set || video_set {
             self.project.bump_revision();
         }
-    }
-
-    /// Run one catalog action, recording it in the history. Clamp notes and
-    /// dropped-annotation warnings are appended to the outcome's description:
-    /// a one-shot CLI/TUI edit has no other channel for them (the preview
-    /// path returns them structured through [`Document::edit_actions`]).
-    pub fn edit(
-        &mut self,
-        action: &Action,
-        from: f64,
-        register: &mut Option<Register>,
-    ) -> Result<Outcome, EditError> {
-        self.clear_warnings();
-        let mut outcome = self.edit_action(action, from, register);
-        let warnings = self.drain_warnings();
-        if let Ok(outcome) = &mut outcome
-            && !warnings.is_empty()
-        {
-            outcome.desc = format!("{} — {}", outcome.desc, warnings.join("; "));
-        }
-        outcome
-    }
-
-    fn edit_action(
-        &mut self,
-        action: &Action,
-        from: f64,
-        register: &mut Option<Register>,
-    ) -> Result<Outcome, EditError> {
-        let active = self.project.active_id();
-        let history = self.histories.get_mut(active);
-        action::run_action(&mut self.project, history, register, action, from)
-    }
-
-    fn clear_warnings(&mut self) {
-        let active = self.project.active_id();
-        self.histories.get_mut(active).clear_warnings();
-    }
-
-    fn drain_warnings(&mut self) -> Vec<String> {
-        let active = self.project.active_id();
-        self.histories.get_mut(active).drain_warnings()
-    }
-
-    /// Apply a prepared batch (an extend commit builds one before committing).
-    pub fn apply(&mut self, batch: Batch, playhead: i64) -> Result<(), EditError> {
-        self.clear_warnings();
-        let result = {
-            let active = self.project.active_id();
-            let history = self.histories.get_mut(active);
-            history.apply(&mut self.project, batch, playhead)
-        };
-        self.clear_warnings();
-        result
-    }
-
-    /// Run several catalog actions as one undo step. The project, every
-    /// history stack and the register are snapshotted first: a failure in any
-    /// action restores all three, so a refused batch leaves no trace. A
-    /// one-action batch is the normal [`Document::edit`] path.
-    pub fn edit_actions(
-        &mut self,
-        actions: &[Action],
-        from: f64,
-        register: &mut Option<Register>,
-    ) -> Result<BatchOutcome, EditError> {
-        if actions.is_empty() {
-            return Err(EditError::EmptyBatch);
-        }
-        if actions.len() > 1
-            && actions
-                .iter()
-                .any(|action| matches!(action, Action::Undo | Action::Redo))
-        {
-            return Err(EditError::BatchUndoRedo);
-        }
-
-        let project = self.project.clone();
-        let histories = self.histories.clone();
-        let saved_register = register.clone();
-        let active = self.project.active_id();
-        let depth = self.depth();
-        self.histories.get_mut(active).clear_warnings();
-        if actions.len() == 1 {
-            let outcome = self.edit_action(&actions[0], from, register)?;
-            let warnings = self.drain_warnings();
-            return Ok(BatchOutcome { outcome, warnings });
-        }
-
-        self.histories.get_mut(active).begin_batch();
-        let mut descs = Vec::with_capacity(actions.len());
-        let mut changed = false;
-        let mut playhead = None;
-        for action in actions {
-            match self.edit_action(action, from, register) {
-                Ok(outcome) => {
-                    changed |= outcome.changed;
-                    if let Some(frame) = outcome.playhead {
-                        playhead = Some(frame);
-                    }
-                    descs.push(outcome.desc);
-                }
-                Err(e) => {
-                    self.project = project;
-                    self.histories = histories;
-                    *register = saved_register;
-                    return Err(e);
-                }
-            }
-        }
-        let added = self.depth().saturating_sub(depth);
-        if added > 1 {
-            let desc = format!("batch: {}", descs.join(" · "));
-            let anchor = frame_of(self.project.fps.as_ref(), from);
-            if let Err(e) = self
-                .histories
-                .get_mut(active)
-                .group_newest(added, desc.clone(), anchor)
-            {
-                self.project = project;
-                self.histories = histories;
-                *register = saved_register;
-                return Err(e);
-            }
-            self.histories.get_mut(active).end_batch();
-            let warnings = self.drain_warnings();
-            return Ok(BatchOutcome {
-                outcome: Outcome {
-                    desc,
-                    changed,
-                    playhead,
-                },
-                warnings,
-            });
-        }
-        self.histories.get_mut(active).end_batch();
-        let warnings = self.drain_warnings();
-        Ok(BatchOutcome {
-            outcome: Outcome {
-                desc: descs.join(" · "),
-                changed,
-                playhead,
-            },
-            warnings,
-        })
-    }
-
-    /// Undo the active sequence's newest change.
-    pub fn undo(&mut self) -> Result<UndoOutcome, EditError> {
-        let active = self.project.active_id();
-        let history = self.histories.get_mut(active);
-        history.undo(&mut self.project)
-    }
-
-    /// Redo the active sequence's newest undone change.
-    pub fn redo(&mut self) -> Result<UndoOutcome, EditError> {
-        let active = self.project.active_id();
-        let history = self.histories.get_mut(active);
-        history.redo(&mut self.project)
-    }
-
-    /// Whether the active sequence has something to undo.
-    pub fn can_undo(&self) -> bool {
-        self.history().can_undo()
-    }
-
-    /// Whether the active sequence has something to redo.
-    pub fn can_redo(&self) -> bool {
-        self.history().can_redo()
-    }
-
-    /// Number of undo entries on the active sequence.
-    pub fn depth(&self) -> usize {
-        self.history().depth()
     }
 
     /// Add one asset to the pool as an undoable step.

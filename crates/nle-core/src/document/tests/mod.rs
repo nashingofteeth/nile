@@ -1,4 +1,5 @@
 use super::*;
+use crate::action::Action;
 use crate::media::{RawFormat, RawProbe, RawStream};
 use crate::time::Seconds;
 use crate::timeline::{Clip, Segment};
