@@ -61,6 +61,7 @@ fn project_with_gap() -> Project {
     ];
     p
 }
+// Two video tracks: low holds a 4 s clip; high is gap / 1 s clip / gap.
 fn composite_project() -> Project {
     let mut p = Project::new();
     p.fps = Some(Seconds::new(30, 1));
