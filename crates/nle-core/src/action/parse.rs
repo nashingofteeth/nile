@@ -14,8 +14,11 @@ use super::{Action, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, Target, TransitionL
 /// `--at`/`--track`/`--clip`. The CLI keeps every flag explicit.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ParseDefaults {
+    /// Timeline position when `--at` is omitted, in seconds.
     pub at: Option<f64>,
+    /// Track index when `--track` is omitted (the TUI's active track).
     pub track: usize,
+    /// Clip id when `--clip` is omitted (the clip under the playhead).
     pub clip: Option<u32>,
 }
 
@@ -25,7 +28,9 @@ pub struct ParseDefaults {
 /// arguments are not.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ParseError {
+    /// The verb is not an edit action; front-ends may handle it themselves.
     Unknown(String),
+    /// The verb is known but its arguments are not.
     Invalid(String),
 }
 
@@ -235,6 +240,8 @@ pub struct Flags {
 }
 
 impl Flags {
+    /// Remove `--name` and return its value, or `None` when absent (a bare
+    /// flag also yields `None`).
     pub fn take(&mut self, name: &str) -> Option<String> {
         let i = self.opts.iter().position(|(n, _)| n == name)?;
         self.opts.remove(i).1
@@ -264,6 +271,7 @@ impl Flags {
         out
     }
 
+    /// Remove `--name` and report whether it was present (a valueless flag).
     pub fn take_bool(&mut self, name: &str) -> bool {
         match self.opts.iter().position(|(n, _)| n == name) {
             Some(i) => {
@@ -274,6 +282,7 @@ impl Flags {
         }
     }
 
+    /// Remove and return the first bare positional word.
     pub fn positional(&mut self) -> Option<String> {
         (!self.pos.is_empty()).then(|| self.pos.remove(0))
     }
@@ -460,14 +469,20 @@ pub struct EffectArgs {
     /// crop/scale: width/height as percentages of the source (crop window
     /// size; scale 100 = unchanged).
     pub w: Option<f64>,
+    /// crop/scale: height as a percentage of the source.
     pub h: Option<f64>,
     /// crop/offset: x/y as percentages of the picture at that point (crop
     /// top-left; offset 0 = no move).
     pub x: Option<f64>,
+    /// crop/offset: y as a percentage of the picture.
     pub y: Option<f64>,
+    /// `eq` brightness adjustment, in percent.
     pub brightness: Option<f64>,
+    /// `eq` contrast adjustment, in percent.
     pub contrast: Option<f64>,
+    /// `eq` saturation adjustment, in percent.
     pub saturation: Option<f64>,
+    /// `lut` file path.
     pub path: Option<String>,
 }
 
@@ -561,20 +576,33 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
 pub struct ExpectArgs {
     /// The check name, either spelling (`crop-stable` or `crop_stable`).
     pub check: String,
+    /// Asset whose media the check inspects.
     pub asset: Option<u32>,
+    /// Media group whose recording the check inspects.
     pub group: Option<u32>,
+    /// Allowed drift of a detected box, in frames.
     pub tolerance_frames: Option<i64>,
+    /// Maximum box movement per second, as a percentage.
     pub max_move_pct_per_sec: Option<f64>,
     /// The negative flag (`--no-hold-size`), so an absent flag means "hold".
     pub no_hold_size: bool,
+    /// Required margin around a subject box, as a percentage.
     pub margin_pct: Option<f64>,
+    /// Minimum fraction of the frame a subject box must cover.
     pub min_coverage: Option<f64>,
+    /// Named transcript the words check reads.
     pub transcript: Option<String>,
+    /// Expected analysis product hash.
     pub product: Option<String>,
+    /// Human label for the expectation.
     pub label: Option<String>,
+    /// Tracker id the subject check follows.
     pub subject_id: Option<String>,
+    /// Minimum detector confidence for a subject box.
     pub min_confidence: Option<f64>,
+    /// Expect the range to be black.
     pub black: bool,
+    /// Minimum number of frames the check must cover.
     pub min_frames: Option<i64>,
 }
 
@@ -1268,6 +1296,7 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
     }
 }
 
+/// Flags for `--track` subcommands (`add`/`mute`/`rm`/`ls`).
 pub const TRACK_USAGE: &str =
     "usage: :track add video|audio · :track mute [N] · :track rm N · :track ls";
 

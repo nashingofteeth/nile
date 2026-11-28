@@ -23,11 +23,15 @@ pub const REGISTER_VERSION: u32 = 3;
 /// refusing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegisterEntry {
+    /// The yanked segment.
     pub segment: Segment,
+    /// The clip's asset path, so it can be re-resolved in another pool.
     pub path: Option<PathBuf>,
 }
 
 impl RegisterEntry {
+    /// Snapshot `segment`, recording its clip's asset path (gaps and
+    /// transitions carry none).
     pub fn of(project: &Project, segment: Segment) -> Self {
         let path = match &segment {
             Segment::Clip(c) => project.asset(c.asset).map(|a| a.path.clone()),
@@ -65,6 +69,7 @@ impl RegisterEntry {
 /// A yank register: a single segment or a contiguous visual range.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Register {
+    /// The yanked segments, in order.
     pub entries: Vec<RegisterEntry>,
 }
 
