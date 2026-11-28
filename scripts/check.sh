@@ -28,8 +28,9 @@ done
 ./scripts/refuse-live-session demo-sandbox/nile.json
 
 cargo fmt --all --check                      # formatting is enforced
+./scripts/line-budget.sh                     # new files <=800; grandfathered only shrink
 if command -v shellcheck >/dev/null; then    # CI always has it
-  shellcheck scripts/check.sh scripts/install.sh scripts/refuse-live-session demo.sh
+  shellcheck scripts/check.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session demo.sh
 else
   echo "shellcheck not installed — skipping (CI runs it)" >&2
 fi

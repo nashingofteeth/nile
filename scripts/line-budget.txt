@@ -1,0 +1,45 @@
+# Grandfathered Rust files over the 800-line cap, with their current count.
+# AGENTS.md is ratcheted here too (target 250; prune deliberately).
+# Shrink or remove entries with scripts/line-budget.sh --update after a split.
+# New files are capped at 800; this file must only get shorter.
+crates/nle-cli/src/analysis.rs 3193
+crates/nle-cli/src/cmd/import.rs 1236
+crates/nle-cli/src/cmd/project.rs 927
+crates/nle-cli/src/cmd/schedule.rs 1062
+crates/nle-cli/src/jobs.rs 1745
+crates/nle-cli/src/main.rs 3002
+crates/nle-cli/src/preview.rs 1816
+crates/nle-cli/src/proxy.rs 1230
+crates/nle-cli/src/serve.rs 2166
+crates/nle-cli/src/session.rs 1052
+crates/nle-cli/src/tui/keys/command.rs 1177
+crates/nle-cli/src/tui/keys/extend.rs 933
+crates/nle-cli/src/tui/mod.rs 1559
+crates/nle-cli/src/tui/panels/timeline.rs 820
+crates/nle-cli/src/tui/tests/command.rs 1322
+crates/nle-cli/src/tui/tests/fx.rs 827
+crates/nle-cli/src/tui/tests/pool.rs 945
+crates/nle-cli/src/tui/tests/render.rs 1343
+crates/nle-cli/src/tui/tests/sync.rs 859
+crates/nle-cli/tests/behaviour.rs 4218
+crates/nle-cli/tests/common/mod.rs 1076
+crates/nle-cli/tests/hostile.rs 2008
+crates/nle-cli/tests/serve.rs 2349
+crates/nle-core/src/action/mod.rs 1412
+crates/nle-core/src/action/parse.rs 1295
+crates/nle-core/src/action/tests/run.rs 1536
+crates/nle-core/src/analysis.rs 1893
+crates/nle-core/src/document.rs 1610
+crates/nle-core/src/edit/clip/mod.rs 1191
+crates/nle-core/src/edit/history.rs 1253
+crates/nle-core/src/edit/tests/clip.rs 1412
+crates/nle-core/src/edit/tests/history.rs 1087
+crates/nle-core/src/edit/trim.rs 959
+crates/nle-core/src/expect.rs 4288
+crates/nle-core/src/jobs.rs 1207
+crates/nle-core/src/project.rs 3909
+crates/nle-core/src/timeline.rs 2652
+crates/nle-ffmpeg/src/graph.rs 2020
+crates/nle-ffmpeg/src/sampling.rs 2425
+crates/nle-protocol/tests/wire.rs 1700
+AGENTS.md 315
