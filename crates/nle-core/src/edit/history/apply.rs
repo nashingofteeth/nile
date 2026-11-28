@@ -1,0 +1,333 @@
+//! Applying a batch of ops and substituting one side of a recorded change.
+//!
+//! `History::apply` is the write path: it snapshots, applies, clamps and
+//! records. The `substitute` family is the read-back path used by undo/redo:
+//! each verifies the live project against the recorded side before writing
+//! the other one, so a stale entry refuses instead of corrupting the project.
+
+use crate::annotation::{Annotation, reanchor_timeline};
+use crate::project::Project;
+
+use super::super::clamp::clamp_project;
+use super::super::util::video_track_index;
+use super::super::{Batch, EditError, EditOp};
+use super::change::{
+    AnnotationsChange, AssetChange, AudioChange, Change, MediaGroupsChange, TrackChange, TracksChange,
+    has_timeline_anchors, scoped_annotations, segment_from_atom, snapshot_track,
+};
+use super::History;
+
+impl History {
+    /// Apply `batch` (records `playhead` — the timeline frame the edit was
+    /// made from — so undo/redo can return there).
+    pub fn apply(
+        &mut self,
+        project: &mut Project,
+        batch: Batch,
+        playhead: i64,
+    ) -> Result<(), EditError> {
+        if batch.ops.is_empty() {
+            project.validate()?;
+            return Ok(());
+        }
+        // A sync ripple edits several tracks at once. Snapshot the whole track
+        // list (the same shape as track add/mute/rm), so one undo restores
+        // every shifted track together.
+        let sequence = project.active_id();
+        let before_annotations = scoped_annotations(project, sequence);
+        let touched = batch_tracks(&batch);
+        if touched.len() > 1 {
+            let before = project.timeline.tracks.clone();
+            if let Err(e) = apply_batch(project, &batch.ops) {
+                project.timeline.tracks = before;
+                return Err(e);
+            }
+            let notes = clamp_project(project);
+            let (annotations_after, dropped) =
+                reanchor_timeline(&before_annotations, &before, &project.timeline.tracks);
+            project.replace_annotations(sequence, annotations_after.clone());
+            if let Err(e) = project.validate() {
+                project.timeline.tracks = before;
+                project.replace_annotations(sequence, before_annotations);
+                return Err(e.into());
+            }
+            self.warnings.extend(notes);
+            self.warnings.extend(dropped);
+            self.push_change(Change::Tracks(TracksChange {
+                sequence,
+                before,
+                after: project.timeline.tracks.clone(),
+                annotations_before: before_annotations,
+                annotations_after,
+                desc: batch.desc,
+                playhead,
+                provenance: self.provenance(),
+            }));
+            project.bump_revision();
+            project.bump_manual_edits();
+            return Ok(());
+        }
+        let track = batch_track(&batch, project)?;
+        let before_tracks =
+            has_timeline_anchors(&before_annotations).then(|| project.timeline.tracks.clone());
+        let before = snapshot_track(&project.timeline.tracks[track]);
+        let saved = project.timeline.tracks[track].segments.clone();
+        // Clamp before snapshotting: the recorded `after` must be the state
+        // undo restores, so a batch can never leave a clip reading past EOF
+        // or a sub-frame sliver behind.
+        if let Err(e) = apply_batch(project, &batch.ops) {
+            project.timeline.tracks[track].segments = saved;
+            return Err(e);
+        }
+        let notes = clamp_project(project);
+        let (annotations_after, dropped) = match &before_tracks {
+            Some(tracks) => {
+                reanchor_timeline(&before_annotations, tracks, &project.timeline.tracks)
+            }
+            None => (before_annotations.clone(), Vec::new()),
+        };
+        project.replace_annotations(sequence, annotations_after.clone());
+        if let Err(e) = project.validate() {
+            project.timeline.tracks[track].segments = saved;
+            project.replace_annotations(sequence, before_annotations);
+            return Err(e.into());
+        }
+        self.warnings.extend(notes);
+        self.warnings.extend(dropped);
+        let after = snapshot_track(&project.timeline.tracks[track]);
+        self.push_change(Change::Track(TrackChange {
+            sequence,
+            track,
+            start_frame: 0,
+            before,
+            after,
+            annotations_before: before_annotations,
+            annotations_after,
+            desc: batch.desc,
+            playhead,
+            provenance: self.provenance(),
+        }));
+        project.bump_revision();
+        project.bump_manual_edits();
+        Ok(())
+    }
+}
+
+/// The distinct tracks a batch touches, in first-seen order.
+fn batch_tracks(batch: &Batch) -> Vec<usize> {
+    let mut tracks = Vec::new();
+    for op in &batch.ops {
+        let track = match op {
+            EditOp::Insert { track, .. }
+            | EditOp::Remove { track, .. }
+            | EditOp::Replace { track, .. } => *track,
+        };
+        if !tracks.contains(&track) {
+            tracks.push(track);
+        }
+    }
+    tracks
+}
+
+/// Which track a single-track batch touches.
+fn batch_track(batch: &Batch, project: &Project) -> Result<usize, EditError> {
+    match batch.ops.first() {
+        Some(EditOp::Insert { track, .. })
+        | Some(EditOp::Remove { track, .. })
+        | Some(EditOp::Replace { track, .. }) => Ok(*track),
+        None => video_track_index(project),
+    }
+}
+
+/// Verify the live project still matches one side of `change` and substitute
+/// the other. `forward == false` is undo (expect `after`, write `before`);
+/// `true` is redo. Revalidates afterwards so a stale/foreign entry refuses
+/// rather than corrupting the project.
+pub(super) fn substitute(project: &mut Project, change: &Change, forward: bool) -> Result<(), EditError> {
+    match change {
+        Change::Track(c) => substitute_topology(project, c, forward)?,
+        Change::Tracks(c) => substitute_tracks(project, c, forward)?,
+        Change::Assets(c) => substitute_assets(project, c, forward)?,
+        Change::MediaGroups(c) => substitute_groups(project, c, forward)?,
+        Change::Annotations(c) => substitute_annotations(project, c, forward)?,
+        Change::Audio(c) => substitute_audio(project, c, forward)?,
+        Change::Group(c) => {
+            if forward {
+                for change in &c.changes {
+                    substitute(project, change, true)?;
+                }
+            } else {
+                for change in c.changes.iter().rev() {
+                    substitute(project, change, false)?;
+                }
+            }
+        }
+    }
+    project.validate().map_err(EditError::from)
+}
+
+fn substitute_tracks(
+    project: &mut Project,
+    change: &TracksChange,
+    forward: bool,
+) -> Result<(), EditError> {
+    let (expected, write) = if forward {
+        (&change.before, &change.after)
+    } else {
+        (&change.after, &change.before)
+    };
+    let (expected_annotations, write_annotations) = if forward {
+        (&change.annotations_before, &change.annotations_after)
+    } else {
+        (&change.annotations_after, &change.annotations_before)
+    };
+    let live_annotations: Vec<Annotation> =
+        project.annotations_for(change.sequence).cloned().collect();
+    if project.timeline.tracks != *expected || live_annotations != *expected_annotations {
+        return Err(EditError::History(
+            "track list changed outside the undo stack".to_string(),
+        ));
+    }
+    project.timeline.tracks = write.clone();
+    project.replace_annotations(change.sequence, write_annotations.clone());
+    Ok(())
+}
+
+/// Verify the live track matches one side of `change` (by segment id and
+/// frame counts) and substitute the other.
+fn substitute_topology(
+    project: &mut Project,
+    change: &TrackChange,
+    forward: bool,
+) -> Result<(), EditError> {
+    let (expected, write) = if forward {
+        (&change.before, &change.after)
+    } else {
+        (&change.after, &change.before)
+    };
+    let (expected_annotations, write_annotations) = if forward {
+        (&change.annotations_before, &change.annotations_after)
+    } else {
+        (&change.annotations_after, &change.annotations_before)
+    };
+    let live_annotations: Vec<Annotation> =
+        project.annotations_for(change.sequence).cloned().collect();
+    let track = project
+        .timeline
+        .tracks
+        .get_mut(change.track)
+        .ok_or(EditError::TrackNotFound(change.track))?;
+    let live = snapshot_track(track);
+    if live != *expected || live_annotations != *expected_annotations {
+        return Err(EditError::History(
+            "timeline changed outside the undo stack".to_string(),
+        ));
+    }
+    track.segments = write.iter().map(segment_from_atom).collect();
+    project.replace_annotations(change.sequence, write_annotations.clone());
+    Ok(())
+}
+
+/// Verify the live sequence's audio settings match one side of `change`
+/// (exact equality) and substitute the other.
+fn substitute_audio(
+    project: &mut Project,
+    change: &AudioChange,
+    forward: bool,
+) -> Result<(), EditError> {
+    let (expected, write) = if forward {
+        (&change.before, &change.after)
+    } else {
+        (&change.after, &change.before)
+    };
+    let sequence = project
+        .sequence_mut(change.sequence)
+        .ok_or_else(|| EditError::History(format!("sequence #{} is missing", change.sequence)))?;
+    if sequence.audio != *expected {
+        return Err(EditError::History(
+            "sequence audio changed outside the undo stack".to_string(),
+        ));
+    }
+    sequence.audio = *write;
+    Ok(())
+}
+
+/// Verify the live group list matches one side of `change` (exact equality)
+/// and substitute the other.
+fn substitute_groups(
+    project: &mut Project,
+    change: &MediaGroupsChange,
+    forward: bool,
+) -> Result<(), EditError> {
+    let (expected, write) = if forward {
+        (&change.before, &change.after)
+    } else {
+        (&change.after, &change.before)
+    };
+    if project.groups != *expected {
+        return Err(EditError::History(
+            "media groups changed outside the undo stack".to_string(),
+        ));
+    }
+    project.groups = write.clone();
+    Ok(())
+}
+
+/// Verify the live annotations for `change.sequence` match one side of the
+/// change, then substitute only that sequence's list.
+fn substitute_annotations(
+    project: &mut Project,
+    change: &AnnotationsChange,
+    forward: bool,
+) -> Result<(), EditError> {
+    let (expected, write) = if forward {
+        (&change.before, &change.after)
+    } else {
+        (&change.after, &change.before)
+    };
+    let live: Vec<Annotation> = project.annotations_for(change.sequence).cloned().collect();
+    if live != *expected {
+        return Err(EditError::History(
+            "annotations changed outside the undo stack".to_string(),
+        ));
+    }
+    project.replace_annotations(change.sequence, write.clone());
+    Ok(())
+}
+
+/// Verify the live media pool matches one side of `change` (exact equality,
+/// including probes) and substitute the other.
+fn substitute_assets(
+    project: &mut Project,
+    change: &AssetChange,
+    forward: bool,
+) -> Result<(), EditError> {
+    let (expected, write) = if forward {
+        (&change.before, &change.after)
+    } else {
+        (&change.after, &change.before)
+    };
+    if project.media != *expected {
+        return Err(EditError::History(
+            "media pool changed outside the undo stack".to_string(),
+        ));
+    }
+    project.media = write.clone();
+    Ok(())
+}
+
+/// Apply ops in order; on any failure, roll back the applied prefix in
+/// reverse so the project is exactly as it was before.
+fn apply_batch(project: &mut Project, ops: &[EditOp]) -> Result<(), EditError> {
+    for (applied, op) in ops.iter().enumerate() {
+        if let Err(e) = op.apply(project) {
+            for prev in ops[..applied].iter().rev() {
+                // Inverses of applied ops must succeed; if they don't,
+                // that's a bug we want to see loudly, not silently corrupt.
+                prev.invert().apply(project).expect("history rollback");
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
