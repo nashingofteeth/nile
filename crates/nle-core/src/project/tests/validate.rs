@@ -1,0 +1,278 @@
+use super::*;
+
+#[test]
+fn validate_rejects_missing_asset_refs() {
+    let mut p = sample_project();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.asset = 99;
+    }
+    assert!(matches!(p.validate(), Err(ProjectError::Asset(99, _))));
+}
+
+#[test]
+fn a_clip_must_carry_the_tracks_kind_of_stream() {
+    let audio_only = || RawProbe {
+        streams: vec![RawStream {
+            index: 0,
+            codec_type: Some("audio".into()),
+            codec_name: Some("aac".into()),
+            ..Default::default()
+        }],
+        format: RawFormat {
+            format_name: "m4a".into(),
+            duration: Some("10".into()),
+            ..Default::default()
+        },
+    };
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/music.m4a".into(), audio_only())
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+    ))];
+    // An audio-only file on a video track can't be exported at all.
+    assert!(
+        matches!(p.validate(), Err(ProjectError::Asset(1, msg)) if msg.contains("no video stream")),
+        "{:?}",
+        p.validate()
+    );
+
+    // And the reverse: a video-only file on an audio track.
+    let video_only = probe_report("10", 320, 240, "30/1", false);
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/silent.mp4".into(), video_only)
+        .expect("asset");
+    let ai = p.timeline.add_track(TrackKind::Audio);
+    p.timeline.track_mut(ai).unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+    ))];
+    assert!(
+        matches!(p.validate(), Err(ProjectError::Asset(1, msg)) if msg.contains("no audio stream")),
+        "{:?}",
+        p.validate()
+    );
+
+    // A probe with no stream info is "unknown", not "absent".
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/unknown.mp4".into(), RawProbe::default())
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+    ))];
+    assert!(p.validate().is_ok(), "{:?}", p.validate());
+}
+
+#[test]
+fn audio_fades_must_be_non_negative() {
+    let mut p = sample_project();
+    p.audio.fade_in = Seconds::from_integer(-1);
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::SequenceAudio(1, ref why)) if why.contains("non-negative")
+    ));
+    p.audio = AudioSettings {
+        normalize: true,
+        fade_in: Seconds::new(1, 2),
+        fade_out: Seconds::new(1, 4),
+    };
+    assert!(p.validate().is_ok(), "{:?}", p.validate());
+    assert!(p.audio.is_active());
+    assert!(p.audio.summary().contains("normalize on"));
+}
+
+#[test]
+fn validate_rejects_broken_sequence_lists() {
+    let mut p = Project::new();
+    p.sequences.clear();
+    assert!(matches!(p.validate(), Err(ProjectError::NoSequences)));
+
+    let mut p = Project::new();
+    p.sequences.push(p.sequences[0].clone());
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::SequenceDuplicate(1))
+    ));
+
+    let mut p = Project::new();
+    p.active = 99;
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::SequenceNotFound(99))
+    ));
+}
+
+#[test]
+fn validate_rejects_a_segment_id_shared_across_tracks() {
+    // Ids are sequence-wide (`next_clip_id` spans every track), so the
+    // same id on two tracks would make `--clip` ambiguous.
+    let mut p = sample_project();
+    p.timeline.tracks.push(audio_track_clip(1));
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::SegmentDuplicate(1, 1))
+    ));
+}
+
+#[test]
+fn validate_reports_id_exhausted_before_a_segment_duplicate_at_the_ceiling() {
+    // The reserved ceiling is refused before the duplicate set sees it,
+    // even when two tracks share it. Moving the duplicate insert above
+    // `id_has_room` would report `SegmentDuplicate` instead.
+    let mut p = sample_project();
+    if let Segment::Clip(clip) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        clip.id = u32::MAX;
+    }
+    p.timeline.tracks.push(audio_track_clip(u32::MAX));
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::IdExhausted("clip", u32::MAX))
+    ));
+}
+
+#[test]
+fn validate_rejects_a_clip_and_transition_sharing_an_id() {
+    // Clips and transitions share one id space.
+    let mut p = sample_project();
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Transition(Transition {
+            id: 1,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: 1,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Black,
+        }));
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::SegmentDuplicate(1, 1))
+    ));
+}
+
+#[test]
+fn validate_accepts_unique_segment_ids_across_tracks() {
+    let mut p = sample_project();
+    p.timeline.tracks.push(audio_track_clip(3));
+    assert!(p.validate().is_ok(), "{:?}", p.validate());
+}
+
+#[test]
+fn validate_rejects_a_non_positive_frame_rate() {
+    for rate in [Seconds::from_integer(0), Seconds::from_integer(-30)] {
+        let mut p = Project::new();
+        p.fps = Some(rate);
+        assert!(
+            matches!(p.validate(), Err(ProjectError::NonPositiveFps(1))),
+            "{rate:?} must be refused"
+        );
+    }
+}
+
+#[test]
+fn load_rejects_a_zero_frame_rate_without_panicking() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(0));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    std::fs::write(&path, serde_json::to_string(&p).unwrap()).unwrap();
+    assert!(matches!(
+        Project::load(&path),
+        Err(ProjectError::NonPositiveFps(1))
+    ));
+}
+
+#[test]
+fn validate_rejects_a_transition_on_a_missing_asset() {
+    // A transition owns its spans, so a hand-edited/corrupt reference to an
+    // unpooled asset must be refused like a clip's (`remove_asset` cannot
+    // strand one).
+    let mut p = sample_project();
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Transition(Transition {
+            id: 99,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: 999,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Black,
+        }));
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::Asset(999, ref why)) if why.contains("media pool")
+    ));
+}
+
+#[test]
+fn validate_rejects_a_transition_side_without_picture() {
+    // A transition is rendered with xfade, which reads `[input:v]`; an
+    // audio-only side would only fail inside ffmpeg. The clip rule
+    // (`wrong_kind`) applies to transition sides too.
+    let mut p = sample_project();
+    let (music, _) = p
+        .add_asset(
+            "/media/music.m4a".into(),
+            RawProbe {
+                streams: vec![RawStream {
+                    index: 0,
+                    codec_type: Some("audio".into()),
+                    codec_name: Some("aac".into()),
+                    ..Default::default()
+                }],
+                format: RawFormat {
+                    format_name: "m4a".into(),
+                    duration: Some("10".into()),
+                    ..Default::default()
+                },
+            },
+        )
+        .expect("asset");
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Transition(Transition {
+            id: 99,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: music,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Black,
+        }));
+    assert!(
+        matches!(p.validate(), Err(ProjectError::Asset(id, ref why)) if id == music && why.contains("no video stream") && why.contains("transition side")),
+        "{:?}",
+        p.validate()
+    );
+}

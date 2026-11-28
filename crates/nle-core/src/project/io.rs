@@ -1,0 +1,55 @@
+//! Project file I/O: load (version-checked and validated) and atomic save.
+//!
+//! The format is the EDL, JSON with exact rational times. There is no
+//! migration path: an unknown version is rejected, never silently misread.
+
+use std::fs;
+use std::io::Write as _;
+use std::path::Path;
+
+use tempfile::NamedTempFile;
+
+use super::{PROJECT_VERSION, Project, ProjectError};
+
+impl Project {
+    pub fn load(path: &Path) -> Result<Self, ProjectError> {
+        let text = match fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(ProjectError::NotFound(path.to_path_buf()));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let project: Project = serde_json::from_str(&text)?;
+        if project.version != PROJECT_VERSION {
+            return Err(ProjectError::Version(project.version));
+        }
+        project.validate()?;
+        Ok(project)
+    }
+
+    /// Atomic save: write a temp file in the same directory, then rename
+    /// over the target. A crash mid-write can't corrupt the project.
+    ///
+    /// Validates first, so the writer itself guarantees a loadable file (a
+    /// raw `Project::save` cannot be the one path around the load checks).
+    /// A symlinked project is an alias, not a second project: resolve the link
+    /// first so the rename updates the real file and the link survives (a
+    /// rename over the link would replace the link with a regular file). The
+    /// fallback keeps `init`'s not-yet-created path lexical.
+    pub fn save(&self, path: &Path) -> Result<(), ProjectError> {
+        self.validate()?;
+        let real = std::fs::canonicalize(path).ok();
+        let path = real.as_deref().unwrap_or(path);
+        let mut json = serde_json::to_string_pretty(self)?;
+        json.push('\n');
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let tmp = NamedTempFile::new_in(dir)?;
+        tmp.as_file().write_all(json.as_bytes())?;
+        tmp.persist(path).map_err(|e| e.error)?;
+        Ok(())
+    }
+}

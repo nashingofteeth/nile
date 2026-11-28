@@ -1,0 +1,152 @@
+//! Structural before/after diff for previews.
+//!
+//! `Project::diff` compares settings, track topology and the media pool, and
+//! ignores `revision`/`playhead`, which are session bookkeeping rather than
+//! the edit's content.
+
+use serde::{Deserialize, Serialize};
+
+use super::{Asset, Project};
+use crate::annotation::Annotation;
+
+/// A structural before/after diff for previews. Actions cannot add or
+/// remove a sequence today, but the fields keep the type useful if they do.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ProjectDiff {
+    pub sequences: Vec<SequenceDiff>,
+    pub sequences_added: Vec<u32>,
+    pub sequences_removed: Vec<u32>,
+    pub assets_added: Vec<u32>,
+    pub assets_removed: Vec<u32>,
+    pub assets_changed: Vec<u32>,
+    pub annotations_added: Vec<u32>,
+    pub annotations_removed: Vec<u32>,
+    pub annotations_changed: Vec<u32>,
+}
+
+impl ProjectDiff {
+    pub fn is_empty(&self) -> bool {
+        self.sequences.is_empty()
+            && self.sequences_added.is_empty()
+            && self.sequences_removed.is_empty()
+            && self.assets_added.is_empty()
+            && self.assets_removed.is_empty()
+            && self.assets_changed.is_empty()
+            && self.annotations_added.is_empty()
+            && self.annotations_removed.is_empty()
+            && self.annotations_changed.is_empty()
+    }
+}
+
+/// One sequence that changed. Only differing tracks are listed, and added or
+/// removed tracks are reported by index.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SequenceDiff {
+    pub id: u32,
+    pub settings_changed: bool,
+    pub tracks_added: Vec<usize>,
+    pub tracks_removed: Vec<usize>,
+    pub tracks: Vec<TrackDiff>,
+}
+
+/// One track whose kind, mute flag, or segments changed.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct TrackDiff {
+    pub index: usize,
+    pub before_segments: usize,
+    pub after_segments: usize,
+    pub segments_changed: bool,
+    pub kind_changed: bool,
+    pub muted_changed: bool,
+}
+
+impl Project {
+    /// Compare two project snapshots for `action.preview`. The comparison is
+    /// structural: sequence settings, track topology/mute/kind, and the media
+    /// pool. It deliberately ignores `revision` and `playhead`, which are
+    /// session bookkeeping rather than the edit's content.
+    pub fn diff(&self, after: &Project) -> ProjectDiff {
+        let mut diff = ProjectDiff::default();
+        for before in &self.sequences {
+            match after.sequence(before.id) {
+                Some(after) => {
+                    let mut sequence = SequenceDiff {
+                        id: before.id,
+                        settings_changed: before.name != after.name
+                            || before.fps != after.fps
+                            || before.video != after.video
+                            || before.audio != after.audio,
+                        ..Default::default()
+                    };
+                    let before_tracks = &before.timeline.tracks;
+                    let after_tracks = &after.timeline.tracks;
+                    let common = before_tracks.len().min(after_tracks.len());
+                    for i in 0..common {
+                        let b = &before_tracks[i];
+                        let a = &after_tracks[i];
+                        if b != a {
+                            sequence.tracks.push(TrackDiff {
+                                index: i,
+                                before_segments: b.segments.len(),
+                                after_segments: a.segments.len(),
+                                segments_changed: b.segments != a.segments,
+                                kind_changed: b.kind != a.kind,
+                                muted_changed: b.muted != a.muted,
+                            });
+                        }
+                    }
+                    sequence.tracks_removed.extend(common..before_tracks.len());
+                    sequence.tracks_added.extend(common..after_tracks.len());
+                    if sequence.settings_changed
+                        || !sequence.tracks_added.is_empty()
+                        || !sequence.tracks_removed.is_empty()
+                        || !sequence.tracks.is_empty()
+                    {
+                        diff.sequences.push(sequence);
+                    }
+                }
+                None => diff.sequences_removed.push(before.id),
+            }
+        }
+        for after in &after.sequences {
+            if self.sequence(after.id).is_none() {
+                diff.sequences_added.push(after.id);
+            }
+        }
+
+        let before_assets: std::collections::BTreeMap<u32, &Asset> =
+            self.media.iter().map(|a| (a.id, a)).collect();
+        let after_assets: std::collections::BTreeMap<u32, &Asset> =
+            after.media.iter().map(|a| (a.id, a)).collect();
+        for (id, asset) in &before_assets {
+            match after_assets.get(id) {
+                Some(after) if *asset != *after => diff.assets_changed.push(*id),
+                Some(_) => {}
+                None => diff.assets_removed.push(*id),
+            }
+        }
+        for id in after_assets.keys() {
+            if !before_assets.contains_key(id) {
+                diff.assets_added.push(*id);
+            }
+        }
+
+        let before_annotations: std::collections::BTreeMap<u32, &Annotation> =
+            self.annotations.iter().map(|a| (a.id, a)).collect();
+        let after_annotations: std::collections::BTreeMap<u32, &Annotation> =
+            after.annotations.iter().map(|a| (a.id, a)).collect();
+        for (id, annotation) in &before_annotations {
+            match after_annotations.get(id) {
+                Some(after) if *annotation != *after => diff.annotations_changed.push(*id),
+                Some(_) => {}
+                None => diff.annotations_removed.push(*id),
+            }
+        }
+        for id in after_annotations.keys() {
+            if !before_annotations.contains_key(id) {
+                diff.annotations_added.push(*id);
+            }
+        }
+        diff
+    }
+}

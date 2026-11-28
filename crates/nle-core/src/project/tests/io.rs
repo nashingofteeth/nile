@@ -1,0 +1,243 @@
+use super::*;
+
+#[test]
+fn serde_round_trip_is_exact() {
+    let p = sample_project();
+    let json = serde_json::to_string_pretty(&p).unwrap();
+    let back: Project = serde_json::from_str(&json).unwrap();
+    assert_eq!(p, back);
+    // human-readable exact times in the file itself
+    assert!(json.contains("\"30000/1001\""), "{json}");
+}
+
+#[test]
+fn effect_floats_round_trip_exactly() {
+    let mut p = sample_project();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects.push(Effect::Crop {
+            x: 25.936_916_977_875_356,
+            y: 109.115_355_159_373_05,
+            w: 100.0 - 25.936_916_977_875_356 - -51.972_412_671_360_22,
+            h: 100.0 - 109.115_355_159_373_05 - 137.207_469_284_410_93,
+            keys: Vec::new(),
+        });
+    }
+    let json = serde_json::to_string(&p).unwrap();
+    let back: Project = serde_json::from_str(&json).unwrap();
+    assert_eq!(p, back);
+}
+
+#[test]
+fn save_and_load_round_trip() {
+    let p = sample_project();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    p.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(p, loaded);
+}
+
+#[cfg(unix)]
+#[test]
+fn saving_through_a_symlink_updates_the_real_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("nile.json");
+    let p = sample_project();
+    p.save(&real).unwrap();
+    let alias = dir.path().join("alias.json");
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+
+    let mut edited = p.clone();
+    edited.playhead = Seconds::from_integer(1);
+    edited.save(&alias).unwrap();
+
+    assert_eq!(
+        Project::load(&real).unwrap(),
+        edited,
+        "the rename followed the link instead of replacing it"
+    );
+    assert!(
+        std::fs::symlink_metadata(&alias).unwrap().is_symlink(),
+        "the alias became a regular file"
+    );
+}
+
+#[test]
+fn the_project_file_is_byte_stable() {
+    // Probe tags were a HashMap: its per-process iteration order made
+    // two identical projects differ byte-for-byte (noisy diffs, and
+    // anything comparing files saw changes that weren't there).
+    let mut tags = std::collections::BTreeMap::new();
+    tags.insert("encoder".to_string(), "Lavf".to_string());
+    tags.insert("major_brand".to_string(), "isom".to_string());
+    let mut p = sample_project();
+    p.media[0].probe.format.tags = Some(tags);
+
+    let first = serde_json::to_string_pretty(&p).unwrap();
+    let back: Project = serde_json::from_str(&first).unwrap();
+    let second = serde_json::to_string_pretty(&back).unwrap();
+    assert_eq!(first, second, "a round trip must not reorder the file");
+}
+
+#[test]
+fn project_serializes_sequences_not_a_flat_timeline() {
+    let value = serde_json::to_value(Project::new()).unwrap();
+    assert!(value["sequences"].is_array());
+    assert_eq!(value["active"], 1);
+    assert!(value.get("timeline").is_none());
+    assert!(value.get("fps").is_none());
+}
+
+#[test]
+fn annotations_round_trip_through_the_project_file() {
+    let mut p = Project::new();
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("10", 320, 240, "30/1", false),
+        )
+        .expect("asset");
+    p.add_annotation(
+        1,
+        AnnotationKind::Note {
+            text: "check the cut".into(),
+        },
+        Anchor::Source {
+            source: SourceRef::Asset { id: asset },
+            time: Seconds::new(5, 2),
+        },
+        provenance(),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    p.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(loaded.annotations, p.annotations);
+    assert_eq!(loaded.annotations[0].text(), Some("check the cut"));
+}
+
+#[test]
+fn audio_post_defaults_when_the_field_is_absent() {
+    // v18 adds `audio`; a hand-written project missing the field must
+    // read as off/zero rather than fail.
+    let sequence: Sequence = serde_json::from_value(serde_json::json!({
+        "id": 1,
+        "fps": "30/1",
+        "timeline": { "tracks": [] },
+        "playhead": "0/1"
+    }))
+    .expect("sequence without audio");
+    assert_eq!(sequence.audio, AudioSettings::default());
+
+    let json = serde_json::to_value(&sequence).unwrap();
+    assert_eq!(json["audio"]["normalize"], false);
+    assert_eq!(json["audio"]["fade_in"], "0/1");
+    assert_eq!(json["audio"]["fade_out"], "0/1");
+}
+
+#[test]
+fn rejects_other_versions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    std::fs::write(&path, "{\"version\": 1}").unwrap();
+    assert!(matches!(
+        Project::load(&path),
+        Err(ProjectError::Version(1))
+    ));
+}
+
+#[test]
+fn version_error_names_the_supported_version() {
+    let msg = ProjectError::Version(1).to_string();
+    // The message must name the version THIS build reads (the constant),
+    // not a stale hardcoded one.
+    assert!(msg.contains(&format!("v{PROJECT_VERSION}")), "{msg}");
+    assert!(msg.contains("version 1"), "{msg}");
+}
+
+#[test]
+fn duplicate_segment_ids_refuse_save_and_load() {
+    let mut p = sample_project();
+    p.timeline.tracks.push(audio_track_clip(1));
+    let dir = tempfile::tempdir().unwrap();
+
+    let fresh = dir.path().join("fresh.json");
+    assert!(matches!(
+        p.save(&fresh),
+        Err(ProjectError::SegmentDuplicate(1, 1))
+    ));
+    assert!(!fresh.exists(), "a refused save creates no file");
+
+    // A hand-written file bypasses `save`, so `load` repeats the check.
+    let path = dir.path().join("nile.json");
+    std::fs::write(&path, serde_json::to_string(&p).unwrap()).unwrap();
+    assert!(matches!(
+        Project::load(&path),
+        Err(ProjectError::SegmentDuplicate(1, 1))
+    ));
+}
+
+#[test]
+fn an_id_at_the_last_ordinary_value_saves_and_round_trips() {
+    let last = u32::MAX - 1;
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.add_asset(
+        "/media/a.mp4".into(),
+        probe_report("10", 320, 240, "30/1", false),
+    )
+    .expect("asset");
+    p.media[0].id = last;
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        last,
+        last,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ))];
+    assert!(p.validate().is_ok(), "the last ordinary id is legal");
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    p.save(&path).expect("the last ordinary id saves");
+    let loaded = Project::load(&path).expect("and loads");
+    assert_eq!(loaded.media[0].id, last);
+    assert!(matches!(
+        &loaded.timeline.video_track().unwrap().segments[0],
+        Segment::Clip(clip) if clip.id == last
+    ));
+}
+
+#[test]
+fn project_save_refuses_the_reserved_max_without_touching_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let fresh = dir.path().join("fresh.json");
+
+    let mut p = sample_project();
+    p.fps = Some(Seconds::from_integer(30));
+    if let Segment::Clip(clip) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        clip.id = u32::MAX;
+    }
+    assert!(matches!(
+        p.save(&fresh),
+        Err(ProjectError::IdExhausted("clip", u32::MAX))
+    ));
+    assert!(!fresh.exists(), "a refused save creates no file");
+
+    let existing = dir.path().join("existing.json");
+    let mut valid = sample_project();
+    valid.save(&existing).expect("a valid project saves");
+    let before = std::fs::read(&existing).unwrap();
+    if let Segment::Clip(clip) = &mut valid.timeline.video_track_mut().unwrap().segments[0] {
+        clip.id = u32::MAX;
+    }
+    assert!(matches!(
+        valid.save(&existing),
+        Err(ProjectError::IdExhausted("clip", u32::MAX))
+    ));
+    assert_eq!(
+        std::fs::read(&existing).unwrap(),
+        before,
+        "a refused save leaves the previous file untouched"
+    );
+}
