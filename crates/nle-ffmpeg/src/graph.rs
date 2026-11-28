@@ -30,7 +30,9 @@ use crate::trim::{
     run_ffmpeg_progress_cancel, video_encode_args,
 };
 
+/// The sample rate of every rendered mix: 48 kHz.
 pub const AUDIO_RATE: u32 = 48_000;
+/// The channel layout of every rendered mix: stereo.
 pub const AUDIO_LAYOUT: &str = "stereo";
 
 /// EBU R128 target for speech-first delivery: -16 LUFS integrated, -1.5 dBTP
@@ -51,38 +53,54 @@ aformat=sample_fmts=fltp:sample_rates={AUDIO_RATE}:channel_layouts={AUDIO_LAYOUT
     )
 }
 
+/// Why a project could not be compiled into a filter graph.
 #[derive(Debug, Error)]
 pub enum CompileError {
+    /// The timeline holds no segments at all.
     #[error("timeline is empty — add clips first")]
     Empty,
+    /// No track carries a frame rate yet.
     #[error("no frame rate set — add a clip first")]
     NoFps,
+    /// No track carries an output picture size yet.
     #[error("no output size set — add a clip first")]
     NoSize,
+    /// The project has no video track to render.
     #[error("no video track in timeline")]
     NoVideoTrack,
+    /// Every video track is muted, so there is nothing to composite.
     #[error("every video track is muted — nothing to export")]
     AllMuted,
+    /// A clip references an asset id that is not in the media pool.
     #[error("asset #{0} is referenced by the timeline but missing from the media pool")]
     MissingAsset(u32),
+    /// A transition is present but the simple concat path cannot express it.
     #[error("a transition must render through the multi-track path")]
     Transition,
+    /// A transition was placed on an audio track.
     #[error("a transition is on an audio track — transitions are video-only")]
     TransitionOnAudioTrack,
+    /// A percentage crop/scale/offset needs the asset's picture size, which is unknown.
     #[error("asset #{0} has no picture size — cannot resolve a percentage crop")]
     MissingGeometry(u32),
+    /// A keyframed crop shares its clip with another effect.
     #[error("a keyframed crop must be the only effect on its clip")]
     KeyedCropEffects,
+    /// A keyframed crop sits inside a transition boundary.
     #[error("a keyframed crop can't render inside a transition")]
     KeyedCropTransition,
 }
 
+/// Why an export could not start, write its filter script, or finish.
 #[derive(Debug, Error)]
 pub enum ExportError {
+    /// The project could not be compiled into a graph.
     #[error(transparent)]
     Compile(#[from] CompileError),
+    /// The temporary filter script could not be written.
     #[error("could not write filter script: {0}")]
     Script(#[from] std::io::Error),
+    /// The ffmpeg process failed, was cancelled, or could not spawn.
     #[error(transparent)]
     Ffmpeg(#[from] FfmpegError),
 }
@@ -442,8 +460,11 @@ pub struct ExportPlan {
     pub inputs: Vec<PathBuf>,
     /// The full filter_complex text (for logging/tests).
     pub graph: String,
+    /// Output width in pixels.
     pub width: u32,
+    /// Output height in pixels.
     pub height: u32,
+    /// Output frame rate, as an exact rational.
     pub fps: Seconds,
     /// Total output frames.
     pub frames: i64,
@@ -996,18 +1017,26 @@ fn apply_output_range(
 /// encodes AAC once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioCodec {
+    /// AAC-LC — the final deliverable's audio.
     Aac,
+    /// Interleaved PCM — scheduler chunks that must concatenate losslessly.
     Pcm,
 }
 
 /// Export settings beyond what the graph compiler decides.
 #[derive(Debug, Clone)]
 pub struct ExportSpec {
+    /// Destination file, passed after `--`.
     pub output: PathBuf,
+    /// Video encode engine.
     pub encoder: Encoder,
+    /// Constant-rate factor for X264/X265/AV1 encoders.
     pub crf: u8,
+    /// Encoder preset name (`medium`, `fast`, …).
     pub preset: String,
+    /// Target bitrate for hardware encoders that do not take `-crf`.
     pub bitrate: String,
+    /// Audio codec for this output.
     pub audio: AudioCodec,
 }
 

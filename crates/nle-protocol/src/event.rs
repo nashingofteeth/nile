@@ -19,24 +19,43 @@ wire_catalog! {
     /// A server-pushed event, written as a JSON-RPC notification.
     pub enum Event, methods: EVENTS {
         /// The model advanced (an edit, undo/redo, or another client's write).
-        ProjectChanged { revision: u64 } = "project.changed";
+        ProjectChanged {
+            /// The document revision after the change.
+            revision: u64,
+        } = "project.changed";
         /// The shared playhead moved. A rational string keeps the exact
         /// position; floats only appear at the ffmpeg boundary.
         Playhead {
+            /// The new playhead position in exact rational seconds.
             #[serde(with = "nle_core::time::rational_ser")]
             at: Seconds,
         } = "playhead";
         /// The active sequence (or the sequence list) changed. `revision` is
         /// unchanged for a pure switch and bumped by `sequence.add`.
-        SequenceChanged { active: u32, revision: u64 } = "sequence.changed";
+        SequenceChanged {
+            /// The sequence id edits now target.
+            active: u32,
+            /// The project revision; unchanged for a pure switch.
+            revision: u64,
+        } = "sequence.changed";
         /// A running job's render position moved. Progress is advisory: a
         /// dropped event is recovered by `job.get`.
-        JobProgress { id: u64, state: JobState, progress: JobProgress } = "job.progress";
+        JobProgress {
+            /// The job id.
+            id: u64,
+            /// The job's current state.
+            state: JobState,
+            /// Render position within the job.
+            progress: JobProgress,
+        } = "job.progress";
         /// A job entered a terminal state (done, failed, cancelled or
         /// interrupted). `report` is set for a completed render.
         JobChanged {
+            /// The job id.
             id: u64,
+            /// The terminal state the job entered.
             state: JobState,
+            /// The finished render's report path, for a completed job.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             report: Option<std::path::PathBuf>,
         } = "job.changed";

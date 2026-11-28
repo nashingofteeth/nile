@@ -38,6 +38,8 @@ pub const MAX_LINE: usize = 64 * 1024 * 1024;
 /// The document operations a server exposes. Implementations live outside
 /// this crate (`nile serve`), so the wire crate stays free of project I/O.
 pub trait Handler {
+    /// Apply one decoded call and return its reply; the method's result shape
+    /// is checked by [`Reply::encode`].
     fn handle(&mut self, call: &Call) -> Result<Reply, RpcError>;
 
     /// Events produced while handling the last **successful** call. The
@@ -74,6 +76,8 @@ pub struct Client<R, W> {
 }
 
 impl<R, W> Client<R, W> {
+    /// Wrap a reader and writer (typically both halves of a socket or stdio);
+    /// no I/O happens until a call is made.
     pub fn new(reader: R, writer: W) -> Self {
         Self {
             reader,
@@ -213,6 +217,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Fetch the whole project (`project.show`).
     pub fn show(&mut self) -> Result<Project, ClientError> {
         match self.call(Call::ProjectShow)? {
             Reply::Project(project) => Ok(project),
@@ -220,6 +225,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Fetch protocol and build metadata (`hello`).
     pub fn hello(&mut self) -> Result<Hello, ClientError> {
         match self.call(Call::Hello)? {
             Reply::Hello(hello) => Ok(hello),
@@ -227,6 +233,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Fetch the composite EDL, or one 0-based track's when `track` is set.
     pub fn edl(&mut self, track: Option<usize>) -> Result<String, ClientError> {
         match self.call(Call::TimelineEdl { track })? {
             Reply::Edl(text) => Ok(text),
@@ -234,6 +241,8 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Preview a batch without writing (`action.preview`); `from` is the
+    /// hypothetical undo anchor.
     pub fn preview(
         &mut self,
         base_revision: u64,
@@ -250,6 +259,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Run actions as one undo step (`action.apply`).
     pub fn apply(
         &mut self,
         base_revision: u64,
@@ -263,14 +273,17 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }))
     }
 
+    /// Undo the active sequence's last change (`undo`).
     pub fn undo(&mut self, base_revision: u64) -> Result<Outcome, ClientError> {
         outcome(self.call(Call::Undo { base_revision }))
     }
 
+    /// Redo the active sequence's last undone change (`redo`).
     pub fn redo(&mut self, base_revision: u64) -> Result<Outcome, ClientError> {
         outcome(self.call(Call::Redo { base_revision }))
     }
 
+    /// List every sequence and the active id (`sequence.list`).
     pub fn sequences(&mut self) -> Result<SequenceList, ClientError> {
         match self.call(Call::SequenceList)? {
             Reply::Sequences(list) => Ok(list),
@@ -278,6 +291,8 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Make `id` the active sequence (`sequence.use`); session state, no
+    /// model write.
     pub fn use_sequence(&mut self, id: u32) -> Result<SequenceReply, ClientError> {
         match self.call(Call::SequenceUse { id })? {
             Reply::Sequence(reply) => Ok(reply),
@@ -285,6 +300,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Add an empty sequence (`sequence.add`); a CAS-guarded model write.
     pub fn add_sequence(
         &mut self,
         base_revision: u64,
@@ -340,6 +356,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Summarize the shared media pool (`media.list`).
     pub fn media_list(&mut self) -> Result<MediaList, ClientError> {
         match self.call(Call::MediaList)? {
             Reply::Media(media) => Ok(media),
@@ -347,6 +364,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Probe and add `paths` to the shared media pool (`media.add`).
     pub fn add_media(
         &mut self,
         base_revision: u64,
@@ -361,6 +379,8 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// List one sequence's annotations (`annotation.list`); absent means the
+    /// active sequence.
     pub fn annotations(&mut self, sequence: Option<u32>) -> Result<AnnotationList, ClientError> {
         match self.call(Call::AnnotationList { sequence })? {
             Reply::Annotations(list) => Ok(list),
@@ -387,6 +407,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Move the shared playhead (`playhead.set`) and return where it landed.
     pub fn set_playhead(&mut self, at: Seconds) -> Result<PlayheadReply, ClientError> {
         match self.call(Call::PlayheadSet { at })? {
             Reply::Playhead(reply) => Ok(reply),
@@ -426,6 +447,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// List every durable job, oldest first (`job.list`).
     pub fn jobs(&mut self) -> Result<JobList, ClientError> {
         match self.call(Call::JobList)? {
             Reply::Jobs(jobs) => Ok(jobs),
@@ -433,6 +455,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Fetch one durable job by id (`job.get`).
     pub fn job(&mut self, id: u64) -> Result<JobRecord, ClientError> {
         match self.call(Call::JobGet { id })? {
             Reply::Job(job) => Ok(job),
@@ -513,6 +536,7 @@ pub struct Server<R, W, H> {
 }
 
 impl<R, W, H> Server<R, W, H> {
+    /// Wrap a reader, writer and handler; call [`Server::serve`] to run.
     pub fn new(reader: R, writer: W, handler: H) -> Self {
         Self {
             reader,
@@ -521,6 +545,7 @@ impl<R, W, H> Server<R, W, H> {
         }
     }
 
+    /// Recover the reader, writer and handler the server was built from.
     pub fn into_inner(self) -> (R, W, H) {
         (self.reader, self.writer, self.handler)
     }

@@ -14,15 +14,21 @@ use std::process::Command;
 use nle_core::time::{Seconds, format_seconds};
 use thiserror::Error;
 
+/// Why a detection pass could not produce a [`Detection`].
 #[derive(Debug, Error)]
 pub enum DetectError {
+    /// The input path is not an existing file.
     #[error("no such file: {0}")]
     MissingFile(String),
+    /// The ffmpeg process could not be spawned.
     #[error("could not run ffmpeg: {0}")]
     Spawn(#[from] std::io::Error),
+    /// ffmpeg ran but exited non-zero; `message` is the tail of its stderr.
     #[error("ffmpeg failed ({status}): {message}")]
     Failed {
+        /// The process's exit status.
         status: std::process::ExitStatus,
+        /// The tail of ffmpeg's stderr, where the actual reason lives.
         message: String,
     },
 }

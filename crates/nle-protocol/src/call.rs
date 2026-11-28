@@ -38,13 +38,16 @@ wire_catalog! {
         Hello = "hello";
         /// The composite monitor EDL, or one track's (0-based) when `track` is set.
         TimelineEdl {
+            /// A 0-based track index; absent means the composite.
             #[serde(default)]
             track: Option<usize>,
         } = "timeline.edl";
         /// Run actions against a copy and report what would change. They
         /// form one undo step but preview writes nothing.
         ActionPreview {
+            /// The revision the caller built its actions on (the CAS token).
             base_revision: u64,
+            /// The catalog actions to preview as one undo step.
             actions: Vec<Action>,
             /// The undo anchor for the hypothetical edit; absent means the
             /// document's shared playhead.
@@ -59,7 +62,9 @@ wire_catalog! {
         /// the normal action path and `Action::Undo`/`Redo` aliases; a
         /// multi-action batch rejects undo/redo.
         ActionApply {
+            /// The revision the caller built its actions on (the CAS token).
             base_revision: u64,
+            /// The catalog actions to run as one undo step.
             actions: Vec<Action>,
             /// The undo anchor; absent means the document's shared playhead.
             #[serde(
@@ -69,60 +74,86 @@ wire_catalog! {
             )]
             from: Option<Seconds>,
         } = "action.apply";
-        Undo { base_revision: u64 } = "undo";
-        Redo { base_revision: u64 } = "redo";
+        /// Undo the active sequence's last recorded change.
+        Undo {
+            /// The revision the caller undoes from (the CAS token).
+            base_revision: u64,
+        } = "undo";
+        /// Redo the active sequence's last undone change.
+        Redo {
+            /// The revision the caller redoes from (the CAS token).
+            base_revision: u64,
+        } = "redo";
         /// Every sequence in the project, with the active id.
         SequenceList = "sequence.list";
         /// Switch the active sequence (session state, like the playhead).
-        SequenceUse { id: u32 } = "sequence.use";
+        SequenceUse {
+            /// The sequence to make active.
+            id: u32,
+        } = "sequence.use";
         /// Add an empty sequence; a model write guarded by CAS.
         SequenceAdd {
+            /// The revision the caller builds the new sequence on (the CAS token).
             base_revision: u64,
+            /// The new sequence's display name.
             name: String,
+            /// Frame rate; absent inherits the active sequence's rate.
             #[serde(
                 default,
                 with = "nle_core::time::rational_ser::opt",
                 skip_serializing_if = "Option::is_none"
             )]
             fps: Option<Seconds>,
+            /// Picture settings; absent uses the defaults.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             video: Option<VideoSettings>,
         } = "sequence.add";
         /// Copy a sequence snapshot into a new sequence (not active). The
         /// source and copy share the media pool but not timelines/histories.
         SequenceDerive {
+            /// The revision the caller builds the copy on (the CAS token).
             base_revision: u64,
+            /// The sequence id to copy.
             from: u32,
+            /// The new sequence's display name.
             name: String,
+            /// Frame rate; absent inherits the source's rate.
             #[serde(
                 default,
                 with = "nle_core::time::rational_ser::opt",
                 skip_serializing_if = "Option::is_none"
             )]
             fps: Option<Seconds>,
+            /// Picture settings; absent inherits the source's.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             video: Option<VideoSettings>,
         } = "sequence.derive";
         /// Set the active sequence's audio-post settings; a model write
         /// guarded by CAS.
         SequenceAudio {
+            /// The revision the caller builds the change on (the CAS token).
             base_revision: u64,
+            /// Loudness and fade settings for the active sequence's mix.
             audio: AudioSettings,
         } = "sequence.audio";
         /// The media pool, summarized for a client.
         MediaList = "media.list";
         /// Probe and add files to the shared media pool as one undo step.
         MediaAdd {
+            /// The revision the caller builds the add on (the CAS token).
             base_revision: u64,
+            /// Files to probe and add to the shared pool.
             paths: Vec<PathBuf>,
         } = "media.add";
         /// Move the shared playhead (session state, like sequence.use).
         PlayheadSet {
+            /// The new playhead position, in exact rational seconds.
             #[serde(with = "nle_core::time::rational_ser")]
             at: Seconds,
         } = "playhead.set";
         /// Notes and markers for one sequence (default: the active one).
         AnnotationList {
+            /// The sequence to list; absent means the active one.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             sequence: Option<u32>,
         } = "annotation.list";
@@ -131,6 +162,7 @@ wire_catalog! {
         AnnotationCheck {
             /// The exported video or its `.report.json` sidecar.
             report: PathBuf,
+            /// Restrict the check to this sequence; absent means the active one.
             #[serde(default)]
             sequence: Option<u32>,
             /// Annotation ids to check; empty means every expectation.
@@ -140,30 +172,44 @@ wire_catalog! {
         /// Store a transcript for an asset in the project's analysis state.
         /// Not a project write: the revision and history are untouched.
         AnalysisAdd {
+            /// The pooled asset the transcript belongs to.
             asset: u32,
+            /// Timed words, in source order.
             words: Vec<Word>,
         } = "analysis.add";
         /// Queue a durable export. The server snapshots the project at
         /// `base_revision` and renders that snapshot; the live document may
         /// move on. `output` must be absolute (the server's cwd is its own).
         JobSubmit {
+            /// The revision to snapshot for the render (the CAS token).
             base_revision: u64,
+            /// Absolute output path on the server's filesystem.
             output: PathBuf,
             /// The sequence the snapshot renders.
             sequence: u32,
+            /// Export preset and settings; absent uses the default.
             #[serde(default)]
             export: JobExport,
         } = "job.submit";
         /// Every durable job, oldest first, plus the live project revision.
         JobList = "job.list";
         /// One job by id.
-        JobGet { id: u64 } = "job.get";
+        JobGet {
+            /// The job id.
+            id: u64,
+        } = "job.get";
         /// Cancel a queued job, or kill the running export. A terminal job is
         /// invalid params.
-        JobCancel { id: u64 } = "job.cancel";
+        JobCancel {
+            /// The job id.
+            id: u64,
+        } = "job.cancel";
         /// Delete a **terminal** job's record and snapshot. Queued/running
         /// jobs are refused; the removed record is returned.
-        JobRemove { id: u64 } = "job.remove";
+        JobRemove {
+            /// The job id.
+            id: u64,
+        } = "job.remove";
         /// Retention: delete terminal jobs beyond the newest `keep` and, when
         /// `older_than_days` is set, older than that window. Queued/running
         /// jobs are never candidates. Returns the removed ids, oldest first.
@@ -242,6 +288,8 @@ pub struct Hello {
 }
 
 impl Hello {
+    /// Build the `hello` reply for a live document at `revision` with undo
+    /// depth `depth` and active sequence `active`.
     pub fn new(revision: u64, depth: u64, active: u32) -> Self {
         Self {
             protocol: PROTOCOL_VERSION,
@@ -261,24 +309,40 @@ impl Hello {
 /// checks that the kind fits the method before writing it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
+    /// The whole project document.
     Project(Project),
+    /// Protocol and build metadata.
     Hello(Hello),
+    /// A printable EDL, composite or one track's.
     Edl(String),
+    /// The result of an edit, undo, redo or preview.
     Outcome(Outcome),
+    /// Every sequence plus the active id.
     Sequences(SequenceList),
+    /// One affected sequence.
     Sequence(SequenceReply),
+    /// The media pool, or the assets an add affected.
     Media(MediaList),
+    /// One sequence's annotations.
     Annotations(AnnotationList),
+    /// A render-report check.
     Checks(CheckReport),
+    /// The content address of a stored transcript.
     Analysis(AnalysisHash),
+    /// A non-writing preview of an action batch.
     Preview(Preview),
+    /// Where the playhead landed.
     Playhead(PlayheadReply),
+    /// One durable job.
     Job(JobRecord),
+    /// Every durable job plus the live revision.
     Jobs(JobList),
+    /// The terminal jobs a prune pass removed.
     Pruned(JobPruneReply),
 }
 
 impl Reply {
+    /// The stable kind name used in notices and error messages.
     pub fn kind(&self) -> &'static str {
         match self {
             Reply::Project(_) => "project",
@@ -423,17 +487,21 @@ pub struct Outcome {
 /// Notes and markers for one sequence.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnnotationList {
+    /// The sequence these annotations belong to.
     pub sequence: u32,
+    /// Every annotation on that sequence, in project order.
     pub annotations: Vec<Annotation>,
 }
 
 /// The content address returned by `analysis.add`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnalysisHash {
+    /// The content-address hash of the stored transcript.
     pub hash: String,
 }
 
 impl AnnotationList {
+    /// Collect the annotations for `sequence` from `project`.
     pub fn of(project: &Project, sequence: u32) -> Self {
         Self {
             sequence,
@@ -451,19 +519,24 @@ impl AnnotationList {
 /// list/reply: exactly one sequence is the session's edit scope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SequenceSummary {
+    /// The sequence id.
     pub id: u32,
+    /// The display name.
     pub name: String,
+    /// Frame rate; absent inherits the project default.
     #[serde(
         default,
         with = "nle_core::time::rational_ser::opt",
         skip_serializing_if = "Option::is_none"
     )]
     pub fps: Option<Seconds>,
+    /// Picture settings; absent uses the defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video: Option<VideoSettings>,
     /// Loudness/fade treatment of the mixed programme.
     #[serde(default)]
     pub audio: AudioSettings,
+    /// The sequence's playhead, in exact rational seconds.
     #[serde(with = "nle_core::time::rational_ser")]
     pub playhead: Seconds,
     /// Clips across every track, not gaps or transitions.
@@ -471,6 +544,7 @@ pub struct SequenceSummary {
 }
 
 impl SequenceSummary {
+    /// Summarize `sequence` for the wire.
     pub fn of(sequence: &Sequence) -> Self {
         let clips = sequence
             .timeline
@@ -494,12 +568,16 @@ impl SequenceSummary {
 /// `sequence.list` result: every sequence plus the active id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SequenceList {
+    /// The project revision when the list was taken.
     pub revision: u64,
+    /// The active sequence id.
     pub active: u32,
+    /// Every sequence, in project order.
     pub sequences: Vec<SequenceSummary>,
 }
 
 impl SequenceList {
+    /// Snapshot every sequence and the active id from `project`.
     pub fn of(project: &Project) -> Self {
         Self {
             revision: project.revision,
@@ -514,14 +592,18 @@ impl SequenceList {
 /// does).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SequenceReply {
+    /// The project revision after the call.
     pub revision: u64,
+    /// The active sequence id after the call.
     pub active: u32,
+    /// The sequence the call affected.
     pub sequence: SequenceSummary,
 }
 
 /// One place an asset is used. Segment ids are only unique within a sequence.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaUsage {
+    /// The sequence id.
     pub sequence: u32,
     /// A clip or transition id, as stored in that sequence.
     pub segment: u32,
@@ -531,32 +613,42 @@ pub struct MediaUsage {
 /// sequence and includes both clips and transition sources.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaAsset {
+    /// The pooled asset id.
     pub id: u32,
+    /// The asset's stored path.
     pub path: PathBuf,
+    /// Probed duration; absent when the probe could not measure it.
     #[serde(
         default,
         with = "nle_core::time::rational_ser::opt",
         skip_serializing_if = "Option::is_none"
     )]
     pub duration: Option<Seconds>,
+    /// Probed picture width in pixels; absent when there is no video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
+    /// Probed picture height in pixels; absent when there is no video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// Probed frame rate; absent when the probe could not measure it.
     #[serde(
         default,
         with = "nle_core::time::rational_ser::opt",
         skip_serializing_if = "Option::is_none"
     )]
     pub fps: Option<Seconds>,
+    /// Whether the asset has an audio stream.
     pub audio: bool,
+    /// Every place the asset is used, across sequences.
     pub used_by: Vec<MediaUsage>,
 }
 
 /// The pool after `media.list`, or the affected assets after `media.add`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaList {
+    /// The project revision after the call.
     pub revision: u64,
+    /// The assets the call reports.
     pub assets: Vec<MediaAsset>,
 }
 
@@ -565,9 +657,12 @@ pub struct MediaList {
 /// flattened, so the JSON stays the same flat shape as before.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Preview {
+    /// The outcome the batch would produce.
     #[serde(flatten)]
     pub outcome: Outcome,
+    /// The structural project diff the batch would make.
     pub diff: ProjectDiff,
+    /// Clamp repairs a real apply would have to make.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
@@ -575,8 +670,11 @@ pub struct Preview {
 /// `playhead.set` result: where the cursor landed and the session metadata.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayheadReply {
+    /// The project revision after the call.
     pub revision: u64,
+    /// The active sequence's undo depth.
     pub depth: u64,
+    /// Where the playhead landed, in exact rational seconds.
     #[serde(with = "nle_core::time::rational_ser")]
     pub at: Seconds,
 }
@@ -585,11 +683,14 @@ pub struct PlayheadReply {
 /// the live project revision purely so a client can correlate the two.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JobList {
+    /// The live project revision.
     pub revision: u64,
+    /// Every durable job, oldest first.
     pub jobs: Vec<JobRecord>,
 }
 
 impl JobList {
+    /// Build a `job.list` reply.
     pub fn new(revision: u64, jobs: Vec<JobRecord>) -> Self {
         Self { revision, jobs }
     }
@@ -599,6 +700,7 @@ impl JobList {
 /// plus any it could not delete (the pass continues past a failure).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobPruneReply {
+    /// The terminal job ids deleted, oldest first.
     pub removed: Vec<u64>,
     /// Terminal jobs whose directory could not be deleted, with the reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -608,6 +710,8 @@ pub struct JobPruneReply {
 /// One terminal job a prune pass could not delete.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobPruneFailure {
+    /// The job id.
     pub id: u64,
+    /// Why its directory could not be deleted.
     pub error: String,
 }
