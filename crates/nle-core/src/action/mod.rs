@@ -6,8 +6,9 @@
 //! variant is a compile error in every front-end that forgets it — the
 //! parity guarantee is the exhaustive `match`, not a checklist.
 //!
-//! Purity line: `Action` covers everything that mutates a [`Project`] or
-//! its undo [`History`] from model state alone. Commands that need
+//! Purity line: `Action` covers everything that mutates a
+//! [`Project`](crate::project::Project) or its undo
+//! [`History`](crate::edit::History) from model state alone. Commands that need
 //! processes (probe, export, detect, EDL/OTIO import) stay in the CLI crate
 //! and speak to this module only through the values they construct.
 

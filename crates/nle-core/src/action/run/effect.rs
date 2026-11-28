@@ -76,10 +76,10 @@ pub(super) fn crop_key(
     };
     let key = CropKey {
         at: at - start,
-        x: x,
-        y: y,
-        w: w,
-        h: h,
+        x,
+        y,
+        w,
+        h,
     };
     let key = CropKey {
         h: key.snapped_h().ok_or(EditError::CropKeyHeight)?,
