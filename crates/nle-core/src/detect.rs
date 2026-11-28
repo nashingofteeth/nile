@@ -16,12 +16,21 @@ use crate::time::{Seconds, frames_to_seconds, whole_frames};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Span {
     /// Playable material: the source range `[start, end)`.
-    Media { start: Seconds, end: Seconds },
+    Media {
+        /// Inclusive start in the rendered source.
+        start: Seconds,
+        /// Exclusive end in the rendered source.
+        end: Seconds,
+    },
     /// Dead space (black + silence) of `duration`.
-    Gap { duration: Seconds },
+    Gap {
+        /// Length of the dead span.
+        duration: Seconds,
+    },
 }
 
 impl Span {
+    /// The span's length in seconds.
     pub fn duration(&self) -> Seconds {
         match self {
             Span::Media { start, end } => *end - *start,

@@ -12,19 +12,36 @@ use thiserror::Error;
 use crate::time::{Seconds, Timecode, frames_to_seconds, parse_timecode, timecode_to_frames};
 use crate::timeline::{Clip, Gap, Segment, Timeline, Track, TrackKind};
 
+/// Why an EDL could not be parsed.
 #[derive(Debug, Error, PartialEq)]
 pub enum EdlError {
+    /// The text held no event lines.
     #[error("no events found in the EDL")]
     NoEvents,
+    /// An event line did not match the CMX3600 grammar.
     #[error("event {event}: malformed line: {line:?}")]
-    Malformed { event: usize, line: String },
+    Malformed {
+        /// 1-based index among kept events (zero-length events are skipped
+        /// before numbering).
+        event: usize,
+        /// The offending line.
+        line: String,
+    },
+    /// A timecode field could not be parsed.
     #[error("event {event}: bad timecode {value:?}")]
-    Timecode { event: usize, value: String },
+    Timecode {
+        /// 1-based index among kept events (zero-length events are skipped
+        /// before numbering).
+        event: usize,
+        /// The offending timecode text.
+        value: String,
+    },
 }
 
 /// One EDL event.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EdlEvent {
+    /// Event number as written.
     pub num: u32,
     /// Reel / tape name (e.g. `AX`, `BL`, or a filename in file-based EDLs).
     pub reel: String,
@@ -33,9 +50,13 @@ pub struct EdlEvent {
     /// Transition token as written (`C`, `D`, `W001`, `K`, …). Only `C` is a
     /// real cut; anything else is imported as one and warned about.
     pub transition: String,
+    /// Source in-point.
     pub src_in: Timecode,
+    /// Source out-point.
     pub src_out: Timecode,
+    /// Record (timeline) in-point.
     pub rec_in: Timecode,
+    /// Record (timeline) out-point.
     pub rec_out: Timecode,
     /// `* FROM CLIP NAME:` when present.
     pub clip_name: Option<String>,
@@ -46,8 +67,11 @@ pub struct EdlEvent {
 /// A parsed EDL.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EdlDoc {
+    /// `TITLE:` header, if present.
     pub title: Option<String>,
+    /// Whether the header declared drop-frame timecode (`FCM: DROP FRAME`).
     pub drop_frame: bool,
+    /// The events, in file order.
     pub events: Vec<EdlEvent>,
     /// Non-fatal notes: a non-cut event imported as a cut, etc.
     pub warnings: Vec<String>,
@@ -165,24 +189,54 @@ fn parse_event(line: &str, event: usize) -> Result<EdlEvent, EdlError> {
 /// Resolve a reel/clip name to an asset id (the caller owns the pool).
 pub type ReelMap<'a> = dyn Fn(&EdlEvent) -> Option<u32> + 'a;
 
+/// Why an EDL could not be turned into a timeline.
 #[derive(Debug, Error, PartialEq)]
 pub enum BuildError {
+    /// The parsed EDL had no events.
     #[error("the EDL has no events")]
     Empty,
+    /// The channel token is not recognised.
     #[error(
         "event {event}: unknown channel {channel:?} (expected V, A, A2, AA, B, or a slash combination)"
     )]
-    UnknownChannel { event: u32, channel: String },
+    UnknownChannel {
+        /// Event number.
+        event: u32,
+        /// The channel token as written.
+        channel: String,
+    },
+    /// Two events claim overlapping record time.
     #[error("event {event}: overlapping record time (cuts only)")]
-    Overlap { event: u32 },
+    Overlap {
+        /// Event number.
+        event: u32,
+    },
+    /// The source out-point is not after the in-point.
     #[error("event {event}: source out is not after source in")]
-    BadSpan { event: u32 },
+    BadSpan {
+        /// Event number.
+        event: u32,
+    },
+    /// The record out-point is not after the in-point.
     #[error("event {event}: record out is not after record in")]
-    RecSpan { event: u32 },
+    RecSpan {
+        /// Event number.
+        event: u32,
+    },
+    /// The span cannot be represented at the project frame rate.
     #[error("event {event}: span is too long to represent at this frame rate")]
-    TooLong { event: u32 },
+    TooLong {
+        /// Event number.
+        event: u32,
+    },
+    /// No pooled asset matched the event's reel/name.
     #[error("event {event}: no pool asset matches {name:?}")]
-    Unresolved { event: u32, name: String },
+    Unresolved {
+        /// Event number.
+        event: u32,
+        /// The name that could not be resolved.
+        name: String,
+    },
 }
 
 fn hint(ev: &EdlEvent) -> Option<String> {

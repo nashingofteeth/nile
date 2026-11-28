@@ -8,15 +8,19 @@ use serde::{Deserialize, Serialize};
 /// Where a change or annotation came from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Actor {
+    /// A person editing interactively.
     #[default]
     Human,
+    /// An agent, named by the payload (e.g. a model or agent id).
     Agent(String),
+    /// An automated analysis pass, named by the payload (e.g. a detector).
     Analysis(String),
 }
 
 /// When and by whom a change was recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Provenance {
+    /// Who recorded the change.
     pub actor: Actor,
     /// Unix epoch milliseconds.
     pub at: u64,

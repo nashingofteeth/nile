@@ -456,6 +456,7 @@ impl History {
         std::mem::take(&mut self.warnings)
     }
 
+    /// The actor recorded on new entries.
     pub fn actor(&self) -> &Actor {
         &self.actor
     }
@@ -494,6 +495,8 @@ impl History {
         self.trim();
     }
 
+    /// Undo the newest change: move it to the redo stack and restore the
+    /// project. A refused substitution leaves the project untouched.
     pub fn undo(&mut self, project: &mut Project) -> Result<UndoOutcome, EditError> {
         let change = self.done.last().ok_or(EditError::NothingToUndo)?.clone();
         let outcome = UndoOutcome {
@@ -514,6 +517,8 @@ impl History {
         Ok(outcome)
     }
 
+    /// Redo the newest undone change: move it back to the undo stack and
+    /// apply it.
     pub fn redo(&mut self, project: &mut Project) -> Result<UndoOutcome, EditError> {
         let change = self.undone.last().ok_or(EditError::NothingToRedo)?.clone();
         let outcome = UndoOutcome {
@@ -557,14 +562,17 @@ impl History {
         Ok(())
     }
 
+    /// Whether there is something to undo.
     pub fn can_undo(&self) -> bool {
         !self.done.is_empty()
     }
 
+    /// Whether there is something to redo.
     pub fn can_redo(&self) -> bool {
         !self.undone.is_empty()
     }
 
+    /// Number of entries on the undo stack.
     pub fn depth(&self) -> usize {
         self.done.len()
     }
@@ -579,7 +587,7 @@ impl History {
         }
     }
 
-    /// Rebuild a History from a snapshot, honoring the depth cap.
+    /// Rebuild a [`History`] from a snapshot, honouring the depth cap.
     pub fn restore(state: HistoryState) -> Self {
         let mut done = state.done;
         if done.len() > MAX_HISTORY {
@@ -612,6 +620,7 @@ pub struct Histories {
 }
 
 impl Histories {
+    /// A set holding one sequence's stack; other sequences start empty.
     pub fn from_history(sequence: u32, history: History) -> Self {
         let mut stacks = BTreeMap::new();
         stacks.insert(sequence, history);
@@ -630,6 +639,7 @@ impl Histories {
         }
     }
 
+    /// The stack for `sequence`, if it exists.
     pub fn get(&self, sequence: u32) -> Option<&History> {
         self.stacks.get(&sequence)
     }
@@ -640,10 +650,12 @@ impl Histories {
         self.stacks.get_mut(&sequence).expect("just ensured")
     }
 
+    /// Install `history` as the stack for `sequence`.
     pub fn set(&mut self, sequence: u32, history: History) {
         self.stacks.insert(sequence, history);
     }
 
+    /// Set the actor on every existing stack and on future ones.
     pub fn set_actor(&mut self, actor: Actor) {
         self.actor = actor.clone();
         for history in self.stacks.values_mut() {
@@ -651,6 +663,7 @@ impl Histories {
         }
     }
 
+    /// The session actor carried into newly created stacks.
     pub fn actor(&self) -> &Actor {
         &self.actor
     }
@@ -717,6 +730,8 @@ impl Histories {
         Ok(Self::restore(state))
     }
 
+    /// Serializable snapshot of every sequence's stacks, stamped with
+    /// [`HISTORY_VERSION`].
     pub fn state(&self) -> HistoriesState {
         HistoriesState {
             version: HISTORY_VERSION,
@@ -728,6 +743,7 @@ impl Histories {
         }
     }
 
+    /// Rebuild the set from a snapshot, restoring each sequence's cap.
     pub fn restore(state: HistoriesState) -> Self {
         let mut restored = Self::default();
         for (sequence, history) in state.stacks {
@@ -740,7 +756,9 @@ impl Histories {
 /// Serializable snapshot of one sequence's undo stacks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HistoryState {
+    /// Undoable entries, oldest first.
     pub done: Vec<Change>,
+    /// Redoable entries, oldest first.
     pub undone: Vec<Change>,
 }
 
@@ -748,7 +766,9 @@ pub struct HistoryState {
 /// sequence persist so `nile undo` / `nile redo` work across processes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HistoriesState {
+    /// Sidecar format version; must equal [`HISTORY_VERSION`].
     pub version: u32,
+    /// One stack pair per sequence id.
     pub stacks: BTreeMap<u32, HistoryState>,
 }
 
@@ -760,11 +780,16 @@ pub struct HistoriesState {
 /// appeared and a zero-frame span failed validation.)
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Atom {
+    /// A clip, located by its segment id.
     Clip {
+        /// Segment id, stable across index shifts.
         id: u32,
+        /// Id of the pooled asset.
         asset: u32,
+        /// Source in-point in exact seconds.
         #[serde(with = "crate::time::rational_ser")]
         asset_in: Seconds,
+        /// Source out-point in exact seconds.
         #[serde(with = "crate::time::rational_ser")]
         asset_out: Seconds,
         /// Playback speed as a reduced fraction; `1/1` is normal. Rational
@@ -776,18 +801,25 @@ pub enum Atom {
         /// Per-clip effects, so undo/redo restores them bit-for-bit.
         effects: Vec<Effect>,
     },
+    /// Empty space of `duration`.
     Gap {
+        /// Length of the gap in exact seconds.
         #[serde(with = "crate::time::rational_ser")]
         duration: Seconds,
     },
     /// A transition, with both of its source sides (as stored on the model
     /// segment), so undo/redo restores it bit-for-bit.
     Transition {
+        /// Segment id, stable across index shifts.
         id: u32,
+        /// Blend length in exact seconds.
         #[serde(with = "crate::time::rational_ser")]
         dur: Seconds,
+        /// Visual blend kind.
         kind: TransitionKind,
+        /// The outgoing side, rendering the left neighbour.
         a: TransitionSource,
+        /// The incoming side, rendering the right neighbour.
         b: TransitionSource,
     },
 }
@@ -799,16 +831,24 @@ pub enum Atom {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Change {
+    /// One track's segment topology changed.
     Track(TrackChange),
+    /// The track set changed (add/mute/remove).
     Tracks(TracksChange),
+    /// The media pool changed.
     Assets(AssetChange),
+    /// A batch of changes undone as one step.
     Group(GroupChange),
+    /// The media-group list changed.
     MediaGroups(MediaGroupsChange),
+    /// A sequence's annotations changed.
     Annotations(AnnotationsChange),
+    /// A sequence's audio-post settings changed.
     Audio(AudioChange),
 }
 
 impl Change {
+    /// Human description of the change.
     pub fn desc(&self) -> &str {
         match self {
             Change::Track(c) => &c.desc,
@@ -821,6 +861,7 @@ impl Change {
         }
     }
 
+    /// Playhead frame recorded with the change.
     pub fn playhead(&self) -> i64 {
         match self {
             Change::Track(c) => c.playhead,
@@ -833,6 +874,7 @@ impl Change {
         }
     }
 
+    /// Provenance recorded with the change.
     pub fn provenance(&self) -> &Provenance {
         match self {
             Change::Track(c) => &c.provenance,
@@ -853,16 +895,26 @@ impl Change {
 /// from, restored on undo/redo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackChange {
+    /// Sequence the track belongs to.
     pub sequence: u32,
+    /// 0-based index of the track.
     pub track: usize,
+    /// First timeline frame covered by the snapshot (reserved; whole tracks
+    /// start at 0).
     pub start_frame: i64,
+    /// The track's segments before the edit.
     pub before: Vec<Atom>,
+    /// The track's segments after the edit.
     pub after: Vec<Atom>,
     /// Timeline annotations before/after the edit, scoped to `sequence`.
     pub annotations_before: Vec<Annotation>,
+    /// Timeline annotations after the edit.
     pub annotations_after: Vec<Annotation>,
+    /// Human description of the change.
     pub desc: String,
+    /// Timeline frame the edit was made from; restored on undo/redo.
     pub playhead: i64,
+    /// Who recorded the change and when.
     pub provenance: Provenance,
 }
 
@@ -872,14 +924,21 @@ pub struct TrackChange {
 /// express.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TracksChange {
+    /// Sequence whose track list changed.
     pub sequence: u32,
+    /// The track list before the edit.
     pub before: Vec<Track>,
+    /// The track list after the edit.
     pub after: Vec<Track>,
     /// Timeline annotations before/after the edit, scoped to `sequence`.
     pub annotations_before: Vec<Annotation>,
+    /// Timeline annotations after the edit.
     pub annotations_after: Vec<Annotation>,
+    /// Human description of the change.
     pub desc: String,
+    /// Timeline frame the edit was made from; restored on undo/redo.
     pub playhead: i64,
+    /// Who recorded the change and when.
     pub provenance: Provenance,
 }
 
@@ -888,10 +947,15 @@ pub struct TracksChange {
 /// refuses loudly.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AssetChange {
+    /// The pool before the edit.
     pub before: Vec<Asset>,
+    /// The pool after the edit.
     pub after: Vec<Asset>,
+    /// Human description of the change.
     pub desc: String,
+    /// Timeline frame the edit was made from; restored on undo/redo.
     pub playhead: i64,
+    /// Who recorded the change and when.
     pub provenance: Provenance,
 }
 
@@ -900,19 +964,28 @@ pub struct AssetChange {
 /// verifies its own recorded side.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GroupChange {
+    /// The grouped changes, applied in order.
     pub changes: Vec<Change>,
+    /// Human description of the change.
     pub desc: String,
+    /// Timeline frame the edit was made from; restored on undo/redo.
     pub playhead: i64,
+    /// Who recorded the change and when.
     pub provenance: Provenance,
 }
 
 /// A media-group list edit: creating or removing a logical recording.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaGroupsChange {
+    /// The media-group list before the edit.
     pub before: Vec<MediaGroup>,
+    /// The media-group list after the edit.
     pub after: Vec<MediaGroup>,
+    /// Human description of the change.
     pub desc: String,
+    /// Timeline frame the edit was made from; restored on undo/redo.
     pub playhead: i64,
+    /// Who recorded the change and when.
     pub provenance: Provenance,
 }
 
@@ -921,11 +994,17 @@ pub struct MediaGroupsChange {
 /// per sequence, so a project-wide snapshot would invalidate another stack.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnnotationsChange {
+    /// Sequence whose annotations changed.
     pub sequence: u32,
+    /// The sequence's annotations before the edit.
     pub before: Vec<Annotation>,
+    /// The sequence's annotations after the edit.
     pub after: Vec<Annotation>,
+    /// Human description of the change.
     pub desc: String,
+    /// Timeline frame the edit was made from; restored on undo/redo.
     pub playhead: i64,
+    /// Who recorded the change and when.
     pub provenance: Provenance,
 }
 
@@ -934,11 +1013,17 @@ pub struct AnnotationsChange {
 /// stack refuses loudly rather than overwriting it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AudioChange {
+    /// Sequence whose audio settings changed.
     pub sequence: u32,
+    /// Settings before the edit.
     pub before: AudioSettings,
+    /// Settings after the edit.
     pub after: AudioSettings,
+    /// Human description of the change.
     pub desc: String,
+    /// Timeline frame the edit was made from; restored on undo/redo.
     pub playhead: i64,
+    /// Who recorded the change and when.
     pub provenance: Provenance,
 }
 
@@ -965,8 +1050,11 @@ fn check_annotation_sequence(project: &Project, sequence: u32, id: u32) -> Resul
 /// What an undo/redo restored: the description and the playhead frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UndoOutcome {
+    /// Human description of the change.
     pub desc: String,
+    /// Timeline frame the edit was made from; restored on undo/redo.
     pub playhead: i64,
+    /// Who recorded the change and when.
     pub provenance: Provenance,
 }
 

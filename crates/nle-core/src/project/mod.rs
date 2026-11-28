@@ -44,62 +44,86 @@ pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 /// programme fades); v19 adds the subject-box analysis check payload.
 pub const PROJECT_VERSION: u32 = 19;
 
+/// Everything that can make a project file or edit invalid.
 #[derive(Debug, Error)]
 pub enum ProjectError {
-    #[error("project file {0:?} already exists (use --force to overwrite)")]
-    Exists(PathBuf),
+    /// No project file at the requested path.
     #[error("no project at {0:?} — run `nile init` first")]
     NotFound(PathBuf),
+    /// The underlying file could not be read or written.
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    /// The file is not valid JSON for the project schema.
     #[error("invalid project file: {0}")]
     Json(#[from] serde_json::Error),
+    /// The file's [`PROJECT_VERSION`] differs from this build's.
     #[error("project version {0} is not supported (this build reads v{expected})", expected = PROJECT_VERSION)]
     Version(u32),
+    /// The timeline itself is inconsistent (overlaps, ids, …).
     #[error(transparent)]
     Timeline(#[from] TimelineError),
+    /// An asset failed validation; the string says why.
     #[error("asset #{0}: {1}")]
     Asset(u32, String),
+    /// No asset with that id in the pool.
     #[error("asset #{0} not found")]
     AssetNotFound(u32),
+    /// Clips (or transitions) still reference the asset.
     #[error("asset #{0} is used by clip(s) {1:?} — remove them first")]
     AssetInUse(u32, Vec<u32>),
+    /// A project must hold at least one sequence.
     #[error("project has no sequences")]
     NoSequences,
+    /// The id family named by the first field is exhausted at `u32::MAX - 1`.
     #[error("no {0} id left at #{1}")]
     IdExhausted(&'static str, u32),
+    /// No sequence with that id.
     #[error("sequence #{0} not found")]
     SequenceNotFound(u32),
+    /// Two sequences share an id.
     #[error("sequence #{0} is duplicated")]
     SequenceDuplicate(u32),
+    /// Two segments in one sequence share an id.
     #[error("sequence #{0}: segment #{1} is duplicated")]
     SegmentDuplicate(u32, u32),
+    /// A sequence's frame rate is zero or negative.
     #[error("sequence #{0} has a non-positive frame rate")]
     NonPositiveFps(u32),
+    /// A sequence's output canvas is 0×N or N×0.
     #[error("sequence #{0} has a zero output canvas")]
     ZeroCanvas(u32),
+    /// A sequence's audio-post settings are invalid; the string says why.
     #[error("sequence #{0}: {1}")]
     SequenceAudio(u32, String),
+    /// No track at that 0-based index in the sequence.
     #[error("track #{0} not found")]
     TrackNotFound(usize),
+    /// No media group with that id.
     #[error("media group #{0} not found")]
     GroupNotFound(u32),
+    /// A media group's time map is invalid.
     #[error(transparent)]
     TimeMap(#[from] TimeMapError),
+    /// A media group failed validation; the string says why.
     #[error("media group #{0}: {1}")]
     Group(u32, String),
+    /// Media groups still reference the asset.
     #[error(
         "asset #{0} is used by media group(s) {1:?} — remove or edit them first (nile group rm ID)"
     )]
     AssetInGroup(u32, Vec<u32>),
+    /// No annotation with that id.
     #[error("annotation #{0} not found")]
     AnnotationNotFound(u32),
+    /// An annotation failed validation; the string says why.
     #[error("annotation #{0}: {1}")]
     Annotation(u32, String),
+    /// Annotations still reference the asset.
     #[error(
         "asset #{0} is used by annotation(s) {1:?} — remove them first (nile annotation rm ID)"
     )]
     AssetInAnnotation(u32, Vec<u32>),
+    /// Annotations still reference the media group.
     #[error(
         "media group #{0} is used by annotation(s) {1:?} — remove them first (nile annotation rm ID)"
     )]
@@ -109,7 +133,9 @@ pub enum ProjectError {
 /// Output sequence settings (set from the first clip, changeable later).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VideoSettings {
+    /// Output width in pixels.
     pub width: u32,
+    /// Output height in pixels.
     pub height: u32,
 }
 
@@ -125,8 +151,10 @@ pub struct VideoSettings {
 pub struct AudioSettings {
     /// One-pass `loudnorm` on the final mix.
     pub normalize: bool,
+    /// Programme fade-in duration; clamped to the timeline at export.
     #[serde(with = "rational_ser")]
     pub fade_in: Seconds,
+    /// Programme fade-out duration; clamped to the timeline at export.
     #[serde(with = "rational_ser")]
     pub fade_out: Seconds,
 }
@@ -176,8 +204,11 @@ impl AudioSettings {
 /// needs re-probing — the project is self-describing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Asset {
+    /// Pool-wide id, unique across assets.
     pub id: u32,
+    /// The media file this asset points at.
     pub path: PathBuf,
+    /// Probe result captured at import time.
     pub probe: RawProbe,
 }
 
@@ -200,14 +231,18 @@ pub fn wrong_kind(path: &Path, probe: &RawProbe, kind: TrackKind) -> Option<Stri
 }
 
 impl Asset {
+    /// The probed duration, if the format reported one.
     pub fn duration(&self) -> Option<Seconds> {
         self.probe.duration()
     }
 
+    /// The probed frame rate, if the format reported one.
     pub fn fps(&self) -> Option<Seconds> {
         self.probe.fps()
     }
 
+    /// The probed video `(width, height)`, if the format reported a video
+    /// stream.
     pub fn video_size(&self) -> Option<(u32, u32)> {
         self.probe.size()
     }
@@ -223,10 +258,14 @@ impl Asset {
 /// regenerated automatically.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub enum SequenceOrigin {
+    /// A sequence created directly, not derived from another.
     #[default]
     Root,
+    /// A snapshot copied from another sequence.
     Derived {
+        /// Id of the sequence this was derived from.
         from: u32,
+        /// The derive spec (`kind` plus any fps/video overrides).
         spec: serde_json::Value,
     },
 }
@@ -235,9 +274,12 @@ pub enum SequenceOrigin {
 /// deliverables); the active one is the session scope the front-ends edit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sequence {
+    /// Sequence id, unique within the project.
     pub id: u32,
+    /// Display name.
     #[serde(default)]
     pub name: String,
+    /// Where the sequence came from (root or a derive).
     #[serde(default)]
     pub origin: SequenceOrigin,
     /// Count of manual edits applied to this sequence (derived sequences
@@ -250,6 +292,7 @@ pub struct Sequence {
     /// Output size — None until the first clip sets it.
     #[serde(default)]
     pub video: Option<VideoSettings>,
+    /// The tracks and segments of this sequence.
     #[serde(default)]
     pub timeline: Timeline,
     /// Loudness/fade treatment of the mixed programme. Off/zero by default.
@@ -261,6 +304,8 @@ pub struct Sequence {
 }
 
 impl Sequence {
+    /// A root sequence with an empty timeline, no fps/video yet, default
+    /// audio post and the playhead at zero.
     pub fn new(id: u32, name: impl Into<String>) -> Self {
         Self {
             id,
@@ -276,6 +321,10 @@ impl Sequence {
     }
 }
 
+/// The whole project file: the shared media pool, sequences and annotations.
+///
+/// `Project` derefs to its active [`Sequence`], so edit paths read `fps`,
+/// `timeline`, `video` and `playhead` without naming the sequence.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     /// Project file format — v3 is the segment model with multi-track

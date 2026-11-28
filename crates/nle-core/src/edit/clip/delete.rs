@@ -13,26 +13,35 @@ use super::super::util::{
 };
 use super::super::{Batch, EditError, EditOp};
 
+/// `dd` — delete under the playhead on the first video track, leaving a gap
+/// where a clip was.
 pub fn delete_under(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     delete_under_on(project, video_track_index(project)?, playhead)
 }
 
+/// `D` — ripple-delete under the playhead on the first video track.
 pub fn delete_ripple(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     delete_ripple_on(project, video_track_index(project)?, playhead)
 }
 
+/// `D` on a specific clip id on the first video track; followers slide left.
 pub fn delete_clip_ripple_by_id(project: &Project, clip_id: u32) -> Result<Batch, EditError> {
     delete_clip_ripple_by_id_on(project, video_track_index(project)?, clip_id)
 }
 
+/// Delete the segment at `index` on the first video track; `ripple` removes it
+/// and slides followers, otherwise a clip leaves a gap behind.
 pub fn delete_segment(project: &Project, index: usize, ripple: bool) -> Result<Batch, EditError> {
     delete_segment_on(project, video_track_index(project)?, index, ripple)
 }
 
+/// The segment an edge trim at the playhead would consume whole, on the first
+/// video track.
 pub fn trim_consume_target(project: &Project, playhead: f64, out: bool) -> Option<usize> {
     trim_consume_target_on(project, video_track_index(project).ok()?, playhead, out)
 }
 
+/// Delete a clip by id on the first video track, leaving a gap (dd semantics).
 pub fn delete_clip_by_id(project: &Project, clip_id: u32) -> Result<Batch, EditError> {
     delete_clip_by_id_on(project, video_track_index(project)?, clip_id)
 }

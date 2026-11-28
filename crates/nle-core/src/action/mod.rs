@@ -31,8 +31,11 @@ pub const DEFAULT_TRANSITION_FRAMES: i64 = 12;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
+    /// The segment containing this timeline position, in seconds.
     At(f64),
+    /// A clip by id (stable across edits).
     Clip(u32),
+    /// A segment by 0-based index in the track.
     Segment(usize),
 }
 
@@ -41,7 +44,9 @@ pub enum Target {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Edge {
+    /// The left edge (a clip's head, a gap's head).
     In,
+    /// The right edge.
     Out,
 }
 
@@ -51,7 +56,9 @@ pub enum Edge {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GapLen {
+    /// A whole number of project frames.
     Frames(i64),
+    /// An absolute length in seconds, snapped to the frame grid at run time.
     Seconds(f64),
 }
 
@@ -60,8 +67,11 @@ pub enum GapLen {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TransitionLen {
+    /// A whole number of project frames.
     Frames(i64),
+    /// An absolute length in seconds.
     Seconds(f64),
+    /// A rate on an existing blend's length (100 = unchanged).
     Percent(f64),
 }
 
@@ -76,143 +86,205 @@ pub enum TransitionLen {
 pub enum Action {
     /// Move the in-edge of the segment under `at` (`i`; `ripple` = `I`).
     TrimIn {
+        /// 0-based track index.
         track: usize,
+        /// Timeline position of the edge, in seconds.
         at: f64,
+        /// Slide the followers instead of leaving a gap.
         ripple: bool,
     },
     /// Move the out-edge (`o` / `O`).
     TrimOut {
+        /// 0-based track index.
         track: usize,
+        /// Timeline position of the edge, in seconds.
         at: f64,
+        /// Slide the followers instead of leaving a gap.
         ripple: bool,
     },
     /// Cut at `at` (`s`).
     Split {
+        /// 0-based track index.
         track: usize,
+        /// Timeline position of the cut, in seconds.
         at: f64,
     },
     /// Insert a gap at `at` (`_`).
     InsertGap {
+        /// 0-based track index.
         track: usize,
+        /// Timeline position of the insert, in seconds.
         at: f64,
+        /// How long the gap is.
         len: GapLen,
     },
     /// Remove the addressed segment (`dd` = no ripple, `D` = ripple).
     Delete {
+        /// 0-based track index.
         track: usize,
+        /// Which segment to remove.
         target: Target,
+        /// Ripple the removal (followers slide) instead of leaving a gap.
         ripple: bool,
     },
     /// Copy the addressed segment into the register (`yy`).
     Yank {
+        /// 0-based track index.
         track: usize,
+        /// Which segment to copy.
         target: Target,
     },
     /// Paste the register at `at` (`p` overwrites, `P` ripples). An
     /// explicit `segment` (media-pool insert, `nile add`) skips the
     /// register.
     Paste {
+        /// 0-based track index.
         track: usize,
+        /// Timeline position to paste at, in seconds.
         at: f64,
+        /// Ripple-insert instead of overwriting.
         ripple: bool,
+        /// A segment to insert directly instead of the register.
         segment: Option<Segment>,
     },
     /// Delete an inclusive range of whole segments (visual `d`).
     DeleteRange {
+        /// 0-based track index.
         track: usize,
+        /// First segment index in the range.
         start: usize,
+        /// Last segment index in the range (inclusive).
         end: usize,
     },
     /// Copy an inclusive range of whole segments into the shared register
     /// (visual `y`).
     YankRange {
+        /// 0-based track index.
         track: usize,
+        /// First segment index in the range.
         start: usize,
+        /// Last segment index in the range (inclusive).
         end: usize,
     },
     /// Ripple-insert the whole shared range at `at` (visual `p`; the range
     /// analogue of `P`).
     PasteRange {
+        /// 0-based track index.
         track: usize,
+        /// Timeline position to paste at, in seconds.
         at: f64,
     },
     /// Add a source-anchored note or marker (`:note`).
     AnnotationAdd {
+        /// What the annotation points at.
         anchor: Anchor,
+        /// Note or marker, with its text.
         kind: AnnotationKind,
     },
     /// Add a note or marker at a timeline position (`:annotation add
     /// --timeline`). The core resolves the clip under `at` to a clip-relative
     /// anchor, so a front-end needs no project access to build it.
     AnnotationAddAt {
+        /// 0-based track index.
         track: usize,
+        /// Timeline position of the anchor, in seconds.
         at: f64,
         /// End of a range; absent (or equal to `at`) is a point. Serialized
         /// only when present so existing point payloads stay unchanged.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to: Option<f64>,
+        /// Note or marker, with its text.
         kind: AnnotationKind,
     },
     /// Add or replace a crop keyframe at a timeline position.
     CropKey {
+        /// 0-based track index.
         track: usize,
+        /// Id of the clip to key.
         clip: u32,
+        /// Timeline position of the key, in seconds.
         at: f64,
+        /// Crop window x, as a percentage of the source width.
         x: f64,
+        /// Crop window y, as a percentage of the source height.
         y: f64,
+        /// Crop window width, as a percentage of the source width.
         w: f64,
+        /// Crop window height, as a percentage of the source height.
         h: f64,
     },
     /// Remove an annotation by id.
     AnnotationRemove {
+        /// Id of the annotation.
         id: u32,
     },
     /// Mark an annotation resolved.
     AnnotationResolve {
+        /// Id of the annotation.
         id: u32,
     },
     /// Retime a clip; the track ripples to fit (`R`, `:speed`). `rate` is the
     /// model rate (1 = normal); the front-ends take a percentage.
     SetSpeed {
+        /// 0-based track index.
         track: usize,
+        /// Id of the clip to retime.
         clip: u32,
+        /// Playback rate as a rational (1 = normal).
         #[serde(with = "crate::time::rational_ser")]
         rate: Seconds,
     },
     /// Move one edge to `to` — the extend-mode commit (`e`/`E`).
     Extend {
+        /// 0-based track index.
         track: usize,
+        /// Which segment's edge to move.
         target: Target,
+        /// The edge being moved.
         edge: Edge,
+        /// Destination timeline position, in seconds.
         to: f64,
+        /// Ripple the extension instead of absorbing neighbours.
         ripple: bool,
     },
     /// Add a crossfade at a boundary (`x`, `:transition`). On an existing
     /// blend the same command retimes it (frames/dur, or a `Percent` rate).
     Transition {
+        /// 0-based track index.
         track: usize,
+        /// Timeline position of the boundary, in seconds.
         at: f64,
+        /// Visual blend kind.
         kind: TransitionKind,
+        /// How long the blend is, or its retime rate.
         len: TransitionLen,
     },
     /// Append an effect to a clip (`:effect`), or replace the one at `index`
     /// (the effects panel's edit gesture).
     AddEffect {
+        /// 0-based track index.
         track: usize,
+        /// Id of the target clip.
         clip: u32,
+        /// The effect to add or install.
         effect: Effect,
+        /// Replace the effect at this index instead of appending.
         index: Option<usize>,
     },
     /// Drop one effect from a clip (`:effect rm`).
     RemoveEffect {
+        /// 0-based track index.
         track: usize,
+        /// Id of the target clip.
         clip: u32,
         /// `None` = the last effect.
         index: Option<usize>,
     },
     /// Drop every effect from a clip (`:effect clear`).
     ClearEffects {
+        /// 0-based track index.
         track: usize,
+        /// Id of the target clip.
         clip: u32,
     },
     /// Drop sub-frame stumps and snap to the frame grid (`:purge`).
@@ -223,24 +295,30 @@ pub enum Action {
     },
     /// Append a track (`:track add video|audio`).
     TrackAdd {
+        /// Video or audio track.
         kind: TrackKind,
     },
     /// Toggle a track's mute flag (`:track mute [N]`).
     TrackMute {
+        /// 0-based track index.
         track: usize,
     },
     /// Remove a track and its clips (`:track rm N`).
     /// Recorded as an undoable track-list change; removing an absent track is
     /// refused.
     TrackRm {
+        /// 0-based track index.
         track: usize,
     },
     /// Remove an unused asset from the media pool (`nile media rm`);
     /// undoable like any edit.
     AssetRm {
+        /// Id of the asset to remove.
         id: u32,
     },
+    /// Step back one history entry (`u`, `:undo`).
     Undo,
+    /// Re-apply the newest undone entry (`:redo`).
     Redo,
 }
 
@@ -453,7 +531,9 @@ fn annotation_point_at(
 /// the project needs persisting (a yank only writes the register).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
+    /// Human description of what happened, for the message line.
     pub desc: String,
+    /// Whether the project changed (a yank only writes the register).
     pub changed: bool,
     /// Frame the playhead belongs on (undo/redo restore it); `None` keeps
     /// whatever anchoring the caller does.

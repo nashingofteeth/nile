@@ -18,14 +18,25 @@ use crate::timeline::Segment;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Armed {
     /// Head (`head == true`) or tail of the clip with this id.
-    Clip { id: u32, head: bool },
+    Clip {
+        /// Id of the armed clip.
+        id: u32,
+        /// `true` for the head, `false` for the tail.
+        head: bool,
+    },
     /// A gap armed at its tail (right edge) — extend it outward and
     /// followers shift/are overwritten. `index` is the gap's segment
     /// index, stable while the mode is active. Unbounded.
-    GapTail { index: usize },
+    GapTail {
+        /// 0-based segment index of the gap.
+        index: usize,
+    },
     /// A gap armed at its head (left edge) — extending it left inserts
     /// space (or overwrites the preceding segment); unbounded below.
-    GapHead { index: usize },
+    GapHead {
+        /// 0-based segment index of the gap.
+        index: usize,
+    },
 }
 
 /// What committing at the target position means. Maps 1:1 to edit ops in
@@ -33,18 +44,27 @@ pub enum Armed {
 /// without mpv.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CommitKind {
+    /// Trim the armed clip's head inward.
     TrimHead,
+    /// Trim the armed clip's tail inward.
     TrimTail,
+    /// Grow the clip head into a preceding gap.
     GrowHeadIntoGap,
+    /// Grow the clip tail into a following gap.
     GrowTailIntoGap,
+    /// Grow the clip tail past the end of the track.
     GrowTailPastEnd,
+    /// Absorb the neighbour by extending the tail outward (`e`).
     AbsorbTail,
+    /// Absorb the neighbour by extending the head outward (`e`).
     AbsorbHead,
     /// Move a gap's tail to the target (grow or shrink).
     GapTail,
     /// Move a gap's head leftward (insert space / overwrite the left).
     GapHead,
+    /// Remove the target segment; nothing to move.
     Delete,
+    /// The commit lands on the edge it started from: no edit.
     Noop,
 }
 

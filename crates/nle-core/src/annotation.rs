@@ -14,11 +14,17 @@ use crate::timeline::{Clip, Segment, Track};
 /// A note or marker attached to a project sequence.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Annotation {
+    /// Project-wide annotation id.
     pub id: u32,
+    /// Sequence the annotation belongs to.
     pub sequence: u32,
+    /// Note, marker or expectation payload.
     pub kind: AnnotationKind,
+    /// Where the annotation points.
     pub anchor: Anchor,
+    /// Who created it and when.
     pub provenance: Provenance,
+    /// Open or resolved.
     #[serde(default)]
     pub status: AnnotationStatus,
 }
@@ -47,12 +53,16 @@ impl Annotation {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AnnotationKind {
+    /// Free-form text at a point or range.
     Note {
+        /// The note's text.
         text: String,
     },
+    /// A nameless point marker.
     Marker,
     /// A check a finished render must satisfy (see [`crate::expect`]).
     Expectation {
+        /// The typed check.
         expect: Expectation,
     },
 }
@@ -64,7 +74,9 @@ pub enum Anchor {
     /// A time inside one source file, or inside a logical recording's group
     /// clock. Both survive timeline edits.
     Source {
+        /// Which media clock the time uses.
         source: SourceRef,
+        /// The time on that clock, in exact seconds.
         #[serde(with = "rational_ser")]
         time: Seconds,
     },
@@ -72,7 +84,12 @@ pub enum Anchor {
     /// Endpoints keep their **source** time, so a trim-in moves the note with
     /// the material instead of sliding it onto different footage. A note or
     /// marker is a point (`start == end`).
-    Timeline { start: ClipPoint, end: ClipPoint },
+    Timeline {
+        /// The range's start, anchored to a clip and its source time.
+        start: ClipPoint,
+        /// The range's end, anchored to a clip and its source time.
+        end: ClipPoint,
+    },
 }
 
 /// A timeline position tied to a clip and a media time inside it.
@@ -80,6 +97,7 @@ pub enum Anchor {
 pub struct ClipPoint {
     /// Clip id (unique within the sequence).
     pub clip: u32,
+    /// Source time inside the clip, in exact seconds.
     #[serde(with = "rational_ser")]
     pub source: Seconds,
 }
@@ -88,8 +106,16 @@ pub struct ClipPoint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum SourceRef {
-    Asset { id: u32 },
-    Group { id: u32 },
+    /// A single pooled asset.
+    Asset {
+        /// Id of the asset.
+        id: u32,
+    },
+    /// A logical recording's group clock.
+    Group {
+        /// Id of the media group.
+        id: u32,
+    },
 }
 
 /// Resolution state for directives and expectations; notes can be resolved
@@ -97,8 +123,10 @@ pub enum SourceRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AnnotationStatus {
+    /// Still to be reviewed.
     #[default]
     Open,
+    /// Reviewed and cleared.
     Resolved,
 }
 

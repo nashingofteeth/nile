@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+/// Hidden directory that holds per-project state.
 pub const STATE_DIR: &str = ".nile";
+/// Name of the directory-level config file inside [`STATE_DIR`].
 pub const CONFIG_FILE: &str = "config.json";
 
 /// Directory holding all state for one project:
@@ -37,14 +39,17 @@ pub fn state_dir(project_path: &Path) -> PathBuf {
     }
 }
 
+/// Durable undo/redo stacks for the project.
 pub fn history_path(project_path: &Path) -> PathBuf {
     state_dir(project_path).join("history.json")
 }
 
+/// The shared yank/paste register for the project.
 pub fn clipboard_path(project_path: &Path) -> PathBuf {
     state_dir(project_path).join("clipboard.json")
 }
 
+/// Disposable render/proxy cache for the project.
 pub fn cache_dir(project_path: &Path) -> PathBuf {
     state_dir(project_path).join("cache")
 }

@@ -64,8 +64,11 @@ pub enum Expectation {
     /// Every checked frame's topmost picture is this asset (or a member of
     /// this media group).
     Cam {
+        /// The asset that must be topmost; set exactly one of `asset`/`group`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         asset: Option<u32>,
+        /// The media group whose members may be topmost; set exactly one of
+        /// `asset`/`group`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         group: Option<u32>,
         /// Frames trimmed from each end of the anchor before checking, so a
@@ -79,6 +82,7 @@ pub enum Expectation {
     /// so the rate is percentage points per second of clip-relative timeline
     /// time.
     CropStable {
+        /// Maximum window movement, in percentage points per second.
         #[serde(default = "default_move_pct")]
         max_move_pct_per_sec: f64,
         /// A moving window may pan but must not change size.
@@ -88,6 +92,7 @@ pub enum Expectation {
     /// Every checked crop window keeps `margin_pct` percent of the picture on
     /// all four sides (`x >= m`, `y >= m`, `x + w <= 100 - m`, …).
     WorkInFrame {
+        /// Required margin around the crop window, as a percentage.
         #[serde(default = "default_margin_pct")]
         margin_pct: f64,
     },
@@ -100,15 +105,22 @@ pub enum Expectation {
     /// through the render report, so this checks the delivered picture, not
     /// the clip plan.
     SubjectInFrame {
+        /// The `a1-…` address of the `subject_boxes` product to check.
         product: String,
+        /// Asset the product was computed for.
         asset: u32,
+        /// Detector label selecting which boxes are checked.
         label: String,
+        /// Tracker id, when only one subject is checked.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subject_id: Option<String>,
+        /// Required margin inside the crop window, as a percentage.
         #[serde(default = "default_margin_pct")]
         margin_pct: f64,
+        /// Minimum detector confidence for a box to count.
         #[serde(default)]
         min_confidence: f64,
+        /// Frames trimmed from each end of the anchor before checking.
         #[serde(default)]
         tolerance_frames: i64,
     },
@@ -123,8 +135,10 @@ pub enum Expectation {
     /// unverifiable; a missing/corrupt transcript, an absent asset or a silent
     /// asset is unverifiable too, never a panic.
     WordsComplete {
+        /// Fraction of checked frames that must carry whole words/audio.
         #[serde(default = "one")]
         min_coverage: f64,
+        /// Transcript hash selecting the word timing; absent = audio coverage.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         transcript: Option<String>,
     },
@@ -133,18 +147,23 @@ pub enum Expectation {
     /// side), so it may stand alone: "no black anywhere". One of
     /// `asset`/`group`/`black` must be present.
     Absent {
+        /// The asset that must not be seen; at most one of `asset`/`group`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         asset: Option<u32>,
+        /// The media group whose members must not be seen.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         group: Option<u32>,
+        /// Also refuse black frames.
         #[serde(default)]
         black: bool,
+        /// Frames trimmed from each end of the anchor before checking.
         #[serde(default)]
         tolerance_frames: i64,
     },
     /// No visible run of one clip (or blend, or black) overlapping the anchor
     /// is shorter than `min_frames`: a one-frame stump is a cut artifact.
     NoSliver {
+        /// Shortest visible run allowed, in frames.
         #[serde(default = "default_min_frames")]
         min_frames: i64,
         /// Measure only runs whose topmost clip carries this asset.
@@ -308,7 +327,9 @@ impl Expectation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckResult {
+    /// The expectation held.
     Pass,
+    /// The expectation was violated.
     Fail,
     /// The question cannot be answered from this report (stale revision,
     /// vanished anchor, a payload that names a feature with no store yet).
@@ -322,8 +343,10 @@ pub enum CheckResult {
 /// must be able to map a verdict back onto the timeline without drift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimeRange {
+    /// Inclusive start on the timeline, in exact seconds.
     #[serde(with = "rational_ser")]
     pub start: Seconds,
+    /// Exclusive end on the timeline, in exact seconds.
     #[serde(with = "rational_ser")]
     pub end: Seconds,
 }
@@ -331,6 +354,7 @@ pub struct TimeRange {
 /// What one expectation said about one render.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CheckOutcome {
+    /// Id of the checked annotation.
     pub id: u32,
     /// The check's name (`cam`, `crop_stable`, …). A `String`, not a shared
     /// enum, because [`evaluate`] also answers for a note or marker and the
@@ -342,6 +366,7 @@ pub struct CheckOutcome {
     /// accepted" from "not yet looked at". A future `--open-only` filters on
     /// it.
     pub status: AnnotationStatus,
+    /// The verdict.
     pub result: CheckResult,
     /// The anchor's timeline span, when it still resolves.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -349,6 +374,7 @@ pub struct CheckOutcome {
     /// The half-open output frame range actually checked (after tolerance).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frames: Option<(i64, i64)>,
+    /// Why the verdict is what it is, when there is something to say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
@@ -371,13 +397,18 @@ impl CheckOutcome {
 /// once the sidecar is gone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReportRef {
+    /// Output path the report described.
     pub output: String,
+    /// Sequence that was rendered.
     pub sequence: u32,
+    /// Project revision at render time.
     pub revision: u64,
+    /// Decoded frames in the output.
     pub frame_count: i64,
 }
 
 impl ReportRef {
+    /// Copy the identifying fields out of a render report.
     pub fn of(report: &RenderReport) -> Self {
         Self {
             output: report.output.clone(),
@@ -391,8 +422,11 @@ impl ReportRef {
 /// How many checks landed in each bucket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct CheckSummary {
+    /// Checks that passed.
     pub pass: usize,
+    /// Checks that failed.
     pub fail: usize,
+    /// Checks that could not be answered.
     pub unverifiable: usize,
 }
 
@@ -400,8 +434,11 @@ pub struct CheckSummary {
 /// report's own (`report().sequence`), so a copy cannot drift from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CheckReport {
+    /// The render the checks ran against.
     pub report: ReportRef,
+    /// One outcome per checked expectation.
     pub checks: Vec<CheckOutcome>,
+    /// Counts per verdict.
     pub summary: CheckSummary,
 }
 
@@ -425,6 +462,7 @@ impl CheckReport {
         }
     }
 
+    /// The render reference the checks ran against.
     pub fn report(&self) -> &ReportRef {
         &self.report
     }
@@ -434,10 +472,12 @@ impl CheckReport {
         self.report.sequence
     }
 
+    /// The individual check outcomes.
     pub fn checks(&self) -> &[CheckOutcome] {
         &self.checks
     }
 
+    /// Counts per verdict.
     pub fn summary(&self) -> &CheckSummary {
         &self.summary
     }

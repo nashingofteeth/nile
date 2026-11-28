@@ -13,18 +13,28 @@ use crate::annotation::Annotation;
 /// remove a sequence today, but the fields keep the type useful if they do.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ProjectDiff {
+    /// Sequences present before and after that changed.
     pub sequences: Vec<SequenceDiff>,
+    /// Ids of sequences added.
     pub sequences_added: Vec<u32>,
+    /// Ids of sequences removed.
     pub sequences_removed: Vec<u32>,
+    /// Ids of assets added to the pool.
     pub assets_added: Vec<u32>,
+    /// Ids of assets removed from the pool.
     pub assets_removed: Vec<u32>,
+    /// Ids of assets whose path or probe changed.
     pub assets_changed: Vec<u32>,
+    /// Ids of annotations added.
     pub annotations_added: Vec<u32>,
+    /// Ids of annotations removed.
     pub annotations_removed: Vec<u32>,
+    /// Ids of annotations whose content changed.
     pub annotations_changed: Vec<u32>,
 }
 
 impl ProjectDiff {
+    /// Whether nothing changed at all.
     pub fn is_empty(&self) -> bool {
         self.sequences.is_empty()
             && self.sequences_added.is_empty()
@@ -42,21 +52,32 @@ impl ProjectDiff {
 /// removed tracks are reported by index.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SequenceDiff {
+    /// The sequence's id.
     pub id: u32,
+    /// Name, fps, video or audio settings changed.
     pub settings_changed: bool,
+    /// 0-based indices of tracks added at the end.
     pub tracks_added: Vec<usize>,
+    /// 0-based indices of tracks removed from the end.
     pub tracks_removed: Vec<usize>,
+    /// Tracks changed in place.
     pub tracks: Vec<TrackDiff>,
 }
 
 /// One track whose kind, mute flag, or segments changed.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TrackDiff {
+    /// 0-based index of the track in the sequence.
     pub index: usize,
+    /// Segment count before the change.
     pub before_segments: usize,
+    /// Segment count after the change.
     pub after_segments: usize,
+    /// The segment list changed.
     pub segments_changed: bool,
+    /// The track kind changed.
     pub kind_changed: bool,
+    /// The mute flag changed.
     pub muted_changed: bool,
 }
 

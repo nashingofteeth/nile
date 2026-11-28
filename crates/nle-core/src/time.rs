@@ -11,12 +11,16 @@ use thiserror::Error;
 /// 12.5s = 25/2, one frame at 29.97fps = 1001/30000.
 pub type Seconds = Rational64;
 
+/// Why a time string could not be parsed.
 #[derive(Debug, Error, PartialEq)]
 pub enum TimeError {
+    /// The input was empty (after trimming).
     #[error("time string is empty")]
     Empty,
+    /// The input is not a time; the string is the offending input.
     #[error("invalid time: {0:?}")]
     Invalid(String),
+    /// A time had more than three `:`-separated fields.
     #[error("expected at most hh:mm:ss, got too many ':' parts")]
     TooManyParts,
 }
@@ -175,9 +179,13 @@ pub fn parse_rate(s: &str) -> Option<Seconds> {
 /// for drop-frame).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timecode {
+    /// Hours field.
     pub h: u32,
+    /// Minutes field.
     pub m: u32,
+    /// Seconds field.
     pub s: u32,
+    /// Frame field (0-based within the second).
     pub f: u32,
 }
 
@@ -376,10 +384,12 @@ pub mod rational_ser {
 
     use super::{Seconds, parse_rate};
 
+    /// Write `Seconds` as an exact `"numerator/denominator"` string.
     pub fn serialize<S: Serializer>(v: &Seconds, s: S) -> Result<S::Ok, S::Error> {
         s.collect_str(&format_args!("{}/{}", v.numer(), v.denom()))
     }
 
+    /// Read an exact `"numerator/denominator"` string.
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Seconds, D::Error> {
         let s = String::deserialize(d)?;
         parse_rate(&s).ok_or_else(|| de::Error::custom(format!("invalid rational time {s:?}")))
@@ -392,6 +402,7 @@ pub mod rational_ser {
 
         use super::super::{Seconds, parse_rate};
 
+        /// Write a slice of times as `"n/d"` strings.
         pub fn serialize<S: Serializer>(v: &[Seconds], s: S) -> Result<S::Ok, S::Error> {
             v.iter()
                 .map(|t| format!("{}/{}", t.numer(), t.denom()))
@@ -399,6 +410,7 @@ pub mod rational_ser {
                 .serialize(s)
         }
 
+        /// Read a list of `"n/d"` strings.
         pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Seconds>, D::Error> {
             Vec::<String>::deserialize(d)?
                 .into_iter()
@@ -417,6 +429,7 @@ pub mod rational_ser {
 
         use super::{Seconds, parse_rate};
 
+        /// Write `Some(t)` as `"n/d"` and `None` as JSON `null`.
         pub fn serialize<S: Serializer>(v: &Option<Seconds>, s: S) -> Result<S::Ok, S::Error> {
             match v {
                 Some(t) => super::serialize(t, s),
@@ -424,6 +437,7 @@ pub mod rational_ser {
             }
         }
 
+        /// Read an optional `"n/d"` string.
         pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Seconds>, D::Error> {
             match Option::<String>::deserialize(d)? {
                 None => Ok(None),

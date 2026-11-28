@@ -11,6 +11,7 @@ use crate::time::{Seconds, format_seconds};
 use crate::timemap::TimeMap;
 
 impl Project {
+    /// The media group with `id`, if any.
     pub fn group(&self, id: u32) -> Option<&MediaGroup> {
         self.groups.iter().find(|group| group.id == id)
     }
