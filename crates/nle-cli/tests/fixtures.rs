@@ -333,6 +333,8 @@ fn the_fixture_cache_key_names_its_inputs() {
     assert!(!ffmpeg.is_empty(), "the ffmpeg component is not empty");
     assert!(key.contains(&format!("-{ffmpeg}-")), "{key}");
 
+    assert_eq!(fixtures::fnv1a(b""), 0xcbf2_9ce4_8422_2325);
+    assert_eq!(fixtures::fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
     assert_ne!(fixtures::fnv1a(b"a"), fixtures::fnv1a(b"b"));
     let stamped = fixtures::key_with("n9.1", "100:1");
     assert!(stamped.contains("-n9.1-"), "{stamped}");
@@ -357,6 +359,21 @@ fn the_fixture_cache_key_names_its_inputs() {
         fixtures::binary_stamp(10, Some(modified)),
         fixtures::binary_stamp(10, Some(modified + Duration::from_secs(1))),
         "the stamp sees an mtime change"
+    );
+}
+
+/// The real key uses the real binary metadata, not a constant package version.
+#[test]
+fn the_cache_key_reads_the_real_binary_stamp() {
+    let meta = fs::metadata(env!("CARGO_BIN_EXE_nile")).expect("the nile binary");
+    let stamp = fixtures::current_binary_stamp();
+    assert_eq!(
+        stamp,
+        fixtures::binary_stamp(meta.len(), meta.modified().ok())
+    );
+    assert_eq!(
+        fixtures::cache_key(),
+        fixtures::key_with(&fixtures::ffmpeg_version(), &stamp)
     );
 }
 
@@ -428,22 +445,90 @@ fn a_changed_cache_key_rebuilds() {
     );
     assert!(first.join("sentinel").exists(), "the old key is untouched");
 
-    let project: Value = serde_json::from_str(
-        &fs::read_to_string(second.join("media/base_sequence.json")).expect("the template"),
-    )
-    .expect("template JSON");
     let published = second.canonicalize().expect("the published dir");
-    let media = project["media"].as_array().expect("media");
-    assert!(!media.is_empty(), "{project}");
-    for asset in media {
-        let path = Path::new(asset["path"].as_str().expect("asset path"));
-        assert!(
-            path.starts_with(&published),
-            "{} is not under {}",
-            path.display(),
-            published.display()
-        );
-        assert!(path.is_file(), "{} does not resolve", path.display());
+    let mut files = Vec::new();
+    json_files(&second, &mut files);
+    files.sort();
+    assert!(
+        files
+            .iter()
+            .any(|path| path.file_name().is_some_and(|name| name == "history.json")),
+        "the walk reaches .nile history: {files:?}"
+    );
+    assert!(
+        files.len() >= 4,
+        "both templates and both histories: {files:?}"
+    );
+    for file in &files {
+        let value: Value = serde_json::from_str(
+            &fs::read_to_string(file).unwrap_or_else(|e| panic!("read {}: {e}", file.display())),
+        )
+        .unwrap_or_else(|e| panic!("parse {}: {e}", file.display()));
+        assert_no_temp_prefix(&value, file);
+        assert_paths_resolve(&value, &published, file);
+    }
+}
+
+fn json_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            json_files(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "json") {
+            out.push(path);
+        }
+    }
+}
+
+fn assert_no_temp_prefix(value: &Value, file: &Path) {
+    match value {
+        Value::String(text) => assert!(
+            !text.contains(".tmp-"),
+            "{} still contains a build-temp path: {text}",
+            file.display()
+        ),
+        Value::Array(items) => items
+            .iter()
+            .for_each(|item| assert_no_temp_prefix(item, file)),
+        Value::Object(map) => map
+            .values()
+            .for_each(|item| assert_no_temp_prefix(item, file)),
+        _ => {}
+    }
+}
+
+fn assert_paths_resolve(value: &Value, published: &Path, file: &Path) {
+    match value {
+        Value::Object(map) => {
+            if let Some(Value::String(path)) = map.get("path") {
+                let path = Path::new(path);
+                assert!(
+                    path.starts_with(published),
+                    "{} in {} is not under {}",
+                    path.display(),
+                    file.display(),
+                    published.display()
+                );
+                assert!(
+                    path.is_file(),
+                    "{} in {} does not resolve",
+                    path.display(),
+                    file.display()
+                );
+            }
+            for item in map.values() {
+                assert_paths_resolve(item, published, file);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                assert_paths_resolve(item, published, file);
+            }
+        }
+        _ => {}
     }
 }
 
