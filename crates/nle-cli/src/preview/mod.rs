@@ -22,9 +22,16 @@ mod composite;
 
 use audio::{edl_from_segments, ensure_audio_master};
 
-pub use audio::{preview_audio_cache_dir, prune_audio};
-pub use black::{black_cache_dir, ensure_black_file};
+pub use audio::prune_audio;
+pub use black::ensure_black_file;
 pub use composite::{ProgressFn, composite_segments, composite_segments_with};
+
+// Kept as public paths; the tests are the only in-crate callers, so a plain
+// binary build would otherwise flag the re-export as unused.
+#[allow(unused_imports)]
+pub use audio::preview_audio_cache_dir;
+#[allow(unused_imports)]
+pub use black::black_cache_dir;
 
 #[derive(Debug, Error)]
 pub enum PreviewError {
