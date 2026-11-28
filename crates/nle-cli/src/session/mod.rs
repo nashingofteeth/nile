@@ -12,6 +12,7 @@ pub mod playhead;
 
 mod edit;
 mod remote;
+mod sequence;
 
 use remote::RemoteSession;
 
@@ -22,8 +23,8 @@ use std::time::{Duration, Instant, SystemTime};
 use nle_core::edit::{Actor, EditError, Histories, History};
 use nle_core::jobs::{JobExport, JobRecord};
 use nle_core::{
-    AudioSettings, Document, Project, ProjectError, Register, VideoSettings, frame_of, grid_time,
-    load_register, register_path, save_register, secs_f64,
+    Document, Project, ProjectError, Register, grid_time, load_register, register_path,
+    save_register, secs_f64,
 };
 use nle_protocol::ClientError;
 
@@ -228,104 +229,6 @@ impl Session {
         }
     }
 
-    /// Add a batch of files as one undo step.
-    pub fn add_assets(
-        &mut self,
-        assets: Vec<(PathBuf, nle_core::media::RawProbe)>,
-        playhead: i64,
-    ) -> Result<Vec<u32>, SessionError> {
-        match &mut self.backend {
-            Backend::Direct { document, .. } => Ok(document.add_assets(assets, playhead)?),
-            Backend::Remote(remote) => {
-                let paths: Vec<PathBuf> = assets.iter().map(|(path, _)| path.clone()).collect();
-                let _ = playhead;
-                let revision = remote.revision;
-                let media = remote
-                    .call(|client| client.add_media(revision, paths))
-                    .map_err(|e| SessionError::Remote(e.to_string()))?;
-                remote.revision = media.revision;
-                remote
-                    .refresh()
-                    .map_err(|e| SessionError::Remote(e.to_string()))?;
-                Ok(media.assets.iter().map(|asset| asset.id).collect())
-            }
-        }
-    }
-
-    pub fn add_sequence(
-        &mut self,
-        name: impl Into<String>,
-        fps: Option<nle_core::Seconds>,
-        video: Option<VideoSettings>,
-    ) -> Result<u32, SessionError> {
-        match &mut self.backend {
-            Backend::Direct { document, .. } => {
-                document.add_sequence(name, fps, video).map_err(Into::into)
-            }
-            Backend::Remote(remote) => {
-                let revision = remote.revision;
-                let reply = remote
-                    .call(|client| client.add_sequence(revision, name, fps, video))
-                    .map_err(|e| SessionError::Remote(e.to_string()))?;
-                remote
-                    .refresh()
-                    .map_err(|e| SessionError::Remote(e.to_string()))?;
-                Ok(reply.sequence.id)
-            }
-        }
-    }
-
-    /// Copy a sequence snapshot into a new sequence (not active).
-    pub fn derive_sequence(
-        &mut self,
-        from: u32,
-        name: impl Into<String>,
-        fps: Option<nle_core::Seconds>,
-        video: Option<VideoSettings>,
-    ) -> Result<u32, SessionError> {
-        match &mut self.backend {
-            Backend::Direct { document, .. } => document
-                .derive_sequence(from, name, fps, video)
-                .map_err(Into::into),
-            Backend::Remote(remote) => {
-                let revision = remote.revision;
-                let reply = remote
-                    .call(|client| client.derive_sequence(revision, from, name, fps, video))
-                    .map_err(|e| SessionError::Remote(e.to_string()))?;
-                remote
-                    .refresh()
-                    .map_err(|e| SessionError::Remote(e.to_string()))?;
-                Ok(reply.sequence.id)
-            }
-        }
-    }
-
-    /// Set the active sequence's audio-post settings. Direct sessions record
-    /// the change in the document/history and save both sidecars; remote
-    /// sessions send the typed call and re-fetch the server's state. The
-    /// shared playhead is the undo anchor, so undo/redo land where they were.
-    pub fn set_audio(&mut self, audio: AudioSettings) -> Result<String, SessionError> {
-        match &mut self.backend {
-            Backend::Direct { document, .. } => {
-                let playhead = frame_of(document.fps.as_ref(), secs_f64(&document.playhead));
-                let desc = document.set_audio(audio, playhead)?;
-                document.save(&self.path)?;
-                document.save_history(&Histories::sidecar_path(&self.path))?;
-                Ok(desc)
-            }
-            Backend::Remote(remote) => {
-                let revision = remote.revision;
-                let reply = remote
-                    .call(|client| client.set_audio(revision, audio))
-                    .map_err(|e| SessionError::Remote(e.to_string()))?;
-                remote
-                    .refresh()
-                    .map_err(|e| SessionError::Remote(e.to_string()))?;
-                Ok(format!("sequence audio {}", reply.sequence.audio.summary()))
-            }
-        }
-    }
-
     /// The durable job queue is server state: a direct (file-backed) session
     /// has no worker and must say so instead of pretending it queued anything.
     fn jobs_need_server() -> SessionError {
@@ -381,20 +284,6 @@ impl Session {
                 let revision = remote.revision;
                 remote
                     .call(|client| client.submit_job(revision, output, sequence, export))
-                    .map_err(|e| SessionError::Remote(e.to_string()))
-            }
-        }
-    }
-
-    pub fn select_sequence(&mut self, id: u32) -> Result<(), SessionError> {
-        match &mut self.backend {
-            Backend::Direct { document, .. } => document.select_sequence(id).map_err(Into::into),
-            Backend::Remote(remote) => {
-                remote
-                    .call(|client| client.use_sequence(id))
-                    .map_err(|e| SessionError::Remote(e.to_string()))?;
-                remote
-                    .refresh()
                     .map_err(|e| SessionError::Remote(e.to_string()))
             }
         }
@@ -558,8 +447,7 @@ impl Deref for Session {
 #[cfg(test)]
 mod remote_tests {
     use super::*;
-    use nle_core::Action;
-    use nle_core::Seconds;
+    use nle_core::{Action, AudioSettings, Seconds};
     use nle_core::timeline::{Clip, Gap, Segment};
     use nle_protocol::Server;
     use std::io::BufReader;
