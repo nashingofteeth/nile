@@ -852,7 +852,73 @@ fn filmstrip_command_from_the_pool_keeps_the_pool_open() {
     app.loaded = true;
     let fake = FakeMpv::new();
     handle_key(&mut app, &fake, key('m')); // open the pool
-    set_pool_pos(&mut app, 2.0); // distinguish an exact restore from a reopen
+    set_pool_pos(&mut app, 2.0);
+    handle_key(&mut app, &fake, key(':'));
+    // The panel state is captured at `:`, not reconstructed from the reopen
+    // memory. A close+reopen would land on 9.0 and reload the asset preview.
+    app.last_pool_pos = 9.0;
+    let calls_before = fake.calls().len();
+    for c in "filmstrip on".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+
+    assert!(is_pool(&app), "the pool stays open: {:?}", app.mode);
+    assert!(app.filmstrip_enabled);
+    assert_eq!(app.message, "filmstrips on");
+    assert_eq!(
+        pool_pos(&app),
+        2.0,
+        "the preview clock captured at ':' is restored, not the reopen memory"
+    );
+    assert_eq!(
+        fake.calls().len(),
+        calls_before,
+        "no preview reload: {:?}",
+        fake.calls()
+    );
+    assert!(
+        !app.reload_requested,
+        "a view toggle never requests the timeline hand-back"
+    );
+
+    // The tick's save/refresh path keeps the notice: it does not rebuild the
+    // monitor or re-message the panel.
+    assert!(persist_and_refresh(&mut app, &fake));
+    assert_eq!(app.message, "filmstrips on");
+    assert!(is_pool(&app));
+
+    let run = |app: &mut App, line: &str| {
+        handle_key(app, &fake, key(':'));
+        for c in line.chars() {
+            handle_key(app, &fake, key(c));
+        }
+        handle_key(
+            app,
+            &fake,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        );
+    };
+    run(&mut app, "filmstrip off");
+    assert!(is_pool(&app));
+    assert!(!app.filmstrip_enabled);
+    assert_eq!(app.message, "filmstrips off");
+    assert!(!app.reload_requested);
+}
+
+// A malformed filmstrip line is still a view toggle. The tokenizer's syntax
+// error (`--on`) and the command's on|off error keep the pool open, so the
+// next tick cannot replace either notice with "timeline reloaded".
+#[test]
+fn filmstrip_bad_flag_stays_in_the_pool() {
+    let mut app = App::new(asset_project(), temp_project_path("filmstrip-pool-bad"));
+    app.loaded = true;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('m')); // open the pool
     let run = |app: &mut App, line: &str| {
         handle_key(app, &fake, key(':'));
         for c in line.chars() {
@@ -865,26 +931,19 @@ fn filmstrip_command_from_the_pool_keeps_the_pool_open() {
         );
     };
 
-    run(&mut app, "filmstrip on");
-    assert!(is_pool(&app), "the pool stays open: {:?}", app.mode);
-    assert!(app.filmstrip_enabled);
-    assert_eq!(app.message, "filmstrips on");
-    assert_eq!(pool_pos(&app), 2.0, "the preview clock is restored exactly");
-    assert!(
-        !app.reload_requested,
-        "a view toggle never requests the timeline hand-back"
-    );
-
-    // The tick's save/refresh path keeps the notice: it does not rebuild the
-    // monitor or re-message the panel.
-    assert!(persist_and_refresh(&mut app, &fake));
-    assert_eq!(app.message, "filmstrips on");
-    assert!(is_pool(&app));
-
-    run(&mut app, "filmstrip off");
-    assert!(is_pool(&app));
+    // `split_args` fails before the dispatcher sees the verb; the first token
+    // still names the view toggle.
+    run(&mut app, "filmstrip --on");
+    assert!(is_pool(&app), "a tokenizer error keeps the pool");
+    assert!(app.message.contains("--on"), "{}", app.message);
     assert!(!app.filmstrip_enabled);
-    assert_eq!(app.message, "filmstrips off");
+    assert!(!app.reload_requested);
+
+    // A parsed but invalid argument takes the command's own refusal path.
+    run(&mut app, "filmstrip foo");
+    assert!(is_pool(&app));
+    assert!(app.message.contains("on|off"), "{}", app.message);
+    assert!(!app.filmstrip_enabled);
     assert!(!app.reload_requested);
 }
 

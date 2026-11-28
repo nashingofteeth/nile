@@ -620,8 +620,10 @@ fn pool_ctrl_t_toggles_filmstrips_without_switching_tracks() {
 // says why and the flag stays off, without disturbing the panel.
 #[test]
 fn pool_ctrl_t_refuses_filmstrips_without_a_preview() {
-    let mut app = App::new(asset_project(), temp_project_path("pool-ctrl-t-off"));
-    app.active_track = 0;
+    let mut p = asset_project();
+    p.timeline.add_track(TrackKind::Audio); // a bare-`t` fall-through would show
+    let mut app = App::new(p, temp_project_path("pool-ctrl-t-off"));
+    app.active_track = 1; // start on the audio track, not the default 0
     open_pool_mode(&mut app, 0);
     let fake = FakeMpv::new();
 
@@ -632,8 +634,33 @@ fn pool_ctrl_t_refuses_filmstrips_without_a_preview() {
     );
     assert!(!app.filmstrip_enabled, "no preview → no strips");
     assert!(app.message.contains("live preview"), "{}", app.message);
-    assert_eq!(app.active(), 0, "and the track is untouched");
+    assert_eq!(app.active(), 1, "and the track is untouched");
     assert!(is_pool(&app));
+}
+
+// Ctrl-t is a complete key, not a vim prefix: it clears an armed `gg` and
+// consumes a count like every other non-`g` key.
+#[test]
+fn pool_ctrl_t_clears_pending_gg_and_consumes_the_count() {
+    let mut app = App::new(asset_project(), temp_project_path("pool-ctrl-t-guards"));
+    app.preview_enabled = true;
+    app.loaded = true;
+    open_pool_mode(&mut app, 0);
+    let fake = FakeMpv::new();
+    let ctrl_t = || KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+
+    handle_key(&mut app, &fake, key('g'));
+    assert_eq!(app.pending, Pending::G, "a lone g arms the seek sequence");
+    handle_key(&mut app, &fake, ctrl_t());
+    assert_eq!(app.pending, Pending::None, "Ctrl-t cancels the pending gg");
+    assert!(app.filmstrip_enabled, "and still toggles the strips");
+
+    handle_key(&mut app, &fake, key('3'));
+    assert_eq!(app.count, Some(3), "a count is building");
+    handle_key(&mut app, &fake, ctrl_t());
+    assert!(app.count.is_none(), "Ctrl-t consumes the count");
+    assert!(!app.filmstrip_enabled, "and toggles the strips off");
+    assert_eq!(app.active(), 0, "the count never selects a track");
 }
 
 // Reopening the pool returns to the row last selected.
