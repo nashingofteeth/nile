@@ -1,0 +1,136 @@
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+use nle_core::Project;
+use nle_core::timeline::{Effect, Segment, Track};
+
+use super::RENDER_VERSION;
+
+/// Everything the render depends on: the segment (effects, transition,
+/// source spans, speed), the output geometry and frame rate, the sequence's
+/// audio post, and the media it reads (path + mtime, so replacing a file
+/// invalidates).
+pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    RENDER_VERSION.hash(&mut hasher);
+    if let Ok(s) = serde_json::to_string(seg) {
+        s.hash(&mut hasher);
+    }
+    hash_lut_files(seg, &mut hasher);
+    w.hash(&mut hasher);
+    h.hash(&mut hasher);
+    // The render bakes the project rate in (`fps=…`), so it belongs in the
+    // key too: the same segment in a 24 fps and a 30 fps project must not
+    // share an entry.
+    project.fps.hash(&mut hasher);
+    // …and so does the sequence's audio post (`loudnorm`, `afade`), which the
+    // export chain applies to this render after the mix.
+    project.audio.hash(&mut hasher);
+    let mut assets: Vec<u32> = Vec::new();
+    match seg {
+        Segment::Clip(c) => assets.push(c.asset),
+        Segment::Transition(t) => {
+            if let Some(a) = t.a.asset() {
+                assets.push(a);
+            }
+            if let Some(b) = t.b.asset() {
+                assets.push(b);
+            }
+        }
+        Segment::Gap(_) => {}
+    }
+    for id in assets {
+        id.hash(&mut hasher);
+        if let Some(a) = project.asset(id) {
+            a.path.hash(&mut hasher);
+            if let Ok(m) = std::fs::metadata(&a.path)
+                && let Ok(t) = m.modified()
+            {
+                t.hash(&mut hasher);
+            }
+        }
+    }
+    hasher.finish()
+}
+
+/// A cached entry is a hit only when it is a *complete* file: a zero-length
+/// one (a disk that filled, an interrupted copy) would otherwise be served
+/// forever — the hash never changes, so nothing would ever re-render it.
+pub(super) fn complete(path: &std::path::Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.len() > 0)
+}
+
+/// Hash the LUT files a segment's effects read (path + mtime). The segment JSON
+/// carries only the LUT's *path*, so editing a `.cube` in place would otherwise
+/// serve the old grade from the cache while export bakes the new one.
+pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
+    let mut effects: Vec<&Effect> = Vec::new();
+    match seg {
+        Segment::Clip(c) => effects.extend(c.effects.iter()),
+        Segment::Transition(t) => {
+            // A transition renders its neighbours' material, effects included.
+            for side in [&t.a, &t.b] {
+                if let nle_core::timeline::TransitionSource::Clip { effects: fx, .. } = side {
+                    effects.extend(fx.iter());
+                }
+            }
+        }
+        Segment::Gap(_) => return,
+    }
+    for e in effects {
+        if let Effect::Lut { path } = e {
+            path.hash(hasher);
+            if let Ok(m) = std::fs::metadata(path)
+                && let Ok(t) = m.modified()
+            {
+                t.hash(hasher);
+            }
+        }
+    }
+}
+
+
+/// The cache key for a composite span: every sliced track (kinds, effects,
+/// transitions, speeds), the output geometry and rate, the sequence's audio
+/// post, and each asset the slice reads (path + mtime, so replacing a file
+/// invalidates).
+pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    RENDER_VERSION.hash(&mut hasher);
+    for track in tracks {
+        if let Ok(json) = serde_json::to_string(track) {
+            json.hash(&mut hasher);
+        }
+    }
+    w.hash(&mut hasher);
+    h.hash(&mut hasher);
+    project.fps.hash(&mut hasher);
+    // The composite is the export graph too, audio post included.
+    project.audio.hash(&mut hasher);
+    for track in tracks {
+        for seg in &track.segments {
+            hash_lut_files(seg, &mut hasher);
+            let mut assets: Vec<u32> = Vec::new();
+            match seg {
+                Segment::Clip(c) => assets.push(c.asset),
+                Segment::Transition(t) => {
+                    assets.extend(t.a.asset());
+                    assets.extend(t.b.asset());
+                }
+                Segment::Gap(_) => {}
+            }
+            for id in assets {
+                id.hash(&mut hasher);
+                if let Some(a) = project.asset(id) {
+                    a.path.hash(&mut hasher);
+                    if let Ok(m) = std::fs::metadata(&a.path)
+                        && let Ok(t) = m.modified()
+                    {
+                        t.hash(&mut hasher);
+                    }
+                }
+            }
+        }
+    }
+    hasher.finish()
+}
