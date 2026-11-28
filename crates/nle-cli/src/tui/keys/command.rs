@@ -577,7 +577,15 @@ pub(crate) fn parse_defaults(app: &App) -> ParseDefaults {
 fn view_only(cmd: &str) -> bool {
     match action::split_args(cmd) {
         Ok((verb, _)) => verb == "filmstrip",
-        Err(_) => false,
+        // The tokenizer rejects a malformed line before the dispatcher can see
+        // its verb (`:filmstrip --on`, an unterminated quote). It still belongs
+        // to the view toggle: keep the syntax notice in the pool instead of
+        // replacing it with "timeline reloaded". Only the first word must
+        // match; the rest is the error being reported.
+        Err(_) => cmd
+            .split_whitespace()
+            .next()
+            .is_some_and(|verb| verb.eq_ignore_ascii_case("filmstrip")),
     }
 }
 
