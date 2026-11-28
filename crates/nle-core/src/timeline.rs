@@ -869,6 +869,76 @@ fn clamp_crop_window(window: CropWindow) -> CropWindow {
     }
 }
 
+/// The time within `pass` where the raw value moves from `from` to `to` and
+/// crosses `cap`, if that landing is strictly inside the pass and before the
+/// cut `at`. A pass that starts at the cap (or moves away from it) has no
+/// crossing: the renderer is already clamped there.
+fn cap_crossing_time(
+    pass: &CropPass,
+    from: f64,
+    to: f64,
+    cap: f64,
+    at: Seconds,
+) -> Option<Seconds> {
+    if !(from <= cap && cap < to) {
+        return None;
+    }
+    let span = secs_f64(&(pass.end - pass.start));
+    let fraction = (cap - from) / (to - from);
+    // x/y are f64 percentages at the ffmpeg boundary, so the crossing time is
+    // too; the rational key offset is an approximation of that boundary
+    // value, not a second source of truth for the interpolation.
+    let time = Seconds::approximate_float(secs_f64(&pass.start) + span * fraction)?;
+    (time > pass.start && time < at).then_some(time)
+}
+
+/// Keys that pin a pass's clamped ramp before a left cut. A pass keeps its
+/// starting key's `w`/`h` while x/y interpolate toward a differently sized
+/// next key, so raw x/y can cross the `100 - w`/`100 - h` cap before the cut.
+/// Without a key at that crossing the shortened pass ramps to a different
+/// endpoint and frames before the cut no longer match the un-cut render.
+/// `at` is excluded: the caller appends its own clamped cut endpoint.
+fn cap_crossings(pass: &CropPass, at: Seconds) -> Vec<CropKey> {
+    let cap_x = (100.0 - pass.w).max(0.0);
+    let cap_y = (100.0 - pass.h).max(0.0);
+    let x_at = cap_crossing_time(pass, pass.x0, pass.x1, cap_x, at);
+    let y_at = cap_crossing_time(pass, pass.y0, pass.y1, cap_y, at);
+    let mut keys = Vec::new();
+    match (x_at, y_at) {
+        (Some(x_at), Some(y_at)) if x_at == y_at => keys.push(CropKey {
+            at: x_at,
+            x: cap_x,
+            y: cap_y,
+            w: pass.w,
+            h: pass.h,
+        }),
+        (x_at, y_at) => {
+            if let Some(time) = x_at {
+                let window = clamp_crop_window(pass.window_at(time));
+                keys.push(CropKey {
+                    at: time,
+                    x: cap_x,
+                    y: window.y,
+                    w: pass.w,
+                    h: pass.h,
+                });
+            }
+            if let Some(time) = y_at {
+                let window = clamp_crop_window(pass.window_at(time));
+                keys.push(CropKey {
+                    at: time,
+                    x: window.x,
+                    y: cap_y,
+                    w: pass.w,
+                    h: pass.h,
+                });
+            }
+        }
+    }
+    keys.sort_by_key(|key| key.at);
+    keys
+}
+
 impl Clip {
     /// Re-base crop keys after `removed` timeline seconds disappear from the
     /// head (negative grows it). The value at the new head becomes the key at
@@ -882,6 +952,11 @@ impl Clip {
     /// compress a pass that ended at the old end. The explicit argument is
     /// intentional, not a compatibility shim: pre-cut sampling is a
     /// compile-time obligation at every call site.
+    ///
+    /// No cap-crossing keys are needed here: the right half's plan is the
+    /// original plan shifted by `removed`, so raw x/y keep the same ramp and
+    /// the renderer keeps clamping it. Only a *shortened* pass (a left cut)
+    /// needs its crossing pinned.
     pub fn rebase_crop_keys(&mut self, removed: Seconds, duration: Seconds) {
         if removed == Seconds::from_integer(0) {
             return;
@@ -919,6 +994,11 @@ impl Clip {
     /// dropped. Without the endpoint the final pass would hold the previous
     /// key and pop at the seam.
     ///
+    /// A pass that would cross the frame cap before `at` also gets a key at
+    /// that crossing (`cap_crossings`), so the shortened ramp keeps the
+    /// un-cut render's clamped shape. The renderer still clamps; the keys only
+    /// preserve the ramp the pre-cut plan had.
+    ///
     /// The explicit `duration` is intentional, not a compatibility shim:
     /// every caller must say which length the cut was sampled from, or a pass
     /// that ended at the old tail is compressed into the new one.
@@ -927,13 +1007,16 @@ impl Clip {
             return; // no left half to keep: do not collapse a head ramp at 0
         }
         for effect in &mut self.effects {
-            let Effect::Crop { keys, .. } = effect else {
-                continue;
-            };
-            if keys.is_empty() {
+            if !matches!(effect, Effect::Crop { keys, .. } if !keys.is_empty()) {
                 continue;
             }
-            let endpoint = if keys.iter().any(|key| key.at == at) {
+            let crossings: Vec<CropKey> = crop_passes(effect, duration)
+                .iter()
+                .filter(|pass| pass.start < at)
+                .flat_map(|pass| cap_crossings(pass, at))
+                .collect();
+            let endpoint = if matches!(effect, Effect::Crop { keys, .. } if keys.iter().any(|key| key.at == at))
+            {
                 None
             } else {
                 effect.crop_window_at(at, duration).map(clamp_crop_window)
@@ -941,6 +1024,7 @@ impl Clip {
             let Effect::Crop { keys, .. } = effect else {
                 continue;
             };
+            keys.extend(crossings);
             if let Some(value) = endpoint {
                 keys.push(CropKey {
                     at,
@@ -952,6 +1036,9 @@ impl Clip {
             }
             keys.retain(|key| key.at <= at);
             keys.sort_by_key(|key| key.at);
+            // A crossing and an authored key cannot share a time, but keep the
+            // key list strictly increasing if rounding says otherwise.
+            keys.dedup_by_key(|key| key.at);
         }
     }
 
@@ -1767,6 +1854,119 @@ mod tests {
                 h: 25.0,
             }
         );
+    }
+
+    fn assert_at(key: &CropKey, want: f64) {
+        let got = secs_f64(&key.at);
+        assert!((got - want).abs() < 1e-9, "key at {got} s, want {want} s");
+    }
+
+    #[test]
+    fn cap_crossings_pin_x_and_y_caps() {
+        // x: [0, 4] moves 0→100 at w=50, so 50 is reached at 2 s.
+        let x_pass = crop_pass((0, 4), (0.0, 10.0, 100.0, 10.0), (50.0, 50.0));
+        let keys = cap_crossings(&x_pass, Seconds::from_integer(4));
+        assert_eq!(keys.len(), 1);
+        assert_at(&keys[0], 2.0);
+        assert_eq!(
+            (keys[0].x, keys[0].y, keys[0].w, keys[0].h),
+            (50.0, 10.0, 50.0, 50.0)
+        );
+
+        // y: same span, 0→100 at h=50.
+        let y_pass = crop_pass((0, 4), (10.0, 0.0, 10.0, 100.0), (50.0, 50.0));
+        let keys = cap_crossings(&y_pass, Seconds::from_integer(4));
+        assert_eq!(keys.len(), 1);
+        assert_at(&keys[0], 2.0);
+        assert_eq!(
+            (keys[0].x, keys[0].y, keys[0].w, keys[0].h),
+            (10.0, 50.0, 50.0, 50.0)
+        );
+    }
+
+    #[test]
+    fn cap_crossings_insert_both_axes_at_their_own_times() {
+        // x crosses 50 at 2 s, y crosses 20 at 0.8 s (h=80).
+        let pass = crop_pass((0, 4), (0.0, 0.0, 100.0, 100.0), (50.0, 80.0));
+        let keys = cap_crossings(&pass, Seconds::from_integer(4));
+        assert_eq!(keys.len(), 2, "one key per crossing: {keys:?}");
+        assert_at(&keys[0], 0.8);
+        assert_eq!(
+            (keys[0].x, keys[0].y, keys[0].w, keys[0].h),
+            (20.0, 20.0, 50.0, 80.0)
+        );
+        assert_at(&keys[1], 2.0);
+        assert_eq!(
+            (keys[1].x, keys[1].y, keys[1].w, keys[1].h),
+            (50.0, 20.0, 50.0, 80.0),
+            "the later key caps x and clamps the already-overflowing y"
+        );
+    }
+
+    #[test]
+    fn cap_crossings_merge_one_key_when_both_axes_cross_together() {
+        let pass = crop_pass((0, 4), (0.0, 0.0, 100.0, 100.0), (50.0, 50.0));
+        let keys = cap_crossings(&pass, Seconds::from_integer(4));
+        assert_eq!(keys.len(), 1);
+        assert_at(&keys[0], 2.0);
+        assert_eq!(
+            (keys[0].x, keys[0].y, keys[0].w, keys[0].h),
+            (50.0, 50.0, 50.0, 50.0)
+        );
+    }
+
+    #[test]
+    fn cap_crossings_skip_the_cut_the_start_and_a_full_width_window() {
+        let pass = crop_pass((0, 2), (0.0, 0.0, 100.0, 0.0), (50.0, 100.0));
+        assert!(
+            cap_crossings(&pass, Seconds::from_integer(1)).is_empty(),
+            "a crossing exactly at the cut is the endpoint, not an extra key"
+        );
+        assert!(
+            cap_crossings(&pass, Seconds::new(1, 2)).is_empty(),
+            "a crossing after the cut is not inserted"
+        );
+
+        let at_cap = crop_pass((0, 2), (50.0, 0.0, 100.0, 0.0), (50.0, 100.0));
+        assert!(
+            cap_crossings(&at_cap, Seconds::from_integer(2)).is_empty(),
+            "a pass that starts at the cap has nothing to pin"
+        );
+
+        let full = crop_pass((0, 2), (0.0, 0.0, 0.0, 0.0), (100.0, 100.0));
+        assert!(
+            cap_crossings(&full, Seconds::from_integer(2)).is_empty(),
+            "w=100 has cap 0 and no travel to cross"
+        );
+    }
+
+    #[test]
+    fn a_tail_cut_pins_the_cap_crossing_before_the_cut() {
+        // Base 0→90 over [0, 2) at w=50 hits x=50 at 10/9 s; the cut at 1.6 s
+        // used to ramp 0→50 over the shortened span instead.
+        let mut clip = Clip::new(1, 1, Seconds::from_integer(0), Seconds::from_integer(2));
+        clip.effects = vec![crop_effect(
+            (0.0, 0.0, 50.0, 100.0),
+            vec![crop_key(2, 90.0, 0.0, 10.0, 100.0)],
+        )];
+        clip.truncate_crop_keys(Seconds::new(8, 5), Seconds::from_integer(2));
+        let Effect::Crop { keys, .. } = &clip.effects[0] else {
+            panic!("crop");
+        };
+        assert_eq!(keys.len(), 2, "crossing plus cut endpoint: {keys:?}");
+        assert_at(&keys[0], 10.0 / 9.0);
+        assert_eq!((keys[0].x, keys[0].w), (50.0, 50.0));
+        assert_eq!(keys[1].at, Seconds::new(8, 5));
+        assert_eq!((keys[1].x, keys[1].w), (50.0, 50.0));
+
+        let at = Seconds::new(6, 5);
+        let window = crop_passes(&clip.effects[0], Seconds::new(8, 5))
+            .iter()
+            .rev()
+            .find(|pass| pass.start <= at)
+            .expect("a pass covers 1.2 s")
+            .window_at(at);
+        assert_eq!(window.x, 50.0, "the shortened ramp stays clamped at 1.2 s");
     }
 
     #[cfg(debug_assertions)]

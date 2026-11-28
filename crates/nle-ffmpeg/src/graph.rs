@@ -310,11 +310,26 @@ fn window_pixels(canvas: (u32, u32), x: f64, y: f64, w: f64, h: f64) -> (i64, i6
     (pw, ph, px, py)
 }
 
-fn move_expr(a: i64, b: i64, dur: Seconds) -> String {
-    if a == b {
+/// A pass's x/y expression, clamped to the travel its (constant) size leaves.
+/// A pass keeps the starting key's `w`/`h` while x/y move toward a differently
+/// sized next key, so the raw interpolation can run past `100 - w`/`100 - h`;
+/// the crop filter would clamp its own source rect but `overlay` places the
+/// padded layer at the raw x/y, sliding it off the canvas. Clamp here so the
+/// rendered frame is pinned exactly like [`crop_window_at`]'s clamped window.
+///
+/// [`crop_window_at`]: nle_core::timeline::Effect::crop_window_at
+fn move_expr(a: i64, b: i64, dur: Seconds, cap: i64) -> String {
+    let raw = if a == b {
         a.to_string()
     } else {
         format!("{a}+({b}-{a})*t/{}", format_seconds(&dur))
+    };
+    if b <= cap {
+        raw
+    } else {
+        // The comma is a filter separator inside a filter-graph value, so it
+        // needs its own backslash; the graph quote is not enough.
+        format!("min({raw}\\,{cap})")
     }
 }
 
@@ -360,8 +375,12 @@ fn keyed_crop_video(
         let dur_s = format_seconds(&dur);
         let (pw, ph, px0, py0) = window_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
         let (_, _, px1, py1) = window_pixels(canvas, pass.x1, pass.y1, pass.w, pass.h);
-        let xexpr = move_expr(px0, px1, dur);
-        let yexpr = move_expr(py0, py1, dur);
+        // The pass's own size fixes the travel; a shrinking next key must not
+        // push the visible window off the canvas between here and there.
+        let cap_x = (canvas.0 as i64 - pw).max(0);
+        let cap_y = (canvas.1 as i64 - ph).max(0);
+        let xexpr = move_expr(px0, px1, dur, cap_x);
+        let yexpr = move_expr(py0, py1, dur, cap_y);
         let c = format!("{label}_c{i}");
         let bg = format!("{label}_g{i}");
         let q = if n == 1 {
@@ -1271,6 +1290,45 @@ mod tests {
     }
 
     #[test]
+    fn a_size_step_clamps_the_pass_to_its_own_travel() {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        p.video = Some(VideoSettings {
+            width: 320,
+            height: 180,
+        });
+        let (asset, _) = p
+            .add_asset(
+                "/media/cam.mp4".into(),
+                probe_report("4", 320, 180, "30/1", false),
+            )
+            .expect("asset");
+        // The head pass keeps w=50/h=100 while x/y move toward a 10×40 key:
+        // x may travel only to 160 px and y only to 0, so both expressions need
+        // the clamp even though the raw endpoints are 288 and 108.
+        let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+        clip.effects = vec![Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 50.0,
+            h: 100.0,
+            keys: vec![CropKey {
+                at: Seconds::from_integer(1),
+                x: 90.0,
+                y: 60.0,
+                w: 10.0,
+                h: 40.0,
+            }],
+        }];
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+
+        let graph = compile_export(&p).unwrap().graph;
+        assert!(graph.contains("min("), "clamped expressions:\n{graph}");
+        assert!(graph.contains("\\,160)"), "x cap for w=50:\n{graph}");
+        assert!(graph.contains("\\,0)"), "y cap for h=100:\n{graph}");
+    }
+
+    #[test]
     fn keyed_crop_filters_follow_the_shared_pass_planner() {
         let mut p = Project::new();
         p.fps = Some(Seconds::from_integer(30));
@@ -1321,8 +1379,8 @@ mod tests {
             let dur = pass.end - pass.start;
             let (pw, ph, px0, py0) = window_pixels((320, 180), pass.x0, pass.y0, pass.w, pass.h);
             let (_, _, px1, py1) = window_pixels((320, 180), pass.x1, pass.y1, pass.w, pass.h);
-            let xexpr = move_expr(px0, px1, dur);
-            let yexpr = move_expr(py0, py1, dur);
+            let xexpr = move_expr(px0, px1, dur, 320 - pw);
+            let yexpr = move_expr(py0, py1, dur, 180 - ph);
             assert!(
                 graph.contains(&format!(
                     "trim=start={}:end={}",

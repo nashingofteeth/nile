@@ -1910,18 +1910,21 @@ fn a_keyed_crop_moves_between_passes() {
     s.ok(&["init", "--force"]);
     s.ok(&["import", "red.mp4"]);
     s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
-    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "100"]);
+    // A same-size head ramp: the window starts at the left edge and reaches
+    // the key's position exactly when the key's pass starts. A full-width
+    // base (w=100) has no travel and would stay pinned at 0.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
     s.ok(&[
         "effect", "crop", "--clip", "1", "--at", "1", "--x", "50", "--w", "50",
     ]);
 
     s.export("keyed.mp4");
     assert_eq!(s.frame_count("keyed.mp4"), 60, "2 s at 30 fps");
-    // The lead-in keeps the authored full-size window from frame 0.
+    // The lead-in keeps the authored window from frame 0.
     let first = s.px_at("keyed.mp4", 0.0, 2, 120);
     assert!(
         first[0] > 200 && first[1] < 20 && first[2] < 20,
-        "frame 0 is full width: {first:?}"
+        "frame 0 keeps the authored window: {first:?}"
     );
     // Before the key, the window starts at the left edge and slides right;
     // by 0.5 s it already masks the left quarter.
