@@ -2,8 +2,8 @@
 
 use super::*;
 
-use super::media::pool_media_dir;
 use super::super::project::save_and_reset_history;
+use super::media::pool_media_dir;
 use crate::parse_fps_arg;
 
 /// Locate a clip's media: an explicit `--remap OLD=NEW`, then the path

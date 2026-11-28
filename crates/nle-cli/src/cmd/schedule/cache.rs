@@ -7,7 +7,6 @@ use super::run::chunk_inputs;
 
 const EXPORT_CACHE_VERSION: u64 = 3;
 
-
 pub(super) fn chunk_hash(project: &Project, spec: &ExportSpec, chunk: &Chunk) -> u64 {
     let mut h = DefaultHasher::new();
     EXPORT_CACHE_VERSION.hash(&mut h);

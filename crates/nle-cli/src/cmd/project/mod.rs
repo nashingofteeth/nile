@@ -30,7 +30,6 @@ use crate::tui;
 use crate::{CacheCmd, GroupCmd, SequenceCmd, parse_fps_arg};
 use crate::{log, say};
 
-
 pub(crate) fn secs_f64(t: &Seconds) -> f64 {
     *t.numer() as f64 / *t.denom() as f64
 }

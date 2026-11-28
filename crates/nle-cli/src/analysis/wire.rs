@@ -1,8 +1,7 @@
 //! The NDJSON wire: request/response shapes and bounded line IO.
 
-use super::*;
 use super::host::rational;
-
+use super::*;
 
 #[derive(Debug, Serialize)]
 pub(super) struct Hello<'a> {
@@ -180,7 +179,10 @@ pub(super) fn read_response<R: BufRead>(reader: &mut R) -> Result<Response, Side
     })
 }
 
-pub(super) fn expect_ok<T: DeserializeOwned>(response: Response, expected_id: u64) -> Result<T, SidecarError> {
+pub(super) fn expect_ok<T: DeserializeOwned>(
+    response: Response,
+    expected_id: u64,
+) -> Result<T, SidecarError> {
     if response.id != expected_id {
         return Err(SidecarError::Protocol(format!(
             "reply id {} (expected {expected_id})",
@@ -205,7 +207,10 @@ pub(super) fn expect_ok<T: DeserializeOwned>(response: Response, expected_id: u6
     }
 }
 
-pub(super) fn write_control<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<(), SidecarError> {
+pub(super) fn write_control<W: Write, T: Serialize>(
+    writer: &mut W,
+    value: &T,
+) -> Result<(), SidecarError> {
     let mut bytes = serde_json::to_vec(value)
         .map_err(|error| SidecarError::Protocol(format!("encode a control line: {error}")))?;
     if bytes.len() > MAX_CONTROL_LINE {
@@ -220,7 +225,11 @@ pub(super) fn write_control<W: Write, T: Serialize>(writer: &mut W, value: &T) -
     Ok(())
 }
 
-pub(super) fn write_ok<W: Write, T: Serialize>(writer: &mut W, id: u64, body: &T) -> Result<(), SidecarError> {
+pub(super) fn write_ok<W: Write, T: Serialize>(
+    writer: &mut W,
+    id: u64,
+    body: &T,
+) -> Result<(), SidecarError> {
     #[derive(Serialize)]
     struct OkLine<'a, T> {
         id: u64,
@@ -297,4 +306,3 @@ pub(super) fn read_line_limited<R: BufRead>(
     }
     Ok(Some(line))
 }
-

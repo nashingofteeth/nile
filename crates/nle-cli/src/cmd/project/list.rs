@@ -102,4 +102,3 @@ pub(crate) fn cmd_cache(project_path: &Path, action: &CacheCmd) -> Result<()> {
         }
     }
 }
-

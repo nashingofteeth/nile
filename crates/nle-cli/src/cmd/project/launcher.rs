@@ -63,4 +63,3 @@ pub(crate) fn cmd_edit(
     tui::run(session, player)?;
     Ok(())
 }
-

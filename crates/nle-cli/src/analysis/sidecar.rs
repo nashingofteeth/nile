@@ -1,8 +1,8 @@
 //! The hidden analyzer child: NDJSON control loop and request parsing.
 
-use super::*;
 use super::tasks::{audio_result, frame_result, is_hex16, require_absolute};
 use super::wire::{read_line_limited, write_error, write_ok};
+use super::*;
 
 // ------------------------------------------------------- analyzer (child)
 

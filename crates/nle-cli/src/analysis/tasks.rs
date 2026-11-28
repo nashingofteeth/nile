@@ -1,7 +1,7 @@
 //! The bundled analyzers: frame/audio cross-checks and the pixel tasks.
 
-use super::*;
 use super::sidecar::{AudioRequest, FrameRequest};
+use super::*;
 
 /// The frame branch: cross-check the metadata against the request (shape,
 /// counts, exact times/indices), then compute the task over the packed RGB24.
@@ -322,7 +322,12 @@ pub(super) fn is_hex16(value: &str) -> bool {
 /// The integer path is deliberate: the product's canonical bytes are hashed,
 /// and a float's last-bit formatting must never decide an address. `u128`
 /// holds the per-frame weighted sums even for a pathological 256 MiB sample.
-pub(super) fn mean_luma(rgb: &[u8], width: u32, height: u32, frames: u64) -> Result<Vec<u32>, SidecarError> {
+pub(super) fn mean_luma(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    frames: u64,
+) -> Result<Vec<u32>, SidecarError> {
     let stride = (width as u64)
         .checked_mul(height as u64)
         .and_then(|n| n.checked_mul(3))

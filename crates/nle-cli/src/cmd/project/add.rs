@@ -147,4 +147,3 @@ pub(crate) fn stage_clip(
     });
     Ok((scratch, imported))
 }
-

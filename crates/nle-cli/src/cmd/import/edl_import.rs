@@ -2,8 +2,8 @@
 
 use super::*;
 
-use super::media::{match_asset, pool_media_dir};
 use super::super::project::save_and_reset_history;
+use super::media::{match_asset, pool_media_dir};
 use crate::parse_fps_arg;
 
 /// Resolve an EDL event to an asset id: an explicit `--map` reel, then the

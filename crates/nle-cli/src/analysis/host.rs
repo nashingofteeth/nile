@@ -1,11 +1,11 @@
 //! The sidecar host: sample budget, staging, process conversation,
 //! product validation/adoption, and the analysis cache.
 
-use super::*;
 use super::wire::{
     Analyze, AnalyzeOk, Hello, HelloOk, InputRef, Limits, Shutdown, ShutdownOk, expect_ok,
     read_response, wire_request, wire_task, write_control,
 };
+use super::*;
 
 // ------------------------------------------------------------ host: the CLI
 

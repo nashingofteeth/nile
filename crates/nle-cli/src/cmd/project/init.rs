@@ -63,4 +63,3 @@ pub(crate) fn save_and_reset_history(project: &Project, path: &Path) -> Result<(
     log::line(&format!("saved {} (undo history reset)", path.display()));
     Ok(())
 }
-
