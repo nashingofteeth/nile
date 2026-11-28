@@ -1,0 +1,192 @@
+use super::*;
+
+    #[test]
+    fn non_finite_effect_parameters_are_rejected() {
+        let mut t = Timeline::new();
+        let mut c = match clip(1, 2) {
+            Segment::Clip(c) => c,
+            _ => unreachable!(),
+        };
+        c.effects.push(Effect::Crop {
+            x: 10.0,
+            y: 0.0,
+            w: f64::NAN,
+            h: 100.0,
+            keys: Vec::new(),
+        });
+        t.tracks[0].segments.push(Segment::Clip(c));
+        assert!(matches!(t.validate(), Err(TimelineError::Corrupt(_))));
+    }
+
+    #[test]
+    fn out_of_range_effect_parameters_report_the_range() {
+        let mut t = Timeline::new();
+        let mut c = match clip(1, 2) {
+            Segment::Clip(c) => c,
+            _ => unreachable!(),
+        };
+        // Finite, but the window runs past the picture.
+        c.effects.push(Effect::Crop {
+            x: 90.0,
+            y: 0.0,
+            w: 50.0,
+            h: 100.0,
+            keys: Vec::new(),
+        });
+        t.tracks[0].segments.push(Segment::Clip(c));
+        match t.validate() {
+            Err(TimelineError::Corrupt(message)) => {
+                assert!(message.contains("out of range"), "{message}");
+            }
+            other => panic!("expected a range refusal, got {other:?}"),
+        }
+
+        let mut t = Timeline::new();
+        let mut c = match clip(1, 2) {
+            Segment::Clip(c) => c,
+            _ => unreachable!(),
+        };
+        c.effects.push(Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: f64::NAN,
+            h: 100.0,
+            keys: Vec::new(),
+        });
+        t.tracks[0].segments.push(Segment::Clip(c));
+        match t.validate() {
+            Err(TimelineError::Corrupt(message)) => {
+                assert!(message.contains("non-finite"), "{message}");
+            }
+            other => panic!("expected a finite refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_lut_path_survives_the_option_and_graph_parsers() {
+        let chain = |path: &str| Effect::chain(&[Effect::Lut { path: path.into() }], (0, 0));
+        // `:` splits the option list, so the option parser needs a backslash
+        // even though the graph is quoted; `,` is graph-level only.
+        assert_eq!(
+            chain("/luts/a,b:c.cube"),
+            "lut3d=file='/luts/a,b\\:c.cube'",
+            "a colon is escaped for the option parser, a comma by the quotes"
+        );
+        // A quote needs both levels: `\'` for the option parser, then `'\''`
+        // for the graph.
+        assert_eq!(
+            chain("/luts/it's.cube"),
+            r"lut3d=file='/luts/it\'\''s.cube'",
+            "a quote is escaped at both levels"
+        );
+        // The option parser reads `\` as an escape even inside the quotes:
+        // one literal backslash reaches it as two, and a trailing one must
+        // not eat the closing quote.
+        assert_eq!(
+            chain(r"C:\luts\film.cube"),
+            r"lut3d=file='C\:\\luts\\film.cube'",
+            "a backslash is doubled and the drive colon escaped"
+        );
+        assert_eq!(
+            chain(r"C:\luts\"),
+            r"lut3d=file='C\:\\luts\\'",
+            "a trailing backslash cannot escape the quote"
+        );
+    }
+
+    // The geometry a check reads and the filters the exporter renders are the
+    // same tracker: the final `pad` must place the picture exactly where
+    // `visible`/`project` say it is.
+    #[test]
+    fn effect_geometry_agrees_with_the_chain_it_renders() {
+        let effects = vec![
+            Effect::Crop {
+                x: 10.0,
+                y: 10.0,
+                w: 80.0,
+                h: 80.0,
+                keys: Vec::new(),
+            },
+            Effect::Scale { w: 50.0, h: 50.0 },
+            Effect::Offset { x: 10.0, y: 0.0 },
+        ];
+        let canvas = (1920, 1080);
+        let geometry = Effect::geometry(&effects, canvas);
+        assert_eq!(geometry.visible(), (710, 324, 768, 432));
+        // The crop's source rect (10..90% each axis) lands on that same box.
+        assert_eq!(
+            geometry.project(0.1, 0.1, 0.8, 0.8),
+            (710.0, 324.0, 768.0, 432.0)
+        );
+        assert!(geometry.changes_picture());
+        let chain = Effect::chain(&effects, canvas);
+        assert!(
+            chain.ends_with("pad=1920:1080:710:324:color=black@0"),
+            "the export pads the visible box it reports: {chain}"
+        );
+    }
+
+    #[test]
+    fn keyed_crop_geometry_is_only_its_static_base() {
+        // `Effect::geometry` models the static chain; `Effect::chain` itself
+        // does not refuse keys (the exporter's `effect_chain` does). Pin that
+        // so a caller cannot mistake the static base for the keyed window.
+        let effects = vec![Effect::Crop {
+            x: 10.0,
+            y: 10.0,
+            w: 80.0,
+            h: 80.0,
+            keys: vec![CropKey {
+                at: Seconds::from_integer(0),
+                x: 0.0,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+            }],
+        }];
+        let geometry = Effect::geometry(&effects, (1920, 1080));
+        assert_eq!(geometry.visible(), (192, 108, 1536, 864));
+        assert!(geometry.changes_picture());
+    }
+
+    #[test]
+    fn no_op_geometry_stays_identity() {
+        let canvas = (1920, 1080);
+        for effects in [
+            Vec::new(),
+            vec![Effect::Scale { w: 100.0, h: 100.0 }],
+            vec![Effect::Crop {
+                x: 0.0,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+                keys: Vec::new(),
+            }],
+        ] {
+            let geometry = Effect::geometry(&effects, canvas);
+            assert_eq!(geometry.visible(), (0, 0, 1920, 1080));
+            assert!(!geometry.changes_picture(), "{effects:?}");
+            assert_eq!(
+                geometry.project(0.25, 0.5, 0.5, 0.5),
+                (480.0, 540.0, 960.0, 540.0)
+            );
+        }
+    }
+
+    #[test]
+    fn zoom_and_offset_clip_the_visible_box_to_the_canvas() {
+        let canvas = (1920, 1080);
+        // A 200% centre zoom keeps the full canvas but maps the source wider
+        // than it: the picture is cut on both sides.
+        let zoom = Effect::geometry(&[Effect::Scale { w: 200.0, h: 200.0 }], canvas);
+        assert_eq!(zoom.visible(), (0, 0, 1920, 1080));
+        assert!(zoom.changes_picture());
+        assert_eq!(
+            zoom.project(0.0, 0.0, 1.0, 1.0),
+            (-960.0, -540.0, 3840.0, 2160.0)
+        );
+
+        let off = Effect::geometry(&[Effect::Offset { x: 100.0, y: 0.0 }], canvas);
+        assert!(off.is_empty());
+        assert!(off.changes_picture());
+    }
