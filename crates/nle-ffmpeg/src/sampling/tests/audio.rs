@@ -1,0 +1,71 @@
+//! Audio sampling: payload shape, argv and cache invalidation.
+
+use super::*;
+
+#[test]
+fn an_audio_request_over_the_cap_is_refused_before_ffmpeg_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = SampleCache::new(dir.path().join("cache"));
+    let error = cache
+        .audio(&AudioSpec {
+            source: dir.path().join("missing.wav"),
+            start: Seconds::from_integer(0),
+            duration: Seconds::from_integer(3600),
+            sample_rate: 192_000,
+            channels: 8,
+        })
+        .unwrap_err();
+    assert!(matches!(error, SampleError::TooLarge { .. }), "{error:?}");
+    assert!(error.to_string().contains("limit"), "{error}");
+    assert!(!cache.root().exists());
+}
+
+#[test]
+fn audio_is_sampled_and_cached_without_the_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = tone(dir.path());
+    let cache = SampleCache::new(dir.path().join("cache"));
+    let spec = audio_spec(&source);
+    let first = cache.audio(&spec).unwrap();
+
+    assert_eq!((first.sample_rate(), first.channels()), (48_000, 2));
+    assert_eq!(first.samples(), 48_000);
+    assert_eq!(first.pcm().len(), 48_000 * 2 * 2);
+    assert!(first.pcm().iter().any(|b| *b != 0), "silent tone");
+
+    std::fs::remove_file(&source).unwrap();
+    assert_eq!(cache.audio(&spec).unwrap(), first);
+    assert_eq!(entries(&cache), 2);
+}
+
+#[test]
+fn an_audio_spec_change_misses_the_audio_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = tone(dir.path());
+    let cache = SampleCache::new(dir.path().join("cache"));
+    let mut spec = audio_spec(&source);
+    let first = cache.audio(&spec).unwrap();
+    assert_eq!(first.samples(), 48_000);
+
+    spec.sample_rate = 24_000;
+    let second = cache.audio(&spec).unwrap();
+    assert_eq!(second.sample_rate(), 24_000);
+    assert_eq!(second.samples(), 24_000);
+    assert_eq!(entries(&cache), 4, "sample rate is part of the key");
+}
+
+#[test]
+fn audio_args_name_the_resampler_and_guard_the_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = audio_spec(&dir.path().join("tone.wav"));
+    let args = audio_args(&spec);
+    let line = args_line(&args);
+    assert!(
+        line.contains("aresample=48000,atrim=end_sample=48000"),
+        "{line}"
+    );
+    assert!(line.contains("-ac 2 -ar 48000"), "{line}");
+    assert!(line.contains("s16le"), "{line}");
+    assert_eq!(args[args.len() - 2], "--");
+    assert_eq!(args.last().map(|a| a.to_str()), Some(Some("-")));
+}

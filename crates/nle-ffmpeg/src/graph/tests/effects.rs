@@ -1,0 +1,304 @@
+//! Effect chains and keyed-crop passes: geometry, ordering and clamping.
+
+use super::*;
+
+#[test]
+fn a_keyed_crop_refuses_other_effects() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("4", 320, 180, "30/1", false),
+        )
+        .expect("asset");
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+    clip.effects = vec![
+        Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            keys: vec![CropKey {
+                at: Seconds::from_integer(1),
+                x: 10.0,
+                y: 0.0,
+                w: 90.0,
+                h: 100.0,
+            }],
+        },
+        Effect::Eq {
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+        },
+    ];
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+    assert!(matches!(
+        compile_export(&p),
+        Err(CompileError::KeyedCropEffects)
+    ));
+}
+
+#[test]
+fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("4", 320, 180, "30/1", false),
+        )
+        .expect("asset");
+    let keys = vec![
+        CropKey {
+            at: Seconds::from_integer(0),
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+        },
+        CropKey {
+            at: Seconds::from_integer(1),
+            x: 20.0,
+            y: 0.0,
+            w: 70.0,
+            h: 50.0,
+        },
+    ];
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+    clip.effects = vec![Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys,
+    }];
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+
+    let graph = compile_export(&p).unwrap().graph;
+    assert!(graph.contains("split=2"), "{graph}");
+    assert!(graph.contains("crop="), "{graph}");
+    assert!(graph.contains("overlay="), "{graph}");
+    assert!(graph.contains("concat=n=2:v=1:a=0[v0]"), "{graph}");
+    assert!(
+        graph.contains("*t/1") || graph.contains("*t/1.0"),
+        "the x/y expression moves between keys:\n{graph}"
+    );
+}
+
+#[test]
+fn a_size_step_clamps_the_pass_to_its_own_travel() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("4", 320, 180, "30/1", false),
+        )
+        .expect("asset");
+    // The head pass keeps w=50/h=100 while x/y move toward a 10×40 key:
+    // x may travel only to 160 px and y only to 0, so both expressions need
+    // the clamp even though the raw endpoints are 288 and 108.
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+    clip.effects = vec![Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 100.0,
+        keys: vec![CropKey {
+            at: Seconds::from_integer(1),
+            x: 90.0,
+            y: 60.0,
+            w: 10.0,
+            h: 40.0,
+        }],
+    }];
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+
+    let graph = compile_export(&p).unwrap().graph;
+    assert!(graph.contains("min("), "clamped expressions:\n{graph}");
+    // Pin the literal formatting, not a recomputation of `move_expr`: the
+    // x raw ramp is rounded before the cap, and the cap itself is rounded.
+    assert!(
+        graph.contains("min(round(0+(288-0)*t/1)\\,round(160))"),
+        "x clamped expression:\n{graph}"
+    );
+    assert!(
+        graph.contains("min(round(0+(108-0)*t/1)\\,round(0))"),
+        "y clamped expression:\n{graph}"
+    );
+}
+
+#[test]
+fn keyed_crop_filters_follow_the_shared_pass_planner() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("4", 320, 180, "30/1", false),
+        )
+        .expect("asset");
+    let effect = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![
+            CropKey {
+                at: Seconds::from_integer(1),
+                x: 10.0,
+                y: 10.0,
+                w: 50.0,
+                h: 50.0,
+            },
+            CropKey {
+                at: Seconds::from_integer(3),
+                x: 30.0,
+                y: 20.0,
+                w: 40.0,
+                h: 30.0,
+            },
+        ],
+    };
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(4));
+    clip.effects = vec![effect.clone()];
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+
+    // The graph's pass boundaries, sizes and x/y expressions are derived
+    // from the one planner the checks also sample — not a second
+    // expectation written down here.
+    let passes = crop_passes(&effect, Seconds::from_integer(4));
+    assert_eq!(passes.len(), 3, "head ramp + two keyed passes");
+    let graph = compile_export(&p).unwrap().graph;
+    assert!(graph.contains("split=3"), "{graph}");
+    for pass in &passes {
+        let dur = pass.end - pass.start;
+        let (pw, ph, _, _) = window_pixels((320, 180), pass.x0, pass.y0, pass.w, pass.h);
+        let px0 = 320.0 * pass.x0 / 100.0;
+        let py0 = 180.0 * pass.y0 / 100.0;
+        let px1 = 320.0 * pass.x1 / 100.0;
+        let py1 = 180.0 * pass.y1 / 100.0;
+        let cap_x = (320.0 * (100.0 - pass.w) / 100.0).max(0.0);
+        let cap_y = (180.0 * (100.0 - pass.h) / 100.0).max(0.0);
+        let xexpr = move_expr(px0, px1, dur, cap_x);
+        let yexpr = move_expr(py0, py1, dur, cap_y);
+        assert!(
+            graph.contains(&format!(
+                "trim=start={}:end={}",
+                format_seconds(&pass.start),
+                format_seconds(&pass.end)
+            )),
+            "pass range {pass:?}:\n{graph}"
+        );
+        assert!(
+            graph.contains(&format!("crop={pw}:{ph}:{xexpr}:{yexpr}")),
+            "pass window {pass:?}:\n{graph}"
+        );
+    }
+}
+
+#[test]
+fn effects_run_before_the_geometry_normalize() {
+    let mut p = project_with_two_clips();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![
+            // 25% off each edge of 1920×1080: mask, not zoom.
+            Effect::Crop {
+                x: 25.0,
+                y: 25.0,
+                w: 100.0 - 25.0 - 25.0,
+                h: 100.0 - 25.0 - 25.0,
+                keys: Vec::new(),
+            },
+            // Half width, full height.
+            Effect::Scale { w: 50.0, h: 100.0 },
+        ];
+    }
+    let g = compile_export(&p).unwrap().graph;
+    // Effects chain after the retime, before the normalize scale. The
+    // crop masks the outer quarter; the 50%/100% scale then acts on that
+    // box (the 960×540 picture), not on the transparent canvas.
+    assert!(
+        g.contains(
+            "format=yuva420p,crop=960:540:480:270,\
+                 pad=1920:1080:480:270:color=black@0,\
+                 format=yuva420p,crop=960:540:480:270,\
+                 scale=480:540,pad=1920:1080:720:270:color=black@0,\
+                 scale=1920:1080"
+        ),
+        "{g}"
+    );
+}
+
+// An offset measures the distances to the edges of the frame the chain
+// runs on — the asset's own picture, since effects go before the
+// normalize. Resolving it against the output size instead produced a
+// crop of the output's dimensions against a smaller stream (export
+// refused at best, misframed at worst when the asset happens to be
+// larger than the sequence).
+#[test]
+fn an_offset_resolves_against_the_assets_frame() {
+    let mut p = project_with_two_clips(); // output 1920×1080; clip 2 is 1280×720
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[2] {
+        c.effects = vec![Effect::Offset { x: 50.0, y: 0.0 }];
+    }
+    let g = compile_export(&p).unwrap().graph;
+    // Half of the 1280-wide frame: the picture's on-canvas part moves
+    // right, leaving transparent canvas on the left.
+    assert!(
+        g.contains("crop=640:720:0:0,pad=1280:720:640:0:color=black@0"),
+        "{g}"
+    );
+    // The output's 960×1080 half-geometry must not leak into the chain.
+    assert!(!g.contains("crop=960:1080"), "{g}");
+}
+
+// A transition renders its neighbours' material, so their effects apply to
+// its sides too — the monitor proxy and the export use the same chain.
+#[test]
+fn a_transition_side_applies_the_neighbours_effects() {
+    let mut p = project_with_two_clips(); // C1 0..10 · gap · C2
+    let eq = Effect::Eq {
+        brightness: 0.2,
+        contrast: 1.0,
+        saturation: 1.0,
+    };
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![eq];
+    }
+    let mut h = nle_core::edit::History::default();
+    let batch = nle_core::edit::add_transition(
+        &p,
+        0,
+        10.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let g = compile_export(&p).unwrap().graph;
+    assert_eq!(
+        g.matches("eq=brightness=0.2:contrast=1:saturation=1")
+            .count(),
+        2,
+        "once on the clip, once on the transition side:\n{g}"
+    );
+}

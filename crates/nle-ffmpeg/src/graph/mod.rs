@@ -1,0 +1,141 @@
+//! Graph compiler: video track segments → one `filter_complex` graph.
+//!
+//! The model IS the segment list now — there's no gap synthesis or
+//! position math: each segment becomes two filter chains (video+audio),
+//! normalized to the project's output settings, then concatenated.
+//!
+//! ```text
+//! [0:v]trim=start=2:duration=3,setpts=PTS-STARTPTS,scale=…,fps=…[v0]
+//! [0:a]atrim=start=2:duration=3,asetpts=PTS-STARTPTS,aformat=…[a0]
+//! color=…:d=2[v1]           ← gap → black
+//! anullsrc…[a1]             ← gap → silence
+//! [v0][v1]concat=n=2:v=1:a=0[vout]
+//! [a0][a1]concat=n=2:v=0:a=1[aout]
+//! ```
+
+use std::path::PathBuf;
+
+use nle_core::timeline::Segment;
+use nle_core::{Project, Seconds};
+use thiserror::Error;
+
+use crate::trim::FfmpegError;
+
+mod effects;
+mod export;
+mod filter;
+mod keyed;
+mod track;
+pub use export::{
+    AudioCodec, ExportSpec, export, export_audio_quiet, export_quiet, export_quiet_progress,
+    export_quiet_progress_cancel, export_range_quiet,
+};
+#[cfg(test)]
+use export::{apply_encoder_tail, explain_old_ffmpeg};
+#[cfg(test)]
+use filter::audio_post_chain;
+pub use filter::{AUDIO_LAYOUT, AUDIO_RATE, LOUDNORM_FILTER, audio_post_filter};
+#[cfg(test)]
+use keyed::{move_expr, window_pixels};
+use track::{compile_multi_track, compile_single_video};
+
+/// Why a project could not be compiled into a filter graph.
+#[derive(Debug, Error)]
+pub enum CompileError {
+    /// The timeline holds no segments at all.
+    #[error("timeline is empty — add clips first")]
+    Empty,
+    /// The sequence has no frame rate yet; a clip (or `sequence add --fps`)
+    /// has not supplied one.
+    #[error("no frame rate set — add a clip first")]
+    NoFps,
+    /// The sequence has no output canvas yet; a clip (or
+    /// `sequence add --width/--height`) has not supplied one.
+    #[error("no output size set — add a clip first")]
+    NoSize,
+    /// The project has no video track to render.
+    #[error("no video track in timeline")]
+    NoVideoTrack,
+    /// Every video track is muted, so there is nothing to composite.
+    #[error("every video track is muted — nothing to export")]
+    AllMuted,
+    /// A clip references an asset id that is not in the media pool.
+    #[error("asset #{0} is referenced by the timeline but missing from the media pool")]
+    MissingAsset(u32),
+    /// A transition is present but the simple concat path cannot express it.
+    #[error("a transition must render through the multi-track path")]
+    Transition,
+    /// A transition was placed on an audio track.
+    #[error("a transition is on an audio track — transitions are video-only")]
+    TransitionOnAudioTrack,
+    /// A percentage crop/scale/offset needs the asset's picture size, which is unknown.
+    #[error("asset #{0} has no picture size — cannot resolve a percentage crop")]
+    MissingGeometry(u32),
+    /// A keyframed crop shares its clip with another effect.
+    #[error("a keyframed crop must be the only effect on its clip")]
+    KeyedCropEffects,
+    /// A keyframed crop sits inside a transition boundary.
+    #[error("a keyframed crop can't render inside a transition")]
+    KeyedCropTransition,
+}
+
+/// Why an export could not start, write its filter script, or finish.
+#[derive(Debug, Error)]
+pub enum ExportError {
+    /// The project could not be compiled into a graph.
+    #[error(transparent)]
+    Compile(#[from] CompileError),
+    /// The temporary filter script could not be written.
+    #[error("could not write filter script: {0}")]
+    Script(#[from] std::io::Error),
+    /// The ffmpeg process failed, was cancelled, or could not spawn.
+    #[error(transparent)]
+    Ffmpeg(#[from] FfmpegError),
+}
+
+/// A compiled, ready-to-run export.
+pub struct ExportPlan {
+    /// Distinct input files, in the order their `-i` args must appear.
+    pub inputs: Vec<PathBuf>,
+    /// The full filter_complex text (for logging/tests).
+    pub graph: String,
+    /// Output width in pixels.
+    pub width: u32,
+    /// Output height in pixels.
+    pub height: u32,
+    /// Output frame rate, as an exact rational.
+    pub fps: Seconds,
+    /// Total output frames.
+    pub frames: i64,
+    /// Exact total duration (sum of segment durations).
+    pub duration: Seconds,
+}
+
+/// Translate the project's tracks into an ffmpeg graph. A single video
+/// track with no separate audio uses the classic concat path (byte-for-
+/// byte unchanged); anything else composites video tracks (`overlay`) and
+/// mixes audio (`amix`).
+pub fn compile_export(project: &Project) -> Result<ExportPlan, CompileError> {
+    // The fast path (one video track, no audio) ignores the mute flag, so a
+    // muted sole video track exported as if unmuted. There is no video to
+    // render either way: say so.
+    if project.timeline.video_tracks().all(|t| t.muted) {
+        return Err(CompileError::AllMuted);
+    }
+    let video_count = project.timeline.video_tracks().count();
+    let audio_count = project.timeline.audio_tracks().count();
+    // The classic path is byte-identical only for the simple case — and it
+    // can't express a transition at all, so those fall through.
+    let has_transition = project.timeline.tracks.iter().any(|t| {
+        t.segments
+            .iter()
+            .any(|s| matches!(s, Segment::Transition(_)))
+    });
+    if video_count <= 1 && audio_count == 0 && !has_transition {
+        return compile_single_video(project);
+    }
+    compile_multi_track(project)
+}
+
+#[cfg(test)]
+mod tests;
