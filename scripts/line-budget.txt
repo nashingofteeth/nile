@@ -20,10 +20,7 @@ crates/nle-core/src/action/mod.rs 1179
 crates/nle-core/src/action/parse.rs 1133
 crates/nle-core/src/action/tests/run.rs 1383
 crates/nle-core/src/analysis.rs 1539
-crates/nle-core/src/document.rs 1392
 crates/nle-core/src/expect.rs 3732
-crates/nle-core/src/jobs.rs 968
-crates/nle-core/src/timeline.rs 2110
 crates/nle-ffmpeg/src/graph.rs 1695
 crates/nle-ffmpeg/src/sampling.rs 1977
 crates/nle-protocol/tests/wire.rs 1593

@@ -1,0 +1,60 @@
+//! The timeline: tracks of sequential segments — clips and gaps.
+//!
+//! A track is a *sequence*: segments play back-to-back, and a clip's
+//! start is DERIVED (the sum of the durations before it). Overlaps are
+//! unrepresentable; gaps — leading, interior, trailing — are ordinary
+//! segments, not special state. Removing a segment IS a ripple; replacing
+//! a clip with a gap IS "leave a gap".
+
+use thiserror::Error;
+
+use crate::time::format_seconds;
+
+/// Why a timeline operation or validation failed.
+#[derive(Debug, Error)]
+#[rustfmt::skip] pub enum TimelineError {
+    /// The timeline has no video track.
+    #[error("no video track in timeline")]
+    NoVideoTrack,
+    /// No clip with that id on any track.
+    #[error("clip #{0} not found")]
+    ClipNotFound(u32),
+    /// No segment at that 0-based index in the track.
+    #[error("no segment at index {0}")]
+    SegmentNotFound(usize),
+    /// The timeline's invariants are broken; the string says how.
+    #[error("timeline corrupt: {0}")]
+    Corrupt(String),
+    /// A track exceeds [`MAX_TIMELINE_SECONDS`].
+    #[error("a track is {len} s long — the timeline limit is {limit} s")]
+    TooLong { /** The offending length. */ len: String, /** The limit, in seconds. */ limit: i64 },
+}
+
+mod crop;
+mod effects;
+mod model;
+mod track;
+
+pub(crate) use crop::clamp_crop_window;
+pub use crop::{CropPass, CropWindow, crop_passes};
+#[cfg(test)]
+use crop::{cap_crossings, keyed_passes};
+pub use effects::{CROP_RUNGS, CropKey, Effect, EffectGeometry};
+pub use model::{
+    Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, clip_position,
+    offset_of_source, source_time,
+};
+pub use track::{Timeline, Track, TrackKind};
+
+/// The longest timeline we accept, in seconds — a day. Not a workflow
+/// limit (nobody edits a day): it is the guard that keeps duration sums
+/// (i64 rationals) from overflowing, which wraps a track's length
+/// negative in release builds and panics in debug ones.
+pub const MAX_TIMELINE_SECONDS: i64 = 24 * 60 * 60;
+
+/// Format helper re-exported for op descriptions.
+#[allow(unused_imports)]
+use format_seconds as _fmt_unused;
+
+#[cfg(test)]
+mod tests;
