@@ -602,10 +602,11 @@ shared by the TUI and agents — with no clipgen code present.
   [--json]`, which `nile annotation check` also consumes (expectations
   evaluated over the frame map); `Effect::Crop` is a window with keyframes
   (project v16, history v23): x/y animate, w/h step at keys, and height rungs
-  are authoring-only. Cuts synthesize the cap-crossing keys a shrinking size
-  step needs before the cut, and the renderer clamps each pass to its own
-  travel, so the cut half matches the un-cut render (pixel parity guarded by
-  `a_tail_cut_synthesizes_cap_crossings`). **Audio post** is per-sequence
+  are authoring-only. Cuts synthesize frame-aligned cap-crossing keys for the
+  shortened pass only, and the renderer clamps each pass to its own travel, so
+  the cut half matches the un-cut render frame for frame without growing the
+  export (guarded by `a_tail_cut_synthesizes_cap_crossings`). **Audio post** is
+  per-sequence
   `AudioSettings` (project v18, history v24): `nile sequence audio --normalize/--fade-in/--fade-out`,
   with TUI and `sequence.audio` parity; one-pass `loudnorm` at -16 LUFS/
   -1.5 dBTP/LRA 11 plus clamped programme fades, applied once after the final

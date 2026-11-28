@@ -129,7 +129,10 @@ just no longer drags the audio clock with it.
   passes, animates x/y with crop+overlay expressions, and concatenates. The
   pass plan is `nle_core::timeline::crop_passes` (the CV checks sample the
   same ranges and windows); this module only formats it. It must be the only
-  effect on the clip and cannot sit on a transition side.
+  effect on the clip and cannot sit on a transition side. Keep the x/y pass
+  endpoints in fractional pixels and divide by the exact rational duration
+  (`*den/num`): rounding an endpoint to an even pixel, or formatting `11/10`
+  as `1.1`, puts a split pass ±1 px off the whole ramp on integer-pixel frames.
 
 - Export retimes with `setpts=(PTS-STARTPTS)/speed` + `atempo` (chained
   outside [0.5, 2]); the 1× graph stays byte-identical.
