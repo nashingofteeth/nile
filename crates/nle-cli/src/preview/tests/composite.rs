@@ -1,0 +1,463 @@
+use super::*;
+use nle_core::VideoSettings;
+use nle_core::media::{RawFormat, RawProbe, RawStream};
+use nle_core::timeline::{
+    Clip as TimelineClip, Effect, Gap as TimelineGap, Segment as TimelineSegment, Transition,
+    TransitionKind, TransitionSource,
+};
+
+// A fully-muted video timeline previews as black, not an error — the
+// monitor keeps working and shows nothing rather than the muted composite.
+#[test]
+fn a_muted_video_timeline_previews_as_black() {
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    let probe = RawProbe {
+        streams: vec![RawStream {
+            index: 0,
+            codec_type: Some("video".into()),
+            width: Some(320),
+            height: Some(240),
+            ..Default::default()
+        }],
+        format: RawFormat {
+            format_name: "mp4".into(),
+            duration: Some("10".into()),
+            ..Default::default()
+        },
+    };
+    p.add_asset("/media/red.mp4".into(), probe).expect("asset");
+    p.timeline.tracks[0].segments = vec![seg_clip(1, 0, 2)];
+    p.timeline.tracks[0].muted = true;
+    let windows = composite_windows(&p).unwrap();
+    assert!(!windows.is_empty(), "the timeline still previews");
+    assert!(
+        windows.iter().all(|w| matches!(w.kind, WindowKind::Gap)),
+        "every window is black"
+    );
+}
+#[test]
+fn a_composite_span_never_cuts_a_transition() {
+    let secs = Seconds::from_integer;
+    let w = |start: Seconds, end: Seconds, mix: bool| Window {
+        start,
+        end,
+        kind: if mix {
+            WindowKind::Mix
+        } else {
+            WindowKind::Gap
+        },
+    };
+
+    // A mix run [1,3) with a transition [1.5,2.5) inside it: already
+    // contained, so the span is unchanged.
+    let windows = vec![
+        w(secs(0), secs(1), false),
+        w(secs(1), secs(2), true),
+        w(secs(2), secs(3), true),
+        w(secs(3), secs(4), false),
+    ];
+    assert_eq!(
+        composite_spans(&windows, &[(Seconds::new(3, 2), Seconds::new(5, 2))]),
+        vec![(secs(1), secs(3))]
+    );
+
+    // A transition straddling the run's edge widens it (the windows are
+    // cut at the transition's edges too, since those are cut points).
+    let windows = vec![
+        w(secs(0), Seconds::new(1, 2), false),
+        w(Seconds::new(1, 2), secs(1), false),
+        w(secs(1), secs(2), true),
+        w(secs(2), Seconds::new(5, 2), false),
+        w(Seconds::new(5, 2), secs(3), false),
+    ];
+    assert_eq!(
+        composite_spans(&windows, &[(Seconds::new(1, 2), Seconds::new(5, 2))]),
+        vec![(Seconds::new(1, 2), Seconds::new(5, 2))]
+    );
+
+    // One transition straddling two runs pulls them into a single span.
+    let windows = vec![
+        w(secs(0), secs(1), false),
+        w(secs(1), secs(2), true),
+        w(secs(2), secs(3), false),
+        w(secs(3), secs(4), true),
+    ];
+    assert_eq!(
+        composite_spans(&windows, &[(Seconds::new(3, 2), Seconds::new(7, 2))]),
+        vec![(secs(1), secs(4))]
+    );
+}
+// The composite picks a transition over the layer below (it is rendered
+// material) and routes it through the proxy cache.
+#[test]
+fn composite_plan_treats_a_transition_as_material_to_proxy() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (low, _) = p
+        .add_asset("/media/low.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.tracks[0].segments = vec![seg_clip(1, 0, 4)];
+    let ti = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![TimelineSegment::Transition(Transition {
+        id: 9,
+        dur: Seconds::from_integer(1),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset: low,
+            src_in: Seconds::from_integer(0),
+            src_out: Seconds::from_integer(1),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Black,
+    })];
+
+    let windows = composite_windows(&p).unwrap();
+    assert_eq!(windows.len(), 2, "the transition's cuts split the low clip");
+    match &windows[0] {
+        Window {
+            start,
+            end,
+            kind: WindowKind::Segment(seg, offset),
+        } => {
+            assert!(matches!(seg, TimelineSegment::Transition(_)));
+            assert_eq!(
+                (*start, *end),
+                (Seconds::from_integer(0), Seconds::from_integer(1))
+            );
+            assert_eq!(*offset, Seconds::from_integer(0));
+            assert!(
+                crate::proxy::needs_proxy(&p, seg),
+                "a transition is rendered to a proxy"
+            );
+        }
+        other => panic!("expected the transition to win, got {other:?}"),
+    }
+    // Below the top track's end, the low clip shows through.
+    match &windows[1] {
+        Window {
+            kind: WindowKind::Segment(TimelineSegment::Clip(c), offset),
+            ..
+        } => {
+            assert_eq!((c.asset, *offset), (low, Seconds::from_integer(1)));
+        }
+        other => panic!("expected the low clip, got {other:?}"),
+    }
+}
+#[test]
+fn a_window_with_another_audible_track_is_a_composite() {
+    // `probe_report` is video-only, so an overlap of two *video* layers is
+    // still one source's sound. Give the assets audio and the overlap needs
+    // the rendered mix.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let mut with_audio = probe_report("10");
+    with_audio.streams.push(RawStream {
+        index: 1,
+        codec_type: Some("audio".into()),
+        codec_name: Some("aac".into()),
+        ..Default::default()
+    });
+    let (low, _) = p
+        .add_asset("/media/low.mp4".into(), with_audio.clone())
+        .expect("asset");
+    let (high, _) = p
+        .add_asset("/media/high.mp4".into(), with_audio)
+        .expect("asset");
+    p.timeline.tracks[0].segments = vec![seg_clip(1, 0, 4)];
+    let ti = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(1),
+        }),
+        TimelineSegment::Clip(TimelineClip {
+            id: 2,
+            asset: high,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    assert_eq!(low, 1);
+    let mixed: Vec<bool> = composite_windows(&p)
+        .unwrap()
+        .iter()
+        .map(|w| matches!(w.kind, WindowKind::Mix))
+        .collect();
+    assert_eq!(
+        mixed,
+        vec![false, true, false],
+        "[0,1) one source, [1,3) both layers audible, [3,4) one source"
+    );
+
+    // Muting the overlay leaves one audible track: the cheap path again.
+    p.timeline.tracks[ti].muted = true;
+    assert!(
+        composite_windows(&p)
+            .unwrap()
+            .iter()
+            .all(|w| !matches!(w.kind, WindowKind::Mix)),
+        "a muted layer is silent and invisible"
+    );
+}
+#[test]
+fn an_audio_track_makes_its_span_a_composite() {
+    // A separate audio track is inaudible through `edl://` (one source per
+    // entry), so its span must be rendered and mixed.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let mut with_audio = probe_report("10");
+    with_audio.streams.push(RawStream {
+        index: 1,
+        codec_type: Some("audio".into()),
+        codec_name: Some("aac".into()),
+        ..Default::default()
+    });
+    let (_a, _) = p
+        .add_asset("/media/red.mp4".into(), with_audio)
+        .expect("asset");
+    p.timeline.tracks[0].segments = vec![seg_clip(1, 0, 4)];
+    let ai = p.timeline.add_track(nle_core::timeline::TrackKind::Audio);
+    p.timeline.tracks[ai].segments = vec![
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(1),
+        }),
+        seg_clip(2, 0, 1),
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(2),
+        }),
+    ];
+    let mixed: Vec<bool> = composite_windows(&p)
+        .unwrap()
+        .iter()
+        .map(|w| matches!(w.kind, WindowKind::Mix))
+        .collect();
+    assert_eq!(
+        mixed,
+        vec![false, true, false],
+        "[1,2) is where the audio track has material"
+    );
+}
+#[test]
+fn composite_plan_proxies_effect_and_speed_clips() {
+    // An effect clip…
+    let mut p = composite_project();
+    if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[1].segments[1] {
+        c.effects = vec![Effect::Eq {
+            brightness: 0.1,
+            contrast: 1.0,
+            saturation: 1.0,
+        }];
+    }
+    let windows = composite_windows(&p).unwrap();
+    match &windows[1] {
+        Window {
+            kind: WindowKind::Segment(seg, _),
+            ..
+        } => assert!(crate::proxy::needs_proxy(&p, seg), "{seg:?}"),
+        other => panic!("expected the top clip window, got {other:?}"),
+    }
+
+    // …and a retimed clip (an EDL entry would play it at 1×).
+    let mut p = composite_project();
+    if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[1].segments[1] {
+        c.speed = Seconds::new(1, 2);
+    }
+    let windows = composite_windows(&p).unwrap();
+    match &windows[1] {
+        Window {
+            kind: WindowKind::Segment(seg, _),
+            ..
+        } => assert!(crate::proxy::needs_proxy(&p, seg), "{seg:?}"),
+        other => panic!("expected the top clip window, got {other:?}"),
+    }
+}
+// A crop or a scale-down is transparent at its edges: with picture below,
+// the monitor needs the export's overlay (a rendered composite), not the
+// clip's own proxy.
+#[test]
+fn a_masked_layer_over_picture_is_a_composite() {
+    for effect in [
+        Effect::Crop {
+            x: 10.0,
+            y: 0.0,
+            w: 100.0 - 10.0 - 0.0,
+            h: 100.0 - 0.0 - 0.0,
+            keys: Vec::new(),
+        },
+        Effect::Scale { w: 50.0, h: 50.0 },
+        Effect::Offset { x: 10.0, y: 0.0 },
+    ] {
+        let mut p = composite_project();
+        if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[1].segments[1] {
+            c.effects = vec![effect];
+        }
+        let mixed: Vec<bool> = composite_windows(&p)
+            .unwrap()
+            .iter()
+            .map(|w| matches!(w.kind, WindowKind::Mix))
+            .collect();
+        assert_eq!(
+            mixed,
+            vec![false, true, false],
+            "the masked high clip must reveal the low clip"
+        );
+    }
+
+    // A zoom (above 100%) still covers the canvas: no composite.
+    let mut p = composite_project();
+    if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[1].segments[1] {
+        c.effects = vec![Effect::Scale { w: 200.0, h: 200.0 }];
+    }
+    let mixed: Vec<bool> = composite_windows(&p)
+        .unwrap()
+        .iter()
+        .map(|w| matches!(w.kind, WindowKind::Mix))
+        .collect();
+    assert_eq!(mixed, vec![false, false, false]);
+
+    // With nothing below (the low track is a gap), the clip's own proxy
+    // already shows black margins — no composite render is needed.
+    let mut p = composite_project();
+    if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[1].segments[1] {
+        c.effects = vec![Effect::Crop {
+            x: 10.0,
+            y: 0.0,
+            w: 100.0 - 10.0 - 0.0,
+            h: 100.0 - 0.0 - 0.0,
+            keys: Vec::new(),
+        }];
+    }
+    p.timeline.tracks[0].segments = vec![TimelineSegment::Gap(TimelineGap {
+        duration: Seconds::from_integer(4),
+    })];
+    let mixed: Vec<bool> = composite_windows(&p)
+        .unwrap()
+        .iter()
+        .map(|w| matches!(w.kind, WindowKind::Mix))
+        .collect();
+    assert_eq!(mixed, vec![false, false, false]);
+}
+// The plan is built before any render so the status row can say "2/5":
+// count the windows/spans that need a proxy without running ffmpeg.
+#[test]
+fn the_proxy_plan_counts_renders_before_starting() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let _ = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![seg_clip(1, 0, 2), seg_clip(2, 0, 2)];
+    for seg in &mut p.timeline.video_track_mut().unwrap().segments {
+        if let TimelineSegment::Clip(c) = seg {
+            c.effects = vec![Effect::Scale { w: 2.0, h: 2.0 }];
+        }
+    }
+    let steps = composite_steps(&p).unwrap();
+    assert_eq!(
+        steps.iter().filter(|s| step_needs_proxy(&p, s)).count(),
+        2,
+        "one render per effect clip"
+    );
+
+    // Without effects the plan still exists but needs no renders.
+    let mut q = Project::new();
+    q.fps = p.fps;
+    q.video = p.video.clone();
+    let _ = q
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    q.timeline.video_track_mut().unwrap().segments = vec![seg_clip(1, 0, 2), seg_clip(2, 0, 2)];
+    let steps = composite_steps(&q).unwrap();
+    assert_eq!(steps.iter().filter(|s| step_needs_proxy(&q, s)).count(), 0);
+}
+#[test]
+fn composite_picks_the_topmost_clip_and_falls_through_gaps() {
+    let p = composite_project();
+    let segs = composite_segments(&p, Path::new("t.json")).unwrap();
+    assert_eq!(
+        segs,
+        vec![
+            // [0,1) top is a gap → the low clip shows, source 0..1.
+            Segment::Clip {
+                path: "/media/low.mp4".into(),
+                start: Seconds::from_integer(0),
+                length: Seconds::from_integer(1),
+            },
+            // [1,2) top clip wins.
+            Segment::Clip {
+                path: "/media/high.mp4".into(),
+                start: Seconds::from_integer(0),
+                length: Seconds::from_integer(1),
+            },
+            // [2,4) top is a gap again → low clip, source 2..4.
+            Segment::Clip {
+                path: "/media/low.mp4".into(),
+                start: Seconds::from_integer(2),
+                length: Seconds::from_integer(2),
+            },
+        ]
+    );
+}
+#[test]
+fn composite_top_clip_wins_over_a_lower_clip() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let _ = p
+        .add_asset("/media/low.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let (high, _) = p
+        .add_asset("/media/high.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.tracks[0].segments = vec![seg_clip(1, 0, 2)]; // asset 1 (low)
+    let ti = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![TimelineSegment::Clip(TimelineClip {
+        id: 2,
+        asset: high,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(2),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let segs = composite_segments(&p, Path::new("t.json")).unwrap();
+    assert_eq!(
+        segs,
+        vec![Segment::Clip {
+            path: "/media/high.mp4".into(),
+            start: Seconds::from_integer(0),
+            length: Seconds::from_integer(2),
+        }]
+    );
+}
+#[test]
+fn composite_is_black_only_when_every_track_is_a_gap() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let _ = p
+        .add_asset("/media/low.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.tracks[0].segments = vec![TimelineSegment::Gap(TimelineGap {
+        duration: Seconds::from_integer(3),
+    })];
+    let ti = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![TimelineSegment::Gap(TimelineGap {
+        duration: Seconds::from_integer(2),
+    })];
+    // Timeline end is the longer track (3 s); both gaps read black.
+    let segs = composite_segments(&p, Path::new("t.json")).unwrap();
+    assert_eq!(
+        segs,
+        vec![Segment::Gap {
+            length: Seconds::from_integer(3)
+        }]
+    );
+}
