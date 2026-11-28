@@ -21,8 +21,8 @@ use anyhow::{Context, Result};
 
 use crate::log;
 
-use nle_core::edit::Actor;
 use nle_core::Action;
+use nle_core::edit::Actor;
 use nle_protocol::{Call, Event, Handler, Hello, Reply, RpcError, Server};
 
 use crate::jobs::JobQueue;
@@ -35,9 +35,9 @@ mod sequences;
 mod state;
 mod transport;
 
+use transport::{FRAME_POLL, FrameDeadline, PARTIAL_FRAME_DEADLINE, StdinPump};
 #[cfg(unix)]
 use transport::{bind_socket, serve_bound};
-use transport::{FRAME_POLL, FrameDeadline, PARTIAL_FRAME_DEADLINE, StdinPump};
 
 /// Serve the project over the per-project Unix socket, or stdin/stdout when
 /// `--stdio` is set. The socket is the default so a TUI and an agent can
@@ -96,7 +96,6 @@ fn build_handler(project_path: &Path) -> Result<ServeHandler> {
         jobs,
     })
 }
-
 
 /// The live server state. One instance serves one project on one connection.
 pub(crate) struct ServeHandler {

@@ -10,7 +10,6 @@ use nle_protocol::{
 use super::ServeHandler;
 
 impl ServeHandler {
-
     pub(super) fn annotation_list(&self, sequence: Option<u32>) -> Result<Reply, RpcError> {
         let project = self.session.project();
         let sequence = sequence.unwrap_or_else(|| project.active_id());
@@ -69,7 +68,6 @@ impl ServeHandler {
             .map_err(analysis_error)?;
         Ok(Reply::Analysis(AnalysisHash { hash }))
     }
-
 
     pub(super) fn sequence_list(&self) -> Result<Reply, RpcError> {
         Ok(Reply::Sequences(SequenceList::of(self.session.project())))

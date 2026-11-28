@@ -10,7 +10,6 @@ use super::cache::{complete, tmp_file};
 use super::key::proxy_hash;
 use super::{ProxyError, proxy_cache_dir};
 
-
 /// Render `project` into the cache under `hash` (if it isn't there yet) and
 /// return the path. The render goes to a temp name (still ending in `.mp4` so
 /// ffmpeg can infer the muxer) and is renamed into place, so a crash mid-render

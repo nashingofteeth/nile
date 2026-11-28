@@ -142,5 +142,3 @@ pub(super) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds, fps: Se
         }
     }
 }
-
-

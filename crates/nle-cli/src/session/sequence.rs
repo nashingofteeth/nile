@@ -6,7 +6,6 @@ use nle_core::{AudioSettings, VideoSettings, frame_of, secs_f64};
 use super::{Backend, Session, SessionError};
 
 impl Session {
-
     /// Add a batch of files as one undo step.
     pub fn add_assets(
         &mut self,

@@ -120,4 +120,3 @@ pub(super) fn remote_action_outcome(
         playhead: outcome.playhead.map(|at| frame_of(fps, secs_f64(&at))),
     })
 }
-

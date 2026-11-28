@@ -32,7 +32,11 @@ impl ServeHandler {
         RpcError::internal(format!("save failed: {message}"))
     }
 
-    pub(super) fn save_or_poison(&mut self, changed: bool, playhead_moved: bool) -> Result<(), RpcError> {
+    pub(super) fn save_or_poison(
+        &mut self,
+        changed: bool,
+        playhead_moved: bool,
+    ) -> Result<(), RpcError> {
         if let Err(e) = self.session.save_if(changed, playhead_moved) {
             return Err(self.poison(e));
         }

@@ -71,7 +71,11 @@ impl ServeHandler {
     /// Retention across jobs: the queue owns the plan (terminal only), so a
     /// stale client cannot name a running job here. A failed directory is
     /// reported alongside the ids that were removed, not as a lost result.
-    pub(super) fn job_prune(&self, keep: u64, older_than_days: Option<u64>) -> Result<Reply, RpcError> {
+    pub(super) fn job_prune(
+        &self,
+        keep: u64,
+        older_than_days: Option<u64>,
+    ) -> Result<Reply, RpcError> {
         let report = self.jobs.prune(keep, older_than_days).map_err(queue_rpc)?;
         Ok(Reply::Pruned(nle_protocol::JobPruneReply {
             removed: report.removed,
@@ -82,7 +86,6 @@ impl ServeHandler {
                 .collect(),
         }))
     }
-
 }
 
 /// A store failure is the server's; an unknown/terminal job id is the

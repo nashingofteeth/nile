@@ -5,7 +5,6 @@ use std::time::{Duration, SystemTime};
 
 use super::{ProxyError, proxy_cache_dir};
 
-
 /// What one prune pass found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PruneReport {

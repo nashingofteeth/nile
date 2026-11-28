@@ -9,7 +9,6 @@ use super::remote::{remote_action_outcome, remote_edit_error};
 use super::{Backend, Session};
 
 impl Session {
-
     /// Run one catalog action, recording it in the session's history and
     /// register. The caller decides whether to save.
     pub fn apply_action(&mut self, action: &Action, from: f64) -> Result<ActionOutcome, EditError> {
@@ -171,5 +170,4 @@ impl Session {
             )),
         }
     }
-
 }

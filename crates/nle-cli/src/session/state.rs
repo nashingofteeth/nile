@@ -8,7 +8,6 @@ use nle_core::{
 use super::{Backend, Session, SessionError, file_stamp};
 
 impl Session {
-
     pub fn set_playhead(&mut self, at: f64) -> f64 {
         match &mut self.backend {
             Backend::Direct { document, .. } => document.set_playhead(at),
@@ -48,7 +47,6 @@ impl Session {
             *current = register;
         }
     }
-
 
     /// Re-fetch a remote session (a manual reload or a foreign edit).
     #[allow(dead_code)] // TUI reload

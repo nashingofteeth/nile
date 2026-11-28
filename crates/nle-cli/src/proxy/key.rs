@@ -82,7 +82,6 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
     }
 }
 
-
 /// The cache key for a composite span: every sliced track (kinds, effects,
 /// transitions, speeds), the output geometry and rate, the sequence's audio
 /// post, and each asset the slice reads (path + mtime, so replacing a file

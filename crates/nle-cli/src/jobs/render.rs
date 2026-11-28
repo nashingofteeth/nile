@@ -11,7 +11,6 @@ use crate::log;
 
 use super::publish::publish_job_output;
 
-
 /// Why a single render stopped. Cancellation is not a failure: the queue maps
 /// it to `JobState::Cancelled`.
 #[derive(Debug)]
@@ -54,7 +53,6 @@ pub(crate) fn export_options(export: &JobExport) -> ExportOptions {
         ..Default::default()
     }
 }
-
 
 /// Render one job from its snapshot. Writes a hidden temp file, then
 /// publishes it without replacing an existing output, and removes it on every
@@ -144,4 +142,3 @@ pub(crate) fn run_export_job(
         }
     }
 }
-

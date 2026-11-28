@@ -40,6 +40,5 @@ pub(crate) use queue::{JobQueue, PruneReport, QueueError};
 #[allow(unused_imports)]
 pub(crate) use render::{JobRunError, JobRunner, export_options, run_export_job, total_frames};
 
-
 #[cfg(test)]
 mod tests;

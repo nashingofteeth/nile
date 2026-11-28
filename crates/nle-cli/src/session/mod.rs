@@ -23,9 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use nle_core::edit::{Actor, EditError, Histories, History};
-use nle_core::{
-    Document, Project, ProjectError, Register, load_register, register_path,
-};
+use nle_core::{Document, Project, ProjectError, Register, load_register, register_path};
 use nle_protocol::ClientError;
 
 /// A session file or remote failure. Project-loader errors pass through
@@ -56,7 +54,6 @@ enum Backend {
     },
     Remote(RemoteSession),
 }
-
 
 /// A session file's identity as last read or written. Atomic saves rename a
 /// fresh temp into place, so the inode changes even when the filesystem's
@@ -197,7 +194,6 @@ impl Deref for Session {
         self.project()
     }
 }
-
 
 #[cfg(test)]
 mod tests;

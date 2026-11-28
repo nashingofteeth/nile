@@ -1,219 +1,220 @@
-    use super::*;
-    use nle_core::{Action, AudioSettings, Seconds};
-    use nle_core::timeline::{Clip, Gap, Segment};
-    use nle_protocol::Server;
-    use std::io::BufReader;
-    use std::os::unix::net::UnixListener;
 
-    fn seeded() -> (tempfile::TempDir, PathBuf) {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("p.json");
-        let mut project = Project::new();
-        project.fps = Some(nle_core::Seconds::from_integer(30));
-        project.timeline.video_track_mut().unwrap().segments = vec![Segment::Gap(Gap {
+use super::*;
+use nle_core::timeline::{Clip, Gap, Segment};
+use nle_core::{Action, AudioSettings, Seconds};
+use nle_protocol::Server;
+use std::io::BufReader;
+use std::os::unix::net::UnixListener;
+
+fn seeded() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("p.json");
+    let mut project = Project::new();
+    project.fps = Some(nle_core::Seconds::from_integer(30));
+    project.timeline.video_track_mut().unwrap().segments = vec![Segment::Gap(Gap {
+        duration: nle_core::Seconds::from_integer(2),
+    })];
+    project.save(&path).expect("seed project");
+    (dir, path)
+}
+
+fn project_with_clip() -> Project {
+    let mut project = Project::new();
+    project.fps = Some(nle_core::Seconds::from_integer(30));
+    let (asset, _) = project
+        .add_asset(
+            "/media/red.mp4".into(),
+            nle_core::media::RawProbe::default(),
+        )
+        .expect("asset");
+    project.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        asset,
+        asset,
+        nle_core::Seconds::from_integer(0),
+        nle_core::Seconds::from_integer(2),
+    ))];
+    project
+}
+
+#[test]
+fn load_save_round_trip() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    assert_eq!(
+        session.project().fps,
+        Some(nle_core::Seconds::from_integer(30)),
+        "the project loads"
+    );
+    session.set_playhead(1.0);
+    session.persist().expect("save");
+    let again = Session::load(&path).expect("reload");
+    assert_eq!(again.project().playhead, nle_core::Seconds::from_integer(1));
+}
+
+// The server is the single writer, but a one-shot CLI command is still
+// file-based: a `nile yank` between load and save must survive `save_if`.
+#[test]
+fn save_if_does_not_clobber_a_foreign_register() {
+    let (_dir, path) = seeded();
+    let project = Project::load(&path).expect("load");
+    let ours = Register::of(
+        &project,
+        Segment::Gap(Gap {
+            duration: nle_core::Seconds::from_integer(1),
+        }),
+    );
+    let foreign = Register::of(
+        &project,
+        Segment::Gap(Gap {
             duration: nle_core::Seconds::from_integer(2),
-        })];
-        project.save(&path).expect("seed project");
-        (dir, path)
-    }
+        }),
+    );
+    nle_core::save_register(&path, Some(&ours)).expect("seed register");
+    let mut session = Session::load(&path).expect("load");
+    assert_eq!(session.register(), Some(&ours));
 
-    fn project_with_clip() -> Project {
-        let mut project = Project::new();
-        project.fps = Some(nle_core::Seconds::from_integer(30));
-        let (asset, _) = project
-            .add_asset(
-                "/media/red.mp4".into(),
-                nle_core::media::RawProbe::default(),
-            )
-            .expect("asset");
-        project.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
-            asset,
-            asset,
-            nle_core::Seconds::from_integer(0),
-            nle_core::Seconds::from_integer(2),
-        ))];
-        project
-    }
+    // A file writer replaces the register after we loaded.
+    nle_core::save_register(&path, Some(&foreign)).expect("foreign yank");
+    session.set_register(Some(ours.clone()));
+    session.save_if(true, true).expect("save");
 
-    #[test]
-    fn load_save_round_trip() {
-        let (_dir, path) = seeded();
-        let mut session = Session::load(&path).expect("load");
-        assert_eq!(
-            session.project().fps,
-            Some(nle_core::Seconds::from_integer(30)),
-            "the project loads"
-        );
-        session.set_playhead(1.0);
-        session.persist().expect("save");
-        let again = Session::load(&path).expect("reload");
-        assert_eq!(again.project().playhead, nle_core::Seconds::from_integer(1));
-    }
+    assert_eq!(
+        nle_core::load_register(&path),
+        Some(foreign.clone()),
+        "the shell's register survived"
+    );
+    assert_eq!(session.register(), Some(&foreign), "and was adopted");
 
-    // The server is the single writer, but a one-shot CLI command is still
-    // file-based: a `nile yank` between load and save must survive `save_if`.
-    #[test]
-    fn save_if_does_not_clobber_a_foreign_register() {
-        let (_dir, path) = seeded();
-        let project = Project::load(&path).expect("load");
-        let ours = Register::of(
-            &project,
-            Segment::Gap(Gap {
-                duration: nle_core::Seconds::from_integer(1),
-            }),
-        );
-        let foreign = Register::of(
-            &project,
-            Segment::Gap(Gap {
-                duration: nle_core::Seconds::from_integer(2),
-            }),
-        );
-        nle_core::save_register(&path, Some(&ours)).expect("seed register");
-        let mut session = Session::load(&path).expect("load");
-        assert_eq!(session.register(), Some(&ours));
+    // The stamp is re-baselined, so the next save writes again.
+    session.set_register(Some(ours.clone()));
+    session.save_if(true, true).expect("save");
+    assert_eq!(nle_core::load_register(&path), Some(ours));
+}
 
-        // A file writer replaces the register after we loaded.
-        nle_core::save_register(&path, Some(&foreign)).expect("foreign yank");
-        session.set_register(Some(ours.clone()));
-        session.save_if(true, true).expect("save");
+#[test]
+fn preview_does_not_touch_the_live_document_or_file() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let before = session.project().clone();
+    let preview = session
+        .preview(
+            &Action::TrackAdd {
+                kind: nle_core::TrackKind::Audio,
+            },
+            0.0,
+        )
+        .expect("preview");
+    assert!(preview.outcome.changed, "the preview reports the change");
+    assert_eq!(session.project(), &before, "the live project is untouched");
+    let reloaded = Session::load(&path).expect("reload");
+    assert_eq!(
+        reloaded.project(),
+        &before,
+        "the preview did not save the project"
+    );
+}
 
-        assert_eq!(
-            nle_core::load_register(&path),
-            Some(foreign.clone()),
-            "the shell's register survived"
-        );
-        assert_eq!(session.register(), Some(&foreign), "and was adopted");
-
-        // The stamp is re-baselined, so the next save writes again.
-        session.set_register(Some(ours.clone()));
-        session.save_if(true, true).expect("save");
-        assert_eq!(nle_core::load_register(&path), Some(ours));
-    }
-
-    #[test]
-    fn preview_does_not_touch_the_live_document_or_file() {
-        let (_dir, path) = seeded();
-        let mut session = Session::load(&path).expect("load");
-        let before = session.project().clone();
-        let preview = session
-            .preview(
-                &Action::TrackAdd {
-                    kind: nle_core::TrackKind::Audio,
-                },
-                0.0,
-            )
-            .expect("preview");
-        assert!(preview.outcome.changed, "the preview reports the change");
-        assert_eq!(session.project(), &before, "the live project is untouched");
-        let reloaded = Session::load(&path).expect("reload");
-        assert_eq!(
-            reloaded.project(),
-            &before,
-            "the preview did not save the project"
-        );
-    }
-
-    #[test]
-    fn a_remote_session_round_trips_actions_and_sequences() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("p.json");
-        let project = project_with_clip();
-        project.save(&path).unwrap();
-        let socket = nle_core::state::session_socket_path(&path);
-        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
-        let listener = UnixListener::bind(&socket).unwrap();
-        let direct = Session::from_history(project, History::default(), path.clone());
-        let queue_path = path.clone();
-        let serve = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
-            let reader = stream.try_clone().unwrap();
-            let handler = crate::serve::ServeHandler {
-                session: direct,
-                events: Vec::new(),
-                poisoned: None,
-                jobs: crate::jobs::JobQueue::start(&queue_path).unwrap(),
-            };
-            let mut server = Server::new(BufReader::new(reader), stream, handler);
-            server.serve().unwrap();
-        });
-
-        let mut session = Session::open(&path).unwrap();
-        assert!(session.is_remote());
-        assert_eq!(session.depth(), 0);
-
-        let outcome = session
-            .apply_action(&Action::Split { track: 0, at: 1.0 }, 0.0)
-            .unwrap();
-        assert!(outcome.changed);
-        assert_eq!(session.depth(), 1);
-        assert_eq!(
-            session
-                .project()
-                .timeline
-                .video_track()
-                .unwrap()
-                .segments
-                .len(),
-            2
-        );
-
-        session.set_playhead(0.5);
-        assert_eq!(session.project().playhead, nle_core::Seconds::new(1, 2));
-
-        let second = session.add_sequence("Second", None, None).unwrap();
-        session.select_sequence(second).unwrap();
-        assert_eq!(session.project().active_id(), second);
-        session.select_sequence(1).unwrap();
-        assert_eq!(session.project().active_id(), 1);
-
-        // Audio post goes over `sequence.audio`, then refreshes the cache so
-        // the client sees the server's canonical settings and undo depth.
-        let audio = AudioSettings {
-            normalize: true,
-            fade_in: Seconds::new(1, 2),
-            fade_out: Seconds::from_integer(1),
+#[test]
+fn a_remote_session_round_trips_actions_and_sequences() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.json");
+    let project = project_with_clip();
+    project.save(&path).unwrap();
+    let socket = nle_core::state::session_socket_path(&path);
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let listener = UnixListener::bind(&socket).unwrap();
+    let direct = Session::from_history(project, History::default(), path.clone());
+    let queue_path = path.clone();
+    let serve = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let reader = stream.try_clone().unwrap();
+        let handler = crate::serve::ServeHandler {
+            session: direct,
+            events: Vec::new(),
+            poisoned: None,
+            jobs: crate::jobs::JobQueue::start(&queue_path).unwrap(),
         };
-        let desc = session.set_audio(audio).unwrap();
-        assert!(desc.contains("normalize on"), "{desc}");
-        assert_eq!(session.project().active_sequence().audio, audio);
-        assert_eq!(session.depth(), 2);
+        let mut server = Server::new(BufReader::new(reader), stream, handler);
+        server.serve().unwrap();
+    });
 
-        session.apply_action(&Action::Undo, 0.0).unwrap();
-        assert_eq!(
-            session.project().active_sequence().audio,
-            AudioSettings::default(),
-            "the audio setting is one undo step"
-        );
-        assert_eq!(session.depth(), 1);
+    let mut session = Session::open(&path).unwrap();
+    assert!(session.is_remote());
+    assert_eq!(session.depth(), 0);
 
-        session.apply_action(&Action::Undo, 0.0).unwrap();
-        assert_eq!(session.depth(), 0);
-        assert_eq!(
-            session
-                .project()
-                .timeline
-                .video_track()
-                .unwrap()
-                .segments
-                .len(),
-            1
-        );
+    let outcome = session
+        .apply_action(&Action::Split { track: 0, at: 1.0 }, 0.0)
+        .unwrap();
+    assert!(outcome.changed);
+    assert_eq!(session.depth(), 1);
+    assert_eq!(
+        session
+            .project()
+            .timeline
+            .video_track()
+            .unwrap()
+            .segments
+            .len(),
+        2
+    );
 
-        // A lost/poisoned server latches: polling goes quiet and the next
-        // save reports the reason instead of silently succeeding.
-        if let Backend::Remote(remote) = &mut session.backend {
-            remote.failed = Some("gone".into());
-        }
-        assert!(
-            !session.poll_remote().unwrap(),
-            "a dead server stops polling"
-        );
-        assert!(
-            session.save_project().is_err(),
-            "the failure reaches the save"
-        );
+    session.set_playhead(0.5);
+    assert_eq!(session.project().playhead, nle_core::Seconds::new(1, 2));
 
-        drop(session);
-        serve.join().unwrap();
-        let _ = std::fs::remove_file(&socket);
+    let second = session.add_sequence("Second", None, None).unwrap();
+    session.select_sequence(second).unwrap();
+    assert_eq!(session.project().active_id(), second);
+    session.select_sequence(1).unwrap();
+    assert_eq!(session.project().active_id(), 1);
+
+    // Audio post goes over `sequence.audio`, then refreshes the cache so
+    // the client sees the server's canonical settings and undo depth.
+    let audio = AudioSettings {
+        normalize: true,
+        fade_in: Seconds::new(1, 2),
+        fade_out: Seconds::from_integer(1),
+    };
+    let desc = session.set_audio(audio).unwrap();
+    assert!(desc.contains("normalize on"), "{desc}");
+    assert_eq!(session.project().active_sequence().audio, audio);
+    assert_eq!(session.depth(), 2);
+
+    session.apply_action(&Action::Undo, 0.0).unwrap();
+    assert_eq!(
+        session.project().active_sequence().audio,
+        AudioSettings::default(),
+        "the audio setting is one undo step"
+    );
+    assert_eq!(session.depth(), 1);
+
+    session.apply_action(&Action::Undo, 0.0).unwrap();
+    assert_eq!(session.depth(), 0);
+    assert_eq!(
+        session
+            .project()
+            .timeline
+            .video_track()
+            .unwrap()
+            .segments
+            .len(),
+        1
+    );
+
+    // A lost/poisoned server latches: polling goes quiet and the next
+    // save reports the reason instead of silently succeeding.
+    if let Backend::Remote(remote) = &mut session.backend {
+        remote.failed = Some("gone".into());
     }
+    assert!(
+        !session.poll_remote().unwrap(),
+        "a dead server stops polling"
+    );
+    assert!(
+        session.save_project().is_err(),
+        "the failure reaches the save"
+    );
+
+    drop(session);
+    serve.join().unwrap();
+    let _ = std::fs::remove_file(&socket);
+}

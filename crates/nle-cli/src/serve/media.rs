@@ -22,7 +22,11 @@ impl ServeHandler {
     /// Probe and pool files as one undo step. Everything is validated and
     /// probed before the first mutation, so one bad path leaves the pool
     /// untouched. Already-pooled paths are returned without another add.
-    pub(super) fn media_add(&mut self, base_revision: u64, paths: &[PathBuf]) -> Result<Reply, RpcError> {
+    pub(super) fn media_add(
+        &mut self,
+        base_revision: u64,
+        paths: &[PathBuf],
+    ) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
         if paths.is_empty() {
@@ -73,7 +77,6 @@ impl ServeHandler {
             assets,
         }))
     }
-
 }
 
 fn media_asset(project: &Project, asset: &Asset) -> MediaAsset {
@@ -96,5 +99,3 @@ fn media_asset(project: &Project, asset: &Asset) -> MediaAsset {
             .collect(),
     }
 }
-
-

@@ -4,9 +4,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use nle_core::Project;
-use nle_core::jobs::{
-    JobError, JobExport, JobProgress, JobRecord, JobState, JobStore, now_secs,
-};
+use nle_core::jobs::{JobError, JobExport, JobProgress, JobRecord, JobState, JobStore, now_secs};
 use nle_protocol::Event;
 
 use super::JobRunner;
@@ -257,7 +255,6 @@ impl JobQueue {
         std::mem::take(&mut self.lock().events)
     }
 }
-
 
 /// The job id a notification refers to, for retention cleanup.
 fn event_job_id(event: &Event) -> Option<u64> {

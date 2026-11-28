@@ -82,6 +82,5 @@ pub fn proxy_cache_dir(project_path: &Path) -> PathBuf {
     nle_core::state::cache_dir(project_path).join("proxy")
 }
 
-
 #[cfg(test)]
 mod tests;
