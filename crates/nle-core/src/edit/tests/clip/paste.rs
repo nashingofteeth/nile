@@ -1,7 +1,7 @@
 //! Replace paste (`p`) and ripple paste (`P`), including the gap payloads.
 
-use super::*;
 use super::super::super::util::at_least_a_frame;
+use super::*;
 
 #[test]
 fn p_replaces_underneath() {

@@ -11,11 +11,11 @@ use crate::project::Project;
 use super::super::clamp::clamp_project;
 use super::super::util::video_track_index;
 use super::super::{Batch, EditError, EditOp};
-use super::change::{
-    AnnotationsChange, AssetChange, AudioChange, Change, MediaGroupsChange, TrackChange, TracksChange,
-    has_timeline_anchors, scoped_annotations, segment_from_atom, snapshot_track,
-};
 use super::History;
+use super::change::{
+    AnnotationsChange, AssetChange, AudioChange, Change, MediaGroupsChange, TrackChange,
+    TracksChange, has_timeline_anchors, scoped_annotations, segment_from_atom, snapshot_track,
+};
 
 impl History {
     /// Apply `batch` (records `playhead` — the timeline frame the edit was
@@ -143,7 +143,11 @@ fn batch_track(batch: &Batch, project: &Project) -> Result<usize, EditError> {
 /// the other. `forward == false` is undo (expect `after`, write `before`);
 /// `true` is redo. Revalidates afterwards so a stale/foreign entry refuses
 /// rather than corrupting the project.
-pub(super) fn substitute(project: &mut Project, change: &Change, forward: bool) -> Result<(), EditError> {
+pub(super) fn substitute(
+    project: &mut Project,
+    change: &Change,
+    forward: bool,
+) -> Result<(), EditError> {
     match change {
         Change::Track(c) => substitute_topology(project, c, forward)?,
         Change::Tracks(c) => substitute_tracks(project, c, forward)?,

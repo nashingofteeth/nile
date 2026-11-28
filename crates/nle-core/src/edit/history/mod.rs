@@ -26,11 +26,11 @@ use super::{EditError, HISTORY_VERSION, MAX_HISTORY};
 mod apply;
 mod change;
 
+use apply::substitute;
 pub use change::{
     AnnotationsChange, AssetChange, Atom, AudioChange, Change, GroupChange, MediaGroupsChange,
     TrackChange, TracksChange, UndoOutcome,
 };
-use apply::substitute;
 use change::{check_annotation_sequence, scoped_annotations};
 
 /// Undo/redo stack of project changes. `apply` (timeline) and the asset
@@ -683,4 +683,3 @@ pub struct HistoriesState {
     /// One stack pair per sequence id.
     pub stacks: BTreeMap<u32, HistoryState>,
 }
-

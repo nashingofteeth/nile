@@ -284,7 +284,11 @@ pub(super) fn has_timeline_anchors(annotations: &[Annotation]) -> bool {
 }
 
 /// Refuse to record an annotation edit on a stack it does not belong to.
-pub(super) fn check_annotation_sequence(project: &Project, sequence: u32, id: u32) -> Result<(), EditError> {
+pub(super) fn check_annotation_sequence(
+    project: &Project,
+    sequence: u32,
+    id: u32,
+) -> Result<(), EditError> {
     match project.annotation(id) {
         Some(annotation) if annotation.sequence != sequence => {
             Err(EditError::AnnotationSequence(id, annotation.sequence))

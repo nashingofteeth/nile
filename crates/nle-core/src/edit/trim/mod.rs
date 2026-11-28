@@ -17,10 +17,10 @@ mod edge;
 mod gap;
 mod ripple;
 
+pub(super) use absorb::{trim_or_absorb_head, trim_or_absorb_tail};
 pub use blend::trim_at_on;
 pub use edge::{trim_in, trim_in_on, trim_out, trim_out_on};
 pub use gap::{
     is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out, ripple_gap_out_on,
 };
 pub use ripple::{trim_in_ripple, trim_in_ripple_on, trim_out_ripple, trim_out_ripple_on};
-pub(super) use absorb::{trim_or_absorb_head, trim_or_absorb_tail};
