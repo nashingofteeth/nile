@@ -21,11 +21,6 @@ crates/nle-core/src/action/parse.rs 1133
 crates/nle-core/src/action/tests/run.rs 1383
 crates/nle-core/src/analysis.rs 1539
 crates/nle-core/src/document.rs 1392
-crates/nle-core/src/edit/clip/mod.rs 972
-crates/nle-core/src/edit/history.rs 1019
-crates/nle-core/src/edit/tests/clip.rs 1249
-crates/nle-core/src/edit/tests/history.rs 924
-crates/nle-core/src/edit/trim.rs 819
 crates/nle-core/src/expect.rs 3732
 crates/nle-core/src/jobs.rs 968
 crates/nle-core/src/timeline.rs 2110
