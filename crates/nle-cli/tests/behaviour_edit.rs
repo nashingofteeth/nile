@@ -1,0 +1,191 @@
+//! Behaviour: the core edit verbs — trim, gap, delete, paste and retime.
+//!
+
+mod common;
+
+use common::*;
+
+#[test]
+fn split_and_ripple_delete() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["split", "--at", "1"]);
+    s.ok(&["delete", "--clip", "1", "--ripple"]);
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 0.5, RED, "the red half survives");
+    s.assert_px("b.mp4", 2.0, GREEN, "green slid left");
+    s.assert_dur("b.mp4", 5.0, "5 s");
+}
+
+#[test]
+fn range_actions_round_trip_through_the_cli() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6
+    s.ok(&["yank", "--from-seg", "0", "--to-seg", "1"]);
+    s.ok(&["paste", "--range", "--at", "6"]);
+    s.export("b.mp4");
+    s.assert_dur("b.mp4", 10.0, "base + copied range");
+    s.assert_px("b.mp4", 6.5, RED, "pasted red head");
+    s.assert_px("b.mp4", 8.5, GREEN, "pasted green tail");
+
+    s.base();
+    s.ok(&["delete", "--from-seg", "0", "--to-seg", "1"]);
+    s.export("b.mp4");
+    s.assert_dur("b.mp4", 2.0, "only blue remains");
+    s.assert_px("b.mp4", 1.0, BLUE, "blue at the new start");
+}
+
+#[test]
+fn trim_in_ripples_trim_out_leaves_a_gap() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["trim-in", "--at", "1", "--ripple"]);
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 0.5, RED, "red head pulled in");
+    s.assert_dur("b.mp4", 5.0, "5 s");
+
+    s.base();
+    s.ok(&["trim-out", "--at", "1"]);
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 0.5, RED, "red 0–1");
+    s.assert_px("b.mp4", 1.5, BLACK, "the trimmed material is a gap");
+    s.assert_dur("b.mp4", 6.0, "length preserved");
+}
+
+#[test]
+fn gaps_insert_merge_delete() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["gap", "--at", "2", "--frames", "30"]);
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 2.5, BLACK, "the inserted gap");
+    s.assert_px("b.mp4", 4.0, GREEN, "green pushed to 3–5");
+    s.assert_dur("b.mp4", 7.0, "7 s");
+
+    // Two adjacent gaps read as one row.
+    s.base();
+    s.ok(&["gap", "--at", "2", "--frames", "30"]);
+    s.ok(&["gap", "--at", "3", "--frames", "30"]);
+    // Count the row's `gap` token, not a substring: a checkout path can itself
+    // contain "gap" (`test-review-gaps`), which every clip path repeats.
+    let gaps = s
+        .show()
+        .lines()
+        .filter(|line| line.split_whitespace().any(|word| word == "gap"))
+        .count();
+    assert_eq!(gaps, 1, "adjacent gaps coalesced ({gaps} gap rows)");
+
+    s.base();
+    s.ok(&["gap", "--at", "2", "--frames", "30"]);
+    s.ok(&["delete", "--at", "2.5"]);
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 2.5, GREEN, "deleting the gap pulled green back");
+    s.assert_dur("b.mp4", 6.0, "6 s");
+}
+
+#[test]
+fn delete_keeps_the_length_the_tail_is_black() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["delete", "--clip", "2"]);
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 3.0, BLACK, "green's span is a gap");
+    s.assert_dur("b.mp4", 6.0, "length preserved");
+}
+
+// Clip ids and segment indices are different spaces: the overlay clip is
+// id 4 on track 2 *index 0*, deep in the ids but first in its track. Acting
+// by `--clip` must find it by id — reading the number as a track, or as a
+// 0-/1-based segment index on the base track, hits something else (or
+// nothing) and leaves the wrong picture.
+#[test]
+fn clip_addresses_are_ids_not_indices() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2 (id 1), green 2–4 (id 2), blue 4–6 (id 3)
+    s.ok(&["track", "add", "video"]);
+    s.ok(&["add", "blue.mp4", "--track", "2", "--in", "0", "--out", "2"]); // id 4, track 2 index 0
+    s.ok(&["delete", "--clip", "4"]);
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 0.5, RED, "the overlay blue is gone");
+    s.assert_dur("b.mp4", 6.0, "the base track is untouched");
+
+    // The same rule for effects: id 4 edits the overlay, not base index 4.
+    s.base();
+    s.ok(&["track", "add", "video"]);
+    s.ok(&["add", "blue.mp4", "--track", "2", "--in", "0", "--out", "2"]);
+    s.ok(&["effect", "eq", "--clip", "4", "--saturation", "0"]);
+    s.export("g.mp4");
+    let grey = s.px("g.mp4", 0.5);
+    assert!(
+        grey[0].abs_diff(grey[2]) < 8 && grey[1].abs_diff(grey[2]) < 8,
+        "the overlay is desaturated, not the base: {grey:?}"
+    );
+    s.assert_px("g.mp4", 3.0, GREEN, "the base green is untouched");
+}
+
+#[test]
+fn paste_over_vs_ripple() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["yank", "--clip", "1"]);
+    s.ok(&["paste", "--at", "1"]);
+    let show = s.show();
+    assert!(
+        show.contains("1 – 3"),
+        "the paste covers exactly 1–3:\n{show}"
+    );
+    assert!(
+        show.contains("(src 1–2)"),
+        "the covered green was trimmed to its tail:\n{show}"
+    );
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 2.0, RED, "the pasted red");
+    s.assert_dur("b.mp4", 6.0, "length unchanged");
+
+    s.base();
+    s.ok(&["yank", "--clip", "1"]);
+    s.ok(&["paste", "--at", "0", "--ripple"]);
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 1.0, RED, "the ripple paste sits first");
+    s.assert_px("b.mp4", 3.0, RED, "the original red follows");
+    s.assert_dur("b.mp4", 8.0, "8 s");
+}
+
+#[test]
+fn speed_source_timeline_math() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "4"]);
+    s.ok(&["speed", "1", "200"]);
+    s.ok(&["trim-in", "--at", "1"]);
+    let show = s.show();
+    assert!(
+        show.contains("(src 2–4)"),
+        "1 timeline s at 2× consumes 2 source s:\n{show}"
+    );
+    s.ok(&["extend", "--clip", "1", "--edge", "out", "--to", "2.5"]);
+    let show = s.show();
+    assert!(
+        show.contains("(src 2–5)"),
+        "0.5 timeline s at 2× adds 1 source s:\n{show}"
+    );
+    s.export("s.mp4");
+    s.assert_dur("s.mp4", 2.5, "2.5 s");
+    let report = s.export_report("s2.mp4");
+    assert!(report.contains("75 frames"), "30 fps × 2.5 s:\n{report}");
+}
+
+#[test]
+fn audio_retiming_keeps_the_audio() {
+    let s = Sandbox::new();
+    for (rate, want) in [("200", 1.0), ("50", 4.0), ("40", 5.0), ("300", 0.666667)] {
+        s.ok(&["init", "--force"]);
+        s.ok(&["import", "red.mp4"]);
+        s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+        s.ok(&["speed", "1", rate]);
+        s.export("r.mp4");
+        s.assert_dur("r.mp4", want, &format!("a 2 s clip at {rate}%"));
+        assert!(s.has_audio("r.mp4"), "{rate}% keeps its audio");
+    }
+}

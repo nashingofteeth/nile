@@ -134,7 +134,7 @@ Done when: every rule names the test that guards it, or a finding.
 
 ### S13 test-coverage gaps
 
-`tests/hostile.rs`, `tests/behaviour.rs`, `tests/fixtures.rs`, `tests/common`:
+`tests/hostile.rs`, `tests/behaviour_*.rs`, `tests/fixtures.rs`, `tests/common`:
 propose missing garbage classes (non-UTF8 argv, 0-byte media, absurd fps, a
 duration under one frame, id collisions across tracks, negative or overflowing
 frame fields, symlinked project dirs) plus a same-flag → `Action` parity sweep

@@ -1,0 +1,837 @@
+//! Behaviour: export reports, crops/effects and the audio mix.
+//!
+
+mod common;
+
+use std::process::Command;
+
+use common::*;
+
+#[test]
+fn a_chunked_export_writes_a_report_too() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["add", "green.mp4", "--at", "2", "--in", "0", "--out", "2"]);
+    s.ok(&["add", "red.mp4", "--at", "4", "--in", "2", "--out", "4"]);
+    let out = s.run(&["export", "-o", "chunked.mp4", "--parallel", "2"]);
+    let text = merged(&out);
+    assert!(out.status.success(), "chunked export failed:\n{text}");
+    let sidecar = nle_core::RenderReport::sidecar_path(&s.file("chunked.mp4"));
+    let report = nle_core::RenderReport::load(&sidecar)
+        .unwrap_or_else(|e| panic!("report missing after chunked export: {e}\n{text}"));
+    assert_eq!(report.frame_count, s.frame_count("chunked.mp4"));
+    assert!(!report.windows.is_empty(), "{text}");
+    assert!(
+        text.contains("2-way"),
+        "the scheduler split the export: {text}"
+    );
+    assert!(
+        report.windows.len() >= 2,
+        "chunked export records its windows: {text}"
+    );
+}
+
+#[test]
+fn export_writes_a_frame_map_beside_the_output() {
+    let s = Sandbox::new();
+    s.base();
+    let summary = s.export_report("mapped.mp4");
+    assert!(
+        summary.contains("report mapped.mp4.report.json"),
+        "{summary}"
+    );
+
+    let sidecar = nle_core::RenderReport::sidecar_path(&s.file("mapped.mp4"));
+    let report = nle_core::RenderReport::load(&sidecar).expect("report sidecar");
+    assert_eq!(report.sequence, 1);
+    assert_eq!(report.frame_count, s.frame_count("mapped.mp4"));
+    assert_eq!(
+        report
+            .frame_map
+            .last()
+            .map(|span| span.start_frame + span.frames),
+        Some(report.frame_count),
+        "the map covers the output"
+    );
+
+    let frame = report.locate(15).expect("frame 15");
+    assert!(
+        matches!(
+            frame,
+            nle_core::FrameLocation::Clip { asset: 1, source, .. }
+                if source == nle_core::Seconds::new(1, 2)
+        ),
+        "{frame:?}"
+    );
+
+    let run_report = |args: &[&str]| -> String {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_nile"))
+            .current_dir(s.path())
+            .arg("report")
+            .args(args)
+            .output()
+            .expect("run nile report");
+        assert!(out.status.success(), "{}", merged(&out));
+        merged(&out)
+    };
+    let listing = run_report(&["mapped.mp4"]);
+    assert!(listing.contains("180 frames @ 30/1"), "{listing}");
+    assert!(listing.contains("6 s"), "{listing}");
+    let json = run_report(&["mapped.mp4", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&json).expect("report JSON");
+    assert_eq!(value["frame_count"], report.frame_count);
+    assert!(
+        value["frame_map"]
+            .as_array()
+            .is_some_and(|spans| !spans.is_empty())
+    );
+
+    // The report belongs to the output, not the project: remove the project
+    // and it still reads.
+    std::fs::remove_file(s.file(P)).unwrap();
+    assert!(run_report(&["mapped.mp4"]).contains("180 frames"));
+
+    // The report is output-relative: a stray --project is refused, like
+    // `nile default`.
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(s.path())
+        .args(["--project", "typo.json", "report", "mapped.mp4"])
+        .output()
+        .expect("run nile report");
+    assert!(!out.status.success());
+    assert!(
+        merged(&out).contains("--project is not used"),
+        "{}",
+        merged(&out)
+    );
+}
+
+#[test]
+fn export_summary_reports_actual_frames() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "blue.mp4", "red.mp4"]);
+    s.ok(&["add", "blue.mp4", "--at", "0", "--in", "0", "--out", "2.5"]);
+    s.ok(&["add", "red.mp4", "--at", "2.5", "--in", "0", "--out", "1.5"]);
+    s.ok(&["add", "blue.mp4", "--at", "4", "--in", "0", "--out", "2.5"]);
+    s.ok(&["split", "--at", "5.013"]);
+    s.ok(&["split", "--at", "3.795"]);
+    s.ok(&["split", "--at", "5.031"]);
+    s.ok(&["gap", "--at", "0.635", "--frames", "15"]);
+    let report = s.export_report("actual.mp4");
+    let actual = s.frame_count("actual.mp4");
+    assert!(
+        report.contains(&format!("{actual} frames")),
+        "summary should report {actual} actual frames:\n{report}"
+    );
+}
+
+#[test]
+fn parallel_export_reports_when_it_must_stay_single() {
+    let s = Sandbox::new();
+    s.base();
+    let out = s.ok(&["export", "-o", "single.mp4", "--parallel", "2"]);
+    assert!(
+        out.contains("single (chunks need frame-aligned cuts)"),
+        "the fallback must be visible:\n{out}"
+    );
+    assert!(!out.contains("2-way"), "scheduler should not run:\n{out}");
+}
+
+#[test]
+fn sixty_fps_source_follows_the_timeline_rate() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "blue.mp4"]);
+    s.ok(&["add", "blue.mp4", "--in", "0", "--out", "2"]);
+    let report = s.export_report("f.mp4");
+    assert!(
+        report.contains("120 frames @ 60000/1001"),
+        "2 s of 59.94 = 120 frames:\n{report}"
+    );
+}
+
+#[test]
+fn multi_track_overlay_mute_base_promotion() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "4"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "1",
+        "--in",
+        "0",
+        "--out",
+        "2",
+    ]);
+    s.export("m.mp4");
+    s.assert_px("m.mp4", 2.0, GREEN, "the overlay is on top");
+    s.assert_px(
+        "m.mp4",
+        0.5,
+        RED,
+        "the base shows through the overlay's gap",
+    );
+
+    s.ok(&["track", "mute", "2"]);
+    s.export("m2.mp4");
+    s.assert_px("m2.mp4", 2.0, RED, "a muted overlay reveals the base");
+
+    s.ok(&["track", "mute", "2"]); // unmute the overlay again
+    s.ok(&["track", "mute", "1"]);
+    s.export("m3.mp4");
+    s.assert_px("m3.mp4", 2.0, GREEN, "muting the base promotes the overlay");
+    s.assert_px(
+        "m3.mp4",
+        0.5,
+        BLACK,
+        "…and it is black where the overlay is a gap",
+    );
+}
+
+#[test]
+fn a_keyed_crop_moves_between_passes() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    // A same-size head ramp: the window starts at the left edge and reaches
+    // the key's position exactly when the key's pass starts. A full-width
+    // base (w=100) has no travel and would stay pinned at 0.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "1", "--x", "50", "--w", "50",
+    ]);
+
+    s.export("keyed.mp4");
+    assert_eq!(s.frame_count("keyed.mp4"), 60, "2 s at 30 fps");
+    // The lead-in keeps the authored window from frame 0.
+    let first = s.px_at("keyed.mp4", 0.0, 2, 120);
+    assert!(
+        first[0] > 200 && first[1] < 20 && first[2] < 20,
+        "frame 0 keeps the authored window: {first:?}"
+    );
+    // Before the key, the window starts at the left edge and slides right;
+    // by 0.5 s it already masks the left quarter.
+    s.assert_px_at("keyed.mp4", 0.5, 20, 120, BLACK, "the moving head masks");
+    let kept = s.px_at("keyed.mp4", 0.5, 200, 120);
+    assert!(
+        kept[0] > 200 && kept[1] < 20 && kept[2] < 20,
+        "the kept side stays red: {kept:?}"
+    );
+    // After the key, the window is half width at the centre line.
+    s.assert_px_at("keyed.mp4", 1.5, 40, 120, BLACK, "the keyed window masks");
+    let kept = s.px_at("keyed.mp4", 1.5, 280, 120);
+    assert!(
+        kept[0] > 200 && kept[1] < 20 && kept[2] < 20,
+        "the keyed window keeps picture: {kept:?}"
+    );
+}
+
+/// A size-step pass keeps the earlier key's width while x moves toward a
+/// narrower next key, so the renderer clamps x at `100 - w` before the key.
+/// A tail cut must synthesize that crossing key: otherwise its left ramp
+/// clamps at the cut instead, and frames well before the cut change.
+#[test]
+fn a_tail_cut_synthesizes_cap_crossings() {
+    let s = Sandbox::new();
+    // Horizontal variation makes the moving crop edge visible per frame.
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=30:duration=2.2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            "ramp.mp4",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "testsrc2 generation failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "ramp.mp4"]);
+    s.ok(&["add", "ramp.mp4", "--in", "0", "--out", "2.2"]);
+    // Base 0→90 over [0, 2): x hits the 50% cap at 10/9 s, while the key at
+    // 2 s shrinks the window to 10%.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "2", "--x", "90", "--w", "10",
+    ]);
+
+    // Lossless so the PSNR measures the crop window, not x264's prediction
+    // difference between one pass and two concatenated ones.
+    s.ok(&["export", "-o", "whole.mp4", "--crf", "0"]);
+    s.ok(&["split", "--at", "1.6"]);
+    s.ok(&["export", "-o", "split.mp4", "--crf", "0"]);
+    let whole_frames = s.frame_count("whole.mp4");
+    assert_eq!(
+        s.frame_count("split.mp4"),
+        whole_frames,
+        "a frame-aligned crossing must not grow the export"
+    );
+    // The cut at 1.6 s is frame 48: every frame before it must match the
+    // un-cut render, not just samples around the crossing.
+    for frame in 0..48 {
+        let psnr = frame_psnr(&s, "whole.mp4", "split.mp4", frame);
+        assert!(
+            psnr >= 60.0,
+            "frame {frame} before the cut must match the un-cut render, \
+             got {psnr:.2} dB"
+        );
+    }
+    // The right half re-bases onto the cut and keeps animating after it.
+    let psnr = frame_psnr(&s, "whole.mp4", "split.mp4", 54);
+    assert!(
+        psnr >= 60.0,
+        "the frame after the cut must still match, got {psnr:.2} dB"
+    );
+}
+
+/// The same cut at 24 fps, with no cap crossing at all: the cut window itself
+/// is sampled into an f64 key (x ≈ 31.67%), and an ulp below the whole pass's
+/// integer pixel made the crop filter truncate a frame early.
+#[test]
+fn a_tail_cut_synthesizes_cap_crossings_at_24fps() {
+    let s = Sandbox::new();
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=24:duration=2.2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            "ramp24.mp4",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "testsrc2 generation failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    s.ok(&["init", "--force"]);
+    let mut project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    project["sequences"][0]["fps"] = serde_json::json!("24/1");
+    s.write(P, &serde_json::to_string_pretty(&project).unwrap());
+    s.ok(&["import", "ramp24.mp4"]);
+    s.ok(&["add", "ramp24.mp4", "--in", "0", "--out", "2.2"]);
+    // Base x=0,w=50 toward x=40,w=50: same size, so x never reaches the cap.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "2", "--x", "40", "--w", "50",
+    ]);
+
+    s.ok(&["export", "-o", "whole24.mp4", "--crf", "0"]);
+    s.ok(&["split", "--at", "1.6"]);
+    s.ok(&["export", "-o", "split24.mp4", "--crf", "0"]);
+    let whole_frames = s.frame_count("whole24.mp4");
+    assert_eq!(
+        s.frame_count("split24.mp4"),
+        whole_frames,
+        "a 24 fps cut must not grow the export"
+    );
+    // 1.6 s snaps to frame 38 at 24 fps (19/12 s).
+    for frame in 0..38 {
+        let psnr = frame_psnr(&s, "whole24.mp4", "split24.mp4", frame);
+        assert!(
+            psnr >= 60.0,
+            "frame {frame} before the 24 fps cut must match, got {psnr:.2} dB"
+        );
+    }
+    let psnr = frame_psnr(&s, "whole24.mp4", "split24.mp4", 42);
+    assert!(
+        psnr >= 60.0,
+        "the frame after the 24 fps cut must still match, got {psnr:.2} dB"
+    );
+}
+
+#[test]
+fn a_full_width_head_ramp_has_no_travel_and_stays_pinned() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    // A w=100 pass leaves no travel, so the raw x ramp toward the 10%-wide
+    // key must not slide the full-width window off the canvas.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "100"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "1", "--x", "50", "--w", "50",
+    ]);
+    s.export("pinned.mp4");
+    for (x, label) in [
+        (20, "the full-width head ramp stays pinned at the left edge"),
+        (300, "the full-width head ramp still reaches the right edge"),
+    ] {
+        let got = s.px_at("pinned.mp4", 0.5, x, 120);
+        assert!(
+            got[0] > 200 && got[1] < 20 && got[2] < 20,
+            "{label}: {got:?}"
+        );
+    }
+}
+
+#[test]
+fn a_crop_masks_in_place_and_reveals_what_is_below() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "50", "--w", "50"]);
+    s.export("solo.mp4");
+    // 320×240: the left half is masked, the kept half does not zoom.
+    s.assert_px_at(
+        "solo.mp4",
+        0.5,
+        20,
+        120,
+        BLACK,
+        "a crop with nothing below is black",
+    );
+    s.assert_px_at(
+        "solo.mp4",
+        0.5,
+        300,
+        120,
+        RED,
+        "the kept half stays where it was",
+    );
+
+    // A scale-down is transparent too: black on its own.
+    s.ok(&["effect", "clear", "--clip", "1"]);
+    s.ok(&["effect", "scale", "--clip", "1", "--w", "50", "--h", "50"]);
+    s.export("small.mp4");
+    s.assert_px_at(
+        "small.mp4",
+        0.5,
+        20,
+        120,
+        BLACK,
+        "a scale-down with nothing below is black",
+    );
+    s.assert_px_at(
+        "small.mp4",
+        0.5,
+        160,
+        120,
+        RED,
+        "the shrunk picture is centred",
+    );
+
+    // The same effects on an overlay: the masked area shows the track below.
+    s.ok(&["effect", "clear", "--clip", "1"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--in",
+        "0",
+        "--out",
+        "2",
+    ]);
+    s.ok(&["effect", "crop", "--clip", "2", "--x", "50", "--w", "50"]);
+    s.export("over.mp4");
+    s.assert_px_at(
+        "over.mp4",
+        0.5,
+        20,
+        120,
+        RED,
+        "the cropped overlay reveals the base",
+    );
+    s.assert_px_at(
+        "over.mp4",
+        0.5,
+        300,
+        120,
+        GREEN,
+        "the overlay keeps its right half",
+    );
+
+    s.ok(&["effect", "clear", "--clip", "2"]);
+    s.ok(&["effect", "scale", "--clip", "2", "--w", "50", "--h", "50"]);
+    s.export("scaled.mp4");
+    s.assert_px_at(
+        "scaled.mp4",
+        0.5,
+        20,
+        120,
+        RED,
+        "the scale pad reveals the base",
+    );
+    s.assert_px_at(
+        "scaled.mp4",
+        0.5,
+        160,
+        120,
+        GREEN,
+        "the shrunk overlay is centred",
+    );
+
+    s.ok(&["effect", "clear", "--clip", "2"]);
+    s.ok(&["effect", "offset", "--clip", "2", "--x", "50"]);
+    s.export("offset.mp4");
+    s.assert_px_at(
+        "offset.mp4",
+        0.5,
+        20,
+        120,
+        RED,
+        "the offset vacates the base",
+    );
+    s.assert_px_at(
+        "offset.mp4",
+        0.5,
+        300,
+        120,
+        GREEN,
+        "the moved overlay is still visible",
+    );
+
+    // ±100% of the canvas is fully off screen: the base shows everywhere.
+    for x in ["100", "-100"] {
+        s.ok(&["effect", "offset", "--clip", "2", "--x", x]);
+        let out = format!("off{}.mp4", x.replace('-', "l"));
+        s.export(&out);
+        s.assert_px_at(
+            &out,
+            0.5,
+            20,
+            120,
+            RED,
+            &format!("offset {x}% leaves the base at the left"),
+        );
+        s.assert_px_at(
+            &out,
+            0.5,
+            300,
+            120,
+            RED,
+            &format!("offset {x}% leaves the base at the right"),
+        );
+    }
+}
+
+#[test]
+fn a_muted_sole_video_track_has_nothing_to_export() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["track", "mute", "1"]);
+    let out = s.err(&["export", "-o", "mm.mp4"]);
+    assert!(
+        out.contains("every video track is muted"),
+        "the export refuses instead of ignoring the mute:\n{out}"
+    );
+}
+
+#[test]
+fn an_empty_upper_video_track_is_transparent() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["track", "add", "video"]);
+    s.export("e.mp4");
+    s.assert_px("e.mp4", 1.0, RED, "the base still shows");
+}
+
+#[test]
+fn audio_track_mixes_in() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["track", "add", "audio"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--in",
+        "0",
+        "--out",
+        "1",
+    ]);
+    s.export("a.mp4");
+    s.assert_dur("a.mp4", 2.0, "2 s");
+    assert!(s.has_audio("a.mp4"), "audio stream present");
+}
+
+#[test]
+fn audio_post_exports_one_aac_stream_and_keeps_the_duration() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["add", "green.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["sequence", "audio", "--normalize"]);
+
+    // Audio post is a whole-programme stage, so the chunk scheduler renders
+    // plain PCM chunks and the final mux applies loudnorm/fades once over the
+    // joined programme. One final AAC encode, not one per chunk.
+    let summary = s.ok(&["export", "--parallel", "2", "-o", "post.mp4"]);
+    assert!(
+        summary.contains("2-way"),
+        "scheduler was not used: {summary}"
+    );
+    assert!(
+        !summary.contains("single ("),
+        "audio post must not force one graph any more: {summary}"
+    );
+    s.assert_dur(
+        "post.mp4",
+        4.0,
+        "the requested duration survives audio post",
+    );
+    assert_eq!(
+        s.audio_streams("post.mp4"),
+        ["aac"],
+        "one mixed AAC stream, encoded once"
+    );
+    assert_eq!(
+        s.audio_sample_rate("post.mp4"),
+        48_000,
+        "loudnorm's 192 kHz output is resampled back to the graph rate"
+    );
+}
+
+#[test]
+fn chunked_audio_post_matches_the_single_graph() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["add", "green.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&[
+        "sequence",
+        "audio",
+        "--normalize",
+        "--fade-in",
+        "0.5",
+        "--fade-out",
+        "0.5",
+    ]);
+    s.ok(&["export", "-o", "single.mp4"]);
+    let out = s.ok(&["export", "-o", "chunked.mp4", "--parallel", "2"]);
+    assert!(out.contains("2-way"), "scheduler was not used: {out}");
+
+    for file in ["single.mp4", "chunked.mp4"] {
+        s.assert_dur(file, 4.0, "audio post keeps the programme length");
+        assert_eq!(s.audio_streams(file), ["aac"], "{file}: one encode");
+        assert_eq!(s.audio_sample_rate(file), 48_000, "{file}: 48 kHz");
+    }
+    // The fade/loudnorm must be shaped over the joined programme, not once
+    // per chunk: both paths fade in at the head and out at the tail.
+    for file in ["single.mp4", "chunked.mp4"] {
+        let head = s.audio_mean_volume(file, 0.0, 0.1);
+        let middle = s.audio_mean_volume(file, 2.0, 0.2);
+        let tail = s.audio_mean_volume(file, 3.9, 0.1);
+        assert!(
+            head < middle - 3.0,
+            "{file}: fade-in head {head:.1} dB vs middle {middle:.1} dB"
+        );
+        assert!(
+            tail < middle - 3.0,
+            "{file}: fade-out tail {tail:.1} dB vs middle {middle:.1} dB"
+        );
+    }
+    let single = s.audio_mean_volume("single.mp4", 2.0, 0.2);
+    let chunked = s.audio_mean_volume("chunked.mp4", 2.0, 0.2);
+    assert!(
+        (single - chunked).abs() < 1.5,
+        "single {single:.1} dB vs chunked {chunked:.1} dB at programme level"
+    );
+}
+
+#[test]
+fn chunked_audio_post_on_a_video_only_programme_writes_silence() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "video_only.mp4"]);
+    s.ok(&["add", "video_only.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&[
+        "add",
+        "video_only.mp4",
+        "--at",
+        "1",
+        "--in",
+        "0",
+        "--out",
+        "1",
+    ]);
+    s.ok(&[
+        "sequence",
+        "audio",
+        "--normalize",
+        "--fade-in",
+        "0.5",
+        "--fade-out",
+        "0.5",
+    ]);
+    let out = s.ok(&["export", "-o", "silent.mp4", "--parallel", "2"]);
+    assert!(out.contains("2-way"), "scheduler was not used: {out}");
+    s.assert_dur("silent.mp4", 2.0, "the video-only length");
+    assert_eq!(s.audio_streams("silent.mp4"), ["aac"]);
+    assert_eq!(s.audio_sample_rate("silent.mp4"), 48_000);
+    let level = s.audio_mean_volume("silent.mp4", 0.5, 0.5);
+    assert!(
+        level < -60.0,
+        "a video-only programme has no audio material to shape: {level:.1} dB"
+    );
+}
+
+#[test]
+fn normalizing_a_video_only_programme_exports_silence() {
+    // There is no audio stream to measure; emitting `loudnorm` over the
+    // padded silence makes ffmpeg fail ("Conversion failed"), so the stage is
+    // skipped and the AAC silence track still comes out.
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "video_only.mp4"]);
+    s.ok(&["add", "video_only.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&["sequence", "audio", "--normalize", "--fade-in", "0.5"]);
+    s.export("silent.mp4");
+    s.assert_dur("silent.mp4", 1.0, "the video-only length");
+    assert_eq!(s.audio_streams("silent.mp4"), ["aac"]);
+}
+
+#[test]
+fn normalizing_a_present_but_silent_stream_exports_silence() {
+    // The stream exists, so `has_audio_material` lets the chain through and
+    // `loudnorm` measures -inf: its output is NaN, which the AAC encoder
+    // rejects. The chain scrubs non-finite samples back to zero, so both the
+    // single graph and the chunked final mux succeed with silence.
+    let s = Sandbox::new();
+    assert!(
+        s.has_audio("silent.mp4"),
+        "the fixture must carry an audio stream"
+    );
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "silent.mp4"]);
+    s.ok(&["add", "silent.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["add", "silent.mp4", "--at", "2", "--in", "0", "--out", "2"]);
+    s.ok(&[
+        "sequence",
+        "audio",
+        "--normalize",
+        "--fade-in",
+        "0.5",
+        "--fade-out",
+        "0.5",
+    ]);
+    s.ok(&["export", "-o", "single.mp4"]);
+    let out = s.ok(&["export", "-o", "chunked.mp4", "--parallel", "2"]);
+    assert!(out.contains("2-way"), "scheduler was not used: {out}");
+    for file in ["single.mp4", "chunked.mp4"] {
+        s.assert_dur(file, 4.0, "the silent programme length");
+        assert_eq!(s.audio_streams(file), ["aac"], "{file}: one encode");
+        assert_eq!(s.audio_sample_rate(file), 48_000, "{file}: 48 kHz");
+        let level = s.audio_mean_volume(file, 1.0, 0.5);
+        assert!(
+            level < -60.0,
+            "{file}: a silent stream must stay silent: {level:.1} dB"
+        );
+    }
+}
+
+#[test]
+fn speech_fades_shape_the_head_and_tail() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "4"]);
+    s.ok(&["sequence", "audio", "--fade-in", "1", "--fade-out", "1"]);
+    s.export("fade.mp4");
+    s.assert_dur("fade.mp4", 4.0, "fades do not change the length");
+    assert_eq!(
+        s.audio_sample_rate("fade.mp4"),
+        48_000,
+        "a fades-only chain stays at the graph rate"
+    );
+    let head = s.audio_mean_volume("fade.mp4", 0.0, 0.1);
+    let middle = s.audio_mean_volume("fade.mp4", 2.0, 0.2);
+    let tail = s.audio_mean_volume("fade.mp4", 3.9, 0.1);
+    assert!(
+        head < middle - 8.0,
+        "fade-in: head {head:.1} dB vs middle {middle:.1} dB"
+    );
+    assert!(
+        tail < middle - 8.0,
+        "fade-out: tail {tail:.1} dB vs middle {middle:.1} dB"
+    );
+}
+
+#[test]
+fn normalize_and_fades_compose_in_one_chain() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["add", "green.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&[
+        "sequence",
+        "audio",
+        "--normalize",
+        "--fade-in",
+        "0.5",
+        "--fade-out",
+        "0.5",
+    ]);
+    s.export("post-fade.mp4");
+    s.assert_dur("post-fade.mp4", 4.0, "the full chain keeps the length");
+    assert_eq!(s.audio_streams("post-fade.mp4"), ["aac"]);
+    assert_eq!(s.audio_sample_rate("post-fade.mp4"), 48_000);
+    let head = s.audio_mean_volume("post-fade.mp4", 0.0, 0.1);
+    let middle = s.audio_mean_volume("post-fade.mp4", 2.0, 0.2);
+    let tail = s.audio_mean_volume("post-fade.mp4", 3.9, 0.1);
+    assert!(
+        head < middle - 4.0,
+        "normalize + fade-in: head {head:.1} dB vs middle {middle:.1} dB"
+    );
+    assert!(
+        tail < middle - 4.0,
+        "normalize + fade-out: tail {tail:.1} dB vs middle {middle:.1} dB"
+    );
+}

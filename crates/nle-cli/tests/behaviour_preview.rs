@@ -1,0 +1,588 @@
+//! Behaviour: transitions, effects and the composite monitor.
+//!
+
+mod common;
+
+use std::fs;
+
+use common::*;
+
+#[test]
+fn transitions() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["transition", "--at", "2", "--frames", "15"]);
+    s.export("t.mp4");
+    // Each neighbour gives up 15 f (0.5 s) and the transition takes its own
+    // 0.5 s.
+    s.assert_dur(
+        "t.mp4",
+        5.5,
+        "a clip|clip transition shortens the timeline by its length",
+    );
+    s.assert_px("t.mp4", 1.0, RED, "red before the seam");
+    s.assert_px("t.mp4", 5.0, BLUE, "blue still follows");
+    // The old cut at 2.0 is now a blend: neither side is pure there.
+    s.assert_px_ne("t.mp4", 1.75, RED, "the seam is no longer a cut");
+    s.assert_px_ne("t.mp4", 1.75, GREEN, "…and not the incoming side either");
+    // `--dur` and the fade kind are the same code path.
+    s.base();
+    s.ok(&["transition", "fade", "--at", "2", "--dur", "0.5"]);
+    s.export("t.mp4");
+    s.assert_dur("t.mp4", 5.5, "--dur and the fade kind agree");
+}
+
+#[test]
+fn transition_defaults_to_twelve_frames() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["transition", "--at", "2"]);
+    let shown = s.ok(&["show"]);
+    assert!(
+        shown.contains("(12f)"),
+        "default should be 12 frames:\n{shown}"
+    );
+    s.export("default-transition.mp4");
+    s.assert_dur(
+        "default-transition.mp4",
+        5.6,
+        "12 frames at 30 fps removes 0.4 s from the timeline",
+    );
+}
+
+#[test]
+fn parallel_export_splits_at_a_transition_midpoint() {
+    let s = Sandbox::new();
+    s.base();
+    // Keep the scheduler's frame-alignment precondition: replace the 59.94
+    // blue source with 30 fps red, then split green at 3. Red 0-2, green
+    // 2-4 split at 3, red 4-6; a 15f dissolve at 3 makes the timeline 5.5 s
+    // and puts its midpoint at 2.75 s, exactly the two-way target.
+    s.ok(&["delete", "--at", "5", "--ripple"]);
+    s.ok(&["add", "red.mp4", "--at", "4", "--in", "0", "--out", "2"]);
+    s.ok(&["split", "--at", "3"]);
+    s.ok(&["transition", "--at", "3", "--frames", "15"]);
+    let out = s.ok(&["export", "-o", "parallel.mp4", "--parallel", "2"]);
+    assert!(out.contains("2-way"), "scheduler was not used: {out}");
+    s.assert_dur(
+        "parallel.mp4",
+        5.5,
+        "parallel chunks concatenate to the timeline length",
+    );
+    s.assert_px("parallel.mp4", 1.0, RED, "before the split");
+    s.assert_px("parallel.mp4", 4.5, RED, "after the split");
+    assert!(
+        s.has_audio("parallel.mp4"),
+        "the final mux must keep the mix"
+    );
+    s.assert_px_ne(
+        "parallel.mp4",
+        2.6,
+        RED,
+        "inside the first half of the blend",
+    );
+    s.assert_px_ne(
+        "parallel.mp4",
+        2.9,
+        BLUE,
+        "inside the second half of the blend",
+    );
+}
+
+#[test]
+fn a_playhead_move_keeps_the_parallel_chunks_cached() {
+    use std::os::unix::fs::MetadataExt;
+
+    // The TUI persists the playhead on every seek; it is session state, not
+    // render state, so it must not invalidate the chunk cache.
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["delete", "--at", "5", "--ripple"]);
+    s.ok(&["add", "red.mp4", "--at", "4", "--in", "0", "--out", "2"]);
+    s.ok(&["split", "--at", "3"]);
+    s.ok(&["transition", "--at", "3", "--frames", "15"]);
+    s.ok(&["export", "-o", "one.mp4", "--parallel", "2"]);
+
+    let dir = s.cache_dir().join("export");
+    // The inode changes when a chunk is re-rendered (temp file + rename), so
+    // comparing it is immune to filesystem timestamp granularity.
+    let chunks = || {
+        let mut found: Vec<(String, u64)> = fs::read_dir(&dir)
+            .expect("chunk cache")
+            .map(|entry| {
+                let entry = entry.expect("cache entry");
+                let ino = entry.metadata().expect("chunk metadata").ino();
+                (entry.file_name().to_string_lossy().into_owned(), ino)
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    let before = chunks();
+    assert_eq!(before.len(), 2, "expected two chunks: {before:?}");
+
+    s.ok(&["seek", "1"]);
+    s.ok(&["export", "-o", "two.mp4", "--parallel", "2"]);
+    assert_eq!(chunks(), before, "a seek rebuilt the chunks");
+}
+
+#[test]
+fn a_chunked_hevc_export_is_tagged_hvc1() {
+    // Chunks are Matroska, so their `-tag:v hvc1` cannot survive the stream
+    // copy; the final mux has to set it or Apple players reject the file.
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["delete", "--at", "5", "--ripple"]);
+    s.ok(&["add", "red.mp4", "--at", "4", "--in", "0", "--out", "2"]);
+    s.ok(&["split", "--at", "3"]);
+    let out = s.ok(&[
+        "export",
+        "-o",
+        "hevc.mp4",
+        "--preset",
+        "max",
+        "--encoder-preset",
+        "ultrafast",
+        "--parallel",
+        "2",
+    ]);
+    assert!(out.contains("2-way"), "scheduler was not used: {out}");
+    assert_eq!(s.video_tag("hevc.mp4"), "hvc1");
+}
+
+#[test]
+fn a_fade_at_a_clip_gap_seam_exports_through_black() {
+    let s = Sandbox::new();
+    s.base();
+    // red 0–2, gap 2–3, green 3–5, blue 5–7: the blend's b side is black.
+    s.ok(&["gap", "--at", "2", "--frames", "30"]);
+    s.ok(&["transition", "fade", "--at", "2", "--frames", "15"]);
+    s.export("t.mp4");
+    // A black side has no material to give back, so the length holds.
+    s.assert_dur("t.mp4", 7.0, "a black-side fade leaves the length");
+    s.assert_px("t.mp4", 1.0, RED, "red before the fade");
+    s.assert_px_ne("t.mp4", 1.9, RED, "the tail fades toward the black gap");
+    s.assert_px("t.mp4", 2.5, BLACK, "the gap is still black");
+    s.assert_px("t.mp4", 4.0, GREEN, "green follows");
+    // Removing it gives red's tail back without touching the gap.
+    s.ok(&["delete", "--at", "1.5"]);
+    s.export("t2.mp4");
+    s.assert_dur("t2.mp4", 7.0, "still 7 s");
+    s.assert_px("t2.mp4", 1.9, RED, "red's whole tail is back");
+}
+
+#[test]
+fn a_transition_can_be_retimed() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["transition", "--at", "2", "--frames", "15"]);
+    s.export("t.mp4");
+    s.assert_dur("t.mp4", 5.5, "0.5 s blend");
+
+    // The original cut addresses the blend; 30 frames is one second.
+    s.ok(&["transition", "--at", "2", "--frames", "30"]);
+    let show = s.show();
+    assert!(show.contains("(30f)"), "{show}");
+    s.export("t.mp4");
+    s.assert_dur("t.mp4", 5.0, "a longer blend consumes another 0.5 s");
+    s.assert_frames("t.mp4", 150, "30 fps × 5 s");
+
+    // A rate is relative to the current length: 200% halves it.
+    s.ok(&["transition", "--at", "2", "--percent", "200"]);
+    s.export("t.mp4");
+    s.assert_dur("t.mp4", 5.5, "200% → 15 frames again");
+
+    // One undo restores the pre-retime length.
+    s.ok(&["undo"]);
+    let show = s.show();
+    assert!(show.contains("(30f)"), "undo restored 30 frames:\n{show}");
+
+    // A rate with no blend at that position is refused.
+    let out = s.err(&["transition", "--at", "5", "--percent", "50"]);
+    assert!(out.contains("no transition"), "{out}");
+}
+
+#[test]
+fn removing_a_transition_gives_the_frames_back() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["transition", "--at", "2", "--frames", "15"]);
+    s.ok(&["delete", "--at", "1.7"]);
+    s.export("t.mp4");
+    s.assert_dur("t.mp4", 6.0, "the timeline is whole again");
+    s.assert_px("t.mp4", 1.0, RED, "red's tail is restored");
+    s.assert_px("t.mp4", 3.0, GREEN, "green's head is restored");
+    s.assert_px("t.mp4", 5.0, BLUE, "blue is untouched");
+
+    // The same by segment index (`nile show` prints [1] for the transition).
+    s.base();
+    s.ok(&["transition", "--at", "2", "--frames", "15"]);
+    s.ok(&["delete", "--seg", "1"]);
+    s.export("t.mp4");
+    s.assert_dur("t.mp4", 6.0, "delete --seg restores the neighbours too");
+    s.assert_px("t.mp4", 3.0, GREEN, "…green's head is back");
+}
+
+#[test]
+fn effect_index_replaces_or_refuses() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1", "--brightness", "0.1"]);
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "10", "--w", "90"]);
+    // [eq, crop]: row 0 becomes scale, in place.
+    s.ok(&[
+        "effect", "scale", "--clip", "1", "--index", "0", "--w", "50", "--h", "50",
+    ]);
+    let show = s.show();
+    assert!(show.contains("fx: scale, crop"), "{show}");
+
+    // A kind already held by another row is refused (one per kind).
+    let out = s.err(&[
+        "effect", "crop", "--clip", "1", "--index", "0", "--x", "10", "--w", "90",
+    ]);
+    assert!(out.contains("already has a crop"), "{out}");
+
+    // An out-of-range replacement names the row.
+    let out = s.err(&["effect", "eq", "--clip", "1", "--index", "9"]);
+    assert!(out.contains("has no effect #9"), "{out}");
+}
+
+#[test]
+fn effects_eq_neutral_values() {
+    let s = Sandbox::new();
+    // No eq parameter given: contrast/saturation must stay neutral (this used
+    // to come back flat and grey).
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1"]);
+    s.export("fx.mp4");
+    s.assert_px("fx.mp4", 1.0, RED, "eq with no arguments is a no-op");
+
+    // Asking only for brightness must not desaturate either (the defaults for
+    // the other two used to be 0 = flat grey).
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1", "--brightness", "-0.2"]);
+    s.export("fx.mp4");
+    s.assert_look("fx.mp4", 1.0, Look::Hue, "brightness alone keeps the hue");
+
+    // …and saturation 0 is the deliberate desaturation.
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1", "--saturation", "0"]);
+    s.export("fx.mp4");
+    s.assert_look("fx.mp4", 1.0, Look::Grey, "saturation 0 desaturates");
+
+    // Effects and a retime compose: 2 s at 2x is 1 s, still grey.
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1", "--saturation", "0"]);
+    s.ok(&["speed", "1", "200"]);
+    s.export("fx.mp4");
+    s.assert_dur("fx.mp4", 5.0, "an effect clip retimes (1 s + 2 s + 2 s)");
+    s.assert_look("fx.mp4", 0.5, Look::Grey, "…and the effect still applies");
+
+    // An effect clip can't be expressed by `edl://`: the preview plays its
+    // proxy. The first call renders it — and must render it *quietly*, since
+    // the monitor runs the same code with the TUI on stderr.
+    let first = s.run(&["edl", "--track", "1"]);
+    let stderr = String::from_utf8_lossy(&first.stderr);
+    assert!(
+        !stderr.contains("ffmpeg"),
+        "the proxy render is quiet:\n{stderr}"
+    );
+    let edl = s.edl();
+    assert!(
+        !edl.contains("red.mp4"),
+        "an effect clip plays its proxy:\n{edl}"
+    );
+    assert!(edl.contains("/proxy/"), "…from the proxy cache:\n{edl}");
+}
+
+#[test]
+fn an_effect_survives_the_edits_that_rebuild_a_clip() {
+    // trim/split/gap/paste rebuilt the clip with `effects: Vec::new()`, so the
+    // next edit silently dropped it. Each case exports and checks the pixel.
+    let s = Sandbox::new();
+
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1", "--saturation", "0"]);
+    s.ok(&["trim-out", "--at", "1"]);
+    s.export("fx.mp4");
+    s.assert_look("fx.mp4", 0.5, Look::Grey, "the effect survives trim-out");
+
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1", "--saturation", "0"]);
+    s.ok(&["split", "--at", "1"]);
+    s.export("fx.mp4");
+    s.assert_look(
+        "fx.mp4",
+        0.5,
+        Look::Grey,
+        "the effect survives split (head)",
+    );
+    s.assert_look("fx.mp4", 1.5, Look::Grey, "…and the tail");
+
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1", "--saturation", "0"]);
+    s.ok(&["trim-in", "--at", "1"]);
+    s.export("fx.mp4");
+    s.assert_look("fx.mp4", 1.5, Look::Grey, "the effect survives trim-in");
+
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1", "--saturation", "0"]);
+    s.ok(&["gap", "--at", "1", "--frames", "15"]);
+    s.export("fx.mp4");
+    s.assert_look(
+        "fx.mp4",
+        0.5,
+        Look::Grey,
+        "the effect survives insert-gap (head)",
+    );
+    s.assert_look("fx.mp4", 2.0, Look::Grey, "…and the tail");
+
+    // The paste sweep left the remainder past it without the effect.
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "2", "--saturation", "0"]);
+    s.ok(&["yank", "--clip", "2"]);
+    s.ok(&["paste", "--at", "1"]);
+    s.export("fx.mp4");
+    s.assert_look(
+        "fx.mp4",
+        3.5,
+        Look::Grey,
+        "the remainder past a paste keeps its effect",
+    );
+}
+
+#[test]
+fn a_retimed_clip_previews_from_a_proxy() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["speed", "1", "200"]);
+    let edl = s.edl();
+    assert!(
+        !edl.contains("red.mp4"),
+        "a 2x clip plays its proxy (an EDL entry can't retime):\n{edl}"
+    );
+    assert!(edl.contains("/proxy/"), "…from the proxy cache:\n{edl}");
+    assert!(
+        edl.contains("green.mp4"),
+        "an untouched clip still plays its source:\n{edl}"
+    );
+}
+
+#[test]
+fn retiming_a_neighbour_retimes_the_transition_side() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["transition", "--at", "2", "--frames", "15"]);
+    s.ok(&["speed", "1", "200"]);
+    // red 0..2 at 2x is 1 s, and the dissolve owns the last 0.5 s of it: the
+    // clip keeps 0.5 s and the transition's side plays source 1..2, also at
+    // 2x. Before, the clip kept 0.75 s and the transition played its span at
+    // 1x — a speed step at the seam.
+    let show = s.show();
+    assert!(
+        show.contains("4.5 s"),
+        "the retimed contribution (1 s) plus green + blue:\n{show}"
+    );
+    s.export("ts.mp4");
+    // 15 (red) + 15 (transition) + 45 (green) + 60 (blue).
+    s.assert_frames("ts.mp4", 135, "the render is the model's 135 frames");
+}
+
+#[test]
+fn a_rate_that_misses_the_frame_grid_snaps_the_timeline() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["speed", "1", "70"]);
+    // 2 s at 70% = 2.857 s = 85.714 frames. The clip takes 86 frames and the
+    // rate is 0.7, so every boundary stays on the grid and the source
+    // span — the material the user picked — is untouched.
+    let show = s.show();
+    assert!(
+        show.contains("2.866667"),
+        "the clip lands on frame 86:\n{show}"
+    );
+    assert!(
+        show.contains("@0.697674"),
+        "…at the rate that fits:\n{show}"
+    );
+    s.export("fr.mp4");
+    // The model's frames: 86 (0.7x) + 60 + 60. A source span nudged to fit 86
+    // frames would read one extra source frame and render 207.
+    s.assert_frames(
+        "fr.mp4",
+        206,
+        "the render is the model's 206 frames (86+60+60)",
+    );
+}
+
+#[test]
+fn an_off_sequence_clip_previews_at_the_sequence_size() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "wide169.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]); // 4:3 sets the sequence
+    s.ok(&["add", "wide169.mp4", "--at", "2", "--in", "0", "--out", "2"]);
+    s.ok(&["transition", "--at", "2", "--frames", "30"]);
+    let edl = s.edl();
+    // mpv re-frames a raw file to its own aspect (bars) but plays the
+    // transition's proxy already scaled to the sequence, so the wide clip must
+    // be a proxy too — otherwise the framing jumps as the monitor leaves the
+    // dissolve.
+    assert!(
+        !edl.contains("wide169.mp4"),
+        "the 16:9 clip is proxied, not played raw:\n{edl}"
+    );
+    s.assert_edl_geometry(&edl, 320, 240, "every entry is the sequence's 320x240");
+}
+
+#[test]
+fn a_multi_track_preview_renders_the_composite() {
+    // Two video layers, both with sound: `edl://` can carry only one source's
+    // audio per span, so the monitor plays the rendered composite (the export's
+    // own overlay + amix) where they overlap.
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "4"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "1",
+        "--in",
+        "0",
+        "--out",
+        "2",
+    ]);
+    let edl = s.edl();
+    assert!(
+        edl.contains("red.mp4"),
+        "the uncovered base plays straight from source:\n{edl}"
+    );
+    assert!(
+        edl.contains("/proxy/"),
+        "the overlap is a rendered composite:\n{edl}"
+    );
+    s.assert_edl_geometry(&edl, 320, 240, "every entry is the sequence's 320x240");
+
+    // The composite is the export's: the opaque overlay wins, and the mix
+    // carries both tracks' audio.
+    let proxies: Vec<_> = edl_paths(&edl)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains("/proxy/"))
+        .collect();
+    assert_eq!(proxies.len(), 1, "one span, one render: {proxies:?}");
+    let proxy = proxies[0].display().to_string();
+    s.assert_px(&proxy, 1.0, GREEN, "the overlay is on top");
+    assert!(s.has_audio(&proxy), "the composite carries the mix");
+    s.assert_dur(&proxy, 2.0, "the span is [1,3)");
+}
+
+#[test]
+fn a_cropped_overlay_previews_the_composite() {
+    // A crop is a mask, so the monitor must render the overlay to reveal the
+    // layer below — the clip's own proxy would show black margins instead.
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "4"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--in",
+        "0",
+        "--out",
+        "2",
+    ]);
+    s.ok(&["effect", "crop", "--clip", "2", "--x", "50", "--w", "50"]);
+    let edl = s.edl();
+    assert!(
+        edl.contains("red.mp4"),
+        "the uncovered base still plays from source:\n{edl}"
+    );
+    let proxies: Vec<_> = edl_paths(&edl)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains("/proxy/"))
+        .collect();
+    assert_eq!(proxies.len(), 1, "one composite span: {proxies:?}");
+    let proxy = proxies[0].display().to_string();
+    s.assert_px_at(&proxy, 0.5, 20, 120, RED, "the crop reveals the base");
+    s.assert_px_at(
+        &proxy,
+        0.5,
+        300,
+        120,
+        GREEN,
+        "the overlay keeps its right half",
+    );
+}
+
+#[test]
+fn an_audio_track_is_mixed_into_the_preview() {
+    // The monitor used to play the video layer's audio and ignore a separate
+    // audio track entirely; its span is now rendered and mixed.
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["track", "add", "audio"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--in",
+        "0",
+        "--out",
+        "1",
+    ]);
+    let edl = s.edl();
+    let entries = edl_paths(&edl);
+    assert_eq!(entries.len(), 2, "one span + the plain tail:\n{edl}");
+    assert!(
+        entries[0].to_string_lossy().contains("/proxy/"),
+        "the audio track's span is rendered:\n{edl}"
+    );
+    assert!(
+        entries[1].ends_with("red.mp4"),
+        "the rest still plays from source:\n{edl}"
+    );
+    let mixed = entries[0].display().to_string();
+    assert!(s.has_audio(&mixed), "the mix carries the audio track");
+    s.assert_dur(&mixed, 1.0, "the span is [0,1)");
+    s.assert_edl_geometry(&edl, 320, 240, "every entry is the sequence's 320x240");
+}
+
+#[test]
+fn a_muted_layer_needs_no_composite() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "4"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "1",
+        "--in",
+        "0",
+        "--out",
+        "2",
+    ]);
+    s.ok(&["track", "mute", "2"]);
+    let edl = s.edl();
+    assert!(
+        !edl.contains("/proxy/"),
+        "a muted layer contributes neither picture nor sound:\n{edl}"
+    );
+    assert!(edl.contains("red.mp4"), "the base still shows:\n{edl}");
+}

@@ -178,7 +178,7 @@ Use the checked-in 2-cam fixture, not a real show:
 
 This proves ingest → analysis product → expectation → render → report → check
 without changing `nle-core`. Add the case as an integration test in the
-toolkit repo; nile’s `crates/nle-cli/tests/behaviour.rs` already shows the
+toolkit repo; nile’s `crates/nle-cli/tests/behaviour_*.rs` targets already show the
 fixture/CLI patterns.
 
 ## 8. Invariants that bite a client
@@ -224,7 +224,7 @@ fixture/CLI patterns.
 | `crates/nle-protocol/src/transport.rs` | Typed `Client` helpers |
 | `crates/nle-core/src/action/mod.rs` | Catalog actions and `sample_actions()` |
 | `crates/nle-cli/src/serve.rs` | Socket/lock, handler, job queue |
-| `crates/nle-cli/tests/behaviour.rs` | Fixture-backed end-to-end patterns |
+| `crates/nle-cli/tests/behaviour_*.rs` | Fixture-backed end-to-end patterns |
 
 ## 10. Handoff questions for `muta`
 

@@ -1,0 +1,321 @@
+//! Behaviour: sequence commands, their sizes and their undo.
+//!
+
+mod common;
+
+use std::fs;
+
+use common::*;
+
+#[test]
+fn baseline_export() {
+    let s = Sandbox::new();
+    s.base();
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 1.0, RED, "red 0–2");
+    s.assert_px("b.mp4", 3.0, GREEN, "green 2–4");
+    s.assert_px("b.mp4", 5.0, BLUE, "blue 4–6");
+    s.assert_dur("b.mp4", 6.0, "6 s");
+}
+
+#[test]
+fn a_relative_export_name_with_a_colon_renders() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6
+
+    // `--` stops option parsing, not ffmpeg's URL parser: a relative name
+    // whose first component has `:` (`a:b.mp4`) reads as protocol `a`. The
+    // argv helper renders it `./a:b.mp4`, so the file lands where asked.
+    s.ok(&["export", "-o", "a:b.mp4"]);
+    let exported = s.file("a:b.mp4").display().to_string();
+    s.assert_dur(&exported, 6.0, "6 s");
+
+    // `nile trim` builds its argv through the same helper, on both sides:
+    // the probe and `-i` read `a:b.mp4` as a file, and `-o` writes one.
+    fs::copy(s.file("red.mp4"), s.file("a:b.mp4")).expect("copy to a colon name");
+    s.ok(&[
+        "trim", "a:b.mp4", "--in", "0", "--out", "1", "-o", "t:c.mp4",
+    ]);
+    let trimmed = s.file("t:c.mp4").display().to_string();
+    s.assert_dur(&trimmed, 1.0, "1 s");
+}
+
+#[test]
+fn two_sequences_export_at_their_own_sizes() {
+    let s = Sandbox::new();
+    s.base(); // sequence 1: 320x240, three clips
+
+    s.ok(&[
+        "sequence", "add", "Vertical", "--width", "1080", "--height", "1920", "--fps", "30/1",
+    ]);
+    let list = s.ok(&["sequence", "ls"]);
+    assert!(list.contains("* #1"), "{list}");
+    assert!(list.contains("#2  Vertical"), "{list}");
+    assert!(list.contains("1080×1920"), "{list}");
+
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["export", "-o", "vertical.mp4"]);
+    assert_eq!(
+        s.size("vertical.mp4"),
+        (1080, 1920),
+        "the active sequence's size"
+    );
+
+    s.ok(&["export", "--sequence", "1", "-o", "landscape.mp4"]);
+    assert_eq!(
+        s.size("landscape.mp4"),
+        (320, 240),
+        "--sequence picks the other timeline without switching"
+    );
+    // The explicit export did not change the stored active sequence.
+    assert!(s.ok(&["sequence", "ls"]).contains("* #2"));
+    assert!(s.ok(&["show"]).contains("#2 Vertical"), "{}", s.show());
+    assert!(s.ok(&["show", "--sequence", "1"]).contains("320×240"));
+}
+
+#[test]
+fn sequence_derive_copies_the_timeline_and_keeps_edits_separate() {
+    let s = Sandbox::new();
+    s.base();
+    let before: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let source_tracks = before["sequences"][0]["timeline"]["tracks"].clone();
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+    ]);
+
+    s.ok(&[
+        "sequence",
+        "derive",
+        "--from",
+        "1",
+        "--name",
+        "Vertical",
+        "--size",
+        "1080x1920",
+        "--fps",
+        "24/1",
+    ]);
+    let list = s.ok(&["sequence", "ls"]);
+    assert!(list.contains("* #1"), "derive does not switch: {list}");
+    assert!(list.contains("#2  Vertical"), "{list}");
+    assert!(list.contains("1080×1920"), "{list}");
+
+    let json: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let derived = json["sequences"]
+        .as_array()
+        .expect("sequences")
+        .iter()
+        .find(|seq| seq["id"] == 2)
+        .expect("derived sequence");
+    assert_eq!(derived["origin"]["Derived"]["from"], 1);
+    assert_eq!(derived["origin"]["Derived"]["spec"]["kind"], "copy");
+    assert_eq!(derived["timeline"]["tracks"], source_tracks);
+    assert_eq!(derived["fps"], "24/1");
+    assert_eq!(derived["video"]["width"], 1080);
+    assert_eq!(derived["video"]["height"], 1920);
+    assert_eq!(derived["manual_edits"], 0);
+    assert_eq!(derived["playhead"], "0/1");
+    s.ok(&["export", "--sequence", "2", "-o", "vertical.mp4"]);
+    assert_eq!(
+        s.size("vertical.mp4"),
+        (1080, 1920),
+        "the derived canvas is the one exported"
+    );
+    let copied_checks = s.ok(&["annotation", "ls", "--sequence", "2"]);
+    assert!(copied_checks.contains("expect"), "{copied_checks}");
+    let check = s.ok(&["annotation", "check", "--report", "vertical.mp4"]);
+    assert!(
+        check.contains("1 check(s): 1 pass"),
+        "the derived render inherits the source expectation: {check}"
+    );
+
+    // A derived sequence has its own timeline: deleting one of its copied
+    // clips leaves the source untouched.
+    s.ok(&["sequence", "use", "2"]);
+    let copied = derived["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .expect("segments")
+        .len();
+    s.ok(&["delete", "--clip", "1"]);
+    let after: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert_eq!(
+        after["sequences"][0]["timeline"]["tracks"], source_tracks,
+        "the source timeline is unchanged"
+    );
+    let derived_segments = after["sequences"][1]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .expect("derived segments")
+        .len();
+    assert_eq!(
+        derived_segments, copied,
+        "a delete leaves a gap, not a vanished row"
+    );
+    assert_ne!(
+        after["sequences"][0]["timeline"],
+        after["sequences"][1]["timeline"]
+    );
+
+    // A missing source is a fatal request, not a half-written project.
+    let guard = s.read(P);
+    let out = s.run(&["sequence", "derive", "--from", "99", "--name", "Nope"]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    assert!(merged(&out).contains("sequence #99"), "{}", merged(&out));
+    assert_eq!(s.read(P), guard, "the refusal did not write the project");
+}
+
+#[test]
+fn sequence_add_rejects_a_non_positive_frame_rate() {
+    let s = Sandbox::new();
+    s.base();
+    let out = s.run(&["sequence", "add", "Bad", "--fps", "0"]);
+    assert!(!out.status.success(), "--fps 0 must be refused");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("positive"), "{text}");
+    assert!(!text.contains("panicked"), "{text}");
+    assert_eq!(s.ok(&["sequence", "ls"]).matches("#").count(), 1);
+    // A zero-rate property in the file is rejected on load, not a later panic.
+    let mut project: serde_json::Value = serde_json::from_str(&s.ok(&["show", "--json"])).unwrap();
+    project["sequences"][0]["fps"] = serde_json::json!("0/1");
+    s.write(P, &serde_json::to_string_pretty(&project).unwrap());
+    for argv in [&["show"][..], &["seek", "1"][..]] {
+        let out = s.run(argv);
+        assert!(!out.status.success(), "{argv:?} must reject the file");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(text.contains("non-positive"), "{argv:?}: {text}");
+        assert!(!text.contains("panicked"), "{argv:?}: {text}");
+    }
+}
+
+#[test]
+fn sequence_audio_settings_round_trip_and_undo() {
+    let s = Sandbox::new();
+    s.base();
+
+    // Defaults are off/zero, and reading them is a no-op command.
+    let shown = s.ok(&["sequence", "audio"]);
+    assert!(shown.contains("normalize off"), "{shown}");
+    assert!(shown.contains("fade-in 0 s"), "{shown}");
+
+    s.ok(&[
+        "sequence",
+        "audio",
+        "--normalize",
+        "--fade-in",
+        "0.5",
+        "--fade-out",
+        "1",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(project["sequences"][0]["audio"]["normalize"], true);
+    assert_eq!(project["sequences"][0]["audio"]["fade_in"], "1/2");
+    assert_eq!(project["sequences"][0]["audio"]["fade_out"], "1/1");
+    assert!(
+        s.ok(&["sequence", "ls"]).contains("audio normalize on"),
+        "the listing exposes the setting"
+    );
+    assert!(
+        s.show().contains("audio normalize on"),
+        "the show header exposes the setting:\n{}",
+        s.show()
+    );
+
+    // One undo restores defaults, redo brings the setting back.
+    s.ok(&["undo"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(project["sequences"][0]["audio"]["normalize"], false);
+    assert_eq!(project["sequences"][0]["audio"]["fade_in"], "0/1");
+    s.ok(&["redo"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(project["sequences"][0]["audio"]["normalize"], true);
+
+    // A negative fade is refused by the time parser, not clamped silently.
+    let out = s.run(&["sequence", "audio", "--fade-in", "-1"]);
+    assert!(!out.status.success(), "--fade-in -1 must be refused");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("fade-in"), "{text}");
+    assert!(!text.contains("panicked"), "{text}");
+}
+
+#[test]
+fn show_json_does_not_rewrite_the_active_sequence() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["sequence", "add", "Second"]);
+    let before: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let out = s.run(&["show", "--json", "--sequence", "1"]);
+    assert!(!out.status.success(), "--json and --sequence conflict");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("omit --sequence"), "{text}");
+    let after: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(before, after, "the rejected command changed the file");
+}
+
+#[test]
+fn cli_undo_follows_the_active_sequence() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["split", "--at", "1"]);
+
+    let segments = |s: &Sandbox| {
+        let project: serde_json::Value =
+            serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+        let active = project["active"].as_u64().expect("active");
+        project["sequences"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|sequence| sequence["id"].as_u64() == Some(active))
+            .unwrap()["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(segments(&s), 4, "the split landed on sequence 1");
+
+    s.ok(&["sequence", "add", "Second"]);
+    s.ok(&["sequence", "use", "2"]);
+    let refused = s.run(&["undo"]);
+    assert!(!refused.status.success(), "nothing to undo on sequence 2");
+    assert_eq!(segments(&s), 0, "sequence 2 is still empty");
+
+    s.ok(&["sequence", "use", "1"]);
+    s.ok(&["undo"]);
+    assert_eq!(
+        segments(&s),
+        3,
+        "undo on sequence 1 replayed its own split only"
+    );
+}
