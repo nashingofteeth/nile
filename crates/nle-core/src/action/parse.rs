@@ -2,10 +2,9 @@
 //! grammar the CLI uses — `to_action` calls this, not a second parser.
 
 use crate::annotation::{Anchor, AnnotationKind, SourceRef};
-use crate::edit::EditError;
 use crate::expect::Expectation;
-use crate::time::{Seconds, checked_frames_to_seconds, parse_signed_time, secs_f64};
-use crate::timeline::{Effect, MAX_TIMELINE_SECONDS, TrackKind, TransitionKind};
+use crate::time::{Seconds, parse_signed_time, secs_f64};
+use crate::timeline::{Effect, TrackKind, TransitionKind};
 
 use super::{Action, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, Target, TransitionLen};
 
@@ -747,23 +746,6 @@ pub fn expect_from_args(a: ExpectArgs) -> Result<Expectation, ParseError> {
         // `owned` above already refused everything else.
         _ => unreachable!("checked above"),
     })
-}
-
-/// A saturating frame count divided by a non-integer fps would multiply
-/// into overflow inside num-rational *before* `add_transition`'s own
-/// "whole frames, at least one" check sees it: `--frames 2^63-1` panicked
-/// the debug binary ("attempt to multiply with overflow") and wrapped into
-/// a wrong-length blend in release. Land the request on the frame count
-/// the percent form bounds, and refuse the range ends there.
-pub(super) fn transition_frames(frames: i64, fps: &Seconds) -> Result<Seconds, EditError> {
-    if frames < 1 {
-        return Err(EditError::TooShort);
-    }
-    let limit = MAX_TIMELINE_SECONDS as f64 * secs_f64(fps);
-    if frames as f64 > limit {
-        return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
-    }
-    checked_frames_to_seconds(frames, *fps).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
 }
 
 /// Parse one `:cmd` line into an [`Action`].

@@ -13,8 +13,8 @@ use crate::timeline::{CropKey, Effect, Segment};
 mod ops;
 mod sync;
 mod tracks;
+mod transition;
 
-use super::parse::transition_frames;
 use ops::{arm, delete_batch, resolve_track, segment_at, yank_desc};
 pub use tracks::track_label;
 use tracks::{purge_stumps, track_rm};
@@ -22,8 +22,7 @@ use sync::{apply_synced, is_base_video_track, next_id_after};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
 use super::{
-    Action, GapLen, Outcome, Register, Target, TransitionLen, annotation_point_at,
-    land_on_blend,
+    Action, GapLen, Outcome, Register, Target, annotation_point_at,
 };
 
 /// Run `action`, recording undo history when it edits the timeline.
@@ -66,67 +65,7 @@ pub fn run_action(
             at,
             kind,
             len,
-        } => {
-            let fps = project.fps.ok_or(EditError::NoFps)?;
-            let existing = edit::transition_at(project, *track, *at)?;
-            let Some((_, transition, _)) = existing else {
-                // No blend at the position: frames/dur add one; a rate can
-                // only retime an existing blend. The saturating cast (a
-                // `--dur 1e300` → `i64::MAX` frame count) is refused by
-                // `transition_frames` before any rational math runs.
-                let requested = match len {
-                    TransitionLen::Frames(n) => *n,
-                    TransitionLen::Seconds(s) => {
-                        if s.is_finite() {
-                            (*s * secs_f64(&fps)).round() as i64
-                        } else {
-                            0
-                        }
-                    }
-                    TransitionLen::Percent(_) => {
-                        return Err(EditError::NoTransition(format!("{at} s")));
-                    }
-                };
-                let dur = transition_frames(requested, &fps)?;
-                // `add_transition` ids the blend with the next segment id;
-                // keep it so the playhead can land in the new blend below.
-                let blend_id = project.next_clip_id()?;
-                let batch = edit::add_transition(project, *track, *at, *kind, dur)?;
-                let mut out = apply_synced(project, history, *track, batch, from, None)?;
-                land_on_blend(project, *track, blend_id, &mut out);
-                return Ok(out);
-            };
-            // An existing blend is retimed; its kind stays.
-            let requested = match len {
-                TransitionLen::Frames(n) => *n,
-                TransitionLen::Seconds(s) => {
-                    if s.is_finite() {
-                        (*s * secs_f64(&fps)).round() as i64
-                    } else {
-                        0
-                    }
-                }
-                TransitionLen::Percent(p) => {
-                    if !p.is_finite() || *p <= 0.0 {
-                        return Err(EditError::BadSpeed(format!("{p}")));
-                    }
-                    let old_frames = (transition.dur * fps).round().to_integer();
-                    ((old_frames as f64 * 100.0 / p).round() as i64).max(1)
-                }
-            };
-            let dur = transition_frames(requested, &fps)?;
-            let blend_id = transition.id;
-            let Some(batch) = edit::retime_transition_on(project, *track, *at, dur)? else {
-                return Ok(Outcome {
-                    desc: "transition unchanged".to_string(),
-                    changed: false,
-                    playhead: None,
-                });
-            };
-            let mut out = apply_synced(project, history, *track, batch, from, None)?;
-            land_on_blend(project, *track, blend_id, &mut out);
-            Ok(out)
-        }
+        } => transition::run(project, history, *track, *at, *kind, *len, from),
         Action::AddEffect {
             track,
             clip,

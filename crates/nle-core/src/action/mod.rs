@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::annotation::{Anchor, AnnotationKind, ClipPoint};
 use crate::edit::EditError;
 use crate::project::Project;
-use crate::time::{Seconds, frame_of, secs_f64};
+use crate::time::Seconds;
 use crate::timeline::{
     Effect, Gap, Segment, TrackKind, TransitionKind,
 };
@@ -541,26 +541,6 @@ pub struct Outcome {
 
 
 
-/// Park the playhead on the middle of blend `blend_id` after adding/retiming
-/// it: the cut it covers is the overlap point, not either edge.
-fn land_on_blend(project: &Project, track: usize, blend_id: u32, out: &mut Outcome) {
-    if let Some(tr) = project.timeline.track(track)
-        && let Some(i) = tr
-            .segments
-            .iter()
-            .position(|s| matches!(s, Segment::Transition(t) if t.id == blend_id))
-    {
-        // The midpoint snaps to a frame; on a one-frame blend that lands a
-        // frame *past* it (start + half a frame rounds up). Stay within the
-        // blend: its last frame is the latest spot that still shows it.
-        let fps = project.fps.as_ref();
-        let start = secs_f64(&tr.start_of(i));
-        let dur = secs_f64(&tr.segments[i].duration());
-        let one_frame = fps.map_or(1.0, |f| 1.0 / secs_f64(f));
-        let mid = (start + dur / 2.0).min(start + dur - one_frame);
-        out.playhead = Some(frame_of(fps, mid));
-    }
-}
 
 
 
