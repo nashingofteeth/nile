@@ -31,10 +31,12 @@ impl Project {
         Ok((id, true))
     }
 
+    /// The pooled asset with `id`, if any.
     pub fn asset(&self, id: u32) -> Option<&Asset> {
         self.media.iter().find(|a| a.id == id)
     }
 
+    /// The pooled asset at `path`, if any. Paths are compared exactly.
     pub fn asset_by_path(&self, path: &Path) -> Option<&Asset> {
         self.media.iter().find(|a| a.path == path)
     }

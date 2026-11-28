@@ -11,6 +11,8 @@ use crate::annotation::{Annotation, AnnotationKind};
 use crate::time::{Seconds, grid_time, secs_f64};
 
 impl Project {
+    /// An empty project at the current [`PROJECT_VERSION`], holding one
+    /// active empty sequence ("Sequence 1") and no media.
     pub fn new() -> Self {
         Self {
             version: PROJECT_VERSION,
@@ -23,10 +25,13 @@ impl Project {
         }
     }
 
+    /// The id of the active sequence.
     pub fn active_id(&self) -> u32 {
         self.active
     }
 
+    /// The active sequence. Panics only if the model is corrupt (the active
+    /// id always names a stored sequence).
     pub fn active_sequence(&self) -> &Sequence {
         self.sequences
             .iter()
@@ -34,6 +39,7 @@ impl Project {
             .expect("active sequence")
     }
 
+    /// The active sequence, mutably.
     pub fn active_sequence_mut(&mut self) -> &mut Sequence {
         self.sequences
             .iter_mut()
@@ -41,10 +47,12 @@ impl Project {
             .expect("active sequence")
     }
 
+    /// The sequence with `id`, if any.
     pub fn sequence(&self, id: u32) -> Option<&Sequence> {
         self.sequences.iter().find(|sequence| sequence.id == id)
     }
 
+    /// The sequence with `id`, mutably.
     pub fn sequence_mut(&mut self, id: u32) -> Option<&mut Sequence> {
         self.sequences.iter_mut().find(|sequence| sequence.id == id)
     }

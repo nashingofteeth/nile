@@ -12,6 +12,11 @@ use tempfile::NamedTempFile;
 use super::{PROJECT_VERSION, Project, ProjectError};
 
 impl Project {
+    /// Read and validate a project file.
+    ///
+    /// A missing file is [`ProjectError::NotFound`]; a version other than
+    /// [`PROJECT_VERSION`] is refused rather than migrated. Structural checks
+    /// run before the project is handed back, so a loaded project is valid.
     pub fn load(path: &Path) -> Result<Self, ProjectError> {
         let text = match fs::read_to_string(path) {
             Ok(t) => t,

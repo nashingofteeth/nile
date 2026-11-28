@@ -13,6 +13,7 @@ use crate::timemap::{TimeMap, TimeMapError, TimeSpan};
 /// One file's place in a logical recording.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaPart {
+    /// Id of the pool asset this part reads.
     pub asset: u32,
     /// Start on the logical group timeline.
     #[serde(with = "rational_ser")]
@@ -20,15 +21,18 @@ pub struct MediaPart {
     /// Start inside the asset file.
     #[serde(with = "rational_ser")]
     pub file_start: Seconds,
+    /// How much of the file this part covers, in seconds.
     #[serde(with = "rational_ser")]
     pub duration: Seconds,
 }
 
 impl MediaPart {
+    /// End of the part on the group clock, or `None` on rational overflow.
     pub fn group_end(&self) -> Option<Seconds> {
         checked_add(&self.group_start, &self.duration)
     }
 
+    /// End of the part inside the file, or `None` on rational overflow.
     pub fn file_end(&self) -> Option<Seconds> {
         checked_add(&self.file_start, &self.duration)
     }
@@ -37,14 +41,18 @@ impl MediaPart {
 /// An ordered logical recording made of media parts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaGroup {
+    /// Group id, unique within the project.
     pub id: u32,
+    /// Display name.
     #[serde(default)]
     pub name: String,
+    /// The file parts, in logical order.
     #[serde(default)]
     pub parts: Vec<MediaPart>,
 }
 
 impl MediaGroup {
+    /// A named group over `parts`; nothing is validated here.
     pub fn new(id: u32, name: impl Into<String>, parts: Vec<MediaPart>) -> Self {
         Self {
             id,
@@ -53,6 +61,7 @@ impl MediaGroup {
         }
     }
 
+    /// Whether the group has no parts.
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
     }
