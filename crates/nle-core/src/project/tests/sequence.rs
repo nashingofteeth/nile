@@ -268,6 +268,49 @@ fn a_derived_sequence_must_name_an_existing_source() {
 }
 
 #[test]
+fn an_added_sequence_without_a_rate_stays_unset() {
+    let mut p = sample_project();
+    p.fps = Some(Seconds::from_integer(30));
+    let id = p.add_sequence("No rate", None, None).unwrap();
+    let added = p.sequence(id).unwrap();
+    assert!(
+        added.fps.is_none(),
+        "add stores the missing rate as None instead of inheriting the active sequence's"
+    );
+    assert_eq!(
+        p.sequence(1).unwrap().fps,
+        Some(Seconds::from_integer(30)),
+        "the active sequence keeps its own rate"
+    );
+    // nle-ffmpeg's compile_export refuses this sequence with `NoFps` until a
+    // clip or `sequence add --fps` supplies one; nle-core cannot depend on the
+    // graph crate, so that refusal is not asserted here.
+}
+
+#[test]
+fn an_added_sequence_without_a_canvas_stays_unset() {
+    let mut p = sample_project();
+    p.video = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let id = p
+        .add_sequence("No canvas", Some(Seconds::from_integer(30)), None)
+        .unwrap();
+    assert!(
+        p.sequence(id).unwrap().video.is_none(),
+        "add stores the missing canvas as None instead of inheriting the active sequence's"
+    );
+    p.select_sequence(id).unwrap();
+    assert!(
+        p.video.is_none(),
+        "the selected sequence still has no canvas to export"
+    );
+    // Export refuses it with `NoSize` until a clip or
+    // `sequence add --width/--height` supplies one.
+}
+
+#[test]
 fn sequences_keep_their_own_settings_and_timelines() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
