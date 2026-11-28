@@ -719,6 +719,9 @@ existing renders in `fixtures/`.
 - `project.rs`, `main.rs`, `preview.rs` and `tui/mod.rs` are module trees
   (`project/*`, `cli/*`, `preview/*`, `tui/{run,persist,helpers,state}.rs`);
   public paths and the CLI/`:cmd` grammar are unchanged.
+- `analysis.rs` and `cmd/{import,schedule,project}.rs` are module trees too
+  (`analysis/*`, `cmd/import/*`, `cmd/schedule/*`, `cmd/project/*`), split
+  domain-first with their four line-budget entries retired.
 - `#![warn(missing_docs)]` is on `nle-core`, `nle-ffmpeg` and `nle-protocol`;
   the `nile` bin has no undocumented public surface.
 - `scripts/line-budget.sh` caps new Rust files at 800 code lines (blank and
