@@ -79,10 +79,6 @@ impl JobQueue {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Queue a snapshot and wake the dispatcher. The snapshot is captured
-    /// before the record, so a record always names a complete project.
-    ///
-
     /// Pick the oldest queued job, mark it running and hand back its cancel
     /// flag. The store write happens under the same lock as cancellation, so
     /// a cancel cannot slip between "queued" and "running".

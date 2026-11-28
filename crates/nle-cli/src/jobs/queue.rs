@@ -70,6 +70,9 @@ pub(crate) struct JobQueue {
 }
 
 impl JobQueue {
+    /// Queue a snapshot and wake the dispatcher. The snapshot is captured
+    /// before the record, so a record always names a complete project.
+    ///
     /// The queue lock covers both output guards and the record creation: two
     /// batches (or two clients) that picked the same path cannot both submit,
     /// because the client's preflight check is only advisory. The first guard
