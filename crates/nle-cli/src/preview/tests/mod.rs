@@ -3,6 +3,7 @@ use nle_core::VideoSettings;
 use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{Clip as TimelineClip, Gap as TimelineGap, Segment as TimelineSegment};
 
+use super::audio::{AUDIO_PREVIEW_VERSION, audio_hash, audio_hash_for};
 use super::composite::{
     Window, WindowKind, composite_spans, composite_steps, composite_windows, step_needs_proxy,
 };
