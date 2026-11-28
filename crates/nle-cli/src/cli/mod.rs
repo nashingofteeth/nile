@@ -6,6 +6,10 @@ use nle_ffmpeg::Encoder;
 use crate::cmd::export::QualityPreset;
 use crate::cmd::import::GroupSpec;
 
+mod track;
+pub(crate) use track::TrackCmd;
+pub(crate) use track::TrackKindArg;
+
 mod cache;
 pub(crate) use cache::CacheCmd;
 
@@ -25,7 +29,7 @@ pub(crate) use media::MediaCmd;
 mod job;
 pub(crate) use job::JobCmd;
 use crate::{
-    SequenceCmd, TrackCmd,
+    SequenceCmd,
 };
 
 #[derive(Parser)]

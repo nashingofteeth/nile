@@ -66,46 +66,18 @@ pub(crate) use say_err;
 
 pub(crate) use cli::{
     AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, ExpectCheck, GroupCmd, JobCmd, MediaCmd,
+    TrackCmd, TrackKindArg,
 };
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand, ValueEnum};
 use nle_core::edit;
 use nle_core::{Seconds, parse_rate};
+use clap::{Parser, Subcommand};
 use nle_ffmpeg::Encoder;
 #[cfg(test)]
 use nle_ffmpeg::RawProbe;
-
-/// Track subcommands.
-#[derive(Debug, Subcommand)]
-enum TrackCmd {
-    /// List tracks (index, kind, mute, segment count)
-    Ls,
-    /// Append a new track
-    Add {
-        /// Track kind
-        #[arg(value_enum)]
-        kind: TrackKindArg,
-    },
-    /// Toggle a track's mute flag (default: track 1)
-    Mute {
-        /// Track index (1-based, from `nile track ls`)
-        index: Option<usize>,
-    },
-    /// Remove a track by index (1-based), deleting its clips
-    Rm {
-        /// Track index (1-based)
-        index: usize,
-    },
-}
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-enum TrackKindArg {
-    Video,
-    Audio,
-}
 
 /// Sequence subcommands.
 #[derive(Debug, Subcommand)]
