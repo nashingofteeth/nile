@@ -37,7 +37,6 @@ crates/nle-core/src/edit/tests/history.rs 1087
 crates/nle-core/src/edit/trim.rs 959
 crates/nle-core/src/expect.rs 4288
 crates/nle-core/src/jobs.rs 1207
-crates/nle-core/src/project.rs 3909
 crates/nle-core/src/timeline.rs 2652
 crates/nle-ffmpeg/src/graph.rs 2020
 crates/nle-ffmpeg/src/sampling.rs 2425
