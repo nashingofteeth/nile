@@ -209,7 +209,7 @@ fn job_cli_submits_and_lists_through_the_socket() {
     let sandbox = Sandbox::new();
     sandbox.base();
     let socket = nle_core::state::session_socket_path(&sandbox.file(P));
-    let mut server = Guard(Some(
+    let server = Guard(Some(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
             .args(["--project", P, "serve"])
@@ -318,7 +318,7 @@ fn job_cli_submits_and_lists_through_the_socket() {
     };
     assert_eq!(hello.revision, before, "no model write from a job submit");
     let _ = BufReader::new(UnixStream::connect(&socket).expect("second connect"));
-    drop(server.0.take());
+    drop(server);
 }
 
 #[cfg(unix)]
@@ -351,7 +351,7 @@ fn job_prune_keeps_the_newest_and_deletes_the_rest_through_the_cli() {
     assert!(!missing_keep.status.success(), "{missing_keep:?}");
 
     let socket = nle_core::state::session_socket_path(&sandbox.file(P));
-    let mut server = Guard(Some(
+    let server = Guard(Some(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
             .args(["--project", P, "serve"])
@@ -393,9 +393,9 @@ fn job_prune_keeps_the_newest_and_deletes_the_rest_through_the_cli() {
     // Pruning only needs a terminal record; the render itself is covered by
     // `job_submit_renders_the_snapshot_and_retains_the_report`. Cancelling
     // makes it terminal without waiting on ffmpeg, so this test cannot time
-    // out behind a slow machine. A cancel can race the worker starting, so
-    // retry while the queue says the job is finishing; "already done" (the
-    // render won) is just as terminal, so any other refusal stops the retry.
+    // out behind a slow machine. The active-job branch normally returns
+    // success; retry only for the worker-owned publish window ("finishing"),
+    // and treat "already done" (the render won) as terminal too.
     for _ in 0..100 {
         let cancel = Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
@@ -465,7 +465,7 @@ fn job_prune_keeps_the_newest_and_deletes_the_rest_through_the_cli() {
         "{gone:?}"
     );
 
-    drop(server.0.take());
+    drop(server);
 }
 
 #[cfg(unix)]
@@ -490,7 +490,7 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     let sandbox = Sandbox::new();
     sandbox.base();
     let socket = nle_core::state::session_socket_path(&sandbox.file(P));
-    let mut server = Guard(Some(
+    let server = Guard(Some(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
             .args(["--project", P, "serve"])
@@ -780,7 +780,7 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
         hello.revision, before,
         "a batch submit is not a model write"
     );
-    drop(server.0.take());
+    drop(server);
 }
 
 #[test]

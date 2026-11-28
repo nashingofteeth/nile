@@ -41,11 +41,12 @@ subagents, one worktree per agent; merge only with explicit approval.
 - Run `scripts/check.sh --quick` while iterating: the compiler/test half of
   CI (fmt, shellcheck, clippy, rustdoc, `cargo test`, headless tests) without
   the release build, install and demo.
-- Before a merge run the full `CHECK_SKIP_INSTALL=1 scripts/check.sh` in the
-  worktree. It adds the release build and `demo.sh` but skips
-  `scripts/install.sh` — that would `cargo install` the worktree binary into
-  `~/.cargo/bin` and repoint the global `nile`/`nle`. `demo.sh` still uses the
-  worktree's `target/release/nile`.
+- Before pushing for review (and before a merge) run the full
+  `CHECK_SKIP_INSTALL=1 scripts/check.sh` in the worktree; `--quick` is the
+  iteration gate, not a substitute. It adds the release build and `demo.sh`
+  but skips `scripts/install.sh` — that would `cargo install` the worktree
+  binary into `~/.cargo/bin` and repoint the global `nile`/`nle`. `demo.sh`
+  still uses the worktree's `target/release/nile`.
 - The main checkout keeps running the full gate (with install) before a merge.
 - One active worktree build at a time on a 65 GB disk: a full target is ~11 GB.
   Remove the tree after merge to reclaim it.
