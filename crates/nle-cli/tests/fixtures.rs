@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use common::{GREEN, RED, Sandbox, edl_paths, fixtures, frame_psnr};
+use common::{Sandbox, fixtures, frame_psnr};
 use serde_json::{Value, json};
 
 const SHOW_EDL: &str = include_str!("../../../fixtures/show.edl");
@@ -191,90 +191,6 @@ fn the_fixture_show_exports_and_matches_the_program() {
         assert!(
             psnr >= 30.0,
             "PSNR at {at} s (frame {frame}) is {psnr:.2} dB"
-        );
-    }
-}
-
-/// The monitor plays the *composite*, not the active track: a 50%-scaled
-/// green on track 2 leaves transparent edges over red on track 1, which
-/// `edl://` can't express. Bare `nile edl` therefore names one rendered
-/// proxy — the export graph's composite of both layers, not either raw
-/// source — and its pixels match the exported programme.
-///
-/// Route: `cmd_edl` → `build_composite_edl` → `composite_segments` →
-/// `composite_proxy_with`. It needs no mpv: the CLI materializes the proxy,
-/// which is exactly the file the monitor is handed.
-#[test]
-fn the_monitor_source_is_the_composite_proxy() {
-    let sandbox = Sandbox::new();
-    sandbox.ok(&["init", "--force"]);
-    sandbox.ok(&["import", "red.mp4", "green.mp4"]);
-    sandbox.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
-    sandbox.ok(&["track", "add", "video"]);
-    sandbox.ok(&[
-        "add",
-        "green.mp4",
-        "--track",
-        "2",
-        "--at",
-        "0",
-        "--in",
-        "0",
-        "--out",
-        "2",
-    ]);
-    sandbox.ok(&[
-        "effect", "scale", "--clip", "2", "--track", "2", "--w", "50", "--h", "50",
-    ]);
-
-    // The raw track EDL is one source; the composite cannot be one of them.
-    let track = sandbox.edl_track(1);
-    assert!(
-        track.contains("red.mp4"),
-        "track 1 plays its source: {track}"
-    );
-    let edl = sandbox.edl();
-    assert!(
-        !edl.contains("red.mp4") && !edl.contains("green.mp4"),
-        "the monitor must not play a raw source: {edl}"
-    );
-
-    let paths = edl_paths(&edl);
-    assert_eq!(paths.len(), 1, "one composite span: {edl}");
-    let proxy = paths[0]
-        .to_str()
-        .expect("the proxy path is UTF-8")
-        .to_string();
-    assert_eq!(paths[0].extension().and_then(|e| e.to_str()), Some("mp4"));
-    // The EDL path is canonical; macOS temp dirs live behind a `/var` symlink.
-    let cache = sandbox
-        .cache_dir()
-        .canonicalize()
-        .expect("the sandbox cache exists");
-    assert!(
-        paths[0].starts_with(cache.join("proxy")),
-        "the monitor source is the render cache: {proxy}"
-    );
-
-    // Both layers are in the one file: red at the corner, the scaled green
-    // at the centre — a per-segment proxy of green alone would be black there.
-    sandbox.assert_px_at(&proxy, 0.5, 2, 2, RED, "the composite proxy's base");
-    sandbox.assert_px_at(
-        &proxy,
-        0.5,
-        160,
-        120,
-        GREEN,
-        "the composite proxy's overlay",
-    );
-
-    sandbox.export("composite.mp4");
-    assert_eq!(sandbox.frame_count("composite.mp4"), 60, "the 2 s span");
-    for (frame, at) in [(15, "0.5"), (36, "1.2"), (54, "1.8")] {
-        let psnr = frame_psnr(&sandbox, "composite.mp4", &proxy, frame);
-        assert!(
-            psnr >= 40.0,
-            "monitor proxy vs export at {at} s (frame {frame}) is {psnr:.2} dB"
         );
     }
 }

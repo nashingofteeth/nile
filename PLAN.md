@@ -348,7 +348,7 @@ below.)
   blend, `eq` desaturates at `saturation: 0` and darkens with `brightness`,
   `nile edl` renders and references the proxies, and a 50%-scaled overlay's
   composite proxy matches the export at ≥40 dB on sampled frames
-  (`tests/fixtures.rs::the_monitor_source_is_the_composite_proxy`).
+  (`tests/monitor.rs::the_monitor_source_is_the_composite_proxy`).
 
 **Deferred:** thumbnails / waveforms; OTIO transitions; direct `i`/`o`
 trimming of a transition's own span (retime it with `x`/`X`,
