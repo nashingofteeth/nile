@@ -47,9 +47,12 @@ pub const TRANSCRIPT_VERSION: u32 = 1;
 /// clip's speed and a trim cuts the word exactly where the model says it does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Word {
+    /// The recognised text.
     pub text: String,
+    /// Start in asset source seconds.
     #[serde(with = "rational_ser")]
     pub start: Seconds,
+    /// End in asset source seconds (exclusive).
     #[serde(with = "rational_ser")]
     pub end: Seconds,
 }
@@ -57,9 +60,11 @@ pub struct Word {
 /// A whole transcript for one asset, in canonical word order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Transcript {
+    /// Schema version ([`TRANSCRIPT_VERSION`]).
     pub version: u32,
     /// The asset the source times belong to.
     pub asset: u32,
+    /// The recognised words.
     pub words: Vec<Word>,
 }
 
@@ -156,6 +161,7 @@ impl Transcript {
 /// did not choose.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct TranscriptInput {
+    /// The words, in the order the front-end supplied them.
     pub words: Vec<Word>,
 }
 
@@ -164,16 +170,24 @@ pub struct TranscriptInput {
 /// in the middle of a render review.
 #[derive(Debug, thiserror::Error)]
 pub enum AnalysisError {
+    /// Reading or writing a transcript file failed.
     #[error("transcript io: {0}")]
     Io(#[from] std::io::Error),
+    /// A transcript file is not valid JSON.
     #[error("transcript json: {0}")]
     Json(#[from] serde_json::Error),
+    /// The transcript payload is invalid; the string says why.
     #[error("invalid transcript: {0}")]
     Invalid(String),
+    /// No transcript is stored at that hash.
     #[error("transcript {0} not found")]
     NotFound(String),
+    /// A stored transcript does not hash to its address; the second string
+    /// says what was found.
     #[error("transcript {0} is corrupt: {1}")]
     Corrupt(String, String),
+    /// The store has no directory (the report-only case), so writes are
+    /// refused.
     #[error("no transcript store")]
     NoStore,
 }
@@ -317,7 +331,9 @@ pub const PRODUCT_VERSION: u32 = 1;
 /// out-of-process tool reports.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnalyzerInfo {
+    /// Analyzer name, e.g. `mean-luma`.
     pub name: String,
+    /// Analyzer's own version.
     pub version: u32,
 }
 
@@ -328,10 +344,15 @@ pub struct AnalyzerInfo {
 /// re-sample compares its new signature against this one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceSignature {
+    /// Source path as recorded.
     pub source: String,
+    /// The argument the source was opened with.
     pub source_arg: String,
+    /// Source size in bytes.
     pub source_size: u64,
+    /// Whole seconds of the source mtime.
     pub source_mtime_secs: u64,
+    /// Sub-second nanoseconds of the source mtime.
     pub source_mtime_nanos: u32,
 }
 
@@ -340,9 +361,13 @@ pub struct SourceSignature {
 /// a bump can be told apart from a moved source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProductSample {
+    /// Sampler version ([`SAMPLE_VERSION`]).
     pub version: u32,
+    /// Opaque 16-hex sampler key.
     pub key: String,
+    /// Opaque 16-hex parameter fingerprint.
     pub params: String,
+    /// The source file signature the sample was taken from.
     #[serde(flatten)]
     pub source: SourceSignature,
 }
@@ -354,11 +379,15 @@ pub struct ProductSample {
 /// coordinates are invariant to the sampler's `scale`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SampleGrid {
+    /// Source time of sample frame 0.
     #[serde(with = "rational_ser")]
     pub start: Seconds,
+    /// Sample frame rate.
     #[serde(with = "rational_ser")]
     pub fps: Seconds,
+    /// Sampled picture width in pixels.
     pub width: u32,
+    /// Sampled picture height in pixels.
     pub height: u32,
 }
 
@@ -387,7 +416,9 @@ impl SampleGrid {
 /// (`face`, `person`); `id` is its optional stable instance id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubjectKey {
+    /// Detector class label (`face`, `person`, …).
     pub label: String,
+    /// Optional stable tracker instance id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 }
@@ -397,17 +428,24 @@ pub struct SubjectKey {
 /// is an integer: a float's last bit must not decide an `a1-` address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoxRect {
+    /// Left edge, in millionths of the picture width.
     pub x: u32,
+    /// Top edge, in millionths of the picture height.
     pub y: u32,
+    /// Width, in millionths of the picture width.
     pub w: u32,
+    /// Height, in millionths of the picture height.
     pub h: u32,
 }
 
 /// One detected subject in one sample frame.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DetectedBox {
+    /// Which class/track the box is.
     pub subject: SubjectKey,
+    /// The box's geometry.
     pub rect: BoxRect,
+    /// Detector confidence in thousandths (`1000` = certain).
     pub confidence_milli: u32,
 }
 
@@ -415,7 +453,9 @@ pub struct DetectedBox {
 /// in presentation order).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FrameBoxes {
+    /// Sample frame index the boxes belong to.
     pub index: u64,
+    /// The detected boxes, in canonical order.
     pub boxes: Vec<DetectedBox>,
 }
 
@@ -455,9 +495,13 @@ pub const BOX_MIN_SIDE: u32 = 1;
 /// there is no per-channel breakdown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioWindowLevel {
+    /// First per-channel sample covered, relative to the packed payload.
     pub start: u64,
+    /// Number of per-channel samples in the window.
     pub samples: u64,
+    /// RMS amplitude in millionths of full scale.
     pub rms_millionths: u32,
+    /// Peak amplitude in millionths of full scale.
     pub peak_millionths: u32,
 }
 
@@ -467,7 +511,9 @@ pub struct AudioWindowLevel {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProductResult {
+    /// Mean Rec. 709 luma × 1000, one entry per output frame.
     MeanLuma {
+        /// Per-frame mean luma in thousandths.
         luma_milli: Vec<u32>,
     },
     /// Per-frame subject boxes on one sampled grid. `labels` is the sorted,
@@ -475,20 +521,29 @@ pub enum ProductResult {
     /// confidence floor it retained; a consumer asking for a lower threshold
     /// knows the answer is incomplete.
     SubjectBoxes {
+        /// The sampled frame grid.
         grid: SampleGrid,
+        /// Sorted detector labels that were requested.
         labels: Vec<String>,
+        /// Confidence floor retained, in thousandths.
         floor_milli: u32,
+        /// Boxes per sample frame.
         frames: Vec<FrameBoxes>,
     },
     /// RMS/peak levels over one packed audio window. `start` is the source
     /// time of sample 0 of the packed payload; `windows[i].start` is an offset
     /// from that point, so source time maps back through `sample_rate`.
     AudioLevels {
+        /// Source time of the packed payload's first sample.
         #[serde(with = "rational_ser")]
         start: Seconds,
+        /// Samples per second per channel.
         sample_rate: u32,
+        /// Channel count.
         channels: u16,
+        /// Window length in per-channel samples.
         window_samples: u64,
+        /// The measured windows, tiling the payload.
         windows: Vec<AudioWindowLevel>,
     },
 }
@@ -496,9 +551,13 @@ pub enum ProductResult {
 /// A content-addressed analyzer product.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnalysisProduct {
+    /// Schema version ([`PRODUCT_VERSION`]).
     pub version: u32,
+    /// Which analyzer produced it, and its version.
     pub analyzer: AnalyzerInfo,
+    /// The sample it was computed from.
     pub sample: ProductSample,
+    /// The result.
     pub result: ProductResult,
 }
 
@@ -839,16 +898,24 @@ fn is_hex16(value: &str) -> bool {
 /// never become a panic in the middle of a render review.
 #[derive(Debug, thiserror::Error)]
 pub enum ProductError {
+    /// Reading or writing a product file failed.
     #[error("product io: {0}")]
     Io(#[from] std::io::Error),
+    /// A product file is not valid JSON.
     #[error("product json: {0}")]
     Json(#[from] serde_json::Error),
+    /// The product payload is invalid; the string says why.
     #[error("invalid product: {0}")]
     Invalid(String),
+    /// No product is stored at that address.
     #[error("product {0} not found")]
     NotFound(String),
+    /// A stored product does not hash to its address; the second string says
+    /// what was found.
     #[error("product {0} is corrupt: {1}")]
     Corrupt(String, String),
+    /// The store has no directory (the report-only case), so writes are
+    /// refused.
     #[error("no product store")]
     NoStore,
 }
@@ -1010,7 +1077,9 @@ impl ProductStore {
 /// another. [`AnalysisStores::empty`] is the report-only case.
 #[derive(Debug, Clone)]
 pub struct AnalysisStores {
+    /// Store for word-level transcripts.
     pub transcripts: TranscriptStore,
+    /// Store for analyzer products.
     pub products: ProductStore,
 }
 
