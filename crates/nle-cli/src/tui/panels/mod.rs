@@ -179,7 +179,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "j/k assets · { } ends · J/K keyframe · gg/0 start · G/$ end",
             "h/l ±1s · H/L ±5s · f/F frame · space play",
             "i/o source in/out · I/O jump · x clear · enter inserts the range",
-            "a import (yazi) · : cmd · d remove · u undo · t/T target · m/esc close",
+            "a import · : cmd · d rm · u undo · t/T track · Ctrl-t strips · m/esc close",
         ];
     }
     if matches!(app.mode, Mode::Transition(_)) {
