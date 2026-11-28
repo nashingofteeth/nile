@@ -14,18 +14,24 @@ use crate::time::{
     format_seconds, rational_ser, secs_f64,
 };
 
+/// Why a timeline operation or validation failed.
 #[derive(Debug, Error)]
 pub enum TimelineError {
+    /// The timeline has no video track.
     #[error("no video track in timeline")]
     NoVideoTrack,
+    /// No clip with that id on any track.
     #[error("clip #{0} not found")]
     ClipNotFound(u32),
+    /// No segment at that 0-based index in the track.
     #[error("no segment at index {0}")]
     SegmentNotFound(usize),
+    /// The timeline's invariants are broken; the string says how.
     #[error("timeline corrupt: {0}")]
     Corrupt(String),
+    /// A track exceeds [`MAX_TIMELINE_SECONDS`].
     #[error("a track is {len} s long — the timeline limit is {limit} s")]
-    TooLong { len: String, limit: i64 },
+    TooLong { /** The offending length. */ len: String, /** The limit, in seconds. */ limit: i64 },
 }
 
 /// The longest timeline we accept, in seconds — a day. Not a workflow
@@ -34,9 +40,12 @@ pub enum TimelineError {
 /// negative in release builds and panics in debug ones.
 pub const MAX_TIMELINE_SECONDS: i64 = 24 * 60 * 60;
 
+/// What a track carries: picture or sound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TrackKind {
+    /// Picture track; layers bottom→top at export.
     Video,
+    /// Sound track; mixes into the programme audio.
     Audio,
 }
 
@@ -44,11 +53,16 @@ pub enum TrackKind {
 /// speed); x/y/w/h use the same percentages as the static window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CropKey {
+    /// Clip-relative timeline time of the key (after speed), in seconds.
     #[serde(with = "rational_ser")]
     pub at: Seconds,
+    /// Crop window x, as a percentage of the source width.
     pub x: f64,
+    /// Crop window y, as a percentage of the source height.
     pub y: f64,
+    /// Crop window width, as a percentage of the source width.
     pub w: f64,
+    /// Crop window height, as a percentage of the source height.
     pub h: f64,
 }
 
@@ -79,9 +93,13 @@ pub enum Effect {
     /// it is; the surrounding strips become transparent, so an upper track
     /// shows through them (black when nothing is below).
     Crop {
+        /// Crop window x, as a percentage of the source width.
         x: f64,
+        /// Crop window y, as a percentage of the source height.
         y: f64,
+        /// Crop window width, as a percentage of the source width.
         w: f64,
+        /// Crop window height, as a percentage of the source height.
         h: f64,
         /// Keyframes at clip-relative timeline seconds. Empty means a static
         /// window using the fields above.
@@ -91,20 +109,23 @@ pub enum Effect {
     /// `scale`, as percentages of the picture at this point in the chain
     /// (100 = unchanged). Below 100% it shrinks about its centre and pads
     /// transparently, so a lower track shows through; above 100% is a zoom.
-    Scale { w: f64, h: f64 },
+    Scale { /** Width, as a percentage of the current picture width. */ w: f64, /** Height, as a percentage of the current picture height. */ h: f64 },
     /// `offset`, as percentages of the distance from the picture's current
     /// position to the edge: `x` moves right (negative left), `y` moves down
     /// (negative up). 0 is no move and ±100 puts it fully off-screen; the
     /// vacated area is transparent, so a lower track shows through.
-    Offset { x: f64, y: f64 },
+    Offset { /** Horizontal move, as a percentage of the distance to the edge. */ x: f64, /** Vertical move, as a percentage of the distance to the edge. */ y: f64 },
     /// `eq=brightness=…:contrast=…:saturation=…`.
     Eq {
+        /// Brightness adjustment, in percent.
         brightness: f64,
+        /// Contrast adjustment, in percent.
         contrast: f64,
+        /// Saturation adjustment, in percent.
         saturation: f64,
     },
     /// `lut3d=file=…`.
-    Lut { path: String },
+    Lut { /** Path to the 3D LUT file. */ path: String },
 }
 
 impl Effect {
@@ -643,10 +664,14 @@ fn offset_content(xpct: f64, ypct: f64, canvas: (u32, u32), picture: Picture) ->
 /// the segments before it — a clip only owns its source range.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Clip {
+    /// Segment id, unique within the sequence.
     pub id: u32,
+    /// Id of the pooled asset this clip reads.
     pub asset: u32,
+    /// Source in-point in exact seconds.
     #[serde(with = "rational_ser")]
     pub asset_in: Seconds,
+    /// Source out-point in exact seconds.
     #[serde(with = "rational_ser")]
     pub asset_out: Seconds,
     /// Playback rate relative to the source: timeline duration is
@@ -663,9 +688,13 @@ pub struct Clip {
 /// A resolved crop window, in percentages.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CropWindow {
+    /// Window x, as a percentage of the source width.
     pub x: f64,
+    /// Window y, as a percentage of the source height.
     pub y: f64,
+    /// Window width, as a percentage of the source width.
     pub w: f64,
+    /// Window height, as a percentage of the source height.
     pub h: f64,
 }
 
@@ -718,13 +747,21 @@ impl Effect {
 /// it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CropPass {
+    /// Inclusive start on the clip-relative timeline.
     pub start: Seconds,
+    /// Exclusive end on the clip-relative timeline.
     pub end: Seconds,
+    /// Window x at `start`.
     pub x0: f64,
+    /// Window y at `start`.
     pub y0: f64,
+    /// Window x at `end`.
     pub x1: f64,
+    /// Window y at `end`.
     pub y1: f64,
+    /// Constant window width for the pass.
     pub w: f64,
+    /// Constant window height for the pass.
     pub h: f64,
 }
 
@@ -1230,6 +1267,7 @@ pub fn clip_position(tracks: &[Track], clip: u32, source: Seconds) -> Option<Sec
 /// trailing space are all just Gap segments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Gap {
+    /// Length of the gap in exact seconds.
     #[serde(with = "rational_ser")]
     pub duration: Seconds,
 }
@@ -1240,9 +1278,12 @@ pub enum TransitionSource {
     /// A trimmed span of a pooled asset, in source seconds. Rendered into
     /// `dur` of timeline, so the side's rate is implied by the span.
     Clip {
+        /// Id of the pooled asset.
         asset: u32,
+        /// Source in-point in exact seconds.
         #[serde(with = "rational_ser")]
         src_in: Seconds,
+        /// Source out-point in exact seconds.
         #[serde(with = "rational_ser")]
         src_out: Seconds,
         /// The neighbour's effects, copied when the side was built and kept in
@@ -1280,9 +1321,12 @@ pub enum TransitionKind {
 /// black↔black is meaningless.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Transition {
+    /// Segment id, unique within the sequence.
     pub id: u32,
+    /// Blend length in exact seconds.
     #[serde(with = "rational_ser")]
     pub dur: Seconds,
+    /// Visual blend kind.
     pub kind: TransitionKind,
     /// Outgoing (left) side.
     pub a: TransitionSource,
@@ -1290,14 +1334,19 @@ pub struct Transition {
     pub b: TransitionSource,
 }
 
+/// One entry in a track's sequence: a clip, a gap, or a blend.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Segment {
+    /// Playable media.
     Clip(Clip),
+    /// Black + silence.
     Gap(Gap),
+    /// A crossfade between its neighbours.
     Transition(Transition),
 }
 
 impl Segment {
+    /// The segment's timeline length in seconds.
     pub fn duration(&self) -> Seconds {
         match self {
             Segment::Clip(c) => c.duration(),
@@ -1318,13 +1367,16 @@ impl Segment {
     }
 }
 
+/// One track: a kind, a mute flag, and a back-to-back sequence of segments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Track {
+    /// Picture or sound.
     pub kind: TrackKind,
     /// A muted track contributes nothing to the mix. Defaults to `false` so
     /// a track written before this field existed still parses.
     #[serde(default)]
     pub muted: bool,
+    /// The segments, in playback order.
     pub segments: Vec<Segment>,
 }
 
@@ -1406,8 +1458,11 @@ impl Track {
     }
 }
 
+/// A stack of tracks. Each track is an independent sequence; the timeline's
+/// length is the longest one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Timeline {
+    /// Tracks in stacking order (video layers bottom→top).
     pub tracks: Vec<Track>,
 }
 
@@ -1489,6 +1544,7 @@ impl Timeline {
         self.tracks.get(ti)
     }
 
+    /// Track at `ti`, mutably.
     pub fn track_mut(&mut self, ti: usize) -> Option<&mut Track> {
         self.tracks.get_mut(ti)
     }
@@ -1515,6 +1571,7 @@ impl Timeline {
         self.video_tracks().next()
     }
 
+    /// The first video track, mutably.
     pub fn video_track_mut(&mut self) -> Option<&mut Track> {
         self.tracks.iter_mut().find(|t| t.kind == TrackKind::Video)
     }
