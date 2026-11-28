@@ -209,7 +209,7 @@ fn job_cli_submits_and_lists_through_the_socket() {
     let sandbox = Sandbox::new();
     sandbox.base();
     let socket = nle_core::state::session_socket_path(&sandbox.file(P));
-    let mut server = Guard(Some(
+    let server = Guard(Some(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
             .args(["--project", P, "serve"])
@@ -318,7 +318,7 @@ fn job_cli_submits_and_lists_through_the_socket() {
     };
     assert_eq!(hello.revision, before, "no model write from a job submit");
     let _ = BufReader::new(UnixStream::connect(&socket).expect("second connect"));
-    drop(server.0.take());
+    drop(server);
 }
 
 #[cfg(unix)]
@@ -351,7 +351,7 @@ fn job_prune_keeps_the_newest_and_deletes_the_rest_through_the_cli() {
     assert!(!missing_keep.status.success(), "{missing_keep:?}");
 
     let socket = nle_core::state::session_socket_path(&sandbox.file(P));
-    let mut server = Guard(Some(
+    let server = Guard(Some(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
             .args(["--project", P, "serve"])
@@ -390,8 +390,32 @@ fn job_prune_keeps_the_newest_and_deletes_the_rest_through_the_cli() {
         .expect("job submit");
     assert!(submit.status.success(), "{submit:?}");
 
+    // Pruning only needs a terminal record; the render itself is covered by
+    // `job_submit_renders_the_snapshot_and_retains_the_report`. Cancelling
+    // makes it terminal without waiting on ffmpeg, so this test cannot time
+    // out behind a slow machine. The active-job branch normally returns
+    // success; retry only for the worker-owned publish window ("finishing"),
+    // and treat "already done" (the render won) as terminal too.
+    for _ in 0..100 {
+        let cancel = Command::new(env!("CARGO_BIN_EXE_nile"))
+            .current_dir(sandbox.path())
+            .args(["--project", P, "job", "cancel", "1"])
+            .output()
+            .expect("job cancel");
+        if cancel.status.success() {
+            break;
+        }
+        let stderr = String::from_utf8_lossy(&cancel.stderr);
+        if !stderr.contains("finishing") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // The worker owns the final transition (a running cancel returns
+    // `running`), so poll briefly for the terminal record.
     let mut state = nle_core::JobState::Queued;
-    for _ in 0..600 {
+    for _ in 0..200 {
         let job = {
             let stream = UnixStream::connect(&socket).expect("connect");
             let write = stream.try_clone().expect("clone");
@@ -441,7 +465,7 @@ fn job_prune_keeps_the_newest_and_deletes_the_rest_through_the_cli() {
         "{gone:?}"
     );
 
-    drop(server.0.take());
+    drop(server);
 }
 
 #[cfg(unix)]
@@ -466,7 +490,7 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     let sandbox = Sandbox::new();
     sandbox.base();
     let socket = nle_core::state::session_socket_path(&sandbox.file(P));
-    let mut server = Guard(Some(
+    let server = Guard(Some(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
             .args(["--project", P, "serve"])
@@ -756,7 +780,7 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
         hello.revision, before,
         "a batch submit is not a model write"
     );
-    drop(server.0.take());
+    drop(server);
 }
 
 #[test]
