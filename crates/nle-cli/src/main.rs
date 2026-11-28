@@ -32,8 +32,7 @@ mod waveform;
 // The analysis sidecar host and the hidden analyzer child.
 mod analysis;
 
-// Declared after the macros: a child module only sees a macro_rules! that
-// precedes the `mod` declaration.
+// `say!`/`say_err!` are imported by path via `pub(crate) use`; order is irrelevant.
 mod cmd;
 mod jobs;
 mod serve;
