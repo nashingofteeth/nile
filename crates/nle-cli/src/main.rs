@@ -64,17 +64,21 @@ macro_rules! say_err {
 }
 pub(crate) use say_err;
 
+#[cfg(test)]
+pub(crate) use cli::ExpectCheck;
 pub(crate) use cli::{
-    AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, ExpectCheck, GroupCmd, JobCmd, MediaCmd,
-    SequenceCmd, TrackCmd, TrackKindArg,
+    AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, GroupCmd, JobCmd, MediaCmd, SequenceCmd,
+    TrackCmd, TrackKindArg,
 };
 
+#[cfg(test)]
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use nle_core::edit;
 use nle_core::{Seconds, parse_rate};
+#[cfg(feature = "tui")]
 use nle_ffmpeg::Encoder;
 #[cfg(test)]
 use nle_ffmpeg::RawProbe;

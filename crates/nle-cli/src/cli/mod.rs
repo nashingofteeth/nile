@@ -14,6 +14,7 @@ pub(crate) use media::MediaCmd;
 
 mod annotation;
 pub(crate) use annotation::AnnotationCmd;
+#[cfg(test)]
 pub(crate) use annotation::ExpectCheck;
 
 mod analysis;
