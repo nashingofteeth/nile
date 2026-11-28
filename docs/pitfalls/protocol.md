@@ -328,7 +328,7 @@ durable record.
   `set_read_timeout`, `--stdio` polls a pump thread. Both keep an idle
   connection open indefinitely, and both give a frame 5 s from its first byte
   to reach a newline — bytes that keep flowing do not extend it
-  (`FrameDeadline` in `crates/nle-cli/src/serve.rs`). On expiry a socket
+  (`FrameDeadline` in `crates/nle-cli/src/serve/transport.rs`). On expiry a socket
   connection closes; `--stdio` has one connection, so it ends the process
   cleanly (exit 0).
 - `deny_unknown_fields` covers call params and nested action fields; a typo is

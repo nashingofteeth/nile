@@ -1,0 +1,192 @@
+//! `nile serve --stdio`: the protocol handler over a loaded project.
+//!
+//! The server state is a [`Session`] — project, history, register, and path —
+//! plus the queued events and the read-only poison. Every action mutation
+//! goes through [`ServeHandler::apply`], so compare-and-swap, the edit,
+//! playhead conversion, persistence, and event emission cannot drift between
+//! `action.apply` and the dedicated `undo`/`redo` aliases. Sequence and media
+//! writes are separate model paths, but they use the same writeability,
+//! revision and save/poison helpers; a failed save, or a handler that panicked
+//! with the shared lock held, poisons every later project mutation (including
+//! `job.submit`) while reads continue.
+//!
+//! stdout is the protocol channel. Nothing here may `say!` or print; errors
+//! leave through the JSON-RPC response, and `main` sends command failures to
+//! stderr.
+
+use std::io::{self, BufReader};
+use std::path::Path;
+
+use anyhow::{Context, Result};
+
+use crate::log;
+
+use nle_core::Action;
+use nle_core::edit::Actor;
+use nle_protocol::{Call, Event, Handler, Hello, Reply, RpcError, Server};
+
+use crate::jobs::JobQueue;
+use crate::session::Session;
+
+mod actions;
+mod jobs;
+mod media;
+mod sequences;
+mod state;
+mod transport;
+
+use transport::{FRAME_POLL, FrameDeadline, PARTIAL_FRAME_DEADLINE, StdinPump};
+#[cfg(unix)]
+use transport::{bind_socket, serve_bound};
+
+/// Serve the project over the per-project Unix socket, or stdin/stdout when
+/// `--stdio` is set. The socket is the default so a TUI and an agent can
+/// share one writer; the stdio mode is for pipes and tests.
+///
+/// Socket mode binds and locks **before** the handler exists, so a second
+/// server cannot recover jobs or start a dispatcher just to fail at bind.
+/// `--stdio` is deliberately unguarded: it has no singleton gate, and callers
+/// (tests, pipes) are responsible for using separate projects.
+pub(crate) fn cmd_serve(project_path: &Path, stdio: bool) -> Result<()> {
+    if stdio {
+        let handler = build_handler(project_path)?;
+        let stdout = io::stdout();
+        // Same partial-frame policy as a socket connection: the pump makes
+        // stdin pollable, so a frame with no newline cannot wedge the process.
+        let reader = BufReader::new(FrameDeadline::new(
+            StdinPump::spawn()?,
+            PARTIAL_FRAME_DEADLINE,
+            FRAME_POLL,
+        ));
+        let mut server = Server::new(reader, stdout.lock(), handler);
+        match server.serve() {
+            Ok(()) => {}
+            Err(nle_protocol::ServerError::Io(e)) if e.kind() == io::ErrorKind::TimedOut => {
+                log::line(&format!(
+                    "stdio connection closed: partial frame exceeded \
+                     {PARTIAL_FRAME_DEADLINE:?} without a newline"
+                ));
+            }
+            Err(e) => return Err(e).context("serve the project protocol"),
+        }
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        let bound = bind_socket(project_path)?;
+        let handler = build_handler(project_path)?;
+        serve_bound(bound, handler)
+    }
+    #[cfg(not(unix))]
+    {
+        anyhow::bail!("socket serving is Unix-only; use --stdio")
+    }
+}
+
+/// Load the session and start its queue. Only called once the socket is ours
+/// (or immediately for `--stdio`).
+fn build_handler(project_path: &Path) -> Result<ServeHandler> {
+    let mut session = Session::load(project_path)?;
+    session.set_actor(Actor::Agent("nile-serve".into()));
+    let jobs = JobQueue::start(project_path).context("open the job queue")?;
+    Ok(ServeHandler {
+        session,
+        events: Vec::new(),
+        poisoned: None,
+        jobs,
+    })
+}
+
+/// The live server state. One instance serves one project on one connection.
+pub(crate) struct ServeHandler {
+    pub(crate) session: Session,
+    pub(crate) events: Vec<Event>,
+    pub(crate) poisoned: Option<String>,
+    /// The durable job queue this server owns. `nile serve` is the only
+    /// process that writes it, so no file lock is needed here.
+    pub(crate) jobs: std::sync::Arc<JobQueue>,
+}
+
+impl Handler for ServeHandler {
+    fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
+        match call {
+            Call::Hello => Ok(Reply::Hello(Hello::new(
+                self.session.revision(),
+                self.session.depth() as u64,
+                self.session.project().active_id(),
+            ))),
+            Call::ProjectShow => Ok(Reply::Project(self.session.project().clone())),
+            Call::TimelineEdl { track } => self.edl(*track),
+            Call::ActionPreview {
+                base_revision,
+                actions,
+                from,
+            } => self.preview(*base_revision, actions, *from),
+            Call::ActionApply {
+                base_revision,
+                actions,
+                from,
+            } => self.apply(*base_revision, actions, *from),
+            Call::Undo { base_revision } => self.apply(*base_revision, &[Action::Undo], None),
+            Call::Redo { base_revision } => self.apply(*base_revision, &[Action::Redo], None),
+            Call::SequenceList => self.sequence_list(),
+            Call::SequenceUse { id } => self.sequence_use(*id),
+            Call::SequenceAdd {
+                base_revision,
+                name,
+                fps,
+                video,
+            } => self.sequence_add(*base_revision, name, *fps, video.clone()),
+            Call::SequenceDerive {
+                base_revision,
+                from,
+                name,
+                fps,
+                video,
+            } => self.sequence_derive(*base_revision, *from, name, *fps, video.clone()),
+            Call::SequenceAudio {
+                base_revision,
+                audio,
+            } => self.sequence_audio(*base_revision, *audio),
+            Call::MediaList => Ok(Reply::Media(self.media_list())),
+            Call::MediaAdd {
+                base_revision,
+                paths,
+            } => self.media_add(*base_revision, paths),
+            Call::PlayheadSet { at } => self.playhead_set(*at),
+            Call::AnnotationList { sequence } => self.annotation_list(*sequence),
+            Call::AnnotationCheck {
+                report,
+                sequence,
+                id,
+            } => self.annotation_check(report, *sequence, id),
+            Call::AnalysisAdd { asset, words } => self.analysis_add(*asset, words.clone()),
+            Call::JobSubmit {
+                base_revision,
+                output,
+                sequence,
+                export,
+            } => self.job_submit(*base_revision, output, *sequence, export.clone()),
+            Call::JobList => self.job_list(),
+            Call::JobGet { id } => self.job_get(*id),
+            Call::JobCancel { id } => self.job_cancel(*id),
+            Call::JobRemove { id } => self.job_remove(*id),
+            Call::JobPrune {
+                keep,
+                older_than_days,
+            } => self.job_prune(*keep, *older_than_days),
+        }
+    }
+
+    fn take_events(&mut self) -> Vec<Event> {
+        // The queue's worker emits progress between calls; merge those into
+        // this call's reply. An error reply drops them (the Server contract),
+        // but `job.list` re-reads the durable state, so nothing is lost.
+        let mut events = std::mem::take(&mut self.events);
+        events.extend(self.jobs.take_events());
+        events
+    }
+}
+
+#[cfg(test)]
+mod tests;

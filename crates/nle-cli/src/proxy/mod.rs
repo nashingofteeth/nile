@@ -1,0 +1,86 @@
+//! Proxy render cache for the monitor.
+//!
+//! `edl://` can neither apply effects nor blend a transition, so those
+//! segments are rendered once into the project's
+//! `.nile/<stem>/cache/proxy/<hash>.mp4` and the monitor plays the proxy
+//! instead of the raw source. The hash covers everything the render reads, so
+//! a change (or a replaced file) re-renders.
+//!
+//! An entry's mtime is when it was rendered (a cache hit does not touch it).
+//! Nothing sweeps on its own: `nile cache prune` / `:cache prune` deletes
+//! entries older than a chosen age, explicitly. A pruned proxy simply
+//! re-renders on the next play.
+
+use std::path::{Path, PathBuf};
+
+use nle_core::Project;
+use nle_core::Seconds;
+use nle_core::timeline::Segment;
+use nle_ffmpeg::ExportError;
+use thiserror::Error;
+
+mod cache;
+mod graph;
+mod key;
+mod render;
+
+pub use cache::{PruneReport, prune, prune_at, tmp_file};
+pub use graph::composite_proxy_with;
+pub use render::{proxy_for, proxy_for_with};
+
+/// Bump when the *meaning* of a segment changes — a filter rewrite, a new
+/// normalize — not only its JSON fields. The hash moves, old renders are
+/// abandoned, and a stale proxy can't be served by the new compiler.
+const RENDER_VERSION: u64 = 5;
+
+#[derive(Debug, Error)]
+pub enum ProxyError {
+    #[error("no output size or frame rate set — add a clip first")]
+    NoSettings,
+    #[error(transparent)]
+    Export(#[from] ExportError),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// Does this segment need a proxy (something `edl://` can't express)?
+///
+/// An EDL entry plays a file the way mpv finds it: no filter, no rate, no
+/// scale. So a proxy is needed for
+/// - an effect, or a non-1× retime (the raw source would play unfiltered);
+/// - a transition (it is a blend of two sides);
+/// - a clip whose picture **size** differs from the sequence's. The export
+///   scales every clip to the sequence geometry (`scale=w:h,setsar=1`), while
+///   mpv re-frames a raw file to *its* aspect (bars) — and the transition
+///   beside such a clip *is* scaled, so the framing would jump at the seam.
+pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
+    match seg {
+        Segment::Clip(c) => {
+            !c.effects.is_empty()
+                || c.speed != Seconds::from_integer(1)
+                || off_geometry(project, c.asset)
+        }
+        Segment::Transition(_) => true,
+        Segment::Gap(_) => false,
+    }
+}
+
+/// Whether the asset's picture size differs from the sequence's, so `edl://`
+/// would preview it at another size/aspect than the export renders.
+fn off_geometry(project: &Project, asset: u32) -> bool {
+    let Some(v) = &project.video else {
+        return false;
+    };
+    match project.asset(asset).and_then(|a| a.video_size()) {
+        Some((w, h)) => (w, h) != (v.width, v.height),
+        None => false,
+    }
+}
+
+/// The proxy directory inside a project's state folder.
+pub fn proxy_cache_dir(project_path: &Path) -> PathBuf {
+    nle_core::state::cache_dir(project_path).join("proxy")
+}
+
+#[cfg(test)]
+mod tests;
