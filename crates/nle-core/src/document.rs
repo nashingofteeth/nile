@@ -36,7 +36,9 @@ pub struct Document {
 /// collected while applying it. Warnings are session-only and preview-only.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatchOutcome {
+    /// What the action reported.
     pub outcome: Outcome,
+    /// Clamp repairs the apply had to make, for the message line.
     pub warnings: Vec<String>,
 }
 
@@ -44,8 +46,11 @@ pub struct BatchOutcome {
 /// the clamp warnings the real apply would have to repair. Nothing is saved.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewOutcome {
+    /// The outcome the real apply would report.
     pub outcome: Outcome,
+    /// Structural before/after diff, for the preview.
     pub diff: ProjectDiff,
+    /// Clamp warnings the real apply would have to repair.
     pub warnings: Vec<String>,
 }
 
@@ -111,20 +116,24 @@ impl Document {
         self.histories.set_actor(actor);
     }
 
+    /// The actor new history entries are recorded under.
     pub fn actor(&self) -> &Actor {
         self.histories.actor()
     }
 
+    /// The underlying project.
     pub fn project(&self) -> &Project {
         &self.project
     }
 
+    /// The active sequence's undo stack.
     pub fn history(&self) -> &History {
         self.histories
             .get(self.project.active_id())
             .expect("active sequence has a history")
     }
 
+    /// Every sequence's undo stack.
     pub fn histories(&self) -> &Histories {
         &self.histories
     }
@@ -185,10 +194,13 @@ impl Document {
         Ok(id)
     }
 
+    /// Consume the document, returning the project and every stack.
     pub fn into_parts(self) -> (Project, Histories) {
         (self.project, self.histories)
     }
 
+    /// Move the stored playhead to `at`, clamped to the timeline; returns
+    /// where it landed.
     pub fn set_playhead(&mut self, at: f64) -> f64 {
         self.project.set_playhead(at)
     }
@@ -356,30 +368,36 @@ impl Document {
         })
     }
 
+    /// Undo the active sequence's newest change.
     pub fn undo(&mut self) -> Result<UndoOutcome, EditError> {
         let active = self.project.active_id();
         let history = self.histories.get_mut(active);
         history.undo(&mut self.project)
     }
 
+    /// Redo the active sequence's newest undone change.
     pub fn redo(&mut self) -> Result<UndoOutcome, EditError> {
         let active = self.project.active_id();
         let history = self.histories.get_mut(active);
         history.redo(&mut self.project)
     }
 
+    /// Whether the active sequence has something to undo.
     pub fn can_undo(&self) -> bool {
         self.history().can_undo()
     }
 
+    /// Whether the active sequence has something to redo.
     pub fn can_redo(&self) -> bool {
         self.history().can_redo()
     }
 
+    /// Number of undo entries on the active sequence.
     pub fn depth(&self) -> usize {
         self.history().depth()
     }
 
+    /// Add one asset to the pool as an undoable step.
     pub fn add_asset(
         &mut self,
         path: std::path::PathBuf,
@@ -404,6 +422,7 @@ impl Document {
             .add_assets(&mut self.project, assets, playhead)
     }
 
+    /// Remove a media group as an undoable step.
     pub fn remove_group(&mut self, id: u32, playhead: i64) -> Result<String, EditError> {
         let active = self.project.active_id();
         self.histories
@@ -428,6 +447,7 @@ impl Document {
         )
     }
 
+    /// Remove an annotation as an undoable step.
     pub fn remove_annotation(&mut self, id: u32, playhead: i64) -> Result<String, EditError> {
         let active = self.project.active_id();
         self.histories
@@ -435,6 +455,8 @@ impl Document {
             .remove_annotation(&mut self.project, active, id, playhead)
     }
 
+    /// Mark an annotation resolved as an undoable step; returns its label and
+    /// whether the state actually changed.
     pub fn resolve_annotation(
         &mut self,
         id: u32,
@@ -499,6 +521,7 @@ impl Document {
         Ok((ids, group))
     }
 
+    /// Remove an asset from the pool as an undoable step.
     pub fn remove_asset(&mut self, id: u32, playhead: i64) -> Result<String, EditError> {
         let active = self.project.active_id();
         self.histories
@@ -506,6 +529,9 @@ impl Document {
             .remove_asset(&mut self.project, id, playhead)
     }
 
+    /// Apply a whole-track-list edit as one undoable change. `edit` must
+    /// return a description; a failure leaves the project and stacks as they
+    /// were.
     pub fn edit_tracks<F>(&mut self, playhead: i64, edit: F) -> Result<String, EditError>
     where
         F: FnOnce(&mut Project) -> Result<String, EditError>,

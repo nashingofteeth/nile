@@ -24,37 +24,60 @@ use thiserror::Error;
 use crate::time::Seconds;
 use crate::timeline::{Clip, Gap, Segment, Timeline, Track, TrackKind, source_time};
 
+/// Why an OTIO document could not be parsed.
 #[derive(Debug, Error, PartialEq)]
 pub enum OtioError {
+    /// The file is not valid JSON.
     #[error("not valid JSON: {0}")]
     Json(String),
+    /// The root object is not an OTIO `Timeline`.
     #[error("not an OpenTimelineIO Timeline (found {0:?})")]
     NotTimeline(String),
+    /// The timeline has no tracks.
     #[error("timeline has no tracks")]
     NoTracks,
+    /// The timeline has no video track.
     #[error("timeline has no video track")]
     NoVideo,
+    /// A track or item is structurally invalid.
     #[error("track {track}: malformed {what}")]
-    Malformed { track: usize, what: String },
+    Malformed {
+        /// 0-based track index.
+        track: usize,
+        /// What was malformed.
+        what: String,
+    },
+    /// A clip has no media reference path.
     #[error("clip {name:?}: missing a media reference path")]
-    MissingUrl { name: String },
+    MissingUrl {
+        /// The clip's name.
+        name: String,
+    },
+    /// A clip has no `source_range`.
     #[error("clip {name:?}: missing a source range")]
-    MissingRange { name: String },
+    MissingRange {
+        /// The clip's name.
+        name: String,
+    },
 }
 
 /// One track of the imported document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OtioTrack {
+    /// Picture or sound.
     pub kind: TrackKind,
     /// `enabled: false` in OTIO becomes a muted nile track.
     pub muted: bool,
+    /// The track's items, in playback order.
     pub items: Vec<OtioItem>,
 }
 
 /// A track item: a clip or a gap.
 #[derive(Debug, Clone, PartialEq)]
 pub enum OtioItem {
+    /// A media clip.
     Clip(OtioClip),
+    /// Empty space of the given length in seconds.
     Gap(Seconds),
 }
 
@@ -62,18 +85,26 @@ pub enum OtioItem {
 /// baked into the conform (`1` when the rates agree).
 #[derive(Debug, Clone, PartialEq)]
 pub struct OtioClip {
+    /// The clip's display name.
     pub name: String,
+    /// Path of the referenced media file.
     pub path: PathBuf,
+    /// Source in-point in media seconds.
     pub asset_in: Seconds,
+    /// Source out-point in media seconds.
     pub asset_out: Seconds,
+    /// Media rate / project rate, as a rational.
     pub speed: Seconds,
 }
 
 /// A parsed `.otio`, before media resolution.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OtioDoc {
+    /// `name` of the OTIO timeline, if present.
     pub title: Option<String>,
+    /// The timeline's frame rate.
     pub fps: Seconds,
+    /// Its tracks, in order.
     pub tracks: Vec<OtioTrack>,
     /// Non-fatal notes: skipped transitions/nesting/unknown items.
     pub warnings: Vec<String>,
@@ -351,10 +382,15 @@ fn hex(c: u8) -> Option<u8> {
     }
 }
 
+/// Why an OTIO document could not be turned into a timeline.
 #[derive(Debug, Error, PartialEq)]
 pub enum BuildError {
+    /// No pooled asset matches the clip's path.
     #[error("clip {name:?}: no pooled asset matches its path")]
-    Unresolved { name: String },
+    Unresolved {
+        /// The clip's name.
+        name: String,
+    },
 }
 
 /// Turn a parsed document into a [`Timeline`]. `resolve` maps a clip's
