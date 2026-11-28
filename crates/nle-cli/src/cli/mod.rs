@@ -6,6 +6,9 @@ use nle_ffmpeg::Encoder;
 use crate::cmd::export::QualityPreset;
 use crate::cmd::import::GroupSpec;
 
+mod analysis;
+pub(crate) use analysis::AnalysisCmd;
+
 mod annotation;
 pub(crate) use annotation::AnnotationCmd;
 pub(crate) use annotation::ExpectCheck;
@@ -16,7 +19,7 @@ pub(crate) use media::MediaCmd;
 mod job;
 pub(crate) use job::JobCmd;
 use crate::{
-    AnalysisCmd, CacheCmd, GroupCmd, SequenceCmd, TrackCmd,
+    CacheCmd, GroupCmd, SequenceCmd, TrackCmd,
 };
 
 #[derive(Parser)]
