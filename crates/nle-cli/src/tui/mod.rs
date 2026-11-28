@@ -9,8 +9,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-use serde::{Deserialize, Serialize};
-
 // Tests drive the handlers with real key events; the dump path in `run` has
 // its own imports, so these stay test-only here.
 #[cfg(test)]
@@ -18,15 +16,14 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 #[cfg(test)]
 use nle_core::Clip;
 #[cfg(test)]
-use nle_core::timeline::Segment as TimelineSegment;
+use nle_core::expect::CheckResult;
+#[cfg(test)]
+use nle_core::timeline::{Segment as TimelineSegment, TransitionKind};
 
 use nle_core::action;
-use nle_core::expect::CheckResult;
 use nle_core::jobs::JobRecord;
-use nle_core::timeline::{Track, TransitionKind};
-use nle_core::{
-    Armed, Histories, History, Project, frame_of,
-};
+use nle_core::timeline::Track;
+use nle_core::{Histories, History, Project, frame_of};
 
 use crate::session::Session;
 
@@ -40,9 +37,11 @@ mod motion;
 mod panels;
 mod persist;
 mod run;
+mod state;
 mod view_state;
 
 pub use run::{dump, run};
+
 pub(crate) use helpers::{
     clamp_fx_sel, clip_by_id, clip_ending_at, fx_clip, fx_state, fx_state_mut, is_fx, is_jobs,
     is_pool, pool_pos, pool_resume, pool_sel, remember_pool, set_fx_form, set_fx_sel, set_pool_pos,
@@ -54,6 +53,10 @@ pub(crate) use persist::{
 };
 #[cfg(test)]
 pub(crate) use run::{dump_with_dir, enable_live_monitor};
+use state::{
+    CheckMark, ExtendState, FieldKind, FxField, FxForm, FxState, JobsState, Pending, PoolMarks,
+    PoolState, TransitionForm, VisualState,
+};
 
 use motion::{TimelineView, Viewport, fmt_timecode, gap_under, secs, snap_to_cut, snap_to_frame};
 
@@ -83,151 +86,6 @@ pub enum Mode {
     Fx(FxState),
     Transition(TransitionForm),
     Jobs(JobsState),
-}
-
-/// Job-queue panel state: the selected row. "Panel open" and the cursor
-/// travel together, like the other panels.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct JobsState {
-    pub sel: usize,
-}
-
-/// Visual segment selection on one track. `anchor` and `cursor` are segment
-/// indices; the selected set is the inclusive range between them.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct VisualState {
-    pub track: usize,
-    pub anchor: usize,
-    pub cursor: usize,
-}
-
-/// Extend-mode session state. All bounds are timeline seconds; `hi` is
-/// `None` for unbounded ranges (gap extension past the end). `mat` is
-/// the asset-material span for display (clip-armed only — gaps have no
-/// material). `preview_off` translates seeks: `mpv = playhead - off`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExtendState {
-    /// The track the armed boundary lives on.
-    pub track: usize,
-    pub armed: Armed,
-    pub edge_pos: f64,
-    pub ripple: bool,
-    pub lo: f64,
-    pub hi: Option<f64>,
-    pub mat: Option<(f64, f64)>,
-    pub preview_off: f64,
-}
-
-/// Media-pool panel state: the selected row, the preview clock (asset
-/// seconds), and the timeline playhead to restore on close. A `Mode` variant
-/// so "pool is open" and its selection can't drift apart.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PoolState {
-    pub sel: usize,
-    pub pos: f64,
-    pub resume: f64,
-}
-
-/// Source in/out marks for one pooled asset. Session state; marks are keyed
-/// by asset id so switching rows never applies one file's range to another.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub(crate) struct PoolMarks {
-    pub in_at: Option<f64>,
-    pub out_at: Option<f64>,
-}
-
-/// One expectation's verdict from the last `:annotation check`: what the
-/// render said, and the timeline second its anchor starts at (the marker
-/// row's placement comes from the report, not from a second evaluation).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct CheckMark {
-    pub result: CheckResult,
-    pub start: f64,
-}
-
-/// A one-field transition length form, opened by `x`/`X` when the playhead
-/// is inside a blend. `frames` is the typed text (blank = keep `current`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct TransitionForm {
-    pub id: u32,
-    /// The blend's start (the action targets it).
-    pub start: f64,
-    pub kind: TransitionKind,
-    pub frames: String,
-    pub current: i64,
-}
-
-/// Effects-panel state: the clip whose effects are listed, the row under the
-/// cursor, and the open "add effect" form (if any). A `Mode` variant so
-/// "panel is open" and its target can't drift apart.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FxState {
-    pub clip: u32,
-    pub sel: usize,
-    pub form: Option<FxForm>,
-}
-
-/// A structured "add/edit effect" form: one string per parameter. The values
-/// are typed into pre-labelled fields (no shell-style flags in the TUI), then
-/// handed to `effect_from_args` — the same parser the CLI uses — so the
-/// required fields and neutral defaults can't drift.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FxForm {
-    pub kind: &'static str,
-    pub fields: Vec<FxField>,
-    pub focus: usize,
-    /// `Some(index)` when the form edits an existing effect in place;
-    /// `None` appends a new one.
-    pub editing: Option<usize>,
-    /// Scale only: keep the width/height ratio while typing (`a` toggles).
-    pub lock: bool,
-    /// The ratio to preserve when `lock` is on (`width / height`).
-    pub aspect: f64,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct FxField {
-    pub label: &'static str,
-    pub value: String,
-    /// The applied value while editing: shown beside the blank input and used
-    /// when the input is left blank.
-    pub previous: Option<String>,
-    pub kind: FieldKind,
-    /// The letter that focuses this field. `None` for text fields, which must
-    /// accept every letter as input.
-    pub key: Option<char>,
-}
-
-impl FxField {
-    /// The string to parse: what was typed, or the previous value while
-    /// editing with the input still blank.
-    fn effective(&self) -> &str {
-        let typed = self.value.trim();
-        if typed.is_empty() {
-            self.previous.as_deref().unwrap_or("")
-        } else {
-            typed
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum FieldKind {
-    /// Decimal (percentages, eq values; `-` is allowed).
-    Float,
-    /// A file path (any printable character).
-    Path,
-    /// An on/off option: space (or its jump key) toggles it.
-    Toggle,
-}
-
-/// Which two-key sequence is waiting for its second keystroke (`gg`, `dd`, `yy`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Pending {
-    None,
-    G,
-    D,
-    Y,
 }
 
 /// A session file's identity as we last saw it: modification time, length,

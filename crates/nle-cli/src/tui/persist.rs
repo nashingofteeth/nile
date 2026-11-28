@@ -106,7 +106,11 @@ pub(crate) fn reset_render_caches(app: &mut App) {
 /// preview. A **user** reload (`R`) keeps the live playhead; adopting a
 /// foreign write (`nile seek`, an edit in another window) also adopts that
 /// file's playhead.
-pub(crate) fn reload_project(app: &mut App, _player: &dyn Mpv, adopt_playhead: bool) -> anyhow::Result<()> {
+pub(crate) fn reload_project(
+    app: &mut App,
+    _player: &dyn Mpv,
+    adopt_playhead: bool,
+) -> anyhow::Result<()> {
     if app.project.is_remote() {
         app.project.refresh()?;
         app.active_track = app

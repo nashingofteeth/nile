@@ -23,7 +23,7 @@ use super::motion::secs;
 use super::panels::render;
 use super::{
     App, Mode, adopt_remote_change, open_import_fallback, persist_playhead, playhead_moved,
-    reload_project, watch_foreign, view_state,
+    reload_project, view_state, watch_foreign,
 };
 
 // ------------------------------------------------------------ event loop
