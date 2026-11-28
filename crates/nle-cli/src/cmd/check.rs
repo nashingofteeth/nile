@@ -11,7 +11,7 @@
 //! [`evaluate_with`] stays the pure verdict; this seam adds only the I/O-shaped
 //! parts (find the sidecar, locate the transcript store, pick the annotations).
 //! The rules a check follows — tolerances, blend sides, revision staleness,
-//! what counts as unverifiable — live in `nle-core/src/expect.rs`; the report
+//! what counts as unverifiable — live in `nle-core/src/expect/`; the report
 //! it reads is described in `docs/pitfalls/render-report.md`.
 
 use std::path::{Path, PathBuf};

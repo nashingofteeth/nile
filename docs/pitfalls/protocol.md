@@ -381,8 +381,8 @@ no `say!`/`println!`; logs go to stderr or `NLE_LOG`.
 
 ## Tests
 
-`crates/nle-protocol/tests/wire_{call,catalog,rpc,event,transport}.rs` split
-the old `wire.rs` by topic, sharing `tests/common/mod.rs`: `wire_call` pins
+`crates/nle-protocol/tests/wire_{call,catalog,rpc,event,transport}.rs`
+share `tests/common/mod.rs`: `wire_call` pins
 golden requests and omitted params, `wire_catalog` walks every action slot,
 `wire_rpc` the handler round trips and revision conflicts, `wire_event`
 notification ordering and replay, `wire_transport` envelopes, ids, parse

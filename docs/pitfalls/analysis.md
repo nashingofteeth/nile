@@ -1,7 +1,7 @@
 # Analysis sampling + sidecar contract
 
 Read before adding frame/audio sampling, an analyzer sidecar, or a CV-backed
-expectation. The **sampler** lives in `crates/nle-ffmpeg/src/sampling.rs`
+expectation. The **sampler** lives in `crates/nle-ffmpeg/src/sampling/`
 (`FrameSpec`/`AudioSpec`, `SampleCache`, RGB24/PCM); the **sidecar host and
 bundled analyzers** live in `crates/nle-cli/src/analysis/`, with products
 in `crates/nle-core/src/analysis.rs` (`ProductStore`, `a1-` addresses, the
@@ -19,7 +19,7 @@ key; filmstrip also the source span and dimensions) and the transcript store
   asset's own clock, plus shape/rate parameters. The caller maps timeline
   positions with `Clip::source_at` / `TimeMap` first, exactly as proxy
   segments are built.
-- `crates/nle-ffmpeg/src/sampling.rs` owns the argv builder, the packed bytes
+- `crates/nle-ffmpeg/src/sampling/` owns the argv builder, the packed bytes
   and the cache entry; it stays free of `.nile/` paths and project state.
   `SampleCache::new(root)` takes a caller directory; `nile analysis analyze`
   passes `cache_dir(project_path).join("analysis")`, creates a staging
@@ -368,7 +368,7 @@ uses empty stores, so it stays pure.
 
 ## Test plan
 
-Live in `sampling.rs`:
+Live in `sampling/`:
 - **Frame bytes:** a generated testsrc sampled at a grid → payload is exactly
   `frames × width × height × 3`, packed rows, expected RGB and dimensions.
 - **Times at 29.97:** grid times are `start + i/(30000/1001)` exactly; index

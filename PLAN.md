@@ -187,7 +187,7 @@ below.)
   in the *media* rate, so `speed = source_rate / media_rate` and source
   seconds = `frame / media_rate`. Validated on a real 26-min project (27
   clips: 26× 0.8008 + 1× 0.4004, total exactly 37538/24 s).
-- **Clip speed** (`timeline.rs`): `Clip.speed` (rational, default 1); timeline
+- **Clip speed** (`timeline/`): `Clip.speed` (rational, default 1); timeline
   duration = `(asset_out - asset_in) / speed`. `PROJECT_VERSION` → 4,
   `HISTORY_VERSION` → 7 (the `Atom` carries **exact** source times + speed, so
   undo/redo is bit-for-bit; an earlier frame-count form quantized source
@@ -635,7 +635,7 @@ shared by the TUI and agents — with no clipgen code present.
 
 ### 6. Analysis sampling + sidecar contract (sampling, sidecar, subject boxes and audio levels landed)
 
-- Landed: `nle-ffmpeg/src/sampling.rs` — `FrameSpec`/`AudioSpec`, packed
+- Landed: `nle-ffmpeg/src/sampling/` — `FrameSpec`/`AudioSpec`, packed
   RGB24/PCM, and a `SampleCache` keyed by version + params + canonical source
   + size/mtime, with offline lookup and atomic raw+meta writes.
   `docs/pitfalls/analysis.md` is the contract.
@@ -716,17 +716,20 @@ existing renders in `fixtures/`.
 
 ## Structural pass (2026-11-28)
 
-- `project.rs`, `main.rs`, `preview.rs` and `tui/mod.rs` are module trees
+- `project/`, `cli/`, `preview/` and `tui/` are module trees
   (`project/*`, `cli/*`, `preview/*`, `tui/{run,persist,helpers,state}.rs`);
   public paths and the CLI/`:cmd` grammar are unchanged.
-- `analysis.rs` and `cmd/{import,schedule,project}.rs` are module trees too
-  (`analysis/*`, `cmd/import/*`, `cmd/schedule/*`, `cmd/project/*`), split
-  domain-first with their four line-budget entries retired.
+- `analysis/`, `cmd/import/`, `cmd/schedule/`, `cmd/project/`, `serve/`,
+  `jobs/`, `proxy/`, `session/`, `expect/`, `timeline/`, `document/`,
+  `edit/{history,clip,trim}/`, `graph/`, `sampling/` and the
+  long test batteries are module trees, split domain-first; every Rust file
+  is now under 800 code lines.
 - `#![warn(missing_docs)]` is on `nle-core`, `nle-ffmpeg` and `nle-protocol`;
   the `nile` bin has no undocumented public surface.
 - `scripts/line-budget.sh` caps new Rust files at 800 code lines (blank and
-  `//` comments excluded), ratchets 33 grandfathered files, and ratchets
-  `AGENTS.md` at 315 total lines (target 250). CI and both check modes run it.
+  `//` comments excluded); after the split burn-down no Rust file is
+  grandfathered, and `AGENTS.md` is ratcheted at 315 total (target 250). CI
+  and both check modes run it.
 - `scripts/check.sh --quick` is the per-slice gate (fmt, shellcheck, clippy,
   rustdoc, tests, headless); the full gate, with release/install/demo, is
   still required before pushing/merging. The `behaviour` battery is eight

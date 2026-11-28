@@ -10,7 +10,7 @@ use super::{CheckOutcome, Ctx, failed, passed};
 
 /// Timeline ranges where the mix carries sound, matching the exporter: a
 /// clip whose asset probe reports audio, or a transition with at least one
-/// clip side carrying audio (a black side is silence, see `graph.rs`'s
+/// clip side carrying audio (a black side is silence, see `graph/`'s
 /// `acrossfade` inputs). Blends themselves stay video-only.
 fn audible_spans(project: &Project, sequence: u32) -> Vec<(Seconds, Seconds)> {
     let Some(sequence) = project.sequence(sequence) else {
