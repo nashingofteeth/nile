@@ -29,4 +29,3 @@ fn clap_action(argv: &[&str]) -> Action {
         .unwrap_or_else(|| panic!("{argv:?} is not an edit command"))
         .unwrap_or_else(|e| panic!("{argv:?}: {e}"))
 }
-

@@ -32,7 +32,6 @@ pub(crate) use track::TrackKindArg;
 mod sequence;
 pub(crate) use sequence::SequenceCmd;
 
-
 #[derive(Parser)]
 #[command(
     name = "nile",

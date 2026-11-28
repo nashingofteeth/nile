@@ -1,5 +1,5 @@
-use std::path::PathBuf;
 use clap::{Subcommand, ValueEnum};
+use std::path::PathBuf;
 
 /// Annotation subcommands.
 ///

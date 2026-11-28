@@ -240,7 +240,6 @@ fn every_action_is_reachable_from_the_cli() {
     assert!(seen.iter().all(|&s| s), "CLI-unreachable actions: {seen:?}");
 }
 
-
 #[test]
 fn cli_flags_map_to_the_expected_action() {
     let cmd = Cmd::Delete {

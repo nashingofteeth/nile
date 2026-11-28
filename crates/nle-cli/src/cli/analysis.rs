@@ -1,5 +1,5 @@
-use std::path::PathBuf;
 use clap::Subcommand;
+use std::path::PathBuf;
 
 /// Analysis-product subcommands.
 #[derive(Debug, Subcommand)]

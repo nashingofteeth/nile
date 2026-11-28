@@ -124,8 +124,8 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
     let mut seen = vec![false; nle_core::action::SLOTS];
     let mut check = |argv: &[&str], colon: &str| {
         let cli = clap_action(argv);
-        let catalog = nle_core::action::parse(colon, &defaults)
-            .unwrap_or_else(|e| panic!("{colon:?}: {e}"));
+        let catalog =
+            nle_core::action::parse(colon, &defaults).unwrap_or_else(|e| panic!("{colon:?}: {e}"));
         assert_eq!(cli, catalog, "{argv:?} and {colon:?} disagree");
         let slot = cli.slot();
         assert!(!seen[slot], "{argv:?} duplicates slot {slot}");

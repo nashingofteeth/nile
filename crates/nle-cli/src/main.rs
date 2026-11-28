@@ -72,9 +72,9 @@ pub(crate) use cli::{
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use clap::Parser;
 use nle_core::edit;
 use nle_core::{Seconds, parse_rate};
-use clap::Parser;
 use nle_ffmpeg::Encoder;
 #[cfg(test)]
 use nle_ffmpeg::RawProbe;

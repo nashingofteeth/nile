@@ -33,7 +33,6 @@ fn show_report_names_a_clips_effects() {
     assert!(report.contains("· fx: eq, lut"), "{report}");
 }
 
-
 /// The model counts tracks from 0; the message must speak the number
 /// you typed (1-based, like `v1`/`a1`).
 #[test]
