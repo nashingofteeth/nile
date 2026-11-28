@@ -1,0 +1,610 @@
+//! Deletes: clip, gap, range, transition-aware, and sync span removal.
+
+use super::*;
+
+#[test]
+fn range_delete_folds_the_new_neighbours() {
+    let mut p = fixture();
+    let a = p.media[0].id;
+    let clip = |id, in_, out| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(in_),
+            asset_out: Seconds::from_integer(out),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+
+    // [gap 1][clip #1][gap 1][clip #2]: deleting only clip #1 joins the two
+    // gaps; the model must never hold two adjacent Gap segments.
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        clip(1, 0, 2),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        clip(2, 2, 4),
+    ];
+    let batch = delete_range_on(&p, 0, 1, 1).unwrap();
+    assert!(batch.desc.contains("merged"), "{}", batch.desc);
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "{segs:?}");
+    assert!(matches!(&segs[0], Segment::Gap(g) if g.duration == Seconds::from_integer(2)));
+    assert!(matches!(&segs[1], Segment::Clip(c) if c.id == 2));
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 4);
+
+    // Two contiguous halves around the deleted middle clip merge back.
+    let mut p = fixture();
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![clip(1, 0, 2), clip(2, 2, 3), clip(3, 2, 5)];
+    let mut h = History::default();
+    let batch = delete_range_on(&p, 0, 1, 1).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 1, "{segs:?}");
+    assert!(
+        matches!(&segs[0], Segment::Clip(c) if c.id == 1 && c.asset_out == Seconds::from_integer(5))
+    );
+}
+
+#[test]
+fn dd_replaces_clip_with_gap_d_removes() {
+    let mut p = fixture();
+    let mut h = History::default();
+    // dd the first clip: a gap replaces it, fusing with the
+    // neighboring gap into one — end preserved
+    let batch = delete_under(&p, 1.0).unwrap();
+    assert!(batch.desc.contains("merged gaps"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    let track = p.timeline.video_track().unwrap();
+    assert_eq!(track.segments.len(), 2);
+    assert!(
+        matches!(&track.segments[0], Segment::Gap(g) if g.duration == Seconds::from_integer(3))
+    );
+    assert_eq!(p.timeline.end(), Seconds::from_integer(5), "end preserved");
+    h.undo(&mut p).unwrap();
+    assert_eq!(clip_ids(&p), vec![1, 2]);
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 3);
+
+    // D the clip: removed, timeline shrinks by 2
+    let batch = delete_ripple(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(clip_ids(&p), vec![2]);
+    // the trailing gap survives (tail size preserved): end = 1(gap) + 2(clip)
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(3),
+        "shrunk by the clip only"
+    );
+
+    // D the gap (re-inserted by undo? no — fresh fixture): D on a gap
+    // shrinks the timeline by the gap's length
+    let mut p2 = fixture();
+    let batch = delete_ripple(&p2, 2.5).unwrap(); // the 1s gap
+    h.apply(&mut p2, batch, 0).unwrap();
+    assert_eq!(
+        clip_by_id(&p2, 2).duration(),
+        Seconds::from_integer(2),
+        "spans intact"
+    );
+    assert_eq!(p2.timeline.end(), Seconds::from_integer(4), "shrunk by 1");
+}
+
+#[test]
+fn dd_on_trailing_gap_removes_it() {
+    let mut p = fixture();
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Gap(Gap {
+            duration: Seconds::from_integer(3),
+        })); // trailing [5..8)
+    let mut h = History::default();
+    let batch = delete_under(&p, 6.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(p.timeline.end(), Seconds::from_integer(5), "tail gone");
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.timeline.end(), Seconds::from_integer(8));
+}
+
+#[test]
+fn d_on_gap_between_matching_clips_rejoins_them() {
+    // [Clip #1 [0..2) src 1..3] [Gap 1] [Clip #5 [3..5) src 3..5]:
+    // contiguous halves of one source range.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip {
+            id: 1,
+            asset: a,
+            asset_in: Seconds::from_integer(1),
+            asset_out: Seconds::from_integer(3),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Clip(Clip {
+            id: 5,
+            asset: a,
+            asset_in: Seconds::from_integer(3),
+            asset_out: Seconds::from_integer(5),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+    ];
+    let mut h = History::default();
+    let batch = delete_ripple(&p, 2.5).unwrap();
+    assert!(batch.desc.contains("merged clips #1+#5"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    // one clip, earlier id, whole source range
+    assert_eq!(clip_ids(&p), vec![1]);
+    let c = clip_by_id(&p, 1);
+    assert_eq!(c.asset_in, Seconds::from_integer(1));
+    assert_eq!(c.asset_out, Seconds::from_integer(5));
+    assert_eq!(p.timeline.end(), Seconds::from_integer(4));
+    h.undo(&mut p).unwrap();
+    assert_eq!(clip_ids(&p), vec![1, 5]);
+    assert_eq!(p.timeline.end(), Seconds::from_integer(5));
+}
+
+#[test]
+fn d_on_gap_between_unrelated_clips_leaves_both() {
+    let mut p = fixture(); // clip #1 src 1..3, clip #2 src 0..2: not contiguous
+    let mut h = History::default();
+    let batch = delete_ripple(&p, 2.5).unwrap();
+    assert!(!batch.desc.contains("merged"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(clip_ids(&p), vec![1, 2]);
+    assert_eq!(p.timeline.end(), Seconds::from_integer(4));
+    h.undo(&mut p).unwrap();
+    assert_eq!(clip_ids(&p), vec![1, 2]);
+}
+
+#[test]
+fn dd_clip_between_gaps_merges_into_one() {
+    // [Gap 2] [Clip #1 dur 2] [Gap 3]: dd the clip.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(2),
+        }),
+        Segment::Clip(Clip {
+            id: 1,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(3),
+        }),
+    ];
+    let mut h = History::default();
+    let batch = delete_under(&p, 3.0).unwrap();
+    assert!(batch.desc.contains("merged gaps"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    let track = p.timeline.video_track().unwrap();
+    assert_eq!(track.segments.len(), 1);
+    assert!(
+        matches!(&track.segments[0], Segment::Gap(g) if g.duration == Seconds::from_integer(7))
+    );
+    assert_eq!(p.timeline.end(), Seconds::from_integer(7), "end preserved");
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 3);
+    assert_eq!(clip_ids(&p), vec![1]);
+}
+
+#[test]
+fn d_on_clip_between_gaps_merges_the_gaps() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Clip(Clip {
+            id: 1,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    let mut h = History::default();
+    let batch = delete_ripple(&p, 2.0).unwrap();
+    assert!(batch.desc.contains("merged gaps"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    let track = p.timeline.video_track().unwrap();
+    assert_eq!(track.segments.len(), 1);
+    assert!(
+        matches!(&track.segments[0], Segment::Gap(g) if g.duration == Seconds::from_integer(2))
+    );
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(2),
+        "shrunk by the clip"
+    );
+    h.undo(&mut p).unwrap();
+    assert_eq!(clip_ids(&p), vec![1]);
+}
+
+#[test]
+fn range_delete_restores_boundary_transition_handles() {
+    let mut p = clip_pair(); // [C1 0..3][C2 0..3]
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let before = p.timeline.video_track().unwrap().segments.clone();
+    assert_eq!(before.len(), 3, "{before:?}");
+
+    // Deleting [C1, transition] restores C2's trimmed head.
+    let batch = delete_range_on(&p, 0, 0, 1).unwrap();
+    assert!(batch.desc.contains("through transitions"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 1, "{segs:?}");
+    assert!(matches!(
+        &segs[0],
+        Segment::Clip(c) if c.asset_in == Seconds::from_integer(0)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+    h.undo(&mut p).unwrap();
+    assert_eq!(
+        p.timeline.video_track().unwrap().segments,
+        before,
+        "one undo restores the whole track"
+    );
+}
+
+#[test]
+fn range_delete_of_only_a_transition_keeps_dd_semantics() {
+    let mut p = clip_pair();
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let batch = delete_range_on(&p, 0, 1, 1).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "{segs:?}");
+    assert!(matches!(
+        &segs[0],
+        Segment::Clip(c) if c.asset_out == Seconds::from_integer(3)
+    ));
+    assert!(matches!(
+        &segs[1],
+        Segment::Clip(c) if c.asset_in == Seconds::from_integer(0)
+    ));
+}
+
+#[test]
+fn range_delete_through_transition_and_neighbour_keeps_the_other_handle() {
+    let mut p = clip_pair();
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    // [transition, C2] leaves C1 with its tail restored.
+    let batch = delete_range_on(&p, 0, 1, 2).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 1, "{segs:?}");
+    assert!(matches!(
+        &segs[0],
+        Segment::Clip(c) if c.asset_out == Seconds::from_integer(3)
+    ));
+}
+
+fn transitioned_pair() -> Project {
+    let mut p = clip_pair();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    History::default().apply(&mut p, batch, 0).unwrap();
+    p
+}
+
+#[test]
+fn deleting_a_clip_beside_a_transition_removes_the_blend_and_restores_the_other_side() {
+    let mut p = transitioned_pair(); // [C1 0..2][T][C2 3..5]
+    let mut h = History::default();
+    let batch = delete_clip_by_id_on(&p, 0, 1).unwrap();
+    assert!(batch.desc.contains("adjacent transition"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "{segs:?}");
+    assert!(matches!(&segs[0], Segment::Gap(g) if g.duration == Seconds::from_integer(2)));
+    assert!(matches!(
+        &segs[1],
+        Segment::Clip(c) if c.asset_in == Seconds::from_integer(0)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 3);
+}
+
+#[test]
+fn ripple_deleting_a_clip_beside_a_transition_restores_the_other_side() {
+    let mut p = transitioned_pair();
+    let mut h = History::default();
+    let batch = delete_ripple_on(&p, 0, 0.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 1, "{segs:?}");
+    assert!(matches!(
+        &segs[0],
+        Segment::Clip(c) if c.asset_in == Seconds::from_integer(0)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+}
+
+#[test]
+fn deleting_a_gap_beside_a_transition_restores_the_clip_side() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip {
+            id: 1,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(3),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    // The transition is between the clip and the gap; deleting the gap
+    // removes it and gives the clip its tail back.
+    let batch = delete_ripple_on(&p, 0, 3.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 1, "{segs:?}");
+    assert!(matches!(
+        &segs[0],
+        Segment::Clip(c) if c.asset_in == Seconds::from_integer(0)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+}
+
+#[test]
+fn deleting_the_right_clip_beside_a_transition_restores_the_left_tail() {
+    let mut p = transitioned_pair(); // [C1 0..2][T][C2 3..5]
+    let mut h = History::default();
+    let batch = delete_clip_by_id_on(&p, 0, 2).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "{segs:?}");
+    assert!(matches!(
+        &segs[0],
+        Segment::Clip(c) if c.asset_in == Seconds::from_integer(0)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+    assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(2)));
+}
+
+#[test]
+fn deleting_the_right_clip_beside_a_transition_with_ripple_restores_the_left_tail() {
+    let mut p = transitioned_pair(); // [C1 0..2][T][C2 3..5]
+    let mut h = History::default();
+    let batch = delete_ripple_on(&p, 0, 4.0).unwrap();
+    assert!(batch.desc.contains("through transitions"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 1, "{segs:?}");
+    assert!(matches!(
+        &segs[0],
+        Segment::Clip(c) if c.asset_in == Seconds::from_integer(0)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+    assert_eq!(p.timeline.end(), Seconds::from_integer(3));
+}
+
+#[test]
+fn deleting_both_sides_of_a_transition_removes_the_blend() {
+    let mut p = transitioned_pair(); // [C1 0..2][T][C2 3..5]
+    let before = p.timeline.video_track().unwrap().segments.clone();
+    let mut h = History::default();
+    // The range covers both sides and the blend between them, so it must take
+    // the transition-aware path, not a generic removal that happens to leave
+    // the track empty.
+    let batch = delete_range_on(&p, 0, 0, 2).unwrap();
+    assert!(batch.desc.contains("through transitions"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(
+        p.timeline.video_track().unwrap().segments.is_empty(),
+        "both clips and the blend are gone"
+    );
+    assert_eq!(p.timeline.end(), Seconds::from_integer(0));
+    h.undo(&mut p).unwrap();
+    assert_eq!(
+        p.timeline.video_track().unwrap().segments,
+        before,
+        "one undo restores the whole track"
+    );
+}
+
+// `blend_index_at` falls back to the last segment only when that segment *is*
+// a blend; a clip (or gap) ending at the timeline end must not masquerade as
+// one just because `index_at` is half-open.
+
+#[test]
+fn a_lookup_at_the_end_of_a_clip_ending_timeline_finds_no_transition() {
+    let p = transitioned_pair(); // [C1 0..2][T 2..3][C2 3..5]
+    assert_eq!(
+        p.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(5)
+    );
+    assert!(
+        transition_at(&p, 0, 5.0).unwrap().is_none(),
+        "the last segment is a clip, so the timeline end is not inside a blend"
+    );
+}
+
+// The sync-ripple half: cut a time span out of another track, keep the
+// outside material, and give the split-off right piece a fresh id.
+
+#[test]
+fn remove_span_cuts_a_clip_and_allocates_a_fresh_id() {
+    let p = fixture();
+    let mut next = Some(50);
+    let batch = remove_span_on(&p, 0, Seconds::new(1, 2), Seconds::new(7, 2), &mut next).unwrap();
+    let mut q = p.clone();
+    let mut h = History::default();
+    h.apply(&mut q, batch, 0).unwrap();
+    let segs = &q.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "{segs:?}");
+    assert_eq!(
+        q.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(2)
+    );
+    assert!(
+        matches!(&segs[0], Segment::Clip(c) if c.id == 1 && c.duration() == Seconds::new(1, 2))
+    );
+    assert!(matches!(&segs[1], Segment::Clip(c) if c.id == 51 && c.asset_in == Seconds::new(1, 2)));
+}
+
+#[test]
+fn remove_span_merges_the_gap_ends() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(10),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    // A gap inside the clip is not possible; use a track that is one long gap.
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Gap(Gap {
+        duration: Seconds::from_integer(4),
+    })];
+    let mut next = Some(50);
+    let batch = remove_span_on(
+        &p,
+        0,
+        Seconds::from_integer(1),
+        Seconds::from_integer(3),
+        &mut next,
+    )
+    .unwrap();
+    let mut q = p.clone();
+    let mut h = History::default();
+    h.apply(&mut q, batch, 0).unwrap();
+    let segs = &q.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 1, "the two gap ends merge: {segs:?}");
+    assert!(matches!(&segs[0], Segment::Gap(g) if g.duration == Seconds::from_integer(2)));
+}
+
+#[test]
+fn remove_span_refuses_a_transition_edge() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id, ain: i64, aout: i64| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2), clip(2, 2, 4)];
+    let batch = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let tr = p.timeline.video_track().unwrap();
+    let ti = tr
+        .segments
+        .iter()
+        .position(|s| matches!(s, Segment::Transition(_)))
+        .unwrap();
+    let start = tr.start_of(ti);
+    let end = start + tr.segments[ti].duration();
+    let mut next = Some(50);
+    assert!(matches!(
+        remove_span_on(&p, 0, start + Seconds::new(1, 30), end, &mut next),
+        Err(EditError::Transition)
+    ));
+}
