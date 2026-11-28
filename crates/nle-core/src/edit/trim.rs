@@ -24,32 +24,44 @@ fn fps(project: &Project) -> Seconds {
     project.fps.unwrap_or_else(|| Seconds::from_integer(30))
 }
 
+/// `i` — trim the in-point of the clip ending at the playhead on the first
+/// video track, leaving the trimmed material as a gap.
 pub fn trim_in(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     trim_in_on(project, video_track_index(project)?, playhead)
 }
 
+/// `o` — trim the out-point of the clip starting at the playhead on the first
+/// video track, leaving the trimmed material as a gap.
 pub fn trim_out(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     trim_out_on(project, video_track_index(project)?, playhead)
 }
 
+/// Whether the playhead sits in a gap on the first video track (false when
+/// there is no video track).
 pub fn is_gap_at(project: &Project, playhead: f64) -> bool {
     video_track_index(project)
         .map(|ti| is_gap_at_on(project, ti, playhead))
         .unwrap_or(false)
 }
 
+/// Move the in-edge of the gap at the playhead left, rippling followers.
 pub fn ripple_gap_in(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     ripple_gap_in_on(project, video_track_index(project)?, playhead)
 }
 
+/// Move the out-edge of the gap at the playhead left, rippling followers.
 pub fn ripple_gap_out(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     ripple_gap_out_on(project, video_track_index(project)?, playhead)
 }
 
+/// `I` — ripple trim of the in-point: followers slide left by the amount
+/// trimmed.
 pub fn trim_in_ripple(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     trim_in_ripple_on(project, video_track_index(project)?, playhead)
 }
 
+/// `O` — ripple trim of the out-point: followers slide left by the amount
+/// trimmed.
 pub fn trim_out_ripple(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     trim_out_ripple_on(project, video_track_index(project)?, playhead)
 }

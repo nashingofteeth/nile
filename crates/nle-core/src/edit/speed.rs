@@ -10,6 +10,10 @@ use super::effects::adjacent_transitions;
 use super::util::{at_least_a_frame, track_at, video_track_index};
 use super::{Batch, EditError, EditOp};
 
+/// Set clip `clip_id`'s speed on `track` to `requested` (a rational rate, 1 =
+/// normal). The timeline span becomes source / rate, followers ripple, and any
+/// transition side the clip owns is retimed with it. A non-positive rate is
+/// refused.
 pub fn set_speed_on(
     project: &Project,
     track: usize,
@@ -180,6 +184,7 @@ pub fn set_speed_on(
     Ok(Batch { ops, desc })
 }
 
+/// Set a clip's speed on the first video track. See [`set_speed_on`].
 pub fn set_speed(project: &Project, clip_id: u32, speed: Seconds) -> Result<Batch, EditError> {
     set_speed_on(project, video_track_index(project)?, clip_id, speed)
 }

@@ -72,106 +72,164 @@ pub const MAX_HISTORY: usize = 100;
 /// the subject-box analysis check payload.
 pub const HISTORY_VERSION: u32 = 25;
 
+/// Why an edit could not be applied.
 #[derive(Debug, Error)]
 pub enum EditError {
+    /// No clip with that id on the addressed track.
     #[error("clip #{0} not found")]
     ClipNotFound(u32),
+    /// The 0-based track index is out of range.
     #[error("no track #{0}")]
     TrackNotFound(usize),
+    /// No segment at that 0-based index within the track.
     #[error("no segment at index {0}")]
     SegmentNotFound(usize),
+    /// The addressed segment is a blend, which cannot be split/trimmed.
     #[error("a transition can't be split or trimmed — remove it (dd) instead")]
     Transition,
+    /// The playhead lies inside a blend, where a paste is ambiguous.
     #[error("can't paste inside a transition — move the playhead to a clip or gap")]
     PasteTransition,
+    /// `--percent` was given but no blend exists at the playhead.
     #[error("no transition at {0} — --percent only retimes an existing blend")]
     NoTransition(String),
+    /// A fade's black side has no clip to trim through.
     #[error("a fade's black side has no clip to trim through")]
     NoClipSide,
+    /// A trim would leave a blend without one of its handles.
     #[error("transition #{id} can't absorb the trim — {detail}")]
-    BlendNoHandle { id: u32, detail: String },
+    BlendNoHandle {
+        /// Id of the blend.
+        id: u32,
+        /// Why the blend cannot absorb the trim.
+        detail: String,
+    },
+    /// Effects are video-only.
     #[error("effects apply to video clips — that track is audio")]
     EffectsNeedVideo,
+    /// The effect payload failed its own validation.
     #[error("effect is invalid: {0}")]
     InvalidEffect(&'static str),
+    /// The clip carries no effects to address.
     #[error("clip #{0} has no effects")]
     NoEffects(u32),
+    /// No effect at that 0-based position on the clip.
     #[error("clip #{0} has no effect #{1}")]
     EffectNotFound(u32, usize),
+    /// The clip already carries one of that effect kind.
     #[error("clip #{0} already has a {1} effect — edit that row instead")]
     DuplicateEffect(u32, &'static str),
+    /// Transitions are video-only.
     #[error("transitions apply to video tracks — that track is audio")]
     TransitionsNeedVideo,
+    /// The operation needs the playhead inside a gap.
     #[error("playhead is not in a gap")]
     NoGap,
+    /// The operation needs the playhead on a clip.
     #[error("no clip at that position — it is in a gap")]
     NoClip,
+    /// A note cannot anchor to a blend.
     #[error("a note can't anchor to a blend — move the playhead onto a clip")]
     AnnotationBlend,
+    /// An annotation range is empty or reversed.
     #[error("an annotation range must end after it starts")]
     AnnotationRange,
+    /// No segment at the addressed position.
     #[error("no segment at that position — the timeline is empty or the position is outside it")]
     NoSegment,
+    /// The playhead is already on a segment edge, so there is nothing to trim.
     #[error("nothing to trim at {0} — the playhead is on a segment edge")]
     NothingToTrim(String),
+    /// The edit would leave a segment shorter than one frame.
     #[error("result would be shorter than one frame")]
     TooShort,
+    /// The edit would exceed the given timeline length in seconds.
     #[error("that would make the timeline longer than {0} s")]
     TooLong(i64),
+    /// A speed rate must be positive; the string is the offending value.
     #[error("speed must be positive (got {0})")]
     BadSpeed(String),
+    /// The clip cannot extend past the end of its asset.
     #[error("cannot extend clip #{id} — no source after {out} (asset ends at {duration})")]
     BeyondAsset {
+        /// Id of the clip.
         id: u32,
+        /// The requested source out-point.
         out: String,
+        /// The asset's duration.
         duration: String,
     },
+    /// The clip cannot extend before the start of its asset.
     #[error("cannot extend clip #{id} — needs {needed} of source before its in-point ({ain})")]
     BeforeAsset {
+        /// Id of the clip.
         id: u32,
+        /// How much extra source the extension needs.
         needed: String,
+        /// The clip's current source in-point.
         ain: String,
     },
+    /// A batch of actions was empty.
     #[error("a batch needs at least one action")]
     EmptyBatch,
+    /// The action was rejected by a remote session; the string explains.
     #[error("remote session: {0}")]
     Remote(String),
+    /// Undo/redo cannot be nested inside a batch.
     #[error("undo/redo cannot be part of a batch")]
     BatchUndoRedo,
+    /// The undo stack is empty.
     #[error("nothing to undo")]
     NothingToUndo,
+    /// The redo stack is empty.
     #[error("nothing to redo")]
     NothingToRedo,
+    /// The register holds nothing to paste.
     #[error("the yank register is empty — yank a segment first")]
     RegisterEmpty,
+    /// The register's asset is not in this project's pool.
     #[error("the register was yanked from a different project — {0} is not in this pool")]
     RegisterForeign(String),
+    /// The register holds a range; it needs a range paste.
     #[error("the register holds a range — paste it with visual p or :paste --range")]
     RangeRegister,
+    /// Removing the sole video track is refused.
     #[error("can't remove the only video track")]
     LastVideoTrack,
+    /// The extend operation refused for the given reason.
     #[error("{0}")]
     Extend(String),
+    /// The persisted history no longer applies to the project.
     #[error("history entry does not apply: {0}")]
     History(String),
+    /// The annotation belongs to another sequence.
     #[error("annotation #{0} belongs to sequence #{1} — switch to it first")]
     AnnotationSequence(u32, u32),
+    /// A crop keyframe was added before any crop effect exists.
     #[error("add a crop first — `effect crop --x …`")]
     NoCropEffect,
+    /// A crop keyframe lies outside the clip.
     #[error("a crop key must be inside the clip")]
     CropKeyOutside,
+    /// The crop's y inset leaves no room for the keyframe height.
     #[error("crop y leaves no room for a keyframe height")]
     CropKeyHeight,
+    /// The crop has keys and the operation would discard them.
     #[error("crop has keyframes — add a key with --at, or clear it first")]
     CropKeysWouldBeLost,
+    /// A keyframed crop must be the clip's only effect.
     #[error("a keyframed crop must be the only effect on clip #{0}")]
     KeyedCropExclusive(u32),
+    /// A keyframed crop cannot sit beside a transition.
     #[error("a keyframed crop can't sit beside a transition (clip #{0})")]
     KeyedCropTransition(u32),
+    /// The timeline has no frame rate yet (no clips imported).
     #[error("no frame rate set — add a clip first")]
     NoFps,
+    /// The timeline model rejected the change.
     #[error(transparent)]
     Timeline(#[from] TimelineError),
+    /// The project model rejected the change.
     #[error(transparent)]
     Project(#[from] ProjectError),
 }
@@ -184,22 +242,37 @@ pub enum EditError {
 /// here cannot break old sidecars.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditOp {
+    /// Insert `segment` at `index`, splitting whatever sits there.
     Insert {
+        /// 0-based track index.
         track: usize,
+        /// 0-based position in the track's segment list.
         index: usize,
+        /// The segment to insert.
         segment: Segment,
     },
+    /// Remove the segment at `index`.
+    ///
     /// The embedded segment is the removed snapshot (its inverse re-adds it).
     Remove {
+        /// 0-based track index.
         track: usize,
+        /// 0-based position in the track's segment list.
         index: usize,
+        /// The removed segment, kept as the undo snapshot.
         segment: Segment,
     },
+    /// Replace the segment at `index` with `after`.
+    ///
     /// `before` is the safety snapshot: applying verifies it's still there.
     Replace {
+        /// 0-based track index.
         track: usize,
+        /// 0-based position in the track's segment list.
         index: usize,
+        /// The expected current segment.
         before: Segment,
+        /// The segment to install.
         after: Segment,
     },
 }
@@ -296,6 +369,7 @@ impl EditOp {
 /// Runtime-only (see `EditOp`): the persisted form is `Change`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Batch {
+    /// The ops, applied in order and undone in reverse.
     pub ops: Vec<EditOp>,
     /// Human description, shown in the TUI message line.
     pub desc: String,

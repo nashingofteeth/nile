@@ -31,18 +31,22 @@ fn fps(project: &Project) -> Seconds {
     project.fps.unwrap_or_else(|| Seconds::from_integer(30))
 }
 
+/// `s` — split the clip under the playhead on the first video track.
 pub fn split(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     split_on(project, video_track_index(project)?, playhead)
 }
 
+/// `p` — replace-paste the clipboard onto the first video track.
 pub fn paste(project: &Project, snapshot: &Segment, playhead: f64) -> Result<Batch, EditError> {
     paste_on(project, video_track_index(project)?, snapshot, playhead)
 }
 
+/// `_` — insert `frames` of gap at the playhead on the first video track.
 pub fn insert_gap(project: &Project, playhead: f64, frames: i64) -> Result<Batch, EditError> {
     insert_gap_on(project, video_track_index(project)?, playhead, frames)
 }
 
+/// `P` — ripple-paste the clipboard onto the first video track.
 pub fn paste_ripple(
     project: &Project,
     snapshot: &Segment,

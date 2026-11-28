@@ -12,6 +12,8 @@ use super::trim::{ripple_gap_in_on, trim_or_absorb_head, trim_or_absorb_tail};
 use super::util::{secs_f64, segment_note, snap, source_span, stamp, track_at, video_track_index};
 use super::{Batch, EditError, EditOp};
 
+/// `E` — extend an armed clip's head/tail outward on the first video track,
+/// growing the timeline instead of overwriting neighbours.
 pub fn extend_edge(
     project: &Project,
     clip_id: u32,
@@ -27,10 +29,13 @@ pub fn extend_edge(
     )
 }
 
+/// Lengthen the trailing gap on the first video track to reach the playhead.
 pub fn extend_gap_end(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     extend_gap_end_on(project, video_track_index(project)?, playhead)
 }
 
+/// Move the gap at `index`'s tail to the playhead on the first video track;
+/// `ripple` shifts the followers instead of overwriting them.
 pub fn extend_gap_tail(
     project: &Project,
     index: usize,
@@ -46,6 +51,8 @@ pub fn extend_gap_tail(
     )
 }
 
+/// Move the gap at `index`'s head to the playhead on the first video track;
+/// `ripple` shifts the followers instead of overwriting them.
 pub fn extend_gap_head(
     project: &Project,
     index: usize,
@@ -61,6 +68,8 @@ pub fn extend_gap_head(
     )
 }
 
+/// `e` — extend an armed clip's head/tail outward on the first video track,
+/// absorbing the neighbours the span covers.
 pub fn absorb_outward(
     project: &Project,
     clip_id: u32,
