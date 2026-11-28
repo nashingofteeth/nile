@@ -95,7 +95,9 @@ pub fn set_speed_on(
     if let Some(a) = adjacent.iter().find(|a| a.outgoing) {
         after.asset_out = source_time(a.outer, speed, -a.dur);
     }
-    if let Some(ratio) = checked_div(&c.duration(), &after.duration()) {
+    // A key stays on its source frame: timeline position is source/speed, so
+    // the retime maps t -> t * new_duration / old_duration.
+    if let Some(ratio) = checked_div(&after.duration(), &c.duration()) {
         after.scale_crop_keys(ratio);
     }
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::time::Seconds;
-use crate::timeline::{Clip, Gap, Segment};
+use crate::timeline::{Clip, CropKey, Effect, Gap, Segment};
 
 #[test]
 fn speed_change_always_ripples() {
@@ -226,4 +226,56 @@ fn set_speed_lands_the_duration_on_the_frame_grid() {
     assert_eq!(frames(c.duration()), 129);
     assert_eq!(c.asset_out, Seconds::from_integer(3));
     assert_eq!(c.speed, Seconds::new(30, 43));
+}
+
+#[test]
+fn a_speed_change_keeps_crop_keys_on_their_source_frames() {
+    // Source frame 1.0 s lives at timeline 1.0 s at 1x; a retime must move
+    // the key to source/speed, not scale it by old/new.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(2),
+        speed: Seconds::from_integer(1),
+        effects: vec![Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            keys: vec![CropKey {
+                at: Seconds::from_integer(1),
+                x: 0.0,
+                y: 0.0,
+                w: 50.0,
+                h: 50.0,
+            }],
+        }],
+    })];
+    let mut h = History::default();
+
+    // 2x: 2 s of source becomes 1 s of timeline; the key moves to 0.5 s.
+    let batch = set_speed(&p, 1, Seconds::from_integer(2)).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let c = clip_by_id(&p, 1);
+    assert_eq!(c.duration(), Seconds::from_integer(1));
+    let Effect::Crop { keys, .. } = &c.effects[0] else {
+        panic!("expected the crop")
+    };
+    assert_eq!(keys[0].at, Seconds::new(1, 2));
+
+    // 0.5x: the same source frame is now at 2.0 s.
+    let batch = set_speed(&p, 1, Seconds::new(1, 2)).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let c = clip_by_id(&p, 1);
+    assert_eq!(c.duration(), Seconds::from_integer(4));
+    let Effect::Crop { keys, .. } = &c.effects[0] else {
+        panic!("expected the crop")
+    };
+    assert_eq!(keys[0].at, Seconds::from_integer(2));
 }
