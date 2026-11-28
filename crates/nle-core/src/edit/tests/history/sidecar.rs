@@ -1,0 +1,279 @@
+//! The sidecar: paths, versioning, and round-trips across a reload.
+
+use super::*;
+
+#[test]
+fn sidecar_path_maps_beside_the_project() {
+    assert_eq!(
+        Histories::sidecar_path(Path::new("nile.json")),
+        PathBuf::from(".nile/nile/history.json")
+    );
+    // A project without an extension still gets a state directory.
+    assert_eq!(
+        Histories::sidecar_path(Path::new("dir/proj")),
+        PathBuf::from("dir/.nile/proj/history.json")
+    );
+}
+
+#[test]
+fn an_old_adjacent_history_is_copied_into_the_state_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("nile.json");
+    let legacy = dir.path().join("nile.history.json");
+    save(&History::default(), &legacy);
+    let loaded = Histories::load_project(&project).unwrap();
+    assert_eq!(loaded.get(SEQ).unwrap().depth(), 0);
+    assert!(
+        Histories::sidecar_path(&project).exists(),
+        "the legacy sidecar is copied into .nile/<stem>/"
+    );
+    assert!(legacy.exists(), "the old file is left for safety");
+}
+
+#[test]
+fn sidecar_round_trips_both_stacks() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let batch = split(&p, 4.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let batch = trim_in(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    h.undo(&mut p).unwrap(); // done=[split], undone=[trim]
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains(&format!("\"version\": {HISTORY_VERSION}")),
+        "{text}"
+    );
+    // Both stacks persist: `nile redo` runs in its own process, so a
+    // session-only redo stack would be permanently empty.
+    assert!(text.contains("undone"), "{text}");
+    assert!(!text.contains("30/1"), "{text}");
+
+    let mut loaded = load(&path);
+    assert!(loaded.can_undo());
+    assert!(loaded.can_redo());
+    let mut q = p.clone();
+    loaded.redo(&mut q).unwrap(); // the trim reapplies
+    assert_eq!(clip_ids(&q), vec![1, 2, 3]);
+    // and both entries still undo, newest first
+    loaded.undo(&mut q).unwrap();
+    loaded.undo(&mut q).unwrap(); // the split undoes
+    assert_eq!(clip_ids(&q), vec![1, 2]);
+}
+
+#[test]
+fn the_sidecar_keys_stacks_by_sequence() {
+    let mut p = fixture();
+    let mut first = History::default();
+    let batch = split(&p, 4.0).unwrap();
+    first.apply(&mut p, batch, 0).unwrap();
+    let mut second = History::default();
+    let batch = split(&p, 1.0).unwrap();
+    second.apply(&mut p, batch, 0).unwrap();
+    let mut all = Histories::default();
+    all.set(1, first);
+    all.set(2, second);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    all.save(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"stacks\""), "{text}");
+    assert!(text.contains("\"1\""), "{text}");
+    assert!(text.contains("\"2\""), "{text}");
+
+    let loaded = Histories::load(&path).unwrap();
+    assert_eq!(loaded.get(1).unwrap().depth(), 1);
+    assert_eq!(loaded.get(2).unwrap().depth(), 1);
+    assert!(loaded.get(3).is_none());
+}
+
+#[test]
+fn a_v16_sidecar_is_rejected_not_misread() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.json");
+    std::fs::write(&path, "{\"version\": 16, \"done\": [], \"undone\": []}").unwrap();
+    assert!(Histories::load(&path).is_err());
+}
+
+#[test]
+fn a_group_round_trips_through_the_sidecar() {
+    let mut p = fixture();
+    let before = p.clone();
+    let mut h = History::default();
+    let batch = split(&p, 4.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let batch = trim_in(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    h.group_newest(2, "batch".into(), 0).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+    let mut loaded = load(&path);
+    assert_eq!(loaded.depth(), 1);
+    loaded.undo(&mut p).unwrap();
+    assert_eq!(without_revision(&p), without_revision(&before));
+}
+
+#[test]
+fn asset_removal_sidecar_round_trips() {
+    let mut p = fixture();
+    let (spare, _) = p
+        .add_asset("/media/spare.mp4".into(), probe_report("5"))
+        .expect("asset");
+    let mut h = History::default();
+    h.remove_asset(&mut p, spare, 0).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"kind\": \"assets\""), "{text}");
+
+    let mut h2 = load(&path);
+    let mut p2 = p.clone();
+    h2.undo(&mut p2).unwrap();
+    assert!(p2.asset(spare).is_some(), "asset restored after reload");
+}
+
+#[test]
+fn corrupt_and_foreign_sidecars_start_fresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("bad.json");
+    std::fs::write(&bad, "not json").unwrap();
+    assert!(Histories::load(&bad).is_err());
+
+    // v2 stored raw op shapes: rejected, never misread
+    let old = dir.path().join("old.json");
+    std::fs::write(&old, "{\"version\": 2, \"done\": [], \"undone\": []}").unwrap();
+    assert!(Histories::load(&old).is_err());
+    assert!(
+        History::restore(HistoryState {
+            done: vec![],
+            undone: vec![],
+        })
+        .depth()
+            == 0
+    );
+
+    // A corrupt rational (zero denominator) is rejected at parse time —
+    // as raw speed_num/speed_den it reached `Ratio::new` and panicked on
+    // the first undo instead.
+    let mut p = fixture();
+    let mut h = History::default();
+    let batch = split(&p, 4.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let good = dir.path().join("good.json");
+    save(&h, &good);
+    let text = std::fs::read_to_string(&good).unwrap();
+    let bad = dir.path().join("denom.json");
+    std::fs::write(
+        &bad,
+        text.replace("\"speed\": \"1/1\"", "\"speed\": \"5/0\""),
+    )
+    .unwrap();
+    assert!(Histories::load(&bad).is_err());
+}
+
+#[test]
+fn provenance_round_trips_through_the_sidecar() {
+    let mut p = fixture();
+    let mut h = History::default();
+    h.set_actor(Actor::Analysis("sampler".into()));
+    let batch = split(&p, 4.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let before = h.state().done.last().unwrap().provenance().clone();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+    let loaded = load(&path);
+    let after = loaded.state().done.last().unwrap().provenance().clone();
+    assert_eq!(after, before);
+    assert!(matches!(
+        after.actor,
+        Actor::Analysis(name) if name == "sampler"
+    ));
+}
+
+#[test]
+fn annotation_history_sidecar_round_trips() {
+    use crate::annotation::{Anchor, AnnotationKind, SourceRef};
+
+    let mut p = fixture();
+    let mut h = History::default();
+    h.add_annotation(
+        &mut p,
+        1,
+        AnnotationKind::Note {
+            text: "check the cut".into(),
+        },
+        Anchor::Source {
+            source: SourceRef::Asset { id: 1 },
+            time: Seconds::new(5, 2),
+        },
+        0,
+    )
+    .unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"sequence\": 1"), "{text}");
+    assert!(text.contains("check the cut"), "{text}");
+
+    let mut loaded = load(&path);
+    let mut q = p.clone();
+    loaded.undo(&mut q).unwrap();
+    assert!(q.annotations.is_empty(), "the sidecar restores undo");
+}
+
+#[test]
+fn a_timeline_annotation_track_change_round_trips_through_the_sidecar() {
+    use crate::annotation::{Anchor, AnnotationKind, ClipPoint};
+
+    let mut p = fixture();
+    let mut h = History::default();
+    let point = |source: Seconds| ClipPoint { clip: 1, source };
+    let id = h
+        .add_annotation(
+            &mut p,
+            1,
+            AnnotationKind::Marker,
+            Anchor::Timeline {
+                start: point(Seconds::new(5, 2)),
+                end: point(Seconds::new(5, 2)),
+            },
+            0,
+        )
+        .unwrap();
+    let batch = split_on(&p, 0, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let split_piece = match &p.annotation(id).unwrap().anchor {
+        Anchor::Timeline { start, .. } => start.clip,
+        other => panic!("unexpected anchor {other:?}"),
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"annotations_after\""), "{text}");
+    assert!(text.contains("\"sequence\": 1"), "{text}");
+
+    let mut loaded = load(&path);
+    let mut q = p.clone();
+    loaded.undo(&mut q).unwrap();
+    assert_eq!(
+        q.annotation_span(q.annotation(id).unwrap()),
+        Some((Seconds::new(3, 2), Seconds::new(3, 2))),
+        "undo restores the pre-split anchor"
+    );
+    assert_ne!(split_piece, 1, "the split had re-anchored it");
+}

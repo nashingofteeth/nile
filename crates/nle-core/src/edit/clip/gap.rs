@@ -1,0 +1,213 @@
+//! Inserting gap material: `_` at the playhead and the append-at-end path.
+
+use crate::project::Project;
+use crate::time::{Seconds, checked_add, checked_frames_to_seconds, checked_mul, checked_sub};
+use crate::timeline::{Gap, MAX_TIMELINE_SECONDS, Segment, Track};
+
+use super::super::extend::extend_gap_ending_at;
+use super::super::util::{
+    replace_with_many, snap, split_sides, stamp, track_at, video_track_index,
+};
+use super::super::{Batch, EditError, EditOp};
+
+/// `_` — insert `frames` of gap at the playhead on the first video track.
+pub fn insert_gap(project: &Project, playhead: f64, frames: i64) -> Result<Batch, EditError> {
+    insert_gap_on(project, video_track_index(project)?, playhead, frames)
+}
+
+/// The ops appending `payload` at/past the track end: the void between the
+/// track's end and the playhead becomes a gap — coalesced with the payload when
+/// it is itself a gap, and absorbed by the trailing gap when the track already
+/// ends in one, so the track never holds two adjacent gap segments.
+///
+/// Takes the track rather than its length: the caller cannot pass a length that
+/// disagrees with the segments the void is merged into.
+pub(super) fn append_at_end(
+    ti: usize,
+    track: &Track,
+    void: Seconds,
+    payload: Segment,
+) -> Result<Vec<EditOp>, EditError> {
+    let len = track.segments.len();
+    if let (Some(have), Some(last)) = (
+        match track.segments.last() {
+            Some(Segment::Gap(g)) => Some(g.duration),
+            _ => None,
+        },
+        track.segments.last(),
+    ) {
+        // A trailing gap already covers the track's end: grow it by the void
+        // and let a gap payload merge into it, instead of inserting a second
+        // gap beside it.
+        let zero = Seconds::from_integer(0);
+        let span = if void > zero { void } else { zero };
+        let grown = checked_add(&have, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        return Ok(match payload {
+            Segment::Gap(pg) => {
+                let total = checked_add(&grown, &pg.duration)
+                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+                vec![EditOp::Replace {
+                    track: ti,
+                    index: len - 1,
+                    before: last.clone(),
+                    after: Segment::Gap(Gap { duration: total }),
+                }]
+            }
+            payload if span > zero => vec![
+                EditOp::Replace {
+                    track: ti,
+                    index: len - 1,
+                    before: last.clone(),
+                    after: Segment::Gap(Gap { duration: grown }),
+                },
+                EditOp::Insert {
+                    track: ti,
+                    index: len,
+                    segment: payload,
+                },
+            ],
+            payload => vec![EditOp::Insert {
+                track: ti,
+                index: len,
+                segment: payload,
+            }],
+        });
+    }
+    if void <= Seconds::from_integer(0) {
+        return Ok(vec![EditOp::Insert {
+            track: ti,
+            index: len,
+            segment: payload,
+        }]);
+    }
+    Ok(match payload {
+        Segment::Gap(pg) => {
+            let total =
+                checked_add(&void, &pg.duration).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            vec![EditOp::Insert {
+                track: ti,
+                index: len,
+                segment: Segment::Gap(Gap { duration: total }),
+            }]
+        }
+        payload => vec![
+            EditOp::Insert {
+                track: ti,
+                index: len,
+                segment: Segment::Gap(Gap { duration: void }),
+            },
+            EditOp::Insert {
+                track: ti,
+                index: len + 1,
+                segment: payload,
+            },
+        ],
+    })
+}
+
+/// `_` — insert `frames` of gap at the playhead. Over a clip it splits
+/// the clip and inserts the gap between the halves (the tail slides
+/// right); over a gap it lengthens that gap; past the end the void plus
+/// the new gap. Everything grows by `frames`.
+pub fn insert_gap_on(
+    project: &Project,
+    track: usize,
+    playhead: f64,
+    frames: i64,
+) -> Result<Batch, EditError> {
+    if frames < 1 {
+        return Err(EditError::TooShort);
+    }
+    let t = snap(project, playhead)?;
+    let fps = project.fps.ok_or(EditError::NoFps)?;
+    // Bound the length *before* converting frames to a duration: `frames`
+    // near i64::MAX would overflow the conversion itself.
+    let limit = Seconds::from_integer(MAX_TIMELINE_SECONDS);
+    // `limit * fps` overflows an absurd (but positive) rate; refuse it rather
+    // than panicking inside `Ratio`. A tiny rate yields zero representable
+    // frames, so every positive `frames` is correctly too long.
+    let max_frames = checked_mul(&limit, &fps)
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
+        .to_integer();
+    if frames > max_frames {
+        return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
+    }
+    let gap = Segment::Gap(Gap {
+        duration: checked_frames_to_seconds(frames, fps)
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
+    });
+    let gap_end =
+        checked_add(&t, &gap.duration()).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    if gap_end > limit {
+        return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
+    }
+    let ti = track;
+    let track = track_at(project, ti)?;
+
+    // A gap ending exactly at the playhead absorbs the insert rather than
+    // spawning a second, adjacent gap (the rule `paste` already uses). This
+    // also covers a trailing gap at the track end. Ripple growth = followers
+    // shift right, which is what inserting frames means.
+    if let Some(mut batch) = extend_gap_ending_at(project, ti, playhead, gap.duration(), true)? {
+        batch.desc = format!("insert gap at {}", stamp(project, &t));
+        return Ok(batch);
+    }
+
+    // At/past the end: bridge the void (if any), coalesced with the new gap.
+    if track.segments.is_empty() || t >= track.end() {
+        let void = checked_sub(&t, &track.end()).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        return Ok(Batch {
+            ops: append_at_end(ti, track, void, gap)?,
+            desc: format!("insert gap at {}", stamp(project, &t)),
+        });
+    }
+
+    let si = track.index_at(t).ok_or(EditError::NoSegment)?;
+    let seg = track.segments[si].clone();
+    let seg_start = track.start_of(si);
+    let off = checked_sub(&t, &seg_start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+
+    match &seg {
+        // `_` on a transition would split it; refuse (phase 1).
+        Segment::Transition(_) => Err(EditError::Transition),
+        // Over a gap: add to it.
+        Segment::Gap(g) => {
+            let grown = checked_add(&g.duration, &gap.duration())
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            Ok(Batch {
+                ops: replace_with_many(ti, si, &seg, vec![Segment::Gap(Gap { duration: grown })]),
+                desc: format!("insert gap at {}", stamp(project, &t)),
+            })
+        }
+        // Over a clip: split it at the playhead, gap between the halves.
+        Segment::Clip(c) => {
+            // A split within a frame of either edge is that edge: no slivers.
+            let (head_ok, tail_ok) = split_sides(project, c.duration(), off);
+            // Only a split (head present) gives the tail a fresh id; an
+            // insert-before keeps the original id. Keep the cursor lazy so a
+            // full id space does not refuse a legal no-id edit.
+            let mut next = project.next_clip_id().ok();
+            let mut pieces: Vec<Segment> = Vec::new();
+            if head_ok {
+                pieces.push(Segment::Clip(c.split_left_at(off, c.duration(), fps)));
+            }
+            pieces.push(gap);
+            if tail_ok {
+                // The tail keeps the id when the head is absent (insert-before),
+                // else gets a fresh one (a split).
+                let id = if head_ok {
+                    Project::take_clip_id(&mut next)?
+                } else {
+                    c.id
+                };
+                let mut tail = c.split_right_at(off, c.duration());
+                tail.id = id;
+                pieces.push(Segment::Clip(tail));
+            }
+            Ok(Batch {
+                ops: replace_with_many(ti, si, &seg, pieces),
+                desc: format!("insert gap at {}", stamp(project, &t)),
+            })
+        }
+    }
+}

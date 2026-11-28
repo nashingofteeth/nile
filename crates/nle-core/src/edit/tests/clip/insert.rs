@@ -1,0 +1,306 @@
+//! Inserting whole segments (the visual-paste `P` shape) and gap inserts.
+
+use super::*;
+
+#[test]
+fn insert_splits_a_clip_at_the_playhead() {
+    let mut p = fixture();
+    let a = p.media[0].id;
+    let payload = Segment::Clip(Clip {
+        id: 0,
+        asset: a,
+        asset_in: Seconds::from_integer(4),
+        asset_out: Seconds::from_integer(5),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let mut h = History::default();
+    let batch = insert_segments_on(&p, 0, 0.5, &[payload]).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 5, "{segs:?}");
+    assert!(matches!(
+        &segs[0],
+        Segment::Clip(c) if c.id == 1
+            && c.asset_in == Seconds::from_integer(1)
+            && c.asset_out == Seconds::new(3, 2)
+    ));
+    assert!(matches!(
+        &segs[1],
+        Segment::Clip(c) if c.asset_in == Seconds::from_integer(4)
+    ));
+    assert!(matches!(
+        &segs[2],
+        Segment::Clip(c) if c.asset_in == Seconds::new(3, 2)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+    assert_eq!(
+        p.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(6)
+    );
+    assert_eq!(clip_ids(&p), vec![1, 3, 4, 2], "fresh right/payload ids");
+
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 3);
+}
+
+#[test]
+fn a_spent_last_id_is_never_reused_by_a_second_allocation() {
+    // The payload spends `u32::MAX - 1`, the last assignable id; the split
+    // right half then has no successor. Refuse the whole batch rather than
+    // alias the last id.
+    let last = u32::MAX - 1;
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        last - 1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(4),
+    ))];
+    let payload = Segment::Clip(Clip::new(
+        0,
+        asset,
+        Seconds::from_integer(4),
+        Seconds::from_integer(5),
+    ));
+    let before = p.clone();
+    let err = insert_segments_on(&p, 0, 1.0, &[payload]).unwrap_err();
+    assert!(matches!(
+        err,
+        EditError::Project(ProjectError::IdExhausted("clip", id)) if id == last
+    ));
+    assert_eq!(p, before, "the planner mutated nothing");
+}
+
+#[test]
+fn insert_splits_a_gap_at_the_playhead() {
+    let mut p = fixture();
+    let a = p.media[0].id;
+    let payload = Segment::Clip(Clip {
+        id: 0,
+        asset: a,
+        asset_in: Seconds::from_integer(4),
+        asset_out: Seconds::from_integer(5),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let mut h = History::default();
+    let batch = insert_segments_on(&p, 0, 2.5, &[payload]).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 5, "{segs:?}");
+    assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::new(1, 2)));
+    assert!(matches!(&segs[3], Segment::Gap(g) if g.duration == Seconds::new(1, 2)));
+    assert_eq!(
+        p.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(6)
+    );
+}
+
+#[test]
+fn insert_into_a_gap_coalesces_gap_edges() {
+    let mut p = fixture();
+    let payload = Segment::Gap(Gap {
+        duration: Seconds::from_integer(1),
+    });
+    let mut h = History::default();
+    let batch = insert_segments_on(&p, 0, 2.5, &[payload]).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(
+        segs.len(),
+        3,
+        "the split gap and pasted gap become one: {segs:?}"
+    );
+    assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(2)));
+    assert_eq!(
+        p.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(6)
+    );
+}
+
+#[test]
+fn insert_at_a_cut_coalesces_boundary_gaps() {
+    let mut p = fixture(); // [clip 1][gap 1][clip 2]
+
+    // A gap payload before the existing gap folds into it.
+    let batch = insert_segments_on(
+        &p,
+        0,
+        2.0,
+        &[Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        })],
+    )
+    .unwrap();
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 3, "{segs:?}");
+    assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(2)));
+
+    // A payload ending in a gap folds into the gap after the cut too.
+    let mut p = fixture();
+    let payload = Segment::Clip(Clip {
+        id: 0,
+        asset: p.media[0].id,
+        asset_in: Seconds::from_integer(4),
+        asset_out: Seconds::from_integer(5),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let gap = Segment::Gap(Gap {
+        duration: Seconds::from_integer(1),
+    });
+    let batch = insert_segments_on(&p, 0, 2.0, &[payload, gap]).unwrap();
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 4, "{segs:?}");
+    assert!(matches!(&segs[2], Segment::Gap(g) if g.duration == Seconds::from_integer(2)));
+}
+
+#[test]
+fn insert_refuses_inside_a_transition() {
+    let mut p = clip_pair();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let payload = Segment::Gap(Gap {
+        duration: Seconds::from_integer(1),
+    });
+    assert!(matches!(
+        insert_segments_on(&p, 0, 2.5, &[payload]),
+        Err(EditError::PasteTransition)
+    ));
+}
+
+#[test]
+fn inserting_a_gap_at_a_clip_head_needs_no_id() {
+    let last = u32::MAX - 1;
+    let mut p = fixture();
+    set_first_clip_id(&mut p, last);
+    let batch = insert_gap_on(&p, 0, 0.0, 15).expect("insert-before keeps the original clip id");
+    let mut q = p.clone();
+    let mut h = History::default();
+    h.apply(&mut q, batch, 0).unwrap();
+    assert_eq!(clip_ids(&q), vec![last, 2]);
+}
+
+#[test]
+fn a_gap_only_range_insert_needs_no_clip_id() {
+    let last = u32::MAX - 1;
+    let mut p = fixture();
+    set_first_clip_id(&mut p, last);
+    let gap = Segment::Gap(Gap {
+        duration: Seconds::from_integer(1),
+    });
+    let batch = insert_segments_on(&p, 0, 3.0, &[gap]).expect("a gap payload takes no id");
+    let mut q = p.clone();
+    let mut h = History::default();
+    h.apply(&mut q, batch, 0).unwrap();
+    assert_eq!(clip_ids(&q), vec![last, 2]);
+}
+
+#[test]
+fn insert_gap_splits_clip_adds_to_gap_and_grows() {
+    // [Clip #1 [0..2) src 1..3] [Gap 1 @2..3] [Clip #2 [3..5)]
+    let mut p = fixture();
+    let mut h = History::default();
+    // Over clip #1 at 1.0: split, insert 1 frame (30fps) between.
+    let batch = insert_gap(&p, 1.0, 1).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = p.timeline.video_track().unwrap().segments.clone();
+    assert_eq!(segs.len(), 5, "clip split + gap inserted");
+    assert!(
+        matches!(&segs[0], Segment::Clip(c) if c.id == 1 && c.duration() == Seconds::from_integer(1))
+    );
+    assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::new(1, 30)));
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(5) + Seconds::new(1, 30)
+    );
+    h.undo(&mut p).unwrap();
+
+    // Over the gap at 2.5: the gap grows by the count.
+    let batch = insert_gap(&p, 2.5, 15).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(
+        matches!(&p.timeline.video_track().unwrap().segments[1], Segment::Gap(g) if g.duration == Seconds::new(3, 2))
+    );
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(5) + Seconds::new(1, 2)
+    );
+    h.undo(&mut p).unwrap();
+
+    // Past the end at 7.0: void gap + one frame.
+    let batch = insert_gap(&p, 7.0, 1).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(7) + Seconds::new(1, 30)
+    );
+    h.undo(&mut p).unwrap();
+
+    // Zero/negative count refuses.
+    assert!(matches!(insert_gap(&p, 1.0, 0), Err(EditError::TooShort)));
+}
+
+// `_` at a gap's far edge (or a clip head just after a gap) grows that
+// gap instead of spawning a second, adjacent one.
+
+#[test]
+fn insert_gap_merges_into_an_adjacent_gap() {
+    // [Clip #1 [0..2)] [Gap 1 @2..3] [Clip #2 [3..5)]: `_` at C2's head.
+    let mut p = fixture();
+    let mut h = History::default();
+    let batch = insert_gap(&p, 3.0, 5).unwrap();
+    assert!(batch.desc.contains("insert gap"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = p.timeline.video_track().unwrap().segments.clone();
+    assert_eq!(segs.len(), 3, "no extra gap segment");
+    assert!(
+        matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(1) + Seconds::new(5, 30))
+    );
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(5) + Seconds::new(5, 30),
+        "followers shifted"
+    );
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 3);
+
+    // Trailing gap: `_` at the track end grows it, no new segment.
+    let mut q = fixture();
+    q.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Gap(Gap {
+            duration: Seconds::from_integer(3),
+        })); // trailing [5..8)
+    let mut h = History::default();
+    let batch = insert_gap(&q, 8.0, 1).unwrap();
+    h.apply(&mut q, batch, 0).unwrap();
+    let segs = q.timeline.video_track().unwrap().segments.clone();
+    assert_eq!(segs.len(), 4, "no extra gap segment");
+    assert!(
+        matches!(&segs[3], Segment::Gap(g) if g.duration == Seconds::from_integer(3) + Seconds::new(1, 30))
+    );
+}

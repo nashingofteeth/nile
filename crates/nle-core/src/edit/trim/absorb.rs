@@ -1,0 +1,158 @@
+//! Absorbing a straddled neighbour for the extend paths: trim it to the
+//! target, or remove it whole when under a frame would remain.
+
+use crate::project::Project;
+use crate::time::Seconds;
+use crate::timeline::{Gap, Segment};
+
+use super::super::transitions::{Straddle, move_blend_edge};
+use super::super::util::at_least_a_frame;
+use super::super::{EditError, EditOp};
+
+/// The rate a synthesized crop cut is frame-aligned to. A no-fps project
+/// cannot export (`CompileError::NoFps`), so 30 only keeps planning total.
+fn fps(project: &Project) -> Seconds {
+    project.fps.unwrap_or_else(|| Seconds::from_integer(30))
+}
+
+/// Trim a straddled follower's head to `t`, or absorb it whole when under
+/// a frame would remain. A straddled gap simply shrinks to its uncovered
+/// remainder. Appends to `ops`/`absorbed`.
+pub(in crate::edit) fn trim_or_absorb_head(
+    project: &Project,
+    ti: usize,
+    target: Straddle,
+    t: Seconds,
+    ops: &mut Vec<EditOp>,
+    absorbed: &mut Vec<String>,
+) -> Result<(), EditError> {
+    let (index, start, seg) = (target.index, target.start, target.seg);
+    match seg {
+        // A straddled gap shrinks to its uncovered remainder.
+        Segment::Gap(g) => {
+            ops.push(EditOp::Replace {
+                track: ti,
+                index,
+                before: Segment::Gap(g.clone()),
+                after: Segment::Gap(Gap {
+                    duration: start + g.duration - t,
+                }),
+            });
+            Ok(())
+        }
+        // A straddled transition shrinks to its uncovered tail: the blend's
+        // left edge moves to `t` and each side follows its neighbour, so the
+        // crossfade stays whole at the neighbours' rate. Under a frame is a
+        // sliver, not a transition: drop it whole.
+        Segment::Transition(tr) => {
+            let remainder = start + tr.dur - t;
+            if at_least_a_frame(project, &remainder).is_err() {
+                absorbed.push(format!("transition #{}", tr.id));
+                ops.push(EditOp::Remove {
+                    track: ti,
+                    index,
+                    segment: Segment::Transition(tr),
+                });
+                return Ok(());
+            }
+            ops.push(EditOp::Replace {
+                track: ti,
+                index,
+                before: Segment::Transition(tr.clone()),
+                after: Segment::Transition(move_blend_edge(&tr, start, t, start + tr.dur, true)),
+            });
+            Ok(())
+        }
+        Segment::Clip(c) => {
+            let remainder = start + c.duration() - t;
+            if at_least_a_frame(project, &remainder).is_err() {
+                absorbed.push(format!("clip #{}", c.id));
+                ops.push(EditOp::Remove {
+                    track: ti,
+                    index,
+                    segment: Segment::Clip(c),
+                });
+                return Ok(());
+            }
+            let after = c.split_right_at(t - start, c.duration());
+            absorbed.push(format!("trimmed clip #{}", c.id));
+            ops.push(EditOp::Replace {
+                track: ti,
+                index,
+                before: Segment::Clip(c),
+                after: Segment::Clip(after),
+            });
+            Ok(())
+        }
+    }
+}
+
+/// Trim a straddled predecessor's tail to `t`, or absorb it whole when
+/// under a frame would remain.
+pub(in crate::edit) fn trim_or_absorb_tail(
+    project: &Project,
+    ti: usize,
+    target: Straddle,
+    t: Seconds,
+    ops: &mut Vec<EditOp>,
+    absorbed: &mut Vec<String>,
+) -> Result<(), EditError> {
+    let (index, start, seg) = (target.index, target.start, target.seg);
+    match seg {
+        // A straddled gap shrinks to its uncovered remainder.
+        Segment::Gap(g) => {
+            ops.push(EditOp::Replace {
+                track: ti,
+                index,
+                before: Segment::Gap(g.clone()),
+                after: Segment::Gap(Gap {
+                    duration: g.duration - (t - start),
+                }),
+            });
+            Ok(())
+        }
+        // A straddled transition shrinks to its uncovered head: the blend's
+        // right edge moves to `t`, each side following its neighbour. Under a
+        // frame is a sliver, not a transition: drop it whole.
+        Segment::Transition(tr) => {
+            let remainder = tr.dur - (t - start);
+            if at_least_a_frame(project, &remainder).is_err() {
+                absorbed.push(format!("transition #{}", tr.id));
+                ops.push(EditOp::Remove {
+                    track: ti,
+                    index,
+                    segment: Segment::Transition(tr),
+                });
+                return Ok(());
+            }
+            ops.push(EditOp::Replace {
+                track: ti,
+                index,
+                before: Segment::Transition(tr.clone()),
+                after: Segment::Transition(move_blend_edge(&tr, start, start, t, false)),
+            });
+            Ok(())
+        }
+        Segment::Clip(c) => {
+            let remainder = t - start;
+            if at_least_a_frame(project, &remainder).is_err() {
+                absorbed.push(format!("clip #{}", c.id));
+                ops.push(EditOp::Remove {
+                    track: ti,
+                    index,
+                    segment: Segment::Clip(c),
+                });
+                return Ok(());
+            }
+            let after = c.split_left_at(remainder, c.duration(), fps(project));
+            absorbed.push(format!("trimmed clip #{}", c.id));
+            ops.push(EditOp::Replace {
+                track: ti,
+                index,
+                before: Segment::Clip(c),
+                after: Segment::Clip(after),
+            });
+            Ok(())
+        }
+    }
+}

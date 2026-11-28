@@ -1,0 +1,376 @@
+//! Paste: replace (`p`) and ripple (`P`), plus the fresh-id cursor they share.
+
+use crate::project::Project;
+use crate::time::{Seconds, checked_add, checked_sub};
+use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment, Transition};
+
+use super::super::extend::extend_gap_ending_at;
+use super::super::util::{
+    at_least_a_frame, replace_with_many, segment_note, snap, split_sides, stamp, track_at,
+    video_track_index,
+};
+use super::super::{Batch, EditError, EditOp};
+use super::fps;
+use super::gap::append_at_end;
+
+/// `p` — replace-paste the clipboard onto the first video track.
+pub fn paste(project: &Project, snapshot: &Segment, playhead: f64) -> Result<Batch, EditError> {
+    paste_on(project, video_track_index(project)?, snapshot, playhead)
+}
+
+/// `P` — ripple-paste the clipboard onto the first video track.
+pub fn paste_ripple(
+    project: &Project,
+    snapshot: &Segment,
+    playhead: f64,
+) -> Result<Batch, EditError> {
+    paste_ripple_on(project, video_track_index(project)?, snapshot, playhead)
+}
+
+/// The pasted piece for a clipboard segment: a clip takes a fresh id, a
+/// gap just carries its duration.
+pub(super) fn pasted_piece(snapshot: &Segment, new_id: u32) -> Segment {
+    match snapshot {
+        Segment::Clip(c) => Segment::Clip(Clip {
+            id: new_id,
+            asset: c.asset,
+            asset_in: c.asset_in,
+            asset_out: c.asset_out,
+            speed: c.speed,
+            effects: c.effects.clone(),
+        }),
+        Segment::Gap(g) => Segment::Gap(Gap {
+            duration: g.duration,
+        }),
+        Segment::Transition(t) => Segment::Transition(Transition {
+            id: new_id,
+            ..t.clone()
+        }),
+    }
+}
+
+/// A lazily seeded cursor for a paste's fresh clip/transition ids.
+///
+/// A gap payload consumes no id, so the cursor stays unseeded and a pure-gap
+/// paste works even when the clip id space is full. The first real request
+/// seeds it from [`Project::next_clip_id`]; [`Project::take_clip_id`] then
+/// enforces the reserved `u32::MAX`.
+struct FreshIds<'a> {
+    project: &'a Project,
+    cursor: Option<Option<u32>>,
+}
+
+impl<'a> FreshIds<'a> {
+    fn new(project: &'a Project) -> Self {
+        Self {
+            project,
+            cursor: None,
+        }
+    }
+
+    fn take(&mut self) -> Result<u32, EditError> {
+        if self.cursor.is_none() {
+            self.cursor = Some(Some(self.project.next_clip_id()?));
+        }
+        let cursor = self.cursor.as_mut().expect("the cursor was just seeded");
+        Ok(Project::take_clip_id(cursor)?)
+    }
+}
+
+/// Paste the snapshot, allocating only when its kind carries an id. Returns
+/// the piece and the id it consumed (a gap consumes none).
+fn pasted_with_id(
+    ids: &mut FreshIds<'_>,
+    snapshot: &Segment,
+) -> Result<(Segment, Option<u32>), EditError> {
+    match snapshot {
+        Segment::Gap(_) => Ok((snapshot.clone(), None)),
+        Segment::Clip(_) | Segment::Transition(_) => {
+            let id = ids.take()?;
+            Ok((pasted_piece(snapshot, id), Some(id)))
+        }
+    }
+}
+
+/// The `desc` label for a ripple paste, using the id actually spent.
+fn inserted_label(snapshot: &Segment, payload_id: Option<u32>) -> String {
+    match snapshot {
+        Segment::Clip(_) => payload_id.map_or_else(
+            || "clip inserted".to_string(),
+            |id| format!("clip #{id} inserted"),
+        ),
+        Segment::Gap(_) => "gap inserted".to_string(),
+        Segment::Transition(_) => "transition inserted".to_string(),
+    }
+}
+
+/// `p` — replace-paste: drop the clipboard at the playhead, overwriting
+/// whatever its span covers. Covered gaps vanish, wholly-covered clips
+/// are removed, and a straddled follower is trimmed at its near edge;
+/// past the track end the timeline simply grows. The pasted clip keeps
+/// the yanked source range (splitting a clip hands the surviving right
+/// half a fresh id). A yanked GAP pastes empty space of the same length.
+pub fn paste_on(
+    project: &Project,
+    track: usize,
+    snapshot: &Segment,
+    playhead: f64,
+) -> Result<Batch, EditError> {
+    let t = snap(project, playhead)?;
+    let ti = track;
+    let track = track_at(project, ti)?;
+    // A gap pasted at the end of a gap extends it (replace: the covered
+    // span is overwritten, followers do not shift).
+    if let Segment::Gap(pg) = snapshot
+        && let Some(batch) = extend_gap_ending_at(project, ti, playhead, pg.duration, false)?
+    {
+        return Ok(batch);
+    }
+    let dur = snapshot.duration();
+    let mut ids = FreshIds::new(project);
+    let (pasted, _) = pasted_with_id(&mut ids, snapshot)?;
+
+    // At/past the end (or an empty track): nothing to overwrite — append,
+    // bridging the void with a gap when there's distance to cover.
+    if track.segments.is_empty() || t >= track.end() {
+        let void = checked_sub(&t, &track.end()).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        return Ok(Batch {
+            ops: append_at_end(ti, track, void, pasted.clone())?,
+            desc: format!("paste at {}", stamp(project, &t)),
+        });
+    }
+
+    let si = track.index_at(t).ok_or(EditError::NoSegment)?;
+    let seg = track.segments[si].clone();
+    let left_len =
+        checked_sub(&t, &track.start_of(si)).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    // A left remainder under one frame is treated as "at the edge" so it
+    // can't strand a sub-frame sliver.
+    let left_ok =
+        left_len > Seconds::from_integer(0) && at_least_a_frame(project, &left_len).is_ok();
+    let target = checked_add(&t, &dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+
+    // How far the overwrite reaches (`remove_upto`): the straddled
+    // segment containing the paste's end, or the whole tail when the
+    // paste runs off the track.
+    let mut notes: Vec<String> = Vec::new();
+    let straddle = if target < track.end() {
+        Some((track.index_at(target).ok_or(EditError::NoSegment)?, target))
+    } else {
+        None
+    };
+    let remove_upto = straddle
+        .map(|(ei, _)| ei + 1)
+        .unwrap_or(track.segments.len());
+
+    // Wholly-covered segments between the paste and the end boundary go
+    // (the straddled segment is re-created as the right piece, so it has
+    // its own note instead).
+    let covered_upto = straddle.map(|(ei, _)| ei).unwrap_or(track.segments.len());
+    for segment in track.segments.iter().take(covered_upto).skip(si + 1) {
+        notes.push(format!("replaced {}", segment_note(segment)));
+    }
+
+    // What survives past the paste: the straddled segment's tail (none
+    // when the paste ends exactly on a boundary).
+    let right = match straddle {
+        Some((ei, at)) => {
+            let off = checked_sub(&at, &track.start_of(ei))
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let rem = checked_sub(&track.segments[ei].duration(), &off)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            if rem > Seconds::from_integer(0) && at_least_a_frame(project, &rem).is_ok() {
+                match &track.segments[ei] {
+                    // A transition is opaque: the paste consumes it whole.
+                    Segment::Transition(_) => None,
+                    Segment::Gap(_) => Some(Segment::Gap(Gap { duration: rem })),
+                    Segment::Clip(c) => {
+                        // A split keeps the head's id on the left, so the
+                        // tail needs a fresh id only when the same clip
+                        // supplied both pieces.
+                        let id = if ei == si && left_ok {
+                            ids.take()?
+                        } else {
+                            c.id
+                        };
+                        if off > Seconds::from_integer(0) {
+                            notes.push(format!("trimmed clip #{}", c.id));
+                        }
+                        let mut tail = c.split_right_at(off, c.duration());
+                        tail.id = id;
+                        Some(Segment::Clip(tail))
+                    }
+                }
+            } else {
+                None
+            }
+        }
+        None => None,
+    };
+
+    // Compose the replacement for [t, t+dur): left remainder, paste,
+    // right remainder.
+    let mut pieces: Vec<Segment> = Vec::new();
+    if left_ok {
+        match &seg {
+            // A transition is opaque: the paste consumes it whole.
+            Segment::Transition(_) => {}
+            Segment::Gap(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
+            Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(
+                left_len,
+                c.duration(),
+                fps(project),
+            ))),
+        }
+    }
+    pieces.push(pasted.clone());
+    if let Some(r) = right {
+        pieces.push(r);
+    }
+
+    // Coalesce adjacent gaps the paste produced (a pasted gap butting an
+    // existing one).
+    let pieces: Vec<Segment> = {
+        let mut merged: Vec<Segment> = Vec::with_capacity(pieces.len());
+        for piece in pieces {
+            if let Segment::Gap(g) = &piece
+                && let Some(Segment::Gap(prev)) = merged.last_mut()
+            {
+                let total = prev.duration + g.duration;
+                prev.duration = total;
+                continue;
+            }
+            merged.push(piece);
+        }
+        merged
+    };
+
+    // Remove wholly-covered followers first (descending, so indices above
+    // `si` stay valid), then swap `si` for the piece list.
+    let mut ops: Vec<EditOp> = Vec::new();
+    for k in (si + 1..remove_upto).rev() {
+        ops.push(EditOp::Remove {
+            track: ti,
+            index: k,
+            segment: track.segments[k].clone(),
+        });
+    }
+    ops.extend(replace_with_many(ti, si, &seg, pieces));
+
+    let mut desc = format!("paste at {}", stamp(project, &t));
+    if !notes.is_empty() {
+        desc += &format!(" ({})", notes.join(", "));
+    }
+    Ok(Batch { ops, desc })
+}
+
+/// `P` — ripple paste: insert the clipboard at the playhead, splitting
+/// whatever is there (clip or gap) and growing the timeline by the
+/// payload's duration. A clipboard gap inserts empty space; a clipboard
+/// clip inserts the clip. At a cut the insert lands before the clip
+/// starting there.
+pub fn paste_ripple_on(
+    project: &Project,
+    track: usize,
+    snapshot: &Segment,
+    playhead: f64,
+) -> Result<Batch, EditError> {
+    let t = snap(project, playhead)?;
+    let ti = track;
+    let track = track_at(project, ti)?;
+    // A gap pasted at the end of a gap extends it and pushes followers
+    // right, rather than making a second adjacent gap segment.
+    if let Segment::Gap(pg) = snapshot
+        && let Some(batch) = extend_gap_ending_at(project, ti, playhead, pg.duration, true)?
+    {
+        return Ok(batch);
+    }
+    // At or past the track end: the void becomes a gap (coalesced with the
+    // payload when it is itself a gap), then the payload lands on the playhead.
+    if t >= track.end() {
+        let void = checked_sub(&t, &track.end()).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let mut ids = FreshIds::new(project);
+        let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
+        return Ok(Batch {
+            ops: append_at_end(ti, track, void, pasted)?,
+            desc: format!(
+                "ripple paste at {} — {}",
+                stamp(project, &t),
+                inserted_label(snapshot, payload_id)
+            ),
+        });
+    }
+    let si = track.index_at(t).ok_or(EditError::NoSegment)?;
+    let seg = track.segments[si].clone();
+    let seg_start = track.start_of(si);
+
+    // A gap pasted into a gap just lengthens it.
+    if let (Segment::Gap(g), Segment::Gap(pg)) = (&seg, snapshot) {
+        let grown = checked_add(&g.duration, &pg.duration)
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        return Ok(Batch {
+            ops: replace_with_many(ti, si, &seg, vec![Segment::Gap(Gap { duration: grown })]),
+            desc: format!("ripple paste at {} — gap inserted", stamp(project, &t)),
+        });
+    }
+
+    // The containing segment splits at t; the paste rides between the
+    // pieces. Inserting shifts every follower automatically.
+    let mut ids = FreshIds::new(project);
+    let (pieces, payload_id) = match &seg {
+        // A transition owns its neighbours' trimmed spans and can't be split,
+        // so an insert at/over one is refused (as `_` does) rather than
+        // consuming it — a ripple paste would have to cut it in two.
+        Segment::Transition(_) => return Err(EditError::Transition),
+        Segment::Clip(c) => {
+            let head_len =
+                checked_sub(&t, &seg_start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let (head_ok, tail_ok) = split_sides(project, c.duration(), head_len);
+            let mut pieces = Vec::new();
+            if head_ok {
+                pieces.push(Segment::Clip(c.split_left_at(
+                    head_len,
+                    c.duration(),
+                    fps(project),
+                )));
+            }
+            let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
+            pieces.push(pasted);
+            if tail_ok {
+                // The right half is a new clip on a split, or keeps the
+                // original's identity on an insert-before.
+                let id = if head_ok { ids.take()? } else { c.id };
+                let mut tail = c.split_right_at(head_len, c.duration());
+                tail.id = id;
+                pieces.push(Segment::Clip(tail));
+            }
+            (pieces, payload_id)
+        }
+        Segment::Gap(g) => {
+            // Guard the remainders like `paste_on` does: an off-grid gap start
+            // could otherwise strand a sub-frame sliver.
+            let mut pieces = Vec::new();
+            let head =
+                checked_sub(&t, &seg_start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let tail =
+                checked_sub(&g.duration, &head).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            if head > Seconds::from_integer(0) && at_least_a_frame(project, &head).is_ok() {
+                pieces.push(Segment::Gap(Gap { duration: head }));
+            }
+            let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
+            pieces.push(pasted);
+            if tail > Seconds::from_integer(0) && at_least_a_frame(project, &tail).is_ok() {
+                pieces.push(Segment::Gap(Gap { duration: tail }));
+            }
+            (pieces, payload_id)
+        }
+    };
+    Ok(Batch {
+        ops: replace_with_many(ti, si, &seg, pieces),
+        desc: format!(
+            "ripple paste at {} — {}",
+            stamp(project, &t),
+            inserted_label(snapshot, payload_id)
+        ),
+    })
+}

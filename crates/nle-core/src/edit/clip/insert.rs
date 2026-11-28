@@ -1,0 +1,384 @@
+//! Range inserts, the cross-track ripple, and the span-removal half of a sync.
+
+use crate::project::Project;
+use crate::time::Seconds;
+use crate::timeline::{Gap, Segment, Track};
+
+use super::super::util::{
+    at_least_a_frame, merge_pair, replace_with_many, secs_f64, snap, split_sides, stamp, track_at,
+};
+use super::super::{Batch, EditError, EditOp};
+use super::fps;
+
+/// Insert a gap of `dur` on every track except `except`, so a ripple insert
+/// keeps the timeline in sync. A track with nothing at or after `at` has
+/// nothing to shift; a blend at `at` takes the gap at its start rather than
+/// being split. `next` is the shared id counter (see
+/// `insert_segments_on_with`): every split half takes a fresh id, so callers
+/// that planned other inserts against the same project must seed it past them.
+pub fn ripple_other_tracks(
+    project: &Project,
+    except: usize,
+    at: f64,
+    dur: Seconds,
+    next: &mut Option<u32>,
+) -> Result<Vec<EditOp>, EditError> {
+    if dur <= Seconds::from_integer(0) {
+        return Ok(Vec::new());
+    }
+    let at = snap(project, at)?;
+    let gap = Segment::Gap(Gap { duration: dur });
+    let mut ops = Vec::new();
+    for (ti, tr) in project.timeline.tracks.iter().enumerate() {
+        if ti == except || tr.segments.is_empty() || tr.end() <= at {
+            continue;
+        }
+        let insert_at = match tr.index_at(at) {
+            Some(si) if matches!(tr.segments[si], Segment::Transition(_)) => tr.start_of(si),
+            _ => at,
+        };
+        let batch = insert_segments_on_with(
+            project,
+            ti,
+            secs_f64(&insert_at),
+            std::slice::from_ref(&gap),
+            next,
+        )?;
+        ops.extend(batch.ops);
+    }
+    Ok(ops)
+}
+
+/// Remove the timeline span `[start, end)` from `track`, leaving everything
+/// outside it untouched. This is the other-track half of a base-track sync
+/// ripple: a hard time removal, not a blend-aware delete, so a transition
+/// wholly inside the span is dropped without restoring its handles.
+pub fn remove_span_on(
+    project: &Project,
+    track: usize,
+    start: Seconds,
+    end: Seconds,
+    next_id: &mut Option<u32>,
+) -> Result<Batch, EditError> {
+    let tr = track_at(project, track)?;
+    let total = tr.end();
+    let zero = Seconds::from_integer(0);
+    let start = if start < zero { zero } else { start };
+    let end = if end > total { total } else { end };
+    if end <= start {
+        return Ok(Batch {
+            ops: Vec::new(),
+            desc: "sync ripple: nothing to remove".to_string(),
+        });
+    }
+    let before = tr.segments.clone();
+    let si = tr.index_at(start).ok_or(EditError::NoSegment)?;
+    let si_start = tr.start_of(si);
+    if matches!(before[si], Segment::Transition(_)) && start > si_start {
+        return Err(EditError::Transition);
+    }
+    let ei = if end >= total {
+        before.len()
+    } else {
+        tr.index_at(end).ok_or(EditError::NoSegment)?
+    };
+    if ei < before.len() {
+        let ei_start = tr.start_of(ei);
+        if matches!(before[ei], Segment::Transition(_)) && end > ei_start {
+            return Err(EditError::Transition);
+        }
+    }
+
+    let mut after = before[..si].to_vec();
+    if start > si_start {
+        let (left, _) = split_segment_at(project, &before[si], start - si_start, next_id)?;
+        after.push(left);
+    }
+    let mut suffix = Vec::new();
+    if end < total && end > tr.start_of(ei) {
+        let (_, right) = split_segment_at(project, &before[ei], end - tr.start_of(ei), next_id)?;
+        suffix.push(right);
+        suffix.extend_from_slice(&before[ei + 1..]);
+    } else {
+        suffix.extend_from_slice(&before[ei..]);
+    }
+    if let (Some(left), Some(right)) = (after.last(), suffix.first())
+        && let Some(merged) = merge_pair(left, right)
+    {
+        after.pop();
+        after.push(merged);
+        suffix.remove(0);
+    }
+    after.extend(suffix);
+    // A track cannot start or end with a blend: the removed span may have
+    // taken away the clip the transition borrowed its picture from.
+    if matches!(after.first(), Some(Segment::Transition(_)))
+        || matches!(after.last(), Some(Segment::Transition(_)))
+    {
+        return Err(EditError::Transition);
+    }
+    Ok(super::replace_track_batch(
+        track,
+        &before,
+        after,
+        format!(
+            "sync ripple (removed {} to {})",
+            stamp(project, &start),
+            stamp(project, &end)
+        ),
+    ))
+}
+
+/// Take the next segment id from a shared counter.
+///
+/// Delegates to [`Project::take_clip_id`]: `u32::MAX` is reserved, so spending
+/// `u32::MAX - 1` leaves `None` and a second allocation refuses instead of
+/// aliasing the last id. The batch is refused before anything is applied.
+fn take_id(next: &mut Option<u32>) -> Result<u32, EditError> {
+    Ok(Project::take_clip_id(next)?)
+}
+
+/// Split one segment at a timeline offset. Transitions cannot be split; the
+/// caller guards those boundaries before calling.
+fn split_segment_at(
+    project: &Project,
+    seg: &Segment,
+    offset: Seconds,
+    next_id: &mut Option<u32>,
+) -> Result<(Segment, Segment), EditError> {
+    match seg {
+        Segment::Clip(c) => {
+            at_least_a_frame(project, &offset)?;
+            at_least_a_frame(project, &(c.duration() - offset))?;
+            let left = c.split_left_at(offset, c.duration(), fps(project));
+            let mut right = c.split_right_at(offset, c.duration());
+            right.id = take_id(next_id)?;
+            Ok((Segment::Clip(left), Segment::Clip(right)))
+        }
+        Segment::Gap(g) => {
+            let (left, right) = (offset, g.duration - offset);
+            at_least_a_frame(project, &left)?;
+            at_least_a_frame(project, &right)?;
+            Ok((
+                Segment::Gap(Gap { duration: left }),
+                Segment::Gap(Gap { duration: right }),
+            ))
+        }
+        Segment::Transition(_) => Err(EditError::Transition),
+    }
+}
+
+/// Insert whole segments at any playhead, giving copied clips/transitions
+/// fresh ids. A playhead inside a clip or gap splits that segment first; a
+/// playhead inside a transition is refused because a blend owns both sides.
+/// No overwrite: this is the `P`/ripple-insert shape. Visual paste uses it.
+pub fn insert_segments_on(
+    project: &Project,
+    track: usize,
+    at: f64,
+    segments: &[Segment],
+) -> Result<Batch, EditError> {
+    // A gap-only payload (or an insert with no split) takes no id; keep the
+    // cursor lazy so a full space only refuses when a payload/split needs one.
+    let mut next = project.next_clip_id().ok();
+    insert_segments_on_with(project, track, at, segments, &mut next)
+}
+
+/// [`insert_segments_on`] drawing fresh ids from `next` instead of the
+/// project's own counter. A caller planning several inserts against the same
+/// pre-edit project (the base-track sync ripple) must share one counter, or
+/// two tracks end up with the same split-half id.
+pub(super) fn insert_segments_on_with(
+    project: &Project,
+    track: usize,
+    at: f64,
+    segments: &[Segment],
+    next: &mut Option<u32>,
+) -> Result<Batch, EditError> {
+    if segments.is_empty() {
+        return Err(EditError::NoSegment);
+    }
+    let t = snap(project, at)?;
+    let tr = track_at(project, track)?;
+    let payload = fresh_payload(segments, next)?;
+    let desc = format!(
+        "pasted {} segment(s) at {}",
+        payload.len(),
+        stamp(project, &t)
+    );
+
+    if t <= Seconds::from_integer(0) {
+        return Ok(plain_insert(track, tr, 0, payload, &desc));
+    }
+    if t >= tr.end() {
+        return Ok(plain_insert(track, tr, tr.segments.len(), payload, &desc));
+    }
+    let si = tr.index_at(t).ok_or(EditError::NoSegment)?;
+    let seg = tr.segments[si].clone();
+    let offset = t - tr.start_of(si);
+    if offset <= Seconds::from_integer(0) {
+        return Ok(plain_insert(track, tr, si, payload, &desc));
+    }
+    match &seg {
+        Segment::Transition(_) => Err(EditError::PasteTransition),
+        Segment::Gap(g) => {
+            let (head_ok, tail_ok) = split_sides(project, g.duration, offset);
+            if !head_ok {
+                return Ok(plain_insert(track, tr, si, payload, &desc));
+            }
+            if !tail_ok {
+                return Ok(plain_insert(track, tr, si + 1, payload, &desc));
+            }
+            let mut pieces = vec![Segment::Gap(Gap { duration: offset })];
+            pieces.extend(payload);
+            pieces.push(Segment::Gap(Gap {
+                duration: g.duration - offset,
+            }));
+            Ok(Batch {
+                ops: replace_with_many(track, si, &seg, coalesce_gaps(pieces)),
+                desc: format!("{desc} (split the gap)"),
+            })
+        }
+        Segment::Clip(c) => {
+            let (head_ok, tail_ok) = split_sides(project, c.duration(), offset);
+            if !head_ok {
+                return Ok(plain_insert(track, tr, si, payload, &desc));
+            }
+            if !tail_ok {
+                return Ok(plain_insert(track, tr, si + 1, payload, &desc));
+            }
+            let left = Segment::Clip(c.split_left_at(offset, c.duration(), fps(project)));
+            let mut right = c.split_right_at(offset, c.duration());
+            right.id = take_id(next)?;
+            let right = Segment::Clip(right);
+            let mut pieces = vec![left];
+            pieces.extend(payload);
+            pieces.push(right);
+            Ok(Batch {
+                ops: replace_with_many(track, si, &seg, pieces),
+                desc: format!("{desc} (split clip #{})", c.id),
+            })
+        }
+    }
+}
+
+/// Insert a payload between existing segments, folding a leading/trailing
+/// gap into a neighbouring gap so a cut paste never leaves two adjacent gaps.
+fn plain_insert(
+    track: usize,
+    tr: &Track,
+    index: usize,
+    mut payload: Vec<Segment>,
+    desc: &str,
+) -> Batch {
+    let mut ops = Vec::new();
+    let prev_gap = index > 0 && matches!(tr.segments.get(index - 1), Some(Segment::Gap(_)));
+    let next_gap =
+        index < tr.segments.len() && matches!(tr.segments.get(index), Some(Segment::Gap(_)));
+
+    // One gap pasted between two gaps: fuse all three in one step.
+    if prev_gap
+        && next_gap
+        && payload.len() == 1
+        && matches!(payload.first(), Some(Segment::Gap(_)))
+    {
+        let previous = tr.segments[index - 1].clone();
+        let next = tr.segments[index].clone();
+        ops.push(EditOp::Replace {
+            track,
+            index: index - 1,
+            before: previous.clone(),
+            after: Segment::Gap(Gap {
+                duration: previous.duration() + payload[0].duration() + next.duration(),
+            }),
+        });
+        ops.push(EditOp::Remove {
+            track,
+            index,
+            segment: next,
+        });
+        return Batch {
+            ops,
+            desc: desc.to_string(),
+        };
+    }
+
+    if prev_gap && matches!(payload.first(), Some(Segment::Gap(_))) {
+        let previous = tr.segments[index - 1].clone();
+        let mut merged = previous.clone();
+        let add = payload.remove(0).duration();
+        if let Segment::Gap(gap) = &mut merged {
+            gap.duration += add;
+        }
+        ops.push(EditOp::Replace {
+            track,
+            index: index - 1,
+            before: previous,
+            after: merged,
+        });
+    }
+
+    let mut next_merged = None;
+    if next_gap
+        && matches!(payload.last(), Some(Segment::Gap(_)))
+        && let Some(last) = payload.pop()
+    {
+        let next = tr.segments[index].clone();
+        let mut merged = next.clone();
+        if let Segment::Gap(gap) = &mut merged {
+            gap.duration += last.duration();
+        }
+        next_merged = Some((next, merged));
+    }
+
+    let inserted = payload.len();
+    for (i, segment) in payload.into_iter().enumerate() {
+        ops.push(EditOp::Insert {
+            track,
+            index: index + i,
+            segment,
+        });
+    }
+    if let Some((before, after)) = next_merged {
+        ops.push(EditOp::Replace {
+            track,
+            index: index + inserted,
+            before,
+            after,
+        });
+    }
+    Batch {
+        ops,
+        desc: desc.to_string(),
+    }
+}
+
+fn fresh_payload(segments: &[Segment], next: &mut Option<u32>) -> Result<Vec<Segment>, EditError> {
+    let mut out = Vec::with_capacity(segments.len());
+    for segment in segments {
+        let mut segment = segment.clone();
+        match &mut segment {
+            Segment::Clip(c) => c.id = take_id(next)?,
+            Segment::Transition(t) => t.id = take_id(next)?,
+            Segment::Gap(_) => {}
+        }
+        out.push(segment);
+    }
+    Ok(out)
+}
+
+/// Keep the "never two adjacent gaps" invariant after splitting a gap and
+/// pasting a range whose edge is also a gap.
+fn coalesce_gaps(pieces: Vec<Segment>) -> Vec<Segment> {
+    let mut out: Vec<Segment> = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        if let Some(Segment::Gap(previous)) = out.last_mut()
+            && let Segment::Gap(next) = &piece
+        {
+            previous.duration += next.duration;
+            continue;
+        }
+        out.push(piece);
+    }
+    out
+}
