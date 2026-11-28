@@ -15,7 +15,7 @@ use crate::mpv::Mpv;
 
 use super::super::actions::{clip_under, persist_and_refresh, run_action, select_sequence};
 use super::super::jobs::{open_jobs, start_import, start_job};
-use super::super::keys::pool::leave_pool_command;
+use super::super::keys::pool::{leave_pool_command, restore_pool_command};
 use super::super::motion::fmt_timecode;
 use super::super::{App, CheckMark, Mode, persist_playhead, secs};
 /// The `:` commands, shown by `:help` and in the Command-mode cheat-sheet.
@@ -570,17 +570,44 @@ pub(crate) fn parse_defaults(app: &App) -> ParseDefaults {
     }
 }
 
+/// Whether a `:` line only changes the view (never the timeline), so a line
+/// opened from the pool can keep the panel instead of handing the monitor
+/// back. Reads the same tokenizer/dispatch as `io_command`, so the verb
+/// classification cannot drift from the grammar.
+fn view_only(cmd: &str) -> bool {
+    match action::split_args(cmd) {
+        Ok((verb, _)) => verb == "filmstrip",
+        // The tokenizer rejects a malformed line before the dispatcher can see
+        // its verb (`:filmstrip --on`, an unterminated quote). It still belongs
+        // to the view toggle: keep the syntax notice in the pool instead of
+        // replacing it with "timeline reloaded". Only the first word must
+        // match; the rest is the error being reported.
+        Err(_) => cmd
+            .split_whitespace()
+            .next()
+            .is_some_and(|verb| verb.eq_ignore_ascii_case("filmstrip")),
+    }
+}
+
 pub(crate) fn command_key(app: &mut App, player: &dyn Mpv, buf: String, key: KeyEvent) {
     match key.code {
         KeyCode::Enter => {
             let cmd = buf.trim().to_string();
             let quitting = matches!(cmd.as_str(), "q" | "q!" | "quit" | "wq");
+            // Decide before running: `run_command` may switch to the jobs panel.
+            let keep_pool = app.command_from_pool.is_some() && view_only(&cmd);
             if let Some(msg) = run_command(app, player, &cmd) {
                 app.set_message(&msg);
             }
             if !quitting && !matches!(app.mode, Mode::Jobs(_)) {
-                app.mode = Mode::Normal;
-                leave_pool_command(app, player);
+                // A view toggle from the pool leaves the panel (and the asset
+                // preview) in place, so its notice is not overwritten by
+                // "timeline reloaded". Every other command hands the monitor
+                // back to the timeline.
+                if !(keep_pool && restore_pool_command(app)) {
+                    app.mode = Mode::Normal;
+                    leave_pool_command(app, player);
+                }
             }
             // else: keep the command text visible while exiting
         }

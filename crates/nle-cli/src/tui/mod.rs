@@ -260,10 +260,12 @@ pub struct App {
     pub reload_requested: bool,
     pub quit: bool,
     pub message: String,
-    /// The `:` line was opened from the pool (`i`): leaving it must put the
-    /// timeline back on the monitor, or the monitor keeps playing the pooled
-    /// file while the UI shows the timeline.
-    command_from_pool: bool,
+    /// The `:` line was opened from the pool. `Some` carries the exact panel
+    /// state: leaving the line normally hands the monitor back to the timeline
+    /// (`leave_pool_command`), while a view-only command (`:filmstrip`) returns
+    /// to the same panel (`restore_pool_command`) — no reload, no clobbered
+    /// notice.
+    command_from_pool: Option<PoolState>,
     /// The monitor currently holds the pool's raw file (set by
     /// `load_pool_preview`, cleared when the timeline EDL is loaded). While an
     /// async EDL reload is in flight the mode is already Normal, so this keeps
@@ -383,7 +385,7 @@ impl App {
             reload_requested: false,
             quit: false,
             message: String::new(),
-            command_from_pool: false,
+            command_from_pool: None,
             pool_on_monitor: false,
             pool_handoff: None,
             pending_pause: None,
@@ -1394,7 +1396,9 @@ use keys::pool::{load_pool_preview_at, pool_last_frame, pool_strip_active};
 fn open_import_fallback(app: &mut App) {
     if is_pool(app) {
         remember_pool(app);
-        app.command_from_pool = true;
+        if let Mode::Pool(p) = app.mode {
+            app.command_from_pool = Some(p);
+        }
     }
     app.mode = Mode::Command("import ".to_string());
     app.set_message("yazi not found — Tab completes paths");

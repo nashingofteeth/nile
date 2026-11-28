@@ -230,7 +230,9 @@ the strip marks them with `·`). The metadata pane shows a cached half-block
 thumbnail of the selected video. `i`/`o` set the source in/out at the preview
 clock, `I`/`O` jump to them, `x` clears them, and `enter` inserts that source
 range at the timeline cursor (whole asset when unmarked). `d` removes the
-asset; `u` undoes; `:` opens the command line.
+asset; `u` undoes; `:` opens the command line. `t`/`T` retarget the insert
+track without disturbing the preview. `Ctrl-t` (or `:filmstrip on|off`, which
+keeps the pool open) toggles the timeline filmstrip rows.
 
 `a` opens the **import picker**: yazi starts in the selected asset's folder
 (or the project folder), `space` selects files/directories, and `enter`

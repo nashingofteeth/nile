@@ -38,6 +38,15 @@ pub(crate) fn pool_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     let had_count = app.count.is_some();
     let mult = app.count.take().unwrap_or(1);
 
+    // Ctrl-t toggles the timeline filmstrips. Test the modifier BEFORE the
+    // match: `KeyCode::Char('t')` matches regardless of modifiers, so the
+    // bare `t` track arm below would swallow it and cycle the insert track.
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('t') {
+        app.pending = Pending::None;
+        app.toggle_filmstrips();
+        return;
+    }
+
     // Second key of the `gg` sequence (mirrors normal mode). This must run
     // BEFORE the match below sets the pending state, or a lone `g` would
     // complete itself.
@@ -72,10 +81,13 @@ pub(crate) fn pool_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         // Import media: the event loop opens yazi (or the `:import` fallback).
         KeyCode::Char('a') => app.pending_import_picker = true,
         // A command-line detour from the pool; remember the selection so
-        // reopening returns to it.
+        // reopening returns to it (and so a view-only command can return to
+        // this exact panel).
         KeyCode::Char(':') => {
             remember_pool(app);
-            app.command_from_pool = true;
+            if let Mode::Pool(p) = app.mode {
+                app.command_from_pool = Some(p);
+            }
             app.mode = Mode::Command(String::new());
         }
         KeyCode::Char('u') => do_undo(app, player),
@@ -219,13 +231,26 @@ pub(crate) fn open_pool(app: &mut App, player: &dyn Mpv) {
 /// A `:` line opened from the pool (`i`) leaves the monitor on the pooled
 /// file: put the timeline back on it, as `close_pool` does.
 pub(crate) fn leave_pool_command(app: &mut App, player: &dyn Mpv) {
-    if !app.command_from_pool {
+    if app.command_from_pool.take().is_none() {
         return;
     }
-    app.command_from_pool = false;
     app.pending_pause = Some(true);
     player.set_pause(true);
     app.reload_requested = true;
+}
+
+/// Return to the pool from a `:` line that changed only the view
+/// (`:filmstrip`): the monitor never left the asset, so there is no timeline
+/// reload and the command's notice stays. Returns whether a pool command was
+/// pending (a normal-mode `:` line has nothing to restore).
+pub(crate) fn restore_pool_command(app: &mut App) -> bool {
+    match app.command_from_pool.take() {
+        Some(pool) => {
+            app.mode = Mode::Pool(pool);
+            true
+        }
+        None => false,
+    }
 }
 
 pub(crate) fn close_pool(app: &mut App, player: &dyn Mpv) {

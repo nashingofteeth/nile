@@ -702,7 +702,9 @@ existing renders in `fixtures/`.
 - Video tracks get a two-row truecolor strip under the clip row when
   `Ctrl-t` / `:filmstrip` is on (off by default). The rows need the live
   preview: `--dump` never shows them, and enabling there is refused with a
-  notice.
+  notice. In the media pool `Ctrl-t` toggles them without touching the insert
+  track, and `:filmstrip` is view-only — it keeps the pool (and the asset
+  preview) open.
 - Strips are 64×4 RGB sprites sampled across each clip's source span, cached
   under `.nile/<stem>/cache/filmstrip/` and extracted on a worker. They show
   raw source frames; effects are not baked.

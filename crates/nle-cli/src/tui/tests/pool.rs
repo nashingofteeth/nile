@@ -578,6 +578,91 @@ fn pool_t_switches_the_insert_track() {
     assert!(is_pool(&app), "still in the pool");
 }
 
+// `Ctrl-t` toggles the filmstrip rows in the pool. It must not fall through
+// to the bare `t` arm, which would cycle the insert track instead.
+#[test]
+fn pool_ctrl_t_toggles_filmstrips_without_switching_tracks() {
+    let mut p = asset_project();
+    p.timeline.add_track(TrackKind::Audio); // track 1, so a flip would show
+    let mut app = App::new(p, temp_project_path("pool-ctrl-t"));
+    app.preview_enabled = true;
+    app.loaded = true;
+    app.active_track = 1; // a buggy bare-`t` match would cycle to 0
+    open_pool_mode(&mut app, 0);
+    let fake = FakeMpv::new();
+    let ctrl_t = || KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+
+    handle_key(&mut app, &fake, ctrl_t());
+    assert!(app.filmstrip_enabled, "Ctrl-t turns the strips on");
+    assert_eq!(app.active(), 1, "and leaves the insert track alone");
+    assert_eq!(app.message, "filmstrips on");
+    assert!(
+        fake.calls().is_empty(),
+        "no monitor work: {:?}",
+        fake.calls()
+    );
+
+    handle_key(&mut app, &fake, ctrl_t());
+    assert!(!app.filmstrip_enabled, "Ctrl-t toggles them back off");
+    assert_eq!(app.active(), 1);
+    assert_eq!(app.message, "filmstrips off");
+
+    // Bare `t`/`T` still own the track: they only cycle it.
+    handle_key(&mut app, &fake, key('t'));
+    assert_eq!(app.active(), 0, "t cycles to the next track");
+    assert!(app.message.contains("v1"), "{}", app.message);
+    handle_key(&mut app, &fake, key('T'));
+    assert_eq!(app.active(), 1, "T cycles back");
+    assert!(is_pool(&app), "still in the pool");
+}
+
+// The preview-off refusal is the same in the pool as in Normal mode: the key
+// says why and the flag stays off, without disturbing the panel.
+#[test]
+fn pool_ctrl_t_refuses_filmstrips_without_a_preview() {
+    let mut p = asset_project();
+    p.timeline.add_track(TrackKind::Audio); // a bare-`t` fall-through would show
+    let mut app = App::new(p, temp_project_path("pool-ctrl-t-off"));
+    app.active_track = 1; // start on the audio track, not the default 0
+    open_pool_mode(&mut app, 0);
+    let fake = FakeMpv::new();
+
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL),
+    );
+    assert!(!app.filmstrip_enabled, "no preview → no strips");
+    assert!(app.message.contains("live preview"), "{}", app.message);
+    assert_eq!(app.active(), 1, "and the track is untouched");
+    assert!(is_pool(&app));
+}
+
+// Ctrl-t is a complete key, not a vim prefix: it clears an armed `gg` and
+// consumes a count like every other non-`g` key.
+#[test]
+fn pool_ctrl_t_clears_pending_gg_and_consumes_the_count() {
+    let mut app = App::new(asset_project(), temp_project_path("pool-ctrl-t-guards"));
+    app.preview_enabled = true;
+    app.loaded = true;
+    open_pool_mode(&mut app, 0);
+    let fake = FakeMpv::new();
+    let ctrl_t = || KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+
+    handle_key(&mut app, &fake, key('g'));
+    assert_eq!(app.pending, Pending::G, "a lone g arms the seek sequence");
+    handle_key(&mut app, &fake, ctrl_t());
+    assert_eq!(app.pending, Pending::None, "Ctrl-t cancels the pending gg");
+    assert!(app.filmstrip_enabled, "and still toggles the strips");
+
+    handle_key(&mut app, &fake, key('3'));
+    assert_eq!(app.count, Some(3), "a count is building");
+    handle_key(&mut app, &fake, ctrl_t());
+    assert!(app.count.is_none(), "Ctrl-t consumes the count");
+    assert!(!app.filmstrip_enabled, "and toggles the strips off");
+    assert_eq!(app.active(), 0, "the count never selects a track");
+}
+
 // Reopening the pool returns to the row last selected.
 #[test]
 fn pool_reopen_returns_to_the_last_row() {
