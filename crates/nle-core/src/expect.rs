@@ -4065,7 +4065,7 @@ mod tests {
     }
 
     #[test]
-    fn work_in_frame_clamps_a_full_width_head_ramp_like_the_renderer() {
+    fn work_in_frame_clamps_a_full_width_head_ramp() {
         // Base w=100, next key w=10: the renderer has no travel (cap 0), so x
         // stays pinned at 0. The raw pass window at 0.5 s is x=45,w=100; an
         // unclamped margin check (0%) would reject it even though the render

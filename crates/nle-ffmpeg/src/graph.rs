@@ -319,7 +319,7 @@ fn window_pixels(canvas: (u32, u32), x: f64, y: f64, w: f64, h: f64) -> (i64, i6
 /// the CV checks sample (both run `clamp_crop_window`; a raw `crop_passes`
 /// window is *not* the rendered one).
 fn move_expr(a: f64, b: f64, dur: Seconds, cap: f64) -> String {
-    let raw = if a == b {
+    let linear = if a == b {
         a.to_string()
     } else if *dur.denom() == 1 {
         format!("{a}+({b}-{a})*t/{}", dur.numer())
@@ -330,12 +330,17 @@ fn move_expr(a: f64, b: f64, dur: Seconds, cap: f64) -> String {
         // keeps the division integral where the cross product is.
         format!("{a}+({b}-{a})*t*{}/{}", dur.denom(), dur.numer())
     };
+    // An f64 endpoint sampled from a key can be one ulp below the integer
+    // pixel the whole pass evaluates to (e.g. 7.999999999999998); crop then
+    // truncates it to the previous pixel. Round to nearest *before* the crop
+    // filter truncates, for both the raw ramp and the clamped cap.
+    let raw = format!("round({linear})");
     if b <= cap {
         raw
     } else {
         // The comma is a filter separator inside a filter-graph value, so it
         // needs its own backslash; the graph quote is not enough.
-        format!("min({raw}\\,{cap})")
+        format!("min({raw}\\,round({cap}))")
     }
 }
 
@@ -1336,8 +1341,16 @@ mod tests {
 
         let graph = compile_export(&p).unwrap().graph;
         assert!(graph.contains("min("), "clamped expressions:\n{graph}");
-        assert!(graph.contains("\\,160)"), "x cap for w=50:\n{graph}");
-        assert!(graph.contains("\\,0)"), "y cap for h=100:\n{graph}");
+        // Pin the literal formatting, not a recomputation of `move_expr`: the
+        // x raw ramp is rounded before the cap, and the cap itself is rounded.
+        assert!(
+            graph.contains("min(round(0+(288-0)*t/1)\\,round(160))"),
+            "x clamped expression:\n{graph}"
+        );
+        assert!(
+            graph.contains("min(round(0+(108-0)*t/1)\\,round(0))"),
+            "y clamped expression:\n{graph}"
+        );
     }
 
     #[test]

@@ -18,8 +18,8 @@ use super::util::{
 };
 use super::{Batch, EditError, EditOp};
 
-/// The rate a synthesized crop cut is frame-aligned to; matches the export's
-/// default when the project has no explicit rate.
+/// The rate a synthesized crop cut is frame-aligned to. A no-fps project
+/// cannot export (`CompileError::NoFps`), so 30 only keeps planning total.
 fn fps(project: &Project) -> Seconds {
     project.fps.unwrap_or_else(|| Seconds::from_integer(30))
 }

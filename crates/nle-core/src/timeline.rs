@@ -1078,8 +1078,9 @@ impl Clip {
     /// whole clip rendered it. The renderer still clamps; the keys only
     /// preserve the ramp the pre-cut plan had.
     ///
-    /// `fps` is the sequence rate (`project.fps.unwrap_or(30)` at the
-    /// front-ends): a synthesized crossing must land on the frame grid or the
+    /// `fps` is the planning rate (front-ends use `project.fps.unwrap_or(30)`;
+    /// a no-fps project cannot export, so the fallback only keeps planning
+    /// total). A synthesized crossing must land on the frame grid or the
     /// per-pass `fps` filter shifts every later frame.
     ///
     /// The explicit `duration` is intentional, not a compatibility shim:
