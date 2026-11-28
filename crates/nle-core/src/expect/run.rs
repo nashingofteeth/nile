@@ -134,4 +134,3 @@ pub(super) fn run_window(
     let to = run.timeline_end.min(span.1) - clip_start;
     (to >= from).then_some((from, to))
 }
-

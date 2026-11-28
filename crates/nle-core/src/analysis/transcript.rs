@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::time::{Seconds, rational_ser};
 
-use super::fnv1a64;
 use super::AnalysisError;
+use super::fnv1a64;
 
 /// Version of the on-disk transcript shape. A build that does not know this
 /// version rejects the file; there is no migration code.
@@ -133,4 +133,3 @@ pub struct TranscriptInput {
     /// The words, in the order the front-end supplied them.
     pub words: Vec<Word>,
 }
-

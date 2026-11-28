@@ -6,7 +6,11 @@ use crate::timeline::{Effect, clamp_crop_window, crop_passes};
 use super::run::{RunId, clip_start, run_window, runs};
 use super::{CheckOutcome, Ctx, failed, passed};
 
-pub(super) fn check_work_in_frame(ctx: &Ctx<'_>, mut out: CheckOutcome, margin: f64) -> CheckOutcome {
+pub(super) fn check_work_in_frame(
+    ctx: &Ctx<'_>,
+    mut out: CheckOutcome,
+    margin: f64,
+) -> CheckOutcome {
     let Some(sequence) = ctx.project.sequence(ctx.sequence) else {
         out.detail = Some(format!("sequence #{} not found", ctx.sequence));
         return out;
@@ -131,4 +135,3 @@ pub(super) fn check_work_in_frame(ctx: &Ctx<'_>, mut out: CheckOutcome, margin: 
     }
     passed(out)
 }
-

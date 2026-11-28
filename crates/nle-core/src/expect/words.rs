@@ -324,4 +324,3 @@ fn check_transcript_words(
     };
     failed(out, detail)
 }
-

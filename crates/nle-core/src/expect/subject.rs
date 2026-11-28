@@ -331,4 +331,3 @@ fn result_kind(result: &ProductResult) -> &'static str {
         ProductResult::AudioLevels { .. } => "audio_levels",
     }
 }
-

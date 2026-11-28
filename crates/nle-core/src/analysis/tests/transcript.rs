@@ -14,8 +14,7 @@ fn sample() -> Transcript {
 
 #[test]
 fn new_sorts_the_words_and_keeps_duplicates() {
-    let transcript =
-        Transcript::new(7, vec![word("b", 2, 3), word("a", 0, 1), word("a", 0, 1)]);
+    let transcript = Transcript::new(7, vec![word("b", 2, 3), word("a", 0, 1), word("a", 0, 1)]);
     let texts: Vec<&str> = transcript
         .words
         .iter()

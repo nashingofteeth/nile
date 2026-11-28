@@ -36,9 +36,9 @@ mod transcript;
 mod validation;
 
 pub use product::{
-    AnalysisProduct, AnalyzerInfo, AudioWindowLevel, BOX_MIN_SIDE, BoxRect, DetectedBox, FrameBoxes,
-    Freshness, PRODUCT_VERSION, ProductResult, ProductSample, SAMPLE_VERSION, SampleGrid,
-    SourceSignature, SubjectKey, sort_detected_boxes,
+    AnalysisProduct, AnalyzerInfo, AudioWindowLevel, BOX_MIN_SIDE, BoxRect, DetectedBox,
+    FrameBoxes, Freshness, PRODUCT_VERSION, ProductResult, ProductSample, SAMPLE_VERSION,
+    SampleGrid, SourceSignature, SubjectKey, sort_detected_boxes,
 };
 pub use sidecar::{
     AnalysisError, AnalysisStores, ProductError, ProductStore, TranscriptStore, is_product_hash,

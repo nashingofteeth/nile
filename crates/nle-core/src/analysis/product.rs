@@ -387,4 +387,3 @@ impl AnalysisProduct {
         format!("a1-{:016x}", fnv1a64(&self.canonical_bytes()))
     }
 }
-

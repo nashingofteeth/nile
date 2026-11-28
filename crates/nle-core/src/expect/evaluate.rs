@@ -204,4 +204,3 @@ fn frame_range(span: &(Seconds, Seconds), fps: &Seconds) -> (i64, i64) {
     let last = frame_edge(&end, fps);
     (first, last.max(first + 1))
 }
-

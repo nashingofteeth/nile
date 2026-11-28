@@ -105,8 +105,9 @@ pub enum Expectation {
     /// Without `transcript` this is an audio-coverage test: it proves audio is
     /// not cut short, not that the words are there. With a transcript hash it
     /// checks whole words instead: every word the span shows must be complete
-    /// in one shown clip or transition side (see [`evaluate_with`]). The
-    /// transcript's asset must be shown in the anchored span, or the check is
+    /// in one shown clip or transition side (see
+    /// [`evaluate_with`](super::evaluate_with)). The transcript's asset must
+    /// be shown in the anchored span, or the check is
     /// unverifiable; a missing/corrupt transcript, an absent asset or a silent
     /// asset is unverifiable too, never a panic.
     WordsComplete {
@@ -332,8 +333,8 @@ pub struct CheckOutcome {
     /// Id of the checked annotation.
     pub id: u32,
     /// The check's name (`cam`, `crop_stable`, …). A `String`, not a shared
-    /// enum, because [`evaluate`] also answers for a note or marker and the
-    /// reply has to round-trip through both serde directions.
+    /// enum, because [`evaluate`](super::evaluate) also answers for a note or
+    /// marker and the reply has to round-trip through both serde directions.
     pub check: String,
     /// The annotation's review state when it was checked. Resolving
     /// **acknowledges** a result; it is not a waiver — the check still runs
@@ -420,7 +421,8 @@ pub struct CheckReport {
 impl CheckReport {
     /// Summarise `checks` against `report`. The caller decides which
     /// annotations belong to the report's sequence; an expectation on another
-    /// sequence fails inside [`evaluate`] rather than being silently skipped.
+    /// sequence fails inside [`evaluate`](super::evaluate) rather than being
+    /// silently skipped.
     pub fn new(report: &RenderReport, checks: Vec<CheckOutcome>) -> Self {
         let mut summary = CheckSummary::default();
         for check in &checks {
@@ -457,4 +459,3 @@ impl CheckReport {
         &self.summary
     }
 }
-

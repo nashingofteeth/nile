@@ -6,9 +6,9 @@
 use super::*;
 use crate::VideoSettings;
 use crate::analysis::{
-    AnalysisProduct, AnalysisStores, AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes,
-    ProductResult, ProductSample, ProductStore, SAMPLE_VERSION, SampleGrid, SourceSignature,
-    SubjectKey, Transcript, TranscriptStore, Word,
+    AnalysisProduct, AnalysisStores, AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes, ProductResult,
+    ProductSample, ProductStore, SAMPLE_VERSION, SampleGrid, SourceSignature, SubjectKey,
+    Transcript, TranscriptStore, Word,
 };
 use crate::annotation::{Anchor, Annotation, AnnotationKind, AnnotationStatus, ClipPoint};
 use crate::group::MediaPart;
@@ -16,8 +16,8 @@ use crate::media::{RawFormat, RawProbe, RawStream};
 use crate::provenance::{Actor, Provenance};
 use crate::report::{FrameSource, REPORT_VERSION, RenderWindow, SourceSide};
 use crate::timeline::{
-    Clip, CropKey, CropWindow, Effect, Gap, Segment, Track, TrackKind, Transition,
-    TransitionKind, TransitionSource, crop_passes,
+    Clip, CropKey, CropWindow, Effect, Gap, Segment, Track, TrackKind, Transition, TransitionKind,
+    TransitionSource, crop_passes,
 };
 use std::path::Path;
 
@@ -381,8 +381,6 @@ fn key(at: i64, x: f64, y: f64, w: f64, h: f64) -> CropKey {
     }
 }
 
-
 fn with_crop(effect: Effect) -> Project {
     project_with(vec![track(vec![clip_with(vec![effect])])])
 }
-

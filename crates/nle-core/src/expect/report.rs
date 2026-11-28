@@ -153,4 +153,3 @@ pub(super) fn check_absent(
     }
     passed(out)
 }
-

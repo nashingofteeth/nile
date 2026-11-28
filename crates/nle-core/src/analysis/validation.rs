@@ -2,8 +2,8 @@
 
 use crate::time::Seconds;
 
-use super::product::{AudioWindowLevel, BOX_MIN_SIDE, DetectedBox, FrameBoxes, SampleGrid};
 use super::ProductError;
+use super::product::{AudioWindowLevel, BOX_MIN_SIDE, DetectedBox, FrameBoxes, SampleGrid};
 
 pub(super) fn validate_subject_boxes(
     grid: &SampleGrid,
@@ -203,4 +203,3 @@ pub(super) fn is_hex16(value: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
-

@@ -94,4 +94,3 @@ pub(super) fn check_crop_stable(
     }
     passed(out)
 }
-
