@@ -1,0 +1,227 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use nle_core::jobs::{JobProgress, JobRecord, JobState, JobStore, now_secs};
+use nle_protocol::Event;
+
+use crate::log;
+
+use super::queue::{ActiveJob, JobQueue, QueueError, QueueState, push_progress};
+use super::render::{JobRunError, JobRunner, run_export_job, total_frames};
+
+impl JobQueue {
+    /// Open the durable store, recover it, and start the dispatcher. The
+    /// caller keeps the `Arc` for the server's lifetime.
+    pub(crate) fn start(project_path: &Path) -> Result<Arc<Self>, QueueError> {
+        Self::start_with(project_path, Arc::new(run_export_job))
+    }
+
+    /// [`JobQueue::start`] with an injected renderer (tests).
+    pub(crate) fn start_with(
+        project_path: &Path,
+        run: Arc<JobRunner>,
+    ) -> Result<Arc<Self>, QueueError> {
+        let store = JobStore::at(project_path);
+        let recovery = store.recover()?;
+        for skipped in &recovery.skipped {
+            log::line(&format!(
+                "job queue: skipping unreadable record ({skipped}); directory kept"
+            ));
+        }
+        // Recovery has flipped every `running` record terminal, so its temp is
+        // now provably stale. Queued records were never started (no temp); the
+        // sweep still refuses to touch them by construction.
+        let sweep = store.sweep_temps(&recovery.jobs);
+        for path in &sweep.removed {
+            log::line(&format!(
+                "job queue: removed orphan render temp {}",
+                path.display()
+            ));
+        }
+        for (path, error) in &sweep.failed {
+            log::line(&format!(
+                "job queue: could not remove orphan temp {}: {error}",
+                path.display()
+            ));
+        }
+        let (wake, rx) = mpsc::channel();
+        let queue = Arc::new(Self {
+            store,
+            state: Mutex::new(QueueState::default()),
+            wake,
+            run,
+        });
+        {
+            let mut state = queue.lock();
+            // Only this startup's flips: a historical `interrupted` record is
+            // not news and must not be re-announced on every serve.
+            for job in recovery.interrupted {
+                state.events.push(Event::JobChanged {
+                    id: job.id,
+                    state: job.state,
+                    report: job.report,
+                });
+            }
+        }
+        let worker = Arc::clone(&queue);
+        std::thread::Builder::new()
+            .name("nile-jobs".into())
+            .spawn(move || worker.dispatch(rx))
+            .map_err(|e| QueueError::Invalid(format!("could not start the job worker: {e}")))?;
+        Ok(queue)
+    }
+
+    pub(super) fn lock(&self) -> MutexGuard<'_, QueueState> {
+        // A panicked render must not brick status reads; the worker's own
+        // panic is caught in `dispatch`.
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Queue a snapshot and wake the dispatcher. The snapshot is captured
+    /// before the record, so a record always names a complete project.
+    ///
+
+    /// Pick the oldest queued job, mark it running and hand back its cancel
+    /// flag. The store write happens under the same lock as cancellation, so
+    /// a cancel cannot slip between "queued" and "running".
+    fn begin_next(&self) -> Option<(JobRecord, Arc<AtomicBool>, u64)> {
+        let mut state = self.lock();
+        if state.active.is_some() {
+            return None;
+        }
+        let jobs = match self.store.list() {
+            Ok(jobs) => jobs,
+            Err(e) => {
+                log::line(&format!("job queue: {e}"));
+                return None;
+            }
+        };
+        for mut job in jobs.into_iter().filter(|j| j.state == JobState::Queued) {
+            let mut snapshot = match self.store.load_snapshot(&job) {
+                Ok(project) => project,
+                Err(e) => {
+                    // A broken snapshot fails just this job; the next queued
+                    // one must still run.
+                    job.state = JobState::Failed;
+                    job.finished_at = Some(now_secs());
+                    job.error = Some(format!("snapshot could not be loaded: {e}"));
+                    let _ = self.store.update(&job);
+                    state.events.push(Event::JobChanged {
+                        id: job.id,
+                        state: job.state,
+                        report: None,
+                    });
+                    continue;
+                }
+            };
+            // `total_frames` reads `timeline.end()` of the *active* sequence;
+            // the snapshot's stored active sequence need not be the job's.
+            if let Err(e) = snapshot.select_sequence(job.sequence) {
+                job.state = JobState::Failed;
+                job.finished_at = Some(now_secs());
+                job.error = Some(format!("sequence #{}: {e}", job.sequence));
+                let _ = self.store.update(&job);
+                state.events.push(Event::JobChanged {
+                    id: job.id,
+                    state: job.state,
+                    report: None,
+                });
+                continue;
+            }
+            let total = total_frames(&snapshot);
+            job.state = JobState::Running;
+            job.started_at = Some(now_secs());
+            job.finished_at = None;
+            job.progress = JobProgress { done: 0, total };
+            job.error = None;
+            if let Err(e) = self.store.update(&job) {
+                log::line(&format!("job queue: mark running: {e}"));
+                return None;
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            state.active = Some(ActiveJob {
+                id: job.id,
+                cancel: Arc::clone(&cancel),
+                progress: job.progress,
+            });
+            push_progress(&mut state, job.id, job.progress);
+            return Some((job, cancel, total));
+        }
+        None
+    }
+
+    fn finish(&self, mut job: JobRecord, total: u64, result: Result<Option<PathBuf>, JobRunError>) {
+        let mut state = self.lock();
+        state.active = None;
+        job.finished_at = Some(now_secs());
+        // The total computed from the job's own snapshot sequence is the only
+        // one finish may report; a stale record value would drift from the
+        // progress events.
+        job.progress.total = total;
+        match result {
+            Ok(report) => {
+                job.state = JobState::Done;
+                job.progress.done = total;
+                job.report = report;
+                job.error = None;
+            }
+            Err(JobRunError::Cancelled) => {
+                job.state = JobState::Cancelled;
+                job.error = Some("cancelled while running".to_string());
+            }
+            Err(JobRunError::Failed(why)) => {
+                job.state = JobState::Failed;
+                job.error = Some(why);
+            }
+        }
+        if let Err(e) = self.store.update(&job) {
+            log::line(&format!("job queue: finish #{}: {e}", job.id));
+        }
+        state.events.push(Event::JobChanged {
+            id: job.id,
+            state: job.state,
+            report: job.report.clone(),
+        });
+    }
+
+    pub(super) fn progress(&self, id: u64, done: u64, total: u64) {
+        let mut state = self.lock();
+        let progress = match state.active.as_mut() {
+            Some(active) if active.id == id => {
+                active.progress = JobProgress { done, total };
+                active.progress
+            }
+            _ => return,
+        };
+        push_progress(&mut state, id, progress);
+    }
+
+    fn dispatch(self: Arc<Self>, rx: Receiver<()>) {
+        loop {
+            while let Some((job, cancel, total)) = self.begin_next() {
+                let id = job.id;
+                let report = {
+                    let run = Arc::clone(&self.run);
+                    let mut progress = |done: u64, total: u64| self.progress(id, done, total);
+                    // A buggy renderer panic becomes a failed job, not a dead
+                    // queue; the store is the source of truth.
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        (run)(&self.store, &job, &cancel, &mut progress)
+                    }))
+                    .unwrap_or_else(|_| Err(JobRunError::Failed("render worker panicked".into())))
+                };
+                self.finish(job, total, report);
+            }
+            match rx.recv() {
+                Ok(()) => {}
+                // The sender lives in the queue this worker owns, so this is
+                // only reachable if the channel is closed by a future stop
+                // path; either way no one can enqueue more work.
+                Err(_) => return,
+            }
+        }
+    }
+}
+
