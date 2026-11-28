@@ -1,4 +1,3 @@
-
 use super::*;
 use nle_core::timeline::{Clip, Gap, Segment};
 use nle_core::{Action, AudioSettings, Seconds};
