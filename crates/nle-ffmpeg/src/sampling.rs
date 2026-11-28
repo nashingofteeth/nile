@@ -5,7 +5,7 @@
 //! turns a [`FrameSpec`] or [`AudioSpec`] into exactly that, sampling through
 //! ffmpeg and caching the packed result under a caller-chosen root.
 //!
-//! The cache is content-addressed the same way proxies are (`proxy.rs`):
+//! The cache is content-addressed the same way proxies are (`proxy/key.rs`):
 //!
 //! ```text
 //! key = H(version, kind, spec params, canonical source, source size + mtime)

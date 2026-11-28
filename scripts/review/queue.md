@@ -98,7 +98,7 @@ render.
 
 ### S09 protocol and serve
 
-`nle-protocol/src/*`, `serve.rs`, `tests/serve.rs`: JSON-RPC error codes,
+`nle-protocol/src/*`, `serve/`, `tests/serve.rs`: JSON-RPC error codes,
 client timeouts, socket isolation and permissions, the one-session invariant,
 catalog/schema drift, no project I/O or process spawning in the protocol crate,
 and `Call`/`Reply` pairing exhaustiveness.
@@ -107,7 +107,7 @@ Done when: a malformed or partial frame cannot wedge the server.
 
 ### S10 monitor, composite and proxy cache
 
-`preview.rs`, `proxy.rs`, `mpv.rs`, `composite_segments`: the active track does
+`preview/`, `proxy/`, `mpv.rs`, `composite_segments`: the active track does
 not reload the monitor; black only where every track is a gap; audible-mix
 spans use the export graph; the proxy cache key covers every input that changes
 the output (effects, retime, crop window, picture size); a stale cache after an
