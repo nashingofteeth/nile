@@ -281,8 +281,9 @@ Packed bytes never travel on the wire — only paths.
   installed bin) computes per-frame mean luma or deterministic colour-region
   boxes from the packed RGB24 and writes a product into `stage`. The colour
   detector only understands `red`/`green`/`blue`/`white`/`black`; it is a test
-  double for the process boundary, not a face detector. `behaviour_analysis.rs` drives
-  `nile analysis analyze`/`detect` through `env!("CARGO_BIN_EXE_nile")`, so
+  double for the process boundary, not a face detector.
+  `behaviour_analysis.rs` drives `nile analysis analyze`/`detect` through
+  `env!("CARGO_BIN_EXE_nile")`, so
   the process boundary — not a function call — is what the test pins.
   `nile analysis detect --analyzer /abs/path` (or `NILE_ANALYZER`) runs a real
   detector; there is no PATH search and no project-file detector setting. ML
@@ -396,8 +397,8 @@ Live in `sampling.rs`:
 
 Landed with the sidecar/analyzer:
 - The hidden analyzer → `a1-…` product via `stage`, with address
-  re-hash and sample/source/times cross-checks; `behaviour_analysis.rs` also removes the
-  source and re-runs to prove the offline sample hit.
+  re-hash and sample/source/times cross-checks; `behaviour_analysis.rs` also
+  removes the source and re-runs to prove the offline sample hit.
 - A malformed line, oversized line, relative path and escaping stage name are
   typed errors; a grid request carrying `rate`/`indices` (or the reverse) is a
   `bad_request`; `hostile.rs` drives the child with garbage and asserts it
@@ -429,7 +430,8 @@ Landed with subject detection:
   (`effect_geometry_agrees_with_the_chain_it_renders`); a no-op scale stays
   identity, a zoom/offset clips the box, and `work-in-frame` passes a plain
   clip but fails a zoom that fills the frame.
-- **End to end:** `behaviour_analysis.rs` runs `nile analysis detect --label red`, then
+- **End to end:** `behaviour_analysis.rs` runs
+  `nile analysis detect --label red`, then
   `annotation add --expect subject-in-frame` and `annotation check` on a real
   export; a crop that excludes the box flips the check to fail.
 
@@ -443,7 +445,8 @@ Landed with audio levels:
 - **Process:** the analyzer derives the same windows from packed s16le, and
   `require_audio_result` refuses a product whose rate/channels/window or
   covered sample count disagrees with the metadata.
-- **End to end:** `behaviour_analysis.rs` runs `nile analysis analyze-audio`, checks the
-  `audio_levels` product shape, proves a frame sample and an audio sample get
+- **End to end:** `behaviour_analysis.rs` runs
+  `nile analysis analyze-audio`, checks the `audio_levels` product shape,
+  proves a frame sample and an audio sample get
   different cache entries, refuses an audio-less asset, and re-runs with the
   source removed to prove the offline sample hit.

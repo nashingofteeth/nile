@@ -1,4 +1,5 @@
-//! Behaviour-battery helpers shared by the split `behaviour_*` targets.
+//! Behaviour-battery helpers shared by `behaviour_project` (and any future
+//! target that needs the raw project JSON).
 
 use std::fs;
 
