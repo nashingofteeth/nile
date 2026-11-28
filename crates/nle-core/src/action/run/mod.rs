@@ -12,16 +12,18 @@ use crate::timeline::{CropKey, Effect, Segment};
 
 mod ops;
 mod sync;
+mod tracks;
 
 use super::parse::transition_frames;
 use ops::{arm, delete_batch, resolve_track, segment_at, yank_desc};
+pub use tracks::track_label;
+use tracks::{purge_stumps, track_rm};
 use sync::{apply_synced, is_base_video_track, next_id_after};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
 use super::{
     Action, GapLen, Outcome, Register, Target, TransitionLen, annotation_point_at,
-    land_on_blend, purge_stumps,
-    track_label, track_rm,
+    land_on_blend,
 };
 
 /// Run `action`, recording undo history when it edits the timeline.
