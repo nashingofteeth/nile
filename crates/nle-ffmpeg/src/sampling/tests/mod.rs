@@ -4,7 +4,11 @@
 //! test through `use super::*`.
 
 use super::*;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use nle_core::Seconds;
 
 mod audio;
 mod cache;
