@@ -3,10 +3,13 @@
 
 use crate::annotation::{Anchor, AnnotationKind, SourceRef};
 use crate::expect::Expectation;
-use crate::timeline::{Effect, TrackKind, TransitionKind};
+use crate::timeline::{TrackKind, TransitionKind};
 
 use super::{Action, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, TransitionLen};
 
+pub use effect::{EFFECT_USAGE, EffectArgs, effect_from_args};
+
+mod effect;
 mod values;
 
 use values::{
@@ -309,123 +312,6 @@ impl Flags {
 }
 
 
-/// The `:effect` / `nile effect` usage string — one spelling for both
-/// front-ends.
-pub const EFFECT_USAGE: &str = ":effect [--clip N] [--track N] [--index N] \
-     [--at T] crop --x P --y P --w P --h P (% window: x/y top-left, w/h size) | \
-     scale --w P --h P (%: 100 = unchanged) | \
-     offset --x P --y P (% of the way to the edge; ±100 = off-screen) | \
-     eq [--brightness --contrast --saturation] | lut --path P | \
-     rm [--index N] | clear (one per kind: adding a kind again replaces it; \
-     --index N replaces that row instead of appending)";
-
-/// The parameters of an effect call, before the kind picks which of them
-/// apply. Shared by the `:cmd` grammar and the CLI so a new kind can't drift
-/// between them.
-#[derive(Debug, Clone, Default)]
-pub struct EffectArgs {
-    /// crop/scale: width/height as percentages of the source (crop window
-    /// size; scale 100 = unchanged).
-    pub w: Option<f64>,
-    /// crop/scale: height as a percentage of the source.
-    pub h: Option<f64>,
-    /// crop/offset: x/y as percentages of the picture at that point (crop
-    /// top-left; offset 0 = no move).
-    pub x: Option<f64>,
-    /// crop/offset: y as a percentage of the picture.
-    pub y: Option<f64>,
-    /// `eq` brightness as an ffmpeg fraction: −1..1, neutral 0.
-    pub brightness: Option<f64>,
-    /// `eq` contrast as an ffmpeg fraction: neutral 1.
-    pub contrast: Option<f64>,
-    /// `eq` saturation as an ffmpeg fraction: neutral 1.
-    pub saturation: Option<f64>,
-    /// `lut` file path.
-    pub path: Option<String>,
-}
-
-/// Build a typed [`Effect`] from `kind` and its parameters. The one place the
-/// defaults and accepted ranges live.
-pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError> {
-    let pct = |v: Option<f64>, n: &str, default: f64, min: f64, max: f64| {
-        let v = v.unwrap_or(default);
-        if !(min..=max).contains(&v) {
-            return Err(ParseError::Invalid(format!("{n} must be {min}–{max} (%)")));
-        }
-        Ok(v)
-    };
-    match kind {
-        "crop" => {
-            let x = pct(a.x, "crop x", 0.0, 0.0, 100.0)?;
-            let y = pct(a.y, "crop y", 0.0, 0.0, 100.0)?;
-            if 100.0 - x < 1.0 {
-                return Err(ParseError::Invalid(
-                    "crop x leaves less than 1% width".to_string(),
-                ));
-            }
-            if 100.0 - y < 1.0 {
-                return Err(ParseError::Invalid(
-                    "crop y leaves less than 1% height".to_string(),
-                ));
-            }
-            let w = pct(a.w, "crop width", 100.0 - x, 1.0, 100.0)?;
-            let h = pct(a.h, "crop height", 100.0 - y, 1.0, 100.0)?;
-            if x + w > 100.0 {
-                return Err(ParseError::Invalid(
-                    "crop x + width must be at most 100%".to_string(),
-                ));
-            }
-            if y + h > 100.0 {
-                return Err(ParseError::Invalid(
-                    "crop y + height must be at most 100%".to_string(),
-                ));
-            }
-            Ok(Effect::Crop {
-                x,
-                y,
-                w,
-                h,
-                keys: Vec::new(),
-            })
-        }
-        "scale" => Ok(Effect::Scale {
-            w: pct(a.w, "scale width", 100.0, 1.0, 1000.0)?,
-            h: pct(a.h, "scale height", 100.0, 1.0, 1000.0)?,
-        }),
-        "offset" => Ok(Effect::Offset {
-            x: pct(a.x, "offset x", 0.0, -100.0, 100.0)?,
-            y: pct(a.y, "offset y", 0.0, -100.0, 100.0)?,
-        }),
-        // ffmpeg's `eq` is neutral at brightness 0 / contrast 1 /
-        // saturation 1: 0 contrast and saturation mean flat and grey.
-        // The values ride straight into the project JSON, so they must be
-        // bounded: a non-finite float serializes as `null` and a project
-        // that can no longer load, and anything outside ffmpeg's own
-        // accepted ranges would merely fail the render later. Both are
-        // refused here, where the CLI and the TUI form meet.
-        "eq" => {
-            let bounded = |v: Option<f64>, n: &str, default: f64, min: f64, max: f64| {
-                let v = v.unwrap_or(default);
-                if !v.is_finite() || !(min..=max).contains(&v) {
-                    return Err(ParseError::Invalid(format!("{n} must be {min}–{max}")));
-                }
-                Ok(v)
-            };
-            Ok(Effect::Eq {
-                brightness: bounded(a.brightness, "eq brightness", 0.0, -1.0, 1.0)?,
-                contrast: bounded(a.contrast, "eq contrast", 1.0, -1000.0, 1000.0)?,
-                saturation: bounded(a.saturation, "eq saturation", 1.0, 0.0, 3.0)?,
-            })
-        }
-        "lut" => Ok(Effect::Lut {
-            path: a
-                .path
-                .filter(|p| !p.trim().is_empty())
-                .ok_or_else(|| ParseError::Invalid("effect needs --path".to_string()))?,
-        }),
-        _ => Err(ParseError::Invalid(EFFECT_USAGE.to_string())),
-    }
-}
 
 /// The parameters of an `--expect` call, before the check kind picks which of
 /// them apply. Shared by the CLI and the `:cmd` grammar so a new flag cannot
@@ -726,67 +612,7 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
                 len,
             })
         }
-        "effect" => {
-            let track = parse_track(&mut f, d)?;
-            let clip = opt_u32(&mut f, "clip")?.or(d.clip).ok_or_else(|| {
-                ParseError::Invalid(
-                    "effect addresses a clip — pass --clip N (or run it with the playhead on one)"
-                        .to_string(),
-                )
-            })?;
-            let kind = f
-                .positional()
-                .ok_or_else(|| ParseError::Invalid(EFFECT_USAGE.to_string()))?;
-            match kind.as_str() {
-                "rm" => {
-                    let index = opt_usize(&mut f, "index")?;
-                    f.finish(":effect rm [--index N] [--clip N] [--track N]")?;
-                    Ok(Action::RemoveEffect { track, clip, index })
-                }
-                "clear" => {
-                    f.finish(":effect clear [--clip N] [--track N]")?;
-                    Ok(Action::ClearEffects { track, clip })
-                }
-                _ => {
-                    let index = opt_usize(&mut f, "index")?;
-                    let at = opt_time(&mut f, "at")?;
-                    let args = EffectArgs {
-                        w: opt_time(&mut f, "w")?,
-                        h: opt_time(&mut f, "h")?,
-                        x: opt_time(&mut f, "x")?,
-                        y: opt_time(&mut f, "y")?,
-                        brightness: opt_time(&mut f, "brightness")?,
-                        contrast: opt_time(&mut f, "contrast")?,
-                        saturation: opt_time(&mut f, "saturation")?,
-                        path: f.take("path"),
-                    };
-                    let effect = effect_from_args(&kind, args)?;
-                    f.finish(EFFECT_USAGE)?;
-                    if let Some(at) = at {
-                        let Effect::Crop { x, y, w, h, .. } = effect else {
-                            return Err(ParseError::Invalid(
-                                "--at adds a crop key; other effects have no keyframes".to_string(),
-                            ));
-                        };
-                        return Ok(Action::CropKey {
-                            track,
-                            clip,
-                            at,
-                            x,
-                            y,
-                            w,
-                            h,
-                        });
-                    }
-                    Ok(Action::AddEffect {
-                        track,
-                        clip,
-                        effect,
-                        index,
-                    })
-                }
-            }
-        }
+        "effect" => effect::parse(&mut f, d),
         "annotation" => {
             let sub = f.positional().ok_or_else(|| {
                 ParseError::Invalid(
