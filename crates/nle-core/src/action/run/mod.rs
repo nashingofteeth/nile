@@ -3,13 +3,13 @@
 //! Kept apart from the catalog in [`super`] so the dispatch and the sync
 //! planner (a child module) can grow without the DTO growing with them.
 
-use crate::annotation::Anchor;
 use crate::edit::{self, EditError, History};
 use crate::extend;
 use crate::project::Project;
-use crate::time::{Seconds, frame_of, grid_time, secs_f64};
+use crate::time::{Seconds, frame_of, secs_f64};
 use crate::timeline::Segment;
 
+mod annotations;
 mod effect;
 mod ops;
 mod sync;
@@ -23,7 +23,7 @@ use sync::{apply_synced, is_base_video_track, next_id_after};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
 use super::{
-    Action, GapLen, Outcome, Register, Target, annotation_point_at,
+    Action, GapLen, Outcome, Register, Target,
 };
 
 /// Run `action`, recording undo history when it edits the timeline.
@@ -277,84 +277,16 @@ pub fn run_action(
             })
         }
         Action::AnnotationAdd { anchor, kind } => {
-            let playhead = frame_of(project.fps.as_ref(), from);
-            let sequence = project.active_id();
-            let id = history.add_annotation(
-                project,
-                sequence,
-                kind.clone(),
-                anchor.clone(),
-                playhead,
-            )?;
-            Ok(Outcome {
-                desc: format!("added annotation #{id}"),
-                changed: true,
-                playhead: None,
-            })
+            annotations::add(project, history, anchor, kind, from)
         }
         Action::AnnotationAddAt {
             track,
             at,
             to,
             kind,
-        } => {
-            let playhead = frame_of(project.fps.as_ref(), from);
-            let sequence = project.active_id();
-            let at = grid_time(project.fps.as_ref(), *at);
-            let (start, end) = match to {
-                None => {
-                    let point = annotation_point_at(project, *track, at, false)?;
-                    (point, point)
-                }
-                Some(to) => {
-                    let to = grid_time(project.fps.as_ref(), *to);
-                    if to < at {
-                        return Err(EditError::AnnotationRange);
-                    }
-                    if to == at {
-                        let point = annotation_point_at(project, *track, at, false)?;
-                        (point, point)
-                    } else {
-                        (
-                            annotation_point_at(project, *track, at, false)?,
-                            annotation_point_at(project, *track, to, true)?,
-                        )
-                    }
-                }
-            };
-            let id = history.add_annotation(
-                project,
-                sequence,
-                kind.clone(),
-                Anchor::Timeline { start, end },
-                playhead,
-            )?;
-            Ok(Outcome {
-                desc: format!("added annotation #{id}"),
-                changed: true,
-                playhead: None,
-            })
-        }
-        Action::AnnotationRemove { id } => {
-            let playhead = frame_of(project.fps.as_ref(), from);
-            let sequence = project.active_id();
-            let desc = history.remove_annotation(project, sequence, *id, playhead)?;
-            Ok(Outcome {
-                desc,
-                changed: true,
-                playhead: None,
-            })
-        }
-        Action::AnnotationResolve { id } => {
-            let playhead = frame_of(project.fps.as_ref(), from);
-            let sequence = project.active_id();
-            let (desc, changed) = history.resolve_annotation(project, sequence, *id, playhead)?;
-            Ok(Outcome {
-                desc,
-                changed,
-                playhead: None,
-            })
-        }
+        } => annotations::add_at(project, history, *track, *at, *to, kind, from),
+        Action::AnnotationRemove { id } => annotations::remove(project, history, *id, from),
+        Action::AnnotationResolve { id } => annotations::resolve(project, history, *id, from),
         Action::Undo => {
             let o = history.undo(project)?;
             Ok(Outcome {

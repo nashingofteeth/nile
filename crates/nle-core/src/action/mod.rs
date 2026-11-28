@@ -13,9 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::annotation::{Anchor, AnnotationKind, ClipPoint};
-use crate::edit::EditError;
-use crate::project::Project;
+use crate::annotation::{Anchor, AnnotationKind};
 use crate::time::Seconds;
 use crate::timeline::{
     Effect, Gap, Segment, TrackKind, TransitionKind,
@@ -488,43 +486,6 @@ pub fn sample_actions() -> Vec<Action> {
     ]
 }
 
-/// The clip point at `at` on `track`. `end` prefers the clip whose tail
-/// sits exactly on `at` (a cut belongs to the left clip); otherwise the
-/// segment under `at` must be a clip.
-fn annotation_point_at(
-    project: &Project,
-    track: usize,
-    at: Seconds,
-    end: bool,
-) -> Result<ClipPoint, EditError> {
-    let track_ref = project
-        .timeline
-        .track(track)
-        .ok_or(EditError::TrackNotFound(track))?;
-    if end {
-        let mut cursor = Seconds::from_integer(0);
-        for segment in &track_ref.segments {
-            cursor += segment.duration();
-            if cursor == at
-                && let crate::timeline::Segment::Clip(clip) = segment
-            {
-                return Ok(ClipPoint {
-                    clip: clip.id,
-                    source: clip.asset_out,
-                });
-            }
-        }
-    }
-    let index = track_ref.index_at(at).ok_or(EditError::NoSegment)?;
-    match &track_ref.segments[index] {
-        crate::timeline::Segment::Clip(clip) => Ok(ClipPoint {
-            clip: clip.id,
-            source: clip.source_at(at - track_ref.start_of(index)),
-        }),
-        crate::timeline::Segment::Gap(_) => Err(EditError::NoClip),
-        crate::timeline::Segment::Transition(_) => Err(EditError::AnnotationBlend),
-    }
-}
 
 /// What running an action produced. `changed` tells the caller whether
 /// the project needs persisting (a yank only writes the register).

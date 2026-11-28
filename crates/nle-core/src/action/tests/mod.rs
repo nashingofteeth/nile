@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::edit::{self, History};
+use crate::edit::{self, EditError, History};
 use crate::media::{RawFormat, RawProbe, RawStream};
-use crate::project::ProjectError;
+use crate::project::{Project, ProjectError};
 use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Track};
 
 mod parse;
