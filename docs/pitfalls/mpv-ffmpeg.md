@@ -1,6 +1,6 @@
 # mpv / ffmpeg notes
 
-Read before touching `graph.rs`, `preview/`, `proxy/`, or the mpv client.
+Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
 
 ## mpv isolation
 

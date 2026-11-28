@@ -39,7 +39,7 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
 
 - **An expectation is a typed payload, not a note.**
   `AnnotationKind::Expectation { expect }` wraps an `Expectation`
-  (`nle-core/src/expect.rs`): the check and its tolerances live in the
+  (`nle-core/src/expect/`): the check and its tolerances live in the
   variant, so a note cannot grow a tolerance and a check cannot exist without
   one. It takes a **timeline** anchor only — a render span is what gets
   judged — so adding one on a source anchor and loading such a file both fail

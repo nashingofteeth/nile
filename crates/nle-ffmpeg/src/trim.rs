@@ -5,7 +5,7 @@
 //! `-t` after input limits how long the output runs.
 //!
 //! The helpers here (device selection, codec args, the process runner)
-//! are shared with the export graph compiler in `graph.rs`.
+//! are shared with the export graph compiler in `graph/`.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -639,7 +639,7 @@ mod tests {
         let line = build_args(&s).unwrap().join(" ");
         assert!(line.contains("-hwaccel qsv"), "{line}");
         assert!(line.contains("-c:v h264_qsv"), "{line}");
-        // trim decodes on the GPU; the export graph does NOT (see graph.rs)
+        // trim decodes on the GPU; the export graph does NOT (see graph/)
     }
 
     #[test]

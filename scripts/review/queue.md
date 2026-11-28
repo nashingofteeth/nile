@@ -33,7 +33,7 @@ Done when: every bullet has a clean line or a finding.
 
 ### S02 project/document persistence
 
-`project.rs`, `document.rs`, `state.rs`: version bump and refusal path,
+`project/`, `document/`, `state.rs`: version bump and refusal path,
 save-time clamp over every sequence, playhead clamp to `last_frame`,
 `.nile/<stem>/` layout, legacy sidecar copy-in, TUI foreign-change refusal.
 Look for a rejected file that is still half-read (mutation before the error).
@@ -41,7 +41,7 @@ Done when: each write path is traced caller → bytes.
 
 ### S03 trim, gaps, GapHead
 
-`edit/trim.rs`, `edit/clip/`, `edit/tests/trim.rs`: `e`/`E`/`i`/`I`/`o`/`O`/
+`edit/trim/`, `edit/clip/`, `edit/tests/trim.rs`: `e`/`E`/`i`/`I`/`o`/`O`/
 `[`/`]` agreement on a leading gap, `trim_consume_target_on` edge semantics
 (delete the segment the edge ends/starts at a shared cut), extend-mode
 neighbour growth, append-at-end as one gap, ripple vs overwrite direction.
@@ -52,7 +52,7 @@ Done when: the two-neighbour shared-cut case is exercised and matches the doc.
 
 ### S04 history and undo
 
-`edit/history.rs`, `Document`'s history pairing: re-baselining only in
+`edit/history/`, `Document`'s history pairing: re-baselining only in
 `init`/`import-*`/`detect-edits`, both stacks persisted, `Change::Tracks`
 exact-equality verify, clamp after every batch, undo of a whole-track change,
 undo across a sequence switch. Hunt for an action that mutates without
@@ -79,7 +79,7 @@ Done when: every speed read/write crosses a named helper.
 
 ### S07 action catalog integrity
 
-`action/mod.rs`, `action/parse.rs`, the action tests, protocol wire tests: the
+`action/mod.rs`, `action/parse/`, the action tests, protocol wire tests: the
 new-variant checklist (`slot`, both parity tests, wire sample, `SLOTS` guard),
 the `:cmd` grammar identical to CLI flags, `--at`/`--track`/`--clip` defaults,
 range-register refusal for a plain `p`.

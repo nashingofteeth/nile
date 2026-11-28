@@ -19,7 +19,7 @@ build — see "Learning Rust along the way".
 | `edl.rs`, `import-edl` | `docs/pitfalls/edl.md` |
 | `otio.rs`, `import-otio` | `docs/pitfalls/otio.md` |
 | `detect.rs`, `detect-edits` | `docs/pitfalls/detect-edits.md` |
-| `graph.rs`, `preview/`, `proxy.rs`, mpv | `docs/pitfalls/mpv-ffmpeg.md` |
+| `graph/`, `preview/`, `proxy/`, mpv | `docs/pitfalls/mpv-ffmpeg.md` |
 | actions, trims, playhead | `docs/pitfalls/playhead.md` |
 | transitions, blends | `docs/pitfalls/transitions.md` |
 | `nle-protocol`, `serve`, wire methods | `docs/pitfalls/protocol.md` |
@@ -229,7 +229,7 @@ plainly; never claim a pass you did not observe.
   clip's visible window (`Effect::geometry`: static crop/scale/offset).
 - **Keys and blends are unverifiable.** A keyed crop uses its key window; a
   keyed crop mixed with another effect is unverifiable, as is a blend frame.
-  Never sample the composited render (`expect.rs`, `timeline.rs`).
+  Never sample the composited render (`expect/`, `timeline/`).
 
 ## Editing and TUI conventions
 
@@ -240,12 +240,12 @@ plainly; never claim a pass you did not observe.
   playhead/active track/clip-under in the TUI). A new action = an `Action`
   variant + a slot in `Action::slot` (exhaustive) + both parity tests + an
   entry in `action/mod.rs::sample_actions()` (shared with
-  `nle-protocol/tests/wire.rs`; the `SLOTS` guard). Session state
+  `nle-protocol/tests/wire_catalog.rs`; the `SLOTS` guard). Session state
   (playhead, register contents) is not an action. The catalog is also the
   wire DTO (`Action` serde): `nle-protocol` sends it, so don't add a parallel
   action request type.
 - **CLI, TUI, and serve share one session.** Load/edit/save go through
-  `nile-cli/src/session.rs`; media anchoring through `session/playhead.rs`.
+  `nile-cli/src/session/`; media anchoring through `session/playhead.rs`.
   Don't duplicate either in a front-end.
 - **Visual range ops are catalog actions.** `DeleteRange`, `YankRange`, and
   `PasteRange` back visual `d`/`y`/`p`; front-ends call `run_action`, never
