@@ -11,6 +11,7 @@ pub use effect::{EFFECT_USAGE, EffectArgs, effect_from_args};
 mod annotation;
 mod effect;
 mod transition;
+mod trim;
 mod values;
 
 use values::{
@@ -319,37 +320,9 @@ impl Flags {
 pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
     let (verb, mut f) = split_args(input)?;
     match verb.as_str() {
-        "trim-in" => {
-            let (a, t, r) = (
-                parse_at(&mut f, d)?,
-                parse_track(&mut f, d)?,
-                f.take_bool("ripple"),
-            );
-            f.finish(":trim-in [--at T] [--track N] [--ripple]")?;
-            Ok(Action::TrimIn {
-                track: t,
-                at: a,
-                ripple: r,
-            })
-        }
-        "trim-out" => {
-            let (a, t, r) = (
-                parse_at(&mut f, d)?,
-                parse_track(&mut f, d)?,
-                f.take_bool("ripple"),
-            );
-            f.finish(":trim-out [--at T] [--track N] [--ripple]")?;
-            Ok(Action::TrimOut {
-                track: t,
-                at: a,
-                ripple: r,
-            })
-        }
-        "split" => {
-            let (a, t) = (parse_at(&mut f, d)?, parse_track(&mut f, d)?);
-            f.finish(":split [--at T] [--track N]")?;
-            Ok(Action::Split { track: t, at: a })
-        }
+        "trim-in" => trim::trim_in(&mut f, d),
+        "trim-out" => trim::trim_out(&mut f, d),
+        "split" => trim::split(&mut f, d),
         "gap" => {
             let (a, t) = (parse_at(&mut f, d)?, parse_track(&mut f, d)?);
             let len = match (opt_usize(&mut f, "frames")?, opt_time(&mut f, "dur")?) {
