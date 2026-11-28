@@ -4,6 +4,8 @@
 //! but nothing about commands or timelines beyond what it's handed.
 //! nle-core knows timelines but never touches a process.
 
+#![warn(missing_docs)]
+
 pub mod detect;
 pub mod graph;
 pub mod paths;

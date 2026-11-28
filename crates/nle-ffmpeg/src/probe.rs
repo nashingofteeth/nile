@@ -12,17 +12,25 @@ use thiserror::Error;
 
 use crate::paths::local_path_arg;
 
+/// Why a probe could not read a media file.
 #[derive(Debug, Error)]
 pub enum ProbeError {
+    /// The input path is not an existing file.
     #[error("no such file: {0}")]
     MissingFile(String),
+    /// The ffprobe process could not be spawned.
     #[error("could not run ffprobe: {0}")]
     Spawn(#[from] std::io::Error),
+    /// ffprobe ran but exited non-zero; `message` is its whole stderr,
+    /// trimmed.
     #[error("ffprobe failed ({status}): {message}")]
     Failed {
+        /// The process's exit status.
         status: std::process::ExitStatus,
+        /// ffprobe's entire stderr output, trimmed.
         message: String,
     },
+    /// ffprobe's JSON output did not match the expected probe shape.
     #[error("could not parse ffprobe output: {0}")]
     Parse(#[from] serde_json::Error),
 }

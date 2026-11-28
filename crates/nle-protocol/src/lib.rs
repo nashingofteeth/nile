@@ -25,6 +25,8 @@
 //!
 //! [`Document`]: nle_core::Document
 
+#![warn(missing_docs)]
+
 #[macro_use]
 mod catalog;
 

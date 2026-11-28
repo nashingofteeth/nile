@@ -27,6 +27,7 @@ pub const REVISION_CONFLICT: i64 = -32001;
 /// The only protocol version this build speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Version {
+    /// JSON-RPC 2.0 — the only version this build accepts.
     #[default]
     #[serde(rename = "2.0")]
     V2,
@@ -38,7 +39,9 @@ pub enum Version {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Id {
+    /// A numeric id, as the CLI client sends.
     Number(Number),
+    /// A string id, echoed unchanged for clients that choose their own.
     String(String),
 }
 
@@ -62,14 +65,19 @@ impl fmt::Display for Id {
 /// an unknown method or bad field becomes a typed [`RpcError`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Request {
+    /// The protocol marker; always [`Version::V2`].
     pub jsonrpc: Version,
+    /// The client-chosen request id, echoed in the response.
     pub id: Id,
+    /// The catalog method name (see [`crate::METHODS`]).
     pub method: String,
+    /// Method params, decoded later by [`crate::Call::decode`]; null when absent.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub params: Value,
 }
 
 impl Request {
+    /// Build a JSON-RPC 2.0 request; the caller supplies the id and params.
     pub fn new(id: Id, method: impl Into<String>, params: Value) -> Self {
         Self {
             jsonrpc: Version::V2,
@@ -83,13 +91,17 @@ impl Request {
 /// One JSON-RPC notification (an event with no id and no response).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Notification {
+    /// The protocol marker; always [`Version::V2`].
     pub jsonrpc: Version,
+    /// The event or notification name (see [`crate::EVENTS`]).
     pub method: String,
+    /// Event params; null when the event carries none.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub params: Value,
 }
 
 impl Notification {
+    /// Build a notification; it has no id and expects no response.
     pub fn new(method: impl Into<String>, params: Value) -> Self {
         Self {
             jsonrpc: Version::V2,
@@ -103,8 +115,11 @@ impl Notification {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Error)]
 #[error("{message} (code {code})")]
 pub struct RpcError {
+    /// The JSON-RPC error code (`-3260x` or an application code).
     pub code: i64,
+    /// One-line human description.
     pub message: String,
+    /// Optional typed payload; a revision conflict carries [`RevisionConflict`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<Value>,
 }
@@ -112,11 +127,14 @@ pub struct RpcError {
 /// The typed `data` a revision conflict carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RevisionConflict {
+    /// The revision the client built its edit on.
     pub expected: u64,
+    /// The live document revision.
     pub actual: u64,
 }
 
 impl RpcError {
+    /// Build an error with `code`, a message, and no data.
     pub fn new(code: i64, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -125,10 +143,12 @@ impl RpcError {
         }
     }
 
+    /// A parse error (`-32700`): the line was not JSON.
     pub fn parse_error(detail: impl Into<String>) -> Self {
         Self::new(PARSE_ERROR, format!("parse error: {}", detail.into()))
     }
 
+    /// An invalid request (`-32600`): JSON, but not a request envelope.
     pub fn invalid_request(detail: impl Into<String>) -> Self {
         Self::new(
             INVALID_REQUEST,
@@ -136,14 +156,17 @@ impl RpcError {
         )
     }
 
+    /// A method-not-found error (`-32601`) naming `method`.
     pub fn method_not_found(method: &str) -> Self {
         Self::new(METHOD_NOT_FOUND, format!("method not found: {method}"))
     }
 
+    /// An invalid-params error (`-32602`) with a decode detail.
     pub fn invalid_params(detail: impl Into<String>) -> Self {
         Self::new(INVALID_PARAMS, format!("invalid params: {}", detail.into()))
     }
 
+    /// An internal error (`-32603`) for a server-side failure.
     pub fn internal(detail: impl Into<String>) -> Self {
         Self::new(INTERNAL_ERROR, format!("internal error: {}", detail.into()))
     }
@@ -175,11 +198,24 @@ impl RpcError {
 /// id (a line that could not even be parsed as a request).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Response {
-    Result { id: Id, result: Value },
-    Error { id: Option<Id>, error: RpcError },
+    /// A successful reply.
+    Result {
+        /// The id of the request being answered.
+        id: Id,
+        /// The method-specific result payload.
+        result: Value,
+    },
+    /// A failure; `id` is `None` when the line could not be parsed as a request.
+    Error {
+        /// The request id, or `None` for a line that was not a request.
+        id: Option<Id>,
+        /// The error object.
+        error: RpcError,
+    },
 }
 
 impl Response {
+    /// The echoed request id, when the response has one.
     pub fn id(&self) -> Option<&Id> {
         match self {
             Response::Result { id, .. } => Some(id),
@@ -187,6 +223,7 @@ impl Response {
         }
     }
 
+    /// Unwrap a result into `Ok`, or a server error into `Err`; the id is dropped.
     pub fn into_result(self) -> Result<Value, RpcError> {
         match self {
             Response::Result { result, .. } => Ok(result),

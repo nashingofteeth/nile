@@ -95,12 +95,16 @@ pub fn hardware_encoder() -> Encoder {
     }
 }
 
+/// Why a shared ffmpeg invocation failed.
 #[derive(Debug, Error)]
 pub enum FfmpegError {
+    /// The ffmpeg process could not be spawned.
     #[error("could not run ffmpeg: {0}")]
     Spawn(#[from] std::io::Error),
+    /// ffmpeg ran but exited non-zero.
     #[error("ffmpeg failed ({status}): {tail}")]
     Failed {
+        /// The process's exit status.
         status: std::process::ExitStatus,
         /// The tail of ffmpeg's stderr — where the actual reason lives
         /// ("Error opening output file …", "Invalid data found …"). The
@@ -113,10 +117,18 @@ pub enum FfmpegError {
     Cancelled,
 }
 
+/// Why a trim was refused before or during execution.
 #[derive(Debug, Error)]
 pub enum TrimError {
+    /// The requested range is empty or reversed (`end <= start`).
     #[error("invalid range: end ({end}) must be after start ({start})")]
-    Range { start: String, end: String },
+    Range {
+        /// The start position, formatted as seconds.
+        start: String,
+        /// The end position, formatted as seconds.
+        end: String,
+    },
+    /// The underlying ffmpeg invocation failed.
     #[error(transparent)]
     Ffmpeg(#[from] FfmpegError),
 }
@@ -124,18 +136,24 @@ pub enum TrimError {
 /// Everything needed to perform one cut.
 #[derive(Debug, Clone)]
 pub struct TrimSpec {
+    /// Source file to read.
     pub input: PathBuf,
+    /// Destination file to write.
     pub output: PathBuf,
     /// Inclusive start (seconds, exact).
     pub start: Seconds,
     /// Exclusive end (seconds, exact).
     pub end: Seconds,
+    /// Video encode engine.
     pub encoder: Encoder,
     /// Stream copy instead of re-encode: instant, starts exactly at
     /// `start` (mp4 edit list), end lands within a frame or two.
     pub copy: bool,
+    /// Constant-rate factor for software encoders.
     pub crf: u8,
+    /// Encoder preset name (`medium`, `fast`, …).
     pub preset: String,
+    /// Target bitrate for hardware encoders that do not take `-crf`.
     pub bitrate: String,
 }
 

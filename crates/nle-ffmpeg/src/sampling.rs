@@ -67,46 +67,69 @@ pub const MAX_SAMPLE_FRAMES: u64 = 100_000;
 /// builds. Sample a grid for a longer range.
 pub const MAX_INDEX_FRAMES: u64 = 96;
 
-#[derive(Debug, Error)]
+/// Why a sampling request was refused or failed.
+// `rustfmt::skip` (and inline field docs below) keeps the grandfathered
+// code-line count in `scripts/line-budget.txt`; docs must not grow it.
+#[derive(Debug, Error)] #[rustfmt::skip]
 pub enum SampleError {
+    /// The source file is missing and the cache has no matching generation.
     #[error("no such file: {0}")]
     MissingFile(String),
+    /// The spec is internally inconsistent (negative window, zero size, …).
     #[error("invalid sampling spec: {0}")]
     InvalidSpec(String),
+    /// The packed payload would exceed [`MAX_SAMPLE_BYTES`].
     #[error("sample is too large: {what} needs {bytes} bytes (limit {limit})")]
     TooLarge {
+        /// What was requested, for the notice ("1000 frames at 640×480").
         what: String,
+        /// The packed size the request would buffer.
         bytes: u64,
+        /// The limit that was exceeded.
         limit: u64,
     },
+    /// The request names more frames than [`MAX_SAMPLE_FRAMES`].
     #[error("sample is too large: {frames} frames (limit {limit})")]
-    TooManyFrames { frames: u64, limit: u64 },
+    TooManyFrames { /** The number of frames requested. */ frames: u64, /** The limit that was exceeded. */ limit: u64 },
+    /// An exact-frame request names more frames than [`MAX_INDEX_FRAMES`].
     #[error(
         "an exact-frame request names {frames} frames (limit {limit}); sample a grid for a longer range"
     )]
-    TooManyIndices { frames: u64, limit: u64 },
+    TooManyIndices { /** The number of source frames requested. */ frames: u64, /** The limit that was exceeded. */ limit: u64 },
+    /// An exact-frame request ran past the end of the media.
     #[error(
         "requested {requested} exact source frames but only {packed} are in {path}; the media ends before the last index"
     )]
     ShortIndex {
+        /// How many source frames the request named.
         requested: u64,
+        /// How many frames ffmpeg actually returned.
         packed: u64,
+        /// The source path, for the message.
         path: String,
     },
+    /// The ffmpeg process could not be spawned.
     #[error("could not run ffmpeg: {0}")]
     Spawn(#[from] std::io::Error),
+    /// ffmpeg ran but exited non-zero.
     #[error("ffmpeg failed ({status}): {message}")]
-    Ffmpeg { status: ExitStatus, message: String },
+    Ffmpeg { /** The process's exit status. */ status: ExitStatus, /** The tail of ffmpeg's stderr. */ message: String },
+    /// ffmpeg's payload length is not a whole number of frames/samples.
     #[error("ffmpeg returned {bytes} bytes, not a whole number of {unit}-byte samples")]
-    Ragged { bytes: usize, unit: usize },
+    Ragged { /** The payload length ffmpeg produced. */ bytes: usize, /** The frame or sample size that does not divide it. */ unit: usize },
+    /// ffmpeg produced no payload for the requested range.
     #[error("ffmpeg produced no {what} for {path} — is the range past the end of the media?")]
-    Empty { what: &'static str, path: String },
+    Empty { /** The kind of payload that was expected ("frames", "audio"). */ what: &'static str, /** The source path, for the message. */ path: String },
+    /// The cached payload or metadata could not be written.
     #[error("could not write the sample cache at {path}: {error}")]
     CacheIo {
+        /// The path that could not be written.
         path: PathBuf,
+        /// The underlying filesystem error.
         #[source]
         error: std::io::Error,
     },
+    /// The cache metadata could not be serialized.
     #[error("could not encode sample cache metadata: {0}")]
     CacheEncode(String),
 }
@@ -119,19 +142,22 @@ pub enum SampleError {
 /// an index request derives its decode window from the indices and the source
 /// `rate`. That way there is no `fps` field to leave stale on an index
 /// request.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)] #[rustfmt::skip]
 pub enum FrameMode {
     /// Frame `i` is source time `start + i/fps`.
     Grid {
+        /// Source time of frame 0.
         start: Seconds,
+        /// Window length; frames are sampled up to `start + duration`.
         duration: Seconds,
+        /// Sampling clock, in frames per second.
         fps: Seconds,
     },
     /// Frame `i` is source frame `indices[i]` at the source's `rate`, i.e.
     /// source time `indices[i] / rate`. Indices are strictly increasing, so
     /// payload order is request order: the sample preserves source-frame
     /// identity instead of resampling onto another clock.
-    Indices { rate: Seconds, indices: Vec<u64> },
+    Indices { /** The source's own frame rate, in frames per second. */ rate: Seconds, /** Strictly increasing source frame numbers, 0-based. */ indices: Vec<u64> },
 }
 
 impl FrameMode {
@@ -272,9 +298,13 @@ impl FrameMode {
 /// invented ones. An index request names exact source frames at `rate`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameSpec {
+    /// Source file to sample.
     pub source: PathBuf,
+    /// How frames are chosen; owns the request's clock and window.
     pub mode: FrameMode,
+    /// Output width in pixels.
     pub width: u32,
+    /// Output height in pixels.
     pub height: u32,
 }
 
@@ -348,10 +378,12 @@ impl FrameSample {
         }
     }
 
+    /// Frame width in pixels.
     pub fn width(&self) -> u32 {
         self.width
     }
 
+    /// Frame height in pixels.
     pub fn height(&self) -> u32 {
         self.height
     }
@@ -415,10 +447,15 @@ impl FrameSample {
 /// resampled to `sample_rate` and `channels`, packed as interleaved s16le.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioSpec {
+    /// Source file to sample.
     pub source: PathBuf,
+    /// Inclusive start of the window, in source seconds.
     pub start: Seconds,
+    /// Window length; samples are taken from `[start, start + duration)`.
     pub duration: Seconds,
+    /// Output sample rate in Hz.
     pub sample_rate: u32,
+    /// Output channel count; the payload is interleaved.
     pub channels: u16,
 }
 
@@ -505,10 +542,12 @@ impl AudioSample {
         }
     }
 
+    /// The sample rate of the packed PCM, in Hz.
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
     }
 
+    /// The number of interleaved channels.
     pub fn channels(&self) -> u16 {
         self.channels
     }
@@ -575,10 +614,13 @@ pub struct SampleCache {
 }
 
 impl SampleCache {
+    /// A cache rooted at `root`; nothing is read or written until a sample
+    /// is requested.
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
 
+    /// The directory entries are stored under.
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -1088,25 +1130,40 @@ fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), SampleError>
 /// what a product records for later staleness checks.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SampleMeta {
+    /// The `SAMPLE_VERSION` the entry was written with.
     pub version: u32,
+    /// The 16-hex spec fingerprint (see [`SampleEntry::params`]).
     pub params: String,
+    /// The source path as recorded for the offline lookup (lossy UTF-8).
     pub source: String,
+    /// The source path as passed to ffmpeg, after local-path normalization.
     pub source_arg: String,
+    /// Source file size in bytes; part of the identity check.
     pub source_size: u64,
+    /// Source mtime, whole seconds since the epoch.
     pub source_mtime_secs: u64,
+    /// Source mtime, nanoseconds past `source_mtime_secs`.
     pub source_mtime_nanos: u32,
+    /// The 16-hex entry key.
     pub key: String,
+    /// Packed payload length in bytes.
     pub bytes: u64,
+    /// What kind of payload this entry holds.
     #[serde(flatten)]
     pub data: SampleData,
 }
 
+/// The payload shape recorded in a cache entry's metadata.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SampleData {
+    /// Packed RGB24 frames.
     Frames {
+        /// Frame width in pixels.
         width: u32,
+        /// Frame height in pixels.
         height: u32,
+        /// Number of packed frames.
         frames: u64,
         /// One exact source time per packed frame, in payload order.
         #[serde(with = "nle_core::time::rational_ser::vec")]
@@ -1116,9 +1173,13 @@ pub enum SampleData {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         indices: Option<Vec<u64>>,
     },
+    /// Interleaved s16le PCM.
     Audio {
+        /// Sample rate in Hz.
         sample_rate: u32,
+        /// Channel count.
         channels: u16,
+        /// Samples per channel.
         samples: u64,
     },
 }
