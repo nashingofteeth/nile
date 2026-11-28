@@ -7,18 +7,19 @@
 //!
 //! Requirements: `ffmpeg`/`ffprobe` on `PATH` (the editor needs them anyway).
 //!
-//! Layout: media is generated once into `$CARGO_TARGET_TMPDIR/nle-media` and
-//! reused across runs (cleared by `cargo clean`); the *project templates* are
-//! rebuilt on every run, because a stale one from before a format-version bump
-//! would poison every case with "project version … is not supported".
+//! Layout: [`fixtures`] builds the media and project templates once per cache
+//! key under `$CARGO_TARGET_TMPDIR/nle-fixtures/<key>/` and publishes the whole
+//! directory atomically, so concurrent test processes share it and a format
+//! bump lands in a new key instead of poisoning every case.
 
 #![allow(dead_code)] // each test binary uses a different subset
+
+pub mod fixtures;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
-use std::sync::OnceLock;
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -58,31 +59,27 @@ impl Sandbox {
     /// commands can name `red.mp4` the way the scripts did). All state and
     /// cache live under the project's own `.nile/p/` directory.
     pub fn new() -> Sandbox {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        for name in MEDIA {
-            fs::copy(media_dir().join(name), dir.path().join(name))
-                .unwrap_or_else(|e| panic!("copy {name}: {e}"));
-        }
-        Sandbox { dir }
+        Self::cached(fixtures::media_dir(), fixtures::BASE_MEDIA)
     }
 
     /// A throwaway 2-cam fixture show (cam_a/cam_b/mic), with no project yet.
     pub fn fixtures() -> Sandbox {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let d = dir.path();
-        gen_av(d, "cam_a.mp4", "red", "320x240", "30", "6", "440");
-        gen_av(d, "cam_b.mp4", "green", "320x240", "30", "6", "660");
-        gen_a(d, "mic.m4a", "6");
-        Sandbox { dir }
+        Self::cached(fixtures::fixture_dir(), fixtures::CAM_MEDIA)
     }
 
     /// A two-part logical recording (one camera rolling over): two 3 s files
     /// with distinct colours, no project yet.
     pub fn multi_part() -> Sandbox {
+        Self::cached(fixtures::multipart_dir(), fixtures::MULTIPART_MEDIA)
+    }
+
+    /// A sandbox holding copies of `names` from the cached fixture `source`.
+    fn cached(source: &Path, names: &[&str]) -> Sandbox {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let d = dir.path();
-        gen_av(d, "cam3_a.mp4", "blue", "320x240", "30", "3", "440");
-        gen_av(d, "cam3_b.mp4", "yellow", "320x240", "30", "3", "660");
+        for name in names {
+            fs::copy(source.join(name), dir.path().join(name))
+                .unwrap_or_else(|e| panic!("copy {name}: {e}"));
+        }
         Sandbox { dir }
     }
 
@@ -169,7 +166,7 @@ impl Sandbox {
     /// The three-clip sequence the result assertions use:
     /// red 0–2, green 2–4, blue 4–6 (one clip each, in order).
     pub fn base(&self) {
-        self.seed(sequence_template());
+        self.seed(fixtures::sequence_template());
     }
 
     /// [`Sandbox::base`] with the pool pointing at this sandbox's own copies
@@ -186,7 +183,7 @@ impl Sandbox {
 
     /// The hostile battery's base: red 0–3, gap 3–4, blue 4–7, playhead 1.5.
     pub fn hostile_base(&self) {
-        self.seed(hostile_template());
+        self.seed(fixtures::hostile_template());
     }
 
     fn seed(&self, template: &Path) {
@@ -777,252 +774,6 @@ pub fn frame_psnr(sandbox: &Sandbox, export: &str, program: &str, frame: i64) ->
     let _ = std::fs::remove_file(sandbox.file("export.png"));
     let _ = std::fs::remove_file(sandbox.file("program.png"));
     psnr
-}
-
-// ------------------------------------------------------------------ fixtures
-
-const MEDIA: &[&str] = &[
-    "red.mp4",
-    "green.mp4",
-    "blue.mp4",
-    "wide169.mp4",
-    "video_only.mp4",
-    "silent.mp4",
-    "audio_only.m4a",
-    "subframe.m4a",
-    "tiny.mp4",
-    "seven.mp4",
-    "empty.mp4",
-    "notmedia.txt",
-];
-
-fn media_dir() -> &'static Path {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nle-media");
-        fs::create_dir_all(&dir).expect("the media dir");
-        let d = dir.as_path();
-        // red/green at 30 fps, blue at 59.94 (the rate-mismatch case), a 16:9
-        // source (the off-sequence case), and the odd files the hostile
-        // battery hands the CLI.
-        gen_av(d, "red.mp4", "red", "320x240", "30", "5", "440");
-        gen_av(d, "green.mp4", "green", "320x240", "30", "5", "660");
-        gen_av(d, "blue.mp4", "blue", "320x240", "60000/1001", "5", "880");
-        gen_av(d, "wide169.mp4", "blue", "640x360", "30", "5", "880");
-        gen_v(d, "video_only.mp4", "orange", "2");
-        gen_av_silent(d, "silent.mp4", "purple", "2");
-        gen_a(d, "audio_only.m4a", "2");
-        // Below one frame at every fixture rate (0.005 s is 0.15 frames at
-        // 30 fps): the clamp's whole-frame test must drop it, not keep a
-        // sliver that no export can render.
-        gen_a(d, "subframe.m4a", "0.005");
-        gen_v(d, "tiny.mp4", "gray", "0.1");
-        // 7 s is coprime with 86400, so a 7 * i64::MAX rational product does
-        // not reduce: the extreme-rate tests need a duration that exposes the
-        // overflow (5 s reduces and passes by coincidence).
-        gen_v(d, "seven.mp4", "teal", "7");
-        fs::write(d.join("empty.mp4"), b"").expect("empty.mp4");
-        fs::write(d.join("notmedia.txt"), b"not media").expect("notmedia.txt");
-        dir
-    })
-}
-
-fn ffmpeg(args: &[&str]) {
-    let out = Command::new("ffmpeg")
-        .args(args)
-        .output()
-        .expect("spawn ffmpeg");
-    assert!(
-        out.status.success(),
-        "ffmpeg {args:?}:\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-fn gen_av(dir: &Path, name: &str, color: &str, size: &str, rate: &str, dur: &str, freq: &str) {
-    let path = dir.join(name);
-    if path.exists() {
-        return;
-    }
-    let picture = format!("color=c={color}:s={size}:d={dur}:r={rate}");
-    let tone = format!("sine=frequency={freq}:duration={dur}");
-    ffmpeg(&[
-        "-v",
-        "error",
-        "-y",
-        "-f",
-        "lavfi",
-        "-i",
-        &picture,
-        "-f",
-        "lavfi",
-        "-i",
-        &tone,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "fast",
-        "-crf",
-        "23",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "128k",
-        path.to_str().expect("a UTF-8 path"),
-    ]);
-}
-
-fn gen_v(dir: &Path, name: &str, color: &str, dur: &str) {
-    let path = dir.join(name);
-    if path.exists() {
-        return;
-    }
-    let picture = format!("color=c={color}:s=320x240:d={dur}:r=30");
-    ffmpeg(&[
-        "-v",
-        "error",
-        "-y",
-        "-f",
-        "lavfi",
-        "-i",
-        &picture,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "ultrafast",
-        "-pix_fmt",
-        "yuv420p",
-        "-an",
-        path.to_str().expect("a UTF-8 path"),
-    ]);
-}
-
-fn gen_a(dir: &Path, name: &str, dur: &str) {
-    let path = dir.join(name);
-    if path.exists() {
-        return;
-    }
-    let tone = format!("sine=frequency=300:duration={dur}");
-    ffmpeg(&[
-        "-v",
-        "error",
-        "-y",
-        "-f",
-        "lavfi",
-        "-i",
-        &tone,
-        "-c:a",
-        "aac",
-        path.to_str().expect("a UTF-8 path"),
-    ]);
-}
-
-/// Picture plus a *present but digital-silent* audio stream: the structural
-/// "has audio" probe cannot tell it from a tone, so audio post reaches
-/// `loudnorm` (and its NaN problem) unless the chain guards itself.
-fn gen_av_silent(dir: &Path, name: &str, color: &str, dur: &str) {
-    let path = dir.join(name);
-    if path.exists() {
-        return;
-    }
-    let picture = format!("color=c={color}:s=320x240:d={dur}:r=30");
-    let silence = format!("anullsrc=r=48000:cl=stereo:d={dur}");
-    ffmpeg(&[
-        "-v",
-        "error",
-        "-y",
-        "-f",
-        "lavfi",
-        "-i",
-        &picture,
-        "-f",
-        "lavfi",
-        "-i",
-        &silence,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "ultrafast",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "128k",
-        path.to_str().expect("a UTF-8 path"),
-    ]);
-}
-
-/// `nile` on one project, for building the templates (no sandbox yet).
-fn cli(dir: &Path, project: &Path, args: &[&str]) {
-    let out = Command::new(env!("CARGO_BIN_EXE_nile"))
-        .current_dir(dir)
-        .arg("--project")
-        .arg(project)
-        .args(args)
-        .output()
-        .expect("spawn nile");
-    assert!(
-        out.status.success(),
-        "template setup nile {args:?}:\n{}",
-        merged(&out)
-    );
-}
-
-/// red 0–2, green 2–4, blue 4–6 (the result assertions' sequence).
-fn sequence_template() -> &'static Path {
-    static TEMPLATE: OnceLock<PathBuf> = OnceLock::new();
-    TEMPLATE.get_or_init(|| {
-        let dir = media_dir();
-        let project = dir.join("base_sequence.json");
-        cli(dir, &project, &["init", "--force"]);
-        cli(
-            dir,
-            &project,
-            &["import", "red.mp4", "green.mp4", "blue.mp4"],
-        );
-        cli(
-            dir,
-            &project,
-            &["add", "red.mp4", "--in", "0", "--out", "2"],
-        );
-        cli(
-            dir,
-            &project,
-            &["add", "green.mp4", "--at", "2", "--in", "0", "--out", "2"],
-        );
-        cli(
-            dir,
-            &project,
-            &["add", "blue.mp4", "--at", "4", "--in", "0", "--out", "2"],
-        );
-        project
-    })
-}
-
-/// red 0–3, gap 3–4, blue 4–7, playhead 1.5 (the hostile battery's base).
-fn hostile_template() -> &'static Path {
-    static TEMPLATE: OnceLock<PathBuf> = OnceLock::new();
-    TEMPLATE.get_or_init(|| {
-        let dir = media_dir();
-        let project = dir.join("base_hostile.json");
-        cli(dir, &project, &["init", "--force"]);
-        cli(dir, &project, &["import", "red.mp4", "blue.mp4"]);
-        cli(
-            dir,
-            &project,
-            &["add", "red.mp4", "--in", "0", "--out", "3"],
-        );
-        cli(
-            dir,
-            &project,
-            &["add", "blue.mp4", "--at", "4", "--in", "0", "--out", "3"],
-        );
-        cli(dir, &project, &["seek", "1.5"]);
-        project
-    })
 }
 
 /// A live `nile serve --stdio` child: one JSON object per line.
