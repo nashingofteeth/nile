@@ -1,0 +1,72 @@
+use super::*;
+
+// `X` opens the panel on the clip under the playhead; a gap or an audio
+// clip is refused with a message instead of an empty panel.
+#[test]
+fn x_opens_the_effects_panel_on_the_clip_under_the_playhead() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("fx-open"));
+    app.loaded = true;
+    app.playhead = 1.0;
+    handle_key(&mut app, &fake, key('x'));
+    assert!(is_fx(&app));
+    assert_eq!(
+        fx_state(&app),
+        Some(&FxState {
+            clip: 1,
+            sel: 0,
+            form: None
+        }),
+        "clip #1 is under the playhead"
+    );
+    assert_eq!(app.message, "effects");
+
+    let mut app = App::new(asset_project(), temp_project_path("fx-gap"));
+    app.loaded = true;
+    app.playhead = 4.0; // the gap between the clips
+    handle_key(&mut app, &fake, key('x'));
+    assert!(!is_fx(&app));
+    assert!(app.message.contains("onto a clip"), "{}", app.message);
+
+    let mut p = asset_project();
+    let ai = p.timeline.add_track(TrackKind::Audio);
+    p.timeline.tracks[ai].segments = vec![TimelineSegment::Clip(nle_core::Clip::new(
+        9,
+        1,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ))];
+    let mut app = App::new(p, temp_project_path("fx-audio"));
+    app.loaded = true;
+    app.active_track = ai;
+    app.playhead = 0.5;
+    handle_key(&mut app, &fake, key('x'));
+    assert!(!is_fx(&app));
+    assert!(app.message.contains("video clips"), "{}", app.message);
+}
+
+// The form shows the current length beside the blank input.
+#[test]
+fn the_transition_form_renders_current_frames() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    app.mode = Mode::Transition(TransitionForm {
+        id: 4,
+        start: 2.0,
+        kind: TransitionKind::Dissolve,
+        frames: "15".into(),
+        current: 30,
+    });
+    let mut term = Terminal::new(TestBackend::new(60, 8)).unwrap();
+    term.draw(|f| render_transition_form(f, f.area(), &app))
+        .unwrap();
+    let buf = term.backend().buffer().clone();
+    let text: String = (0..8u16)
+        .map(|y| (0..60u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("transition #4"), "{text}");
+    assert!(text.contains("frames"), "{text}");
+    assert!(text.contains("was 30"), "{text}");
+}
