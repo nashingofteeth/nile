@@ -1,0 +1,147 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use nle_core::jobs::{JobExport, JobRecord, JobStore, copy_path, partial_path};
+use nle_core::{Project, RenderReport, Seconds, secs_f64};
+use nle_ffmpeg::FfmpegError;
+
+use crate::cmd::export::{ExportOptions, QualityPreset};
+use crate::log;
+
+use super::publish::publish_job_output;
+
+
+/// Why a single render stopped. Cancellation is not a failure: the queue maps
+/// it to `JobState::Cancelled`.
+#[derive(Debug)]
+pub(crate) enum JobRunError {
+    Cancelled,
+    Failed(String),
+}
+
+/// The seam between the queue and the renderer. A test runner replaces this so
+/// FIFO/cancel/recovery can be tested without ffmpeg or media.
+pub(crate) type JobRunner = dyn Fn(
+        &JobStore,
+        &JobRecord,
+        &AtomicBool,
+        &mut dyn FnMut(u64, u64),
+    ) -> Result<Option<PathBuf>, JobRunError>
+    + Send
+    + Sync;
+
+/// The number of output frames a snapshot should produce.
+pub(crate) fn total_frames(project: &Project) -> u64 {
+    let Some(fps) = project.fps else {
+        return 0;
+    };
+    let seconds = secs_f64(&project.timeline.end());
+    let rate = secs_f64(&fps);
+    (seconds * rate).round().max(0.0) as u64
+}
+
+/// Map the narrow job DTO onto the CLI's export knobs.
+pub(crate) fn export_options(export: &JobExport) -> ExportOptions {
+    ExportOptions {
+        preset: match export.preset {
+            nle_core::jobs::ExportPreset::Preview => QualityPreset::Preview,
+            nle_core::jobs::ExportPreset::Balanced => QualityPreset::Balanced,
+            nle_core::jobs::ExportPreset::Max => QualityPreset::Max,
+        },
+        crf: export.crf,
+        encoder_preset: export.encoder_preset.clone(),
+        ..Default::default()
+    }
+}
+
+
+/// Render one job from its snapshot. Writes a hidden temp file, then
+/// publishes it without replacing an existing output, and removes it on every
+/// failure — including cancellation.
+pub(crate) fn run_export_job(
+    store: &JobStore,
+    job: &JobRecord,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Option<PathBuf>, JobRunError> {
+    let mut project = store
+        .load_snapshot(job)
+        .map_err(|e| JobRunError::Failed(e.to_string()))?;
+    project
+        .select_sequence(job.sequence)
+        .map_err(|e| JobRunError::Failed(e.to_string()))?;
+    let total = total_frames(&project);
+    let options = export_options(&job.export);
+    let temp = partial_path(&job.output, job.id);
+    let copy_temp = copy_path(&job.output, job.id);
+    if let Some(parent) = temp.parent().filter(|p| !p.as_os_str().is_empty())
+        && let Err(e) = std::fs::create_dir_all(parent)
+    {
+        return Err(JobRunError::Failed(format!(
+            "create {}: {e}",
+            parent.display()
+        )));
+    }
+    let spec = options.spec(&temp);
+    let fps = project.fps.unwrap_or_else(|| Seconds::from_integer(30));
+    let mut last = Instant::now() - Duration::from_secs(1);
+    let mut report = |seconds: f64| {
+        if last.elapsed() < Duration::from_millis(250) {
+            return;
+        }
+        last = Instant::now();
+        let done = (seconds * secs_f64(&fps)).round().max(0.0) as u64;
+        progress(done.min(total), total);
+    };
+    let result = nle_ffmpeg::export_quiet_progress_cancel(&project, &spec, &mut report, cancel);
+    let (used, result) = match result {
+        Err(nle_ffmpeg::graph::ExportError::Ffmpeg(FfmpegError::Cancelled)) => {
+            let _ = std::fs::remove_file(&temp);
+            return Err(JobRunError::Cancelled);
+        }
+        Err(e) if spec.encoder.is_hardware() => {
+            log::line(&format!("job #{} hardware export failed: {e}", job.id));
+            let cpu = options.cpu_fallback(&spec);
+            let retry =
+                nle_ffmpeg::export_quiet_progress_cancel(&project, &cpu, &mut report, cancel);
+            (cpu.encoder, retry)
+        }
+        Ok(plan) => (spec.encoder, Ok(plan)),
+        Err(e) => (spec.encoder, Err(e)),
+    };
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&temp);
+        return match e {
+            nle_ffmpeg::graph::ExportError::Ffmpeg(FfmpegError::Cancelled) => {
+                Err(JobRunError::Cancelled)
+            }
+            other => Err(JobRunError::Failed(other.to_string())),
+        };
+    }
+    // Cancellation may have been requested between the child's exit and the
+    // publish: still honour it, and never publish a file after a cancel.
+    if cancel.load(Ordering::Relaxed) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(JobRunError::Cancelled);
+    }
+    publish_job_output(&temp, &copy_temp, &job.output, cancel)?;
+    let frames = nle_ffmpeg::frame_count(&job.output).unwrap_or(total as i64);
+    let built = RenderReport::build(
+        &project,
+        &job.output,
+        frames,
+        Some(used.label().to_string()),
+    );
+    let report_path = RenderReport::sidecar_path(&job.output);
+    match built.save(&report_path) {
+        Ok(()) => Ok(Some(report_path)),
+        Err(e) => {
+            // The deliverable is complete; a report failure is a warning in
+            // the job record, not a reason to throw the render away.
+            log::line(&format!("job #{} report not written: {e}", job.id));
+            Ok(None)
+        }
+    }
+}
+
