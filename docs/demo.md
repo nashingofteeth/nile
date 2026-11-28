@@ -30,5 +30,6 @@ the TUI/server before running the gate.
 
 Add new feature checks to the existing `demo.sh` flow, preferably under
 `demo-sandbox/checks/`, and clean up their outputs. Keep pixel checks and
-`nile show` assertions scoped to the single demo. `scripts/check.sh` runs the
-whole script as the end-to-end gate.
+`nile show` assertions scoped to the single demo. Full-mode
+`scripts/check.sh` runs the whole script as the end-to-end gate
+(`--quick` skips it).

@@ -20,9 +20,10 @@ current tree and `git log` before relying on a hash.
   Use the protocol, or stop the session and use the CLI. The server is the
   writer; a direct file write can be adopted but cannot be coordinated with
   an in-flight edit.
-- One slice, one branch. Work in `.worktrees/<branch>`, run
-  `CHECK_SKIP_INSTALL=1 ./scripts/check.sh` there, and merge only after an
-  explicit request. Full `scripts/check.sh` on `main` after each merge.
+- One slice, one branch. Work in `.worktrees/<branch>`, iterate with
+  `./scripts/check.sh --quick`, run `CHECK_SKIP_INSTALL=1 ./scripts/check.sh`
+  before the merge, and merge only after an explicit request. Full
+  `scripts/check.sh` on `main` after each merge.
   Start with `git worktree add .worktrees/<slice> -b <slice> main`.
 - Read `AGENTS.md` and the relevant `docs/pitfalls/*.md` before touching an
   area. `PLAN.md` changes need approval; README/docs can move with code.
