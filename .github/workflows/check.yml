@@ -50,12 +50,15 @@ jobs:
 
       # Ubuntu 24.04 ships ffmpeg 6.1, which cannot spell the export's
       # `-/filter_complex` (a 9.x option, so every export failed here). BtbN's
-      # 9.0 build tracks the 9.0.x release branch; the ~147 MB download is
+      # 9.0 build tracks the 9.0.x release branch; the ~60 MB download is
       # cheaper than building ffmpeg and keeps the tests' pixels stable.
+      # Pin a dated autobuild: the rolling `latest` release stopped carrying
+      # the n9.0 asset (2026-11-28), and a moving ffmpeg would move pixels.
+      # Bump the tag and hash together when the 9.0 branch advances.
       - name: Install ffmpeg 9
         run: |
           curl -fsSL -o /tmp/ffmpeg.tar.xz \
-            https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-linux64-gpl-9.0.tar.xz
+            https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz
           mkdir -p "$HOME/ffmpeg"
           tar -xJf /tmp/ffmpeg.tar.xz -C "$HOME/ffmpeg" --strip-components=1
           "$HOME/ffmpeg/bin/ffmpeg" -version | head -1
