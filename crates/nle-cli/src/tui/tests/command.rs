@@ -1,4 +1,4 @@
-use super::super::actions::select_sequence;
+use super::super::actions::{persist_and_refresh, select_sequence};
 use super::super::jobs::start_job;
 use super::super::keys::command::{import_command, parse_defaults, run_command, split_paths};
 use super::super::keys::handle_key;
@@ -839,6 +839,101 @@ fn ctrl_t_filmstrip_refuses_without_a_preview_and_toggles_with_one() {
     );
     assert!(!app.filmstrip_enabled);
     assert_eq!(app.message, "filmstrips off");
+}
+
+// `:filmstrip` is a view toggle, not a timeline edit: typed from the pool it
+// keeps the panel (and the monitor on the asset) instead of handing back the
+// timeline, so the next tick cannot replace its notice with "timeline
+// reloaded".
+#[test]
+fn filmstrip_command_from_the_pool_keeps_the_pool_open() {
+    let mut app = App::new(asset_project(), temp_project_path("filmstrip-pool"));
+    app.preview_enabled = true;
+    app.loaded = true;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('m')); // open the pool
+    set_pool_pos(&mut app, 2.0); // distinguish an exact restore from a reopen
+    let run = |app: &mut App, line: &str| {
+        handle_key(app, &fake, key(':'));
+        for c in line.chars() {
+            handle_key(app, &fake, key(c));
+        }
+        handle_key(
+            app,
+            &fake,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        );
+    };
+
+    run(&mut app, "filmstrip on");
+    assert!(is_pool(&app), "the pool stays open: {:?}", app.mode);
+    assert!(app.filmstrip_enabled);
+    assert_eq!(app.message, "filmstrips on");
+    assert_eq!(pool_pos(&app), 2.0, "the preview clock is restored exactly");
+    assert!(
+        !app.reload_requested,
+        "a view toggle never requests the timeline hand-back"
+    );
+
+    // The tick's save/refresh path keeps the notice: it does not rebuild the
+    // monitor or re-message the panel.
+    assert!(persist_and_refresh(&mut app, &fake));
+    assert_eq!(app.message, "filmstrips on");
+    assert!(is_pool(&app));
+
+    run(&mut app, "filmstrip off");
+    assert!(is_pool(&app));
+    assert!(!app.filmstrip_enabled);
+    assert_eq!(app.message, "filmstrips off");
+    assert!(!app.reload_requested);
+}
+
+// The honest preview-off refusal survives the pool detour: the panel stays
+// open, the flag stays off, and the notice says why.
+#[test]
+fn filmstrip_command_from_the_pool_refuses_without_a_preview() {
+    let mut app = App::new(asset_project(), temp_project_path("filmstrip-pool-off"));
+    assert!(!app.preview_enabled);
+    app.loaded = true;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('m')); // open the pool
+    handle_key(&mut app, &fake, key(':'));
+    for c in "filmstrip on".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+
+    assert!(is_pool(&app), "the panel stays open");
+    assert!(!app.filmstrip_enabled, "the refusal leaves the flag off");
+    assert!(app.message.contains("live preview"), "{}", app.message);
+    assert!(!app.reload_requested);
+}
+
+// From Normal mode `:filmstrip` still closes the command line and lands as a
+// normal session toggle (the pool hand-off is not involved).
+#[test]
+fn filmstrip_command_from_normal_leaves_the_command_line() {
+    let mut app = App::new(asset_project(), temp_project_path("filmstrip-normal"));
+    app.preview_enabled = true;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key(':'));
+    for c in "filmstrip on".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+
+    assert!(matches!(app.mode, Mode::Normal));
+    assert!(app.filmstrip_enabled);
+    assert_eq!(app.message, "filmstrips on");
+    assert!(!app.reload_requested);
 }
 
 #[test]
