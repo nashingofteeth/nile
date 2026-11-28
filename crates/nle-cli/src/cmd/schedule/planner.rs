@@ -1,0 +1,226 @@
+//! The chunk planner: frame-aligned cut points, chunk windows and widening
+//! over whole transitions.
+
+use super::*;
+
+pub(super) struct Chunk {
+    pub(super) a: Seconds,
+    pub(super) b: Seconds,
+    pub(super) pre: Seconds,
+    pub(super) post: Seconds,
+}
+
+pub(super) fn frame_aligned(project: &Project) -> bool {
+    let Some(fps) = project.fps else {
+        return false;
+    };
+    if fps <= Seconds::from_integer(0) {
+        return false;
+    }
+    project.timeline.tracks.iter().all(|track| {
+        track.segments.iter().all(|seg| {
+            if !(seg.duration() * fps).is_integer() {
+                return false;
+            }
+            match seg {
+                Segment::Clip(c) => {
+                    if track.kind == nle_core::TrackKind::Video {
+                        let Some(asset) = project.asset(c.asset) else {
+                            return false;
+                        };
+                        let Some(source_fps) = asset.probe.fps() else {
+                            return false;
+                        };
+                        if !(c.asset_in * source_fps).is_integer()
+                            || !(c.asset_out * source_fps).is_integer()
+                        {
+                            return false;
+                        }
+                    }
+                }
+                Segment::Transition(tr) => {
+                    for side in [&tr.a, &tr.b] {
+                        if let nle_core::timeline::TransitionSource::Clip {
+                            asset,
+                            src_in,
+                            src_out,
+                            ..
+                        } = side
+                        {
+                            let Some(asset) = project.asset(*asset) else {
+                                return false;
+                            };
+                            let Some(source_fps) = asset.probe.fps() else {
+                                return false;
+                            };
+                            if !(src_in * source_fps).is_integer()
+                                || !(src_out * source_fps).is_integer()
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                Segment::Gap(_) => {}
+            }
+            true
+        })
+    })
+}
+
+/// Every chunk boundary must start every video track on a source frame. The
+/// per-clip check in [`frame_aligned`] covers each clip's existing in/out, but
+/// a cut derived from one track can fall mid-clip on another; slicing there
+/// invents a source cut that is not on the source's frame grid.
+pub(super) fn boundaries_on_frames(project: &Project, chunks: &[Chunk]) -> bool {
+    chunks.iter().all(|chunk| {
+        [chunk.pre, chunk.post].iter().all(|at| {
+            project
+                .timeline
+                .video_tracks()
+                .all(|track| track_starts_on_a_frame(project, track, *at))
+        })
+    })
+}
+
+pub(super) fn track_starts_on_a_frame(project: &Project, track: &Track, at: Seconds) -> bool {
+    // A boundary exactly on a segment edge is the case `frame_aligned` already
+    // covers (the clip's own `asset_in`); only a cut inside a clip needs the
+    // source position at that offset.
+    let Some(i) = track.index_at(at) else {
+        return true;
+    };
+    let start = track.start_of(i);
+    if start == at {
+        return true;
+    }
+    match &track.segments[i] {
+        Segment::Clip(c) => {
+            let Some(asset) = project.asset(c.asset) else {
+                return false;
+            };
+            let Some(fps) = asset.probe.fps() else {
+                return false;
+            };
+            (c.source_at(at - start) * fps).is_integer()
+        }
+        Segment::Gap(_) => true,
+        // `chunks` widens each chunk over every blend it touches, so a cut can
+        // only land inside one if that widening did not converge.
+        Segment::Transition(_) => false,
+    }
+}
+
+/// All frame-aligned cut points, plus transition midpoints, in [0, total].
+pub(super) fn candidates(project: &Project) -> Vec<Seconds> {
+    let total = project.timeline.end();
+    let fps = project.fps.as_ref();
+    let mut points = vec![Seconds::from_integer(0), total];
+    for track in &project.timeline.tracks {
+        let mut acc = Seconds::from_integer(0);
+        for seg in &track.segments {
+            let end = acc + seg.duration();
+            points.push(acc);
+            points.push(end);
+            if let Segment::Transition(tr) = seg {
+                points.push(acc + tr.dur / Seconds::from_integer(2));
+            }
+            acc = end;
+        }
+    }
+    points.retain(|p| *p > Seconds::from_integer(0) && *p < total);
+    points.push(Seconds::from_integer(0));
+    points.push(total);
+    for p in &mut points {
+        *p = snap(fps, *p);
+    }
+    points.sort();
+    points.dedup();
+    points
+}
+
+pub(super) fn choose_cuts(project: &Project, workers: usize) -> Vec<Seconds> {
+    let total = project.timeline.end();
+    let points = candidates(project);
+    let mut chosen: Vec<Seconds> = Vec::new();
+    for i in 1..workers {
+        let target = total * Seconds::new(i as i64, workers as i64);
+        let best = points
+            .iter()
+            .filter(|p| **p > Seconds::from_integer(0) && **p < total && !chosen.contains(p))
+            .min_by(|a, b| {
+                let da = (secs_f64(a) - secs_f64(&target)).abs();
+                let db = (secs_f64(b) - secs_f64(&target)).abs();
+                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+            });
+        if let Some(best) = best {
+            chosen.push(*best);
+        }
+    }
+    chosen.sort();
+    chosen.dedup();
+    let mut cuts = vec![Seconds::from_integer(0)];
+    cuts.extend(chosen);
+    cuts.push(total);
+    cuts
+}
+
+pub(super) fn chunks(project: &Project, cuts: &[Seconds]) -> Result<Vec<Chunk>> {
+    let transitions = transitions(project);
+    let mut out = Vec::new();
+    for pair in cuts.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if a >= b {
+            continue;
+        }
+        // Include every transition that overlaps this output range, whole:
+        // the graph needs both sides and the blend itself. Widening can reach
+        // a blend on another track, so repeat until the range stops growing.
+        let mut pre = a;
+        let mut post = b;
+        loop {
+            let mut grew = false;
+            for (start, end) in &transitions {
+                if *start < post && *end > pre {
+                    if *start < pre {
+                        pre = *start;
+                        grew = true;
+                    }
+                    if *end > post {
+                        post = *end;
+                        grew = true;
+                    }
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        out.push(Chunk { a, b, pre, post });
+    }
+    Ok(out)
+}
+
+pub(super) fn transitions(project: &Project) -> Vec<(Seconds, Seconds)> {
+    let mut out = Vec::new();
+    for track in &project.timeline.tracks {
+        let mut acc = Seconds::from_integer(0);
+        for seg in &track.segments {
+            if let Segment::Transition(Transition { dur, .. }) = seg {
+                out.push((acc, acc + *dur));
+            }
+            acc += seg.duration();
+        }
+    }
+    out
+}
+
+pub(super) fn snap(fps: Option<&Seconds>, t: Seconds) -> Seconds {
+    let Some(fps) = fps else { return t };
+    let frame = (secs_f64(&t) * secs_f64(fps)).round() as i64;
+    Seconds::new(frame * fps.denom(), *fps.numer())
+}
+
+pub(super) fn fmt(t: &Seconds) -> String {
+    format!("{:.3}", secs_f64(t))
+}
