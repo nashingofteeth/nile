@@ -8,8 +8,9 @@ use crate::edit::{self, EditError, History};
 use crate::extend;
 use crate::project::Project;
 use crate::time::{Seconds, frame_of, grid_time, secs_f64};
-use crate::timeline::{CropKey, Effect, Segment};
+use crate::timeline::Segment;
 
+mod effect;
 mod ops;
 mod sync;
 mod tracks;
@@ -71,17 +72,7 @@ pub fn run_action(
             clip,
             effect,
             index,
-        } => {
-            // A clip id is unique across tracks, so `--clip N` finds its own
-            // track (as delete/yank/speed already do) — the `--track` default
-            // must not hide a clip that lives elsewhere.
-            let ti = resolve_track(project, *track, Target::Clip(*clip))?;
-            let batch = match index {
-                Some(i) => edit::replace_effect_on(project, ti, *clip, *i, effect.clone())?,
-                None => edit::add_effect_on(project, ti, *clip, effect.clone())?,
-            };
-            apply(project, history, batch, from)
-        }
+        } => effect::add(project, history, *track, *clip, effect, *index, from),
         Action::CropKey {
             track,
             clip,
@@ -90,59 +81,14 @@ pub fn run_action(
             y,
             w,
             h,
-        } => {
-            let ti = resolve_track(project, *track, Target::Clip(*clip))?;
-            let tr = project
-                .timeline
-                .track(ti)
-                .ok_or(EditError::TrackNotFound(ti))?;
-            let si = tr.clip_index(*clip).ok_or(EditError::ClipNotFound(*clip))?;
-            let Segment::Clip(c) = &tr.segments[si] else {
-                return Err(EditError::ClipNotFound(*clip));
-            };
-            let start = tr.start_of(si);
-            let at = grid_time(project.fps.as_ref(), *at);
-            if at < start || at >= start + c.duration() {
-                return Err(EditError::CropKeyOutside);
-            }
-            let Some(pos) = c
-                .effects
-                .iter()
-                .position(|e| matches!(e, Effect::Crop { .. }))
-            else {
-                return Err(EditError::NoCropEffect);
-            };
-            let mut effect = c.effects[pos].clone();
-            let Effect::Crop { keys, .. } = &mut effect else {
-                unreachable!("position found a crop");
-            };
-            let key = CropKey {
-                at: at - start,
-                x: *x,
-                y: *y,
-                w: *w,
-                h: *h,
-            };
-            let key = CropKey {
-                h: key.snapped_h().ok_or(EditError::CropKeyHeight)?,
-                ..key
-            };
-            match keys.binary_search_by(|probe| probe.at.cmp(&key.at)) {
-                Ok(i) => keys[i] = key,
-                Err(i) => keys.insert(i, key),
-            }
-            let batch = edit::add_effect_on(project, ti, *clip, effect)?;
-            apply(project, history, batch, from)
-        }
+        } => effect::crop_key(
+            project, history, *track, *clip, *at, *x, *y, *w, *h, from,
+        ),
         Action::RemoveEffect { track, clip, index } => {
-            let ti = resolve_track(project, *track, Target::Clip(*clip))?;
-            let batch = edit::remove_effect_on(project, ti, *clip, *index)?;
-            apply(project, history, batch, from)
+            effect::remove(project, history, *track, *clip, *index, from)
         }
         Action::ClearEffects { track, clip } => {
-            let ti = resolve_track(project, *track, Target::Clip(*clip))?;
-            let batch = edit::clear_effects_on(project, ti, *clip)?;
-            apply(project, history, batch, from)
+            effect::clear(project, history, *track, *clip, from)
         }
         Action::Delete {
             track,
