@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::time::{Seconds, rational_ser};
 
-use super::{ProductError, fnv1a64, is_hex16, validate_audio_levels, validate_subject_boxes};
+use super::validation::{is_hex16, validate_audio_levels, validate_subject_boxes};
+use super::{ProductError, fnv1a64};
 
 // ---------------------------------------------------------------- products
 
