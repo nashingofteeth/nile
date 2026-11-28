@@ -2,241 +2,240 @@
 
 use super::*;
 
-    #[test]
-    fn a_malformed_line_is_a_typed_bad_request() {
-        let error = parse_control(b"{ not json").unwrap_err();
-        assert_eq!(error.id, 0);
-        assert!(matches!(error.error, SidecarError::BadRequest(_)));
+#[test]
+fn a_malformed_line_is_a_typed_bad_request() {
+    let error = parse_control(b"{ not json").unwrap_err();
+    assert_eq!(error.id, 0);
+    assert!(matches!(error.error, SidecarError::BadRequest(_)));
 
-        let error = parse_control(br#"{"id":2,"method":"analyze"}"#).unwrap_err();
-        assert_eq!(error.id, 2);
-        assert!(
-            matches!(error.error, SidecarError::BadRequest(_)),
-            "{error:?}"
-        );
-        assert!(error.error.to_string().contains("analyze"));
-    }
+    let error = parse_control(br#"{"id":2,"method":"analyze"}"#).unwrap_err();
+    assert_eq!(error.id, 2);
+    assert!(
+        matches!(error.error, SidecarError::BadRequest(_)),
+        "{error:?}"
+    );
+    assert!(error.error.to_string().contains("analyze"));
+}
 
-    #[test]
-    fn an_oversized_line_is_refused_without_truncation() {
-        let mut reader = Cursor::new(vec![b'a'; 64]);
-        let error = read_line_limited(&mut reader, 16).unwrap_err();
-        assert!(
-            matches!(
-                error,
-                SidecarError::OversizedLine {
-                    bytes: 64,
-                    limit: 16
-                }
-            ),
-            "{error:?}"
-        );
+#[test]
+fn an_oversized_line_is_refused_without_truncation() {
+    let mut reader = Cursor::new(vec![b'a'; 64]);
+    let error = read_line_limited(&mut reader, 16).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            SidecarError::OversizedLine {
+                bytes: 64,
+                limit: 16
+            }
+        ),
+        "{error:?}"
+    );
 
-        // A line exactly at the cap is allowed.
-        let mut reader = Cursor::new(vec![b'a'; 16]);
-        let line = read_line_limited(&mut reader, 16).unwrap().unwrap();
-        assert_eq!(line.len(), 16);
-    }
+    // A line exactly at the cap is allowed.
+    let mut reader = Cursor::new(vec![b'a'; 16]);
+    let line = read_line_limited(&mut reader, 16).unwrap().unwrap();
+    assert_eq!(line.len(), 16);
+}
 
-    #[test]
-    fn a_relative_input_or_stage_path_is_refused() {
-        let error = require_absolute("relative/sample.raw", "data").unwrap_err();
-        assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
-        assert!(error.to_string().contains("relative"), "{error}");
-        assert!(require_absolute("/abs/sample.raw", "data").is_ok());
-    }
+#[test]
+fn a_relative_input_or_stage_path_is_refused() {
+    let error = require_absolute("relative/sample.raw", "data").unwrap_err();
+    assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
+    assert!(error.to_string().contains("relative"), "{error}");
+    assert!(require_absolute("/abs/sample.raw", "data").is_ok());
+}
 
-    #[test]
-    fn the_analyzer_parses_grid_and_index_requests() {
-        let grid = FrameRequest::parse(&RequestIn {
-            mode: "grid".to_string(),
-            start: Some("0/1".to_string()),
-            duration: Some("1/2".to_string()),
-            fps: Some("2/1".to_string()),
-            rate: None,
-            indices: None,
-            width: Some(32),
-            height: Some(24),
-            sample_rate: None,
-            channels: None,
+#[test]
+fn the_analyzer_parses_grid_and_index_requests() {
+    let grid = FrameRequest::parse(&RequestIn {
+        mode: "grid".to_string(),
+        start: Some("0/1".to_string()),
+        duration: Some("1/2".to_string()),
+        fps: Some("2/1".to_string()),
+        rate: None,
+        indices: None,
+        width: Some(32),
+        height: Some(24),
+        sample_rate: None,
+        channels: None,
+    })
+    .unwrap();
+    assert_eq!(grid.mode.frame_count(), 1);
+    assert_eq!(grid.mode.time(0), Some(Seconds::from_integer(0)));
+
+    let index = FrameRequest::parse(&RequestIn {
+        mode: "indices".to_string(),
+        start: None,
+        duration: None,
+        fps: None,
+        rate: Some("30000/1001".to_string()),
+        indices: Some(vec![0, 7]),
+        width: Some(16),
+        height: Some(12),
+        sample_rate: None,
+        channels: None,
+    })
+    .unwrap();
+    assert_eq!(index.mode.frame_count(), 2);
+    assert_eq!(index.mode.time(1), Some(Seconds::new(7 * 1001, 30_000)));
+    assert_eq!(index.mode.indices(), Some([0, 7].as_slice()));
+
+    // A mode cannot carry the other mode's fields.
+    let error = FrameRequest::parse(&RequestIn {
+        mode: "grid".to_string(),
+        start: Some("0/1".to_string()),
+        duration: Some("1/1".to_string()),
+        fps: Some("2/1".to_string()),
+        rate: Some("30/1".to_string()),
+        indices: None,
+        width: Some(4),
+        height: Some(4),
+        sample_rate: None,
+        channels: None,
+    })
+    .unwrap_err();
+    assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
+
+    let error = FrameRequest::parse(&RequestIn {
+        mode: "grid".to_string(),
+        start: Some("-1/1".to_string()),
+        duration: Some("1/2".to_string()),
+        fps: Some("2/1".to_string()),
+        rate: None,
+        indices: None,
+        width: Some(32),
+        height: Some(24),
+        sample_rate: None,
+        channels: None,
+    })
+    .unwrap_err();
+    assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
+}
+
+#[test]
+fn a_task_is_typed_on_the_wire() {
+    let value = serde_json::to_value(wire_task(&Task::MeanLuma)).unwrap();
+    assert_eq!(value, serde_json::json!({"kind": "mean_luma"}));
+
+    let task = Task::SubjectBoxes {
+        labels: vec!["face".to_string()],
+        floor_milli: 200,
+    };
+    let value = serde_json::to_value(wire_task(&task)).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "kind": "subject_boxes",
+            "labels": ["face"],
+            "floor_milli": 200
         })
-        .unwrap();
-        assert_eq!(grid.mode.frame_count(), 1);
-        assert_eq!(grid.mode.time(0), Some(Seconds::from_integer(0)));
+    );
 
-        let index = FrameRequest::parse(&RequestIn {
-            mode: "indices".to_string(),
-            start: None,
-            duration: None,
-            fps: None,
-            rate: Some("30000/1001".to_string()),
-            indices: Some(vec![0, 7]),
-            width: Some(16),
-            height: Some(12),
-            sample_rate: None,
-            channels: None,
-        })
-        .unwrap();
-        assert_eq!(index.mode.frame_count(), 2);
-        assert_eq!(index.mode.time(1), Some(Seconds::new(7 * 1001, 30_000)));
-        assert_eq!(index.mode.indices(), Some([0, 7].as_slice()));
-
-        // A mode cannot carry the other mode's fields.
-        let error = FrameRequest::parse(&RequestIn {
-            mode: "grid".to_string(),
-            start: Some("0/1".to_string()),
-            duration: Some("1/1".to_string()),
-            fps: Some("2/1".to_string()),
-            rate: Some("30/1".to_string()),
-            indices: None,
-            width: Some(4),
-            height: Some(4),
-            sample_rate: None,
-            channels: None,
-        })
-        .unwrap_err();
-        assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
-
-        let error = FrameRequest::parse(&RequestIn {
-            mode: "grid".to_string(),
-            start: Some("-1/1".to_string()),
-            duration: Some("1/2".to_string()),
-            fps: Some("2/1".to_string()),
-            rate: None,
-            indices: None,
-            width: Some(32),
-            height: Some(24),
-            sample_rate: None,
-            channels: None,
-        })
-        .unwrap_err();
-        assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
+    let parsed = TaskIn {
+        kind: "subject_boxes".to_string(),
+        labels: Some(vec!["face".to_string(), "face".to_string()]),
+        floor_milli: Some(500),
+        window_samples: None,
     }
-
-    #[test]
-    fn a_task_is_typed_on_the_wire() {
-        let value = serde_json::to_value(wire_task(&Task::MeanLuma)).unwrap();
-        assert_eq!(value, serde_json::json!({"kind": "mean_luma"}));
-
-        let task = Task::SubjectBoxes {
+    .parse()
+    .expect("parse");
+    assert_eq!(
+        parsed,
+        Task::SubjectBoxes {
             labels: vec!["face".to_string()],
-            floor_milli: 200,
-        };
-        let value = serde_json::to_value(wire_task(&task)).unwrap();
-        assert_eq!(
-            value,
-            serde_json::json!({
-                "kind": "subject_boxes",
-                "labels": ["face"],
-                "floor_milli": 200
-            })
-        );
-
-        let parsed = TaskIn {
-            kind: "subject_boxes".to_string(),
-            labels: Some(vec!["face".to_string(), "face".to_string()]),
-            floor_milli: Some(500),
-            window_samples: None,
+            floor_milli: 500,
         }
-        .parse()
-        .expect("parse");
-        assert_eq!(
-            parsed,
-            Task::SubjectBoxes {
-                labels: vec!["face".to_string()],
-                floor_milli: 500,
-            }
-        );
+    );
 
-        let audio = Task::AudioLevels {
-            window_samples: 4_800,
-        };
-        assert_eq!(
-            serde_json::to_value(wire_task(&audio)).unwrap(),
-            serde_json::json!({"kind": "audio_levels", "window_samples": 4800})
-        );
-        assert_eq!(
-            TaskIn {
-                kind: "audio_levels".to_string(),
-                labels: None,
-                floor_milli: None,
-                window_samples: Some(4_800),
-            }
-            .parse()
-            .expect("audio task"),
-            audio
-        );
-        // A zero window would produce no product, not an empty one.
-        let error = TaskIn {
+    let audio = Task::AudioLevels {
+        window_samples: 4_800,
+    };
+    assert_eq!(
+        serde_json::to_value(wire_task(&audio)).unwrap(),
+        serde_json::json!({"kind": "audio_levels", "window_samples": 4800})
+    );
+    assert_eq!(
+        TaskIn {
             kind: "audio_levels".to_string(),
             labels: None,
             floor_milli: None,
-            window_samples: Some(0),
+            window_samples: Some(4_800),
         }
         .parse()
-        .unwrap_err();
-        assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
-
-        let error = TaskIn {
-            kind: "segmenter".to_string(),
-            labels: None,
-            floor_milli: None,
-            window_samples: None,
-        }
-        .parse()
-        .unwrap_err();
-        assert!(matches!(error, SidecarError::Unsupported(_)), "{error:?}");
+        .expect("audio task"),
+        audio
+    );
+    // A zero window would produce no product, not an empty one.
+    let error = TaskIn {
+        kind: "audio_levels".to_string(),
+        labels: None,
+        floor_milli: None,
+        window_samples: Some(0),
     }
+    .parse()
+    .unwrap_err();
+    assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
 
-    #[test]
-    fn the_wire_request_names_the_mode_and_its_fields() {
-        let grid_spec = FrameSpec {
-            source: PathBuf::from("/media/x.mp4"),
-            mode: FrameMode::Grid {
-                start: Seconds::from_integer(0),
-                duration: Seconds::from_integer(1),
-                fps: Seconds::from_integer(2),
-            },
-            width: 32,
-            height: 24,
-        };
-        let grid = wire_request(SampleRequest::Frames(&grid_spec));
-        let json = serde_json::to_value(&grid).unwrap();
-        assert_eq!(json["mode"], "grid");
-        assert_eq!(json["fps"], "2/1");
-        assert_eq!(json["width"], 32);
-        assert!(json.get("rate").is_none(), "{json}");
+    let error = TaskIn {
+        kind: "segmenter".to_string(),
+        labels: None,
+        floor_milli: None,
+        window_samples: None,
+    }
+    .parse()
+    .unwrap_err();
+    assert!(matches!(error, SidecarError::Unsupported(_)), "{error:?}");
+}
 
-        let index_spec = FrameSpec {
-            source: PathBuf::from("/media/x.mp4"),
-            mode: FrameMode::Indices {
-                rate: Seconds::new(30_000, 1001),
-                indices: vec![0, 7],
-            },
-            width: 16,
-            height: 12,
-        };
-        let index = wire_request(SampleRequest::Frames(&index_spec));
-        let json = serde_json::to_value(&index).unwrap();
-        assert_eq!(json["mode"], "indices");
-        assert_eq!(json["rate"], "30000/1001");
-        assert_eq!(json["indices"], serde_json::json!([0, 7]));
-        assert!(json.get("start").is_none(), "{json}");
-
-        let audio_spec = AudioSpec {
-            source: PathBuf::from("/media/tone.wav"),
-            start: Seconds::new(1, 2),
+#[test]
+fn the_wire_request_names_the_mode_and_its_fields() {
+    let grid_spec = FrameSpec {
+        source: PathBuf::from("/media/x.mp4"),
+        mode: FrameMode::Grid {
+            start: Seconds::from_integer(0),
             duration: Seconds::from_integer(1),
-            sample_rate: 48_000,
-            channels: 1,
-        };
-        let audio = wire_request(SampleRequest::Audio(&audio_spec));
-        let json = serde_json::to_value(&audio).unwrap();
-        assert_eq!(json["mode"], "audio");
-        assert_eq!(json["start"], "1/2");
-        assert_eq!(json["duration"], "1/1");
-        assert_eq!(json["sample_rate"], 48_000);
-        assert_eq!(json["channels"], 1);
-        assert!(json.get("width").is_none(), "{json}");
-    }
+            fps: Seconds::from_integer(2),
+        },
+        width: 32,
+        height: 24,
+    };
+    let grid = wire_request(SampleRequest::Frames(&grid_spec));
+    let json = serde_json::to_value(&grid).unwrap();
+    assert_eq!(json["mode"], "grid");
+    assert_eq!(json["fps"], "2/1");
+    assert_eq!(json["width"], 32);
+    assert!(json.get("rate").is_none(), "{json}");
 
+    let index_spec = FrameSpec {
+        source: PathBuf::from("/media/x.mp4"),
+        mode: FrameMode::Indices {
+            rate: Seconds::new(30_000, 1001),
+            indices: vec![0, 7],
+        },
+        width: 16,
+        height: 12,
+    };
+    let index = wire_request(SampleRequest::Frames(&index_spec));
+    let json = serde_json::to_value(&index).unwrap();
+    assert_eq!(json["mode"], "indices");
+    assert_eq!(json["rate"], "30000/1001");
+    assert_eq!(json["indices"], serde_json::json!([0, 7]));
+    assert!(json.get("start").is_none(), "{json}");
+
+    let audio_spec = AudioSpec {
+        source: PathBuf::from("/media/tone.wav"),
+        start: Seconds::new(1, 2),
+        duration: Seconds::from_integer(1),
+        sample_rate: 48_000,
+        channels: 1,
+    };
+    let audio = wire_request(SampleRequest::Audio(&audio_spec));
+    let json = serde_json::to_value(&audio).unwrap();
+    assert_eq!(json["mode"], "audio");
+    assert_eq!(json["start"], "1/2");
+    assert_eq!(json["duration"], "1/1");
+    assert_eq!(json["sample_rate"], 48_000);
+    assert_eq!(json["channels"], 1);
+    assert!(json.get("width").is_none(), "{json}");
+}

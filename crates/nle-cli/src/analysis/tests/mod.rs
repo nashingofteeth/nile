@@ -11,9 +11,9 @@ use std::time::{Duration, SystemTime};
 use super::host::{is_stage_name, plain_file_name, require_audio_result, require_result_shape};
 use super::sidecar::{
     AnalyzeRequest, FrameRequest, InputRefOwned, LimitsIn, RequestIn, TaskIn, analyze_request,
-    parse_control, require_absolute,
+    parse_control,
 };
-use super::tasks::{audio_level, audio_windows, detect_subject_boxes, mean_luma};
+use super::tasks::{audio_level, audio_windows, detect_subject_boxes, mean_luma, require_absolute};
 use super::wire::{read_line_limited, wire_request, wire_task};
 
 mod analyzer;

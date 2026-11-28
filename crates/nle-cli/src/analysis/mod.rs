@@ -223,3 +223,6 @@ mod wire;
 
 pub(crate) use host::{StageDir, check_sample_budget, prune, run_sidecar, sample_cache_dir};
 pub(crate) use sidecar::run_analyzer;
+
+#[cfg(test)]
+mod tests;
