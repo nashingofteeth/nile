@@ -127,63 +127,63 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
 
 /// Parse `:effect …` into an [`Action`].
 pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
-        let track = parse_track(f, d)?;
-        let clip = opt_u32(f, "clip")?.or(d.clip).ok_or_else(|| {
-            ParseError::Invalid(
-                "effect addresses a clip — pass --clip N (or run it with the playhead on one)"
-                    .to_string(),
-            )
-        })?;
-        let kind = f
-            .positional()
-            .ok_or_else(|| ParseError::Invalid(EFFECT_USAGE.to_string()))?;
-        match kind.as_str() {
-            "rm" => {
-                let index = opt_usize(f, "index")?;
-                f.finish(":effect rm [--index N] [--clip N] [--track N]")?;
-                Ok(Action::RemoveEffect { track, clip, index })
-            }
-            "clear" => {
-                f.finish(":effect clear [--clip N] [--track N]")?;
-                Ok(Action::ClearEffects { track, clip })
-            }
-            _ => {
-                let index = opt_usize(f, "index")?;
-                let at = opt_time(f, "at")?;
-                let args = EffectArgs {
-                    w: opt_time(f, "w")?,
-                    h: opt_time(f, "h")?,
-                    x: opt_time(f, "x")?,
-                    y: opt_time(f, "y")?,
-                    brightness: opt_time(f, "brightness")?,
-                    contrast: opt_time(f, "contrast")?,
-                    saturation: opt_time(f, "saturation")?,
-                    path: f.take("path"),
+    let track = parse_track(f, d)?;
+    let clip = opt_u32(f, "clip")?.or(d.clip).ok_or_else(|| {
+        ParseError::Invalid(
+            "effect addresses a clip — pass --clip N (or run it with the playhead on one)"
+                .to_string(),
+        )
+    })?;
+    let kind = f
+        .positional()
+        .ok_or_else(|| ParseError::Invalid(EFFECT_USAGE.to_string()))?;
+    match kind.as_str() {
+        "rm" => {
+            let index = opt_usize(f, "index")?;
+            f.finish(":effect rm [--index N] [--clip N] [--track N]")?;
+            Ok(Action::RemoveEffect { track, clip, index })
+        }
+        "clear" => {
+            f.finish(":effect clear [--clip N] [--track N]")?;
+            Ok(Action::ClearEffects { track, clip })
+        }
+        _ => {
+            let index = opt_usize(f, "index")?;
+            let at = opt_time(f, "at")?;
+            let args = EffectArgs {
+                w: opt_time(f, "w")?,
+                h: opt_time(f, "h")?,
+                x: opt_time(f, "x")?,
+                y: opt_time(f, "y")?,
+                brightness: opt_time(f, "brightness")?,
+                contrast: opt_time(f, "contrast")?,
+                saturation: opt_time(f, "saturation")?,
+                path: f.take("path"),
+            };
+            let effect = effect_from_args(&kind, args)?;
+            f.finish(EFFECT_USAGE)?;
+            if let Some(at) = at {
+                let Effect::Crop { x, y, w, h, .. } = effect else {
+                    return Err(ParseError::Invalid(
+                        "--at adds a crop key; other effects have no keyframes".to_string(),
+                    ));
                 };
-                let effect = effect_from_args(&kind, args)?;
-                f.finish(EFFECT_USAGE)?;
-                if let Some(at) = at {
-                    let Effect::Crop { x, y, w, h, .. } = effect else {
-                        return Err(ParseError::Invalid(
-                            "--at adds a crop key; other effects have no keyframes".to_string(),
-                        ));
-                    };
-                    return Ok(Action::CropKey {
-                        track,
-                        clip,
-                        at,
-                        x,
-                        y,
-                        w,
-                        h,
-                    });
-                }
-                Ok(Action::AddEffect {
+                return Ok(Action::CropKey {
                     track,
                     clip,
-                    effect,
-                    index,
-                })
+                    at,
+                    x,
+                    y,
+                    w,
+                    h,
+                });
             }
+            Ok(Action::AddEffect {
+                track,
+                clip,
+                effect,
+                index,
+            })
         }
+    }
 }

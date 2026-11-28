@@ -15,9 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::annotation::{Anchor, AnnotationKind};
 use crate::time::Seconds;
-use crate::timeline::{
-    Effect, Gap, Segment, TrackKind, TransitionKind,
-};
+use crate::timeline::{Effect, Gap, Segment, TrackKind, TransitionKind};
 
 /// Default crossfade length, in project frames.
 pub const DEFAULT_TRANSITION_FRAMES: i64 = 12;
@@ -486,7 +484,6 @@ pub fn sample_actions() -> Vec<Action> {
     ]
 }
 
-
 /// What running an action produced. `changed` tells the caller whether
 /// the project needs persisting (a yank only writes the register).
 #[derive(Debug, Clone, PartialEq)]
@@ -500,21 +497,15 @@ pub struct Outcome {
     pub playhead: Option<i64>,
 }
 
-
-
-
-
-
-
 // ------------------------------------------------------------ the register
 
 mod parse;
 mod register;
 mod run;
 
-pub use run::{run_action, track_label};
 #[cfg(test)]
 pub(crate) use run::track_shift;
+pub use run::{run_action, track_label};
 
 pub use parse::{
     BOOL_FLAGS, EFFECT_USAGE, EffectArgs, ExpectArgs, Flags, ParseDefaults, ParseError,

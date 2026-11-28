@@ -29,7 +29,10 @@ pub(super) fn is_base_video_track(project: &Project, track: usize) -> bool {
 /// position where the track's length changes and the signed delta. Comparing
 /// exact segment snapshots absorbs transition-handle restoration: the net
 /// delta is what followers move by.
-pub(crate) fn track_shift(old: &Track, new: &Track) -> Result<Option<(Seconds, Seconds)>, EditError> {
+pub(crate) fn track_shift(
+    old: &Track,
+    new: &Track,
+) -> Result<Option<(Seconds, Seconds)>, EditError> {
     let mut prefix = 0;
     while prefix < old.segments.len()
         && prefix < new.segments.len()
@@ -116,7 +119,10 @@ fn shift_other_tracks(
 /// `None` is not an error here: a sync that only shifts/removes (or inserts a
 /// gap at a boundary) consumes no id. Only a sync split that actually takes one
 /// later turns the full space into `IdExhausted`.
-pub(super) fn next_id_after(project: &Project, batch: &edit::Batch) -> Result<Option<u32>, EditError> {
+pub(super) fn next_id_after(
+    project: &Project,
+    batch: &edit::Batch,
+) -> Result<Option<u32>, EditError> {
     let mut after = project.clone();
     for op in &batch.ops {
         op.apply(&mut after)?;

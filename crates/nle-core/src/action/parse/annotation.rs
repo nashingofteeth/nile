@@ -201,154 +201,140 @@ const ANNOTATION_EXPECT_USAGE: &str = "usage: :annotation add --expect cam|crop-
 
 /// Parse `:annotation …` into an [`Action`].
 pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
-        let sub = f.positional().ok_or_else(|| {
-            ParseError::Invalid(
-                "usage: :annotation add TEXT (--asset N | --group N) --time T | \
+    let sub = f.positional().ok_or_else(|| {
+        ParseError::Invalid(
+            "usage: :annotation add TEXT (--asset N | --group N) --time T | \
                  :annotation add --expect CHECK --timeline [--at T] | \
                  :annotation ls | :annotation check --report FILE | \
                  :annotation rm N | :annotation resolve N"
-                    .to_string(),
-            )
-        })?;
-        match sub.as_str() {
-            "add" => {
-                let expect_check = f.take("expect");
-                let text = f.positional();
-                if expect_check.is_some() && text.is_some() {
+                .to_string(),
+        )
+    })?;
+    match sub.as_str() {
+        "add" => {
+            let expect_check = f.take("expect");
+            let text = f.positional();
+            if expect_check.is_some() && text.is_some() {
+                return Err(ParseError::Invalid(
+                    ":annotation add takes TEXT or --expect CHECK, not both".to_string(),
+                ));
+            }
+            let timeline = f.take_bool("timeline");
+            if let Some(check) = expect_check {
+                if !timeline {
                     return Err(ParseError::Invalid(
-                        ":annotation add takes TEXT or --expect CHECK, not both".to_string(),
+                        ":annotation add --expect needs --timeline (a render span)".to_string(),
                     ));
                 }
-                let timeline = f.take_bool("timeline");
-                if let Some(check) = expect_check {
-                    if !timeline {
-                        return Err(ParseError::Invalid(
-                            ":annotation add --expect needs --timeline (a render span)"
-                                .to_string(),
-                        ));
-                    }
-                    let args = ExpectArgs {
-                        check,
-                        asset: opt_u32(f, "asset")?,
-                        group: opt_u32(f, "group")?,
-                        tolerance_frames: opt_i64(f, "tolerance-frames")?,
-                        max_move_pct_per_sec: opt_f64(f, "max-move")?,
-                        no_hold_size: f.take_bool("no-hold-size"),
-                        margin_pct: opt_f64(f, "margin")?,
-                        min_coverage: opt_f64(f, "min-coverage")?,
-                        transcript: f.take("transcript"),
-                        product: f.take("product"),
-                        label: f.take("label"),
-                        subject_id: f.take("subject-id"),
-                        min_confidence: opt_f64(f, "min-confidence")?,
-                        black: f.take_bool("black"),
-                        min_frames: opt_i64(f, "min-frames")?,
-                    };
-                    let expect = expect_from_args(args)?;
-                    let at = opt_time(f, "at")?.or(d.at).ok_or_else(|| {
-                        ParseError::Invalid(
-                            ":annotation add --timeline needs --at T".to_string(),
-                        )
-                    })?;
-                    let to = opt_time(f, "to")?;
-                    let track = parse_track(f, d)?;
-                    f.finish(ANNOTATION_EXPECT_USAGE)?;
-                    return Ok(Action::AnnotationAddAt {
-                        track,
-                        at,
-                        to,
-                        kind: AnnotationKind::Expectation { expect },
-                    });
-                }
-                let text = text.ok_or_else(|| {
-                    ParseError::Invalid(
-                        ":annotation add needs TEXT (or --expect CHECK)".to_string(),
-                    )
+                let args = ExpectArgs {
+                    check,
+                    asset: opt_u32(f, "asset")?,
+                    group: opt_u32(f, "group")?,
+                    tolerance_frames: opt_i64(f, "tolerance-frames")?,
+                    max_move_pct_per_sec: opt_f64(f, "max-move")?,
+                    no_hold_size: f.take_bool("no-hold-size"),
+                    margin_pct: opt_f64(f, "margin")?,
+                    min_coverage: opt_f64(f, "min-coverage")?,
+                    transcript: f.take("transcript"),
+                    product: f.take("product"),
+                    label: f.take("label"),
+                    subject_id: f.take("subject-id"),
+                    min_confidence: opt_f64(f, "min-confidence")?,
+                    black: f.take_bool("black"),
+                    min_frames: opt_i64(f, "min-frames")?,
+                };
+                let expect = expect_from_args(args)?;
+                let at = opt_time(f, "at")?.or(d.at).ok_or_else(|| {
+                    ParseError::Invalid(":annotation add --timeline needs --at T".to_string())
                 })?;
-                if timeline {
-                    // `--asset`/`--group` select a check's subject; a note
-                    // is anchored to the timeline, so carrying them would
-                    // silently ignore the flag.
-                    let asset = opt_u32(f, "asset")?;
-                    let group = opt_u32(f, "group")?;
-                    if asset.is_some() || group.is_some() {
-                        return Err(ParseError::Invalid(
-                            ":annotation add --timeline cannot carry --asset/--group — \
-                             drop them, or use --expect for a check"
-                                .to_string(),
-                        ));
-                    }
-                    let at = opt_time(f, "at")?.or(d.at).ok_or_else(|| {
-                        ParseError::Invalid(
-                            ":annotation add --timeline needs --at T".to_string(),
-                        )
-                    })?;
-                    let to = opt_time(f, "to")?;
-                    let track = parse_track(f, d)?;
-                    f.finish(":annotation add TEXT --timeline [--at T] [--to T] [--track N]")?;
-                    return Ok(Action::AnnotationAddAt {
-                        track,
-                        at,
-                        to,
-                        kind: AnnotationKind::Note { text },
-                    });
-                }
+                let to = opt_time(f, "to")?;
+                let track = parse_track(f, d)?;
+                f.finish(ANNOTATION_EXPECT_USAGE)?;
+                return Ok(Action::AnnotationAddAt {
+                    track,
+                    at,
+                    to,
+                    kind: AnnotationKind::Expectation { expect },
+                });
+            }
+            let text = text.ok_or_else(|| {
+                ParseError::Invalid(":annotation add needs TEXT (or --expect CHECK)".to_string())
+            })?;
+            if timeline {
+                // `--asset`/`--group` select a check's subject; a note
+                // is anchored to the timeline, so carrying them would
+                // silently ignore the flag.
                 let asset = opt_u32(f, "asset")?;
                 let group = opt_u32(f, "group")?;
-                let source = match (asset, group) {
-                    (Some(id), None) => SourceRef::Asset { id },
-                    (None, Some(id)) => SourceRef::Group { id },
-                    _ => {
-                        return Err(ParseError::Invalid(
-                            ":annotation add needs exactly one of --asset N or --group N"
-                                .to_string(),
-                        ));
-                    }
-                };
-                let time = f
-                    .take("time")
-                    .ok_or_else(|| {
-                        ParseError::Invalid(
-                            ":annotation add needs --time T (source time)".to_string(),
-                        )
-                    })
-                    .and_then(|t| parse_exact(&t))?;
-                f.finish(":annotation add TEXT (--asset N | --group N) --time T")?;
-                Ok(Action::AnnotationAdd {
-                    anchor: Anchor::Source { source, time },
+                if asset.is_some() || group.is_some() {
+                    return Err(ParseError::Invalid(
+                        ":annotation add --timeline cannot carry --asset/--group — \
+                             drop them, or use --expect for a check"
+                            .to_string(),
+                    ));
+                }
+                let at = opt_time(f, "at")?.or(d.at).ok_or_else(|| {
+                    ParseError::Invalid(":annotation add --timeline needs --at T".to_string())
+                })?;
+                let to = opt_time(f, "to")?;
+                let track = parse_track(f, d)?;
+                f.finish(":annotation add TEXT --timeline [--at T] [--to T] [--track N]")?;
+                return Ok(Action::AnnotationAddAt {
+                    track,
+                    at,
+                    to,
                     kind: AnnotationKind::Note { text },
+                });
+            }
+            let asset = opt_u32(f, "asset")?;
+            let group = opt_u32(f, "group")?;
+            let source = match (asset, group) {
+                (Some(id), None) => SourceRef::Asset { id },
+                (None, Some(id)) => SourceRef::Group { id },
+                _ => {
+                    return Err(ParseError::Invalid(
+                        ":annotation add needs exactly one of --asset N or --group N".to_string(),
+                    ));
+                }
+            };
+            let time = f
+                .take("time")
+                .ok_or_else(|| {
+                    ParseError::Invalid(":annotation add needs --time T (source time)".to_string())
                 })
-            }
-            "rm" => {
-                let id = f
-                    .positional()
-                    .ok_or_else(|| ParseError::Invalid(":annotation rm needs ID".to_string()))?
-                    .parse::<u32>()
-                    .map_err(|_| {
-                        ParseError::Invalid(":annotation rm expects a number".to_string())
-                    })?;
-                f.finish(":annotation rm ID")?;
-                Ok(Action::AnnotationRemove { id })
-            }
-            "resolve" => {
-                let id = f
-                    .positional()
-                    .ok_or_else(|| {
-                        ParseError::Invalid(":annotation resolve needs ID".to_string())
-                    })?
-                    .parse::<u32>()
-                    .map_err(|_| {
-                        ParseError::Invalid(":annotation resolve expects a number".to_string())
-                    })?;
-                f.finish(":annotation resolve ID")?;
-                Ok(Action::AnnotationResolve { id })
-            }
-            // Reads, handled by the front-end: `ls` lists annotations,
-            // `check` evaluates them against a render report. Neither
-            // changes the project, so neither is an action.
-            "ls" | "check" => Err(ParseError::Unknown("annotation".to_string())),
-            other => Err(ParseError::Invalid(format!(
-                "unknown annotation command {other:?} — use add, ls, check, rm or resolve"
-            ))),
+                .and_then(|t| parse_exact(&t))?;
+            f.finish(":annotation add TEXT (--asset N | --group N) --time T")?;
+            Ok(Action::AnnotationAdd {
+                anchor: Anchor::Source { source, time },
+                kind: AnnotationKind::Note { text },
+            })
         }
+        "rm" => {
+            let id = f
+                .positional()
+                .ok_or_else(|| ParseError::Invalid(":annotation rm needs ID".to_string()))?
+                .parse::<u32>()
+                .map_err(|_| ParseError::Invalid(":annotation rm expects a number".to_string()))?;
+            f.finish(":annotation rm ID")?;
+            Ok(Action::AnnotationRemove { id })
+        }
+        "resolve" => {
+            let id = f
+                .positional()
+                .ok_or_else(|| ParseError::Invalid(":annotation resolve needs ID".to_string()))?
+                .parse::<u32>()
+                .map_err(|_| {
+                    ParseError::Invalid(":annotation resolve expects a number".to_string())
+                })?;
+            f.finish(":annotation resolve ID")?;
+            Ok(Action::AnnotationResolve { id })
+        }
+        // Reads, handled by the front-end: `ls` lists annotations,
+        // `check` evaluates them against a render report. Neither
+        // changes the project, so neither is an action.
+        "ls" | "check" => Err(ParseError::Unknown("annotation".to_string())),
+        other => Err(ParseError::Invalid(format!(
+            "unknown annotation command {other:?} — use add, ls, check, rm or resolve"
+        ))),
+    }
 }

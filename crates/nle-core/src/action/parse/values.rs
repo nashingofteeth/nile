@@ -63,7 +63,10 @@ pub(super) fn opt_f64(f: &mut Flags, name: &str) -> Result<Option<f64>, ParseErr
 /// Inclusive whole-segment range: `--from-seg A --to-seg B` (0-based, as
 /// printed by `nile show`). Both or neither; the two forms are validated by
 /// the caller.
-pub(super) fn opt_seg_range(f: &mut Flags, usage: &str) -> Result<Option<(usize, usize)>, ParseError> {
+pub(super) fn opt_seg_range(
+    f: &mut Flags,
+    usage: &str,
+) -> Result<Option<(usize, usize)>, ParseError> {
     let from = opt_usize(f, "from-seg")?;
     let to = opt_usize(f, "to-seg")?;
     match (from, to) {
@@ -108,15 +111,19 @@ pub(super) fn parse_pos(s: &str) -> Result<f64, ParseError> {
 pub(super) fn parse_at(f: &mut Flags, d: &ParseDefaults) -> Result<f64, ParseError> {
     match opt_time(f, "at")? {
         Some(t) => Ok(t),
-        None => d
-            .at
-            .ok_or_else(|| ParseError::Invalid("no position given — pass --at T".to_string())),
+        None => {
+            d.at.ok_or_else(|| ParseError::Invalid("no position given — pass --at T".to_string()))
+        }
     }
 }
 
 /// `--at`/`--clip`/`--seg` — exactly one, falling back to the front-end's
 /// defaults (`--at` → playhead, `--clip` → clip under it).
-pub(super) fn parse_target(f: &mut Flags, d: &ParseDefaults, usage: &str) -> Result<Target, ParseError> {
+pub(super) fn parse_target(
+    f: &mut Flags,
+    d: &ParseDefaults,
+    usage: &str,
+) -> Result<Target, ParseError> {
     let at = opt_time(f, "at")?;
     let clip = opt_u32(f, "clip")?;
     let seg = opt_usize(f, "seg")?;

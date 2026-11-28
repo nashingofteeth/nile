@@ -1,24 +1,22 @@
 //! The `:cmd` grammar: flags, defaults and the action parser. It is the same
 //! grammar the CLI uses — `to_action` calls this, not a second parser.
 
-use crate::timeline::TrackKind;
-
 use super::{Action, Edge};
 
 pub use annotation::{ExpectArgs, expect_from_args};
 pub use effect::{EFFECT_USAGE, EffectArgs, effect_from_args};
+pub use media::TRACK_USAGE;
 
 mod annotation;
 mod effect;
 mod gap;
+mod media;
 mod sequence;
 mod transition;
 mod trim;
 mod values;
 
-use values::{
-    opt_u32, opt_usize, parse_pos, parse_rate, parse_target, parse_track, zero_based,
-};
+use values::{opt_u32, opt_usize, parse_pos, parse_rate, parse_target, parse_track, zero_based};
 
 /// Defaults for the `:cmd` parser — the TUI supplies the playhead, the
 /// active track, and the clip under the playhead so commands can omit
@@ -314,9 +312,6 @@ impl Flags {
     }
 }
 
-
-
-
 /// Parse one `:cmd` line into an [`Action`].
 pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
     let (verb, mut f) = split_args(input)?;
@@ -395,79 +390,8 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
             f.finish(":redo")?;
             Ok(Action::Redo)
         }
-        "media" => match f.positional().as_deref() {
-            Some("rm") | Some("remove") => {
-                let raw = f
-                    .positional()
-                    .ok_or_else(|| ParseError::Invalid("usage: :media rm ID".to_string()))?;
-                let id = raw.parse::<u32>().map_err(|_| {
-                    ParseError::Invalid(format!(":media rm expects an asset id, got {raw:?}"))
-                })?;
-                f.finish(":media rm ID")?;
-                Ok(Action::AssetRm { id })
-            }
-            Some("ls") => Err(ParseError::Unknown("media ls".to_string())),
-            _ => Err(ParseError::Invalid(
-                "usage: :media ls · :media rm ID".to_string(),
-            )),
-        },
-        "track" => {
-            let sub = f
-                .positional()
-                .ok_or_else(|| ParseError::Invalid(TRACK_USAGE.to_string()))?;
-            match sub.as_str() {
-                "add" => {
-                    let kind = match f.positional().as_deref() {
-                        Some("video") => TrackKind::Video,
-                        Some("audio") => TrackKind::Audio,
-                        _ => {
-                            return Err(ParseError::Invalid(
-                                "usage: :track add video|audio".to_string(),
-                            ));
-                        }
-                    };
-                    f.finish(":track add video|audio")?;
-                    Ok(Action::TrackAdd { kind })
-                }
-                "mute" => {
-                    let track = match f.positional() {
-                        Some(n) => {
-                            let n = n.parse::<usize>().map_err(|_| {
-                                ParseError::Invalid(format!(
-                                    ":track mute expects a number, got {n:?}"
-                                ))
-                            })?;
-                            zero_based(n, ":track mute [N]")?
-                        }
-                        None => d.track,
-                    };
-                    f.finish(":track mute [N]")?;
-                    Ok(Action::TrackMute { track })
-                }
-                "rm" | "remove" => {
-                    let raw = f
-                        .positional()
-                        .ok_or_else(|| ParseError::Invalid(TRACK_USAGE.to_string()))?;
-                    let n: usize = raw.parse().map_err(|_| {
-                        ParseError::Invalid(format!(":track rm expects a number, got {raw:?}"))
-                    })?;
-                    f.finish(":track rm N")?;
-                    Ok(Action::TrackRm {
-                        track: zero_based(n, ":track rm N")?,
-                    })
-                }
-                "ls" => Err(ParseError::Unknown("track ls".to_string())),
-                other => Err(ParseError::Invalid(format!(
-                    "unknown :track subcommand {other:?} — add · mute · rm · ls"
-                ))),
-            }
-        }
+        "media" => media::parse_media(&mut f, d),
+        "track" => media::parse_track(&mut f, d),
         other => Err(ParseError::Unknown(other.to_string())),
     }
 }
-
-/// Flags for `--track` subcommands (`add`/`mute`/`rm`/`ls`).
-pub const TRACK_USAGE: &str =
-    "usage: :track add video|audio · :track mute [N] · :track rm N · :track ls";
-
-

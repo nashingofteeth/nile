@@ -24,15 +24,15 @@ pub(super) fn add(
     index: Option<usize>,
     from: f64,
 ) -> Result<Outcome, EditError> {
-        // A clip id is unique across tracks, so `--clip N` finds its own
-        // track (as delete/yank/speed already do) — the `--track` default
-        // must not hide a clip that lives elsewhere.
-        let ti = resolve_track(project, track, Target::Clip(clip))?;
-        let batch = match index {
-            Some(i) => edit::replace_effect_on(project, ti, clip, i, effect.clone())?,
-            None => edit::add_effect_on(project, ti, clip, effect.clone())?,
-        };
-        apply(project, history, batch, from)
+    // A clip id is unique across tracks, so `--clip N` finds its own
+    // track (as delete/yank/speed already do) — the `--track` default
+    // must not hide a clip that lives elsewhere.
+    let ti = resolve_track(project, track, Target::Clip(clip))?;
+    let batch = match index {
+        Some(i) => edit::replace_effect_on(project, ti, clip, i, effect.clone())?,
+        None => edit::add_effect_on(project, ti, clip, effect.clone())?,
+    };
+    apply(project, history, batch, from)
 }
 
 /// Add or replace a crop keyframe on a clip at timeline position `at`.
@@ -49,48 +49,48 @@ pub(super) fn crop_key(
     h: f64,
     from: f64,
 ) -> Result<Outcome, EditError> {
-        let ti = resolve_track(project, track, Target::Clip(clip))?;
-        let tr = project
-            .timeline
-            .track(ti)
-            .ok_or(EditError::TrackNotFound(ti))?;
-        let si = tr.clip_index(clip).ok_or(EditError::ClipNotFound(clip))?;
-        let Segment::Clip(c) = &tr.segments[si] else {
-            return Err(EditError::ClipNotFound(clip));
-        };
-        let start = tr.start_of(si);
-        let at = grid_time(project.fps.as_ref(), at);
-        if at < start || at >= start + c.duration() {
-            return Err(EditError::CropKeyOutside);
-        }
-        let Some(pos) = c
-            .effects
-            .iter()
-            .position(|e| matches!(e, Effect::Crop { .. }))
-        else {
-            return Err(EditError::NoCropEffect);
-        };
-        let mut effect = c.effects[pos].clone();
-        let Effect::Crop { keys, .. } = &mut effect else {
-            unreachable!("position found a crop");
-        };
-        let key = CropKey {
-            at: at - start,
-            x: x,
-            y: y,
-            w: w,
-            h: h,
-        };
-        let key = CropKey {
-            h: key.snapped_h().ok_or(EditError::CropKeyHeight)?,
-            ..key
-        };
-        match keys.binary_search_by(|probe| probe.at.cmp(&key.at)) {
-            Ok(i) => keys[i] = key,
-            Err(i) => keys.insert(i, key),
-        }
-        let batch = edit::add_effect_on(project, ti, clip, effect)?;
-        apply(project, history, batch, from)
+    let ti = resolve_track(project, track, Target::Clip(clip))?;
+    let tr = project
+        .timeline
+        .track(ti)
+        .ok_or(EditError::TrackNotFound(ti))?;
+    let si = tr.clip_index(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let Segment::Clip(c) = &tr.segments[si] else {
+        return Err(EditError::ClipNotFound(clip));
+    };
+    let start = tr.start_of(si);
+    let at = grid_time(project.fps.as_ref(), at);
+    if at < start || at >= start + c.duration() {
+        return Err(EditError::CropKeyOutside);
+    }
+    let Some(pos) = c
+        .effects
+        .iter()
+        .position(|e| matches!(e, Effect::Crop { .. }))
+    else {
+        return Err(EditError::NoCropEffect);
+    };
+    let mut effect = c.effects[pos].clone();
+    let Effect::Crop { keys, .. } = &mut effect else {
+        unreachable!("position found a crop");
+    };
+    let key = CropKey {
+        at: at - start,
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+    };
+    let key = CropKey {
+        h: key.snapped_h().ok_or(EditError::CropKeyHeight)?,
+        ..key
+    };
+    match keys.binary_search_by(|probe| probe.at.cmp(&key.at)) {
+        Ok(i) => keys[i] = key,
+        Err(i) => keys.insert(i, key),
+    }
+    let batch = edit::add_effect_on(project, ti, clip, effect)?;
+    apply(project, history, batch, from)
 }
 
 /// Drop one effect from a clip (`index: None` = the last one).
@@ -102,9 +102,9 @@ pub(super) fn remove(
     index: Option<usize>,
     from: f64,
 ) -> Result<Outcome, EditError> {
-        let ti = resolve_track(project, track, Target::Clip(clip))?;
-        let batch = edit::remove_effect_on(project, ti, clip, index)?;
-        apply(project, history, batch, from)
+    let ti = resolve_track(project, track, Target::Clip(clip))?;
+    let batch = edit::remove_effect_on(project, ti, clip, index)?;
+    apply(project, history, batch, from)
 }
 
 /// Drop every effect from a clip.
@@ -115,7 +115,7 @@ pub(super) fn clear(
     clip: u32,
     from: f64,
 ) -> Result<Outcome, EditError> {
-        let ti = resolve_track(project, track, Target::Clip(clip))?;
-        let batch = edit::clear_effects_on(project, ti, clip)?;
-        apply(project, history, batch, from)
+    let ti = resolve_track(project, track, Target::Clip(clip))?;
+    let batch = edit::clear_effects_on(project, ti, clip)?;
+    apply(project, history, batch, from)
 }

@@ -18,7 +18,11 @@ use super::super::{Edge, Target};
 /// targets use the action's own track; a clip id resolves wherever the
 /// clip is (ids are unique across tracks), so `--clip N` needs no
 /// `--track`.
-pub(super) fn resolve_track(project: &Project, track: usize, target: Target) -> Result<usize, EditError> {
+pub(super) fn resolve_track(
+    project: &Project,
+    track: usize,
+    target: Target,
+) -> Result<usize, EditError> {
     match target {
         Target::Clip(id) => project
             .timeline
@@ -63,7 +67,11 @@ pub(super) fn delete_batch(
 }
 
 /// The segment a target addresses, for yank/extend resolution.
-pub(super) fn segment_at(project: &Project, track: usize, target: Target) -> Result<Segment, EditError> {
+pub(super) fn segment_at(
+    project: &Project,
+    track: usize,
+    target: Target,
+) -> Result<Segment, EditError> {
     let (index, _) = segment_index_at(project, track, target)?;
     Ok(project.timeline.tracks[track].segments[index].clone())
 }
@@ -96,7 +104,12 @@ fn segment_index_at(
 
 /// Resolve a target + edge to the boundary an extend commits on. A gap
 /// has no clip id: its head/tail are the two `Armed` gap forms.
-pub(super) fn arm(project: &Project, track: usize, target: Target, edge: Edge) -> Result<Armed, EditError> {
+pub(super) fn arm(
+    project: &Project,
+    track: usize,
+    target: Target,
+    edge: Edge,
+) -> Result<Armed, EditError> {
     let head = edge == Edge::In;
     if let Target::Clip(id) = target {
         return Ok(Armed::Clip { id, head });

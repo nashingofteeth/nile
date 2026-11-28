@@ -20,20 +20,14 @@ pub(super) fn add(
     kind: &AnnotationKind,
     from: f64,
 ) -> Result<Outcome, EditError> {
-        let playhead = frame_of(project.fps.as_ref(), from);
-        let sequence = project.active_id();
-        let id = history.add_annotation(
-            project,
-            sequence,
-            kind.clone(),
-            anchor.clone(),
-            playhead,
-        )?;
-        Ok(Outcome {
-            desc: format!("added annotation #{id}"),
-            changed: true,
-            playhead: None,
-        })
+    let playhead = frame_of(project.fps.as_ref(), from);
+    let sequence = project.active_id();
+    let id = history.add_annotation(project, sequence, kind.clone(), anchor.clone(), playhead)?;
+    Ok(Outcome {
+        desc: format!("added annotation #{id}"),
+        changed: true,
+        playhead: None,
+    })
 }
 
 /// Add a note or marker at a timeline position (or a range ending at `to`).
@@ -47,42 +41,42 @@ pub(super) fn add_at(
     kind: &AnnotationKind,
     from: f64,
 ) -> Result<Outcome, EditError> {
-        let playhead = frame_of(project.fps.as_ref(), from);
-        let sequence = project.active_id();
-        let at = grid_time(project.fps.as_ref(), at);
-        let (start, end) = match to {
-            None => {
+    let playhead = frame_of(project.fps.as_ref(), from);
+    let sequence = project.active_id();
+    let at = grid_time(project.fps.as_ref(), at);
+    let (start, end) = match to {
+        None => {
+            let point = annotation_point_at(project, track, at, false)?;
+            (point, point)
+        }
+        Some(to) => {
+            let to = grid_time(project.fps.as_ref(), to);
+            if to < at {
+                return Err(EditError::AnnotationRange);
+            }
+            if to == at {
                 let point = annotation_point_at(project, track, at, false)?;
                 (point, point)
+            } else {
+                (
+                    annotation_point_at(project, track, at, false)?,
+                    annotation_point_at(project, track, to, true)?,
+                )
             }
-            Some(to) => {
-                let to = grid_time(project.fps.as_ref(), to);
-                if to < at {
-                    return Err(EditError::AnnotationRange);
-                }
-                if to == at {
-                    let point = annotation_point_at(project, track, at, false)?;
-                    (point, point)
-                } else {
-                    (
-                        annotation_point_at(project, track, at, false)?,
-                        annotation_point_at(project, track, to, true)?,
-                    )
-                }
-            }
-        };
-        let id = history.add_annotation(
-            project,
-            sequence,
-            kind.clone(),
-            Anchor::Timeline { start, end },
-            playhead,
-        )?;
-        Ok(Outcome {
-            desc: format!("added annotation #{id}"),
-            changed: true,
-            playhead: None,
-        })
+        }
+    };
+    let id = history.add_annotation(
+        project,
+        sequence,
+        kind.clone(),
+        Anchor::Timeline { start, end },
+        playhead,
+    )?;
+    Ok(Outcome {
+        desc: format!("added annotation #{id}"),
+        changed: true,
+        playhead: None,
+    })
 }
 
 /// Remove an annotation by id.
@@ -92,14 +86,14 @@ pub(super) fn remove(
     id: u32,
     from: f64,
 ) -> Result<Outcome, EditError> {
-        let playhead = frame_of(project.fps.as_ref(), from);
-        let sequence = project.active_id();
-        let desc = history.remove_annotation(project, sequence, id, playhead)?;
-        Ok(Outcome {
-            desc,
-            changed: true,
-            playhead: None,
-        })
+    let playhead = frame_of(project.fps.as_ref(), from);
+    let sequence = project.active_id();
+    let desc = history.remove_annotation(project, sequence, id, playhead)?;
+    Ok(Outcome {
+        desc,
+        changed: true,
+        playhead: None,
+    })
 }
 
 /// Mark an annotation resolved.
@@ -109,14 +103,14 @@ pub(super) fn resolve(
     id: u32,
     from: f64,
 ) -> Result<Outcome, EditError> {
-        let playhead = frame_of(project.fps.as_ref(), from);
-        let sequence = project.active_id();
-        let (desc, changed) = history.resolve_annotation(project, sequence, id, playhead)?;
-        Ok(Outcome {
-            desc,
-            changed,
-            playhead: None,
-        })
+    let playhead = frame_of(project.fps.as_ref(), from);
+    let sequence = project.active_id();
+    let (desc, changed) = history.resolve_annotation(project, sequence, id, playhead)?;
+    Ok(Outcome {
+        desc,
+        changed,
+        playhead: None,
+    })
 }
 
 /// The clip point at `at` on `track`. `end` prefers the clip whose tail

@@ -16,15 +16,13 @@ mod sync;
 mod tracks;
 mod transition;
 
+use super::{Action, GapLen, Outcome, Register, Target};
 use ops::{arm, delete_batch, resolve_track, segment_at, yank_desc};
-pub use tracks::track_label;
-use tracks::{purge_stumps, track_rm};
-use sync::{apply_synced, is_base_video_track, next_id_after};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
-use super::{
-    Action, GapLen, Outcome, Register, Target,
-};
+use sync::{apply_synced, is_base_video_track, next_id_after};
+pub use tracks::track_label;
+use tracks::{purge_stumps, track_rm};
 
 /// Run `action`, recording undo history when it edits the timeline.
 /// `from` is the timeline position the action is initiated from (the TUI
@@ -81,9 +79,7 @@ pub fn run_action(
             y,
             w,
             h,
-        } => effect::crop_key(
-            project, history, *track, *clip, *at, *x, *y, *w, *h, from,
-        ),
+        } => effect::crop_key(project, history, *track, *clip, *at, *x, *y, *w, *h, from),
         Action::RemoveEffect { track, clip, index } => {
             effect::remove(project, history, *track, *clip, *index, from)
         }
