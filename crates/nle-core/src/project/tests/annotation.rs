@@ -1,4 +1,5 @@
 use super::*;
+use std::fs;
 
 #[test]
 fn annotations_validate_their_source_anchor() {
