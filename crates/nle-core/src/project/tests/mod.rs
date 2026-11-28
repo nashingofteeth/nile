@@ -7,6 +7,7 @@ use super::*;
 use crate::Clip;
 use crate::annotation::ClipPoint;
 use crate::edit::{self, EditError, History};
+use crate::group::MediaPart;
 use crate::media::{RawFormat, RawStream};
 use crate::time::{Seconds, secs_f64};
 use crate::timeline::{
