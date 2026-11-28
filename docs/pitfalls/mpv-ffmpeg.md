@@ -1,6 +1,6 @@
 # mpv / ffmpeg notes
 
-Read before touching `graph.rs`, `preview.rs`, `proxy.rs`, or the mpv client.
+Read before touching `graph.rs`, `preview/`, `proxy.rs`, or the mpv client.
 
 ## mpv isolation
 
@@ -28,11 +28,11 @@ Read before touching `graph.rs`, `preview.rs`, `proxy.rs`, or the mpv client.
 - The monitor proxies whatever `edl://` can't express, rendered by the
   *export* graph (so there is no second filter chain to drift) and cached
   under `.nile/<stem>/cache/proxy`:
-  - a *segment* (`preview::needs_proxy`): an effect, a non-1× retime, a
-    transition, or a picture size that isn't the sequence's (mpv re-frames a
-    raw file to *its* aspect while the export scales it, so the framing would
-    jump at the seam); hashed by the segment + geometry + fps + the sequence's
-    audio post + the assets it reads;
+  - a *segment* (`preview::composite::window_needs_proxy`): an effect, a
+    non-1× retime, a transition, or a picture size that isn't the sequence's
+    (mpv re-frames a raw file to *its* aspect while the export scales it, so
+    the framing would jump at the seam); hashed by the segment + geometry +
+    fps + the sequence's audio post + the assets it reads;
   - a *span* where another track is audible (`proxy::composite_proxy`): every
     unmuted track's slice of it, hashed the same way over the slices. A slice
     trims like any trim-in, so a keyed crop's keys re-base onto its head.
