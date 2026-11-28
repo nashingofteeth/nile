@@ -18,7 +18,7 @@ fn fps(project: &Project) -> Seconds {
 /// Trim a straddled follower's head to `t`, or absorb it whole when under
 /// a frame would remain. A straddled gap simply shrinks to its uncovered
 /// remainder. Appends to `ops`/`absorbed`.
-pub(crate) fn trim_or_absorb_head(
+pub(in crate::edit) fn trim_or_absorb_head(
     project: &Project,
     ti: usize,
     target: Straddle,
@@ -89,7 +89,7 @@ pub(crate) fn trim_or_absorb_head(
 
 /// Trim a straddled predecessor's tail to `t`, or absorb it whole when
 /// under a frame would remain.
-pub(crate) fn trim_or_absorb_tail(
+pub(in crate::edit) fn trim_or_absorb_tail(
     project: &Project,
     ti: usize,
     target: Straddle,
