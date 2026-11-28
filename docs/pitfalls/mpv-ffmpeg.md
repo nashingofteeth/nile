@@ -46,7 +46,7 @@ Read before touching `graph.rs`, `preview/`, `proxy/`, or the mpv client.
 - A composite span is widened to contain a transition whole and the slice
   keeps it whole — a partial crossfade isn't expressible in one `edl://`
   entry.
-- The hash includes `RENDER_VERSION` (`proxy/key.rs`): bump it when the *meaning*
+- The hash includes `RENDER_VERSION` (`proxy/mod.rs`): bump it when the *meaning*
   of a segment's JSON changes (a filter rewrite), or stale renders are served.
 
 ## Preview audio seams

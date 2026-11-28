@@ -223,7 +223,7 @@ fixture/CLI patterns.
 | `crates/nle-protocol/src/call.rs` | The one `wire_catalog!` method list |
 | `crates/nle-protocol/src/transport.rs` | Typed `Client` helpers |
 | `crates/nle-core/src/action/mod.rs` | Catalog actions and `sample_actions()` |
-| `crates/nle-cli/src/serve/` | Socket/lock, handler, job queue |
+| `crates/nle-cli/src/serve/`, `jobs/` | Socket/lock, RPC handlers, job queue |
 | `crates/nle-cli/tests/behaviour_*.rs` | Fixture-backed end-to-end patterns |
 
 ## 10. Handoff questions for `muta`
