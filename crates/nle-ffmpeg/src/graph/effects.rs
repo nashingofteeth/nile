@@ -11,7 +11,7 @@ use nle_core::project::Asset;
 use nle_core::timeline::{Clip, Effect};
 
 use super::CompileError;
-use super::keyed_crop;
+use super::keyed::keyed_crop;
 
 /// The per-clip effect filters, joined for the chain — empty when there
 /// are none, otherwise `f1,f2,` (the trailing comma is the separator before

@@ -9,6 +9,7 @@ use nle_core::VideoSettings;
 use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{
     Clip, CropKey, Effect, Gap, TrackKind, Transition, TransitionKind, TransitionSource,
+    crop_passes,
 };
 
 mod audio;
