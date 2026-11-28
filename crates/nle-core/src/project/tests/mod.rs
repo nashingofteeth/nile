@@ -8,7 +8,7 @@ use crate::Clip;
 use crate::annotation::ClipPoint;
 use crate::edit::{self, EditError, History};
 use crate::media::{RawFormat, RawStream};
-use crate::time::Seconds;
+use crate::time::{Seconds, secs_f64};
 use crate::timeline::{
     Effect, Gap, Segment, Track, TrackKind, Transition, TransitionKind, TransitionSource,
 };
