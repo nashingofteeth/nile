@@ -390,8 +390,32 @@ fn job_prune_keeps_the_newest_and_deletes_the_rest_through_the_cli() {
         .expect("job submit");
     assert!(submit.status.success(), "{submit:?}");
 
+    // Pruning only needs a terminal record; the render itself is covered by
+    // `job_submit_renders_the_snapshot_and_retains_the_report`. Cancelling
+    // makes it terminal without waiting on ffmpeg, so this test cannot time
+    // out behind a slow machine. A cancel can race the worker starting, so
+    // retry while the queue says the job is finishing; "already done" (the
+    // render won) is just as terminal, so any other refusal stops the retry.
+    for _ in 0..100 {
+        let cancel = Command::new(env!("CARGO_BIN_EXE_nile"))
+            .current_dir(sandbox.path())
+            .args(["--project", P, "job", "cancel", "1"])
+            .output()
+            .expect("job cancel");
+        if cancel.status.success() {
+            break;
+        }
+        let stderr = String::from_utf8_lossy(&cancel.stderr);
+        if !stderr.contains("finishing") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // The worker owns the final transition (a running cancel returns
+    // `running`), so poll briefly for the terminal record.
     let mut state = nle_core::JobState::Queued;
-    for _ in 0..600 {
+    for _ in 0..200 {
         let job = {
             let stream = UnixStream::connect(&socket).expect("connect");
             let write = stream.try_clone().expect("clone");
