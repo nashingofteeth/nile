@@ -3,7 +3,6 @@
 //! Times are exact rationals serialized as "n/d" strings; positions never
 //! drift no matter how many times you edit.
 
-use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 
@@ -23,8 +22,9 @@ mod group;
 mod id;
 mod io;
 mod sequence;
+mod validate;
 
-use self::id::{id_has_room, next_id};
+use self::id::next_id;
 
 /// Project file format version. No migration path is kept (see
 /// README "Compatibility: none, by design"): old files are rejected,
@@ -351,135 +351,6 @@ fn expectation_names_group(expect: &Expectation, id: u32) -> bool {
 }
 
 impl Project {
-    /// Structural sanity of the whole project.
-    pub fn validate(&self) -> Result<(), ProjectError> {
-        if self.sequences.is_empty() {
-            return Err(ProjectError::NoSequences);
-        }
-        for (i, sequence) in self.sequences.iter().enumerate() {
-            id_has_room("sequence", sequence.id)?;
-            if self.sequences[..i]
-                .iter()
-                .any(|other| other.id == sequence.id)
-            {
-                return Err(ProjectError::SequenceDuplicate(sequence.id));
-            }
-        }
-        if self.sequence(self.active).is_none() {
-            return Err(ProjectError::SequenceNotFound(self.active));
-        }
-        for asset in &self.media {
-            id_has_room("asset", asset.id)?;
-        }
-        for (i, group) in self.groups.iter().enumerate() {
-            id_has_room("group", group.id)?;
-            if self.groups[..i].iter().any(|other| other.id == group.id) {
-                return Err(ProjectError::Group(group.id, "duplicated id".to_string()));
-            }
-            self.validate_group(group)?;
-        }
-        for (i, annotation) in self.annotations.iter().enumerate() {
-            id_has_room("annotation", annotation.id)?;
-            if self.annotations[..i]
-                .iter()
-                .any(|other| other.id == annotation.id)
-            {
-                return Err(ProjectError::Annotation(
-                    annotation.id,
-                    "duplicated id".to_string(),
-                ));
-            }
-            self.validate_annotation(annotation)?;
-        }
-        for sequence in &self.sequences {
-            if let SequenceOrigin::Derived { from, .. } = sequence.origin
-                && self.sequence(from).is_none()
-            {
-                return Err(ProjectError::SequenceNotFound(from));
-            }
-            if sequence
-                .fps
-                .is_some_and(|fps| fps <= Seconds::from_integer(0))
-            {
-                return Err(ProjectError::NonPositiveFps(sequence.id));
-            }
-            if sequence
-                .video
-                .as_ref()
-                .is_some_and(|video| video.width == 0 || video.height == 0)
-            {
-                return Err(ProjectError::ZeroCanvas(sequence.id));
-            }
-            sequence
-                .audio
-                .validate()
-                .map_err(|why| ProjectError::SequenceAudio(sequence.id, why))?;
-            sequence.timeline.validate()?;
-            // Clip and transition ids share one space per sequence
-            // (`next_clip_id`); a duplicate would make `--clip` and every
-            // id-addressed action ambiguous. One inserting pass keeps
-            // validation O(segments) on load, save and every history apply.
-            let mut segment_ids = HashSet::new();
-            for track in &sequence.timeline.tracks {
-                for seg in &track.segments {
-                    match seg {
-                        Segment::Gap(_) => {}
-                        Segment::Clip(clip) => {
-                            id_has_room("clip", clip.id)?;
-                            if !segment_ids.insert(clip.id) {
-                                return Err(ProjectError::SegmentDuplicate(sequence.id, clip.id));
-                            }
-                            let asset = self.pooled(clip.asset)?;
-                            // A clip must carry the track's kind of stream, or
-                            // export can't build the graph (an audio-only asset on
-                            // a video track failed deep inside ffmpeg; a video-only
-                            // asset on an audio track exported silence).
-                            if let Some(reason) = asset.wrong_kind(track.kind) {
-                                return Err(ProjectError::Asset(clip.asset, reason));
-                            }
-                        }
-                        // A transition owns its source spans too, so its assets
-                        // must be pooled exactly like a clip's (`remove_asset`
-                        // already refuses to strand one) — and carry picture: the
-                        // export's xfade reads `[input:v]`, so an audio-only side
-                        // would only fail inside ffmpeg.
-                        Segment::Transition(tr) => {
-                            // Clips and transitions share one segment id
-                            // space (`next_clip_id`), so both report `clip`.
-                            id_has_room("clip", tr.id)?;
-                            if !segment_ids.insert(tr.id) {
-                                return Err(ProjectError::SegmentDuplicate(sequence.id, tr.id));
-                            }
-                            for side in [&tr.a, &tr.b] {
-                                if let Some(asset_id) = side.asset() {
-                                    let asset = self.pooled(asset_id)?;
-                                    if asset.wrong_kind(TrackKind::Video).is_some() {
-                                        return Err(ProjectError::Asset(
-                                            asset_id,
-                                            format!(
-                                                "{} has no video stream — a transition side needs picture",
-                                                asset.path.display()
-                                            ),
-                                        ));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// The pooled asset with `id`, or the error `validate` reports.
-    fn pooled(&self, id: u32) -> Result<&Asset, ProjectError> {
-        self.media
-            .iter()
-            .find(|a| a.id == id)
-            .ok_or_else(|| ProjectError::Asset(id, "not in the media pool".into()))
-    }
-
     /// Add an asset, or return the existing one. Returns `(id, was_new)`.
     ///
     /// The pool is an id family like any other: `u32::MAX` is reserved, so a
@@ -720,150 +591,6 @@ impl Project {
 
     fn next_annotation_id(&self) -> Result<u32, ProjectError> {
         next_id("annotation", self.annotations.iter().map(|a| a.id))
-    }
-
-    fn validate_annotation(&self, annotation: &Annotation) -> Result<(), ProjectError> {
-        if self.sequence(annotation.sequence).is_none() {
-            return Err(ProjectError::Annotation(
-                annotation.id,
-                format!("sequence #{} not found", annotation.sequence),
-            ));
-        }
-        if let AnnotationKind::Note { text } = &annotation.kind
-            && text.trim().is_empty()
-        {
-            return Err(ProjectError::Annotation(
-                annotation.id,
-                "a note needs text".to_string(),
-            ));
-        }
-        if let AnnotationKind::Expectation { expect } = &annotation.kind {
-            // An expectation is checked against output frames, which only a
-            // timeline anchor resolves to; a source anchor would have no
-            // render range to judge.
-            if matches!(annotation.anchor, Anchor::Source { .. }) {
-                return Err(ProjectError::Annotation(
-                    annotation.id,
-                    "an expectation must be anchored to a timeline range, not a source time"
-                        .to_string(),
-                ));
-            }
-            if let Some(reason) = expect.validation_error() {
-                return Err(ProjectError::Annotation(annotation.id, reason.to_string()));
-            }
-            // A selector names a project object by id; a hand-edited file (or
-            // a stale CLI argument) must not leave a check pointing at an
-            // asset/group that no longer exists. Runs on add and on load.
-            let check_asset = |asset: u32| {
-                if self.asset(asset).is_none() {
-                    return Err(ProjectError::Annotation(
-                        annotation.id,
-                        format!("asset #{asset} not found"),
-                    ));
-                }
-                Ok(())
-            };
-            let check_group = |group: u32| {
-                if self.group(group).is_none() {
-                    return Err(ProjectError::Annotation(
-                        annotation.id,
-                        format!("media group #{group} not found"),
-                    ));
-                }
-                Ok(())
-            };
-            match expect {
-                Expectation::Cam { asset, group, .. }
-                | Expectation::Absent { asset, group, .. } => {
-                    if let Some(asset) = asset {
-                        check_asset(*asset)?;
-                    }
-                    if let Some(group) = group {
-                        check_group(*group)?;
-                    }
-                }
-                Expectation::NoSliver { asset, .. } => {
-                    if let Some(asset) = asset {
-                        check_asset(*asset)?;
-                    }
-                }
-                Expectation::SubjectInFrame { asset, .. } => check_asset(*asset)?,
-                Expectation::CropStable { .. }
-                | Expectation::WorkInFrame { .. }
-                | Expectation::WordsComplete { .. } => {}
-            }
-        }
-        match &annotation.anchor {
-            Anchor::Timeline { start, end } => {
-                let points = [(start, false), (end, start != end)];
-                for (point, closed) in points {
-                    let clip = self
-                        .sequence_clip(annotation.sequence, point.clip)
-                        .ok_or_else(|| {
-                            ProjectError::Annotation(
-                                annotation.id,
-                                format!(
-                                    "clip #{} not found in sequence #{}",
-                                    point.clip, annotation.sequence
-                                ),
-                            )
-                        })?;
-                    let inside = if closed {
-                        point.source <= clip.asset_out
-                    } else {
-                        point.source < clip.asset_out
-                    };
-                    if point.source < clip.asset_in || !inside {
-                        return Err(ProjectError::Annotation(
-                            annotation.id,
-                            format!(
-                                "clip #{} has no media at {}",
-                                point.clip,
-                                format_seconds(&point.source)
-                            ),
-                        ));
-                    }
-                }
-                if self.annotation_span(annotation).is_none() {
-                    return Err(ProjectError::Annotation(
-                        annotation.id,
-                        "timeline range ends before it starts".to_string(),
-                    ));
-                }
-            }
-            Anchor::Source { source, time } => {
-                if *time < Seconds::from_integer(0) {
-                    return Err(ProjectError::Annotation(
-                        annotation.id,
-                        format!("negative source time {}", format_seconds(time)),
-                    ));
-                }
-                let (asset, file_time) = match source {
-                    SourceRef::Asset { id } => (*id, *time),
-                    SourceRef::Group { id } => {
-                        let group = self.group(*id).ok_or(ProjectError::GroupNotFound(*id))?;
-                        group.group_time(time).ok_or_else(|| {
-                            ProjectError::Annotation(
-                                annotation.id,
-                                format!("group #{} has no media at {}", id, format_seconds(time)),
-                            )
-                        })?
-                    }
-                };
-                let asset = self.pooled(asset)?;
-                if !asset.duration().is_some_and(|end| file_time < end) {
-                    return Err(ProjectError::Annotation(
-                        annotation.id,
-                        format!(
-                            "asset #{} has no media at {}",
-                            asset.id,
-                            format_seconds(&file_time)
-                        ),
-                    ));
-                }
-            }
-        }
-        Ok(())
     }
 
     fn next_asset_id(&self) -> Result<u32, ProjectError> {
