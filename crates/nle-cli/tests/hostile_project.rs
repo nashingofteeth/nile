@@ -1,6 +1,13 @@
 //! The hostile project battery: hand-edited JSON, extreme frame fields,
 //! duplicate ids, exhausted id allocators and sequence shapes must hold the
 //! load/edit invariants without panicking.
+//!
+//! Three cases are wording-sensitive exceptions to the otherwise
+//! wording-agnostic battery: the two exhausted-id refusals pin
+//! `no clip id left …` / `no asset id left …`, and
+//! `a_duplicate_clip_id_across_tracks_refuses_load_before_any_edit` pins
+//! `sequence #N: segment #M is duplicated` and deliberately leaves a project
+//! that does not load. Change those messages only with their tests.
 
 mod common;
 

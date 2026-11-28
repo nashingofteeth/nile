@@ -7,17 +7,8 @@ use std::fs;
 #[cfg(target_os = "linux")]
 use std::process::Stdio;
 
+use common::hostile::run;
 use common::*;
-
-/// A labelled case: the argv sequences to run, in order, on a fresh hostile
-/// base.
-type Case = (&'static str, &'static [&'static [&'static str]]);
-
-fn run(sandbox: &Sandbox, cases: &[Case]) {
-    for &(label, steps) in cases {
-        sandbox.invariant(label, steps);
-    }
-}
 
 #[test]
 fn odd_media() {
