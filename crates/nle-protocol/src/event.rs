@@ -41,7 +41,7 @@ wire_catalog! {
         /// A running job's render position moved. Progress is advisory: a
         /// dropped event is recovered by `job.get`.
         JobProgress {
-            /// The job id.
+            /// The job id (from `job.submit`/`job.list`).
             id: u64,
             /// The job's current state.
             state: JobState,
@@ -51,7 +51,7 @@ wire_catalog! {
         /// A job entered a terminal state (done, failed, cancelled or
         /// interrupted). `report` is set for a completed render.
         JobChanged {
-            /// The job id.
+            /// The job id (from `job.submit`/`job.list`).
             id: u64,
             /// The terminal state the job entered.
             state: JobState,

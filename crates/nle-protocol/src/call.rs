@@ -97,14 +97,17 @@ wire_catalog! {
             base_revision: u64,
             /// The new sequence's display name.
             name: String,
-            /// Frame rate; absent inherits the active sequence's rate.
+            /// Frame rate; absent leaves the new sequence's rate unset until a
+            /// clip (or `sequence add --fps`) supplies one.
             #[serde(
                 default,
                 with = "nle_core::time::rational_ser::opt",
                 skip_serializing_if = "Option::is_none"
             )]
             fps: Option<Seconds>,
-            /// Picture settings; absent uses the defaults.
+            /// Picture settings; absent leaves the canvas unset until a clip
+            /// (or `sequence add --width/--height`) supplies one, and export
+            /// refuses with "no output size set" until then.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             video: Option<VideoSettings>,
         } = "sequence.add";
@@ -195,19 +198,22 @@ wire_catalog! {
         JobList = "job.list";
         /// One job by id.
         JobGet {
-            /// The job id.
+            /// The job id, as returned by `job.submit`/`job.list` (not an
+            /// array index).
             id: u64,
         } = "job.get";
         /// Cancel a queued job, or kill the running export. A terminal job is
         /// invalid params.
         JobCancel {
-            /// The job id.
+            /// The job id, as returned by `job.submit`/`job.list` (not an
+            /// array index).
             id: u64,
         } = "job.cancel";
         /// Delete a **terminal** job's record and snapshot. Queued/running
         /// jobs are refused; the removed record is returned.
         JobRemove {
-            /// The job id.
+            /// The job id, as returned by `job.submit`/`job.list` (not an
+            /// array index).
             id: u64,
         } = "job.remove";
         /// Retention: delete terminal jobs beyond the newest `keep` and, when
@@ -342,7 +348,8 @@ pub enum Reply {
 }
 
 impl Reply {
-    /// The stable kind name used in notices and error messages.
+    /// The reply's kind name, used in the unexpected-reply error and the
+    /// server's wrong-kind internal error.
     pub fn kind(&self) -> &'static str {
         match self {
             Reply::Project(_) => "project",
@@ -519,18 +526,21 @@ impl AnnotationList {
 /// list/reply: exactly one sequence is the session's edit scope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SequenceSummary {
-    /// The sequence id.
+    /// The sequence id, from `sequence.list` — not an array index.
     pub id: u32,
     /// The display name.
     pub name: String,
-    /// Frame rate; absent inherits the project default.
+    /// The sequence's frame rate; absent means this sequence has none yet
+    /// (it stays `None` until the first clip sets it). There is no
+    /// project-level default: the 30 fps a client may display is a
+    /// presentation fallback, not a stored rate.
     #[serde(
         default,
         with = "nle_core::time::rational_ser::opt",
         skip_serializing_if = "Option::is_none"
     )]
     pub fps: Option<Seconds>,
-    /// Picture settings; absent uses the defaults.
+    /// Picture settings; absent means this sequence has no output canvas yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video: Option<VideoSettings>,
     /// Loudness/fade treatment of the mixed programme.
@@ -603,7 +613,7 @@ pub struct SequenceReply {
 /// One place an asset is used. Segment ids are only unique within a sequence.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaUsage {
-    /// The sequence id.
+    /// The sequence id, from `sequence.list` — not an array index.
     pub sequence: u32,
     /// A clip or transition id, as stored in that sequence.
     pub segment: u32,

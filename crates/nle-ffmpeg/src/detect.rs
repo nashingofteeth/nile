@@ -23,12 +23,13 @@ pub enum DetectError {
     /// The ffmpeg process could not be spawned.
     #[error("could not run ffmpeg: {0}")]
     Spawn(#[from] std::io::Error),
-    /// ffmpeg ran but exited non-zero; `message` is the tail of its stderr.
+    /// ffmpeg ran but exited non-zero; `message` is the last line of its
+    /// stderr.
     #[error("ffmpeg failed ({status}): {message}")]
     Failed {
         /// The process's exit status.
         status: std::process::ExitStatus,
-        /// The tail of ffmpeg's stderr, where the actual reason lives.
+        /// The last line of ffmpeg's stderr, where the reason usually lives.
         message: String,
     },
 }

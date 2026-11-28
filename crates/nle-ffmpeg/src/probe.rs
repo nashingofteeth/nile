@@ -21,12 +21,13 @@ pub enum ProbeError {
     /// The ffprobe process could not be spawned.
     #[error("could not run ffprobe: {0}")]
     Spawn(#[from] std::io::Error),
-    /// ffprobe ran but exited non-zero; `message` is the tail of its stderr.
+    /// ffprobe ran but exited non-zero; `message` is its whole stderr,
+    /// trimmed.
     #[error("ffprobe failed ({status}): {message}")]
     Failed {
         /// The process's exit status.
         status: std::process::ExitStatus,
-        /// The tail of ffprobe's stderr, where the actual reason lives.
+        /// ffprobe's entire stderr output, trimmed.
         message: String,
     },
     /// ffprobe's JSON output did not match the expected probe shape.

@@ -59,10 +59,12 @@ pub enum CompileError {
     /// The timeline holds no segments at all.
     #[error("timeline is empty — add clips first")]
     Empty,
-    /// No track carries a frame rate yet.
+    /// The sequence has no frame rate yet; a clip (or `sequence add --fps`)
+    /// has not supplied one.
     #[error("no frame rate set — add a clip first")]
     NoFps,
-    /// No track carries an output picture size yet.
+    /// The sequence has no output canvas yet; a clip (or
+    /// `sequence add --width/--height`) has not supplied one.
     #[error("no output size set — add a clip first")]
     NoSize,
     /// The project has no video track to render.
