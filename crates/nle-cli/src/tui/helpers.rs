@@ -1,0 +1,143 @@
+//! Panel-state accessors shared by the event loop and the key modes: the
+//! pool/fx/jobs `Mode` readers and the clip lookups they need. `PoolState`
+//! and `FxState` are `Copy`, so these hand back owned values and each borrow
+//! ends at the statement — that is what lets a handler hold `&mut App` while
+//! also touching `project`/`history`.
+
+use nle_core::timeline::Segment as TimelineSegment;
+use nle_core::{Clip, Project};
+
+use super::motion::secs;
+use super::{App, FxForm, FxState, Mode};
+
+/// Snapshot the pool's selected asset and preview clock for the next open.
+pub(crate) fn remember_pool(app: &mut App) {
+    let (sel, pos) = match &app.mode {
+        Mode::Pool(p) => (p.sel, p.pos),
+        _ => return,
+    };
+    app.last_pool_sel = sel;
+    app.last_pool_pos = pos;
+    app.last_pool_asset = app.project.media.get(sel).map(|a| a.id);
+}
+
+/// Pool-state accessors. `Mode::Pool` is `Copy`, so these take/return owned
+/// values and each borrow ends at the statement. That is what lets pool
+/// handlers stay `&mut App` while also touching `project`/`history` — a helper
+/// returning `&mut PoolState` would borrow all of `App` and collide.
+pub(crate) fn is_pool(app: &App) -> bool {
+    matches!(app.mode, Mode::Pool(_))
+}
+
+pub(crate) fn pool_sel(app: &App) -> Option<usize> {
+    match &app.mode {
+        Mode::Pool(p) => Some(p.sel),
+        _ => None,
+    }
+}
+
+pub(crate) fn set_pool_sel(app: &mut App, sel: usize) {
+    if let Mode::Pool(p) = &mut app.mode {
+        p.sel = sel;
+    }
+}
+
+pub(crate) fn pool_pos(app: &App) -> f64 {
+    match &app.mode {
+        Mode::Pool(p) => p.pos,
+        _ => 0.0,
+    }
+}
+
+pub(crate) fn set_pool_pos(app: &mut App, pos: f64) {
+    if let Mode::Pool(p) = &mut app.mode {
+        p.pos = pos;
+    }
+}
+
+pub(crate) fn pool_resume(app: &App) -> f64 {
+    match &app.mode {
+        Mode::Pool(p) => p.resume,
+        _ => 0.0,
+    }
+}
+
+pub(crate) fn is_fx(app: &App) -> bool {
+    matches!(app.mode, Mode::Fx(_))
+}
+
+/// Whether the server-owned job queue panel owns the info area.
+pub(crate) fn is_jobs(app: &App) -> bool {
+    matches!(app.mode, Mode::Jobs(_))
+}
+
+/// A copy of the panel state: the handlers mutate `app` (and call
+/// `run_action`), so a `&mut FxState` borrow would collide with the rest.
+pub(crate) fn fx_state(app: &App) -> Option<&FxState> {
+    match &app.mode {
+        Mode::Fx(st) => Some(st),
+        _ => None,
+    }
+}
+
+pub(crate) fn fx_state_mut(app: &mut App) -> Option<&mut FxState> {
+    match &mut app.mode {
+        Mode::Fx(st) => Some(st),
+        _ => None,
+    }
+}
+
+pub(crate) fn set_fx_sel(app: &mut App, sel: usize) {
+    if let Some(st) = fx_state_mut(app) {
+        st.sel = sel;
+    }
+}
+
+pub(crate) fn set_fx_form(app: &mut App, form: Option<FxForm>) {
+    if let Some(st) = fx_state_mut(app) {
+        st.form = form;
+    }
+}
+
+/// Keep the cursor on a row after an edit shrank the list.
+pub(crate) fn clamp_fx_sel(app: &mut App) {
+    let Some(st) = fx_state(app) else { return };
+    let n = fx_clip(app).map_or(0, |c| c.effects.len());
+    let sel = st.sel.min(n.saturating_sub(1));
+    set_fx_sel(app, sel);
+}
+
+/// The clip with `id` on any track — clip ids are unique across the timeline.
+pub(crate) fn clip_by_id(project: &Project, id: u32) -> Option<&Clip> {
+    project
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|t| t.segments.iter())
+        .find_map(|seg| match seg {
+            TimelineSegment::Clip(c) if c.id == id => Some(c),
+            _ => None,
+        })
+}
+
+pub(crate) fn fx_clip(app: &App) -> Option<&Clip> {
+    let st = fx_state(app)?;
+    clip_by_id(&app.project, st.clip)
+}
+
+/// The clip ending exactly at `t` — the left neighbour at a cut whose right
+/// side is a gap (where `clip_under` finds no clip).
+pub(crate) fn clip_ending_at(project: &Project, t: f64, ti: usize) -> Option<&Clip> {
+    let track = project.timeline.track(ti)?;
+    let mut acc = 0.0;
+    for seg in &track.segments {
+        acc += secs(&seg.duration());
+        if (acc - t).abs() < 1e-6 {
+            return match seg {
+                TimelineSegment::Clip(c) => Some(c),
+                _ => None,
+            };
+        }
+    }
+    None
+}

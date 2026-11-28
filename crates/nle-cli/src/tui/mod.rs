@@ -15,13 +15,17 @@ use serde::{Deserialize, Serialize};
 // its own imports, so these stay test-only here.
 #[cfg(test)]
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+#[cfg(test)]
+use nle_core::Clip;
+#[cfg(test)]
+use nle_core::timeline::Segment as TimelineSegment;
 
 use nle_core::action;
 use nle_core::expect::CheckResult;
 use nle_core::jobs::JobRecord;
-use nle_core::timeline::{Segment as TimelineSegment, Track, TransitionKind};
+use nle_core::timeline::{Track, TransitionKind};
 use nle_core::{
-    Armed, Clip, Histories, History, Project, frame_of,
+    Armed, Histories, History, Project, frame_of,
 };
 
 use crate::session::Session;
@@ -31,6 +35,7 @@ use crate::mpv::{Mpv, PlaybackState};
 use crate::thumbnails::Thumbnail;
 use crate::waveform::Waveform;
 
+mod helpers;
 mod motion;
 mod panels;
 mod persist;
@@ -38,6 +43,11 @@ mod run;
 mod view_state;
 
 pub use run::{dump, run};
+pub(crate) use helpers::{
+    clamp_fx_sel, clip_by_id, clip_ending_at, fx_clip, fx_state, fx_state_mut, is_fx, is_jobs,
+    is_pool, pool_pos, pool_resume, pool_sel, remember_pool, set_fx_form, set_fx_sel, set_pool_pos,
+    set_pool_sel,
+};
 pub(crate) use persist::{
     adopt_remote_change, forget_missing_assets, persist_playhead, playhead_moved, reload_project,
     watch_foreign,
@@ -907,140 +917,6 @@ fn open_import_fallback(app: &mut App) {
     }
     app.mode = Mode::Command("import ".to_string());
     app.set_message("yazi not found — Tab completes paths");
-}
-
-/// Snapshot the pool's selected asset and preview clock for the next open.
-fn remember_pool(app: &mut App) {
-    let (sel, pos) = match &app.mode {
-        Mode::Pool(p) => (p.sel, p.pos),
-        _ => return,
-    };
-    app.last_pool_sel = sel;
-    app.last_pool_pos = pos;
-    app.last_pool_asset = app.project.media.get(sel).map(|a| a.id);
-}
-
-/// Pool-state accessors. `Mode::Pool` is `Copy`, so these take/return owned
-/// values and each borrow ends at the statement. That is what lets pool
-/// handlers stay `&mut App` while also touching `project`/`history` — a helper
-/// returning `&mut PoolState` would borrow all of `App` and collide.
-fn is_pool(app: &App) -> bool {
-    matches!(app.mode, Mode::Pool(_))
-}
-
-fn pool_sel(app: &App) -> Option<usize> {
-    match &app.mode {
-        Mode::Pool(p) => Some(p.sel),
-        _ => None,
-    }
-}
-
-fn set_pool_sel(app: &mut App, sel: usize) {
-    if let Mode::Pool(p) = &mut app.mode {
-        p.sel = sel;
-    }
-}
-
-fn pool_pos(app: &App) -> f64 {
-    match &app.mode {
-        Mode::Pool(p) => p.pos,
-        _ => 0.0,
-    }
-}
-
-fn set_pool_pos(app: &mut App, pos: f64) {
-    if let Mode::Pool(p) = &mut app.mode {
-        p.pos = pos;
-    }
-}
-
-fn pool_resume(app: &App) -> f64 {
-    match &app.mode {
-        Mode::Pool(p) => p.resume,
-        _ => 0.0,
-    }
-}
-
-fn is_fx(app: &App) -> bool {
-    matches!(app.mode, Mode::Fx(_))
-}
-
-/// Whether the server-owned job queue panel owns the info area.
-fn is_jobs(app: &App) -> bool {
-    matches!(app.mode, Mode::Jobs(_))
-}
-
-/// A copy of the panel state: the handlers mutate `app` (and call
-/// `run_action`), so a `&mut FxState` borrow would collide with the rest.
-fn fx_state(app: &App) -> Option<&FxState> {
-    match &app.mode {
-        Mode::Fx(st) => Some(st),
-        _ => None,
-    }
-}
-
-fn fx_state_mut(app: &mut App) -> Option<&mut FxState> {
-    match &mut app.mode {
-        Mode::Fx(st) => Some(st),
-        _ => None,
-    }
-}
-
-fn set_fx_sel(app: &mut App, sel: usize) {
-    if let Some(st) = fx_state_mut(app) {
-        st.sel = sel;
-    }
-}
-
-fn set_fx_form(app: &mut App, form: Option<FxForm>) {
-    if let Some(st) = fx_state_mut(app) {
-        st.form = form;
-    }
-}
-
-/// Keep the cursor on a row after an edit shrank the list.
-fn clamp_fx_sel(app: &mut App) {
-    let Some(st) = fx_state(app) else { return };
-    let n = fx_clip(app).map_or(0, |c| c.effects.len());
-    let sel = st.sel.min(n.saturating_sub(1));
-    set_fx_sel(app, sel);
-}
-
-/// The clip with `id` on any track — clip ids are unique across the timeline.
-fn clip_by_id(project: &Project, id: u32) -> Option<&Clip> {
-    project
-        .timeline
-        .tracks
-        .iter()
-        .flat_map(|t| t.segments.iter())
-        .find_map(|seg| match seg {
-            TimelineSegment::Clip(c) if c.id == id => Some(c),
-            _ => None,
-        })
-}
-
-fn fx_clip(app: &App) -> Option<&Clip> {
-    let st = fx_state(app)?;
-    clip_by_id(&app.project, st.clip)
-}
-
-// ------------------------------------------------------------ io commands
-
-/// The clip ending exactly at `t` — the left neighbour at a cut whose right
-/// side is a gap (where `clip_under` finds no clip).
-fn clip_ending_at(project: &Project, t: f64, ti: usize) -> Option<&Clip> {
-    let track = project.timeline.track(ti)?;
-    let mut acc = 0.0;
-    for seg in &track.segments {
-        acc += secs(&seg.duration());
-        if (acc - t).abs() < 1e-6 {
-            return match seg {
-                TimelineSegment::Clip(c) => Some(c),
-                _ => None,
-            };
-        }
-    }
-    None
 }
 
 // ------------------------------------------------------------ extend mode
