@@ -98,7 +98,7 @@ render.
 
 ### S09 protocol and serve
 
-`nle-protocol/src/*`, `serve.rs`, `tests/serve.rs`: JSON-RPC error codes,
+`nle-protocol/src/*`, `serve.rs`, `tests/serve_*.rs`: JSON-RPC error codes,
 client timeouts, socket isolation and permissions, the one-session invariant,
 catalog/schema drift, no project I/O or process spawning in the protocol crate,
 and `Call`/`Reply` pairing exhaustiveness.
@@ -134,7 +134,7 @@ Done when: every rule names the test that guards it, or a finding.
 
 ### S13 test-coverage gaps
 
-`tests/hostile.rs`, `tests/behaviour_*.rs`, `tests/fixtures.rs`, `tests/common`:
+`tests/hostile_*.rs`, `tests/behaviour_*.rs`, `tests/fixtures.rs`, `tests/common`:
 propose missing garbage classes (non-UTF8 argv, 0-byte media, absurd fps, a
 duration under one frame, id collisions across tracks, negative or overflowing
 frame fields, symlinked project dirs) plus a same-flag → `Action` parity sweep
