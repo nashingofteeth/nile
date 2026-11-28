@@ -381,10 +381,11 @@ no `say!`/`println!`; logs go to stderr or `NLE_LOG`.
 
 ## Tests
 
-`crates/nle-protocol/tests/wire.rs` covers the envelopes, every call/event,
-ordering, error codes, notifications, omitted params, and failed-call events.
-The line cap is unit-tested in `transport.rs`
-(`the_line_cap_accepts_the_limit_and_rejects_one_more`). `wire.rs` also pins
-the golden `sequence.*` and `media.add` requests and the `sequence.changed`
-event.
+`crates/nle-protocol/tests/wire_{call,catalog,rpc,event,transport}.rs` split
+the old `wire.rs` by topic, sharing `tests/common/mod.rs`: `wire_call` pins
+golden requests and omitted params, `wire_catalog` walks every action slot,
+`wire_rpc` the handler round trips and revision conflicts, `wire_event`
+notification ordering and replay, `wire_transport` envelopes, ids, parse
+errors and notifications. The line cap is unit-tested in `transport.rs`
+(`the_line_cap_accepts_the_limit_and_rejects_one_more`).
 `crates/nle-core/src/action/tests/wire.rs` covers every action slot.

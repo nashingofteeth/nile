@@ -1,0 +1,450 @@
+//! Shared fixtures for the `wire_*` integration targets: a fake handler that
+//! answers every `Call`, plus the encode/serve/decode helpers. Each target is
+//! its own binary, so this module is compiled once per topic; `dead_code` is
+//! allowed because a topic only touches the pieces it needs.
+
+#![allow(dead_code)]
+
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+
+use nle_core::analysis::Word;
+use nle_core::expect::{CheckOutcome, CheckReport, CheckSummary, ReportRef};
+use nle_core::jobs::{ExportPreset, JobExport, JobProgress, JobRecord, JobState};
+use nle_core::{
+    Action, AnnotationStatus, AudioSettings, CheckResult, Project, ProjectDiff, Seconds,
+};
+use nle_protocol::{
+    AnalysisHash, AnnotationList, Call, Client, ClientError, Event, Handler, Id, JobList,
+    JobPruneReply, MediaAsset, MediaList, MediaUsage, Outcome, PlayheadReply, Preview, Reply,
+    Request, Response, RpcError, SequenceList, SequenceReply, SequenceSummary, Server,
+};
+
+pub struct Fake {
+    pub revision: u64,
+    pub events: Vec<Event>,
+    pub last_from: Option<Seconds>,
+}
+
+impl Fake {
+    pub fn new(revision: u64) -> Self {
+        Self {
+            revision,
+            events: Vec::new(),
+            last_from: None,
+        }
+    }
+
+    fn check(&self, base_revision: u64) -> Result<(), RpcError> {
+        if base_revision == self.revision {
+            Ok(())
+        } else {
+            Err(RpcError::revision_conflict(base_revision, self.revision))
+        }
+    }
+}
+
+impl Handler for Fake {
+    fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
+        match call {
+            Call::ProjectShow => {
+                let mut project = Project::new();
+                project.revision = self.revision;
+                Ok(Reply::Project(project))
+            }
+            Call::Hello => Ok(Reply::Hello(nle_protocol::Hello::new(self.revision, 0, 1))),
+            Call::TimelineEdl { track } => Ok(Reply::Edl(format!("TITLE: fake {track:?}"))),
+            Call::ActionPreview {
+                base_revision,
+                actions,
+                from,
+            } => {
+                self.check(*base_revision)?;
+                self.last_from = *from;
+                Ok(Reply::Preview(Preview {
+                    outcome: Outcome {
+                        revision: self.revision,
+                        depth: 0,
+                        desc: format!("preview {}", actions.first().map_or(0, Action::slot)),
+                        changed: true,
+                        playhead: None,
+                    },
+                    diff: ProjectDiff::default(),
+                    warnings: Vec::new(),
+                }))
+            }
+            Call::ActionApply {
+                base_revision,
+                actions,
+                from,
+            } => {
+                self.check(*base_revision)?;
+                self.last_from = *from;
+                self.revision += 1;
+                // The real handler computes this from nle_core::Outcome
+                // frames (a blend midpoint, the trimmed edge); it must not
+                // echo the request anchor.
+                let playhead = Seconds::new(5, 2);
+                self.events.push(Event::ProjectChanged {
+                    revision: self.revision,
+                });
+                self.events.push(Event::Playhead { at: playhead });
+                Ok(Reply::Outcome(Outcome {
+                    revision: self.revision,
+                    depth: 0,
+                    desc: format!("applied {}", actions.first().map_or(0, Action::slot)),
+                    changed: true,
+                    playhead: Some(playhead),
+                }))
+            }
+            Call::Undo { base_revision } => {
+                self.check(*base_revision)?;
+                self.revision = self.revision.saturating_sub(1);
+                Ok(Reply::Outcome(Outcome {
+                    revision: self.revision,
+                    depth: 0,
+                    desc: "undo".to_string(),
+                    changed: true,
+                    playhead: None,
+                }))
+            }
+            Call::Redo { base_revision } => {
+                self.check(*base_revision)?;
+                self.revision += 1;
+                Ok(Reply::Outcome(Outcome {
+                    revision: self.revision,
+                    depth: 0,
+                    desc: "redo".to_string(),
+                    changed: true,
+                    playhead: None,
+                }))
+            }
+            Call::SequenceList => Ok(Reply::Sequences(SequenceList {
+                revision: self.revision,
+                active: 1,
+                sequences: vec![summary(1, "Sequence 1")],
+            })),
+            Call::SequenceUse { id } => Ok(Reply::Sequence(SequenceReply {
+                revision: self.revision,
+                active: *id,
+                sequence: summary(*id, "Sequence 2"),
+            })),
+            Call::SequenceAdd {
+                base_revision,
+                name,
+                ..
+            } => {
+                self.check(*base_revision)?;
+                self.revision += 1;
+                Ok(Reply::Sequence(SequenceReply {
+                    revision: self.revision,
+                    active: 1,
+                    sequence: summary(2, name),
+                }))
+            }
+            Call::SequenceDerive {
+                base_revision,
+                name,
+                ..
+            } => {
+                self.check(*base_revision)?;
+                self.revision += 1;
+                Ok(Reply::Sequence(SequenceReply {
+                    revision: self.revision,
+                    active: 1,
+                    sequence: summary(3, name),
+                }))
+            }
+            Call::SequenceAudio {
+                base_revision,
+                audio,
+            } => {
+                self.check(*base_revision)?;
+                self.revision += 1;
+                let mut sequence = summary(1, "Sequence 1");
+                sequence.audio = *audio;
+                self.events.push(Event::SequenceChanged {
+                    active: 1,
+                    revision: self.revision,
+                });
+                Ok(Reply::Sequence(SequenceReply {
+                    revision: self.revision,
+                    active: 1,
+                    sequence,
+                }))
+            }
+            Call::MediaList => Ok(Reply::Media(MediaList {
+                revision: self.revision,
+                assets: vec![media(1, "/media/red.mp4")],
+            })),
+            Call::MediaAdd {
+                base_revision,
+                paths,
+            } => {
+                self.check(*base_revision)?;
+                self.revision += 1;
+                Ok(Reply::Media(MediaList {
+                    revision: self.revision,
+                    assets: paths
+                        .iter()
+                        .enumerate()
+                        .map(|(i, path)| media(i as u32 + 2, &path.display().to_string()))
+                        .collect(),
+                }))
+            }
+            Call::PlayheadSet { at } => Ok(Reply::Playhead(PlayheadReply {
+                revision: self.revision,
+                depth: 0,
+                at: *at,
+            })),
+            Call::AnnotationList { sequence } => Ok(Reply::Annotations(AnnotationList {
+                sequence: sequence.unwrap_or(1),
+                annotations: Vec::new(),
+            })),
+            Call::AnnotationCheck {
+                report,
+                sequence,
+                id,
+            } => Ok(Reply::Checks(CheckReport {
+                report: ReportRef {
+                    output: report.display().to_string(),
+                    sequence: sequence.unwrap_or(1),
+                    revision: self.revision,
+                    frame_count: 60,
+                },
+                checks: id
+                    .iter()
+                    .map(|id| CheckOutcome {
+                        id: *id,
+                        check: "cam".to_string(),
+                        status: AnnotationStatus::Open,
+                        result: CheckResult::Pass,
+                        span: None,
+                        frames: Some((0, 60)),
+                        detail: None,
+                    })
+                    .collect(),
+                summary: CheckSummary {
+                    pass: id.len(),
+                    ..CheckSummary::default()
+                },
+            })),
+            Call::AnalysisAdd { asset, words } => Ok(Reply::Analysis(AnalysisHash {
+                hash: format!("t1-{:016x}", u64::from(*asset) + words.len() as u64),
+            })),
+            Call::JobSubmit {
+                base_revision,
+                output,
+                sequence,
+                export: _,
+            } => {
+                self.check(*base_revision)?;
+                Ok(Reply::Job(record(1, JobState::Queued, output, *sequence)))
+            }
+            Call::JobList => Ok(Reply::Jobs(JobList::new(
+                self.revision,
+                vec![record(
+                    1,
+                    JobState::Running,
+                    &PathBuf::from("/media/job.mp4"),
+                    1,
+                )],
+            ))),
+            Call::JobGet { id } => Ok(Reply::Job(record(
+                *id,
+                JobState::Queued,
+                &PathBuf::from("/media/job.mp4"),
+                1,
+            ))),
+            Call::JobCancel { id } => {
+                self.events.push(Event::JobChanged {
+                    id: *id,
+                    state: JobState::Cancelled,
+                    report: None,
+                });
+                Ok(Reply::Job(record(
+                    *id,
+                    JobState::Cancelled,
+                    &PathBuf::from("/media/job.mp4"),
+                    1,
+                )))
+            }
+            Call::JobRemove { id } => Ok(Reply::Job(record(
+                *id,
+                JobState::Done,
+                &PathBuf::from("/media/job.mp4"),
+                1,
+            ))),
+            Call::JobPrune { keep, .. } => Ok(Reply::Pruned(JobPruneReply {
+                removed: vec![*keep, *keep + 1],
+                failed: Vec::new(),
+            })),
+        }
+    }
+
+    fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+}
+
+/// Send `call` to a server, then feed its output to a client. Returns the
+/// client's reply plus the raw server output (response + any events), so a
+/// test can assert ordering or replay the events.
+pub fn exchange(handler: &mut impl Handler, call: Call) -> (Result<Reply, ClientError>, Vec<u8>) {
+    let request = Request::new(
+        Id::from(1u64),
+        call.method(),
+        call.params().expect("encode params"),
+    );
+    let line = serde_json::to_string(&request).expect("encode request");
+    let mut server = Server::new(Cursor::new(format!("{line}\n")), Vec::new(), handler);
+    server.serve().expect("serve");
+    let (_, output, _) = server.into_inner();
+    let mut client = Client::new(Cursor::new(output.clone()), Vec::new());
+    (client.call(call), output)
+}
+
+pub fn responses(input: &str, handler: &mut impl Handler) -> Vec<Response> {
+    let mut server = Server::new(Cursor::new(input.to_string()), Vec::new(), handler);
+    server.serve().expect("serve");
+    let (_, output, _) = server.into_inner();
+    String::from_utf8(output)
+        .expect("utf-8")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a response envelope"))
+        .collect()
+}
+
+pub fn media(id: u32, path: &str) -> MediaAsset {
+    MediaAsset {
+        id,
+        path: PathBuf::from(path),
+        duration: Some(Seconds::from_integer(6)),
+        width: Some(320),
+        height: Some(240),
+        fps: Some(Seconds::from_integer(30)),
+        audio: true,
+        used_by: vec![MediaUsage {
+            sequence: 1,
+            segment: 1,
+        }],
+    }
+}
+
+pub fn record(id: u64, state: JobState, output: &Path, sequence: u32) -> JobRecord {
+    JobRecord {
+        version: nle_core::jobs::JOB_VERSION,
+        id,
+        state,
+        revision: 7,
+        sequence,
+        output: output.to_path_buf(),
+        export: JobExport::default(),
+        created_at: 1,
+        started_at: None,
+        finished_at: None,
+        progress: JobProgress {
+            done: 10,
+            total: 100,
+        },
+        report: None,
+        error: None,
+        snapshot: PathBuf::from("project.json"),
+    }
+}
+
+pub fn summary(id: u32, name: &str) -> SequenceSummary {
+    SequenceSummary {
+        id,
+        name: name.to_string(),
+        fps: Some(Seconds::from_integer(30)),
+        video: None,
+        audio: AudioSettings::default(),
+        playhead: Seconds::new(3, 2),
+        clips: 2,
+    }
+}
+
+pub fn all_calls() -> Vec<Call> {
+    let action = Action::Undo;
+    vec![
+        Call::ProjectShow,
+        Call::Hello,
+        Call::TimelineEdl { track: None },
+        Call::ActionPreview {
+            base_revision: 0,
+            actions: vec![action.clone()],
+            from: None,
+        },
+        Call::ActionApply {
+            base_revision: 0,
+            actions: vec![action],
+            from: None,
+        },
+        Call::Undo { base_revision: 0 },
+        Call::Redo { base_revision: 0 },
+        Call::SequenceList,
+        Call::SequenceUse { id: 2 },
+        Call::SequenceAdd {
+            base_revision: 0,
+            name: "Vertical".into(),
+            fps: Some(Seconds::from_integer(30)),
+            video: None,
+        },
+        Call::SequenceDerive {
+            base_revision: 0,
+            from: 1,
+            name: "Vertical copy".into(),
+            fps: Some(Seconds::from_integer(30)),
+            video: None,
+        },
+        Call::SequenceAudio {
+            base_revision: 0,
+            audio: AudioSettings {
+                normalize: true,
+                fade_in: Seconds::new(1, 2),
+                fade_out: Seconds::from_integer(1),
+            },
+        },
+        Call::MediaList,
+        Call::MediaAdd {
+            base_revision: 0,
+            paths: vec![PathBuf::from("/media/red.mp4")],
+        },
+        Call::PlayheadSet {
+            at: Seconds::new(3, 2),
+        },
+        Call::AnnotationList { sequence: Some(1) },
+        Call::AnnotationCheck {
+            report: PathBuf::from("/media/out.mp4"),
+            sequence: Some(1),
+            id: vec![2],
+        },
+        Call::AnalysisAdd {
+            asset: 1,
+            words: vec![Word {
+                text: "take".to_string(),
+                start: Seconds::from_integer(0),
+                end: Seconds::from_integer(1),
+            }],
+        },
+        Call::JobSubmit {
+            base_revision: 0,
+            output: PathBuf::from("/media/out.mp4"),
+            sequence: 1,
+            export: JobExport {
+                preset: ExportPreset::Max,
+                crf: Some(20),
+                encoder_preset: None,
+            },
+        },
+        Call::JobList,
+        Call::JobGet { id: 3 },
+        Call::JobCancel { id: 4 },
+        Call::JobRemove { id: 5 },
+        Call::JobPrune {
+            keep: 2,
+            older_than_days: Some(7),
+        },
+    ]
+}

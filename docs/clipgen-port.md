@@ -96,7 +96,7 @@ Reads do not need CAS.
 `action.apply` takes a list of catalog actions and is one undo step. The
 `Action` enum (`crates/nle-core/src/action/mod.rs`) is the edit API and the
 wire DTO. Do not add a parallel action request type. `sample_actions()` covers
-every slot; `nle-protocol/tests/wire.rs` checks the wire forms.
+every slot; `nle-protocol/tests/wire_catalog.rs` checks the wire forms.
 
 Tracks are **1-based** in the CLI/TUI spellings (`--track 1`, `<N>t`), but
 `Action` tracks and `timeline.edl --track` are **0-based** indices. Frames are

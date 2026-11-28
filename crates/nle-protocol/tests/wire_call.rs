@@ -1,0 +1,490 @@
+//! Golden typed-call forms: each `Call` encodes to its documented JSON and
+//! decodes back, including jobs, annotations and transcripts.
+
+mod common;
+
+use std::io::Cursor;
+use std::path::PathBuf;
+
+use common::{Fake, all_calls, exchange, responses};
+use nle_core::analysis::Word;
+use nle_core::jobs::{ExportPreset, JobExport, JobState};
+use nle_core::{Action, AudioSettings, Seconds, VideoSettings};
+use nle_protocol::{
+    Call, Client, Event, INVALID_PARAMS, Id, JobPruneFailure, JobPruneReply, METHOD_NOT_FOUND,
+    Reply, Request, Response,
+};
+use serde_json::{Value, json};
+
+#[test]
+fn golden_action_apply_request() {
+    let call = Call::ActionApply {
+        base_revision: 7,
+        actions: vec![Action::Split { track: 0, at: 1.5 }],
+        from: None,
+    };
+    let request = Request::new(
+        Id::from(1u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":1,"method":"action.apply","params":{"actions":[{"action":"split","at":1.5,"track":0}],"base_revision":7}}"#
+    );
+}
+
+#[test]
+fn the_anchor_is_rational_on_the_wire() {
+    let call = Call::ActionApply {
+        base_revision: 7,
+        actions: vec![Action::Split { track: 0, at: 1.5 }],
+        from: Some(Seconds::new(3, 2)),
+    };
+    let params = call.params().expect("params");
+    assert_eq!(params["from"], "3/2");
+    assert_eq!(Call::decode(call.method(), params).expect("decode"), call);
+}
+
+#[test]
+fn golden_sequence_calls_and_events() {
+    let call = Call::SequenceAdd {
+        base_revision: 7,
+        name: "Vertical".into(),
+        fps: Some(Seconds::from_integer(30)),
+        video: None,
+    };
+    let request = Request::new(
+        Id::from(1u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":1,"method":"sequence.add","params":{"base_revision":7,"fps":"30/1","name":"Vertical"}}"#
+    );
+    assert_eq!(
+        Call::decode(call.method(), call.params().expect("params")).expect("decode"),
+        call
+    );
+
+    let call = Call::SequenceDerive {
+        base_revision: 7,
+        from: 1,
+        name: "Vertical copy".into(),
+        fps: Some(Seconds::new(30_000, 1001)),
+        video: Some(VideoSettings {
+            width: 1080,
+            height: 1920,
+        }),
+    };
+    let request = Request::new(
+        Id::from(2u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":2,"method":"sequence.derive","params":{"base_revision":7,"fps":"30000/1001","from":1,"name":"Vertical copy","video":{"height":1920,"width":1080}}}"#
+    );
+    assert_eq!(
+        Call::decode(call.method(), call.params().expect("params")).expect("decode"),
+        call
+    );
+
+    let call = Call::SequenceAudio {
+        base_revision: 7,
+        audio: AudioSettings {
+            normalize: true,
+            fade_in: Seconds::new(1, 2),
+            fade_out: Seconds::from_integer(1),
+        },
+    };
+    let request = Request::new(
+        Id::from(2u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":2,"method":"sequence.audio","params":{"audio":{"fade_in":"1/2","fade_out":"1/1","normalize":true},"base_revision":7}}"#
+    );
+    assert_eq!(
+        Call::decode(call.method(), call.params().expect("params")).expect("decode"),
+        call
+    );
+
+    let event = Event::SequenceChanged {
+        active: 2,
+        revision: 4,
+    };
+    assert_eq!(
+        serde_json::to_string(&event.notification().expect("notification")).expect("serialize"),
+        r#"{"jsonrpc":"2.0","method":"sequence.changed","params":{"active":2,"revision":4}}"#
+    );
+}
+
+#[test]
+fn golden_media_add_request() {
+    let call = Call::MediaAdd {
+        base_revision: 7,
+        paths: vec![PathBuf::from("/media/red.mp4")],
+    };
+    let request = Request::new(
+        Id::from(1u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":1,"method":"media.add","params":{"base_revision":7,"paths":["/media/red.mp4"]}}"#
+    );
+}
+
+#[test]
+fn golden_job_submit_request_and_round_trip() {
+    let call = Call::JobSubmit {
+        base_revision: 7,
+        output: PathBuf::from("/media/out.mp4"),
+        sequence: 2,
+        export: JobExport {
+            preset: ExportPreset::Max,
+            crf: Some(20),
+            encoder_preset: None,
+        },
+    };
+    let request = Request::new(
+        Id::from(1u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":1,"method":"job.submit","params":{"base_revision":7,"export":{"crf":20,"preset":"max"},"output":"/media/out.mp4","sequence":2}}"#
+    );
+
+    let (reply, _) = exchange(&mut Fake::new(7), call.clone());
+    let Reply::Job(job) = reply.expect("submit") else {
+        panic!("expected a job");
+    };
+    assert_eq!(job.state, JobState::Queued);
+    assert_eq!(job.sequence, 2);
+    assert_eq!(job.output, PathBuf::from("/media/out.mp4"));
+
+    let (reply, _) = exchange(&mut Fake::new(7), Call::JobList);
+    let Reply::Jobs(list) = reply.expect("list") else {
+        panic!("expected jobs");
+    };
+    assert_eq!(list.jobs.len(), 1);
+
+    // Cancel is a job reply plus its terminal event, in that order.
+    let (reply, output) = exchange(&mut Fake::new(7), Call::JobCancel { id: 4 });
+    assert!(matches!(reply, Ok(Reply::Job(ref job)) if job.state == JobState::Cancelled));
+    let lines: Vec<&str> = std::str::from_utf8(&output)
+        .expect("utf-8")
+        .lines()
+        .collect();
+    assert_eq!(lines.len(), 2, "one response plus one event: {lines:?}");
+    let event: Value = serde_json::from_str(lines[1]).expect("event envelope");
+    assert_eq!(
+        event,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "job.changed",
+            "params": {"id": 4, "state": "cancelled"}
+        })
+    );
+    // Retention: removing a terminal job is an id-only call returning the
+    // removed record, not a unit reply.
+    let remove = Call::JobRemove { id: 5 };
+    let request = Request::new(
+        Id::from(1u64),
+        remove.method(),
+        remove.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":1,"method":"job.remove","params":{"id":5}}"#
+    );
+    let (reply, _) = exchange(&mut Fake::new(7), remove);
+    assert!(matches!(reply, Ok(Reply::Job(ref job)) if job.id == 5));
+}
+
+#[test]
+fn golden_job_prune_request_and_typed_helper() {
+    let call = Call::JobPrune {
+        keep: 2,
+        older_than_days: Some(7),
+    };
+    let request = Request::new(
+        Id::from(1u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":1,"method":"job.prune","params":{"keep":2,"older_than_days":7}}"#
+    );
+
+    // The window is optional: omitting it asks for a pure count prune.
+    let call = Call::JobPrune {
+        keep: 0,
+        older_than_days: None,
+    };
+    let request = Request::new(
+        Id::from(1u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":1,"method":"job.prune","params":{"keep":0}}"#
+    );
+
+    // The typed helper decodes the removed ids.
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::JobPrune {
+            keep: 3,
+            older_than_days: Some(1),
+        },
+    );
+    let mut client = Client::new(Cursor::new(output), Vec::new());
+    let pruned = client.prune_jobs(3, Some(1)).expect("job prune");
+    assert_eq!(pruned.removed, vec![3, 4]);
+    assert!(pruned.failed.is_empty());
+
+    // A partial pass keeps its removed ids and names the failure; an empty
+    // failure list is omitted from the wire form.
+    let reply = JobPruneReply {
+        removed: vec![1, 2],
+        failed: vec![JobPruneFailure {
+            id: 3,
+            error: "permission denied".into(),
+        }],
+    };
+    let value = serde_json::to_value(&reply).expect("serialize reply");
+    assert_eq!(
+        value,
+        json!({
+            "removed": [1, 2],
+            "failed": [{"id": 3, "error": "permission denied"}]
+        })
+    );
+    let decoded: JobPruneReply = serde_json::from_value(value).expect("decode reply");
+    assert_eq!(decoded, reply);
+    assert_eq!(
+        serde_json::to_value(JobPruneReply {
+            removed: vec![1],
+            failed: Vec::new(),
+        })
+        .expect("serialize clean reply"),
+        json!({"removed": [1]})
+    );
+}
+
+#[test]
+fn unit_calls_and_unknown_fields_are_validated() {
+    assert_eq!(
+        Call::decode("project.show", json!({})).expect("empty params"),
+        Call::ProjectShow
+    );
+    assert_eq!(
+        Call::decode("hello", Value::Null).expect("null params"),
+        Call::Hello
+    );
+    assert_eq!(
+        Call::decode("timeline.edl", Value::Null).expect("omitted params"),
+        Call::TimelineEdl { track: None },
+        "every field is optional, so omitted params is an empty object"
+    );
+    assert_eq!(
+        Call::decode("timeline.edl", json!({})).expect("empty params"),
+        Call::TimelineEdl { track: None }
+    );
+    assert_eq!(
+        Call::decode("maybe", json!({}))
+            .expect_err("unknown method")
+            .code,
+        METHOD_NOT_FOUND
+    );
+    assert_eq!(
+        Call::decode("timeline.edl", json!({"trak": 0}))
+            .expect_err("a typo is not silently ignored")
+            .code,
+        INVALID_PARAMS
+    );
+    assert_eq!(
+        Call::decode("action.apply", json!({}))
+            .expect_err("missing fields")
+            .code,
+        INVALID_PARAMS
+    );
+}
+
+#[test]
+fn a_call_without_params_uses_an_empty_object() {
+    let mut fake = Fake::new(0);
+    let responses = responses(
+        r#"{"jsonrpc":"2.0","id":7,"method":"timeline.edl"}"#,
+        &mut fake,
+    );
+    match &responses[0] {
+        Response::Result { id, result } => {
+            assert_eq!(id, &Id::from(7u64));
+            assert_eq!(result.as_str(), Some("TITLE: fake None"));
+        }
+        other => panic!("expected an EDL, got {other:?}"),
+    }
+}
+
+#[test]
+fn annotation_check_round_trips_with_and_without_ids() {
+    let bare = Call::AnnotationCheck {
+        report: PathBuf::from("/media/out.mp4"),
+        sequence: None,
+        id: Vec::new(),
+    };
+    let params = bare.params().expect("params");
+    assert_eq!(params["report"], "/media/out.mp4");
+    assert_eq!(
+        Call::decode("annotation.check", params).expect("decode"),
+        bare
+    );
+    // Both filters are optional, so a hand-written request may omit them and
+    // still land on the same typed call.
+    assert_eq!(
+        Call::decode("annotation.check", json!({"report": "/media/out.mp4"}))
+            .expect("omitted filters"),
+        bare
+    );
+
+    let call = Call::AnnotationCheck {
+        report: PathBuf::from("/media/out.mp4"),
+        sequence: Some(1),
+        id: vec![3, 4],
+    };
+    let (reply, output) = exchange(&mut Fake::new(7), call);
+    let Reply::Checks(checks) = reply.expect("checks") else {
+        panic!("expected a check report");
+    };
+    assert_eq!(checks.report().sequence, 1);
+    assert_eq!(checks.report().frame_count, 60);
+    assert_eq!(checks.checks().len(), 2);
+    assert_eq!(checks.summary().pass, 2);
+
+    let output = String::from_utf8(output).expect("utf-8");
+    let response: Value =
+        serde_json::from_str(output.lines().next().expect("one response")).expect("json");
+    assert_eq!(
+        response["result"]["report"],
+        json!({
+            "output": "/media/out.mp4",
+            "sequence": 1,
+            "revision": 7,
+            "frame_count": 60
+        })
+    );
+    assert_eq!(
+        response["result"]["checks"][0],
+        json!({
+            "id": 3,
+            "check": "cam",
+            "status": "open",
+            "result": "pass",
+            "frames": [0, 60]
+        })
+    );
+    assert_eq!(
+        response["result"]["summary"],
+        json!({"pass": 2, "fail": 0, "unverifiable": 0})
+    );
+}
+
+#[test]
+fn the_checks_helper_sends_and_decodes_the_report() {
+    let result = json!({
+        "report": {"output": "/media/out.mp4", "sequence": 1, "revision": 7, "frame_count": 60},
+        "checks": [{"id": 2, "check": "cam", "status": "open", "result": "pass",
+                    "frames": [0, 60]}],
+        "summary": {"pass": 1, "fail": 0, "unverifiable": 0}
+    });
+    let input = format!("{}\n", json!({"jsonrpc": "2.0", "id": 1, "result": result}));
+    let mut output = Vec::new();
+    let checks = {
+        let mut client = Client::new(Cursor::new(input), &mut output);
+        client
+            .checks(PathBuf::from("/media/out.mp4"), Some(1), vec![2])
+            .expect("checks")
+    };
+    assert_eq!(checks.report().output, "/media/out.mp4");
+    assert_eq!(checks.checks()[0].id, 2);
+    assert_eq!(checks.summary().pass, 1);
+
+    let request: Request = serde_json::from_slice(&output).expect("request");
+    assert_eq!(request.method, "annotation.check");
+    assert_eq!(request.params["report"], "/media/out.mp4");
+    assert_eq!(request.params["sequence"], 1);
+    assert_eq!(request.params["id"], json!([2]));
+}
+
+#[test]
+fn analysis_add_round_trips_words_and_returns_an_address() {
+    let call = Call::AnalysisAdd {
+        asset: 1,
+        words: vec![Word {
+            text: "take".to_string(),
+            start: Seconds::from_integer(0),
+            end: Seconds::from_integer(1),
+        }],
+    };
+    let params = call.params().expect("params");
+    assert_eq!(params["asset"], 1);
+    assert_eq!(params["words"][0]["text"], "take");
+    assert_eq!(params["words"][0]["start"], "0/1");
+    assert_eq!(Call::decode("analysis.add", params).expect("decode"), call);
+
+    let (reply, output) = exchange(&mut Fake::new(7), call);
+    let Reply::Analysis(hash) = reply.expect("analysis") else {
+        panic!("expected an analysis hash");
+    };
+    assert!(hash.hash.starts_with("t1-"), "{hash:?}");
+    let output = String::from_utf8(output).expect("utf-8");
+    let response: Value =
+        serde_json::from_str(output.lines().next().expect("one response")).expect("json");
+    assert_eq!(response["result"]["hash"], hash.hash);
+}
+
+#[test]
+fn every_call_has_a_known_method_and_decodes() {
+    let calls = all_calls();
+    assert_eq!(
+        nle_protocol::METHODS.len(),
+        calls.len(),
+        "the sample list must cover every call"
+    );
+    for call in calls {
+        assert!(
+            nle_protocol::METHODS.contains(&call.method()),
+            "{} is missing from METHODS",
+            call.method()
+        );
+        let params = call.params().expect("params");
+        assert_eq!(
+            Call::decode(call.method(), params).expect("decode"),
+            call,
+            "{} must survive encode/decode",
+            call.method()
+        );
+    }
+}
+
+#[test]
+fn timeline_edl_is_a_plain_string_reply() {
+    let (reply, _) = exchange(&mut Fake::new(0), Call::TimelineEdl { track: Some(1) });
+    let text = match reply.expect("edl") {
+        Reply::Edl(text) => text,
+        other => panic!("expected an EDL, got {other:?}"),
+    };
+    assert_eq!(text, "TITLE: fake Some(1)");
+}
