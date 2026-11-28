@@ -65,7 +65,7 @@ macro_rules! say_err {
 pub(crate) use say_err;
 
 pub(crate) use cli::{
-    AnalysisCmd, AnnotationCmd, Cli, Cmd, ExpectCheck, GroupCmd, JobCmd, MediaCmd,
+    AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, ExpectCheck, GroupCmd, JobCmd, MediaCmd,
 };
 
 use std::path::PathBuf;
@@ -77,19 +77,6 @@ use nle_core::{Seconds, parse_rate};
 use nle_ffmpeg::Encoder;
 #[cfg(test)]
 use nle_ffmpeg::RawProbe;
-
-#[derive(Debug, Subcommand)]
-enum CacheCmd {
-    /// Delete proxy renders older than N days
-    Prune {
-        /// Maximum age in days (default 30)
-        #[arg(long, default_value_t = 30)]
-        days: u64,
-        /// List what would go; remove nothing
-        #[arg(long)]
-        dry_run: bool,
-    },
-}
 
 /// Track subcommands.
 #[derive(Debug, Subcommand)]
