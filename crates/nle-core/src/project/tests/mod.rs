@@ -6,9 +6,12 @@
 use super::*;
 use crate::Clip;
 use crate::annotation::ClipPoint;
+use crate::annotation::{Anchor, AnnotationKind, SourceRef};
 use crate::edit::{self, EditError, History};
+use crate::expect::Expectation;
 use crate::group::MediaPart;
 use crate::media::{RawFormat, RawStream};
+use crate::provenance::Provenance;
 use crate::time::{Seconds, secs_f64};
 use crate::timeline::{
     Effect, Gap, Segment, Track, TrackKind, Transition, TransitionKind, TransitionSource,
