@@ -116,7 +116,8 @@ pub fn binary_stamp(len: u64, modified: Option<SystemTime>) -> String {
     format!("{len}:{modified}")
 }
 
-fn current_binary_stamp() -> String {
+/// The real `nile` binary's stamp, read from `CARGO_BIN_EXE_nile`.
+pub fn current_binary_stamp() -> String {
     let path = Path::new(env!("CARGO_BIN_EXE_nile"));
     fs::metadata(path).map_or_else(
         |_| "missing".to_string(),
@@ -310,12 +311,14 @@ fn build(dir: &Path) {
     let media = dir.join("media");
     fs::create_dir_all(&media).expect("the media dir");
     base_media(&media);
+    touch_root(dir);
 
     let fixtures = dir.join("fixtures");
     fs::create_dir_all(&fixtures).expect("the fixture dir");
     gen_av(&fixtures, "cam_a.mp4", "red", "320x240", "30", "6", "440");
     gen_av(&fixtures, "cam_b.mp4", "green", "320x240", "30", "6", "660");
     gen_a(&fixtures, "mic.m4a", "6");
+    touch_root(dir);
 
     let multipart = dir.join("multipart");
     fs::create_dir_all(&multipart).expect("the multipart dir");
@@ -337,9 +340,21 @@ fn build(dir: &Path) {
         "3",
         "660",
     );
+    touch_root(dir);
 
     build_sequence(&media);
     build_hostile(&media);
+    touch_root(dir);
+}
+
+/// Refresh the build root's mtime after a phase: writing files deep inside
+/// updates only their parent, while [`clean_stale_temps`] watches the root.
+fn touch_root(dir: &Path) {
+    let now = SystemTime::now();
+    fs::File::open(dir)
+        .unwrap_or_else(|e| panic!("open fixture build dir {}: {e}", dir.display()))
+        .set_times(fs::FileTimes::new().set_modified(now))
+        .unwrap_or_else(|e| panic!("touch fixture build dir {}: {e}", dir.display()));
 }
 
 /// red/green at 30 fps, blue at 59.94 (the rate-mismatch case), a 16:9 source
