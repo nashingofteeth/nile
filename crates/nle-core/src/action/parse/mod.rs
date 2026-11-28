@@ -11,13 +11,13 @@ pub use effect::{EFFECT_USAGE, EffectArgs, effect_from_args};
 mod annotation;
 mod effect;
 mod gap;
+mod sequence;
 mod transition;
 mod trim;
 mod values;
 
 use values::{
-    opt_seg_range, opt_u32, opt_usize, parse_at, parse_pos,
-    parse_rate, parse_target, parse_track, reject_target_flags, zero_based,
+    opt_u32, opt_usize, parse_pos, parse_rate, parse_target, parse_track, zero_based,
 };
 
 /// Defaults for the `:cmd` parser — the TUI supplies the playhead, the
@@ -328,69 +328,9 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
         "transition" => transition::parse(&mut f, d),
         "effect" => effect::parse(&mut f, d),
         "annotation" => annotation::parse(&mut f, d),
-        "delete" | "del" => {
-            let t = parse_track(&mut f, d)?;
-            let r = f.take_bool("ripple");
-            if let Some((start, end)) = opt_seg_range(&mut f, ":delete")? {
-                reject_target_flags(&mut f, ":delete")?;
-                if r {
-                    return Err(ParseError::Invalid(
-                        ":delete range is already a ripple — drop --ripple".to_string(),
-                    ));
-                }
-                f.finish(":delete [--from-seg A --to-seg B | --at T | --clip N | --seg N] [--track N] [--ripple]")?;
-                return Ok(Action::DeleteRange {
-                    track: t,
-                    start,
-                    end,
-                });
-            }
-            let target = parse_target(&mut f, d, "what to delete")?;
-            f.finish(":delete [--from-seg A --to-seg B | --at T | --clip N | --seg N] [--track N] [--ripple]")?;
-            Ok(Action::Delete {
-                track: t,
-                target,
-                ripple: r,
-            })
-        }
-        "yank" => {
-            let t = parse_track(&mut f, d)?;
-            if let Some((start, end)) = opt_seg_range(&mut f, ":yank")? {
-                reject_target_flags(&mut f, ":yank")?;
-                f.finish(
-                    ":yank [--from-seg A --to-seg B | --at T | --clip N | --seg N] [--track N]",
-                )?;
-                return Ok(Action::YankRange {
-                    track: t,
-                    start,
-                    end,
-                });
-            }
-            let target = parse_target(&mut f, d, "what to yank")?;
-            f.finish(":yank [--from-seg A --to-seg B | --at T | --clip N | --seg N] [--track N]")?;
-            Ok(Action::Yank { track: t, target })
-        }
-        "paste" => {
-            let range = f.take_bool("range");
-            let ripple = f.take_bool("ripple");
-            let (a, t) = (parse_at(&mut f, d)?, parse_track(&mut f, d)?);
-            if range && ripple {
-                return Err(ParseError::Invalid(
-                    ":paste --range is already ripple — drop --ripple".to_string(),
-                ));
-            }
-            f.finish(":paste [--at T] [--track N] [--range | --ripple]")?;
-            if range {
-                Ok(Action::PasteRange { track: t, at: a })
-            } else {
-                Ok(Action::Paste {
-                    track: t,
-                    at: a,
-                    ripple,
-                    segment: None,
-                })
-            }
-        }
+        "delete" | "del" => sequence::delete(&mut f, d),
+        "yank" => sequence::yank(&mut f, d),
+        "paste" => sequence::paste(&mut f, d),
         "speed" => {
             // `:speed 50` (the `R` prompt's spelling) or `:speed --rate 50 --clip 3`.
             // The value is a percentage: 100 = normal, 50 = half, 200 = double.
