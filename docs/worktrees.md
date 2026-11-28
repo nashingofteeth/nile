@@ -38,6 +38,22 @@ subagents, one worktree per agent; merge only with explicit approval.
 - Each worktree uses its own `target/` (Cargo's default). **Never share
   `CARGO_TARGET_DIR`** between concurrent worktrees: the shared lock serializes
   builds and a stale artifact has already produced a spurious test failure.
+- Fixture **media** is shared across worktrees: `$NILE_FIXTURE_MEDIA_CACHE`,
+  else `$XDG_CACHE_HOME/nile/fixtures-media`, else
+  `$HOME/.cache/nile/fixtures-media` (a `CARGO_TARGET_TMPDIR` fallback exists
+  for tests). The key is the recipe plus the ffmpeg/ffprobe versions; a
+  `<key>.lock` single-flight means the first cold build wins and the rest wait,
+  then reuse `<key>.complete`. **Never edit a cache in place** — delete the key
+  or point `NILE_FIXTURE_MEDIA_CACHE` at a private root to rebuild.
+- Fixture **templates** (`base_sequence.json`, `base_hostile.json`) stay
+  per-worktree under `$CARGO_TARGET_TMPDIR/nle-fixtures/<key>`, keyed by the
+  media key, the project/history formats, the shared media path and the `nile`
+  binary stamp.
+- Per-slice loop: `cargo check -p <crate>` per cut, one focused test at the
+  branch end, and the full `cargo test -p nile` only for CLI/integration
+  changes. On a loaded box run at most 2–3 concurrent split agents with
+  `CARGO_BUILD_JOBS=4` each; `cargo test -p nile --test fixtures` on a warm
+  shared media key is cheap enough for a focused run.
 - `scripts/line-budget.sh` runs in both gates: a new Rust file is capped at
   800 code lines (blank and `//` comments excluded), and the entries in
   `scripts/line-budget.txt` may only shrink. After a split run
@@ -52,8 +68,8 @@ subagents, one worktree per agent; merge only with explicit approval.
   binary into `~/.cargo/bin` and repoint the global `nile`/`nle`. `demo.sh`
   still uses the worktree's `target/release/nile`.
 - The main checkout keeps running the full gate (with install) before a merge.
-- One active worktree build at a time on a 65 GB disk: a full target is ~11 GB.
-  Remove the tree after merge to reclaim it.
+- A debug target is ~1–3 GB (more with release); remove the tree after merge to
+  reclaim it.
 
 ## Cleanup
 
