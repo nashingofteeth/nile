@@ -1,8 +1,8 @@
 //! Panel-state accessors shared by the event loop and the key modes: the
-//! pool/fx/jobs `Mode` readers and the clip lookups they need. `PoolState`
-//! and `FxState` are `Copy`, so these hand back owned values and each borrow
-//! ends at the statement — that is what lets a handler hold `&mut App` while
-//! also touching `project`/`history`.
+//! pool/fx/jobs `Mode` readers and the clip lookups they need. `Mode` and
+//! `PoolState` are `Copy`, so those hand back owned values and each borrow
+//! ends at the statement; `FxState` is borrowed. That is what lets a handler
+//! hold `&mut App` while also touching `project`/`history`.
 
 use nle_core::timeline::Segment as TimelineSegment;
 use nle_core::{Clip, Project};
