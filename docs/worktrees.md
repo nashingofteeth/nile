@@ -38,6 +38,9 @@ subagents, one worktree per agent; merge only with explicit approval.
 - Each worktree uses its own `target/` (Cargo's default). **Never share
   `CARGO_TARGET_DIR`** between concurrent worktrees: the shared lock serializes
   builds and a stale artifact has already produced a spurious test failure.
+- `scripts/line-budget.sh` runs in both gates: a new Rust file is capped at
+  800 lines, and the entries in `scripts/line-budget.txt` may only shrink.
+  After a split run `scripts/line-budget.sh --update` to lower or remove them.
 - Run `scripts/check.sh --quick` while iterating: the compiler/test half of
   CI (fmt, shellcheck, clippy, rustdoc, `cargo test`, headless tests) without
   the release build, install and demo.
