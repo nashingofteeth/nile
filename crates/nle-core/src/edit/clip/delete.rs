@@ -202,7 +202,7 @@ fn delete_clip_leaving_gap(
     {
         transitioned = true;
         if let Some(left) = after.last_mut()
-            && !super::restore_left(left, t)
+            && !restore_left(left, t)
             && let Segment::Gap(gap) = left
         {
             gap.duration += t.dur;
@@ -213,7 +213,7 @@ fn delete_clip_leaving_gap(
     {
         transitioned = true;
         if let Some(right) = suffix.first_mut()
-            && !super::restore_right(right, t)
+            && !restore_right(right, t)
             && let Segment::Gap(gap) = right
         {
             gap.duration += t.dur;
@@ -564,4 +564,170 @@ pub fn delete_clip_by_id_on(
         ),
         Segment::Gap(_) => Err(EditError::ClipNotFound(clip_id)),
     }
+}
+
+/// Remove a contiguous inclusive range of whole segments in one undo step.
+/// A transition inside the range is removed with its neighbours: the first
+/// blend gives its left handle back to the surviving left segment, the last
+/// blend gives its right handle back, and interior blends disappear with the
+/// range. A range that is exactly one transition keeps the `dd` semantics
+/// (gap spans are preserved when there is no clip handle to restore).
+pub fn delete_range_on(
+    project: &Project,
+    track: usize,
+    start: usize,
+    end: usize,
+) -> Result<Batch, EditError> {
+    let tr = track_at(project, track)?;
+    if start > end || end >= tr.segments.len() {
+        return Err(EditError::SegmentNotFound(start.min(end)));
+    }
+    // A segment beside a transition is one of its sides: selecting it also
+    // selects the blend, so the other side gets its borrowed length back.
+    let mut start = start;
+    let mut end = end;
+    if start > 0 && matches!(tr.segments[start - 1], Segment::Transition(_)) {
+        start -= 1;
+    }
+    if end + 1 < tr.segments.len() && matches!(tr.segments[end + 1], Segment::Transition(_)) {
+        end += 1;
+    }
+    if start == end
+        && let Segment::Transition(t) = tr.segments[start].clone()
+    {
+        return delete_transition_on(project, track, start, t);
+    }
+    if tr.segments[start..=end]
+        .iter()
+        .any(|s| matches!(s, Segment::Transition(_)))
+    {
+        return delete_range_through_transitions(project, track, start, end);
+    }
+    let mut ops = Vec::with_capacity(end - start + 1);
+    for index in (start..=end).rev() {
+        ops.push(EditOp::Remove {
+            track,
+            index,
+            segment: tr.segments[index].clone(),
+        });
+    }
+    // The removal joins the two survivors: fold them when seamless, exactly
+    // as a one-segment delete does — two adjacent gaps (or two halves of one
+    // clip) must not be left behind. The descending removals put the right
+    // neighbour at `start`.
+    let seam = (start > 0 && end + 1 < tr.segments.len())
+        .then(|| merge_pair(&tr.segments[start - 1], &tr.segments[end + 1]))
+        .flatten();
+    let merged = seam.is_some();
+    if let Some(joined) = seam {
+        ops.push(EditOp::Replace {
+            track,
+            index: start - 1,
+            before: tr.segments[start - 1].clone(),
+            after: joined,
+        });
+        ops.push(EditOp::Remove {
+            track,
+            index: start,
+            segment: tr.segments[end + 1].clone(),
+        });
+    }
+    let mut desc = format!("deleted {} segment(s)", end - start + 1);
+    if merged {
+        desc += " (merged the new seam)";
+    }
+    Ok(Batch { ops, desc })
+}
+
+/// A range that contains a transition can change both boundary neighbours;
+/// build the resulting track once and swap it in as one history batch.
+fn delete_range_through_transitions(
+    project: &Project,
+    track: usize,
+    start: usize,
+    end: usize,
+) -> Result<Batch, EditError> {
+    let before = track_at(project, track)?.segments.clone();
+    let mut after = before[..start].to_vec();
+    let mut suffix = before[end + 1..].to_vec();
+
+    // A transition at the range's left edge still owns the surviving left
+    // neighbour's tail. If that neighbour is a gap, its span stays a gap
+    // (the `dd` rule when no clip handle can be restored).
+    if let Segment::Transition(t) = &before[start]
+        && let Some(left) = after.last_mut()
+        && !restore_left(left, t)
+        && let Segment::Gap(gap) = left
+    {
+        gap.duration += t.dur;
+    }
+
+    // The symmetric right edge.
+    if let Segment::Transition(t) = &before[end]
+        && let Some(right) = suffix.first_mut()
+        && !restore_right(right, t)
+        && let Segment::Gap(gap) = right
+    {
+        gap.duration += t.dur;
+    }
+
+    // The removal joins two gaps: fold them so the track never holds two
+    // adjacent Gap segments.
+    if let (Some(Segment::Gap(left)), Some(Segment::Gap(right))) =
+        (after.last_mut(), suffix.first())
+    {
+        left.duration += right.duration;
+        suffix.remove(0);
+    }
+    after.extend(suffix);
+
+    Ok(super::replace_track_batch(
+        track,
+        &before,
+        after,
+        format!(
+            "deleted {} segment(s) (through transitions)",
+            end - start + 1
+        ),
+    ))
+}
+
+fn restore_left(segment: &mut Segment, transition: &Transition) -> bool {
+    let (
+        Segment::Clip(left),
+        TransitionSource::Clip {
+            asset,
+            src_in,
+            src_out,
+            ..
+        },
+    ) = (segment, &transition.a)
+    else {
+        return false;
+    };
+    if left.asset != *asset || left.asset_out != *src_in {
+        return false;
+    }
+    left.asset_out = *src_out;
+    true
+}
+
+fn restore_right(segment: &mut Segment, transition: &Transition) -> bool {
+    let (
+        Segment::Clip(right),
+        TransitionSource::Clip {
+            asset,
+            src_in,
+            src_out,
+            ..
+        },
+    ) = (segment, &transition.b)
+    else {
+        return false;
+    };
+    if right.asset != *asset || right.asset_in != *src_out {
+        return false;
+    }
+    right.asset_in = *src_in;
+    true
 }
