@@ -1,0 +1,573 @@
+//! Behaviour: source/timeline annotations, checks and expectation guards.
+//!
+
+mod common;
+
+use common::*;
+
+#[test]
+fn annotations_attach_to_source_and_survive_edits() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "annotation",
+        "add",
+        "check the cut",
+        "--asset",
+        "1",
+        "--time",
+        "1",
+    ]);
+    let listing = s.ok(&["annotation", "ls"]);
+    assert!(listing.contains("check the cut"), "{listing}");
+    assert!(listing.contains("[open]"), "{listing}");
+    assert!(listing.contains("asset #1 @ 1 s"), "{listing}");
+
+    let anchor = |s: &Sandbox| -> serde_json::Value {
+        serde_json::from_str::<serde_json::Value>(&s.ok(&["show", "--json"])).unwrap()["annotations"]
+            [0]["anchor"]
+            .clone()
+    };
+    let before = anchor(&s);
+
+    // A source anchor is a media time: splitting the timeline cannot move it.
+    s.ok(&["split", "--at", "1"]);
+    assert_eq!(anchor(&s), before, "split left the source anchor alone");
+
+    s.ok(&["annotation", "resolve", "1"]);
+    assert!(s.ok(&["annotation", "ls"]).contains("[resolved]"));
+    s.ok(&["undo"]);
+    assert!(
+        s.ok(&["annotation", "ls"]).contains("[open]"),
+        "undo reopens it"
+    );
+
+    s.ok(&["annotation", "rm", "1"]);
+    assert!(s.ok(&["annotation", "ls"]).contains("no annotations"));
+    s.ok(&["undo"]);
+    assert!(
+        s.ok(&["annotation", "ls"]).contains("check the cut"),
+        "undo restores a removed note"
+    );
+}
+
+#[test]
+fn timeline_annotations_follow_their_clip_across_edits() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["annotation", "add", "pin", "--timeline", "--at", "1"]);
+    assert!(s.ok(&["annotation", "ls"]).contains("timeline 1 s"));
+
+    // A ripple gap moves the material (and the note) one second right.
+    s.ok(&["gap", "--at", "0", "--frames", "30"]);
+    assert!(
+        s.ok(&["annotation", "ls"]).contains("timeline 2 s"),
+        "the note follows the clip"
+    );
+    s.ok(&["undo"]);
+    assert!(s.ok(&["annotation", "ls"]).contains("timeline 1 s"));
+
+    // Split at the note: the right piece owns source 1, so the anchor moves
+    // to it without changing the timeline position.
+    s.ok(&["split", "--at", "1"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let anchor = &project["annotations"][0]["anchor"];
+    let piece = anchor["start"]["clip"].as_u64().expect("clip id");
+    assert_ne!(piece, 1, "the note re-anchored to the split-off piece");
+    assert_eq!(anchor["start"]["source"], "1/1");
+    assert!(s.ok(&["annotation", "ls"]).contains("timeline 1 s"));
+
+    // Deleting the clip drops the note; the one-shot edit reports it, and
+    // undo brings both back.
+    let dropped = s.ok(&["delete", "--clip", &piece.to_string()]);
+    assert!(dropped.contains("dropped annotation"), "{dropped}");
+    assert!(s.ok(&["annotation", "ls"]).contains("no annotations"));
+    s.ok(&["undo"]);
+    assert!(s.ok(&["annotation", "ls"]).contains("timeline 1 s"));
+}
+
+#[test]
+fn timeline_ranges_follow_ripples_and_drop_with_a_clip() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "annotation",
+        "add",
+        "span",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--to",
+        "3.5",
+    ]);
+    let listing = s.ok(&["annotation", "ls"]);
+    assert!(listing.contains("timeline 0.5–3.5 s"), "{listing}");
+
+    s.ok(&["gap", "--at", "0", "--frames", "30"]);
+    assert!(
+        s.ok(&["annotation", "ls"]).contains("timeline 1.5–4.5 s"),
+        "both endpoints follow the ripple"
+    );
+    s.ok(&["undo"]);
+    assert!(s.ok(&["annotation", "ls"]).contains("timeline 0.5–3.5 s"));
+
+    // The range ends in the green clip; deleting it drops the whole note.
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let end_clip = project["annotations"][0]["anchor"]["end"]["clip"]
+        .as_u64()
+        .expect("end clip");
+    let dropped = s.ok(&["delete", "--clip", &end_clip.to_string()]);
+    assert!(dropped.contains("dropped annotation"), "{dropped}");
+    assert!(s.ok(&["annotation", "ls"]).contains("no annotations"));
+    s.ok(&["undo"]);
+    assert!(s.ok(&["annotation", "ls"]).contains("timeline 0.5–3.5 s"));
+}
+
+#[test]
+fn a_range_end_on_a_cut_belongs_to_the_left_clip() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6
+    s.ok(&[
+        "annotation",
+        "add",
+        "cut",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--to",
+        "2",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let clips = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap();
+    let left = clips[0]["Clip"]["id"].as_u64().expect("left clip");
+    let right = clips[1]["Clip"]["id"].as_u64().expect("right clip");
+    let anchor = &project["annotations"][0]["anchor"];
+    assert_eq!(anchor["end"]["clip"], left, "the cut end binds left");
+    assert_eq!(anchor["end"]["source"], "2/1");
+
+    // Deleting the right clip leaves the left tail (and the note) intact.
+    s.ok(&["delete", "--clip", &right.to_string()]);
+    assert!(
+        s.ok(&["annotation", "ls"]).contains("timeline 0.5–2 s"),
+        "the note belongs to the surviving left clip"
+    );
+    s.ok(&["undo"]);
+
+    // Deleting the left clip drops it.
+    let dropped = s.ok(&["delete", "--clip", &left.to_string()]);
+    assert!(dropped.contains("dropped annotation"), "{dropped}");
+    assert!(s.ok(&["annotation", "ls"]).contains("no annotations"));
+    s.ok(&["undo"]);
+    assert!(s.ok(&["annotation", "ls"]).contains("timeline 0.5–2 s"));
+}
+
+#[test]
+fn annotation_check_passes_a_matching_render_and_fails_a_wrong_camera() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6 at 30 fps
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--to",
+        "1.5",
+        "--asset",
+        "1",
+    ]);
+    let listing = s.ok(&["annotation", "ls"]);
+    assert!(listing.contains("expect"), "{listing}");
+    assert!(listing.contains("cam"), "{listing}");
+    s.export("out.mp4");
+
+    let out = s.run(&["annotation", "check", "--report", "out.mp4"]);
+    assert!(
+        out.status.success(),
+        "a matching cam passes:\n{}",
+        merged(&out)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains('✓'), "{text}");
+    assert!(
+        text.contains("1 check(s): 1 pass, 0 fail, 0 unverifiable"),
+        "{text}"
+    );
+
+    // The other camera fails at the first checked frame, and `--json` still
+    // prints the whole report when the exit code is 1.
+    s.ok(&["annotation", "rm", "1"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--to",
+        "1.5",
+        "--asset",
+        "2",
+    ]);
+    let out = s.run(&["annotation", "check", "--report", "out.mp4", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("json on exit 1: {e}\n{}", merged(&out)));
+    assert_eq!(report["summary"]["fail"], 1, "{report}");
+    let detail = report["checks"][0]["detail"].as_str().expect("detail");
+    assert!(detail.contains("frame 15"), "{detail}");
+    assert!(detail.contains("asset #1"), "{detail}");
+}
+
+#[test]
+fn annotation_add_help_and_default_agree_on_zero_min_confidence() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6 at 30 fps
+
+    // The doc comment is the help text, so a promised default that the
+    // mapping does not take makes the check look stricter than it is. Scope
+    // the assertion to this flag: the help also prints `(default 0)` for
+    // `--tolerance-frames`, so a bare substring would pass by coincidence.
+    let help = s.ok(&["annotation", "add", "--help"]);
+    assert!(
+        help.contains("subject-in-frame: lowest box confidence to count (0..=1, default 0)"),
+        "{help}"
+    );
+
+    // Omitted `--min-confidence` must reach the model as 0.0: every box the
+    // detector retained counts (the product's own floor belongs to analysis).
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "subject-in-frame",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--asset",
+        "1",
+        "--product",
+        "a1-0000000000000000",
+        "--label",
+        "face",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("show --json");
+    let expect = &project["annotations"][0]["kind"]["expect"];
+    assert_eq!(expect["check"], "subject_in_frame", "{expect}");
+    assert_eq!(expect["min_confidence"], 0.0, "{expect}");
+}
+
+#[test]
+fn annotation_check_counts_unverifiable_and_resolved_failures_as_failed() {
+    let s = Sandbox::new();
+    s.base();
+    // A transcript hash missing from the store cannot answer.
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "words-complete",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--transcript",
+        "t1-0000000000000000",
+    ]);
+    s.export("out.mp4");
+    let out = s.run(&["annotation", "check", "--report", "out.mp4"]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    let text = merged(&out);
+    assert!(text.contains('?'), "{text}");
+    assert!(text.contains("unverifiable"), "{text}");
+
+    // Resolving acknowledges a failure; it does not waive it.
+    s.ok(&["annotation", "rm", "1"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--asset",
+        "2",
+    ]);
+    s.ok(&["annotation", "resolve", "1"]);
+    let out = s.run(&["annotation", "check", "--report", "out.mp4"]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    let text = merged(&out);
+    assert!(text.contains("[resolved]"), "{text}");
+    assert!(text.contains("0 pass, 1 fail"), "{text}");
+}
+
+#[test]
+fn annotation_check_narrows_to_ids_and_follows_the_reports_sequence() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--asset",
+        "1",
+    ]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--asset",
+        "2",
+    ]);
+    // A second, empty sequence becomes active: the report still names #1, so
+    // its expectations are the ones checked.
+    s.ok(&["sequence", "add", "Second"]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["export", "--sequence", "1", "-o", "one.mp4"]);
+
+    let out = s.run(&["annotation", "check", "--report", "one.mp4", "--id", "1"]);
+    assert!(out.status.success(), "{}", merged(&out));
+    let out = s.run(&["annotation", "check", "--report", "one.mp4", "--id", "2"]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    let out = s.run(&["annotation", "check", "--report", "one.mp4"]);
+    assert_eq!(out.status.code(), Some(1), "both checks: {}", merged(&out));
+
+    // `--report` takes the video or its sidecar.
+    let out = s.run(&[
+        "annotation",
+        "check",
+        "--report",
+        "one.mp4.report.json",
+        "--id",
+        "1",
+    ]);
+    assert!(out.status.success(), "{}", merged(&out));
+
+    // Asking for another sequence is a seam error (2), not a silent answer
+    // about the wrong frame map; so is a missing report.
+    let out = s.run(&[
+        "annotation",
+        "check",
+        "--report",
+        "one.mp4",
+        "--sequence",
+        "2",
+    ]);
+    assert_eq!(out.status.code(), Some(2), "{}", merged(&out));
+    let out = s.run(&["annotation", "check", "--report", "nope.mp4"]);
+    assert_eq!(out.status.code(), Some(2), "{}", merged(&out));
+}
+
+#[test]
+fn an_expectation_selector_guards_media_and_group_removal() {
+    let s = Sandbox::new();
+    s.base(); // red/green/blue on the timeline, assets #1–#3
+    s.ok(&["import", "tiny.mp4"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let tiny = project["media"]
+        .as_array()
+        .expect("media")
+        .iter()
+        .find(|asset| {
+            asset["path"]
+                .as_str()
+                .is_some_and(|path| path.ends_with("tiny.mp4"))
+        })
+        .and_then(|asset| asset["id"].as_u64())
+        .expect("tiny.mp4 is pooled");
+    let tiny_id = tiny;
+    let tiny = tiny.to_string();
+    let pooled_ids = || -> Vec<u64> {
+        let project: serde_json::Value =
+            serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+        project["media"]
+            .as_array()
+            .expect("media")
+            .iter()
+            .filter_map(|asset| asset["id"].as_u64())
+            .collect()
+    };
+
+    // The asset is pool-only (not on any timeline), but the check names it.
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--asset",
+        &tiny,
+    ]);
+    // Resolving is not a waiver: a resolved check still holds the reference.
+    s.ok(&["annotation", "resolve", "1"]);
+    let err = s.err(&["media", "rm", &tiny]);
+    let expected = format!("asset #{tiny} is used by annotation(s) [1]");
+    assert!(err.contains(&expected), "{err}");
+    assert!(err.contains("nile annotation rm"), "{err}");
+    assert!(
+        pooled_ids().contains(&tiny_id),
+        "the refused asset is still pooled"
+    );
+
+    // The group equivalent: a group of pool-only parts named by a check.
+    s.ok(&["import", "--group", "PAIR", "wide169.mp4", "video_only.mp4"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let group = project["groups"][0]["id"]
+        .as_u64()
+        .expect("group id")
+        .to_string();
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--group",
+        &group,
+    ]);
+    let err = s.err(&["group", "rm", &group]);
+    let expected = format!("media group #{group} is used by annotation(s) [2]");
+    assert!(err.contains(&expected), "{err}");
+    assert!(s.ok(&["group", "ls"]).contains("PAIR"), "still present");
+
+    s.ok(&["annotation", "rm", "2"]);
+    s.ok(&["group", "rm", &group]);
+    // The asset check remains and still blocks the pooled file.
+    let err = s.err(&["media", "rm", &tiny]);
+    assert!(
+        err.contains(&format!("asset #{tiny} is used by annotation(s) [1]")),
+        "{err}"
+    );
+    s.ok(&["annotation", "rm", "1"]);
+    s.ok(&["media", "rm", &tiny]);
+    assert!(!pooled_ids().contains(&tiny_id));
+}
+
+#[test]
+fn annotation_check_refuses_an_id_that_selects_nothing() {
+    let s = Sandbox::new();
+    s.base();
+    // #1 is an expectation on sequence #1; #2 is a note there.
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--asset",
+        "1",
+    ]);
+    s.ok(&["annotation", "add", "pin", "--timeline", "--at", "1"]);
+    // #3 is an expectation on another sequence.
+    s.ok(&["sequence", "add", "Second", "--fps", "30/1"]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--asset",
+        "1",
+    ]);
+    s.ok(&["export", "--sequence", "1", "-o", "one.mp4"]);
+
+    for id in ["99", "2", "3"] {
+        let out = s.run(&["annotation", "check", "--report", "one.mp4", "--id", id]);
+        assert_eq!(out.status.code(), Some(2), "id {id}: {}", merged(&out));
+        let text = merged(&out);
+        assert!(
+            text.contains(&format!("no expectation with id #{id} on sequence #1")),
+            "id {id}: {text}"
+        );
+    }
+    // The real expectation still checks.
+    let out = s.run(&["annotation", "check", "--report", "one.mp4", "--id", "1"]);
+    assert!(out.status.success(), "{}", merged(&out));
+}
+
+#[test]
+fn show_json_exposes_time_maps_and_groups() {
+    let s = Sandbox::new();
+    s.base();
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(
+        project["version"],
+        nle_core::project::PROJECT_VERSION,
+        "the JSON names the build's project version"
+    );
+    assert_eq!(project["groups"], serde_json::json!([]));
+    assert!(
+        project.get("time_maps").is_none(),
+        "plain show --json is the persisted project"
+    );
+
+    let with_maps: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json", "--maps"])).expect("project + maps");
+    let maps = with_maps["time_maps"].as_array().expect("time maps");
+    assert!(!maps.is_empty(), "the clips produce a map");
+    assert_eq!(maps[0]["track_index"], 0);
+    assert_eq!(maps[0]["asset"], 1);
+    assert!(
+        maps[0]["spans"]
+            .as_array()
+            .is_some_and(|spans| !spans.is_empty())
+    );
+
+    // A group referencing a pooled asset round-trips through show.
+    let mut with_group = project.clone();
+    with_group["groups"] = serde_json::json!([{
+        "id": 1,
+        "name": "CAM 3",
+        "parts": [{
+            "asset": 1,
+            "group_start": "0/1",
+            "file_start": "0/1",
+            "duration": "2/1"
+        }]
+    }]);
+    s.write(P, &serde_json::to_string_pretty(&with_group).unwrap());
+    let shown: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(shown["groups"][0]["name"], "CAM 3");
+    assert!(s.ok(&["show"]).contains("group #1 CAM 3"));
+    let maps: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json", "--maps"])).expect("project + maps");
+    let group_maps = maps["group_maps"].as_array().expect("group maps");
+    assert_eq!(group_maps[0]["group"], 1);
+    assert_eq!(group_maps[0]["asset"], 1);
+    assert!(
+        group_maps[0]["spans"]
+            .as_array()
+            .is_some_and(|spans| !spans.is_empty())
+    );
+}
