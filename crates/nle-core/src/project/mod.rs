@@ -47,9 +47,6 @@ pub const PROJECT_VERSION: u32 = 19;
 /// Everything that can make a project file or edit invalid.
 #[derive(Debug, Error)]
 pub enum ProjectError {
-    /// `init` refused because the target path already exists.
-    #[error("project file {0:?} already exists (use --force to overwrite)")]
-    Exists(PathBuf),
     /// No project file at the requested path.
     #[error("no project at {0:?} — run `nile init` first")]
     NotFound(PathBuf),
