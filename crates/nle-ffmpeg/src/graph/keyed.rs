@@ -120,11 +120,15 @@ pub(super) fn keyed_crop_video(
             format!("[{base}]")
         };
         let dur = pass.end - pass.start;
-        let dur_s = format_seconds(&dur);
+        let render_dur = pass.render_end - pass.start;
+        let dur_s = format_seconds(&render_dur);
         let (pw, ph, _, _) = window_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
         // Keep the moving x/y in fractional pixels: rounding the pass endpoint
         // to an even pixel would change the ramp slope, and a truncated split
         // pass would then differ from the whole one by ±1 px between frames.
+        // The expression spans the authored `start..end` even when the pass
+        // stops rendering at `render_end` (a cut keeps its key list), so the
+        // left half of a split uses the same slope as the un-cut clip.
         let px0 = canvas.0 as f64 * pass.x0 / 100.0;
         let py0 = canvas.1 as f64 * pass.y0 / 100.0;
         let px1 = canvas.0 as f64 * pass.x1 / 100.0;
@@ -146,7 +150,7 @@ pub(super) fn keyed_crop_video(
             "{source}trim=start={}:end={},setpts=PTS-STARTPTS,\
              format=yuva420p,crop={pw}:{ph}:{xexpr}:{yexpr},fps={fps}[{c}];\n",
             format_seconds(&pass.start),
-            format_seconds(&pass.end)
+            format_seconds(&pass.render_end)
         ));
         graph.push_str(&format!(
             "color=c=black:s={}x{}:r={fps}:d={dur_s},format=yuva420p,\

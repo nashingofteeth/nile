@@ -21,14 +21,15 @@ fn crop_stable_passes_a_static_window_and_a_slow_pan() {
 }
 
 #[test]
-fn crop_stable_reads_pass_time_for_a_past_end_key() {
+fn crop_stable_reads_the_authored_interpolation_rate() {
     let expect = Expectation::CropStable {
-        max_move_pct_per_sec: 5.0,
+        max_move_pct_per_sec: 3.0,
         hold_size: true,
     };
     let report = report(&[(300, shot(1, 1))]);
-    // Key 20 is past the 10 s clip end: the pass from 1 runs to 10, so
-    // 70 % / 9 s ≈ 7.78 %/s, not the raw 70 / 19 ≈ 3.68 %/s.
+    // Key 20 is past the 10 s clip end: the pass still ramps over the
+    // authored 1→20 spacing, so 70 % / 19 s ≈ 3.68 %/s, not a 70 / 9
+    // stretched 7.78 %/s.
     let moving = project_with(vec![track(vec![clip_with(vec![Effect::Crop {
         x: 0.0,
         y: 0.0,
@@ -38,10 +39,15 @@ fn crop_stable_reads_pass_time_for_a_past_end_key() {
     }])])]);
     let outcome = evaluate(&moving, &report, &range(expect.clone(), 1, 10));
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("7.78 %/s"));
+    let detail = outcome.detail.unwrap();
+    assert!(detail.contains("3.68 %/s"), "{detail}");
+    assert!(
+        detail.contains("1..10 s"),
+        "the message names the clip end, not the past-end key: {detail}"
+    );
 
-    // A lone past-end key starts no pass at all: the base is held, so it
-    // must not look like a slow 3.5 %/s pan.
+    // A lone past-end key defines the head ramp over 0→20 (3.5 %/s), not a
+    // held base; the pass still stops rendering at 10 s.
     let lone = project_with(vec![track(vec![clip_with(vec![Effect::Crop {
         x: 0.0,
         y: 0.0,
@@ -50,7 +56,10 @@ fn crop_stable_reads_pass_time_for_a_past_end_key() {
         keys: vec![key(20, 70.0, 0.0, 10.0, 10.0)],
     }])])]);
     let outcome = evaluate(&lone, &report, &range(expect, 0, 10));
-    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    let detail = outcome.detail.unwrap();
+    assert!(detail.contains("3.50 %/s"), "{detail}");
+    assert!(detail.contains("0..10 s"), "{detail}");
 }
 
 #[test]
@@ -288,10 +297,11 @@ fn keyed_crop_checks_agree_with_the_shared_planner() {
 }
 
 #[test]
-fn keyed_crop_checks_use_the_pass_plan_not_the_raw_key_times() {
-    // Key 2 sits past the clip end, so the final pass ends at 10 s: at
-    // 5 s the rendered x is 0 + 70 × 4/9 ≈ 31.1. Sampling raw key times
-    // (0 + 70 × 4/19 ≈ 14.7) would leave the 25 % margin and fail.
+fn keyed_crop_checks_interpolate_a_past_end_key_then_stop() {
+    // Key 20 sits past the clip end: the final pass keeps its authored
+    // 1→20 spacing and only renders to 10 s. At 5 s the window is
+    // 70 × 4/19 ≈ 14.7, so a 25 % margin fails; sampling the endpoint
+    // time instead (as a stretched pass did) would have passed.
     let effect = Effect::Crop {
         x: 0.0,
         y: 25.0,
@@ -302,25 +312,31 @@ fn keyed_crop_checks_use_the_pass_plan_not_the_raw_key_times() {
             key(20, 70.0, 25.0, 20.0, 20.0),
         ],
     };
-    let rendered = crop_passes(&effect, Seconds::from_integer(10))
-        .iter()
-        .rev()
-        .find(|pass| pass.start <= Seconds::from_integer(5))
-        .expect("a pass covers the sample")
-        .window_at(Seconds::from_integer(5));
+    let pass = crop_passes(&effect, Seconds::from_integer(10))
+        .into_iter()
+        .last()
+        .expect("a pass covers the sample");
+    assert_eq!(pass.render_end, Seconds::from_integer(10));
+    let rendered = pass.window_at(Seconds::from_integer(5));
     assert!(
-        (rendered.x - 280.0 / 9.0).abs() < 1e-9,
-        "the pass runs to the clip end: {rendered:?}"
+        (rendered.x - 280.0 / 19.0).abs() < 1e-9,
+        "the pass ramps over the authored key spacing: {rendered:?}"
     );
 
     let project = with_crop(effect);
     let report = report(&[(300, shot(1, 1))]);
-    let outcome = evaluate(
+    let tight = evaluate(
         &project,
         &report,
         &point(Expectation::WorkInFrame { margin_pct: 25.0 }, 5),
     );
-    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    assert_eq!(tight.result, CheckResult::Fail, "{tight:?}");
+    let loose = evaluate(
+        &project,
+        &report,
+        &point(Expectation::WorkInFrame { margin_pct: 10.0 }, 5),
+    );
+    assert_eq!(loose.result, CheckResult::Pass, "{loose:?}");
 }
 
 #[test]

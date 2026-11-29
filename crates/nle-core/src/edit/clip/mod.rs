@@ -10,8 +10,6 @@
 //! and `delete` removes segments (including ranges and transition-aware
 //! deletes).
 
-use crate::project::Project;
-use crate::time::Seconds;
 use crate::timeline::Segment;
 
 use super::{Batch, EditOp};
@@ -31,12 +29,6 @@ pub use gap::{insert_gap, insert_gap_on};
 pub use insert::{insert_segments_on, remove_span_on, ripple_other_tracks};
 pub use paste::{paste, paste_on, paste_ripple, paste_ripple_on};
 pub use split::{split, split_on};
-
-/// The rate a synthesized crop cut is frame-aligned to. A no-fps project
-/// cannot export (`CompileError::NoFps`), so 30 only keeps planning total.
-fn fps(project: &Project) -> Seconds {
-    project.fps.unwrap_or_else(|| Seconds::from_integer(30))
-}
 
 /// Swap a whole track in one batch. Transition-aware deletes can change both
 /// boundary neighbours, so a full before/after snapshot is simpler and less

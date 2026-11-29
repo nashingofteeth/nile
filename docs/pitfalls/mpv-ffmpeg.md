@@ -35,7 +35,8 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
     fps + the sequence's audio post + the assets it reads;
   - a *span* where another track is audible (`proxy::composite_proxy`): every
     unmuted track's slice of it, hashed the same way over the slices. A slice
-    trims like any trim-in, so a keyed crop's keys re-base onto its head.
+    re-bases a keyed crop's keys onto its head but never truncates them; the
+    pass plan only renders to the slice duration.
   - an audio-post change re-renders every video proxy (accepted): the proxy
     bakes the post.
 - Each asset's **path and mtime** are in the hash, so a replaced file
@@ -128,16 +129,18 @@ just no longer drags the audio clock with it.
 - A keyed crop leaves the normal chain: it splits the clip into constant-size
   passes, animates x/y with crop+overlay expressions, and concatenates. The
   pass plan is `nle_core::timeline::crop_passes` (the CV checks sample the
-  same ranges and windows); this module only formats it. It must be the only
+  same ranges and windows); this module only formats it. Each pass ramps over
+  its authored `start..end` (the interpolation window) but trims to
+  `render_end` — the same `end` capped at the clip duration. A left cut keeps
+  the key list, so the shortened pass uses the un-cut expression and matches
+  it frame for frame (half-integer authored x/y included). It must be the only
   effect on the clip and cannot sit on a transition side. Keep x/y in
-  fractional pixels, divide by the exact rational duration (`*den/num`) so the
-  split and whole passes share one slope, and wrap both the raw and clamped
-  expressions in `round(...)`: a cut samples its window into an f64 key, and
-  an endpoint one ulp below the whole pass's integer pixel
-  (`7.999999999999998`) is otherwise truncated by `crop` to the previous
-  pixel. This settles the integer-boundary ulp only: a half-integer authored
-  value (e.g. `--x 42.5`) can still put the whole and split expressions on
-  opposite sides of `.5`, which is the deferred general f64 render parity.
+  fractional pixels, divide by the exact rational *interpolation* duration
+  (`*den/num`) so the split and whole passes share one slope, and wrap both
+  the raw and clamped expressions in `round(...)`: an endpoint one ulp below
+  the whole pass's integer pixel (`7.999999999999998`) is otherwise truncated
+  by `crop` to the previous pixel. The right half of a cut still re-bases its
+  head from an f64 sample, so post-cut frames can remain one ulp off.
   Static crops/scale/offset do not use this formatter.
 
 - Export retimes with `setpts=(PTS-STARTPTS)/speed` + `atempo` (chained

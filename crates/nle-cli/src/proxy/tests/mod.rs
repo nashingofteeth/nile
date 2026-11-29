@@ -244,9 +244,10 @@ fn slice_tracks_rebases_crop_keys() {
         "the slice end samples the original pass, not a compressed one"
     );
 
-    // Past-end key: a 10 s clip with keys 0 and 18 stretches the pass to
-    // the clip end. Adjacent slices [9, 9.5) and [9.5, 10) must meet at
-    // the original render (38), not compress from the sliced length.
+    // Past-end key: a 10 s clip with keys 0 and 18 keeps the authored
+    // 0→18 ramp and only renders to 10 s, so at 9.5 s x is 190/9. Adjacent
+    // slices [9, 9.5) and [9.5, 10) must meet at that same render, not
+    // compress from the sliced length.
     let effect = Effect::Crop {
         x: 0.0,
         y: 0.0,
@@ -262,7 +263,7 @@ fn slice_tracks_rebases_crop_keys() {
         .expect("the clip has a pass")
         .window_at(Seconds::new(19, 2))
         .x;
-    assert_eq!(original, 38.0);
+    assert!((original - 190.0 / 9.0).abs() < 1e-9, "{original}");
 
     let first = slice_tracks(&p, secs(9), Seconds::new(19, 2));
     let Some(Segment::Clip(head)) = first[0]
@@ -277,7 +278,10 @@ fn slice_tracks_rebases_crop_keys() {
         .expect("the slice has a pass")
         .window_at(head.duration())
         .x;
-    assert_eq!(first_end, original, "the first slice ends on the render");
+    assert!(
+        (first_end - original).abs() < 1e-9,
+        "the first slice ends on the render: {first_end} vs {original}"
+    );
 
     let second = slice_tracks(&p, Seconds::new(19, 2), secs(10));
     let Some(Segment::Clip(tail)) = second[0]
@@ -292,7 +296,10 @@ fn slice_tracks_rebases_crop_keys() {
         .expect("the slice has a pass")
         .window_at(Seconds::from_integer(0))
         .x;
-    assert_eq!(second_head, original, "the next slice starts on the render");
+    assert!(
+        (second_head - original).abs() < 1e-9,
+        "the next slice starts on the render: {second_head} vs {original}"
+    );
 }
 
 /// A static crop in a sliced span must stay static. Re-basing used to push

@@ -64,12 +64,7 @@ pub(super) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> V
                         }));
                         filled = at;
                     }
-                    let piece = trim_segment(
-                        seg,
-                        lo - pos,
-                        hi - lo,
-                        project.fps.unwrap_or(Seconds::from_integer(30)),
-                    );
+                    let piece = trim_segment(seg, lo - pos, hi - lo);
                     filled += piece.duration();
                     segments.push(piece);
                 }
@@ -105,7 +100,7 @@ pub(super) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> V
 /// The `[offset, offset + len)` part of `seg`, in span-relative time. Clips and
 /// gaps only: a span is widened to contain a transition whole, because a
 /// partial crossfade isn't expressible.
-pub(super) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds, fps: Seconds) -> Segment {
+pub(super) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segment {
     match seg {
         Segment::Gap(_) => Segment::Gap(Gap { duration: len }),
         Segment::Clip(c) => {
@@ -119,17 +114,11 @@ pub(super) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds, fps: Se
             // animates from the old head. Pass the *pre-slice* duration:
             // `piece` has already lost both the head and the tail, so
             // `piece.duration()` would compress the pass that ended at the
-            // original clip end.
+            // original clip end. Keys are never truncated: the pass plan keeps
+            // its authored interpolation range and only renders to the
+            // slice's duration, so a slice that ends mid-animation shows the
+            // same window the full clip does at that instant.
             piece.rebase_crop_keys(offset, c.duration());
-            // Only a slice that ends before the clip's tail cuts the crop:
-            // then end the pass at the sampled value instead of stretching the
-            // next key's window to the slice end. Sample against the piece's
-            // own pre-tail-cut duration (`head removed, tail not yet`), not
-            // the whole source clip. A slice that reaches the clip end keeps
-            // the normal stretched-tail semantics.
-            if offset + len < c.duration() {
-                piece.truncate_crop_keys(len, c.duration() - offset, fps);
-            }
             Segment::Clip(piece)
         }
         Segment::Transition(t) => {

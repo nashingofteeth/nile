@@ -59,7 +59,7 @@ pub(super) fn check_work_in_frame(
                 let mut windows = Vec::new();
                 for pass in &passes {
                     let a = pass.start.max(from);
-                    let b = pass.end.min(to);
+                    let b = pass.render_end.min(to);
                     if b <= a {
                         continue;
                     }

@@ -8,7 +8,6 @@ use super::super::util::{
     at_least_a_frame, merge_pair, replace_with_many, secs_f64, snap, split_sides, stamp, track_at,
 };
 use super::super::{Batch, EditError, EditOp};
-use super::fps;
 
 /// Insert a gap of `dur` on every track except `except`, so a ripple insert
 /// keeps the timeline in sync. A track with nothing at or after `at` has
@@ -150,7 +149,7 @@ fn split_segment_at(
         Segment::Clip(c) => {
             at_least_a_frame(project, &offset)?;
             at_least_a_frame(project, &(c.duration() - offset))?;
-            let left = c.split_left_at(offset, c.duration(), fps(project));
+            let left = c.split_left_at(offset);
             let mut right = c.split_right_at(offset, c.duration());
             right.id = take_id(next_id)?;
             Ok((Segment::Clip(left), Segment::Clip(right)))
@@ -247,7 +246,7 @@ pub(super) fn insert_segments_on_with(
             if !tail_ok {
                 return Ok(plain_insert(track, tr, si + 1, payload, &desc));
             }
-            let left = Segment::Clip(c.split_left_at(offset, c.duration(), fps(project)));
+            let left = Segment::Clip(c.split_left_at(offset));
             let mut right = c.split_right_at(offset, c.duration());
             right.id = take_id(next)?;
             let right = Segment::Clip(right);

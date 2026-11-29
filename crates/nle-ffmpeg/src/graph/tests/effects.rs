@@ -204,7 +204,7 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
             graph.contains(&format!(
                 "trim=start={}:end={}",
                 format_seconds(&pass.start),
-                format_seconds(&pass.end)
+                format_seconds(&pass.render_end)
             )),
             "pass range {pass:?}:\n{graph}"
         );
@@ -213,6 +213,69 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
             "pass window {pass:?}:\n{graph}"
         );
     }
+}
+
+#[test]
+fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("4", 320, 180, "30/1", false),
+        )
+        .expect("asset");
+    // Authored keys at 1 and 3, but the clip ends at 2: the second pass
+    // interpolates over 1→3 and renders only to 2.
+    let effect = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 50.0,
+        keys: vec![
+            CropKey {
+                at: Seconds::from_integer(1),
+                x: 0.0,
+                y: 0.0,
+                w: 50.0,
+                h: 50.0,
+            },
+            CropKey {
+                at: Seconds::from_integer(3),
+                x: 100.0,
+                y: 40.0,
+                w: 50.0,
+                h: 50.0,
+            },
+        ],
+    };
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+    clip.effects = vec![effect.clone()];
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+
+    let passes = crop_passes(&effect, Seconds::from_integer(2));
+    assert_eq!(passes.len(), 2, "head ramp + the cut final pass");
+    assert_eq!(passes[1].end, Seconds::from_integer(3));
+    assert_eq!(passes[1].render_end, Seconds::from_integer(2));
+
+    let graph = compile_export(&p).unwrap().graph;
+    assert!(graph.contains("split=2"), "{graph}");
+    assert!(
+        graph.contains("trim=start=1:end=2"),
+        "the final pass renders only to the clip end:\n{graph}"
+    );
+    assert!(!graph.contains("trim=start=1:end=3"), "{graph}");
+    let (pw, ph, _, _) = window_pixels((320, 180), 0.0, 0.0, 50.0, 50.0);
+    let xexpr = move_expr(0.0, 320.0, Seconds::from_integer(2), 160.0);
+    let yexpr = move_expr(0.0, 72.0, Seconds::from_integer(2), 90.0);
+    assert!(
+        graph.contains(&format!("crop={pw}:{ph}:{xexpr}:{yexpr}")),
+        "the slope spans the authored 1→3 s, not the cut 1→2 s:\n{graph}"
+    );
 }
 
 #[test]
