@@ -67,10 +67,9 @@ pub(super) fn move_expr(a: f64, b: f64, dur: Seconds, cap: f64) -> String {
     // An f64 endpoint sampled from a key can be one ulp below the integer
     // pixel the whole pass evaluates to (e.g. 7.999999999999998); crop then
     // truncates it to the previous pixel. Round to nearest *before* the crop
-    // filter truncates, for both the raw ramp and the clamped cap. This fixes
-    // only the integer-boundary ulp: half-integer authored values can still
-    // straddle `.5` differently until the planner and cut sampling share one
-    // lattice.
+    // filter truncates, for both the raw ramp and the clamped cap. The
+    // planner's `window_at` samples a re-based head in exact rationals, so a
+    // right half's key is already on the authored line.
     let raw = format!("round({linear})");
     if b <= cap {
         raw

@@ -315,6 +315,50 @@ fn head_trim_rebases_to_the_rendered_tail_key_window() {
 }
 
 #[test]
+fn a_right_rebase_keeps_the_cut_window_and_the_authored_line() {
+    // Base x 0 → key x 42.5 over 2 s; split at frame 38 of 24 fps. The head
+    // sample is 1615/48 % — not what `42.5 * (19/12 / 2)` rounds to in f64 —
+    // so an f64 sample puts the re-based head one ulp off the authored line.
+    let effect = crop_effect(
+        (0.0, 0.0, 50.0, 100.0),
+        vec![crop_key(2, 42.5, 0.0, 50.0, 100.0)],
+    );
+    let duration = Seconds::new(11, 5);
+    let cut = Seconds::new(38, 24);
+    let at_cut = effect
+        .crop_window_at(cut, duration)
+        .expect("the head pass covers the cut");
+    assert_eq!(
+        at_cut.x, 33.645833333333336,
+        "the sample is the exact rational rounded once"
+    );
+
+    let mut clip = Clip::new(1, 1, Seconds::from_integer(0), duration);
+    clip.effects = vec![effect.clone()];
+    clip.rebase_crop_keys(cut, duration);
+    let Effect::Crop { keys, .. } = &clip.effects[0] else {
+        panic!("crop");
+    };
+    let head = keys
+        .iter()
+        .find(|key| key.at == Seconds::from_integer(0))
+        .expect("the cut value becomes the head key");
+    assert_eq!(
+        (head.x, head.y, head.w, head.h),
+        (at_cut.x, at_cut.y, at_cut.w, at_cut.h),
+        "the re-based head is the un-cut window at the cut"
+    );
+
+    // The first frame after the cut is the one an f64 sample rounds down:
+    // the re-based right window must still equal the un-cut window there.
+    assert_eq!(
+        clip.effects[0].crop_window_at(Seconds::new(1, 24), duration - cut),
+        effect.crop_window_at(Seconds::new(39, 24), duration),
+        "the right half samples the same line as the un-cut clip"
+    );
+}
+
+#[test]
 fn a_past_end_key_interpolates_then_stops_at_the_duration() {
     // Keeper and endpoint keys are on the authored spacing (1 → 20), so at
     // 5 s the window is 70 × 4/19; at the clip end it is 70 × 9/19, not the
