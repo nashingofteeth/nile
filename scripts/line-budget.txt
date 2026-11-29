@@ -3,4 +3,4 @@
 # AGENTS.md is ratcheted here by total lines (target 250; prune deliberately).
 # Shrink or remove entries with scripts/line-budget.sh --update after a split.
 # New files are capped at 800 code lines; this file must only get shorter.
-AGENTS.md 315
+AGENTS.md 250
