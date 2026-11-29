@@ -137,6 +137,11 @@ fn read_owner(path: &Path) -> Option<(u32, Owner)> {
 }
 
 fn pid_alive(pid: u32) -> bool {
+    // `kill -0 4294967295` wraps to the signed `-1` on Linux, which checks
+    // every process and reports success. A real PID never exceeds i32::MAX.
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
     std::process::Command::new("kill")
         .arg("-0")
         .arg(pid.to_string())
