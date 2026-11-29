@@ -192,36 +192,42 @@ fn sequence_preset_round_trips_through_the_server() {
     let _ = serve.read(); // project.changed
     let _ = serve.read(); // sequence.changed
 
-    // Set a sequence's tier by id without switching the active one.
+    // Set a non-active sequence's tier by id: #2 was added with max, the
+    // active sequence (#1) must stay max while #2 becomes preview.
     let set = call(
         &mut serve,
         3,
         "sequence.preset",
-        Some(json!({"base_revision": after_add, "id": 1, "preset": "preview"})),
+        Some(json!({"base_revision": after_add, "id": 2, "preset": "preview"})),
     );
     let after_set = set["result"]["revision"].as_u64().expect("revision");
     assert_eq!(after_set, after_add + 1);
     assert_eq!(set["result"]["active"], 1, "the setter does not switch");
-    assert_eq!(set["result"]["sequence"]["id"], 1);
+    assert_eq!(set["result"]["sequence"]["id"], 2);
     assert_eq!(set["result"]["sequence"]["preset"], "preview");
     let event = serve.read();
     assert_eq!(event["method"], "project.changed");
     let event = serve.read();
     assert_eq!(event["method"], "sequence.changed");
 
-    // The persisted project and the listing agree.
+    // The persisted project and the listing agree; #1 kept the default tier
+    // and only non-active #2 moved to preview.
     let show = call(&mut serve, 4, "project.show", None);
-    assert_eq!(show["result"]["sequences"][0]["export_preset"], "preview");
+    assert_eq!(
+        show["result"]["sequences"][0]["export_preset"], "balanced",
+        "#1 was not the target and kept its tier"
+    );
+    assert_eq!(show["result"]["sequences"][1]["export_preset"], "preview");
     let list = call(&mut serve, 5, "sequence.list", None);
-    assert_eq!(list["result"]["sequences"][0]["preset"], "preview");
-    assert_eq!(list["result"]["sequences"][1]["preset"], "max");
+    assert_eq!(list["result"]["sequences"][0]["preset"], "balanced");
+    assert_eq!(list["result"]["sequences"][1]["preset"], "preview");
 
-    // Derive copies the source tier unless the call overrides it.
+    // Derive copies the source (#2) tier unless the call overrides it.
     let copy = call(
         &mut serve,
         6,
         "sequence.derive",
-        Some(json!({"base_revision": after_set, "from": 1, "name": "Copy"})),
+        Some(json!({"base_revision": after_set, "from": 2, "name": "Copy"})),
     );
     assert_eq!(copy["result"]["sequence"]["preset"], "preview");
     let _ = serve.read();
@@ -232,12 +238,12 @@ fn sequence_preset_round_trips_through_the_server() {
         "sequence.derive",
         Some(json!({
             "base_revision": after_set + 1,
-            "from": 1,
+            "from": 2,
             "name": "Override",
-            "preset": "balanced"
+            "preset": "max"
         })),
     );
-    assert_eq!(overridden["result"]["sequence"]["preset"], "balanced");
+    assert_eq!(overridden["result"]["sequence"]["preset"], "max");
     let _ = serve.read();
     let _ = serve.read();
 

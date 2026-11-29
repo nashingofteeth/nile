@@ -345,6 +345,47 @@ fn sequence_preset_sets_adds_derives_and_lists() {
 }
 
 #[test]
+fn a_foreign_write_is_not_hidden_by_a_sequence_preset() {
+    let path = temp_project_path("sequence-preset-guard");
+    let p = asset_project();
+    p.save(&path).unwrap();
+    let mut app = App::new(p, path.clone());
+
+    // The shell writes first; the preset change must adopt, not clobber it.
+    let mut foreign = Project::load(&path).unwrap();
+    foreign.set_playhead(3.0);
+    foreign.save(&path).unwrap();
+
+    let notice = cmd(&mut app, "sequence preset 1 max");
+    assert!(notice.contains("not saved"), "{notice}");
+    assert!(
+        !notice.contains("export preset"),
+        "a failed write must not claim success: {notice}"
+    );
+    let saved = Project::load(&path).unwrap();
+    assert_eq!(
+        saved.playhead,
+        Seconds::from_integer(3),
+        "the shell's cursor survived"
+    );
+    assert_eq!(
+        saved.sequence(1).unwrap().export_preset,
+        nle_core::ExportPreset::Balanced,
+        "the refused write did not reach disk"
+    );
+    assert_eq!(app.playhead, 3.0, "the reload adopted the shell cursor");
+    assert_eq!(
+        app.project.active_sequence().export_preset,
+        nle_core::ExportPreset::Balanced,
+        "the reload discarded the in-memory tier"
+    );
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
+#[test]
 fn switching_flushes_the_outgoing_playhead_and_follows_the_new_one() {
     let path = temp_project_path("sequence-switch-cursor");
     let mut p = asset_project();
