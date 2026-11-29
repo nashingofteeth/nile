@@ -10,6 +10,9 @@
 #   --quick    The per-slice loop: the same compiler/test gates, minus the
 #              release build, install and demo. Run the full gate on `main`
 #              before a merge.
+#
+# Each test suite prints a `passed, failed, ignored` line and the run ends
+# with `test totals`; quote those instead of re-running `cargo test` to count.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,8 +43,38 @@ cargo clippy --locked --all-targets -- -D warnings   # warnings are errors
 # The headless feature set has its own dead-code surface (`tui` is default).
 cargo clippy --locked -p nile --no-default-features --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps  # broken doc links fail
-cargo test --locked                          # unit + behaviour + hostile batteries
-cargo test --locked -p nile --no-default-features  # headless variant
+
+# Stream a suite while counting its `test result:` lines, so a report can
+# quote the totals instead of paying for a second `cargo test` run.
+tests_passed=0
+tests_failed=0
+tests_ignored=0
+run_tests() {
+  local label=$1
+  shift
+  local log status=0 passed failed ignored
+  log=$(mktemp)
+  "$@" 2>&1 | tee "$log" || status=$?
+  read -r passed failed ignored < <(
+    awk '/^test result:/ {p += $4; f += $6; i += $8} END {print p + 0, f + 0, i + 0}' "$log"
+  )
+  rm -f "$log"
+  printf '%s: %d passed, %d failed, %d ignored\n' \
+    "$label" "$passed" "$failed" "$ignored"
+  tests_passed=$((tests_passed + passed))
+  tests_failed=$((tests_failed + failed))
+  tests_ignored=$((tests_ignored + ignored))
+  return "$status"
+}
+
+tests_status=0
+run_tests "tests (default)" cargo test --locked || tests_status=$?
+if [ "$tests_status" -eq 0 ]; then
+  run_tests "tests (headless)" cargo test --locked -p nile --no-default-features || tests_status=$?
+fi
+printf 'test totals: %d passed, %d failed, %d ignored\n' \
+  "$tests_passed" "$tests_failed" "$tests_ignored"
+[ "$tests_status" -eq 0 ] || exit "$tests_status"
 
 if [ "$quick" = "1" ]; then
   echo "check.sh --quick: skipped the release build, install and demo"

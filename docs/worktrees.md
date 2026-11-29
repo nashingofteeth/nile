@@ -33,6 +33,27 @@ worktree gate, then a `/review` pass (`nile-review` subagent) before merging.
 Fix findings on the same branch. Independent slices may run as parallel
 subagents, one worktree per agent; merge only with explicit approval.
 
+Before branching parallel slices, check whether one changes a serialized
+shape or `PROJECT_VERSION`/`HISTORY_VERSION`. Land that bump and its version
+history on `main` first; otherwise a sibling branch writes the old number and
+the merge needs a rebase-time edit.
+
+Parallel slices edit only their own `docs/pitfalls/<area>.md`. `PLAN.md`,
+`README.md` and the shared version histories are updated once by the
+integrator after the batch, so two branches cannot conflict on wording.
+
+An implementation agent hands back a review packet: head SHA, the gate's
+`test totals` line, decisions and residual risks, and any public API or
+serialized-shape change. A `nile-review` agent reads that packet and runs
+targeted repros; it does not re-run the full gate the implementation already
+ran. The integrator re-reads only the model/serialization diff.
+
+Never let an interactive git command wait for an editor in an agent shell.
+`git rebase --continue`, `git commit --amend` and `git cherry-pick -e` can
+open `$EDITOR`; prefix them with `GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true`
+(or `git -c core.editor=true …`). A bare `rebase --continue` hangs until the
+command timeout.
+
 ## Builds and gates
 
 - Each worktree uses its own `target/` (Cargo's default). **Never share

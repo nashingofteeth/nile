@@ -36,3 +36,7 @@ list, read when the compiler or clippy pushes back.
 - A recursive enum variant (`Change::Group(Vec<Change>)`) is safe to add when
   every `match` on the enum is exhaustive: the compiler named each missing
   `desc`/`playhead`/`provenance`/`substitute` arm.
+- A filtered `cargo test` can report zero matches against a stale test
+  binary. Check the named target (`cargo test -p nile --test
+  behaviour_sequence <name>`) or `-- --list`; a workspace-wide 0-match is not
+  proof the test is missing.
