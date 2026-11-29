@@ -80,9 +80,10 @@ jobs:
         run: |
           ./scripts/docs-paths.sh --self-test
           ./scripts/docs-paths.sh
+          ./scripts/version-check.sh
 
       - name: Shell scripts
-        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session demo.sh
+        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session scripts/version-check.sh demo.sh
 
       - name: Live-session guard
         run: |
@@ -173,9 +174,10 @@ jobs:
         run: |
           ./scripts/docs-paths.sh --self-test
           ./scripts/docs-paths.sh
+          ./scripts/version-check.sh
 
       - name: Shell scripts
-        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session demo.sh
+        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session scripts/version-check.sh demo.sh
 
       - name: Live-session guard
         run: |

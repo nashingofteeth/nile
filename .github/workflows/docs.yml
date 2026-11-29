@@ -1,0 +1,29 @@
+name: docs
+
+# `check.yml` ignores Markdown-only changes, so docs paths and version prose
+# had no CI gate at all. This job is the cheap half of that gate and runs only
+# when docs move.
+
+on:
+  push:
+    paths:
+      - '**/*.md'
+  pull_request:
+    paths:
+      - '**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Docs paths and version lists
+        run: |
+          ./scripts/docs-paths.sh --self-test
+          ./scripts/docs-paths.sh
+          ./scripts/version-check.sh
