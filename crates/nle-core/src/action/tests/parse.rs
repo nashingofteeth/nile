@@ -657,6 +657,20 @@ fn annotation_markers_take_a_title_range_and_nothing_else() {
     );
     // A blank title is a bare marker, not an invalid annotation.
     assert_eq!(marker("annotation add --marker= --timeline --at 2"), None);
+    // The catalog form has no reserved verbs: a chapter titled "next" is
+    // fine through `:annotation add --marker`, only bare `:marker` reserves
+    // the word. Every offending source flag is consumed so the error names
+    // the rule, not "unknown option {second}".
+    assert_eq!(
+        marker("annotation add --marker next --timeline --at 1"),
+        Some("next".to_string())
+    );
+    let err = parse(
+        "annotation add --marker T --timeline --at 1 --asset 1 --group 2",
+        &defaults(),
+    )
+    .unwrap_err();
+    assert!(format!("{err}").contains("--asset/--group/--time"), "{err}");
     // Marker, note text and a check are alternatives; a source anchor is not
     // a chapter.
     assert!(

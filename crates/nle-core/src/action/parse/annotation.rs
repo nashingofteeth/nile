@@ -232,10 +232,13 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                             .to_string(),
                     ));
                 }
-                if f.take("asset").is_some()
-                    || f.take("group").is_some()
-                    || f.take("time").is_some()
-                {
+                // Take every source flag before deciding: a short-circuit
+                // would leave the second offender in the bag and `finish`
+                // would report "unknown option" instead of the real rule.
+                let asset = f.take("asset");
+                let group = f.take("group");
+                let time = f.take("time");
+                if asset.is_some() || group.is_some() || time.is_some() {
                     return Err(ParseError::Invalid(
                         ":annotation add --marker is a timeline point — drop --asset/--group/--time"
                             .to_string(),
