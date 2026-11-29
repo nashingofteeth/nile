@@ -288,6 +288,63 @@ fn sequence_audio_command_sets_prints_and_undoes() {
 }
 
 #[test]
+fn sequence_preset_sets_adds_derives_and_lists() {
+    let path = temp_project_path("sequence-preset");
+    let p = asset_project();
+    p.save(&path).unwrap();
+    let mut app = App::new(p, path.clone());
+
+    let listed = cmd(&mut app, "sequence ls");
+    assert!(listed.contains("· balanced"), "{listed}");
+
+    let set = cmd(&mut app, "sequence preset 1 max");
+    assert!(set.contains("export preset max"), "{set}");
+    assert_eq!(
+        app.project.active_sequence().export_preset,
+        nle_core::ExportPreset::Max
+    );
+    // The write persisted; it is not an undo entry.
+    let saved = Project::load(&path).unwrap();
+    assert_eq!(
+        saved.sequence(1).unwrap().export_preset,
+        nle_core::ExportPreset::Max
+    );
+    assert_eq!(app.project.depth(), 0, "a settings write is not undoable");
+
+    let added = cmd(&mut app, "sequence add Fast --preset preview");
+    assert!(added.contains("added"), "{added}");
+    let added = app.project.sequences.last().unwrap();
+    assert_eq!(added.export_preset, nle_core::ExportPreset::Preview);
+
+    let derived = cmd(&mut app, "sequence derive --from 1 --name Copy");
+    assert!(derived.contains("derived from #1"), "{derived}");
+    assert_eq!(
+        app.project.sequences.last().unwrap().export_preset,
+        nle_core::ExportPreset::Max,
+        "a derive copies the source tier"
+    );
+
+    let override_copy = cmd(
+        &mut app,
+        "sequence derive --from 1 --name PreviewCopy --preset preview",
+    );
+    assert!(override_copy.contains("derived from #1"), "{override_copy}");
+    assert_eq!(
+        app.project.sequences.last().unwrap().export_preset,
+        nle_core::ExportPreset::Preview
+    );
+
+    let bad = cmd(&mut app, "sequence preset 1 ultra");
+    assert!(bad.contains("preview|balanced|max"), "{bad}");
+    let missing = cmd(&mut app, "sequence preset 9 max");
+    assert!(missing.contains("sequence #9 not found"), "{missing}");
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
+#[test]
 fn switching_flushes_the_outgoing_playhead_and_follows_the_new_one() {
     let path = temp_project_path("sequence-switch-cursor");
     let mut p = asset_project();

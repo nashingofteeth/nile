@@ -7,7 +7,7 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use common::{Fake, exchange, responses, summary};
-use nle_core::jobs::JobExport;
+use nle_core::jobs::{ExportPreset, JobExport};
 use nle_core::{Action, AudioSettings, ProjectDiff, Seconds};
 use nle_protocol::{
     Call, Client, ClientError, Handler, INTERNAL_ERROR, Id, Outcome, PROTOCOL_VERSION, Preview,
@@ -194,6 +194,7 @@ fn typed_sequence_helpers_match_their_calls() {
             name: "Vertical".into(),
             fps: Some(Seconds::from_integer(30)),
             video: None,
+            preset: None,
         },
     );
     let mut client = Client::new(Cursor::new(output), Vec::new());
@@ -211,6 +212,7 @@ fn typed_sequence_helpers_match_their_calls() {
             name: "Vertical copy".into(),
             fps: None,
             video: None,
+            preset: None,
         },
     );
     let mut client = Client::new(Cursor::new(output), Vec::new());
@@ -243,6 +245,22 @@ fn typed_sequence_helpers_match_their_calls() {
     assert_eq!(post.revision, 8);
     assert_eq!(post.sequence.audio, audio);
     assert_eq!(post.sequence.audio.fade_in, Seconds::new(1, 2));
+
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::SequencePreset {
+            base_revision: 7,
+            id: 2,
+            preset: ExportPreset::Max,
+        },
+    );
+    let mut client = Client::new(Cursor::new(output), Vec::new());
+    let preset = client
+        .set_preset(7, 2, ExportPreset::Max)
+        .expect("sequence preset");
+    assert_eq!(preset.revision, 8);
+    assert_eq!(preset.sequence.id, 2);
+    assert_eq!(preset.sequence.preset, ExportPreset::Max);
 
     let (_, output) = exchange(
         &mut Fake::new(7),

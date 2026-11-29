@@ -173,6 +173,25 @@ impl Handler for Fake {
                     sequence,
                 }))
             }
+            Call::SequencePreset {
+                base_revision,
+                id,
+                preset,
+            } => {
+                self.check(*base_revision)?;
+                self.revision += 1;
+                let mut sequence = summary(*id, "Sequence 1");
+                sequence.preset = *preset;
+                self.events.push(Event::SequenceChanged {
+                    active: 1,
+                    revision: self.revision,
+                });
+                Ok(Reply::Sequence(SequenceReply {
+                    revision: self.revision,
+                    active: 1,
+                    sequence,
+                }))
+            }
             Call::MediaList => Ok(Reply::Media(MediaList {
                 revision: self.revision,
                 assets: vec![media(1, "/media/red.mp4")],
@@ -360,6 +379,7 @@ pub fn summary(id: u32, name: &str) -> SequenceSummary {
         fps: Some(Seconds::from_integer(30)),
         video: None,
         audio: AudioSettings::default(),
+        preset: ExportPreset::Balanced,
         playhead: Seconds::new(3, 2),
         clips: 2,
     }
@@ -390,6 +410,7 @@ pub fn all_calls() -> Vec<Call> {
             name: "Vertical".into(),
             fps: Some(Seconds::from_integer(30)),
             video: None,
+            preset: Some(ExportPreset::Max),
         },
         Call::SequenceDerive {
             base_revision: 0,
@@ -397,6 +418,7 @@ pub fn all_calls() -> Vec<Call> {
             name: "Vertical copy".into(),
             fps: Some(Seconds::from_integer(30)),
             video: None,
+            preset: Some(ExportPreset::Preview),
         },
         Call::SequenceAudio {
             base_revision: 0,
@@ -405,6 +427,11 @@ pub fn all_calls() -> Vec<Call> {
                 fade_in: Seconds::new(1, 2),
                 fade_out: Seconds::from_integer(1),
             },
+        },
+        Call::SequencePreset {
+            base_revision: 0,
+            id: 2,
+            preset: ExportPreset::Max,
         },
         Call::MediaList,
         Call::MediaAdd {
