@@ -78,15 +78,19 @@ impl Project {
     /// its relative order) in place. Undo snapshots are sequence-scoped, so a
     /// write on one sequence can never invalidate another stack's entry.
     pub(crate) fn replace_annotations(&mut self, sequence: u32, annotations: Vec<Annotation>) {
-        let first = self
+        let Some(first) = self
             .annotations
             .iter()
-            .position(|annotation| annotation.sequence == sequence);
+            .position(|annotation| annotation.sequence == sequence)
+        else {
+            // The common case on every timeline edit: this sequence has no
+            // annotations, so there is nothing to remove or splice around.
+            self.annotations.extend(annotations);
+            return;
+        };
         self.annotations
             .retain(|annotation| annotation.sequence != sequence);
-        let at = first
-            .unwrap_or(self.annotations.len())
-            .min(self.annotations.len());
+        let at = first.min(self.annotations.len());
         self.annotations.splice(at..at, annotations);
     }
 
