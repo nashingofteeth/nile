@@ -50,7 +50,7 @@ impl Annotation {
 }
 
 /// What the annotation says. The payload lives in the variant, so a note
-/// cannot exist without text and a marker cannot carry stray text.
+/// cannot exist without text and a marker carries at most a chapter title.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AnnotationKind {
@@ -71,6 +71,18 @@ pub enum AnnotationKind {
         /// The typed check.
         expect: Expectation,
     },
+}
+
+impl AnnotationKind {
+    /// A point marker from raw user text: trimmed, with a blank title becoming
+    /// a bare marker. The CLI, `:cmd` and the TUI all build through here so
+    /// they cannot disagree on what "no title" means.
+    pub fn marker(title: &str) -> Self {
+        let title = title.trim();
+        Self::Marker {
+            text: (!title.is_empty()).then(|| title.to_string()),
+        }
+    }
 }
 
 /// Where the annotation points.

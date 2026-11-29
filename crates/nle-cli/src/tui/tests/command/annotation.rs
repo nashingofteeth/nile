@@ -303,6 +303,13 @@ fn marker_command_adds_lists_and_steps_between_chapters() {
     assert!(!notice.contains("added annotation"), "{notice}");
     assert_eq!(app.project.annotations.len(), 2);
 
+    // `ls`/`next`/`prev` are reserved: a stray argument is usage, not a
+    // chapter titled "next 2".
+    let before = app.project.annotations.len();
+    let notice = cmd(&mut app, "marker next 2");
+    assert!(notice.starts_with("usage:"), "{notice}");
+    assert_eq!(app.project.annotations.len(), before);
+
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
 }

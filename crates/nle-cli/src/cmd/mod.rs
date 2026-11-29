@@ -448,14 +448,11 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                     let at = at
                         .as_deref()
                         .ok_or("annotation add --marker needs --at TIME")?;
-                    let title = title.trim();
                     return Ok(Action::AnnotationAddAt {
                         track: cli_index(*track, "--track")?,
                         at: cli_time(at)?,
                         to: to.as_deref().map(cli_time).transpose()?,
-                        kind: nle_core::AnnotationKind::Marker {
-                            text: (!title.is_empty()).then(|| title.to_string()),
-                        },
+                        kind: nle_core::AnnotationKind::marker(title),
                     });
                 }
                 let expect = expect

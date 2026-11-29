@@ -68,30 +68,30 @@ pub(super) fn marker_command(app: &mut App, player: &dyn Mpv, f: &mut action::Fl
         [verb] if verb == "ls" => list_markers(app),
         [verb] if verb == "next" => step_marker(app, player, true),
         [verb] if verb == "prev" => step_marker(app, player, false),
+        // The verbs are reserved: a stray argument is a usage error, not a
+        // chapter titled "next 2".
+        [verb, _, ..] if matches!(verb.as_str(), "ls" | "next" | "prev") => USAGE.to_string(),
         words => add_marker(app, player, &words.join(" ")),
     }
 }
 
 /// Add a `Marker` (a chapter when it carries a title) at the playhead.
 fn add_marker(app: &mut App, player: &dyn Mpv, title: &str) -> String {
-    let title = title.trim();
     let action = Action::AnnotationAddAt {
         track: app.active(),
         at: app.playhead,
         to: None,
-        kind: nle_core::AnnotationKind::Marker {
-            text: (!title.is_empty()).then(|| title.to_string()),
-        },
+        kind: nle_core::AnnotationKind::marker(title),
     };
     run_action(app, player, &action);
     app.message.clone()
 }
 
-/// `:marker ls` — every marker on the active sequence, with its resolved
-/// time and title.
+/// `:marker ls` — every marker on the active sequence in timeline order, with
+/// its resolved time and title.
 fn list_markers(app: &App) -> String {
     let sequence = app.project.active_id();
-    let markers: Vec<&nle_core::Annotation> = app
+    let mut markers: Vec<&nle_core::Annotation> = app
         .project
         .annotations_for(sequence)
         .filter(|a| matches!(a.kind, nle_core::AnnotationKind::Marker { .. }))
@@ -99,6 +99,15 @@ fn list_markers(app: &App) -> String {
     if markers.is_empty() {
         return format!("no markers on sequence #{sequence}");
     }
+    // A chapter list reads in playback order; an unresolved anchor (its clip
+    // is gone) sorts last rather than pretending to be at 0.
+    let start = |a: &&nle_core::Annotation| {
+        app.project
+            .annotation_span(a)
+            .map(|(start, _)| secs(&start))
+            .unwrap_or(f64::INFINITY)
+    };
+    markers.sort_by(|a, b| start(a).total_cmp(&start(b)));
     for marker in &markers {
         let at = match app.project.annotation_span(marker) {
             Some((start, _)) => fmt_timecode(secs(&start), app.project.fps.as_ref()),

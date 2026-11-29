@@ -191,12 +191,6 @@ pub fn expect_from_args(a: ExpectArgs) -> Result<Expectation, ParseError> {
     })
 }
 
-/// A marker title is optional: blank (or absent) is a bare marker.
-fn nonempty_text(text: String) -> Option<String> {
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
-}
-
 /// The `--expect` flags, one spelling for the CLI and `:cmd`. A check only
 /// owns some of them; `expect_from_args` refuses the rest.
 const ANNOTATION_EXPECT_USAGE: &str = "usage: :annotation add --expect cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver \
@@ -259,9 +253,7 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                     track,
                     at,
                     to,
-                    kind: AnnotationKind::Marker {
-                        text: title.and_then(nonempty_text),
-                    },
+                    kind: AnnotationKind::marker(title.as_deref().unwrap_or_default()),
                 });
             }
             let timeline = f.take_bool("timeline");
