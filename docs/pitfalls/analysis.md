@@ -4,7 +4,7 @@ Read before adding frame/audio sampling, an analyzer sidecar, or a CV-backed
 expectation. The **sampler** lives in `crates/nle-ffmpeg/src/sampling/`
 (`FrameSpec`/`AudioSpec`, `SampleCache`, RGB24/PCM); the **sidecar host and
 bundled analyzers** live in `crates/nle-cli/src/analysis/`, with products
-in `crates/nle-core/src/analysis.rs` (`ProductStore`, `a1-` addresses, the
+in `crates/nle-core/src/analysis/` (`ProductStore`, `a1-` addresses, the
 `subject_boxes` result). Frame times/indices, subject boxes and audio levels
 have landed. Precedents: `crates/nle-cli/src/proxy/`
 (`RENDER_VERSION`, tmp+rename, `prune_at`),
