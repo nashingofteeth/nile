@@ -63,6 +63,85 @@ fn out_of_range_effect_parameters_report_the_range() {
 }
 
 #[test]
+fn scale_offset_and_eq_enforce_their_model_bounds() {
+    for valid in [
+        Effect::Scale { w: 1.0, h: 1000.0 },
+        Effect::Offset {
+            x: -100.0,
+            y: 100.0,
+        },
+        Effect::Eq {
+            brightness: -1.0,
+            contrast: -1000.0,
+            saturation: 0.0,
+        },
+        Effect::Eq {
+            brightness: 1.0,
+            contrast: 1000.0,
+            saturation: 3.0,
+        },
+    ] {
+        assert_eq!(valid.validation_error(), None, "{valid:?}");
+    }
+
+    for (effect, reason) in [
+        (
+            Effect::Scale { w: 0.5, h: 100.0 },
+            "scale width/height must be 1..=1000",
+        ),
+        (
+            Effect::Offset { x: 101.0, y: 0.0 },
+            "offset x/y must be -100..=100",
+        ),
+        (
+            Effect::Eq {
+                brightness: 2.0,
+                contrast: 1.0,
+                saturation: 1.0,
+            },
+            "eq brightness must be -1..=1",
+        ),
+        (
+            Effect::Eq {
+                brightness: 0.0,
+                contrast: 1001.0,
+                saturation: 1.0,
+            },
+            "eq contrast must be -1000..=1000",
+        ),
+        (
+            Effect::Eq {
+                brightness: 0.0,
+                contrast: 1.0,
+                saturation: 4.0,
+            },
+            "eq saturation must be 0..=3",
+        ),
+    ] {
+        assert_eq!(effect.validation_error(), Some(reason), "{effect:?}");
+    }
+
+    // The same bounds are enforced when a hand-edited timeline loads.
+    let mut t = Timeline::new();
+    let mut c = match clip(1, 2) {
+        Segment::Clip(c) => c,
+        _ => unreachable!(),
+    };
+    c.effects.push(Effect::Eq {
+        brightness: 2.0,
+        contrast: 1.0,
+        saturation: 1.0,
+    });
+    t.tracks[0].segments.push(Segment::Clip(c));
+    match t.validate() {
+        Err(TimelineError::Corrupt(message)) => {
+            assert!(message.contains("eq brightness"), "{message}");
+        }
+        other => panic!("expected an eq range refusal, got {other:?}"),
+    }
+}
+
+#[test]
 fn a_lut_path_survives_the_option_and_graph_parsers() {
     let chain = |path: &str| Effect::chain(&[Effect::Lut { path: path.into() }], (0, 0));
     // `:` splits the option list, so the option parser needs a backslash
