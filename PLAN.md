@@ -734,9 +734,14 @@ existing renders in `fixtures/`.
   rustdoc, tests, headless); the full gate, with release/install/demo, is
   still required before pushing/merging. The `behaviour` battery is eight
   `behaviour_*` targets so a slice compiles only its part.
-- Fixture media/templates are content-addressed and atomically published under
-  `$CARGO_TARGET_TMPDIR/nle-fixtures/<key>` (recipe + model versions + ffmpeg
-  + `nile` binary stamp); `Sandbox` copies instead of re-encoding.
+- Fixture media is content-addressed under a shared root
+  (`$NILE_FIXTURE_MEDIA_CACHE` → `$XDG_CACHE_HOME/nile/fixtures-media` →
+  `$HOME/.cache/nile/fixtures-media`) keyed by the recipe plus the
+  ffmpeg/ffprobe versions and build configurations; a `<key>.lock`
+  single-flight shares one encode across worktrees. Per-binary templates stay
+  under `$CARGO_TARGET_TMPDIR/nle-fixtures/<key>` (media key + project/history
+  formats + shared media path + `nile` binary stamp + template recipe hash).
+  `Sandbox` copies instead of re-encoding.
 - The monitor's composite proxy is pixel-checked: `tests/monitor.rs` compares
   the proxy `nile edl` hands the monitor with the exported composite
   (62.9 dB; corner/centre composition asserted). A retime now keeps crop keys

@@ -41,14 +41,15 @@ subagents, one worktree per agent; merge only with explicit approval.
 - Fixture **media** is shared across worktrees: `$NILE_FIXTURE_MEDIA_CACHE`,
   else `$XDG_CACHE_HOME/nile/fixtures-media`, else
   `$HOME/.cache/nile/fixtures-media` (a `CARGO_TARGET_TMPDIR` fallback exists
-  for tests). The key is the recipe plus the ffmpeg/ffprobe versions; a
-  `<key>.lock` single-flight means the first cold build wins and the rest wait,
-  then reuse `<key>.complete`. **Never edit a cache in place** — delete the key
-  or point `NILE_FIXTURE_MEDIA_CACHE` at a private root to rebuild.
+  for tests). The key is the recipe plus the ffmpeg/ffprobe versions *and*
+  their `-buildconf` hashes; a `<key>.lock` single-flight means the first cold
+  build wins and the rest wait, then reuse `<key>.complete`. **Never edit a
+  cache in place** — delete the key or point `NILE_FIXTURE_MEDIA_CACHE` at a
+  private root to rebuild.
 - Fixture **templates** (`base_sequence.json`, `base_hostile.json`) stay
   per-worktree under `$CARGO_TARGET_TMPDIR/nle-fixtures/<key>`, keyed by the
-  media key, the project/history formats, the shared media path and the `nile`
-  binary stamp.
+  media key, the project/history formats, the shared media path, the `nile`
+  binary stamp and the `template.rs` recipe hash.
 - Per-slice loop: `cargo check -p <crate>` per cut, one focused test at the
   branch end, and the full `cargo test -p nile` only for CLI/integration
   changes. On a loaded box run at most 2–3 concurrent split agents with
