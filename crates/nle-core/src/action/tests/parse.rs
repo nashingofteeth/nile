@@ -612,6 +612,77 @@ fn a_quoted_path_is_one_argument() {
     ));
 }
 
+// ------------------------------------------------------------ annotation markers
+
+/// `--marker [TEXT]` is the chapter form: a timeline point or range, with an
+/// optional title, and no note/check flags.
+#[test]
+fn annotation_markers_take_a_title_range_and_nothing_else() {
+    let marker = |spec: &str| match parse(spec, &defaults()) {
+        Ok(Action::AnnotationAddAt {
+            kind: AnnotationKind::Marker { text },
+            ..
+        }) => text,
+        other => panic!("{spec:?} parsed as {other:?}"),
+    };
+    assert_eq!(
+        parse(
+            "annotation add --marker --timeline --at 2 --track 1",
+            &defaults()
+        ),
+        Ok(Action::AnnotationAddAt {
+            track: 0,
+            at: 2.0,
+            to: None,
+            kind: AnnotationKind::Marker { text: None },
+        })
+    );
+    assert_eq!(
+        marker("annotation add --marker Intro --timeline --at 2"),
+        Some("Intro".to_string())
+    );
+    assert_eq!(
+        parse(
+            "annotation add --marker \"cold open\" --timeline --at 1 --to 2",
+            &defaults()
+        ),
+        Ok(Action::AnnotationAddAt {
+            track: 5,
+            at: 1.0,
+            to: Some(2.0),
+            kind: AnnotationKind::Marker {
+                text: Some("cold open".to_string()),
+            },
+        })
+    );
+    // A blank title is a bare marker, not an invalid annotation.
+    assert_eq!(marker("annotation add --marker= --timeline --at 2"), None);
+    // Marker, note text and a check are alternatives; a source anchor is not
+    // a chapter.
+    assert!(
+        parse(
+            "annotation add note --marker --timeline --at 1",
+            &defaults()
+        )
+        .is_err()
+    );
+    assert!(
+        parse(
+            "annotation add --marker --expect cam --timeline --at 1 --asset 1",
+            &defaults()
+        )
+        .is_err()
+    );
+    assert!(parse("annotation add --marker --at 1", &defaults()).is_err());
+    assert!(
+        parse(
+            "annotation add --marker --timeline --at 1 --asset 1",
+            &defaults()
+        )
+        .is_err()
+    );
+}
+
 // ------------------------------------------------------------ annotation expectations
 
 /// The `:annotation add --expect` grammar is the CLI's: every check, the

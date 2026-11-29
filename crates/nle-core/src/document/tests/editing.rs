@@ -144,7 +144,7 @@ fn timeline_ranges_resolve_both_ends_and_refuse_a_reverse() {
             track: 0,
             at: 0.5,
             to: Some(1.5),
-            kind: AnnotationKind::Marker,
+            kind: AnnotationKind::Marker { text: None },
         },
         0.0,
         &mut register,
@@ -174,7 +174,7 @@ fn timeline_ranges_resolve_both_ends_and_refuse_a_reverse() {
             track: 0,
             at: 0.5,
             to: Some(2.0),
-            kind: AnnotationKind::Marker,
+            kind: AnnotationKind::Marker { text: None },
         },
         0.0,
         &mut register,
@@ -191,7 +191,7 @@ fn timeline_ranges_resolve_both_ends_and_refuse_a_reverse() {
                 track: 0,
                 at: 1.5,
                 to: Some(0.5),
-                kind: AnnotationKind::Marker,
+                kind: AnnotationKind::Marker { text: None },
             },
             0.0,
             &mut register,
@@ -206,7 +206,7 @@ fn a_dropped_annotation_is_reported_in_the_outcome() {
 
     let mut doc = document();
     doc.add_annotation(
-        AnnotationKind::Marker,
+        AnnotationKind::Marker { text: None },
         Anchor::Timeline {
             start: ClipPoint {
                 clip: 1,

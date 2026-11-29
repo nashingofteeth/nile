@@ -159,6 +159,14 @@ impl Project {
                 "a note needs text".to_string(),
             ));
         }
+        if let AnnotationKind::Marker { text: Some(text) } = &annotation.kind
+            && text.trim().is_empty()
+        {
+            return Err(ProjectError::Annotation(
+                annotation.id,
+                "a marker title needs text".to_string(),
+            ));
+        }
         if let AnnotationKind::Expectation { expect } = &annotation.kind {
             // An expectation is checked against output frames, which only a
             // timeline anchor resolves to; a source anchor would have no

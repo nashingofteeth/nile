@@ -68,10 +68,10 @@ pub const BOOL_FLAGS: &[&str] = &[
     "video-only",
 ];
 
-/// Options whose boolean value is optional: bare means `true`, `=false`
-/// (or a following `false`) means `false`. `normalize` is the audio-post
-/// toggle; the CLI's `[--normalize [BOOL]]` spells the same grammar.
-const OPTIONAL_BOOL_FLAGS: &[&str] = &["normalize"];
+/// Options whose value is optional: bare, `=VALUE`, or a following non-flag
+/// word. A bare flag parses with no value; the caller decides what that means
+/// (`normalize` true, `marker` no title). The CLI spells both `[--flag [V]]`.
+const OPTIONAL_BOOL_FLAGS: &[&str] = &["normalize", "marker"];
 
 /// Short flags the CLI uses, spelled `-o` in the `:cmd` line too
 /// (`:export -o out.mp4`). Only the ones that exist on the CLI.
@@ -294,6 +294,11 @@ impl Flags {
     /// Remove and return the first bare positional word.
     pub fn positional(&mut self) -> Option<String> {
         (!self.pos.is_empty()).then(|| self.pos.remove(0))
+    }
+
+    /// Take every bare positional word, in order (`:marker Intro chapter`).
+    pub fn positionals(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.pos)
     }
 
     /// Error on anything unread — a typo'd flag must not vanish silently.

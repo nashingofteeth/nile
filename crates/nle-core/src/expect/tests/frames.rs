@@ -161,7 +161,7 @@ fn a_non_expectation_annotation_is_unverifiable() {
     let project = project_with(vec![track(vec![clip(1, 1, 10)])]);
     let report = report(&[(150, shot(1, 1))]);
     let annotation = Annotation {
-        kind: AnnotationKind::Marker,
+        kind: AnnotationKind::Marker { text: None },
         ..range(cam(Some(1), None, 0), 0, 5)
     };
     let outcome = evaluate(&project, &report, &annotation);

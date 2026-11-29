@@ -52,7 +52,7 @@ fn annotation_add_keeps_the_nested_kind_shape() {
         track: 0,
         at: 1.0,
         to: Some(2.0),
-        kind: AnnotationKind::Marker,
+        kind: AnnotationKind::Marker { text: None },
     });
     assert_eq!(range["to"], 2.0);
 }
@@ -63,7 +63,7 @@ fn annotation_add_at_pins_the_timeline_position() {
         track: 0,
         at: 1.5,
         to: None,
-        kind: AnnotationKind::Marker,
+        kind: AnnotationKind::Marker { text: None },
     });
     assert_eq!(
         value,

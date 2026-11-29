@@ -191,6 +191,12 @@ pub fn expect_from_args(a: ExpectArgs) -> Result<Expectation, ParseError> {
     })
 }
 
+/// A marker title is optional: blank (or absent) is a bare marker.
+fn nonempty_text(text: String) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
 /// The `--expect` flags, one spelling for the CLI and `:cmd`. A check only
 /// owns some of them; `expect_from_args` refuses the rest.
 const ANNOTATION_EXPECT_USAGE: &str = "usage: :annotation add --expect cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver \
@@ -204,6 +210,8 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
     let sub = f.positional().ok_or_else(|| {
         ParseError::Invalid(
             "usage: :annotation add TEXT (--asset N | --group N) --time T | \
+                 :annotation add TEXT --timeline [--at T] | \
+                 :annotation add --marker [TEXT] --timeline [--at T] | \
                  :annotation add --expect CHECK --timeline [--at T] | \
                  :annotation ls | :annotation check --report FILE | \
                  :annotation rm N | :annotation resolve N"
@@ -213,13 +221,55 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
     match sub.as_str() {
         "add" => {
             let expect_check = f.take("expect");
+            let marker = f.take_opt("marker");
             let text = f.positional();
+            if marker.is_some() && (expect_check.is_some() || text.is_some()) {
+                return Err(ParseError::Invalid(
+                    ":annotation add --marker takes an optional TITLE; do not also pass \
+                     TEXT or --expect"
+                        .to_string(),
+                ));
+            }
+            if let Some(title) = marker {
+                let timeline = f.take_bool("timeline");
+                if !timeline {
+                    return Err(ParseError::Invalid(
+                        ":annotation add --marker needs --timeline (a chapter is a timeline point)"
+                            .to_string(),
+                    ));
+                }
+                if f.take("asset").is_some()
+                    || f.take("group").is_some()
+                    || f.take("time").is_some()
+                {
+                    return Err(ParseError::Invalid(
+                        ":annotation add --marker is a timeline point — drop --asset/--group/--time"
+                            .to_string(),
+                    ));
+                }
+                let at = opt_time(f, "at")?.or(d.at).ok_or_else(|| {
+                    ParseError::Invalid(":annotation add --marker needs --at T".to_string())
+                })?;
+                let to = opt_time(f, "to")?;
+                let track = parse_track(f, d)?;
+                f.finish(
+                    ":annotation add --marker [TEXT] --timeline [--at T] [--to T] [--track N]",
+                )?;
+                return Ok(Action::AnnotationAddAt {
+                    track,
+                    at,
+                    to,
+                    kind: AnnotationKind::Marker {
+                        text: title.and_then(nonempty_text),
+                    },
+                });
+            }
+            let timeline = f.take_bool("timeline");
             if expect_check.is_some() && text.is_some() {
                 return Err(ParseError::Invalid(
                     ":annotation add takes TEXT or --expect CHECK, not both".to_string(),
                 ));
             }
-            let timeline = f.take_bool("timeline");
             if let Some(check) = expect_check {
                 if !timeline {
                     return Err(ParseError::Invalid(
@@ -258,7 +308,9 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                 });
             }
             let text = text.ok_or_else(|| {
-                ParseError::Invalid(":annotation add needs TEXT (or --expect CHECK)".to_string())
+                ParseError::Invalid(
+                    ":annotation add needs TEXT (or --expect CHECK/--marker)".to_string(),
+                )
             })?;
             if timeline {
                 // `--asset`/`--group` select a check's subject; a note

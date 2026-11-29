@@ -30,11 +30,12 @@ pub struct Annotation {
 }
 
 impl Annotation {
-    /// The note text, if this is a note.
+    /// The note or chapter text, if this annotation carries one.
     pub fn text(&self) -> Option<&str> {
         match &self.kind {
             AnnotationKind::Note { text } => Some(text),
-            AnnotationKind::Marker | AnnotationKind::Expectation { .. } => None,
+            AnnotationKind::Marker { text } => text.as_deref(),
+            AnnotationKind::Expectation { .. } => None,
         }
     }
 
@@ -42,7 +43,7 @@ impl Annotation {
     pub fn label(&self) -> &'static str {
         match self.kind {
             AnnotationKind::Note { .. } => "note",
-            AnnotationKind::Marker => "marker",
+            AnnotationKind::Marker { .. } => "marker",
             AnnotationKind::Expectation { .. } => "expect",
         }
     }
@@ -58,8 +59,13 @@ pub enum AnnotationKind {
         /// The note's text.
         text: String,
     },
-    /// A nameless point marker.
-    Marker,
+    /// A point marker. It becomes a chapter when it carries a title; the
+    /// optional text keeps existing nameless markers byte-identical.
+    Marker {
+        /// Chapter title, or `None` for a bare marker.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
     /// A check a finished render must satisfy (see [`crate::expect`]).
     Expectation {
         /// The typed check.
@@ -327,7 +333,7 @@ mod tests {
         let source = Annotation {
             id: 9,
             sequence: 1,
-            kind: AnnotationKind::Marker,
+            kind: AnnotationKind::Marker { text: None },
             anchor: Anchor::Source {
                 source: SourceRef::Asset { id: 1 },
                 time: s(2),
