@@ -522,3 +522,20 @@ fn a_source_note_ignores_the_track_flag() {
         Action::AnnotationAdd { .. }
     ));
 }
+
+/// A timeline note names its source-flag misuse before the bad `--at` value,
+/// matching the old branch order.
+#[test]
+fn a_timeline_note_names_the_source_flag_before_a_bad_time() {
+    let message = action_error(&[
+        "annotation",
+        "add",
+        "note",
+        "--timeline",
+        "--asset",
+        "1",
+        "--at",
+        "bad",
+    ]);
+    assert!(message.contains("cannot carry --asset"), "{message}");
+}

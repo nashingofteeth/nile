@@ -264,6 +264,12 @@ impl Flags {
         Some(self.opts.remove(i).1)
     }
 
+    /// Whether `--name` was supplied, without removing it. Used when a
+    /// conflict must be named before the value is parsed.
+    pub fn has(&self, name: &str) -> bool {
+        self.opts.iter().any(|(n, _)| n == name)
+    }
+
     /// Every occurrence of a repeatable flag (`--map A=B --map C=D`).
     pub fn take_all(&mut self, name: &str) -> Vec<String> {
         let mut out = Vec::new();

@@ -718,6 +718,16 @@ fn annotation_add_keeps_the_original_conflict_order() {
         message("annotation add TEXT --time bad").contains("exactly one of --asset"),
         "a source note names its missing subject before parsing --time"
     );
+    assert!(
+        message("annotation add note --timeline --at bad --asset 1")
+            .contains("cannot carry --asset"),
+        "a timeline note names the source-flag misuse before parsing --at"
+    );
+    assert!(
+        message("annotation add --marker T --timeline --at 1 --time bad")
+            .contains("drop --asset/--group/--time"),
+        "a marker names the source-flag misuse before parsing --time"
+    );
 }
 
 // ------------------------------------------------------------ annotation expectations

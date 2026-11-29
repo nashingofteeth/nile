@@ -452,6 +452,17 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                         .map_err(|e| e.to_string())
                     })
                     .transpose()?;
+                // The old branch named the source-flag misuse before parsing
+                // `--at`; keep that order so a bad time does not mask it.
+                if *timeline
+                    && marker.is_none()
+                    && expect.is_none()
+                    && (asset.is_some() || group.is_some())
+                {
+                    return Err("annotation add --timeline cannot carry --asset/--group — \
+                         drop them, or use --expect for a check"
+                        .to_string());
+                }
                 let source_time = match time.as_deref() {
                     Some(raw) => Some(
                         parse_signed_time(raw)

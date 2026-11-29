@@ -399,6 +399,22 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                 })?),
                 None => None,
             };
+            // Name the combination conflicts before any value is parsed, as
+            // the old branches did: `--asset 1 --at bad` is a source-flag
+            // misuse, not a bad time.
+            if marker.is_some() && (asset.is_some() || group.is_some() || f.has("time")) {
+                return Err(ParseError::Invalid(
+                    ":annotation add --marker is a timeline point — drop --asset/--group/--time"
+                        .to_string(),
+                ));
+            }
+            if timeline && marker.is_none() && !has_expect && (asset.is_some() || group.is_some()) {
+                return Err(ParseError::Invalid(
+                    ":annotation add --timeline cannot carry --asset/--group — \
+                     drop them, or use --expect for a check"
+                        .to_string(),
+                ));
+            }
             // Only a timeline form has an at/to/track; on a source note the
             // leftover flags must still reach `finish` as unknown options.
             let (at, to, track) = if timeline {
