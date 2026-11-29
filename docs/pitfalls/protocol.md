@@ -125,10 +125,12 @@ Every `SequenceSummary` also carries `origin` and `manual_edits`, so a remote
 client can show provenance and the regeneration gate exactly as the local
 CLI/TUI do (`from #N`, `N manual edit(s)`). `origin` is a summary enum, not the
 model's `SequenceOrigin`: `{"kind":"root"}` or `{"kind":"derived","from":N}`.
-The derive `spec` is model state and stays out of the summary — a client that
-needs it reads `project.show`. A missing `origin`/`manual_edits` reads as root
-and 0, so an older peer's summary parses. Additive, so `PROTOCOL_VERSION`
-stays at 5.
+An unknown `kind` decodes as `unknown` instead of failing the reply, so a
+newer peer's origin stays readable (and serializes back as
+`{"kind":"unknown"}`). The derive `spec` is model state and stays out of the
+summary — a client that needs it reads `project.show`. A missing
+`origin`/`manual_edits` reads as root and 0, so an older peer's summary
+parses. Additive, so `PROTOCOL_VERSION` stays at 5.
 
 Actions apply to the active sequence. A client that wants another timeline
 calls `sequence.use` first; there is deliberately no per-call sequence field,
