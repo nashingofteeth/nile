@@ -1,8 +1,8 @@
 name: docs
 
 # `check.yml` ignores Markdown-only changes, so docs paths and version prose
-# had no CI gate at all. This job is the cheap half of that gate and runs only
-# when docs move.
+# had no gate when only docs moved. This job is the cheap half of that gate
+# and runs only when docs move; a mixed push runs it alongside `check.yml`.
 
 on:
   push:
@@ -26,4 +26,5 @@ jobs:
         run: |
           ./scripts/docs-paths.sh --self-test
           ./scripts/docs-paths.sh
+          ./scripts/version-check.sh --self-test
           ./scripts/version-check.sh

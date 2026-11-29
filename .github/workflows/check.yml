@@ -80,6 +80,7 @@ jobs:
         run: |
           ./scripts/docs-paths.sh --self-test
           ./scripts/docs-paths.sh
+          ./scripts/version-check.sh --self-test
           ./scripts/version-check.sh
 
       - name: Shell scripts
@@ -174,6 +175,7 @@ jobs:
         run: |
           ./scripts/docs-paths.sh --self-test
           ./scripts/docs-paths.sh
+          ./scripts/version-check.sh --self-test
           ./scripts/version-check.sh
 
       - name: Shell scripts
