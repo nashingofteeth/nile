@@ -197,7 +197,7 @@ never claim a pass you did not observe.
   `nle-protocol/tests/wire_catalog.rs`; the `SLOTS` guard). Session state is not
   an action; the catalog is the wire DTO, so no parallel action request type.
 - **CLI, TUI, and serve share one session.** Load/edit/save go through
-  `nile-cli/src/session/`; anchoring via `session/playhead.rs` — don't duplicate.
+  `nle-cli/src/session/`; anchoring via `session/playhead.rs` — don't duplicate.
 - **Range ops are catalog actions.** `DeleteRange`/`YankRange`/
   `PasteRange` back `d`/`y`/`p` via `run_action`, never
   `edit::delete_range_on`/`insert_segments_on`; `DeleteRange` restores the
