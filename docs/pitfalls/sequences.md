@@ -183,5 +183,6 @@ revision.
   server save both the project and the history sidecar.
 - The listing marks derived rows `· from #N` and shows `· N manual edit(s)`
   when the gate would refuse a plain regeneration.
-- Project version stays 20 (the spec is a JSON value) and `PROTOCOL_VERSION`
-  stays 5 (the method is additive).
+- Regeneration adds no project field (the spec is a JSON value), so it needs
+  no version bump of its own; `PROTOCOL_VERSION` stays 5 (the method is
+  additive).
