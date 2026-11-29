@@ -1,6 +1,7 @@
 //! The two fixture caches: media is shared across worktrees, templates are
-//! per binary. These tests use their own roots so they never write the real
-//! home cache and never race the battery's warm build.
+//! per binary. Cache-building tests use their own roots so they never add keys
+//! to or mutate the real home cache; key tests only read the resolved
+//! environment.
 
 use std::ffi::OsString;
 use std::fs;
@@ -53,18 +54,60 @@ fn the_media_key_names_the_recipe_and_tools_not_the_binary() {
     assert_ne!(fixtures::fnv1a(b"a"), fixtures::fnv1a(b"b"));
 }
 
+/// The tool stamp hashes `-buildconf`, so a same-version rebuild with a
+/// different encoder/library set invalidates the media.
+#[test]
+fn the_tool_stamp_sees_a_build_config_change() {
+    let one = fixtures::tool_stamp_from("n9.1", "--enable-libx264 --enable-libx265");
+    assert!(one.starts_with("n9.1-"), "{one}");
+    assert_eq!(
+        one,
+        fixtures::tool_stamp_from("n9.1", "--enable-libx264 --enable-libx265")
+    );
+    assert_ne!(
+        one,
+        fixtures::tool_stamp_from("n9.1", "--disable-libx265"),
+        "the same version with another build configuration moves the stamp"
+    );
+    assert_ne!(
+        one,
+        fixtures::tool_stamp_from("n10.0", "--enable-libx264 --enable-libx265"),
+        "a version change still moves the stamp"
+    );
+    assert!(
+        fixtures::ffmpeg_version().contains('-'),
+        "the real stamp carries the buildconf hash"
+    );
+    assert!(
+        fixtures::ffprobe_version().contains('-'),
+        "the ffprobe stamp carries the buildconf hash"
+    );
+    let ffmpeg = fixtures::tool_stamp_from("n9.1", "--enable-libx264");
+    let ffprobe = fixtures::tool_stamp_from("n9.1", "--enable-libx264");
+    assert_ne!(
+        fixtures::media_key_with(&ffmpeg, &ffprobe),
+        fixtures::media_key_with(
+            &fixtures::tool_stamp_from("n9.1", "--disable-libx264"),
+            &ffprobe
+        ),
+        "a buildconf change moves the media key"
+    );
+}
+
 /// Templates are written by the current `nile`, so the key adds the model
 /// versions, the binary stamp and the shared media path to the media key.
 #[test]
 fn the_template_key_names_media_model_and_binary() {
     let media = fixtures::media_key();
-    let media_path = fixtures::media_dir();
+    let media_path = fixtures::media_root()
+        .join(format!("{media}.complete"))
+        .join("media");
     let stamp = fixtures::current_binary_stamp();
     assert_eq!(
         fixtures::template_key(),
         fixtures::template_key_with(
             &media,
-            media_path,
+            &media_path,
             nle_core::project::PROJECT_VERSION,
             nle_core::edit::HISTORY_VERSION,
             &stamp,
@@ -74,6 +117,11 @@ fn the_template_key_names_media_model_and_binary() {
 
     let base = fixtures::template_key_with("m1", Path::new("/media"), 1, 2, "100:1");
     assert!(base.starts_with("t1-h2-m1-"), "{base}");
+    assert_ne!(
+        base,
+        fixtures::template_key_with_recipe("m1", Path::new("/media"), 1, 2, "100:1", "recipe two"),
+        "a template recipe edit moves the key"
+    );
     assert_ne!(
         base,
         fixtures::template_key_with("m1", Path::new("/media"), 1, 2, "101:1"),
@@ -209,6 +257,67 @@ fn concurrent_media_builders_publish_one_cache() {
         names.iter().any(|name| name == "race-key.complete"),
         "{names:?}"
     );
+}
+
+/// A builder that skipped the lock would create its `.tmp-*` directory (and
+/// eventually publish) while the test holds `<key>.lock`; the real builder must
+/// wait, then build once the lock is released.
+#[test]
+fn a_media_builder_waits_for_the_single_flight_lock() {
+    let root = tempfile::tempdir().expect("a media root");
+    let key = "locked-key";
+    let lock_path = root.path().join(format!("{key}.lock"));
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .expect("the media lock");
+    held.lock().expect("hold the media lock");
+
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let builder = scope.spawn(|| {
+            started_tx.send(()).expect("signal start");
+            let dir = fixtures::ensure_media_at(root.path(), key);
+            done_tx.send(dir).expect("send the result");
+        });
+        started_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("builder started");
+
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            let debris: Vec<String> = fs::read_dir(root.path())
+                .expect("the media root")
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.contains(".tmp-"))
+                .collect();
+            assert!(
+                debris.is_empty(),
+                "builder started before taking the lock: {debris:?}"
+            );
+            let complete = root.path().join(format!("{key}.complete"));
+            assert!(
+                !complete.exists(),
+                "builder published before the lock was released"
+            );
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        drop(held);
+        let dir = done_rx
+            .recv_timeout(Duration::from_secs(120))
+            .expect("builder published after the lock was released");
+        builder.join().expect("builder thread");
+        assert!(dir.join("media/red.mp4").is_file());
+    });
 }
 
 /// A builder that crashed before publishing leaves `*.tmp-<time>-*`; the next
@@ -415,6 +524,35 @@ fn a_warm_template_key_is_reused_and_a_new_key_rebuilds() {
         !names.iter().any(|name| name.contains(".tmp-")),
         "no temp survives: {names:?}"
     );
+}
+
+/// Cold and warm calls must return the same spelling through a symlinked root
+/// (stock macOS `TMPDIR` lives behind `/var` → `/private/var`).
+#[cfg(unix)]
+#[test]
+fn a_symlinked_template_root_returns_one_path() {
+    let base = tempfile::tempdir().expect("a cache parent");
+    let real = base.path().join("real");
+    fs::create_dir_all(&real).expect("the real cache root");
+    let real = real.canonicalize().expect("the real cache root");
+    let link = base.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).expect("a symlinked cache root");
+
+    let media = fixtures::ensure_media_at(&link.join("media-cache"), "symlink-media").join("media");
+    let root = link.join("templates");
+    let cold = fixtures::ensure_template_at(&root, "symlink-template", &media);
+    let warm = fixtures::ensure_template_at(&root, "symlink-template", &media);
+    assert_eq!(
+        cold, warm,
+        "cold and warm template paths agree through a symlinked root"
+    );
+    assert!(
+        cold.starts_with(&real),
+        "{} is not under the real root {}",
+        cold.display(),
+        real.display()
+    );
+    assert!(cold.join("base_sequence.json").is_file());
 }
 
 fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
