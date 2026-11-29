@@ -95,6 +95,27 @@ command timeout.
 - A debug target is ~1–3 GB (more with release); remove the tree after merge to
   reclaim it.
 
+## CI waits
+
+Block on the local gate, not on both CI runs. A pushed branch runs the same
+Linux commands as `scripts/check.sh`; it adds shellcheck, a clean checkout and
+macOS. If the local full gate and review passed, merge without sitting on
+branch CI.
+
+After a clean `--no-ff` merge where `main` had no code changes since the
+branch base, the merged tree is the branch tree, so rerunning the full gate
+on `main` is duplication. Rerun it when `main` advanced with code or the
+merge resolved conflicts.
+
+Push, then let CI run in the background and report the result; treat red as
+a stop signal, not something to wait for in the loop. Wait before calling a
+slice done for changes to `scripts/`, the workflows, build flags or
+platform-sensitive code.
+
+`shellcheck` is a local prerequisite: the gate only warns when it is missing,
+so CI would be its first run. Install it (for example `pacman -S shellcheck`)
+to keep the local gate equivalent to CI's Linux job.
+
 ## Cleanup
 
 After merge: `git worktree remove .worktrees/<branch>`, delete the branch
