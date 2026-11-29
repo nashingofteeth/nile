@@ -9,8 +9,8 @@ use std::path::PathBuf;
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 pub(crate) enum AnnotationCmd {
-    /// Add a note anchored to a source time or timeline position, or an
-    /// expectation a finished render must satisfy
+    /// Add a note anchored to a source time or timeline position, a chapter
+    /// marker, or an expectation a finished render must satisfy
     Add {
         /// Note text (omit with --expect/--marker)
         #[arg(required_unless_present_any = ["expect", "marker"])]
@@ -27,7 +27,7 @@ pub(crate) enum AnnotationCmd {
         #[arg(long, value_name = "TIME", required_unless_present = "timeline")]
         time: Option<String>,
         /// Anchor to the timeline clip under --at instead of a source time;
-        /// required for --expect
+        /// required for --expect/--marker
         #[arg(long, conflicts_with = "time")]
         timeline: bool,
         /// Timeline position to pin (with --timeline)

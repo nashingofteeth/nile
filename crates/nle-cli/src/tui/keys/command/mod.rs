@@ -11,6 +11,8 @@ use nle_core::action::{self, Action, ParseDefaults, ParseError};
 
 use crate::mpv::Mpv;
 
+#[cfg(test)]
+pub(crate) use self::annotation::marker_line;
 use self::annotation::{annotation_command, marker_command, note_command};
 use self::cache::cache_command;
 use self::import::{edl_import_command, otio_import_command};
@@ -59,7 +61,7 @@ pub(crate) fn io_command(app: &mut App, player: &dyn Mpv, cmd: &str) -> Option<S
     match verb.as_str() {
         "import" => Some(import_command(app, cmd)),
         "annotation" => Some(annotation_command(app, &mut f)),
-        "marker" => Some(marker_command(app, player, &mut f)),
+        "marker" => marker_command(app, player, &mut f),
         "show" => Some(show_command(app)),
         "media" => Some(media_ls_command(app)),
         "track" => Some(track_ls_command(app)),

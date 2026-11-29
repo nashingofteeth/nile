@@ -303,12 +303,20 @@ fn marker_command_adds_lists_and_steps_between_chapters() {
     assert!(!notice.contains("added annotation"), "{notice}");
     assert_eq!(app.project.annotations.len(), 2);
 
-    // `ls`/`next`/`prev` are reserved: a stray argument is usage, not a
-    // chapter titled "next 2".
+    // The verbs are reserved: a stray word is a usage error, not a chapter.
     let before = app.project.annotations.len();
     let notice = cmd(&mut app, "marker next 2");
     assert!(notice.starts_with("usage:"), "{notice}");
     assert_eq!(app.project.annotations.len(), before);
+
+    // The add path returns None: `run_action` already set and logged the
+    // notice, so returning it would make `command_key` write it twice.
+    app.playhead = 1.0;
+    assert!(
+        run_command(&mut app, &FakeMpv::new(), "marker Dup").is_none(),
+        "the add path must leave the notice to run_action"
+    );
+    assert_eq!(app.project.annotations.len(), before + 1);
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
@@ -393,4 +401,52 @@ fn annotation_add_timeline_range_resolves_both_ends() {
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}
+
+#[test]
+fn marker_lines_label_source_anchors_as_media_not_unresolved() {
+    let mut p = asset_project();
+    let provenance = || nle_core::Provenance {
+        actor: nle_core::Actor::Human,
+        at: 0,
+    };
+    let source = p
+        .add_annotation(
+            1,
+            nle_core::AnnotationKind::marker("source chapter"),
+            nle_core::Anchor::Source {
+                source: nle_core::SourceRef::Asset { id: 1 },
+                time: Seconds::from_integer(1),
+            },
+            provenance(),
+        )
+        .unwrap();
+    let timeline = p
+        .add_annotation(
+            1,
+            nle_core::AnnotationKind::marker("timeline chapter"),
+            nle_core::Anchor::Timeline {
+                start: nle_core::ClipPoint {
+                    clip: 1,
+                    source: Seconds::from_integer(1),
+                },
+                end: nle_core::ClipPoint {
+                    clip: 1,
+                    source: Seconds::from_integer(1),
+                },
+            },
+            provenance(),
+        )
+        .unwrap();
+    let by_id = |id: u32| p.annotations.iter().find(|a| a.id == id).unwrap();
+    let line = crate::tui::keys::command::marker_line(&p, by_id(source));
+    assert!(line.contains("asset #1 @ 1 s"), "{line}");
+    assert!(line.contains("source chapter"), "{line}");
+    assert!(
+        !line.contains("unresolved"),
+        "a source anchor is not a vanished clip: {line}"
+    );
+    let line = crate::tui::keys::command::marker_line(&p, by_id(timeline));
+    assert!(line.contains("timeline 0 s"), "{line}");
+    assert!(line.contains("timeline chapter"), "{line}");
 }

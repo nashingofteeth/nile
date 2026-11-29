@@ -48,8 +48,9 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   **start** on the active sequence (`annotation_span`), not the current one,
   and leave the playhead put when there is none. `:marker ls` prints the
   resolved timecode and title in playback order. `ls`, `next` and `prev` are
-  reserved as the first word; a chapter with one of those titles needs the CLI
-  (`annotation add --marker`, which has no such verbs).
+  reserved as the first word of `:marker`; a chapter with one of those titles
+  needs the catalog form (`:annotation add --marker TEXT --timeline --at T`),
+  which has no such verbs.
 - **The marker row draws `◆` at the marker's start** through the same
   `Viewport::col` as the playhead and verdicts; an off-viewport start hides
   like a check. On a shared column the priority is pass < marker <

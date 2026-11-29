@@ -9,7 +9,6 @@ use nle_core::timeline::Segment;
 use crate::mpv::Mpv;
 
 use super::super::super::actions::run_action;
-use super::super::super::motion::fmt_timecode;
 use super::super::super::{App, CheckMark, persist_playhead, secs};
 
 /// `:note TEXT` — a note on the clip under the playhead, anchored to its
@@ -57,26 +56,39 @@ pub(super) fn note_command(app: &mut App, player: &dyn Mpv, cmd: &str) -> Option
 /// `:marker ls` lists the active sequence's markers; `:marker next|prev`
 /// seeks between them. The add goes through the catalog action, so the CLI's
 /// `annotation add --marker` and this command cannot drift.
-pub(super) fn marker_command(app: &mut App, player: &dyn Mpv, f: &mut action::Flags) -> String {
+pub(super) fn marker_command(
+    app: &mut App,
+    player: &dyn Mpv,
+    f: &mut action::Flags,
+) -> Option<String> {
     const USAGE: &str = "usage: :marker [TEXT] | :marker ls | :marker next|prev";
     let words = f.positionals();
     if let Err(e) = f.finish(USAGE) {
-        return e.to_string();
+        return Some(e.to_string());
     }
     match words.as_slice() {
-        [] => add_marker(app, player, ""),
-        [verb] if verb == "ls" => list_markers(app),
-        [verb] if verb == "next" => step_marker(app, player, true),
-        [verb] if verb == "prev" => step_marker(app, player, false),
+        [] => {
+            add_marker(app, player, "");
+            None
+        }
+        [verb] if verb == "ls" => Some(list_markers(app)),
+        [verb] if verb == "next" => Some(step_marker(app, player, true)),
+        [verb] if verb == "prev" => Some(step_marker(app, player, false)),
         // The verbs are reserved: a stray argument is a usage error, not a
         // chapter titled "next 2".
-        [verb, _, ..] if matches!(verb.as_str(), "ls" | "next" | "prev") => USAGE.to_string(),
-        words => add_marker(app, player, &words.join(" ")),
+        [verb, _, ..] if matches!(verb.as_str(), "ls" | "next" | "prev") => Some(USAGE.to_string()),
+        words => {
+            add_marker(app, player, &words.join(" "));
+            None
+        }
     }
 }
 
 /// Add a `Marker` (a chapter when it carries a title) at the playhead.
-fn add_marker(app: &mut App, player: &dyn Mpv, title: &str) -> String {
+///
+/// The add path returns no notice: `run_action` already set (and logged) the
+/// outcome, and returning it again would make `command_key` set it twice.
+fn add_marker(app: &mut App, player: &dyn Mpv, title: &str) {
     let action = Action::AnnotationAddAt {
         track: app.active(),
         at: app.playhead,
@@ -84,7 +96,6 @@ fn add_marker(app: &mut App, player: &dyn Mpv, title: &str) -> String {
         kind: nle_core::AnnotationKind::marker(title),
     };
     run_action(app, player, &action);
-    app.message.clone()
 }
 
 /// `:marker ls` — every marker on the active sequence in timeline order, with
@@ -99,8 +110,8 @@ fn list_markers(app: &App) -> String {
     if markers.is_empty() {
         return format!("no markers on sequence #{sequence}");
     }
-    // A chapter list reads in playback order; an unresolved anchor (its clip
-    // is gone) sorts last rather than pretending to be at 0.
+    // A chapter list reads in playback order; a source anchor has no
+    // timeline position (and is not "unresolved"), so it sorts last.
     let start = |a: &&nle_core::Annotation| {
         app.project
             .annotation_span(a)
@@ -109,18 +120,22 @@ fn list_markers(app: &App) -> String {
     };
     markers.sort_by(|a, b| start(a).total_cmp(&start(b)));
     for marker in &markers {
-        let at = match app.project.annotation_span(marker) {
-            Some((start, _)) => fmt_timecode(secs(&start), app.project.fps.as_ref()),
-            None => "unresolved".to_string(),
-        };
-        crate::log::line(&format!(
-            "◆ {at}  {}",
-            marker.text().unwrap_or("(untitled)")
-        ));
+        crate::log::line(&marker_line(&app.project, marker));
     }
     format!(
         "{} marker(s) on sequence #{sequence} — details in the log",
         markers.len()
+    )
+}
+
+/// One `:marker ls` line: the same anchor label `:annotation ls` prints (so a
+/// source anchor reads as a media time, not as a vanished clip), plus the
+/// title.
+pub(crate) fn marker_line(project: &nle_core::Project, marker: &nle_core::Annotation) -> String {
+    format!(
+        "◆ {}  {}",
+        crate::cmd::project::annotation_anchor_label(project, marker),
+        marker.text().unwrap_or("(untitled)")
     )
 }
 

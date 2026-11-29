@@ -666,10 +666,11 @@ pub(crate) fn draw_track_row(
 /// frame, ▕ at EOF. In extend mode it also carries the workable span
 /// (yellow) and the material extent (dim), with a yellow playhead.
 ///
-/// Verdicts from `:annotation check` share the row: a ✓/✗/? sits where the
-/// checked expectation's span starts, drawn from the same quantizer
-/// (`Viewport::col`) and visibility rule as the playhead, which is painted
-/// after and keeps the cell when both land on it.
+/// Chapter markers and `:annotation check` verdicts share the row: a ◆ sits
+/// where a marker starts, and a ✓/✗/? where a checked expectation's span
+/// starts. Both come from the same quantizer (`Viewport::col`) and visibility
+/// rule as the playhead, which is painted after and keeps the cell when both
+/// land on it. A real verdict outranks a marker; a pass does not hide one.
 pub(crate) fn draw_marker_row(
     f: &mut Frame,
     bar: Rect,
