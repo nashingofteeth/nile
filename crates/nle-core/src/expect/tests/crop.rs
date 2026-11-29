@@ -39,7 +39,12 @@ fn crop_stable_reads_the_authored_interpolation_rate() {
     }])])]);
     let outcome = evaluate(&moving, &report, &range(expect.clone(), 1, 10));
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("3.68 %/s"));
+    let detail = outcome.detail.unwrap();
+    assert!(detail.contains("3.68 %/s"), "{detail}");
+    assert!(
+        detail.contains("1..10 s"),
+        "the message names the clip end, not the past-end key: {detail}"
+    );
 
     // A lone past-end key defines the head ramp over 0→20 (3.5 %/s), not a
     // held base; the pass still stops rendering at 10 s.
@@ -52,7 +57,9 @@ fn crop_stable_reads_the_authored_interpolation_rate() {
     }])])]);
     let outcome = evaluate(&lone, &report, &range(expect, 0, 10));
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("3.50 %/s"));
+    let detail = outcome.detail.unwrap();
+    assert!(detail.contains("3.50 %/s"), "{detail}");
+    assert!(detail.contains("0..10 s"), "{detail}");
 }
 
 #[test]

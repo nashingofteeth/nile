@@ -271,10 +271,17 @@ fn testsrc_ramp(s: &Sandbox, name: &str, rate: u32) {
 
 /// A left cut keeps the authored key list, so its passes use the same
 /// expression as the un-cut clip. Every pre-cut frame must then match, even
-/// with a half-integer authoring value (`--x 42.5`). Only the pre-cut frames
-/// are asserted: the right half's re-based f64 head can still land one ulp
-/// off the whole expression.
-fn assert_pre_cut_frames_match(s: &Sandbox, whole: &str, split: &str, cut_frame: i64) {
+/// with a half-integer authoring value (`--x 42.5`). One frame well inside
+/// the right half guards the re-based head too: it shares the same authored
+/// slope, so a right-half regression (truncated keys or a compressed pass)
+/// shows up as a PSNR drop.
+fn assert_split_frames_match(
+    s: &Sandbox,
+    whole: &str,
+    split: &str,
+    cut_frame: i64,
+    after_frame: i64,
+) {
     let whole_frames = s.frame_count(whole);
     assert_eq!(
         s.frame_count(split),
@@ -289,6 +296,11 @@ fn assert_pre_cut_frames_match(s: &Sandbox, whole: &str, split: &str, cut_frame:
              got {psnr:.2} dB"
         );
     }
+    let psnr = frame_psnr(s, whole, split, after_frame);
+    assert!(
+        psnr >= 60.0,
+        "frame {after_frame} inside the right half must match, got {psnr:.2} dB"
+    );
 }
 
 #[test]
@@ -308,7 +320,7 @@ fn a_split_keeps_every_pre_cut_frame_at_30fps() {
     s.ok(&["export", "-o", "whole30.mp4", "--crf", "0"]);
     s.ok(&["split", "--at", "1.6"]);
     s.ok(&["export", "-o", "split30.mp4", "--crf", "0"]);
-    assert_pre_cut_frames_match(&s, "whole30.mp4", "split30.mp4", 48);
+    assert_split_frames_match(&s, "whole30.mp4", "split30.mp4", 48, 54);
 }
 
 #[test]
@@ -330,8 +342,8 @@ fn a_split_keeps_every_pre_cut_frame_at_24fps() {
     s.ok(&["export", "-o", "whole24.mp4", "--crf", "0"]);
     s.ok(&["split", "--at", "1.6"]);
     s.ok(&["export", "-o", "split24.mp4", "--crf", "0"]);
-    // 1.6 s snaps to frame 38 at 24 fps.
-    assert_pre_cut_frames_match(&s, "whole24.mp4", "split24.mp4", 38);
+    // 1.6 s snaps to frame 38 at 24 fps; frame 42 is inside the right pass.
+    assert_split_frames_match(&s, "whole24.mp4", "split24.mp4", 38, 42);
 }
 
 #[test]

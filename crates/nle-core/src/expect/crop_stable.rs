@@ -64,9 +64,10 @@ pub(super) fn check_crop_stable(
                     return failed(
                         out,
                         format!(
-                            "clip #{id} crop moves {:.2} %/s at {} s (max {max_move} %/s)",
+                            "clip #{id} crop moves {:.2} %/s over {}..{} s (max {max_move} %/s)",
                             dx.max(dy),
-                            format_seconds(&pass.end)
+                            format_seconds(&pass.start),
+                            format_seconds(&pass.render_end)
                         ),
                     );
                 }

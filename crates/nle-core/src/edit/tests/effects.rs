@@ -190,11 +190,7 @@ fn splitting_between_keys_keeps_the_left_keys_and_meets_at_the_cut() {
     let Effect::Crop { keys, .. } = &left.effects[0] else {
         panic!("crop");
     };
-    assert_eq!(
-        keys.len(),
-        2,
-        "a left cut keeps the authored keys, no synthetic endpoint"
-    );
+    assert_eq!(keys.len(), 2, "a left cut keeps the authored keys");
     assert_eq!(keys[0].at, Seconds::new(1, 2));
     assert_eq!(keys[1].at, Seconds::new(3, 2));
     let left_end = crop_passes(&left.effects[0], left.duration())
