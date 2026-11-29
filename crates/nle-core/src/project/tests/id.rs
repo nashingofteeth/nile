@@ -412,6 +412,46 @@ fn a_derive_refuses_an_exhausted_annotation_id_before_adding_a_sequence() {
 }
 
 #[test]
+fn a_regeneration_refuses_an_exhausted_annotation_id_before_mutating() {
+    let mut p = sample_project();
+    p.fps = Some(Seconds::from_integer(30));
+    p.add_annotation(
+        1,
+        AnnotationKind::Expectation {
+            expect: Expectation::Cam {
+                asset: Some(1),
+                group: None,
+                tolerance_frames: 0,
+            },
+        },
+        Anchor::Timeline {
+            start: ClipPoint {
+                clip: 1,
+                source: Seconds::from_integer(0),
+            },
+            end: ClipPoint {
+                clip: 1,
+                source: Seconds::from_integer(1),
+            },
+        },
+        provenance(),
+    )
+    .unwrap();
+    let copy = p.derive_sequence(1, "Copy", None, None).unwrap();
+    p.annotations[0].id = u32::MAX - 1;
+    p.annotations[1].id = u32::MAX - 2;
+    let before = p.clone();
+    assert!(matches!(
+        p.regenerate_sequence(copy, false),
+        Err(ProjectError::IdExhausted("annotation", id)) if id == u32::MAX - 1
+    ));
+    assert_eq!(
+        p, before,
+        "the refreshed expectation ids are allocated before any mutation"
+    );
+}
+
+#[test]
 fn a_derive_refuses_a_second_expectation_before_adding_a_sequence() {
     let mut p = sample_project();
     p.fps = Some(Seconds::from_integer(30));

@@ -83,6 +83,15 @@ pub enum ProjectError {
     /// No sequence with that id.
     #[error("sequence #{0} not found")]
     SequenceNotFound(u32),
+    /// Only a `Derived` sequence can be regenerated from a source.
+    #[error("sequence #{0} is not derived — only a derived sequence can be regenerated")]
+    SequenceNotDerived(u32),
+    /// A derived sequence carries edits a regeneration would discard.
+    #[error("sequence #{0} has {1} manual edit(s) — pass --force to regenerate and discard them")]
+    SequenceHasManualEdits(u32, u64),
+    /// A derived sequence's recorded spec is unreadable; the string says why.
+    #[error("sequence #{0} has an unreadable derive spec: {1}")]
+    SequenceSpec(u32, String),
     /// Two sequences share an id.
     #[error("sequence #{0} is duplicated")]
     SequenceDuplicate(u32),
@@ -258,7 +267,8 @@ impl Asset {
 
 /// Where a sequence came from. A `Derived` origin records the source id and
 /// the copy spec (`kind` plus any derive-time overrides); the snapshot is not
-/// regenerated automatically.
+/// refreshed automatically, only by an explicit
+/// [`Project::regenerate_sequence`].
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub enum SequenceOrigin {
     /// A sequence created directly, not derived from another.
@@ -285,8 +295,8 @@ pub struct Sequence {
     /// Where the sequence came from (root or a derive).
     #[serde(default)]
     pub origin: SequenceOrigin,
-    /// Count of manual edits applied to this sequence (derived sequences
-    /// later use it to decide what can be regenerated).
+    /// Count of manual edits applied to this sequence; regeneration refuses a
+    /// derived sequence with a non-zero count unless forced.
     #[serde(default)]
     pub manual_edits: u64,
     /// Output frame rate — None until the first clip sets it.

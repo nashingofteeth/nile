@@ -190,6 +190,295 @@ fn a_derived_sequence_copies_the_timeline_but_starts_its_own_session() {
 }
 
 #[test]
+fn a_derive_records_only_an_explicit_preset_in_the_spec() {
+    let mut p = Project::new();
+    let id = p
+        .add_sequence_with_preset("Master", None, None, Some(ExportPreset::Max))
+        .expect("add");
+    let copy = p.derive_sequence(id, "Copy", None, None).expect("derive");
+    assert_eq!(
+        p.sequence(copy).unwrap().origin,
+        SequenceOrigin::Derived {
+            from: id,
+            spec: serde_json::json!({ "kind": "copy" }),
+        },
+        "an inherited tier is absence, not a copied value"
+    );
+    let explicit = p
+        .derive_sequence_with_preset(id, "Preview", None, None, Some(ExportPreset::Preview))
+        .expect("derive with a tier");
+    assert_eq!(
+        p.sequence(explicit).unwrap().origin,
+        SequenceOrigin::Derived {
+            from: id,
+            spec: serde_json::json!({ "kind": "copy", "preset": "preview" }),
+        },
+        "an explicit --preset is recorded so regeneration can keep it"
+    );
+    assert_eq!(
+        p.sequence(explicit).unwrap().export_preset,
+        ExportPreset::Preview
+    );
+}
+
+#[test]
+fn regenerating_refreshes_a_derived_sequence_from_its_changed_source() {
+    let mut p = sample_project();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 640,
+        height: 480,
+    });
+    let source = p.active_id();
+    let clip = match &p.timeline.video_track().unwrap().segments[0] {
+        Segment::Clip(clip) => clip.id,
+        other => panic!("expected a clip, got {other:?}"),
+    };
+    let source_expectation = p
+        .add_annotation(
+            source,
+            AnnotationKind::Expectation {
+                expect: Expectation::Cam {
+                    asset: Some(1),
+                    group: None,
+                    tolerance_frames: 0,
+                },
+            },
+            Anchor::Timeline {
+                start: ClipPoint {
+                    clip,
+                    source: Seconds::from_integer(0),
+                },
+                end: ClipPoint {
+                    clip,
+                    source: Seconds::from_integer(1),
+                },
+            },
+            provenance(),
+        )
+        .expect("source expectation");
+    let id = p
+        .derive_sequence_with_preset(
+            source,
+            "Vertical",
+            Some(Seconds::from_integer(24)),
+            Some(VideoSettings {
+                width: 1080,
+                height: 1920,
+            }),
+            Some(ExportPreset::Preview),
+        )
+        .expect("derive");
+    let source_before = p.sequence(source).unwrap().timeline.clone();
+    // A manual note on the copy is not an expectation; regeneration drops it
+    // (see the model doc: the simple contract).
+    p.add_annotation(
+        id,
+        AnnotationKind::Note {
+            text: "keep me?".into(),
+        },
+        Anchor::Source {
+            source: SourceRef::Asset { id: 1 },
+            time: Seconds::from_integer(0),
+        },
+        provenance(),
+    )
+    .expect("target note");
+
+    // Now the source changes: a split, a new rate/canvas and audio post.
+    let batch = edit::split_on(&p, 0, 1.0).unwrap();
+    History::default().apply(&mut p, batch, 0).unwrap();
+    p.sequence_mut(source).unwrap().fps = Some(Seconds::from_integer(25));
+    p.sequence_mut(source).unwrap().video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    p.sequence_mut(source).unwrap().audio.normalize = true;
+    let changed = p.sequence(source).unwrap().timeline.clone();
+    assert_ne!(changed, source_before);
+    p.sequence_mut(id).unwrap().playhead = Seconds::from_integer(1);
+    let active_before = p.active_id();
+
+    let desc = p.regenerate_sequence(id, false).expect("regenerate");
+    assert!(desc.contains("regenerated from #1"), "{desc}");
+
+    let target = p.sequence(id).unwrap();
+    assert_eq!(target.id, id);
+    assert_eq!(target.name, "Vertical");
+    assert_eq!(p.active_id(), active_before, "regeneration does not switch");
+    assert_eq!(target.timeline, changed, "the current source timeline");
+    assert_eq!(
+        target.fps,
+        Some(Seconds::from_integer(24)),
+        "the recorded --fps override survives a source change"
+    );
+    assert_eq!(
+        target.video,
+        Some(VideoSettings {
+            width: 1080,
+            height: 1920
+        }),
+        "the recorded --size override survives a source change"
+    );
+    assert_eq!(
+        target.export_preset,
+        ExportPreset::Preview,
+        "the recorded --preset override survives a source change"
+    );
+    assert!(
+        target.audio.normalize,
+        "audio post is copied from the current source"
+    );
+    assert_eq!(target.manual_edits, 0);
+    assert_eq!(
+        target.playhead,
+        Seconds::from_integer(1),
+        "an in-range target playhead is preserved"
+    );
+
+    // All target annotations are replaced by fresh source expectations.
+    let target_annotations: Vec<_> = p.annotations_for(id).collect();
+    assert_eq!(target_annotations.len(), 1);
+    assert!(
+        matches!(
+            target_annotations[0].kind,
+            AnnotationKind::Expectation { .. }
+        ),
+        "the target note was dropped and the expectation refreshed"
+    );
+    assert_ne!(target_annotations[0].id, source_expectation);
+    assert_eq!(
+        p.annotations_for(source).count(),
+        1,
+        "the source keeps exactly its own expectation"
+    );
+    let source_ids: Vec<u32> = p.annotations_for(source).map(|a| a.id).collect();
+    assert!(!source_ids.contains(&target_annotations[0].id), "fresh id");
+    p.validate().expect("the regenerated project is valid");
+}
+
+#[test]
+fn regeneration_refuses_manual_edits_without_force_and_changes_nothing() {
+    let mut p = sample_project();
+    p.fps = Some(Seconds::from_integer(30));
+    let id = p.derive_sequence(1, "Copy", None, None).expect("derive");
+    p.sequence_mut(id).unwrap().manual_edits = 2;
+    p.sequence_mut(id).unwrap().playhead = Seconds::from_integer(1);
+    let before = p.clone();
+    let error = p.regenerate_sequence(id, false).expect_err("manual edits");
+    assert!(matches!(
+        error,
+        ProjectError::SequenceHasManualEdits(sequence, 2) if sequence == id
+    ));
+    assert_eq!(p, before, "a refused regeneration is not a model write");
+}
+
+#[test]
+fn forced_regeneration_discards_manual_edits_and_target_annotations() {
+    let mut p = sample_project();
+    p.fps = Some(Seconds::from_integer(30));
+    p.add_annotation(
+        1,
+        AnnotationKind::Expectation {
+            expect: Expectation::Cam {
+                asset: Some(1),
+                group: None,
+                tolerance_frames: 0,
+            },
+        },
+        Anchor::Timeline {
+            start: ClipPoint {
+                clip: 1,
+                source: Seconds::from_integer(0),
+            },
+            end: ClipPoint {
+                clip: 1,
+                source: Seconds::from_integer(1),
+            },
+        },
+        provenance(),
+    )
+    .expect("source expectation");
+    let id = p.derive_sequence(1, "Copy", None, None).expect("derive");
+    // A forced target carries an edit and a note of its own.
+    p.sequence_mut(id)
+        .unwrap()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .clear();
+    p.sequence_mut(id).unwrap().manual_edits = 3;
+    p.add_annotation(
+        id,
+        AnnotationKind::Note {
+            text: "gone".into(),
+        },
+        Anchor::Source {
+            source: SourceRef::Asset { id: 1 },
+            time: Seconds::from_integer(0),
+        },
+        provenance(),
+    )
+    .expect("target note");
+
+    let desc = p.regenerate_sequence(id, true).expect("forced");
+    assert!(
+        desc.contains("forced: 3 manual edit(s) discarded"),
+        "{desc}"
+    );
+    let target = p.sequence(id).unwrap();
+    assert_eq!(
+        target.timeline,
+        p.sequence(1).unwrap().timeline,
+        "the source timeline replaced the edited one"
+    );
+    assert_eq!(target.manual_edits, 0, "force resets the counter");
+    let kinds: Vec<&AnnotationKind> = p.annotations_for(id).map(|a| &a.kind).collect();
+    assert_eq!(kinds.len(), 1);
+    assert!(matches!(kinds[0], AnnotationKind::Expectation { .. }));
+    p.validate().expect("valid");
+}
+
+#[test]
+fn regeneration_clamps_the_target_playhead_and_refuses_bad_targets() {
+    let mut p = sample_project(); // 5 s
+    p.fps = Some(Seconds::from_integer(30));
+    let id = p.derive_sequence(1, "Copy", None, None).expect("derive");
+    p.sequence_mut(id).unwrap().playhead = Seconds::from_integer(100);
+    p.regenerate_sequence(id, false).expect("regenerate");
+    assert_eq!(
+        p.sequence(id).unwrap().playhead,
+        p.sequence(id).unwrap().last_frame(),
+        "the preserved cursor is clamped into the new timeline"
+    );
+
+    // A root sequence has no source to regenerate from.
+    assert!(matches!(
+        p.regenerate_sequence(1, false),
+        Err(ProjectError::SequenceNotDerived(1))
+    ));
+    // A derived sequence whose source disappeared names the missing id.
+    p.sequence_mut(id).unwrap().origin = SequenceOrigin::Derived {
+        from: 99,
+        spec: serde_json::json!({ "kind": "copy" }),
+    };
+    assert!(matches!(
+        p.regenerate_sequence(id, true),
+        Err(ProjectError::SequenceNotFound(99))
+    ));
+    // A hand-edited spec is a typed refusal, not a panic.
+    p.sequence_mut(id).unwrap().origin = SequenceOrigin::Derived {
+        from: 1,
+        spec: serde_json::json!({ "kind": "copy", "fps": "not-a-rate" }),
+    };
+    assert!(matches!(
+        p.regenerate_sequence(id, true),
+        Err(ProjectError::SequenceSpec(sequence, _)) if sequence == id
+    ));
+}
+
+#[test]
 fn a_derived_sequence_copies_a_non_active_source_and_inherits_the_settings() {
     let mut p = sample_project();
     p.fps = Some(Seconds::from_integer(30));

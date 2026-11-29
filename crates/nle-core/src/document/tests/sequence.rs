@@ -177,6 +177,61 @@ fn deriving_a_sequence_starts_a_fresh_history_and_bumps_revision() {
 }
 
 #[test]
+fn regenerating_resets_the_target_history_and_is_not_undoable() {
+    let mut doc = document();
+    let source = doc.project().active_id();
+    let id = doc
+        .derive_sequence(source, "Copy", None, None)
+        .expect("derive");
+    // Give the copy its own edit, so the reset has something to drop.
+    doc.select_sequence(id).unwrap();
+    let mut register = None;
+    doc.edit(&Action::Split { track: 0, at: 1.0 }, 0.0, &mut register)
+        .unwrap();
+    assert_eq!(doc.depth(), 1);
+    assert_eq!(doc.project().sequence(id).unwrap().manual_edits, 1);
+    let revision = doc.revision();
+
+    // No force: the manual edit gate refuses and changes nothing.
+    assert!(matches!(
+        doc.regenerate_sequence(id, false),
+        Err(ProjectError::SequenceHasManualEdits(sequence, 1)) if sequence == id
+    ));
+    assert_eq!(doc.revision(), revision);
+    assert_eq!(doc.depth(), 1, "the refused write kept the stack");
+
+    let desc = doc.regenerate_sequence(id, true).expect("forced");
+    assert!(desc.contains("discarded"), "{desc}");
+    assert_eq!(doc.revision(), revision + 1);
+    assert_eq!(doc.depth(), 0, "regeneration is not an undo entry");
+    assert!(
+        !doc.can_undo(),
+        "the pre-regeneration edit cannot replay onto the new timeline"
+    );
+    assert_eq!(doc.project().sequence(id).unwrap().manual_edits, 0);
+
+    // The source sequence keeps its own stack.
+    doc.select_sequence(source).unwrap();
+    assert_eq!(doc.depth(), 0);
+}
+
+#[test]
+fn a_derived_sequence_without_manual_edits_regenerates_without_force() {
+    let mut doc = document();
+    let source = doc.project().active_id();
+    let id = doc
+        .derive_sequence(source, "Copy", None, None)
+        .expect("derive");
+    let revision = doc.revision();
+    doc.regenerate_sequence(id, false).expect("regenerate");
+    assert_eq!(doc.revision(), revision + 1);
+    assert_eq!(
+        doc.project().sequence(id).unwrap().timeline,
+        doc.project().sequence(source).unwrap().timeline
+    );
+}
+
+#[test]
 fn undo_is_scoped_to_the_active_sequence() {
     let mut doc = document();
     let second = second_sequence(&mut doc);

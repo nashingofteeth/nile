@@ -567,6 +567,15 @@ impl Histories {
         self.stacks.insert(sequence, history);
     }
 
+    /// Replace `sequence`'s stack with an empty one, keeping the session
+    /// actor. Used by whole-sequence writes (regeneration) that are not
+    /// undoable and must not leave entries recorded against the old timeline.
+    pub fn reset(&mut self, sequence: u32) {
+        let mut history = History::default();
+        history.set_actor(self.actor.clone());
+        self.stacks.insert(sequence, history);
+    }
+
     /// Set the actor on every existing stack and on future ones.
     pub fn set_actor(&mut self, actor: Actor) {
         self.actor = actor.clone();

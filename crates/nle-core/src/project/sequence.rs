@@ -9,7 +9,46 @@ use super::id::{next_id, take_id};
 use super::{PROJECT_VERSION, Project, ProjectError, Sequence, SequenceOrigin, VideoSettings};
 use crate::annotation::{Annotation, AnnotationKind};
 use crate::jobs::ExportPreset;
-use crate::time::{Seconds, grid_time, secs_f64};
+use crate::time::{Seconds, grid_time, parse_rate, secs_f64};
+use crate::timeline::Timeline;
+
+impl Sequence {
+    /// The last representable playhead position on this sequence: a timeline
+    /// of `dur` spans `[0, dur)`, so its final frame is `dur - 1/fps` (0 on an
+    /// empty one). The sequence-scoped twin of [`Project::last_frame`], used
+    /// when a write targets a sequence that is not active.
+    pub fn last_frame(&self) -> Seconds {
+        last_frame_of(&self.timeline, self.fps)
+    }
+}
+
+/// `dur - 1/fps`, with the exact-rational edge cases documented on
+/// [`Project::last_frame`].
+fn last_frame_of(timeline: &Timeline, fps: Option<Seconds>) -> Seconds {
+    let end = timeline.end();
+    let zero = Seconds::from_integer(0);
+    let Some(fps) = fps.filter(|fps| *fps > zero) else {
+        return end;
+    };
+    // `end - 1/fps` = (end.num * fps.num - end.den * fps.den) /
+    // (end.den * fps.num), computed in i128. `Rational64` would
+    // cross-multiply two i64s here and overflow: a debug panic, a silent
+    // wrap in release. When the exact one-frame inset is not representable
+    // — the frame is below the `Rational64` grid this timeline can encode,
+    // e.g. `end - 1/i64::MAX` on a multi-second timeline — fall back to
+    // `end`, the closest safe finite bound (never 0 for a non-empty
+    // timeline, never a panic, never an f64 approximation).
+    let num = i128::from(*end.numer()) * i128::from(*fps.numer())
+        - i128::from(*end.denom()) * i128::from(*fps.denom());
+    let den = i128::from(*end.denom()) * i128::from(*fps.numer());
+    if num <= 0 {
+        return zero;
+    }
+    match (i64::try_from(num), i64::try_from(den)) {
+        (Ok(num), Ok(den)) => Seconds::new(num, den).max(zero),
+        _ => end,
+    }
+}
 
 impl Project {
     /// An empty project at the current [`PROJECT_VERSION`], holding one
@@ -149,27 +188,13 @@ impl Project {
         if let Some(video) = &video {
             spec["video"] = serde_json::to_value(video).expect("a finite VideoSettings serialises");
         }
+        if let Some(preset) = preset {
+            spec["preset"] = serde_json::to_value(preset).expect("an ExportPreset serialises");
+        }
         // Fresh expectation ids must be known before the sequence is pushed:
         // an exhausted annotation id space refuses the whole derive instead
         // of leaving a half-added sequence behind.
-        let sources: Vec<Annotation> = self
-            .annotations
-            .iter()
-            .filter(|annotation| {
-                annotation.sequence == from
-                    && matches!(annotation.kind, AnnotationKind::Expectation { .. })
-            })
-            .cloned()
-            .collect();
-        let mut expectations = Vec::with_capacity(sources.len());
-        if !sources.is_empty() {
-            let mut next_annotation = Some(self.next_annotation_id()?);
-            for mut annotation in sources {
-                annotation.id = take_id("annotation", &mut next_annotation)?;
-                annotation.sequence = id;
-                expectations.push(annotation);
-            }
-        }
+        let expectations = self.copied_expectations(from, id)?;
         let mut sequence = Sequence::new(id, name);
         sequence.origin = SequenceOrigin::Derived { from, spec };
         sequence.fps = fps.or(source.fps);
@@ -187,6 +212,121 @@ impl Project {
         // identical); notes and markers remain scoped to the source.
         self.annotations.extend(expectations);
         Ok(id)
+    }
+
+    /// Regenerate a derived sequence from its **current** source.
+    ///
+    /// The target must be [`SequenceOrigin::Derived`]; the source's timeline,
+    /// fps, canvas, audio post and default preset are copied over it, then the
+    /// derive spec's explicit `fps`/`video`/`preset` overrides are reapplied
+    /// (an absent override means "copy the source as it is now"). The target
+    /// keeps its id, name and active flag; its playhead is kept but clamped
+    /// into the new timeline.
+    ///
+    /// A derived sequence with manual edits refuses unless `force` is set,
+    /// so the caller must opt into discarding them. Regeneration is a
+    /// whole-sequence write, never an undo entry: the caller resets the
+    /// target's stack.
+    ///
+    /// **Annotations:** regeneration replaces every target annotation with a
+    /// fresh copy of the source's expectations. Target notes and markers are
+    /// dropped — a timeline-anchored one can name a clip the source no longer
+    /// has — so a caller that wants them keeps them on the source. (The
+    /// simpler contract beats a partial, anchor-dependent keep rule.)
+    pub fn regenerate_sequence(&mut self, id: u32, force: bool) -> Result<String, ProjectError> {
+        let (project, desc) = self.regenerated(id, force)?;
+        *self = project;
+        Ok(desc)
+    }
+
+    /// Build the regenerated project separately so every refusal happens
+    /// before `self` changes. `regenerate_sequence` swaps it in only on
+    /// success; a failed spec parse, id exhaustion or validation leaves the
+    /// original byte-for-byte intact in memory.
+    fn regenerated(&self, id: u32, force: bool) -> Result<(Project, String), ProjectError> {
+        let target = self
+            .sequence(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?;
+        let SequenceOrigin::Derived { from, spec } = target.origin.clone() else {
+            return Err(ProjectError::SequenceNotDerived(id));
+        };
+        let manual_edits = target.manual_edits;
+        if manual_edits > 0 && !force {
+            return Err(ProjectError::SequenceHasManualEdits(id, manual_edits));
+        }
+        let source = self
+            .sequence(from)
+            .cloned()
+            .ok_or(ProjectError::SequenceNotFound(from))?;
+        let DeriveOverrides { fps, video, preset } = derive_overrides(id, &spec)?;
+        if fps.is_some_and(|fps| fps <= Seconds::from_integer(0)) {
+            return Err(ProjectError::NonPositiveFps(id));
+        }
+        if video
+            .as_ref()
+            .is_some_and(|video| video.width == 0 || video.height == 0)
+        {
+            return Err(ProjectError::ZeroCanvas(id));
+        }
+        // Fresh ids first: an exhausted annotation space refuses before the
+        // candidate project is touched.
+        let expectations = self.copied_expectations(from, id)?;
+        let refreshed = expectations.len();
+
+        let mut next = self.clone();
+        let target = next.sequence_mut(id).expect("the target was checked above");
+        target.timeline = source.timeline;
+        target.fps = fps.or(source.fps);
+        target.video = video.or(source.video);
+        target.audio = source.audio;
+        target.export_preset = preset.unwrap_or(source.export_preset);
+        target.manual_edits = 0;
+        target.playhead = target.playhead.min(target.last_frame());
+        let name = target.name.clone();
+        next.replace_annotations(id, expectations);
+        next.validate()?;
+
+        let mut desc = format!("sequence #{id} {name} regenerated from #{from}");
+        if force && manual_edits > 0 {
+            desc.push_str(&format!(
+                " (forced: {manual_edits} manual edit(s) discarded)"
+            ));
+        }
+        desc.push_str(&format!(" · {refreshed} expectation(s) refreshed"));
+        Ok((next, desc))
+    }
+
+    /// Clone `from`'s expectation annotations onto `sequence`, with fresh ids.
+    ///
+    /// Every id is allocated before the caller mutates anything, so an
+    /// exhausted annotation id space refuses the whole operation instead of
+    /// leaving a partial copy behind.
+    fn copied_expectations(
+        &self,
+        from: u32,
+        sequence: u32,
+    ) -> Result<Vec<Annotation>, ProjectError> {
+        let sources: Vec<Annotation> = self
+            .annotations
+            .iter()
+            .filter(|annotation| {
+                annotation.sequence == from
+                    && matches!(annotation.kind, AnnotationKind::Expectation { .. })
+            })
+            .cloned()
+            .collect();
+        let mut next_annotation = if sources.is_empty() {
+            None
+        } else {
+            Some(self.next_annotation_id()?)
+        };
+        let mut copied = Vec::with_capacity(sources.len());
+        for mut annotation in sources {
+            annotation.id = take_id("annotation", &mut next_annotation)?;
+            annotation.sequence = sequence;
+            copied.push(annotation);
+        }
+        Ok(copied)
     }
 
     /// Set a sequence's default export tier. Returns `false` when it already
@@ -234,29 +374,7 @@ impl Project {
     /// The last representable playhead position: a timeline of `dur` spans
     /// `[0, dur)`, so its final frame is `dur - 1/fps` (0 on an empty one).
     pub fn last_frame(&self) -> Seconds {
-        let end = self.timeline.end();
-        let zero = Seconds::from_integer(0);
-        let Some(fps) = self.fps.filter(|fps| *fps > zero) else {
-            return end;
-        };
-        // `end - 1/fps` = (end.num * fps.num - end.den * fps.den) /
-        // (end.den * fps.num), computed in i128. `Rational64` would
-        // cross-multiply two i64s here and overflow: a debug panic, a silent
-        // wrap in release. When the exact one-frame inset is not representable
-        // — the frame is below the `Rational64` grid this timeline can encode,
-        // e.g. `end - 1/i64::MAX` on a multi-second timeline — fall back to
-        // `end`, the closest safe finite bound (never 0 for a non-empty
-        // timeline, never a panic, never an f64 approximation).
-        let num = i128::from(*end.numer()) * i128::from(*fps.numer())
-            - i128::from(*end.denom()) * i128::from(*fps.denom());
-        let den = i128::from(*end.denom()) * i128::from(*fps.numer());
-        if num <= 0 {
-            return zero;
-        }
-        match (i64::try_from(num), i64::try_from(den)) {
-            (Ok(num), Ok(den)) => Seconds::new(num, den).max(zero),
-            _ => end,
-        }
+        self.active_sequence().last_frame()
     }
 
     /// Move the stored playhead to `at`: snapped onto the frame grid and
@@ -267,4 +385,62 @@ impl Project {
         self.playhead = landed;
         secs_f64(&landed)
     }
+}
+
+/// Typed overrides read from a `SequenceOrigin::Derived` spec. A named struct
+/// keeps `derive_overrides`'s signature readable and clippy-quiet; the tuple
+/// it replaces was three bare `Option`s with no field names.
+struct DeriveOverrides {
+    fps: Option<Seconds>,
+    video: Option<VideoSettings>,
+    preset: Option<ExportPreset>,
+}
+
+/// Read a derive spec's explicit overrides.
+///
+/// The spec is a JSON value (project v20 keeps its shape compatible), so a
+/// hand-edited `nile.json` can put anything there. Parse it into the typed
+/// model here instead of downcasting at each use: an unreadable spec is a
+/// typed [`ProjectError::SequenceSpec`], never a panic or a silently ignored
+/// override.
+fn derive_overrides(id: u32, spec: &serde_json::Value) -> Result<DeriveOverrides, ProjectError> {
+    let spec = spec.as_object().ok_or_else(|| {
+        ProjectError::SequenceSpec(id, "the spec is not a JSON object".to_string())
+    })?;
+    if let Some(kind) = spec.get("kind") {
+        let kind = kind
+            .as_str()
+            .ok_or_else(|| ProjectError::SequenceSpec(id, "kind is not a string".to_string()))?;
+        if kind != "copy" {
+            return Err(ProjectError::SequenceSpec(
+                id,
+                format!("unknown derive kind {kind:?}"),
+            ));
+        }
+    }
+    let fps = spec
+        .get("fps")
+        .map(|value| {
+            let text = value
+                .as_str()
+                .ok_or_else(|| ProjectError::SequenceSpec(id, "fps is not a string".to_string()))?;
+            parse_rate(text)
+                .ok_or_else(|| ProjectError::SequenceSpec(id, format!("invalid fps {text:?}")))
+        })
+        .transpose()?;
+    let video: Option<VideoSettings> = spec
+        .get("video")
+        .map(|value| {
+            serde_json::from_value(value.clone())
+                .map_err(|e| ProjectError::SequenceSpec(id, format!("invalid video: {e}")))
+        })
+        .transpose()?;
+    let preset: Option<ExportPreset> = spec
+        .get("preset")
+        .map(|value| {
+            serde_json::from_value(value.clone())
+                .map_err(|e| ProjectError::SequenceSpec(id, format!("invalid preset: {e}")))
+        })
+        .transpose()?;
+    Ok(DeriveOverrides { fps, video, preset })
 }
