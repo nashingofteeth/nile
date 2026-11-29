@@ -127,19 +127,21 @@ strip. The rows need the live preview/monitor: `--dump` never shows them, and
 `:filmstrip on` without a preview is refused with a notice.
 
 A project can hold several **sequences** — separate timelines with their own
-frame rate, output size, playhead, audio post and undo stack, sharing one
-media pool. The TUI edits the active sequence; the status row names it when
-there is more than one. `:sequence ls` lists them, `:sequence N` switches, and
-`:sequence add NAME [--width W --height H --fps RATE]` creates one.
-`:sequence derive --from N --name NAME [--size WxH] [--fps RATE]` (or
-`nile sequence derive …`) copies a sequence snapshot into a new sequence
-without switching; the copy keeps its own undo stack (starting empty), starts
-at 0, copies the source's expectations, and the optional `--size`/`--fps` set
-its canvas and grid. Presets such as 9x16 are not applied yet — add
-crop/scale effects or wait for the preset slice. Switching sequences saves
-`active`, adopts that timeline's playhead, resets the active track and
-reloads the monitor. Undo is
-per sequence: an edit made on one timeline never replays on another.
+frame rate, output size, playhead, audio post, default export preset and undo
+stack, sharing one media pool. The TUI edits the active sequence; the status
+row names it when there is more than one. `:sequence ls` lists them, `:sequence
+N` switches, and `:sequence add NAME [--width W --height H --fps RATE]
+[--preset TIER]` creates one. `:sequence derive --from N --name NAME [--size
+WxH] [--fps RATE] [--preset TIER]` (or `nile sequence derive …`) copies a
+sequence snapshot into a new sequence without switching; the copy keeps its
+own undo stack (starting empty), starts at 0, copies the source's
+expectations and default preset, and the optional `--size`/`--fps`/`--preset`
+set its canvas, grid and tier. Canvas presets such as 9x16 are not applied
+yet — add crop/scale effects or wait for the preset slice. `:sequence preset ID TIER`
+changes one sequence's default tier. Switching sequences saves `active`,
+adopts that timeline's playhead, resets the active track and reloads the
+monitor. Undo is per sequence: an edit made on one timeline never replays on
+another.
 
 Audio post is per sequence and off by default: `nile sequence audio
 [--normalize [BOOL]] [--fade-in S] [--fade-out S]` normalizes the mixed
@@ -265,9 +267,9 @@ The `:` line is the CLI grammar, flag for flag:
 :effect rm [--index N]        :effect clear
 :undo / :redo                 :purge
 :track add video|audio        :track mute [N] / :track rm N
-:sequence [ls|N|use N]         :sequence add NAME [--width W --height H --fps RATE]
-:sequence derive --from N --name NAME [--size WxH] [--fps RATE]
-:sequence audio [--normalize [BOOL]] [--fade-in S --fade-out S]
+:sequence [ls|N|use N]         :sequence add NAME [--width W --height H --fps RATE] [--preset T]
+:sequence derive --from N --name NAME [--size WxH] [--fps RATE] [--preset T]
+:sequence preset ID TIER      :sequence audio [--normalize [BOOL]] [--fade-in S --fade-out S]
 :media ls|rm                  :cache prune [--days N] [--dry-run]
 :filmstrip [on|off]           # timeline strips (session-only; needs preview)
 :import PATH|DIR …            :add FILE
@@ -355,9 +357,10 @@ nile track add video                      # overlay track
 nile track add audio                      # mixed on export
 nile track ls
 nile sequence ls                          # timelines, active marked with *
-nile sequence add Vertical --width 1080 --height 1920 --fps 30
+nile sequence add Vertical --width 1080 --height 1920 --fps 30 --preset max
 nile sequence derive --from 1 --name "Vertical" --size 1080x1920 --fps 24
                                           # snapshot copy, own undo, not active
+nile sequence preset 2 preview            # its default export tier
 nile sequence use 2                       # edits, undo and export follow it
 nile sequence audio --normalize           # -16 LUFS / -1.5 dBTP on the mix
 nile sequence audio --fade-in 0.5 --fade-out 1  # undoable programme fades
@@ -468,10 +471,12 @@ nile detect-edits edit.mov [--list]
 nile detect-edits edit.mov --append --track 2
 # One clip per detected shot; black spans become gaps. Tune with
 # --threshold/--min-shot/--black-min/--no-gaps/--video-only/--fps/--force.
-nile export -o final.mp4                   # balanced: x264 fast CRF 22
-nile export --sequence 2 -o vertical.mp4   # render a non-active timeline too
-nile export -o fast.mp4 --preset preview   # hardware 6M: VideoToolbox/VAAPI
+nile export -o final.mp4                   # the active sequence's preset (balanced)
+nile export --sequence 2 -o vertical.mp4   # that timeline's own preset
+nile export -o fast.mp4 --preset preview   # explicit flag wins; hardware 6M
 nile export -o master.mp4 --preset max     # x265 medium CRF 20
+# Each sequence stores a default tier (`nile sequence preset ID TIER`);
+# `--preset` overrides it for this export only.
 nile report final.mp4                      # frame map written beside the export
 nile report final.mp4 --json               # the full report sidecar
 # Preview uses VideoToolbox on macOS and the first /dev/dri/renderD* on
@@ -498,8 +503,10 @@ nile bench [--runs N] [--preset preview|balanced|max] [--parallel N]
 ### Durable jobs (needs `nile serve`)
 
 ```sh
-nile job submit -o final.mp4 [--sequence N] [--preset balanced] [--crf 22]
-nile job batch --output-dir renders/ [--sequence 2 --sequence 1] [--preset balanced]
+nile job submit -o final.mp4 [--sequence N] [--preset TIER] [--crf 22]
+nile job batch --output-dir renders/ [--sequence 2 --sequence 1] [--preset TIER]
+# No --preset: submit uses the target sequence's stored tier; batch gives
+# every sequence its own. An explicit flag applies to the whole batch.
 nile job ls                                # id, state, progress, output
 nile job show 1                            # the full record as JSON
 nile job cancel 1                          # drop queued or kill the render
