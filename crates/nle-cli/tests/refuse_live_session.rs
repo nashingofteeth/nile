@@ -12,7 +12,7 @@ fn project_with_lock(owner: &str, pid: u32) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
     let project = dir.path().join("nile.json");
     std::fs::write(&project, "{}").expect("project");
-    let lock = dir.path().join(".nile/nile/serve.lock");
+    let lock = nle_core::state::session_lock_path(&project);
     std::fs::create_dir_all(lock.parent().unwrap()).expect("state dir");
     std::fs::write(&lock, format!("{pid}\n{owner}\n")).expect("lock");
     (dir, project)
@@ -29,6 +29,20 @@ fn a_live_tui_lock_is_refused() {
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("live nile TUI"), "{stderr}");
+    assert!(stderr.contains(&std::process::id().to_string()), "{stderr}");
+}
+
+#[test]
+fn a_live_serve_lock_is_refused_as_serve() {
+    let (_dir, project) = project_with_lock("serve", std::process::id());
+    let output = Command::new("bash")
+        .arg(script())
+        .arg(&project)
+        .output()
+        .expect("run refuse-live-session");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("live nile serve"), "{stderr}");
     assert!(stderr.contains(&std::process::id().to_string()), "{stderr}");
 }
 

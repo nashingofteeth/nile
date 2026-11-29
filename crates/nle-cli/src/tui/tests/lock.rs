@@ -9,6 +9,7 @@ fn a_local_tui_takes_the_lock_and_a_remote_one_does_not() {
     let path = dir.path().join("p.json");
     Project::new().save(&path).expect("save");
     let lock = nle_core::state::session_lock_path(&path);
+    let socket = nle_core::state::session_socket_path(&path);
 
     assert!(
         lock_for_tui(&path, true).expect("remote").is_none(),
@@ -20,6 +21,7 @@ fn a_local_tui_takes_the_lock_and_a_remote_one_does_not() {
         .expect("local")
         .expect("a local TUI owns the lock");
     assert!(lock.exists());
+    assert!(!socket.exists(), "a standalone TUI binds no socket");
     let error = lock_for_tui(&path, false).expect_err("a second local TUI must refuse");
     assert!(
         error.to_string().contains("a TUI is already editing"),
