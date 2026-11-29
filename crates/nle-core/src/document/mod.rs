@@ -18,6 +18,7 @@ use std::ops::Deref;
 
 use crate::action::Outcome;
 use crate::edit::{self, Actor, Histories, History};
+use crate::jobs::ExportPreset;
 use crate::project::{Project, ProjectDiff, ProjectError, VideoSettings};
 use crate::time::Seconds;
 
@@ -155,6 +156,17 @@ impl Document {
         fps: Option<Seconds>,
         video: Option<VideoSettings>,
     ) -> Result<u32, ProjectError> {
+        self.add_sequence_with_preset(name, fps, video, None)
+    }
+
+    /// Add an empty sequence with an explicit default export tier (not active).
+    pub fn add_sequence_with_preset(
+        &mut self,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
+    ) -> Result<u32, ProjectError> {
         if fps.is_some_and(|fps| fps <= Seconds::from_integer(0)) {
             return Err(ProjectError::NonPositiveFps(
                 self.project.next_sequence_id()?,
@@ -166,7 +178,9 @@ impl Document {
         {
             return Err(ProjectError::ZeroCanvas(self.project.next_sequence_id()?));
         }
-        let id = self.project.add_sequence(name, fps, video)?;
+        let id = self
+            .project
+            .add_sequence_with_preset(name, fps, video, preset)?;
         self.histories.ensure(id);
         self.project.bump_revision();
         Ok(id)
@@ -185,15 +199,54 @@ impl Document {
         fps: Option<Seconds>,
         video: Option<VideoSettings>,
     ) -> Result<u32, ProjectError> {
+        self.derive_sequence_with_preset(from, name, fps, video, None)
+    }
+
+    /// Copy a sequence snapshot, overriding the copied default export tier
+    /// when `preset` is present (not active).
+    pub fn derive_sequence_with_preset(
+        &mut self,
+        from: u32,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
+    ) -> Result<u32, ProjectError> {
         if fps.is_some_and(|fps| fps <= Seconds::from_integer(0)) {
             return Err(ProjectError::NonPositiveFps(
                 self.project.next_sequence_id()?,
             ));
         }
-        let id = self.project.derive_sequence(from, name, fps, video)?;
+        let id = self
+            .project
+            .derive_sequence_with_preset(from, name, fps, video, preset)?;
         self.histories.ensure(id);
         self.project.bump_revision();
         Ok(id)
+    }
+
+    /// Set a sequence's default export tier. A settings write like
+    /// `add_sequence` (revision bump, `manual_edits`, no undo entry); a no-op
+    /// changes nothing.
+    pub fn set_export_preset(
+        &mut self,
+        id: u32,
+        preset: ExportPreset,
+    ) -> Result<String, ProjectError> {
+        let name = self
+            .project
+            .sequence(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?
+            .name
+            .clone();
+        if self.project.set_export_preset(id, preset)? {
+            self.project.bump_manual_edits_on(id);
+            self.project.bump_revision();
+        }
+        Ok(format!(
+            "sequence #{id} {name} export preset {}",
+            preset.label()
+        ))
     }
 
     /// Consume the document, returning the project and every stack.

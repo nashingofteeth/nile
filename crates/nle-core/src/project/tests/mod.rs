@@ -10,6 +10,7 @@ use crate::annotation::{Anchor, AnnotationKind, SourceRef};
 use crate::edit::{self, EditError, History};
 use crate::expect::Expectation;
 use crate::group::MediaPart;
+use crate::jobs::ExportPreset;
 use crate::media::{RawFormat, RawStream};
 use crate::provenance::Provenance;
 use crate::time::{Seconds, secs_f64};

@@ -11,6 +11,7 @@ use thiserror::Error;
 
 use crate::annotation::Annotation;
 use crate::group::MediaGroup;
+use crate::jobs::ExportPreset;
 use crate::media::RawProbe;
 use crate::time::{Seconds, format_seconds, rational_ser};
 use crate::timeline::{Timeline, TimelineError, TrackKind};
@@ -41,8 +42,9 @@ pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 /// crop keyframes; v17 adds the `expectation` annotation payload (a typed
 /// check a render must satisfy) and the CLI that writes and runs it;
 /// v18 adds per-sequence audio-post settings (loudness normalization and
-/// programme fades); v19 adds the subject-box analysis check payload.
-pub const PROJECT_VERSION: u32 = 19;
+/// programme fades); v19 adds the subject-box analysis check payload;
+/// v20 adds the per-sequence default export preset.
+pub const PROJECT_VERSION: u32 = 20;
 
 /// Everything that can make a project file or edit invalid.
 #[derive(Debug, Error)]
@@ -298,6 +300,10 @@ pub struct Sequence {
     /// Loudness/fade treatment of the mixed programme. Off/zero by default.
     #[serde(default)]
     pub audio: AudioSettings,
+    /// The default quality tier this sequence renders at. An explicit
+    /// `--preset` still wins; missing reads as balanced.
+    #[serde(default)]
+    pub export_preset: ExportPreset,
     /// The stored playhead for this sequence.
     #[serde(default, with = "rational_ser")]
     pub playhead: Seconds,
@@ -305,7 +311,7 @@ pub struct Sequence {
 
 impl Sequence {
     /// A root sequence with an empty timeline, no fps/video yet, default
-    /// audio post and the playhead at zero.
+    /// audio post/export preset and the playhead at zero.
     pub fn new(id: u32, name: impl Into<String>) -> Self {
         Self {
             id,
@@ -316,6 +322,7 @@ impl Sequence {
             video: None,
             timeline: Timeline::new(),
             audio: AudioSettings::default(),
+            export_preset: ExportPreset::default(),
             playhead: Seconds::from_integer(0),
         }
     }
