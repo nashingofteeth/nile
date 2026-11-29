@@ -204,6 +204,8 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
     let sub = f.positional().ok_or_else(|| {
         ParseError::Invalid(
             "usage: :annotation add TEXT (--asset N | --group N) --time T | \
+                 :annotation add TEXT --timeline [--at T] | \
+                 :annotation add --marker [TEXT] --timeline [--at T] | \
                  :annotation add --expect CHECK --timeline [--at T] | \
                  :annotation ls | :annotation check --report FILE | \
                  :annotation rm N | :annotation resolve N"
@@ -213,13 +215,56 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
     match sub.as_str() {
         "add" => {
             let expect_check = f.take("expect");
+            let marker = f.take_opt("marker");
             let text = f.positional();
+            if marker.is_some() && (expect_check.is_some() || text.is_some()) {
+                return Err(ParseError::Invalid(
+                    ":annotation add --marker takes an optional TITLE; do not also pass \
+                     TEXT or --expect"
+                        .to_string(),
+                ));
+            }
+            if let Some(title) = marker {
+                let timeline = f.take_bool("timeline");
+                if !timeline {
+                    return Err(ParseError::Invalid(
+                        ":annotation add --marker needs --timeline (a chapter is a timeline point)"
+                            .to_string(),
+                    ));
+                }
+                // Take every source flag before deciding: a short-circuit
+                // would leave the second offender in the bag and `finish`
+                // would report "unknown option" instead of the real rule.
+                let asset = f.take("asset");
+                let group = f.take("group");
+                let time = f.take("time");
+                if asset.is_some() || group.is_some() || time.is_some() {
+                    return Err(ParseError::Invalid(
+                        ":annotation add --marker is a timeline point — drop --asset/--group/--time"
+                            .to_string(),
+                    ));
+                }
+                let at = opt_time(f, "at")?.or(d.at).ok_or_else(|| {
+                    ParseError::Invalid(":annotation add --marker needs --at T".to_string())
+                })?;
+                let to = opt_time(f, "to")?;
+                let track = parse_track(f, d)?;
+                f.finish(
+                    ":annotation add --marker [TEXT] --timeline [--at T] [--to T] [--track N]",
+                )?;
+                return Ok(Action::AnnotationAddAt {
+                    track,
+                    at,
+                    to,
+                    kind: AnnotationKind::marker(title.as_deref().unwrap_or_default()),
+                });
+            }
+            let timeline = f.take_bool("timeline");
             if expect_check.is_some() && text.is_some() {
                 return Err(ParseError::Invalid(
                     ":annotation add takes TEXT or --expect CHECK, not both".to_string(),
                 ));
             }
-            let timeline = f.take_bool("timeline");
             if let Some(check) = expect_check {
                 if !timeline {
                     return Err(ParseError::Invalid(
@@ -258,7 +303,9 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                 });
             }
             let text = text.ok_or_else(|| {
-                ParseError::Invalid(":annotation add needs TEXT (or --expect CHECK)".to_string())
+                ParseError::Invalid(
+                    ":annotation add needs TEXT (or --expect CHECK/--marker)".to_string(),
+                )
             })?;
             if timeline {
                 // `--asset`/`--group` select a check's subject; a note

@@ -46,6 +46,9 @@ entry, and edits still take an explicit `--at`.
 - **A track or pool change leaves the playhead put** (`reanchors`): it doesn't
   move the active track's media, and `track rm` re-indexes — an anchor taken
   against the old active track would resolve against the wrong one.
+- **`:marker next|prev` are explicit seeks.** They land on a marker's resolved
+  start, persist through `persist_playhead`, and write no history entry; a
+  miss leaves the playhead (and the file) untouched.
 - **Compare the playhead in frames, not floats.** The live position and the
   stored rational come from different computation paths and can differ in the
   last ulp — a float diff re-triggers the transport flush forever

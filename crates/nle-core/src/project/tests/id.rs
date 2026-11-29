@@ -79,7 +79,7 @@ fn validate_refuses_every_id_at_the_u32_ceiling() {
     let mut p = sample_project();
     p.add_annotation(
         1,
-        AnnotationKind::Marker,
+        AnnotationKind::Marker { text: None },
         Anchor::Source {
             source: SourceRef::Asset { id: 1 },
             time: Seconds::from_integer(0),
@@ -205,7 +205,7 @@ fn the_last_ordinary_id_validates_and_allocation_stops_before_the_reserved_max()
         .expect("asset");
     p.add_annotation(
         1,
-        AnnotationKind::Marker,
+        AnnotationKind::Marker { text: None },
         Anchor::Source {
             source: SourceRef::Asset { id: asset },
             time: Seconds::from_integer(0),
@@ -323,7 +323,7 @@ fn exhausted_allocators_refuse_before_changing_the_project() {
             probe_report("10", 320, 240, "30/1", false),
         )
         .expect("asset");
-    let marker = || AnnotationKind::Marker;
+    let marker = || AnnotationKind::Marker { text: None };
     let anchor = || Anchor::Source {
         source: SourceRef::Asset { id: asset },
         time: Seconds::from_integer(0),

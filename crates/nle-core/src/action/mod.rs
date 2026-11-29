@@ -471,7 +471,7 @@ pub fn sample_actions() -> Vec<Action> {
             track: 0,
             at: 1.0,
             to: None,
-            kind: AnnotationKind::Marker,
+            kind: AnnotationKind::Marker { text: None },
         },
         Action::CropKey {
             track: 0,

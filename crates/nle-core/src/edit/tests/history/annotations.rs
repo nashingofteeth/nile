@@ -65,7 +65,7 @@ fn annotation_history_refuses_when_the_list_changed_outside() {
     h.add_annotation(
         &mut p,
         1,
-        AnnotationKind::Marker,
+        AnnotationKind::Marker { text: None },
         Anchor::Source {
             source: SourceRef::Asset { id: 1 },
             time: Seconds::from_integer(0),
@@ -93,7 +93,7 @@ fn a_timeline_annotation_follows_a_ripple_and_undo() {
         .add_annotation(
             &mut p,
             1,
-            AnnotationKind::Marker,
+            AnnotationKind::Marker { text: None },
             Anchor::Timeline {
                 start: point(Seconds::new(3, 2)),
                 end: point(Seconds::new(3, 2)),
@@ -133,7 +133,7 @@ fn a_split_reanchors_and_a_delete_drops_the_annotation_undoably() {
         .add_annotation(
             &mut p,
             1,
-            AnnotationKind::Marker,
+            AnnotationKind::Marker { text: None },
             Anchor::Timeline {
                 start: point(Seconds::new(5, 2)),
                 end: point(Seconds::new(5, 2)),
@@ -185,7 +185,7 @@ fn a_track_change_refuses_when_annotations_changed_outside() {
     h.add_annotation(
         &mut p,
         1,
-        AnnotationKind::Marker,
+        AnnotationKind::Marker { text: None },
         Anchor::Timeline {
             start: ClipPoint {
                 clip: 1,

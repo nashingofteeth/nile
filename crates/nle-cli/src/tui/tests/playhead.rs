@@ -606,7 +606,7 @@ fn non_reanchoring_actions_leave_the_playhead_put() {
                 source: SourceRef::Asset { id: 1 },
                 time: Seconds::from_integer(0),
             },
-            kind: AnnotationKind::Marker,
+            kind: AnnotationKind::Marker { text: None },
         };
         assert!(
             run_action(app, &FakeMpv::new(), &added),
@@ -666,13 +666,13 @@ fn non_reanchoring_actions_leave_the_playhead_put() {
                 source: SourceRef::Asset { id: 1 },
                 time: Seconds::from_integer(0),
             },
-            kind: AnnotationKind::Marker,
+            kind: AnnotationKind::Marker { text: None },
         }),
         ("annotation add at", |_| Action::AnnotationAddAt {
             track: 0,
             at: 1.0,
             to: None,
-            kind: AnnotationKind::Marker,
+            kind: AnnotationKind::Marker { text: None },
         }),
         ("annotation remove", remove_annotation),
         ("annotation resolve", resolve_annotation),

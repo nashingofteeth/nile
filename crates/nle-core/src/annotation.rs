@@ -30,11 +30,12 @@ pub struct Annotation {
 }
 
 impl Annotation {
-    /// The note text, if this is a note.
+    /// The note or chapter text, if this annotation carries one.
     pub fn text(&self) -> Option<&str> {
         match &self.kind {
             AnnotationKind::Note { text } => Some(text),
-            AnnotationKind::Marker | AnnotationKind::Expectation { .. } => None,
+            AnnotationKind::Marker { text } => text.as_deref(),
+            AnnotationKind::Expectation { .. } => None,
         }
     }
 
@@ -42,14 +43,14 @@ impl Annotation {
     pub fn label(&self) -> &'static str {
         match self.kind {
             AnnotationKind::Note { .. } => "note",
-            AnnotationKind::Marker => "marker",
+            AnnotationKind::Marker { .. } => "marker",
             AnnotationKind::Expectation { .. } => "expect",
         }
     }
 }
 
 /// What the annotation says. The payload lives in the variant, so a note
-/// cannot exist without text and a marker cannot carry stray text.
+/// cannot exist without text and a marker carries at most a chapter title.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AnnotationKind {
@@ -58,13 +59,30 @@ pub enum AnnotationKind {
         /// The note's text.
         text: String,
     },
-    /// A nameless point marker.
-    Marker,
+    /// A point marker. It becomes a chapter when it carries a title; the
+    /// optional text keeps existing nameless markers byte-identical.
+    Marker {
+        /// Chapter title, or `None` for a bare marker.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
     /// A check a finished render must satisfy (see [`crate::expect`]).
     Expectation {
         /// The typed check.
         expect: Expectation,
     },
+}
+
+impl AnnotationKind {
+    /// A point marker from raw user text: trimmed, with a blank title becoming
+    /// a bare marker. The CLI, `:cmd` and the TUI all build through here so
+    /// they cannot disagree on what "no title" means.
+    pub fn marker(title: &str) -> Self {
+        let title = title.trim();
+        Self::Marker {
+            text: (!title.is_empty()).then(|| title.to_string()),
+        }
+    }
 }
 
 /// Where the annotation points.
@@ -327,7 +345,7 @@ mod tests {
         let source = Annotation {
             id: 9,
             sequence: 1,
-            kind: AnnotationKind::Marker,
+            kind: AnnotationKind::Marker { text: None },
             anchor: Anchor::Source {
                 source: SourceRef::Asset { id: 1 },
                 time: s(2),

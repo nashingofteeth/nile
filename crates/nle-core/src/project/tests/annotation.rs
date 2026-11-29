@@ -264,7 +264,7 @@ fn annotations_guard_the_asset_and_group_they_anchor_to() {
     let id = p
         .add_annotation(
             1,
-            AnnotationKind::Marker,
+            AnnotationKind::Marker { text: None },
             Anchor::Source {
                 source: SourceRef::Asset { id: used },
                 time: Seconds::from_integer(0),
@@ -293,7 +293,7 @@ fn annotations_guard_the_asset_and_group_they_anchor_to() {
     let group_annotation = p
         .add_annotation(
             1,
-            AnnotationKind::Marker,
+            AnnotationKind::Marker { text: None },
             Anchor::Source {
                 source: SourceRef::Group { id: group },
                 time: Seconds::from_integer(1),

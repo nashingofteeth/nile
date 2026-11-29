@@ -391,6 +391,7 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                 to,
                 track,
                 expect,
+                marker,
                 tolerance_frames,
                 max_move,
                 no_hold_size,
@@ -430,6 +431,30 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                 if text.is_some() && expect.is_some() {
                     return Err("use TEXT or --expect, not both".to_string());
                 }
+                if let Some(title) = marker {
+                    if !*timeline {
+                        return Err(
+                            "--marker needs --timeline (a chapter is a timeline point)".to_string()
+                        );
+                    }
+                    if text.is_some() || expect.is_some() {
+                        return Err("use --marker TITLE or TEXT/--expect, not both".to_string());
+                    }
+                    if asset.is_some() || group.is_some() || time.is_some() {
+                        return Err("--marker is a timeline point — drop \
+                             --asset/--group/--time"
+                            .to_string());
+                    }
+                    let at = at
+                        .as_deref()
+                        .ok_or("annotation add --marker needs --at TIME")?;
+                    return Ok(Action::AnnotationAddAt {
+                        track: cli_index(*track, "--track")?,
+                        at: cli_time(at)?,
+                        to: to.as_deref().map(cli_time).transpose()?,
+                        kind: nle_core::AnnotationKind::marker(title),
+                    });
+                }
                 let expect = expect
                     .map(|check| {
                         expect_from_args(ExpectArgs {
@@ -468,7 +493,7 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                 }
                 let text = text
                     .as_deref()
-                    .ok_or("annotation add needs TEXT (or --expect CHECK)")?;
+                    .ok_or("annotation add needs TEXT (or --expect CHECK/--marker)")?;
                 if *timeline {
                     // A note is anchored to the timeline; `--asset`/`--group`
                     // select a check's subject, so carrying them would

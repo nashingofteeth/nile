@@ -148,6 +148,31 @@ fn rejects_other_versions() {
 }
 
 #[test]
+fn a_v20_chapter_title_is_rejected_not_misread() {
+    // v21 added the optional marker title. An older binary reading a v21
+    // file would drop the title on its next save, so the file is rejected by
+    // version instead; this pins the reason for the bump.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    // Start from a complete current project so the only mismatch is the
+    // version: `load` parses first and checks the version before validating.
+    let mut value = serde_json::to_value(Project::new()).unwrap();
+    value["version"] = serde_json::json!(20);
+    value["annotations"] = serde_json::json!([{
+        "id": 1,
+        "sequence": 1,
+        "kind": {"kind": "marker", "text": "Intro"},
+        "anchor": {"on": "source", "source": {"of": "asset", "id": 1}, "time": "0/1"},
+        "provenance": {"actor": "Human", "at": 0}
+    }]);
+    std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+    assert!(matches!(
+        Project::load(&path),
+        Err(ProjectError::Version(20))
+    ));
+}
+
+#[test]
 fn version_error_names_the_supported_version() {
     let msg = ProjectError::Version(1).to_string();
     // The message must name the version THIS build reads (the constant),

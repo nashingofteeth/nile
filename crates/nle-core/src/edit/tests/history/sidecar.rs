@@ -245,7 +245,7 @@ fn a_timeline_annotation_track_change_round_trips_through_the_sidecar() {
         .add_annotation(
             &mut p,
             1,
-            AnnotationKind::Marker,
+            AnnotationKind::Marker { text: None },
             Anchor::Timeline {
                 start: point(Seconds::new(5, 2)),
                 end: point(Seconds::new(5, 2)),
