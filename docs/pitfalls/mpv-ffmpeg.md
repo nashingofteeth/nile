@@ -139,8 +139,9 @@ just no longer drags the audio clock with it.
   (`*den/num`) so the split and whole passes share one slope, and wrap both
   the raw and clamped expressions in `round(...)`: an endpoint one ulp below
   the whole pass's integer pixel (`7.999999999999998`) is otherwise truncated
-  by `crop` to the previous pixel. The right half of a cut still re-bases its
-  head from an f64 sample, so post-cut frames can remain one ulp off.
+  by `crop` to the previous pixel. The right half of a cut also re-bases its
+  head, and the planner samples that window in exact rationals, so the key is
+  on the authored line; the shortened ramp itself is still f64.
   Static crops/scale/offset do not use this formatter.
 
 - Export retimes with `setpts=(PTS-STARTPTS)/speed` + `atempo` (chained

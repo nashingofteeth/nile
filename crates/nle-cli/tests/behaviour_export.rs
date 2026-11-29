@@ -271,17 +271,13 @@ fn testsrc_ramp(s: &Sandbox, name: &str, rate: u32) {
 
 /// A left cut keeps the authored key list, so its passes use the same
 /// expression as the un-cut clip. Every pre-cut frame must then match, even
-/// with a half-integer authoring value (`--x 42.5`). One frame well inside
-/// the right half guards the re-based head too: it shares the same authored
-/// slope, so a right-half regression (truncated keys or a compressed pass)
-/// shows up as a PSNR drop.
-fn assert_split_frames_match(
-    s: &Sandbox,
-    whole: &str,
-    split: &str,
-    cut_frame: i64,
-    after_frame: i64,
-) {
+/// with a half-integer authoring value (`--x 42.5`).
+///
+/// The right half re-bases its head onto the cut. The head sample is taken
+/// from the pass in exact rationals, so the re-based key stays on the authored
+/// line: for the cut under test, every post-cut frame is pixel-identical to
+/// the un-cut render. Other cuts still ramp in f64 (see the crop notes).
+fn assert_split_frames_match(s: &Sandbox, whole: &str, split: &str, cut_frame: i64) {
     let whole_frames = s.frame_count(whole);
     assert_eq!(
         s.frame_count(split),
@@ -296,15 +292,18 @@ fn assert_split_frames_match(
              got {psnr:.2} dB"
         );
     }
-    let psnr = frame_psnr(s, whole, split, after_frame);
-    assert!(
-        psnr >= 60.0,
-        "frame {after_frame} inside the right half must match, got {psnr:.2} dB"
-    );
+    for frame in cut_frame..whole_frames {
+        let psnr = frame_psnr(s, whole, split, frame);
+        assert!(
+            psnr == f64::INFINITY,
+            "frame {frame} inside the right half must be identical to the \
+             un-cut render, got {psnr:.2} dB"
+        );
+    }
 }
 
 #[test]
-fn a_split_keeps_every_pre_cut_frame_at_30fps() {
+fn a_split_matches_the_uncut_render_at_30fps() {
     let s = Sandbox::new();
     testsrc_ramp(&s, "ramp30.mp4", 30);
     s.ok(&["init", "--force"]);
@@ -320,11 +319,11 @@ fn a_split_keeps_every_pre_cut_frame_at_30fps() {
     s.ok(&["export", "-o", "whole30.mp4", "--crf", "0"]);
     s.ok(&["split", "--at", "1.6"]);
     s.ok(&["export", "-o", "split30.mp4", "--crf", "0"]);
-    assert_split_frames_match(&s, "whole30.mp4", "split30.mp4", 48, 54);
+    assert_split_frames_match(&s, "whole30.mp4", "split30.mp4", 48);
 }
 
 #[test]
-fn a_split_keeps_every_pre_cut_frame_at_24fps() {
+fn a_split_matches_the_uncut_render_at_24fps() {
     let s = Sandbox::new();
     testsrc_ramp(&s, "ramp24.mp4", 24);
     s.ok(&["init", "--force"]);
@@ -342,8 +341,8 @@ fn a_split_keeps_every_pre_cut_frame_at_24fps() {
     s.ok(&["export", "-o", "whole24.mp4", "--crf", "0"]);
     s.ok(&["split", "--at", "1.6"]);
     s.ok(&["export", "-o", "split24.mp4", "--crf", "0"]);
-    // 1.6 s snaps to frame 38 at 24 fps; frame 42 is inside the right pass.
-    assert_split_frames_match(&s, "whole24.mp4", "split24.mp4", 38, 42);
+    // 1.6 s snaps to frame 38 at 24 fps; the right half starts there.
+    assert_split_frames_match(&s, "whole24.mp4", "split24.mp4", 38);
 }
 
 #[test]

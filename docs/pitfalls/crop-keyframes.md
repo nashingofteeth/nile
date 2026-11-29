@@ -39,8 +39,17 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   uses the same expressions as the un-cut clip and matches it frame for frame,
   including half-integer authored values like `--x 42.5`. The *right* half
   re-bases (drops keys at/before the cut, shifts the rest, samples the cut
-  window as the key at 0); its f64 head sample can still be one ulp off the
-  whole expression.
+  window as the key at 0). That sample is computed as an exact rational, not
+  an f64 round-trip: `CropPass::window_at` evaluates the affine window over
+  the f64 endpoints as rationals and converts to f64 once (correctly rounded
+  when the reduced pair fits 53 bits, as in the 24/30 fps batteries), so the
+  re-based key stays on the authored line and the tested splits match the
+  un-cut render frame for frame
+  (`a_right_rebase_keeps_the_cut_window_and_the_authored_line`,
+  `a_split_matches_the_uncut_render_at_30fps/24fps`). The renderer still
+  evaluates the shortened pass's ramp in f64, so a *different* cut can still
+  land a half-pixel differently; the battery pins the documented cuts, not
+  every possible one.
 - **A keyed crop is alone.** Adding another effect to the clip is refused
   (`KeyedCropExclusive`), and so is a transition beside it
   (`KeyedCropTransition`); the renderer repeats the refusal as a backstop.
