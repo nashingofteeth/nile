@@ -21,8 +21,9 @@ export.
   script removes this directory on success, so the sandbox ends with one demo.
 
 `demo.sh` and `scripts/check.sh` refuse to start while
-`demo-sandbox/nile.json` has a live `nile serve` owner; a TUI attached to it
-counts. The guard (`scripts/refuse-live-session`) reads the PID in
+`demo-sandbox/nile.json` has a live session owner; both `nile serve` and a
+standalone `nile edit` take the lock, and a TUI attached to a server counts
+through it. The guard (`scripts/refuse-live-session`) reads the PID in
 `.nile/nile/serve.lock`; a dead PID is a stale lock and does not block. Quit
 the TUI/server before running the gate.
 

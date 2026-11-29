@@ -93,8 +93,9 @@ visual-mode and viewport diagnostics. A longer tail keeps zoom/pan meaningful.
 
 Media generation is cached by `demo-sandbox/.demo-media`. Regression fixtures
 run under `demo-sandbox/checks/` and are removed on success, so the sandbox
-always ends with one demo project. A run refuses while a live `nile serve` (or
-a TUI attached to it) owns that project — quit the session first. Add new
+always ends with one demo project. A run refuses while a live `nile serve`, a
+standalone TUI, or a TUI attached to the server owns that project — quit the
+session first. Add new
 feature coverage there rather than creating another demo project or another
 top-level export. Maintenance notes: [docs/demo.md](docs/demo.md).
 
@@ -102,7 +103,8 @@ top-level export. Maintenance notes: [docs/demo.md](docs/demo.md).
 
 Run `nile edit`. If `nile serve` is live for this project, the TUI attaches to
 its socket and sends edits through the protocol; without a server it opens the
-file directly. Attached mode keeps the server as the single writer: agent
+file directly and owns the session lock, so a second TUI or `nile serve`
+refuses until it exits. Attached mode keeps the server as the single writer: agent
 edits arrive on the next poll, `:import` uses `media.add`, and
 `:add`/`:detect`/`:edl-import`/`:otio-import` are refused until the server is
 stopped. The timeline panel shows one row per track; navigation and edits
@@ -601,7 +603,8 @@ then switch to it:
 `action.preview` additionally returns a structural `diff` and clamp
 `warnings`; `action.apply` returns the plain outcome. The wire is pre-1.0 and
 may change. In socket mode one server is the single writer for the project;
-one-shot CLI edits are still file-based and should not run alongside it.
+one-shot CLI edits are still file-based and should not run alongside it (a
+standalone TUI adopts them, but a second TUI or server refuses its lock).
 Piping requests into bare `nile serve` now blocks waiting for the socket; add
 `--stdio` for a pipe. In `--stdio` mode `stdout` is protocol-only; logs go to
 stderr or `NLE_LOG` in both modes. The full contract, including the error
@@ -622,7 +625,7 @@ video/
     └── nile/
         ├── history.json
         ├── session.sock   # live serve socket (present while serving)
-        ├── serve.lock     # startup single-writer lock
+        ├── serve.lock     # single writer: serve or a standalone TUI
         ├── clipboard.json
         ├── view.json      # zoom, scroll, active track, pool source marks
         ├── analysis/

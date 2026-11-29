@@ -344,6 +344,8 @@ then listens on `.nile/<stem>/session.sock` (or one stdin/stdout connection
 with `--stdio`). It is a **single-writer** interface: a `serve.lock` beside
 the socket serializes startup, one server owns the socket, a second server
 refuses, and multiple client connections are serialized through one handler.
+A standalone local TUI (`nile edit` with no live socket) takes the same lock
+through `session/lock.rs`; a TUI attached to a server does not take a second.
 Socket mode binds and takes the lock **before** the handler is built, so a
 refused second server cannot recover the job queue or spawn a dispatcher.
 `--stdio` has no singleton gate (tests and pipes use separate projects).

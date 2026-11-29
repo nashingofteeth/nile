@@ -754,7 +754,8 @@ existing renders in `fixtures/`.
 
 - M7 GUI.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
-  `serve.lock`; a standalone TUI has no lock and is not detected.
+  `serve.lock`; a standalone local TUI now takes the same lock, so it is
+  detected too (a remote TUI still uses its server's lock).
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 249 lines against its 250 budget; keep it there.

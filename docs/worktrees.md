@@ -67,7 +67,9 @@ subagents, one worktree per agent; merge only with explicit approval.
   iteration gate, not a substitute. It adds the release build and `demo.sh`
   but skips `scripts/install.sh` — that would `cargo install` the worktree
   binary into `~/.cargo/bin` and repoint the global `nile`/`nle`. `demo.sh`
-  still uses the worktree's `target/release/nile`.
+  still uses the worktree's `target/release/nile`. A live `nile serve` or
+  standalone `nile edit` in the worktree owns `demo-sandbox` and makes the
+  gate's `refuse-live-session` step fail until it exits.
 - The main checkout keeps running the full gate (with install) before a merge.
 - A debug target is ~1–3 GB (more with release); remove the tree after merge to
   reclaim it.
