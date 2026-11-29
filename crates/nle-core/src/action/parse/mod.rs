@@ -3,7 +3,7 @@
 
 use super::{Action, Edge};
 
-pub use annotation::{ExpectArgs, expect_from_args};
+pub use annotation::{AnnotationAddArgs, ExpectArgs, annotation_add, expect_from_args};
 pub use effect::{EFFECT_USAGE, EffectArgs, effect_from_args};
 pub use media::TRACK_USAGE;
 
@@ -262,6 +262,12 @@ impl Flags {
     pub fn take_opt(&mut self, name: &str) -> Option<Option<String>> {
         let i = self.opts.iter().position(|(n, _)| n == name)?;
         Some(self.opts.remove(i).1)
+    }
+
+    /// Whether `--name` was supplied, without removing it. Used when a
+    /// conflict must be named before the value is parsed.
+    pub fn has(&self, name: &str) -> bool {
+        self.opts.iter().any(|(n, _)| n == name)
     }
 
     /// Every occurrence of a repeatable flag (`--map A=B --map C=D`).

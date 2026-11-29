@@ -6,10 +6,132 @@
 
 use crate::annotation::{Anchor, AnnotationKind, SourceRef};
 use crate::expect::Expectation;
+use crate::time::Seconds;
 
 use super::super::Action;
 use super::values::{opt_f64, opt_i64, opt_time, opt_u32, parse_exact, parse_track};
 use super::{Flags, ParseDefaults, ParseError};
+
+/// The typed inputs of `annotation add`, after a front-end parsed its flags.
+///
+/// Clap and `:cmd` spell the flags differently but decide the same thing:
+/// which note/marker/expectation form was asked for, and which combinations
+/// are refused. Both build this struct and call [`annotation_add`], so the
+/// rules and their messages cannot drift.
+#[derive(Debug, Clone, Default)]
+pub struct AnnotationAddArgs {
+    /// Note text, or `None` with `--expect`/`--marker`.
+    pub text: Option<String>,
+    /// Source asset id for a source note or a check subject.
+    pub asset: Option<u32>,
+    /// Media group id for a source note or a check subject.
+    pub group: Option<u32>,
+    /// Parsed source time for a source-anchored note.
+    pub source_time: Option<Seconds>,
+    /// Whether the annotation is timeline-anchored.
+    pub timeline: bool,
+    /// Timeline position, already defaulted by the front-end.
+    pub at: Option<f64>,
+    /// Timeline range end.
+    pub to: Option<f64>,
+    /// Zero-based track index, already defaulted by the front-end.
+    pub track: usize,
+    /// `Some` when `--marker` was given; an empty string is a bare marker.
+    pub marker: Option<String>,
+    /// Parsed expectation, when `--expect` was given.
+    pub expect: Option<Expectation>,
+}
+
+/// Decide one `annotation add` from typed inputs.
+///
+/// The branches are exclusive in this order: marker, expectation, timeline
+/// note, source note. Each refusal names the flag that caused it.
+pub fn annotation_add(a: AnnotationAddArgs) -> Result<Action, ParseError> {
+    let AnnotationAddArgs {
+        text,
+        asset,
+        group,
+        source_time,
+        timeline,
+        at,
+        to,
+        track,
+        marker,
+        expect,
+    } = a;
+    if let Some(marker) = marker {
+        if !timeline {
+            return Err(invalid(
+                "--marker needs --timeline (a chapter is a timeline point)",
+            ));
+        }
+        if text.is_some() || expect.is_some() {
+            return Err(invalid("use --marker TITLE or TEXT/--expect, not both"));
+        }
+        if asset.is_some() || group.is_some() || source_time.is_some() {
+            return Err(invalid(
+                "--marker is a timeline point — drop --asset/--group/--time",
+            ));
+        }
+        let at = at.ok_or_else(|| invalid("annotation add --marker needs --at TIME"))?;
+        return Ok(Action::AnnotationAddAt {
+            track,
+            at,
+            to,
+            kind: AnnotationKind::marker(&marker),
+        });
+    }
+    if let Some(expect) = expect {
+        if text.is_some() {
+            return Err(invalid("use TEXT or --expect, not both"));
+        }
+        if !timeline {
+            return Err(invalid("--expect needs --timeline (a render span)"));
+        }
+        let at = at.ok_or_else(|| invalid("annotation add --timeline needs --at TIME"))?;
+        return Ok(Action::AnnotationAddAt {
+            track,
+            at,
+            to,
+            kind: AnnotationKind::Expectation { expect },
+        });
+    }
+    let text =
+        text.ok_or_else(|| invalid("annotation add needs TEXT (or --expect CHECK/--marker)"))?;
+    if timeline {
+        if asset.is_some() || group.is_some() {
+            return Err(invalid(
+                "annotation add --timeline cannot carry --asset/--group — \
+                 drop them, or use --expect for a check",
+            ));
+        }
+        let at = at.ok_or_else(|| invalid("annotation add --timeline needs --at TIME"))?;
+        return Ok(Action::AnnotationAddAt {
+            track,
+            at,
+            to,
+            kind: AnnotationKind::Note { text },
+        });
+    }
+    let source = match (asset, group) {
+        (Some(id), None) => SourceRef::Asset { id },
+        (None, Some(id)) => SourceRef::Group { id },
+        _ => {
+            return Err(invalid(
+                "annotation add needs exactly one of --asset N or --group N",
+            ));
+        }
+    };
+    let time = source_time.ok_or_else(|| invalid("annotation add needs --time T (source time)"))?;
+    Ok(Action::AnnotationAdd {
+        anchor: Anchor::Source { source, time },
+        kind: AnnotationKind::Note { text },
+    })
+}
+
+fn invalid(message: impl Into<String>) -> ParseError {
+    ParseError::Invalid(message.into())
+}
 
 /// The parameters of an `--expect` call, before the check kind picks which of
 /// them apply. Shared by the CLI and the `:cmd` grammar so a new flag cannot
@@ -199,6 +321,20 @@ const ANNOTATION_EXPECT_USAGE: &str = "usage: :annotation add --expect cam|crop-
      [--min-coverage F] [--transcript NAME] [--product HASH] [--label NAME] \
      [--subject-id ID] [--min-confidence F] [--black] [--min-frames N]";
 
+/// The usage line for the form the caller asked for, so a leftover flag is
+/// named against the right grammar.
+fn add_usage(has_marker: bool, has_expect: bool, timeline: bool) -> &'static str {
+    if has_marker {
+        ":annotation add --marker [TEXT] --timeline [--at T] [--to T] [--track N]"
+    } else if has_expect {
+        ANNOTATION_EXPECT_USAGE
+    } else if timeline {
+        ":annotation add TEXT --timeline [--at T] [--to T] [--track N]"
+    } else {
+        ":annotation add TEXT (--asset N | --group N) --time T"
+    }
+}
+
 /// Parse `:annotation …` into an [`Action`].
 pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
     let sub = f.positional().ok_or_else(|| {
@@ -215,66 +351,39 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
     match sub.as_str() {
         "add" => {
             let expect_check = f.take("expect");
-            let marker = f.take_opt("marker");
+            let has_expect = expect_check.is_some();
+            let marker = f.take_opt("marker").map(|title| title.unwrap_or_default());
             let text = f.positional();
-            if marker.is_some() && (expect_check.is_some() || text.is_some()) {
+            // Keep the pre-refactor refusal order: the marker/expect/text
+            // conflict is named before a missing `--timeline`, and
+            // `--expect` is not parsed (which can fail) until the form is
+            // known. The shared decision runs after extraction; these guards
+            // only preserve which error a combined invalid input reports.
+            if marker.is_some() && (has_expect || text.is_some()) {
                 return Err(ParseError::Invalid(
                     ":annotation add --marker takes an optional TITLE; do not also pass \
                      TEXT or --expect"
                         .to_string(),
                 ));
             }
-            if let Some(title) = marker {
-                let timeline = f.take_bool("timeline");
-                if !timeline {
-                    return Err(ParseError::Invalid(
-                        ":annotation add --marker needs --timeline (a chapter is a timeline point)"
-                            .to_string(),
-                    ));
-                }
-                // Take every source flag before deciding: a short-circuit
-                // would leave the second offender in the bag and `finish`
-                // would report "unknown option" instead of the real rule.
-                let asset = f.take("asset");
-                let group = f.take("group");
-                let time = f.take("time");
-                if asset.is_some() || group.is_some() || time.is_some() {
-                    return Err(ParseError::Invalid(
-                        ":annotation add --marker is a timeline point — drop --asset/--group/--time"
-                            .to_string(),
-                    ));
-                }
-                let at = opt_time(f, "at")?.or(d.at).ok_or_else(|| {
-                    ParseError::Invalid(":annotation add --marker needs --at T".to_string())
-                })?;
-                let to = opt_time(f, "to")?;
-                let track = parse_track(f, d)?;
-                f.finish(
-                    ":annotation add --marker [TEXT] --timeline [--at T] [--to T] [--track N]",
-                )?;
-                return Ok(Action::AnnotationAddAt {
-                    track,
-                    at,
-                    to,
-                    kind: AnnotationKind::marker(title.as_deref().unwrap_or_default()),
-                });
-            }
-            let timeline = f.take_bool("timeline");
-            if expect_check.is_some() && text.is_some() {
+            if has_expect && text.is_some() {
                 return Err(ParseError::Invalid(
                     ":annotation add takes TEXT or --expect CHECK, not both".to_string(),
                 ));
             }
-            if let Some(check) = expect_check {
-                if !timeline {
-                    return Err(ParseError::Invalid(
-                        ":annotation add --expect needs --timeline (a render span)".to_string(),
-                    ));
-                }
-                let args = ExpectArgs {
+            let timeline = f.take_bool("timeline");
+            if has_expect && !timeline {
+                return Err(ParseError::Invalid(
+                    ":annotation add --expect needs --timeline (a render span)".to_string(),
+                ));
+            }
+            let asset = opt_u32(f, "asset")?;
+            let group = opt_u32(f, "group")?;
+            let expect = match expect_check {
+                Some(check) => Some(expect_from_args(ExpectArgs {
                     check,
-                    asset: opt_u32(f, "asset")?,
-                    group: opt_u32(f, "group")?,
+                    asset,
+                    group,
                     tolerance_frames: opt_i64(f, "tolerance-frames")?,
                     max_move_pct_per_sec: opt_f64(f, "max-move")?,
                     no_hold_size: f.take_bool("no-hold-size"),
@@ -287,74 +396,69 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                     min_confidence: opt_f64(f, "min-confidence")?,
                     black: f.take_bool("black"),
                     min_frames: opt_i64(f, "min-frames")?,
-                };
-                let expect = expect_from_args(args)?;
-                let at = opt_time(f, "at")?.or(d.at).ok_or_else(|| {
-                    ParseError::Invalid(":annotation add --timeline needs --at T".to_string())
-                })?;
-                let to = opt_time(f, "to")?;
-                let track = parse_track(f, d)?;
-                f.finish(ANNOTATION_EXPECT_USAGE)?;
-                return Ok(Action::AnnotationAddAt {
-                    track,
-                    at,
-                    to,
-                    kind: AnnotationKind::Expectation { expect },
-                });
-            }
-            let text = text.ok_or_else(|| {
-                ParseError::Invalid(
-                    ":annotation add needs TEXT (or --expect CHECK/--marker)".to_string(),
-                )
-            })?;
-            if timeline {
-                // `--asset`/`--group` select a check's subject; a note
-                // is anchored to the timeline, so carrying them would
-                // silently ignore the flag.
-                let asset = opt_u32(f, "asset")?;
-                let group = opt_u32(f, "group")?;
-                if asset.is_some() || group.is_some() {
-                    return Err(ParseError::Invalid(
-                        ":annotation add --timeline cannot carry --asset/--group — \
-                             drop them, or use --expect for a check"
-                            .to_string(),
-                    ));
-                }
-                let at = opt_time(f, "at")?.or(d.at).ok_or_else(|| {
-                    ParseError::Invalid(":annotation add --timeline needs --at T".to_string())
-                })?;
-                let to = opt_time(f, "to")?;
-                let track = parse_track(f, d)?;
-                f.finish(":annotation add TEXT --timeline [--at T] [--to T] [--track N]")?;
-                return Ok(Action::AnnotationAddAt {
-                    track,
-                    at,
-                    to,
-                    kind: AnnotationKind::Note { text },
-                });
-            }
-            let asset = opt_u32(f, "asset")?;
-            let group = opt_u32(f, "group")?;
-            let source = match (asset, group) {
-                (Some(id), None) => SourceRef::Asset { id },
-                (None, Some(id)) => SourceRef::Group { id },
-                _ => {
-                    return Err(ParseError::Invalid(
-                        ":annotation add needs exactly one of --asset N or --group N".to_string(),
-                    ));
-                }
+                })?),
+                None => None,
             };
-            let time = f
-                .take("time")
-                .ok_or_else(|| {
-                    ParseError::Invalid(":annotation add needs --time T (source time)".to_string())
-                })
-                .and_then(|t| parse_exact(&t))?;
-            f.finish(":annotation add TEXT (--asset N | --group N) --time T")?;
-            Ok(Action::AnnotationAdd {
-                anchor: Anchor::Source { source, time },
-                kind: AnnotationKind::Note { text },
-            })
+            // Name the combination conflicts before any value is parsed, as
+            // the old branches did: `--asset 1 --at bad` is a source-flag
+            // misuse, not a bad time.
+            if marker.is_some() && (asset.is_some() || group.is_some() || f.has("time")) {
+                return Err(ParseError::Invalid(
+                    ":annotation add --marker is a timeline point — drop --asset/--group/--time"
+                        .to_string(),
+                ));
+            }
+            if timeline && marker.is_none() && !has_expect && (asset.is_some() || group.is_some()) {
+                return Err(ParseError::Invalid(
+                    ":annotation add --timeline cannot carry --asset/--group — \
+                     drop them, or use --expect for a check"
+                        .to_string(),
+                ));
+            }
+            // Only a timeline form has an at/to/track; on a source note the
+            // leftover flags must still reach `finish` as unknown options.
+            let (at, to, track) = if timeline {
+                (
+                    opt_time(f, "at")?.or(d.at),
+                    opt_time(f, "to")?,
+                    parse_track(f, d)?,
+                )
+            } else {
+                (None, None, d.track)
+            };
+            // The source note's flag pair is named before `--time` is parsed,
+            // matching the old branch order and its message.
+            if !timeline
+                && marker.is_none()
+                && !has_expect
+                && matches!((asset, group), (Some(_), Some(_)) | (None, None))
+            {
+                return Err(ParseError::Invalid(
+                    ":annotation add needs exactly one of --asset N or --group N".to_string(),
+                ));
+            }
+            // A marker consumes `--time` so the shared decision can say "drop
+            // --asset/--group/--time"; a timeline note leaves it for `finish`.
+            let source_time = if !timeline || marker.is_some() {
+                f.take("time").map(|time| parse_exact(&time)).transpose()?
+            } else {
+                None
+            };
+            let has_marker = marker.is_some();
+            let action = annotation_add(AnnotationAddArgs {
+                text,
+                asset,
+                group,
+                source_time,
+                timeline,
+                at,
+                to,
+                track,
+                marker,
+                expect,
+            })?;
+            f.finish(add_usage(has_marker, has_expect, timeline))?;
+            Ok(action)
         }
         "rm" => {
             let id = f

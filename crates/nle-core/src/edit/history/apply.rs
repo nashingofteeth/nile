@@ -53,18 +53,20 @@ impl History {
             }
             self.warnings.extend(notes);
             self.warnings.extend(dropped);
-            self.push_change(Change::Tracks(TracksChange {
-                sequence,
-                before,
-                after: project.timeline.tracks.clone(),
-                annotations_before: before_annotations,
-                annotations_after,
-                desc: batch.desc,
-                playhead,
-                provenance: self.provenance(),
-            }));
+            self.push_change(
+                project,
+                Change::Tracks(TracksChange {
+                    sequence,
+                    before,
+                    after: project.timeline.tracks.clone(),
+                    annotations_before: before_annotations,
+                    annotations_after,
+                    desc: batch.desc,
+                    playhead,
+                    provenance: self.provenance(),
+                }),
+            );
             project.bump_revision();
-            project.bump_manual_edits();
             return Ok(());
         }
         let track = batch_track(&batch, project)?;
@@ -95,20 +97,22 @@ impl History {
         self.warnings.extend(notes);
         self.warnings.extend(dropped);
         let after = snapshot_track(&project.timeline.tracks[track]);
-        self.push_change(Change::Track(TrackChange {
-            sequence,
-            track,
-            start_frame: 0,
-            before,
-            after,
-            annotations_before: before_annotations,
-            annotations_after,
-            desc: batch.desc,
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::Track(TrackChange {
+                sequence,
+                track,
+                start_frame: 0,
+                before,
+                after,
+                annotations_before: before_annotations,
+                annotations_after,
+                desc: batch.desc,
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
-        project.bump_manual_edits();
         Ok(())
     }
 }

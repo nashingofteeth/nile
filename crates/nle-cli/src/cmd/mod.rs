@@ -6,7 +6,9 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use nle_core::action::{EffectArgs, ExpectArgs, effect_from_args, expect_from_args};
+use nle_core::action::{
+    AnnotationAddArgs, EffectArgs, ExpectArgs, annotation_add, effect_from_args, expect_from_args,
+};
 use nle_core::timeline::TrackKind;
 use nle_core::{
     Action, Asset, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, Target, TransitionKind, TransitionLen,
@@ -428,33 +430,6 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                         return Err(format!("{name} needs --expect"));
                     }
                 }
-                if text.is_some() && expect.is_some() {
-                    return Err("use TEXT or --expect, not both".to_string());
-                }
-                if let Some(title) = marker {
-                    if !*timeline {
-                        return Err(
-                            "--marker needs --timeline (a chapter is a timeline point)".to_string()
-                        );
-                    }
-                    if text.is_some() || expect.is_some() {
-                        return Err("use --marker TITLE or TEXT/--expect, not both".to_string());
-                    }
-                    if asset.is_some() || group.is_some() || time.is_some() {
-                        return Err("--marker is a timeline point — drop \
-                             --asset/--group/--time"
-                            .to_string());
-                    }
-                    let at = at
-                        .as_deref()
-                        .ok_or("annotation add --marker needs --at TIME")?;
-                    return Ok(Action::AnnotationAddAt {
-                        track: cli_index(*track, "--track")?,
-                        at: cli_time(at)?,
-                        to: to.as_deref().map(cli_time).transpose()?,
-                        kind: nle_core::AnnotationKind::marker(title),
-                    });
-                }
                 let expect = expect
                     .map(|check| {
                         expect_from_args(ExpectArgs {
@@ -477,64 +452,47 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                         .map_err(|e| e.to_string())
                     })
                     .transpose()?;
-                if expect.is_some() && !*timeline {
-                    return Err("--expect needs --timeline (a render span)".to_string());
+                // The old branch named the source-flag misuse before parsing
+                // `--at`; keep that order so a bad time does not mask it.
+                if *timeline
+                    && marker.is_none()
+                    && expect.is_none()
+                    && (asset.is_some() || group.is_some())
+                {
+                    return Err("annotation add --timeline cannot carry --asset/--group — \
+                         drop them, or use --expect for a check"
+                        .to_string());
                 }
-                if let Some(expect) = expect {
-                    let at = at
-                        .as_deref()
-                        .ok_or("annotation add --timeline needs --at TIME")?;
-                    return Ok(Action::AnnotationAddAt {
-                        track: cli_index(*track, "--track")?,
-                        at: cli_time(at)?,
-                        to: to.as_deref().map(cli_time).transpose()?,
-                        kind: nle_core::AnnotationKind::Expectation { expect },
-                    });
-                }
-                let text = text
-                    .as_deref()
-                    .ok_or("annotation add needs TEXT (or --expect CHECK/--marker)")?;
-                if *timeline {
-                    // A note is anchored to the timeline; `--asset`/`--group`
-                    // select a check's subject, so carrying them would
-                    // silently ignore the flag.
-                    if asset.is_some() || group.is_some() {
-                        return Err("annotation add --timeline cannot carry --asset/--group — \
-                             drop them, or use --expect for a check"
-                            .to_string());
-                    }
-                    let at = at
-                        .as_deref()
-                        .ok_or("annotation add --timeline needs --at TIME")?;
-                    return Ok(Action::AnnotationAddAt {
-                        track: cli_index(*track, "--track")?,
-                        at: cli_time(at)?,
-                        to: to.as_deref().map(cli_time).transpose()?,
-                        kind: nle_core::AnnotationKind::Note {
-                            text: text.to_string(),
-                        },
-                    });
-                }
-                let time = time
-                    .as_deref()
-                    .ok_or("annotation add needs --time T (source time)")?;
-                let time = parse_signed_time(time)
-                    .map_err(|e| format!("invalid --time {time:?} ({e})"))?;
-                let source = match (asset, group) {
-                    (Some(id), None) => nle_core::SourceRef::Asset { id: *id },
-                    (None, Some(id)) => nle_core::SourceRef::Group { id: *id },
-                    _ => {
-                        return Err(
-                            "annotation add needs exactly one of --asset or --group".to_string()
-                        );
-                    }
+                let source_time = match time.as_deref() {
+                    Some(raw) => Some(
+                        parse_signed_time(raw)
+                            .map_err(|e| format!("invalid --time {raw:?} ({e})"))?,
+                    ),
+                    None => None,
                 };
-                Ok(Action::AnnotationAdd {
-                    anchor: nle_core::Anchor::Source { source, time },
-                    kind: nle_core::AnnotationKind::Note {
-                        text: text.to_string(),
-                    },
+                let at = at.as_deref().map(cli_time).transpose()?;
+                let to = to.as_deref().map(cli_time).transpose()?;
+                // A source note has no track; leave `--track` as inert (and
+                // unvalidated) as it was before the shared decision, instead
+                // of newly refusing `--track 0` on it.
+                let track = if *timeline {
+                    cli_index(*track, "--track")?
+                } else {
+                    0
+                };
+                annotation_add(AnnotationAddArgs {
+                    text: text.clone(),
+                    asset: *asset,
+                    group: *group,
+                    source_time,
+                    timeline: *timeline,
+                    at,
+                    to,
+                    track,
+                    marker: marker.clone(),
+                    expect,
                 })
+                .map_err(|e| e.to_string())
             })()),
             AnnotationCmd::Rm { id } => Some(Ok(Action::AnnotationRemove { id: *id })),
             AnnotationCmd::Resolve { id } => Some(Ok(Action::AnnotationResolve { id: *id })),

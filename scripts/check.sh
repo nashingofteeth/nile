@@ -34,8 +34,10 @@ cargo fmt --all --check                      # formatting is enforced
 ./scripts/line-budget.sh                     # new files <=800; grandfathered only shrink
 ./scripts/docs-paths.sh --self-test           # guard the doc-path guard
 ./scripts/docs-paths.sh                       # docs name only paths that exist
+./scripts/version-check.sh --self-test
+./scripts/version-check.sh                    # constants and their prose agree
 if command -v shellcheck >/dev/null; then    # CI always has it
-  shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session demo.sh
+  shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session scripts/version-check.sh demo.sh
 else
   echo "shellcheck not installed — skipping (CI runs it)" >&2
 fi

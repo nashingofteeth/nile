@@ -351,13 +351,10 @@ impl Project {
         )
     }
 
-    /// Count one manual edit on the active sequence.
-    pub(crate) fn bump_manual_edits(&mut self) {
-        self.bump_manual_edits_on(self.active);
-    }
-
-    /// Count one manual edit on a named sequence (a settings write from a
-    /// command that does not switch the active one).
+    /// Count one manual edit on a named sequence. Every sequence-scoped
+    /// `Change` goes through `History::push_change`, which calls this with the
+    /// change's own id; the settings write (`set_export_preset`) calls it
+    /// directly because it records no undo entry.
     pub(crate) fn bump_manual_edits_on(&mut self, id: u32) {
         if let Some(sequence) = self.sequence_mut(id) {
             sequence.manual_edits = sequence.manual_edits.saturating_add(1);

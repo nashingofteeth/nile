@@ -68,13 +68,16 @@ impl History {
         let removed = project.remove_asset(id)?;
         let after = project.media.clone();
         let desc = format!("remove asset #{}", removed.id);
-        self.push_change(Change::Assets(AssetChange {
-            before,
-            after,
-            desc: desc.clone(),
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::Assets(AssetChange {
+                before,
+                after,
+                desc: desc.clone(),
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
         Ok(desc)
     }
@@ -112,18 +115,20 @@ impl History {
             return Err(e.into());
         }
         self.warnings.extend(dropped);
-        self.push_change(Change::Tracks(TracksChange {
-            sequence,
-            before,
-            after: project.timeline.tracks.clone(),
-            annotations_before: before_annotations,
-            annotations_after,
-            desc: desc.clone(),
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::Tracks(TracksChange {
+                sequence,
+                before,
+                after: project.timeline.tracks.clone(),
+                annotations_before: before_annotations,
+                annotations_after,
+                desc: desc.clone(),
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
-        project.bump_manual_edits();
         Ok(desc)
     }
 
@@ -149,13 +154,16 @@ impl History {
         if before == after {
             return Ok((id, desc));
         }
-        self.push_change(Change::Assets(AssetChange {
-            before,
-            after,
-            desc: desc.clone(),
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::Assets(AssetChange {
+                before,
+                after,
+                desc: desc.clone(),
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
         Ok((id, desc))
     }
@@ -193,13 +201,16 @@ impl History {
             [id] => format!("import asset #{id}"),
             _ => format!("import {} assets", ids.len()),
         };
-        self.push_change(Change::Assets(AssetChange {
-            before,
-            after: project.media.clone(),
-            desc,
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::Assets(AssetChange {
+                before,
+                after: project.media.clone(),
+                desc,
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
         Ok(ids)
     }
@@ -215,13 +226,16 @@ impl History {
         let before = project.groups.clone();
         let id = project.add_group(name, parts)?;
         let desc = format!("add media group #{id}");
-        self.push_change(Change::MediaGroups(MediaGroupsChange {
-            before,
-            after: project.groups.clone(),
-            desc,
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::MediaGroups(MediaGroupsChange {
+                before,
+                after: project.groups.clone(),
+                desc,
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
         Ok(id)
     }
@@ -236,13 +250,16 @@ impl History {
         let before = project.groups.clone();
         let removed = project.remove_group(id)?;
         let desc = format!("remove media group #{}", removed.id);
-        self.push_change(Change::MediaGroups(MediaGroupsChange {
-            before,
-            after: project.groups.clone(),
-            desc: desc.clone(),
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::MediaGroups(MediaGroupsChange {
+                before,
+                after: project.groups.clone(),
+                desc: desc.clone(),
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
         Ok(desc)
     }
@@ -259,18 +276,18 @@ impl History {
         let before = project.annotations_for(sequence).cloned().collect();
         let id = project.add_annotation(sequence, kind, anchor, self.provenance())?;
         let desc = format!("add annotation #{id}");
-        self.push_change(Change::Annotations(AnnotationsChange {
-            sequence,
-            before,
-            after: project.annotations_for(sequence).cloned().collect(),
-            desc,
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::Annotations(AnnotationsChange {
+                sequence,
+                before,
+                after: project.annotations_for(sequence).cloned().collect(),
+                desc,
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
-        // A note is a manual edit: regeneration would drop it, so it must arm
-        // the same gate a timeline edit does.
-        project.bump_manual_edits_on(sequence);
         Ok(id)
     }
 
@@ -286,16 +303,18 @@ impl History {
         let before = project.annotations_for(sequence).cloned().collect();
         let removed = project.remove_annotation(id)?;
         let desc = format!("remove annotation #{}", removed.id);
-        self.push_change(Change::Annotations(AnnotationsChange {
-            sequence,
-            before,
-            after: project.annotations_for(sequence).cloned().collect(),
-            desc: desc.clone(),
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::Annotations(AnnotationsChange {
+                sequence,
+                before,
+                after: project.annotations_for(sequence).cloned().collect(),
+                desc: desc.clone(),
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
-        project.bump_manual_edits_on(sequence);
         Ok(desc)
     }
 
@@ -314,16 +333,18 @@ impl History {
             return Ok((format!("annotation #{id} is already resolved"), false));
         }
         let desc = format!("resolve annotation #{id}");
-        self.push_change(Change::Annotations(AnnotationsChange {
-            sequence,
-            before,
-            after: project.annotations_for(sequence).cloned().collect(),
-            desc: desc.clone(),
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::Annotations(AnnotationsChange {
+                sequence,
+                before,
+                after: project.annotations_for(sequence).cloned().collect(),
+                desc: desc.clone(),
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
-        project.bump_manual_edits_on(sequence);
         Ok((desc, true))
     }
 
@@ -347,16 +368,18 @@ impl History {
             project.audio = before;
             return Err(e.into());
         }
-        self.push_change(Change::Audio(AudioChange {
-            sequence,
-            before,
-            after: audio,
-            desc: desc.clone(),
-            playhead,
-            provenance: self.provenance(),
-        }));
+        self.push_change(
+            project,
+            Change::Audio(AudioChange {
+                sequence,
+                before,
+                after: audio,
+                desc: desc.clone(),
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
-        project.bump_manual_edits();
         Ok(desc)
     }
 
@@ -384,7 +407,16 @@ impl History {
 
     /// Push onto `done`, clear redo, and enforce the depth cap unless a
     /// batch is open.
-    fn push_change(&mut self, change: Change) {
+    ///
+    /// The manual-edit count is bumped here, from the change's own sequence,
+    /// so a new write cannot record an edit and forget the counter — the
+    /// failure that let a note-only derived copy regenerate silently. Undo
+    /// and redo restore a recorded change and do not pass through here, so
+    /// they leave the count alone.
+    fn push_change(&mut self, project: &mut Project, change: Change) {
+        if let Some(sequence) = change.sequence() {
+            project.bump_manual_edits_on(sequence);
+        }
         self.done.push(change);
         self.undone.clear();
         if !self.defer_cap {
