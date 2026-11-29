@@ -9,7 +9,8 @@ use nle_core::timeline::Segment;
 use crate::mpv::Mpv;
 
 use super::super::super::actions::run_action;
-use super::super::super::{App, CheckMark, secs};
+use super::super::super::motion::fmt_timecode;
+use super::super::super::{App, CheckMark, persist_playhead, secs};
 
 /// `:note TEXT` — a note on the clip under the playhead, anchored to its
 /// source time (so later edits cannot move it).
@@ -52,9 +53,106 @@ pub(super) fn note_command(app: &mut App, player: &dyn Mpv, cmd: &str) -> Option
     None
 }
 
-/// `:annotation ls` — a short count in the message line, one line per
-/// annotation in the log. Mutations are catalog actions (`:annotation add`,
-/// `rm`, `resolve`) parsed by `action::parse`; `check` evaluates them.
+/// `:marker [TEXT]` — a chapter marker at the playhead on the active track;
+/// `:marker ls` lists the active sequence's markers; `:marker next|prev`
+/// seeks between them. The add goes through the catalog action, so the CLI's
+/// `annotation add --marker` and this command cannot drift.
+pub(super) fn marker_command(app: &mut App, player: &dyn Mpv, f: &mut action::Flags) -> String {
+    const USAGE: &str = "usage: :marker [TEXT] | :marker ls | :marker next|prev";
+    let words = f.positionals();
+    if let Err(e) = f.finish(USAGE) {
+        return e.to_string();
+    }
+    match words.as_slice() {
+        [] => add_marker(app, player, ""),
+        [verb] if verb == "ls" => list_markers(app),
+        [verb] if verb == "next" => step_marker(app, player, true),
+        [verb] if verb == "prev" => step_marker(app, player, false),
+        words => add_marker(app, player, &words.join(" ")),
+    }
+}
+
+/// Add a `Marker` (a chapter when it carries a title) at the playhead.
+fn add_marker(app: &mut App, player: &dyn Mpv, title: &str) -> String {
+    let title = title.trim();
+    let action = Action::AnnotationAddAt {
+        track: app.active(),
+        at: app.playhead,
+        to: None,
+        kind: nle_core::AnnotationKind::Marker {
+            text: (!title.is_empty()).then(|| title.to_string()),
+        },
+    };
+    run_action(app, player, &action);
+    app.message.clone()
+}
+
+/// `:marker ls` — every marker on the active sequence, with its resolved
+/// time and title.
+fn list_markers(app: &App) -> String {
+    let sequence = app.project.active_id();
+    let markers: Vec<&nle_core::Annotation> = app
+        .project
+        .annotations_for(sequence)
+        .filter(|a| matches!(a.kind, nle_core::AnnotationKind::Marker { .. }))
+        .collect();
+    if markers.is_empty() {
+        return format!("no markers on sequence #{sequence}");
+    }
+    for marker in &markers {
+        let at = match app.project.annotation_span(marker) {
+            Some((start, _)) => fmt_timecode(secs(&start), app.project.fps.as_ref()),
+            None => "unresolved".to_string(),
+        };
+        crate::log::line(&format!(
+            "◆ {at}  {}",
+            marker.text().unwrap_or("(untitled)")
+        ));
+    }
+    format!(
+        "{} marker(s) on sequence #{sequence} — details in the log",
+        markers.len()
+    )
+}
+
+/// Seek to the next (`forward`) or previous marker on the active sequence.
+fn step_marker(app: &mut App, player: &dyn Mpv, forward: bool) -> String {
+    let sequence = app.project.active_id();
+    let mut starts: Vec<f64> = app
+        .project
+        .annotations_for(sequence)
+        .filter(|a| matches!(a.kind, nle_core::AnnotationKind::Marker { .. }))
+        .filter_map(|a| app.project.annotation_span(a))
+        .map(|(start, _)| secs(&start))
+        .collect();
+    starts.sort_by(f64::total_cmp);
+    let here = app.playhead;
+    let target = if forward {
+        starts.into_iter().find(|t| *t > here + 1e-9)
+    } else {
+        starts.into_iter().rev().find(|t| *t < here - 1e-9)
+    };
+    let Some(target) = target else {
+        return format!(
+            "no {} marker on sequence #{sequence}",
+            if forward { "next" } else { "previous" }
+        );
+    };
+    app.seek_to(player, target);
+    match persist_playhead(app) {
+        Ok(true) => format!(
+            "marker → {}",
+            crate::tui::motion::fmt_timecode(app.playhead, app.project.fps.as_ref())
+        ),
+        Ok(false) => {
+            app.reload_pending = true;
+            let file = app.foreign_file().unwrap_or("the project file").to_string();
+            format!("not saved: {file} changed on disk — reloading")
+        }
+        Err(e) => format!("save failed: {e}"),
+    }
+}
+
 pub(super) fn annotation_command(app: &mut App, f: &mut action::Flags) -> String {
     // `action::parse` owns add/rm/resolve; `ls` and `check` fall through here.
     if f.positional().as_deref() == Some("check") {

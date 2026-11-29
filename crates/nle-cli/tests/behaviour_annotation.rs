@@ -167,6 +167,60 @@ fn a_range_end_on_a_cut_belongs_to_the_left_clip() {
 }
 
 #[test]
+fn markers_add_at_a_point_or_range_and_keep_their_title() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6
+    s.ok(&[
+        "annotation",
+        "add",
+        "--marker",
+        "Intro",
+        "--timeline",
+        "--at",
+        "1",
+    ]);
+    s.ok(&["annotation", "add", "--marker", "--timeline", "--at", "2.5"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--marker",
+        "Act 2",
+        "--timeline",
+        "--at",
+        "3",
+        "--to",
+        "5",
+    ]);
+
+    let listing = s.ok(&["annotation", "ls"]);
+    assert!(listing.contains("marker"), "{listing}");
+    assert!(listing.contains("Intro"), "{listing}");
+    assert!(listing.contains("timeline 1 s"), "{listing}");
+    assert!(listing.contains("timeline 3–5 s"), "{listing}");
+
+    // A bare marker stays the old on-disk shape; a titled one carries text.
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(
+        project["annotations"][0]["kind"],
+        serde_json::json!({"kind": "marker", "text": "Intro"})
+    );
+    assert_eq!(
+        project["annotations"][1]["kind"],
+        serde_json::json!({"kind": "marker"})
+    );
+
+    // Markers are timeline annotations: a ripple carries them with the clip.
+    s.ok(&["gap", "--at", "0", "--frames", "30"]);
+    assert!(
+        s.ok(&["annotation", "ls"]).contains("timeline 2 s"),
+        "the marker follows the material"
+    );
+    s.ok(&["undo"]);
+    assert!(s.ok(&["annotation", "ls"]).contains("timeline 1 s"));
+}
+
+#[test]
 fn annotation_check_passes_a_matching_render_and_fails_a_wrong_camera() {
     let s = Sandbox::new();
     s.base(); // red 0–2, green 2–4, blue 4–6 at 30 fps

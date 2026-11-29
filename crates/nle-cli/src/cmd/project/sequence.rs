@@ -263,11 +263,18 @@ pub(crate) fn cmd_annotation_ls(project_path: &Path, sequence: Option<u32>) -> R
                 annotation.id,
                 "note"
             ),
-            nle_core::AnnotationKind::Marker => say!(
-                "  #{:<3} [{status}] {:<6} {anchor}",
-                annotation.id,
-                "marker"
-            ),
+            nle_core::AnnotationKind::Marker { text } => match text {
+                Some(text) => say!(
+                    "  #{:<3} [{status}] {:<6} {anchor} — {text:?}",
+                    annotation.id,
+                    "marker"
+                ),
+                None => say!(
+                    "  #{:<3} [{status}] {:<6} {anchor}",
+                    annotation.id,
+                    "marker"
+                ),
+            },
             nle_core::AnnotationKind::Expectation { expect } => say!(
                 "  #{:<3} [{status}] {:<6} {anchor} — {}",
                 annotation.id,

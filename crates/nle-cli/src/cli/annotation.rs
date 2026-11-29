@@ -12,8 +12,8 @@ pub(crate) enum AnnotationCmd {
     /// Add a note anchored to a source time or timeline position, or an
     /// expectation a finished render must satisfy
     Add {
-        /// Note text (omit with --expect)
-        #[arg(required_unless_present = "expect")]
+        /// Note text (omit with --expect/--marker)
+        #[arg(required_unless_present_any = ["expect", "marker"])]
         text: Option<String>,
         /// Source asset id (from `nile media ls`), or the cam/absent/no-sliver
         /// subject
@@ -49,6 +49,17 @@ pub(crate) enum AnnotationCmd {
         /// Track for --timeline (1-based; default 1)
         #[arg(long, value_name = "N", default_value_t = 1)]
         track: usize,
+        /// Write a chapter marker at a timeline point; TEXT is an optional
+        /// title (needs --timeline)
+        #[arg(
+            long,
+            value_name = "TEXT",
+            num_args = 0..=1,
+            default_missing_value = "",
+            requires = "timeline",
+            conflicts_with_all = ["text", "expect", "time", "asset", "group"]
+        )]
+        marker: Option<String>,
         /// Write a check a finished render must satisfy (needs --timeline)
         #[arg(
             long,

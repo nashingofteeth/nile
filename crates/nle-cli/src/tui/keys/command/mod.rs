@@ -11,7 +11,7 @@ use nle_core::action::{self, Action, ParseDefaults, ParseError};
 
 use crate::mpv::Mpv;
 
-use self::annotation::{annotation_command, note_command};
+use self::annotation::{annotation_command, marker_command, note_command};
 use self::cache::cache_command;
 use self::import::{edl_import_command, otio_import_command};
 use self::io::{add_command, detect_command, export_command, seek_command};
@@ -37,7 +37,7 @@ pub(crate) use self::import::import_command;
 /// The `:` commands, shown by `:help` and in the Command-mode cheat-sheet.
 /// The edit commands are the CLI's, flag for flag (`--at` defaults to the
 /// playhead here).
-pub(crate) const COMMAND_HELP: &str = "commands — :trim-in|out · :split · :gap · :transition · :effect · :delete · :yank · :paste · :extend · :speed · :undo · :redo · :seek · :track · :sequence · :media · :cache · :filmstrip · :import · :add · :show · :purge · :detect · :edl-import · :otio-import · :annotation · :note · :export · :jobs · :w · :q";
+pub(crate) const COMMAND_HELP: &str = "commands — :trim-in|out · :split · :gap · :transition · :effect · :delete · :yank · :paste · :extend · :speed · :undo · :redo · :seek · :track · :sequence · :media · :cache · :filmstrip · :import · :add · :show · :purge · :detect · :edl-import · :otio-import · :annotation · :note · :marker · :export · :jobs · :w · :q";
 
 /// The front-end's own (non-edit) commands: queries, imports, and the two
 /// long renders. Everything the *model* can do is an [`Action`] above;
@@ -59,6 +59,7 @@ pub(crate) fn io_command(app: &mut App, player: &dyn Mpv, cmd: &str) -> Option<S
     match verb.as_str() {
         "import" => Some(import_command(app, cmd)),
         "annotation" => Some(annotation_command(app, &mut f)),
+        "marker" => Some(marker_command(app, player, &mut f)),
         "show" => Some(show_command(app)),
         "media" => Some(media_ls_command(app)),
         "track" => Some(track_ls_command(app)),

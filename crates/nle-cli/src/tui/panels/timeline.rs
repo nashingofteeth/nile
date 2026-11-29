@@ -685,31 +685,58 @@ pub(crate) fn draw_marker_row(
         app.playhead >= view.start - 1e-9 && app.playhead <= view.start + view.span + 1e-9;
     let at_end = app.eof;
     let mut marker_cells: Vec<(char, Style)> = vec![(' ', Style::default()); bar.width as usize];
+    // Markers and verdicts share columns. A marker (a chapter start) outranks
+    // a passing check so a pass does not hide it, but a real verdict —
+    // unverifiable or failing — still wins. The playhead is painted last.
+    struct Mark {
+        rank: u8,
+        glyph: (char, Style),
+    }
+    let mut marks: Vec<Option<Mark>> = (0..bar.width).map(|_| None).collect();
+    let mut offer = |col: u16, rank: u8, glyph: (char, Style)| {
+        let col = col as usize;
+        if marks[col].as_ref().is_none_or(|seen| rank > seen.rank) {
+            marks[col] = Some(Mark { rank, glyph });
+        }
+    };
+    let active = app.project.active_id();
+    for annotation in app.project.annotations_for(active) {
+        if !matches!(annotation.kind, nle_core::AnnotationKind::Marker { .. }) {
+            continue;
+        }
+        let Some((start, _)) = app.project.annotation_span(annotation) else {
+            continue;
+        };
+        let start = secs(&start);
+        if !(view.start - 1e-9..=view.start + view.span + 1e-9).contains(&start) {
+            continue;
+        }
+        offer(view.col(start, bar.width), MARKER_RANK, marker_glyph());
+    }
     // The join is by id against the *active* sequence's annotations and its
     // own verdict map: a result from another sequence, or one whose
     // annotation has since vanished, has no annotation here and so no cell. A
     // start off the viewport hides like the playhead instead of piling up on
     // the edge, and two verdicts on one column keep the most severe — a pass
     // must never hide a fail.
-    let active = app.project.active_id();
-    let mut verdicts: Vec<Option<CheckResult>> = vec![None; bar.width as usize];
-    if let Some(marks) = app.checks.get(&active) {
+    if let Some(known) = app.checks.get(&active) {
         for annotation in app.project.annotations_for(active) {
-            let Some(mark) = marks.get(&annotation.id) else {
+            let Some(mark) = known.get(&annotation.id) else {
                 continue;
             };
             if mark.start < view.start - 1e-9 || mark.start > view.start + view.span + 1e-9 {
                 continue;
             }
-            let col = view.col(mark.start, bar.width) as usize;
-            if verdicts[col].is_none_or(|seen| rank(mark.result) > rank(seen)) {
-                verdicts[col] = Some(mark.result);
-            }
+            offer(
+                view.col(mark.start, bar.width),
+                rank(mark.result),
+                check_glyph(mark.result),
+            );
         }
     }
-    for (col, result) in verdicts.into_iter().enumerate() {
-        if let Some(result) = result {
-            marker_cells[col] = check_glyph(result);
+    for (col, mark) in marks.into_iter().enumerate() {
+        if let Some(mark) = mark {
+            marker_cells[col] = mark.glyph;
         }
     }
     if let Mode::Extend(st) = &app.mode {
@@ -774,6 +801,16 @@ pub(crate) fn draw_marker_row(
     f.render_widget(Paragraph::new(Line::from(marker)), bar);
 }
 
+/// The marker-row glyph for a chapter marker: distinct from the check
+/// vocabulary (✓/✗/?) so a marker never reads as a verdict.
+fn marker_glyph() -> (char, Style) {
+    ('◆', Style::default().fg(Color::Cyan))
+}
+
+/// A marker outranks a passing check on a shared column, but not a real
+/// verdict.
+const MARKER_RANK: u8 = 1;
+
 /// The marker-row glyph and colour for one verdict: the same ✓/✗/? vocabulary
 /// `format_human` prints, so the row and the log never disagree.
 fn check_glyph(result: CheckResult) -> (char, Style) {
@@ -785,12 +822,13 @@ fn check_glyph(result: CheckResult) -> (char, Style) {
 }
 
 /// Severity of a verdict when two land on the same column: `Fail` outranks
-/// `Unverifiable`, which outranks `Pass`.
+/// `Unverifiable`, which outranks a marker (`MARKER_RANK`), which outranks
+/// `Pass`.
 fn rank(result: CheckResult) -> u8 {
     match result {
         CheckResult::Pass => 0,
-        CheckResult::Unverifiable => 1,
-        CheckResult::Fail => 2,
+        CheckResult::Unverifiable => 2,
+        CheckResult::Fail => 3,
     }
 }
 

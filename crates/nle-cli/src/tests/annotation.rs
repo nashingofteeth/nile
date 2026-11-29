@@ -183,6 +183,101 @@ fn expect_checks_parse_and_take_the_core_defaults() {
     }
 }
 
+/// `--marker [TEXT]` writes an existing `Marker` at a timeline point or
+/// range; its title is optional and its flags do not drift into note/check
+/// territory.
+#[test]
+fn annotation_markers_take_a_title_and_a_range() {
+    let marker = |argv: &[&str]| match clap_action(argv) {
+        Action::AnnotationAddAt {
+            kind: nle_core::AnnotationKind::Marker { text },
+            ..
+        } => text,
+        other => panic!("{argv:?} parsed as {other:?}"),
+    };
+    assert_eq!(
+        clap_action(&["annotation", "add", "--marker", "--timeline", "--at", "2",]),
+        Action::AnnotationAddAt {
+            track: 0,
+            at: 2.0,
+            to: None,
+            kind: nle_core::AnnotationKind::Marker { text: None },
+        }
+    );
+    assert_eq!(
+        marker(&[
+            "annotation",
+            "add",
+            "--marker",
+            "Intro",
+            "--timeline",
+            "--at",
+            "2",
+        ]),
+        Some("Intro".to_string())
+    );
+    match clap_action(&[
+        "annotation",
+        "add",
+        "--marker",
+        "cold open",
+        "--timeline",
+        "--at",
+        "1",
+        "--to",
+        "2",
+        "--track",
+        "2",
+    ]) {
+        Action::AnnotationAddAt {
+            track,
+            at,
+            to,
+            kind: nle_core::AnnotationKind::Marker { text },
+        } => {
+            assert_eq!(track, 1);
+            assert_eq!((at, to), (1.0, Some(2.0)));
+            assert_eq!(text.as_deref(), Some("cold open"));
+        }
+        other => panic!("marker range parsed as {other:?}"),
+    }
+    // A title is optional, but the marker's own shape is not: it needs
+    // --timeline, and it is neither a note nor a check.
+    assert!(
+        try_clap(&["annotation", "add", "--marker", "--at", "1"]).is_err(),
+        "--marker needs --timeline"
+    );
+    assert!(
+        try_clap(&[
+            "annotation",
+            "add",
+            "note",
+            "--marker",
+            "--timeline",
+            "--at",
+            "1",
+        ])
+        .is_err(),
+        "TEXT and --marker conflict"
+    );
+    assert!(
+        try_clap(&[
+            "annotation",
+            "add",
+            "--marker",
+            "--expect",
+            "cam",
+            "--timeline",
+            "--at",
+            "1",
+            "--asset",
+            "1",
+        ])
+        .is_err(),
+        "--marker and --expect conflict"
+    );
+}
+
 /// A check flag belongs to one check; passing it to another (or to a
 /// note) is refused instead of silently dropped.
 #[test]
@@ -197,6 +292,7 @@ fn expect_flags_reject_the_wrong_check_and_the_wrong_anchor() {
             at: None,
             to: None,
             track: 1,
+            marker: None,
             expect: None,
             tolerance_frames: None,
             max_move: None,
@@ -358,6 +454,7 @@ fn clap_refuses_text_with_expect_and_expect_without_timeline() {
             at: Some("1".into()),
             to: None,
             track: 1,
+            marker: None,
             expect: Some(ExpectCheck::Cam),
             tolerance_frames: None,
             max_move: None,

@@ -48,6 +48,123 @@ fn a_blend_boundary_has_no_bar() {
     );
 }
 
+// Chapter markers draw their own glyph at their start, through the same
+// quantizer as the playhead and verdicts: they are hidden off-viewport like a
+// check, they outrank a passing verdict on a shared column, and a failure
+// still wins.
+#[test]
+fn chapter_markers_mark_the_marker_row() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let mut p = asset_project();
+    let anchor = |source: i64| nle_core::Anchor::Timeline {
+        start: nle_core::ClipPoint {
+            clip: 1,
+            source: Seconds::from_integer(source),
+        },
+        end: nle_core::ClipPoint {
+            clip: 1,
+            source: Seconds::from_integer(source),
+        },
+    };
+    let provenance = || nle_core::Provenance {
+        actor: nle_core::Actor::Human,
+        at: 0,
+    };
+    // Clip #1 starts at timeline 0 with asset_in 1, so source 2 is t 1.
+    let marker = p
+        .add_annotation(
+            1,
+            nle_core::AnnotationKind::Marker {
+                text: Some("Intro".into()),
+            },
+            anchor(2),
+            provenance(),
+        )
+        .unwrap();
+    let check = p
+        .add_annotation(
+            1,
+            nle_core::AnnotationKind::Expectation {
+                expect: nle_core::Expectation::Cam {
+                    asset: Some(1),
+                    group: None,
+                    tolerance_frames: 0,
+                },
+            },
+            anchor(2),
+            provenance(),
+        )
+        .unwrap();
+    let mut app = App::new(p, temp_project_path("marker-row"));
+    app.playhead = 4.0; // the gap, off the marker's column
+    app.checks.entry(1).or_default().insert(
+        check,
+        CheckMark {
+            result: CheckResult::Pass,
+            start: 1.0,
+        },
+    );
+
+    let draw = |app: &App| {
+        let mut term = Terminal::new(TestBackend::new(60, 6)).unwrap();
+        term.draw(|f| {
+            render_timeline(
+                f,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: 60,
+                    height: 6,
+                },
+                app,
+            )
+        })
+        .unwrap();
+        term.backend().buffer().clone()
+    };
+    let cell = |buf: &ratatui::buffer::Buffer, total: f64, t: f64| {
+        let (x, y) = (1 + marker_col(t, total, 58), 2);
+        (buf[(x, y)].symbol().to_string(), buf[(x, y)].fg)
+    };
+    let buf = draw(&app);
+    let total = app.total();
+    assert_eq!(
+        cell(&buf, total, 1.0),
+        ("◆".to_string(), Color::Cyan),
+        "a marker beats a passing check"
+    );
+    assert_eq!(
+        cell(&buf, total, 0.0).0,
+        " ",
+        "the marker's column is the only one"
+    );
+
+    // A failure is a real verdict and wins the shared column.
+    app.checks.entry(1).or_default().insert(
+        check,
+        CheckMark {
+            result: CheckResult::Fail,
+            start: 1.0,
+        },
+    );
+    let buf = draw(&app);
+    assert_eq!(
+        cell(&buf, total, 1.0),
+        ("✗".to_string(), Color::Red),
+        "fail > marker"
+    );
+
+    // Scrolled past it: an off-viewport start hides like the playhead.
+    app.timeline_view.zoom = 4.0;
+    app.timeline_view.start = 5.0; // visible 5.0..6.93
+    let buf = draw(&app);
+    let row: String = (0..60)
+        .map(|x| buf[(x, 2)].symbol().chars().next().unwrap_or(' '))
+        .collect();
+    assert!(!row.contains('◆'), "the marker is off-screen:\n{row}");
+    assert_eq!(marker, app.project.annotations[0].id);
+}
 // `:annotation check` verdicts share the marker row with the playhead: each
 // sits at its anchor's start, from the same quantizer, only for an annotation
 // on the active sequence, and the most severe verdict wins a shared column.

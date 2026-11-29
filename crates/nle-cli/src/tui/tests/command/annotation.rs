@@ -246,6 +246,68 @@ fn check_verdicts_survive_a_switch_and_drop_on_an_edit() {
 }
 
 #[test]
+fn marker_command_adds_lists_and_steps_between_chapters() {
+    let path = temp_project_path("marker-command");
+    asset_project().save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+    app.loaded = true;
+    app.playhead = 1.0;
+
+    let notice = cmd(&mut app, "marker Intro");
+    assert!(notice.contains("added annotation #1"), "{notice}");
+    let marker = &app.project.annotations[0];
+    assert!(matches!(
+        &marker.kind,
+        nle_core::AnnotationKind::Marker { text: Some(text) } if text == "Intro"
+    ));
+    assert_eq!(
+        app.project.annotation_span(marker),
+        Some((Seconds::from_integer(1), Seconds::from_integer(1)))
+    );
+
+    // A marker is a timeline annotation: a split before it keeps it on the
+    // same footage, exactly like a note.
+    cmd(&mut app, "split --at 0.5");
+    assert_eq!(
+        app.project
+            .annotation_span(&app.project.annotations[0])
+            .map(|(start, _)| start),
+        Some(Seconds::from_integer(1))
+    );
+
+    // Bare `:marker` is a nameless marker at the playhead.
+    app.playhead = 5.0;
+    cmd(&mut app, "marker");
+    assert_eq!(app.project.annotations.len(), 2);
+    assert!(matches!(
+        app.project.annotations[1].kind,
+        nle_core::AnnotationKind::Marker { text: None }
+    ));
+    assert!(cmd(&mut app, "marker ls").contains("2 marker(s)"));
+
+    // Next/prev are strict: from a marker the next jump is the following one.
+    app.playhead = 0.0;
+    assert!(cmd(&mut app, "marker next").contains("marker →"));
+    assert_eq!(app.playhead, 1.0);
+    cmd(&mut app, "marker next");
+    assert_eq!(app.playhead, 5.0);
+    assert!(cmd(&mut app, "marker next").contains("no next marker"));
+    assert_eq!(app.playhead, 5.0, "a miss leaves the playhead put");
+    cmd(&mut app, "marker prev");
+    assert_eq!(app.playhead, 1.0);
+    assert!(cmd(&mut app, "marker prev").contains("no previous marker"));
+
+    // A marker needs material: a gap is refused, not silently dropped.
+    app.playhead = 3.5;
+    let notice = cmd(&mut app, "marker on a gap");
+    assert!(!notice.contains("added annotation"), "{notice}");
+    assert_eq!(app.project.annotations.len(), 2);
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}
+
+#[test]
 fn annotation_add_timeline_pins_the_clip_under_the_position() {
     let path = temp_project_path("annotation-timeline");
     asset_project().save(&path).unwrap();
