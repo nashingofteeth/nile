@@ -686,9 +686,12 @@ pub(crate) fn draw_marker_row(
         app.playhead >= view.start - 1e-9 && app.playhead <= view.start + view.span + 1e-9;
     let at_end = app.eof;
     let mut marker_cells: Vec<(char, Style)> = vec![(' ', Style::default()); bar.width as usize];
+    let active = app.project.active_id();
     // Markers and verdicts share columns. A marker (a chapter start) outranks
     // a passing check so a pass does not hide it, but a real verdict —
     // unverifiable or failing — still wins. The playhead is painted last.
+    // One pass over the annotations: both joins are by id on this sequence,
+    // and two scans per frame bought nothing.
     struct Mark {
         rank: u8,
         glyph: (char, Style),
@@ -700,39 +703,31 @@ pub(crate) fn draw_marker_row(
             marks[col] = Some(Mark { rank, glyph });
         }
     };
-    let active = app.project.active_id();
-    for annotation in app.project.annotations_for(active) {
-        if !matches!(annotation.kind, nle_core::AnnotationKind::Marker { .. }) {
-            continue;
-        }
-        let Some((start, _)) = app.project.annotation_span(annotation) else {
-            continue;
-        };
-        let start = secs(&start);
-        if !(view.start - 1e-9..=view.start + view.span + 1e-9).contains(&start) {
-            continue;
-        }
-        offer(view.col(start, bar.width), MARKER_RANK, marker_glyph());
-    }
     // The join is by id against the *active* sequence's annotations and its
     // own verdict map: a result from another sequence, or one whose
     // annotation has since vanished, has no annotation here and so no cell. A
     // start off the viewport hides like the playhead instead of piling up on
-    // the edge, and two verdicts on one column keep the most severe — a pass
+    // the edge, and two marks on one column keep the higher rank — a pass
     // must never hide a fail.
-    if let Some(known) = app.checks.get(&active) {
-        for annotation in app.project.annotations_for(active) {
-            let Some(mark) = known.get(&annotation.id) else {
-                continue;
-            };
-            if mark.start < view.start - 1e-9 || mark.start > view.start + view.span + 1e-9 {
-                continue;
-            }
+    let known = app.checks.get(&active);
+    for annotation in app.project.annotations_for(active) {
+        if let Some(mark) = known.and_then(|marks| marks.get(&annotation.id))
+            && mark.start >= view.start - 1e-9
+            && mark.start <= view.start + view.span + 1e-9
+        {
             offer(
                 view.col(mark.start, bar.width),
                 rank(mark.result),
                 check_glyph(mark.result),
             );
+        }
+        if matches!(annotation.kind, nle_core::AnnotationKind::Marker { .. })
+            && let Some((start, _)) = app.project.annotation_span(annotation)
+        {
+            let start = secs(&start);
+            if (view.start - 1e-9..=view.start + view.span + 1e-9).contains(&start) {
+                offer(view.col(start, bar.width), MARKER_RANK, marker_glyph());
+            }
         }
     }
     for (col, mark) in marks.into_iter().enumerate() {
