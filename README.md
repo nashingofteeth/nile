@@ -471,7 +471,8 @@ nile detect-edits edit.mov [--list]
 nile detect-edits edit.mov --append --track 2
 # One clip per detected shot; black spans become gaps. Tune with
 # --threshold/--min-shot/--black-min/--no-gaps/--video-only/--fps/--force.
-nile export -o final.mp4                   # the active sequence's preset (balanced)
+nile export -o final.mp4                   # the active sequence's stored preset
+                                          #   (balanced by default)
 nile export --sequence 2 -o vertical.mp4   # that timeline's own preset
 nile export -o fast.mp4 --preset preview   # explicit flag wins; hardware 6M
 nile export -o master.mp4 --preset max     # x265 medium CRF 20

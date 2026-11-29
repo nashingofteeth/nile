@@ -94,10 +94,12 @@ migrated.
 `Sequence.export_preset` is the sequence's **default** quality tier
 (`ExportPreset`: preview/balanced/max), with `#[serde(default)]` so a missing
 field reads as balanced. It is a settings write, not a timeline edit:
-`Document::set_export_preset(id, tier)` bumps the revision and `manual_edits`
-and saves the project, but records no undo entry. `set_export_preset` is
-id-addressed, so a command can configure a non-active sequence; a repeat of
-the same tier is a no-op.
+`Document::set_export_preset(id, tier)` updates the in-memory model, bumps the
+revision and `manual_edits`, and records no undo entry; **it does not save**.
+The CLI saves after calling it, while the TUI lets `persist_and_refresh` run
+its foreign-write check first (a shell write is adopted, not clobbered).
+`set_export_preset` is id-addressed, so a command can configure a non-active
+sequence; a repeat of the same tier is a no-op.
 
 - `nile export` (and `:export`) with no `--preset` resolves the selected
   sequence's tier after `--sequence N` selects it; an explicit `--preset`
@@ -111,7 +113,8 @@ the same tier is a no-op.
   overrides. `sequence.preset {base_revision, id, preset}` is the CAS setter;
   `sequence.list`/`SequenceSummary` carry `preset`. Additive, so
   `PROTOCOL_VERSION` stays 5.
-- A sequence listing prints `· preset <tier>` on every row.
+- The CLI's `nile sequence ls` prints `· preset <tier>` on every row; the
+  TUI's `:sequence ls` row prints `· <tier>` without the word `preset`.
 
 ## Derived sequences
 
