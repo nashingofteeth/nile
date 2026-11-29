@@ -142,10 +142,11 @@ set its canvas, grid and tier. Canvas presets such as 9x16 are not applied
 yet — add crop/scale effects or wait for the preset slice. Once the source
 changes, `nile sequence regenerate ID [--force]` (`:sequence regenerate ID
 [--force]`) refreshes a derived sequence from it: the copy keeps its id, name,
-active flag and clamped playhead, and reapplies the fps/size/preset chosen at
-derive time. A copy with manual edits refuses unless `--force` is passed;
-regeneration is not undoable, and it replaces the copy's notes and markers
-with fresh copies of the source's expectations. `:sequence preset ID TIER`
+active flag and clamped playhead, and reapplies the fps/size/preset recorded
+in the derive spec (a copy derived before presets were recorded follows the
+source's current tier). A copy with manual edits refuses unless `--force` is
+passed; regeneration is not undoable, and it replaces the copy's notes and
+markers with fresh copies of the source's expectations. `:sequence preset ID TIER`
 changes one sequence's default tier. Switching sequences saves `active`,
 adopts that timeline's playhead, resets the active track and reloads the
 monitor. Undo is per sequence: an edit made on one timeline never replays on
@@ -370,9 +371,9 @@ nile track ls
 nile sequence ls                          # timelines, active marked with *
 nile sequence add Vertical --width 1080 --height 1920 --fps 30 --preset max
 nile sequence derive --from 1 --name "Vertical" --size 1080x1920 --fps 24
+                                          # snapshot copy, own undo, not active
 nile sequence regenerate 2               # refresh the copy from #1's timeline
 nile sequence regenerate 2 --force       # same, discarding the copy's edits
-                                          # snapshot copy, own undo, not active
 nile sequence preset 2 preview            # its default export tier
 nile sequence use 2                       # edits, undo and export follow it
 nile sequence audio --normalize           # -16 LUFS / -1.5 dBTP on the mix
