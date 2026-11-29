@@ -10,8 +10,8 @@ use nle_core::edit::HISTORY_VERSION;
 use nle_core::project::PROJECT_VERSION;
 
 use super::{
-    clean_stale_temps, fnv1a, media_dir, media_key, media_root, now_secs, relocate_json,
-    touch_root, unique_temp,
+    clean_stale_temps, fnv1a, media_dir, media_key, media_root, now_secs, publish_path,
+    relocate_json, touch_root, unique_temp,
 };
 
 /// The template recipe itself, hashed into the key: any edit to these commands
@@ -58,9 +58,22 @@ pub fn template_key_with(
     history: u32,
     binary: &str,
 ) -> String {
+    template_key_with_recipe(media, media_path, project, history, binary, TEMPLATE_RECIPE)
+}
+
+/// The template key for an explicit recipe; [`template_key_with`] supplies the
+/// real one. Any edit to the template commands moves the key.
+pub fn template_key_with_recipe(
+    media: &str,
+    media_path: &Path,
+    project: u32,
+    history: u32,
+    binary: &str,
+    recipe: &str,
+) -> String {
     let text = format!(
         "media={media}\nmedia-path={}\nproject={project}\nhistory={history}\n\
-         nile-binary={binary}\n{TEMPLATE_RECIPE}",
+         nile-binary={binary}\n{recipe}",
         media_path.display()
     );
     let digest = fnv1a(text.as_bytes());
@@ -95,7 +108,7 @@ pub fn ensure_template_at(root: &Path, key: &str, media: &Path) -> PathBuf {
 
     let target = root.join(key);
     if target.is_dir() {
-        return target.canonicalize().unwrap_or(target);
+        return publish_path(target);
     }
 
     let temp = unique_temp(root, key, now);
@@ -109,10 +122,10 @@ pub fn ensure_template_at(root: &Path, key: &str, media: &Path) -> PathBuf {
         .map_or_else(|_| target.clone(), |root| root.join(key));
     relocate_json(&temp, &built, &published);
     match fs::rename(&temp, &target) {
-        Ok(()) => target,
+        Ok(()) => publish_path(target),
         Err(_) if target.is_dir() => {
             let _ = fs::remove_dir_all(&temp);
-            target
+            publish_path(target)
         }
         Err(e) => panic!("publish fixture templates {}: {e}", target.display()),
     }

@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-use super::{FIXTURE_REV, clean_stale_temps, fnv1a, now_secs, touch_root, unique_temp};
+use super::{
+    FIXTURE_REV, clean_stale_temps, fnv1a, now_secs, publish_path, touch_root, unique_temp,
+};
 
 /// The recipe itself, hashed into the media key: any edit to this file
 /// invalidates every encode built by an older copy of it.
@@ -159,12 +161,6 @@ pub fn ensure_media_at(root: &Path, key: &str) -> PathBuf {
         }
         Err(e) => panic!("publish fixture media {}: {e}", target.display()),
     }
-}
-
-/// Absolute so the templates can reference the shared media from their own
-/// per-binary working directory.
-fn publish_path(target: PathBuf) -> PathBuf {
-    target.canonicalize().unwrap_or(target)
 }
 
 /// Generate every media artifact under a not-yet-published directory.
@@ -343,15 +339,30 @@ fn gen_av_silent(dir: &Path, name: &str, color: &str, dur: &str) {
     ]);
 }
 
-/// `ffmpeg version n9.1 …` → `n9.1`, restricted to path-safe characters.
+/// The ffmpeg stamp: its version plus a hash of `ffmpeg -buildconf`, restricted
+/// to path-safe characters.
 pub fn ffmpeg_version() -> String {
-    tool_version("ffmpeg")
+    tool_stamp("ffmpeg")
 }
 
-/// `ffprobe version n9.1 …` → `n9.1`. Templates probe through `nile`, but the
-/// media key tracks the pair so a split install invalidates the encode.
+/// The ffprobe stamp: its version plus a hash of `ffprobe -buildconf`. Templates
+/// probe through `nile`, but the media key tracks the pair so a split install
+/// invalidates the encode.
 pub fn ffprobe_version() -> String {
-    tool_version("ffprobe")
+    tool_stamp("ffprobe")
+}
+
+/// A tool stamp from explicit version/buildconf inputs; the real
+/// [`ffmpeg_version`]/[`ffprobe_version`] read them from the binaries. The
+/// buildconf hash catches a same-version rebuild with different encoders or
+/// libraries.
+pub fn tool_stamp_from(version: &str, buildconf: &str) -> String {
+    let safe = sanitize_version(version);
+    format!("{safe}-{:016x}", fnv1a(buildconf.as_bytes()))
+}
+
+fn tool_stamp(tool: &str) -> String {
+    tool_stamp_from(&tool_version(tool), &tool_buildconf(tool))
 }
 
 fn tool_version(tool: &str) -> String {
@@ -361,11 +372,22 @@ fn tool_version(tool: &str) -> String {
         .filter(|out| out.status.success())
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
         .unwrap_or_default();
-    let version = text
-        .lines()
+    text.lines()
         .next()
         .and_then(|line| line.split_whitespace().nth(2))
-        .unwrap_or("unknown");
+        .unwrap_or("unknown")
+        .to_string()
+}
+
+fn tool_buildconf(tool: &str) -> String {
+    let out = Command::new(tool).arg("-buildconf").output();
+    out.ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+fn sanitize_version(version: &str) -> String {
     let safe: String = version
         .chars()
         .map(|c| {

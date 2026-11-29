@@ -6,7 +6,9 @@
 //!   `$XDG_CACHE_HOME/nile/fixtures-media`, else
 //!   `$HOME/.cache/nile/fixtures-media`, else
 //!   `$CARGO_TARGET_TMPDIR/nile-fixtures-media`. The key is the recipe and the
-//!   ffmpeg/ffprobe versions, so every worktree reuses one encode.
+//!   ffmpeg/ffprobe versions plus their build configurations, so every
+//!   worktree reuses one encode and a rebuilt tool with the same version still
+//!   invalidates it.
 //! - **templates** (`base_sequence.json`, `base_hostile.json`) under
 //!   `$CARGO_TARGET_TMPDIR/nle-fixtures/<key>`, because the template commands
 //!   run the current `nile` binary and its project/history formats.
@@ -24,12 +26,12 @@ mod template;
 pub use media::{
     BASE_MEDIA, CAM_MEDIA, MULTIPART_MEDIA, ensure_media_at, ffmpeg_version, ffprobe_version,
     fixture_dir, media_dir, media_key, media_key_with, media_key_with_recipe, media_root,
-    media_root_from, multipart_dir,
+    media_root_from, multipart_dir, tool_stamp_from,
 };
 #[allow(unused_imports)] // each test binary uses a different subset
 pub use template::{
     binary_stamp, cache_dir, current_binary_stamp, ensure_template_at, hostile_template,
-    sequence_template, template_key, template_key_with, template_root,
+    sequence_template, template_key, template_key_with, template_key_with_recipe, template_root,
 };
 
 use std::fs;
@@ -106,6 +108,12 @@ pub(crate) fn touch_root(dir: &Path) {
         .unwrap_or_else(|e| panic!("open fixture build dir {}: {e}", dir.display()))
         .set_times(fs::FileTimes::new().set_modified(now))
         .unwrap_or_else(|e| panic!("touch fixture build dir {}: {e}", dir.display()));
+}
+
+/// Absolute and canonical so every caller (cold publish, warm hit, template
+/// build) agrees even when the cache root is reached through a symlink.
+pub(crate) fn publish_path(path: PathBuf) -> PathBuf {
+    path.canonicalize().unwrap_or(path)
 }
 
 /// Rewrite the build-directory prefix in every JSON string value under `dir`.
