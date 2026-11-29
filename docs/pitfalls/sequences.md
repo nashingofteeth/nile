@@ -145,7 +145,9 @@ derivation:
   regeneration can distinguish an inherited canvas from a chosen one.
   An explicit `--preset` is recorded as `spec.preset`; an inherited tier is
   **absence**, not a copied value, so regeneration can tell "keep the source
-  tier" from "keep preview".
+  tier" from "keep preview". A copy derived before `spec.preset` existed has
+  no record of its chosen tier, so a regeneration follows the source's
+  current one.
 - `sequence.derive` exposes the same operation over the protocol. Additive, so
   `PROTOCOL_VERSION` stays 5.
 
@@ -166,12 +168,15 @@ revision.
   clamped to `Sequence::last_frame` on the new timeline.
 - **Manual edits gate:** `manual_edits > 0` refuses with
   `ProjectError::SequenceHasManualEdits` unless `--force` (CLI) / `force`
-  (wire) is set. Force discards the edits and resets `manual_edits` to 0.
+  (wire) is set. Timeline edits, preset changes and annotation
+  add/remove/resolve each count — a note is manual work a refresh would
+  discard. Force discards the edits and resets `manual_edits` to 0.
 - **Annotations:** regeneration replaces **all** target annotations with fresh
   copies of the source's expectations (new ids, target sequence id). Target
   notes and markers are dropped — a timeline-anchored note may name a clip the
-  source no longer has. The source keeps its own annotations. This one rule
-  also covers force: it never leaves a half-refreshed annotation set.
+  source no longer has; the manual-edit gate refuses a copy that has them
+  unless forced. The source keeps its own annotations. This one rule also
+  covers force: it never leaves a half-refreshed annotation set.
 - Regeneration is a whole-sequence write, not an undo entry: the target's
   history is replaced with an empty stack (its old entries name a timeline
   that no longer exists), and `undo` refuses until a new edit. The CLI and

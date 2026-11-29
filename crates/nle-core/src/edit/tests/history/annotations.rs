@@ -57,6 +57,43 @@ fn annotations_are_undoable() {
 }
 
 #[test]
+fn an_annotation_edit_counts_as_a_manual_edit() {
+    use crate::annotation::{Anchor, AnnotationKind, SourceRef};
+
+    let mut p = fixture();
+    let mut h = History::default();
+    let sequence = p.active_id();
+    assert_eq!(p.active_sequence().manual_edits, 0);
+    let id = h
+        .add_annotation(
+            &mut p,
+            sequence,
+            AnnotationKind::Note {
+                text: "keep me".into(),
+            },
+            Anchor::Source {
+                source: SourceRef::Asset { id: 1 },
+                time: Seconds::from_integer(0),
+            },
+            0,
+        )
+        .unwrap();
+    assert_eq!(
+        p.active_sequence().manual_edits,
+        1,
+        "a note arms the same regeneration gate a timeline edit does"
+    );
+    h.resolve_annotation(&mut p, sequence, id, 0).unwrap();
+    h.remove_annotation(&mut p, sequence, id, 0).unwrap();
+    assert_eq!(p.active_sequence().manual_edits, 3);
+    assert_eq!(
+        p.sequence(sequence).unwrap().manual_edits,
+        3,
+        "the counter follows the edit's sequence, not merely the active one"
+    );
+}
+
+#[test]
 fn annotation_history_refuses_when_the_list_changed_outside() {
     use crate::annotation::{Anchor, AnnotationKind, SourceRef};
 

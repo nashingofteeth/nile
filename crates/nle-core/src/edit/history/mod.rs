@@ -268,6 +268,9 @@ impl History {
             provenance: self.provenance(),
         }));
         project.bump_revision();
+        // A note is a manual edit: regeneration would drop it, so it must arm
+        // the same gate a timeline edit does.
+        project.bump_manual_edits_on(sequence);
         Ok(id)
     }
 
@@ -292,6 +295,7 @@ impl History {
             provenance: self.provenance(),
         }));
         project.bump_revision();
+        project.bump_manual_edits_on(sequence);
         Ok(desc)
     }
 
@@ -319,6 +323,7 @@ impl History {
             provenance: self.provenance(),
         }));
         project.bump_revision();
+        project.bump_manual_edits_on(sequence);
         Ok((desc, true))
     }
 

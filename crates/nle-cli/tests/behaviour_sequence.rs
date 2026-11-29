@@ -299,6 +299,43 @@ fn sequence_regenerate_refreshes_and_gates_manual_edits() {
 }
 
 #[test]
+fn a_note_only_copy_arms_the_regeneration_gate() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["sequence", "derive", "--from", "1", "--name", "Copy"]);
+    s.ok(&["sequence", "use", "2"]);
+    // A note is manual work even though the timeline is untouched.
+    s.ok(&[
+        "annotation",
+        "add",
+        "keep me",
+        "--asset",
+        "1",
+        "--time",
+        "0",
+    ]);
+    let guard = s.read(P);
+    let refused = s.run(&["sequence", "regenerate", "2"]);
+    assert_eq!(refused.status.code(), Some(1), "{}", merged(&refused));
+    assert!(
+        merged(&refused).contains("manual edit"),
+        "{}",
+        merged(&refused)
+    );
+    assert_eq!(s.read(P), guard, "the refusal did not write the project");
+
+    // Force drops the note and says the edit was discarded, not refreshed.
+    let forced = s.ok(&["sequence", "regenerate", "2", "--force"]);
+    assert!(forced.contains("manual edit"), "{forced}");
+    let annotations = s.ok(&["annotation", "ls", "--sequence", "2"]);
+    assert_eq!(
+        annotations.matches("note").count(),
+        0,
+        "force dropped the copy's note: {annotations}"
+    );
+}
+
+#[test]
 fn sequence_presets_default_the_export_tier_and_survive_derive() {
     let s = Sandbox::new();
     s.base();
