@@ -235,6 +235,22 @@ fn a_summary_from_before_origin_parses_as_root() {
     assert_eq!(parsed.manual_edits, 0);
 }
 
+/// A newer peer's origin kind must not fail the whole summary: an unknown tag
+/// decodes as `Unknown`, leaving the rest readable.
+#[test]
+fn a_summary_tolerates_an_unknown_origin_kind() {
+    let future = json!({
+        "id": 4,
+        "name": "Imported",
+        "playhead": "0/1",
+        "clips": 0,
+        "origin": {"kind": "imported", "asset": 9}
+    });
+    let parsed: SequenceSummary = serde_json::from_value(future).expect("future summary");
+    assert_eq!(parsed.origin, SequenceOriginSummary::Unknown);
+    assert_eq!(parsed.manual_edits, 0);
+}
+
 #[test]
 fn golden_media_add_request() {
     let call = Call::MediaAdd {

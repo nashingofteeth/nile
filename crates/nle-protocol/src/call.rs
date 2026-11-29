@@ -569,6 +569,11 @@ pub enum SequenceOriginSummary {
         /// Id of the sequence this one was derived from.
         from: u32,
     },
+    /// An origin kind this build does not know (a newer peer added one).
+    /// Decoding it as unknown keeps the rest of the summary readable instead
+    /// of failing the whole reply.
+    #[serde(other)]
+    Unknown,
 }
 
 impl SequenceOriginSummary {
