@@ -132,6 +132,21 @@ impl Change {
             Change::Audio(c) => &c.provenance,
         }
     }
+
+    /// The sequence this change edits, or `None` for project-wide state.
+    ///
+    /// `Group` is `None` because `group_newest` wraps changes that were
+    /// already pushed — and counted — one by one; it never re-pushes the
+    /// group through this path.
+    pub(super) fn sequence(&self) -> Option<u32> {
+        match self {
+            Change::Track(c) => Some(c.sequence),
+            Change::Tracks(c) => Some(c.sequence),
+            Change::Annotations(c) => Some(c.sequence),
+            Change::Audio(c) => Some(c.sequence),
+            Change::Assets(_) | Change::MediaGroups(_) | Change::Group(_) => None,
+        }
+    }
 }
 
 /// A timeline edit: the affected track's segments before and after, in
