@@ -41,10 +41,13 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   re-bases (drops keys at/before the cut, shifts the rest, samples the cut
   window as the key at 0). That sample is exact, not an f64 round-trip:
   `CropPass::window_at` evaluates the affine window over the f64 endpoints as
-  rationals and rounds once (`crop::interpolate`), so the re-based key stays on
-  the authored line and every post-cut frame matches the un-cut render too
-  (`a_right_rebase_keeps_the_cut_window_and_the_authored_line`,
-  `a_split_keeps_every_pre_cut_frame_at_30fps/24fps`).
+  rationals and converts once (`crop::interpolate`), so the re-based key stays
+  on the authored line and the tested 24/30 fps splits match the un-cut render
+  frame for frame (`a_right_rebase_keeps_the_cut_window_and_the_authored_line`,
+  `a_split_matches_the_uncut_render_at_30fps/24fps`). The renderer still
+  evaluates the shortened pass's ramp in f64, so a *different* cut can still
+  land a half-pixel differently; the battery pins the documented cuts, not
+  every possible one.
 - **A keyed crop is alone.** Adding another effect to the clip is refused
   (`KeyedCropExclusive`), and so is a transition beside it
   (`KeyedCropTransition`); the renderer repeats the refusal as a backstop.

@@ -303,7 +303,7 @@ fn assert_split_frames_match(s: &Sandbox, whole: &str, split: &str, cut_frame: i
 }
 
 #[test]
-fn a_split_keeps_every_pre_cut_frame_at_30fps() {
+fn a_split_matches_the_uncut_render_at_30fps() {
     let s = Sandbox::new();
     testsrc_ramp(&s, "ramp30.mp4", 30);
     s.ok(&["init", "--force"]);
@@ -323,7 +323,7 @@ fn a_split_keeps_every_pre_cut_frame_at_30fps() {
 }
 
 #[test]
-fn a_split_keeps_every_pre_cut_frame_at_24fps() {
+fn a_split_matches_the_uncut_render_at_24fps() {
     let s = Sandbox::new();
     testsrc_ramp(&s, "ramp24.mp4", 24);
     s.ok(&["init", "--force"]);

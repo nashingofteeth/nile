@@ -69,7 +69,8 @@ pub(super) fn move_expr(a: f64, b: f64, dur: Seconds, cap: f64) -> String {
     // truncates it to the previous pixel. Round to nearest *before* the crop
     // filter truncates, for both the raw ramp and the clamped cap. The
     // planner's `window_at` samples a re-based head in exact rationals, so a
-    // right half's key is already on the authored line.
+    // right half's key is already on the authored line; the ramp below is
+    // still f64, so an arbitrary cut can still straddle a pixel boundary.
     let raw = format!("round({linear})");
     if b <= cap {
         raw
