@@ -106,9 +106,11 @@ impl Effect {
 
     /// Why this effect cannot be persisted, or `None` when it is valid.
     ///
-    /// Refuses non-finite parameters, and an out-of-range [`Effect::Crop`]
-    /// window or key. Other effects' numeric bounds are enforced where they
-    /// are authored (the CLI and TUI), not here.
+    /// Refuses non-finite parameters and values outside the model's bounds:
+    /// a crop window/key, scale percentages, offset travel, and the `eq`
+    /// fractions. The renderer clamps/saturates some of these, but the
+    /// authoring paths cannot produce them; a hand-edited project must not
+    /// load a state the UI cannot create.
     pub fn validation_error(&self) -> Option<&'static str> {
         if !self.is_finite() {
             return Some("effect parameter is non-finite");
@@ -128,12 +130,41 @@ impl Effect {
                     None
                 }
             }
-            _ => None,
+            Effect::Scale { w, h } => {
+                if !(1.0..=1000.0).contains(w) || !(1.0..=1000.0).contains(h) {
+                    Some("scale width/height must be 1..=1000")
+                } else {
+                    None
+                }
+            }
+            Effect::Offset { x, y } => {
+                if !(-100.0..=100.0).contains(x) || !(-100.0..=100.0).contains(y) {
+                    Some("offset x/y must be -100..=100")
+                } else {
+                    None
+                }
+            }
+            Effect::Eq {
+                brightness,
+                contrast,
+                saturation,
+            } => {
+                if !(-1.0..=1.0).contains(brightness) {
+                    Some("eq brightness must be -1..=1")
+                } else if !(-1000.0..=1000.0).contains(contrast) {
+                    Some("eq contrast must be -1000..=1000")
+                } else if !(0.0..=3.0).contains(saturation) {
+                    Some("eq saturation must be 0..=3")
+                } else {
+                    None
+                }
+            }
+            Effect::Lut { .. } => None,
         }
     }
 
     /// Whether [`Effect::validation_error`] reports no problem: every numeric
-    /// parameter is finite and a crop (including its keys) is in range.
+    /// parameter is finite and inside its model bounds.
     pub fn is_valid(&self) -> bool {
         self.validation_error().is_none()
     }

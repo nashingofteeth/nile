@@ -168,7 +168,7 @@ fn hostile_projects() {
     );
     write(
         "h_kind.json",
-        json!([transition("1/1", "Wipe", black.clone(), black)]),
+        json!([transition("1/1", "Wipe", black.clone(), black.clone())]),
         false,
     );
     write("h_speed0.json", json!([clip(1, "3/1", "0/1")]), false);
@@ -178,6 +178,19 @@ fn hostile_projects() {
         false,
     );
     write("h_speed_neg.json", json!([clip(1, "3/1", "-1/1")]), false);
+    let bad_eq = json!([{ "Eq": {
+        "brightness": 2.0, "contrast": 1.0, "saturation": 1.0
+    }}]);
+    let mut eq_clip = clip(1, "3/1", "1/1");
+    eq_clip["Clip"]["effects"] = bad_eq.clone();
+    write("h_effect_eq.json", json!([eq_clip]), false);
+    let mut side = source(1, "0/1", "1/1");
+    side["Clip"]["effects"] = bad_eq;
+    write(
+        "h_effect_transition.json",
+        json!([transition("1/1", "Dissolve", side, black.clone())]),
+        false,
+    );
     write(
         "h_len_overflow.json",
         json!([
@@ -272,6 +285,16 @@ fn hostile_projects() {
     ];
     for &(label, project, argv) in cases {
         s.insist(label, project, argv);
+    }
+    for (label, project) in [
+        ("show a clip with an eq out of range", "h_effect_eq.json"),
+        (
+            "show an out-of-range effect on a transition side",
+            "h_effect_transition.json",
+        ),
+    ] {
+        let text = s.insist(label, project, &["show"]);
+        assert!(text.contains("eq brightness"), "[{label}] {text}");
     }
     s.assert_loads("hostile projects", "");
 }

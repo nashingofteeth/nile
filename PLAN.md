@@ -754,10 +754,7 @@ existing renders in `fixtures/`.
   `serve.lock`; a standalone TUI has no lock and is not detected.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
-- `AGENTS.md` is at 315 lines against its 250 target; prune deliberately.
-- `Effect::validation_error` range-checks only crop/crop-key windows; Eq,
-  scale and offset bounds are authoring-only (a hand-edited project can load
-  values the CLI refuses).
+- `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
 - `TrackChange.start_frame` is serialized but unused; a candidate for a later
   protocol/state cleanup.
 - The behaviour split's filing has two loose ends: `baseline_export` and the
