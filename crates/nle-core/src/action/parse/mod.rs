@@ -3,7 +3,7 @@
 
 use super::{Action, Edge};
 
-pub use annotation::{ExpectArgs, expect_from_args};
+pub use annotation::{AnnotationAddArgs, ExpectArgs, annotation_add, expect_from_args};
 pub use effect::{EFFECT_USAGE, EffectArgs, effect_from_args};
 pub use media::TRACK_USAGE;
 
