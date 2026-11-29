@@ -268,6 +268,9 @@ impl History {
             provenance: self.provenance(),
         }));
         project.bump_revision();
+        // A note is a manual edit: regeneration would drop it, so it must arm
+        // the same gate a timeline edit does.
+        project.bump_manual_edits_on(sequence);
         Ok(id)
     }
 
@@ -292,6 +295,7 @@ impl History {
             provenance: self.provenance(),
         }));
         project.bump_revision();
+        project.bump_manual_edits_on(sequence);
         Ok(desc)
     }
 
@@ -319,6 +323,7 @@ impl History {
             provenance: self.provenance(),
         }));
         project.bump_revision();
+        project.bump_manual_edits_on(sequence);
         Ok((desc, true))
     }
 
@@ -564,6 +569,15 @@ impl Histories {
 
     /// Install `history` as the stack for `sequence`.
     pub fn set(&mut self, sequence: u32, history: History) {
+        self.stacks.insert(sequence, history);
+    }
+
+    /// Replace `sequence`'s stack with an empty one, keeping the session
+    /// actor. Used by whole-sequence writes (regeneration) that are not
+    /// undoable and must not leave entries recorded against the old timeline.
+    pub fn reset(&mut self, sequence: u32) {
+        let mut history = History::default();
+        history.set_actor(self.actor.clone());
         self.stacks.insert(sequence, history);
     }
 

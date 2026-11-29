@@ -49,6 +49,14 @@ pub(crate) enum SequenceCmd {
         #[arg(value_enum)]
         preset: QualityPreset,
     },
+    /// Regenerate a derived sequence from its current source
+    Regenerate {
+        /// Derived sequence id (from `nile sequence ls`)
+        id: u32,
+        /// Discard the target's manual edits and reset its undo history
+        #[arg(long)]
+        force: bool,
+    },
     /// Make a sequence active (edits and undo follow it)
     Use {
         /// Sequence id (from `nile sequence ls`)

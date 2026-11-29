@@ -173,6 +173,46 @@ impl ServeHandler {
         }))
     }
 
+    /// Regenerate a derived sequence from its current source. A model write
+    /// like `sequence.derive`: CAS, revision bump, save (`--force` discards
+    /// the target's manual edits and resets its stack). Because the target's
+    /// playhead may clamp into a shorter timeline, an active target reports a
+    /// moved cursor too.
+    pub(super) fn sequence_regenerate(
+        &mut self,
+        base_revision: u64,
+        id: u32,
+        force: bool,
+    ) -> Result<Reply, RpcError> {
+        self.ensure_writable()?;
+        self.check_revision(base_revision)?;
+        let active = self.session.project().active_id();
+        let before = self.session.project().playhead;
+        self.session
+            .regenerate_sequence(id, force)
+            .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+        self.save_or_poison(true, false)?;
+        let revision = self.session.revision();
+        let sequence = SequenceSummary::of(
+            self.session
+                .project()
+                .sequence(id)
+                .expect("the sequence was just regenerated"),
+        );
+        let after = self.session.project().playhead;
+        self.events.push(Event::ProjectChanged { revision });
+        self.events
+            .push(Event::SequenceChanged { active, revision });
+        if id == active && after != before {
+            self.events.push(Event::Playhead { at: after });
+        }
+        Ok(Reply::Sequence(SequenceReply {
+            revision,
+            active,
+            sequence,
+        }))
+    }
+
     /// Set the active sequence's audio post. A model write: CAS, revision
     /// bump, save, and the same `sequence.changed` event as use/add.
     pub(super) fn sequence_audio(

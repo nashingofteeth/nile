@@ -88,7 +88,7 @@ Reads do not need CAS.
 |---|---|
 | Project/read | `hello`, `project.show`, `timeline.edl`, `playhead.set` |
 | Edit | `action.preview`, `action.apply`, `undo`, `redo` |
-| Sequences | `sequence.list`, `sequence.use`, `sequence.add`, `sequence.derive`, `sequence.audio` |
+| Sequences | `sequence.list`, `sequence.use`, `sequence.add`, `sequence.derive`, `sequence.regenerate`, `sequence.audio` |
 | Media | `media.list`, `media.add` (removal is the `AssetRm` action) |
 | Annotations/checks | `annotation.list`, `annotation.check` |
 | Transcripts | `analysis.add` |

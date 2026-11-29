@@ -225,6 +225,19 @@ impl Document {
         Ok(id)
     }
 
+    /// Regenerate a derived sequence from its current source. Like
+    /// [`derive_sequence`](Self::derive_sequence) this is a whole-sequence
+    /// model write: it bumps the revision and is not undoable. The target's
+    /// history stack is replaced with an empty one (the old entries name a
+    /// timeline that no longer exists), so `force` cannot leave a usable undo
+    /// step behind. A refusal leaves the project and every stack untouched.
+    pub fn regenerate_sequence(&mut self, id: u32, force: bool) -> Result<String, ProjectError> {
+        let desc = self.project.regenerate_sequence(id, force)?;
+        self.histories.reset(id);
+        self.project.bump_revision();
+        Ok(desc)
+    }
+
     /// Set a sequence's default export tier. A settings write like
     /// `add_sequence` (revision bump, `manual_edits`, no undo entry); a no-op
     /// changes nothing.

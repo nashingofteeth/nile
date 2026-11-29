@@ -176,6 +176,166 @@ fn sequence_derive_copies_the_timeline_and_keeps_edits_separate() {
 }
 
 #[test]
+fn sequence_regenerate_refreshes_and_gates_manual_edits() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+    ]);
+    s.ok(&[
+        "sequence", "derive", "--from", "1", "--name", "Copy", "--size", "320x240", "--fps",
+        "24/1", "--preset", "preview",
+    ]);
+    assert!(s.ok(&["sequence", "ls"]).contains("* #1"), "derive kept #1");
+
+    // Change the source after the snapshot was taken.
+    s.ok(&["split", "--at", "1"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let source_segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .expect("segments")
+        .len();
+
+    // A manual edit on the copy blocks a plain regeneration.
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["split", "--at", "3"]);
+    s.ok(&["seek", "5"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "copy note",
+        "--asset",
+        "1",
+        "--time",
+        "0",
+    ]);
+    let guard = s.read(P);
+    let refused = s.run(&["sequence", "regenerate", "2"]);
+    assert_eq!(refused.status.code(), Some(1), "{}", merged(&refused));
+    assert!(
+        merged(&refused).contains("manual edit"),
+        "{}",
+        merged(&refused)
+    );
+    assert_eq!(s.read(P), guard, "the refusal did not write the project");
+
+    // --force discards the copy's edit, refreshes the timeline and notes.
+    s.ok(&["sequence", "regenerate", "2", "--force"]);
+    let after: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let copy = after["sequences"]
+        .as_array()
+        .expect("sequences")
+        .iter()
+        .find(|seq| seq["id"] == 2)
+        .expect("copy");
+    assert_eq!(
+        copy["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .unwrap()
+            .len(),
+        source_segments
+    );
+    assert_eq!(copy["manual_edits"], 0);
+    assert_eq!(after["active"], 2, "regeneration does not switch");
+    assert_eq!(copy["fps"], "24/1", "the recorded --fps override survived");
+    assert_eq!(copy["video"]["width"], 320);
+    assert_eq!(copy["video"]["height"], 240);
+    assert_eq!(
+        copy["export_preset"], "preview",
+        "the recorded --preset override survived"
+    );
+    assert_eq!(copy["playhead"], "5/1", "an in-range playhead is preserved");
+    let annotations = s.ok(&["annotation", "ls", "--sequence", "2"]);
+    assert_eq!(
+        annotations.matches("note").count(),
+        0,
+        "force dropped the target note: {annotations}"
+    );
+    assert!(
+        annotations.contains("expect"),
+        "the source expectation was refreshed: {annotations}"
+    );
+
+    // No undo entry: the stack was reset, not recorded into.
+    let undo = s.run(&["undo"]);
+    assert!(!undo.status.success(), "{}", merged(&undo));
+    assert!(
+        merged(&undo).contains("nothing to undo"),
+        "{}",
+        merged(&undo)
+    );
+
+    // A source preset change does not erase the copy's recorded override;
+    // without manual edits no force is needed.
+    s.ok(&["sequence", "preset", "1", "max"]);
+    s.ok(&["sequence", "regenerate", "2"]);
+    let after: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let copy = after["sequences"]
+        .as_array()
+        .expect("sequences")
+        .iter()
+        .find(|seq| seq["id"] == 2)
+        .expect("copy");
+    assert_eq!(
+        copy["export_preset"], "preview",
+        "an explicit derive preset is not replaced by the source's current tier"
+    );
+
+    // A root sequence is a typed refusal.
+    let out = s.run(&["sequence", "regenerate", "1"]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    assert!(merged(&out).contains("not derived"), "{}", merged(&out));
+}
+
+#[test]
+fn a_note_only_copy_arms_the_regeneration_gate() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["sequence", "derive", "--from", "1", "--name", "Copy"]);
+    s.ok(&["sequence", "use", "2"]);
+    // A note is manual work even though the timeline is untouched.
+    s.ok(&[
+        "annotation",
+        "add",
+        "keep me",
+        "--asset",
+        "1",
+        "--time",
+        "0",
+    ]);
+    let guard = s.read(P);
+    let refused = s.run(&["sequence", "regenerate", "2"]);
+    assert_eq!(refused.status.code(), Some(1), "{}", merged(&refused));
+    assert!(
+        merged(&refused).contains("manual edit"),
+        "{}",
+        merged(&refused)
+    );
+    assert_eq!(s.read(P), guard, "the refusal did not write the project");
+
+    // Force drops the note and says the edit was discarded, not refreshed.
+    let forced = s.ok(&["sequence", "regenerate", "2", "--force"]);
+    assert!(forced.contains("manual edit"), "{forced}");
+    let annotations = s.ok(&["annotation", "ls", "--sequence", "2"]);
+    assert_eq!(
+        annotations.matches("note").count(),
+        0,
+        "force dropped the copy's note: {annotations}"
+    );
+}
+
+#[test]
 fn sequence_presets_default_the_export_tier_and_survive_derive() {
     let s = Sandbox::new();
     s.base();

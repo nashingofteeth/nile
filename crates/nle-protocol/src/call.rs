@@ -137,6 +137,18 @@ wire_catalog! {
             #[serde(default, skip_serializing_if = "Option::is_none")]
             preset: Option<ExportPreset>,
         } = "sequence.derive";
+        /// Regenerate a derived sequence from its current source; a model
+        /// write guarded by CAS. The target keeps its id/name/active flag and
+        /// playhead (clamped); annotations become the source's expectations.
+        SequenceRegenerate {
+            /// The revision the caller regenerates on (the CAS token).
+            base_revision: u64,
+            /// The derived sequence to refresh.
+            id: u32,
+            /// Discard the target's manual edits and reset its undo stack.
+            #[serde(default)]
+            force: bool,
+        } = "sequence.regenerate";
         /// Set the active sequence's audio-post settings; a model write
         /// guarded by CAS.
         SequenceAudio {
@@ -402,6 +414,7 @@ impl Reply {
                 Call::SequenceUse { .. }
                 | Call::SequenceAdd { .. }
                 | Call::SequenceDerive { .. }
+                | Call::SequenceRegenerate { .. }
                 | Call::SequenceAudio { .. }
                 | Call::SequencePreset { .. },
             ) => serde_json::to_value(sequence).map_err(|e| {
@@ -463,6 +476,7 @@ impl Reply {
             Call::SequenceUse { .. }
             | Call::SequenceAdd { .. }
             | Call::SequenceDerive { .. }
+            | Call::SequenceRegenerate { .. }
             | Call::SequenceAudio { .. }
             | Call::SequencePreset { .. } => serde_json::from_value(result).map(Reply::Sequence),
             Call::MediaList | Call::MediaAdd { .. } => {

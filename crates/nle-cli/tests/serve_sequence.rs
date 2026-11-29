@@ -168,6 +168,97 @@ fn sequence_derive_round_trips_through_the_server() {
 }
 
 #[test]
+fn sequence_regenerate_round_trips_and_gates_manual_edits() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    sandbox.ok(&[
+        "sequence", "derive", "--from", "1", "--name", "Copy", "--size", "320x240", "--fps",
+        "24/1", "--preset", "preview",
+    ]);
+    // Change the source, then give the copy a manual edit of its own.
+    sandbox.ok(&["split", "--at", "1"]);
+    sandbox.ok(&["sequence", "use", "2"]);
+    sandbox.ok(&["split", "--at", "3"]);
+    sandbox.ok(&["seek", "5"]);
+    // Shrink the source after the snapshot: the copy's preserved 5 s playhead
+    // no longer fits the 4 s timeline it is about to inherit, so the refresh
+    // clamps it and reports a playhead event.
+    sandbox.ok(&["sequence", "use", "1"]);
+    sandbox.ok(&["delete", "--clip", "3", "--ripple"]);
+    sandbox.ok(&["sequence", "use", "2"]);
+    let mut serve = sandbox.serve();
+
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+
+    // The manual-edit gate refuses without force and does not mutate.
+    let refused = call(
+        &mut serve,
+        2,
+        "sequence.regenerate",
+        Some(json!({"base_revision": revision, "id": 2})),
+    );
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("manual edit"),
+        "{refused}"
+    );
+    let unchanged = call(&mut serve, 3, "hello", None);
+    assert_eq!(
+        unchanged["result"]["revision"], revision,
+        "a refused regeneration is not a model write"
+    );
+
+    let forced = call(
+        &mut serve,
+        4,
+        "sequence.regenerate",
+        Some(json!({"base_revision": revision, "id": 2, "force": true})),
+    );
+    assert_eq!(forced["result"]["revision"], revision + 1);
+    assert_eq!(
+        forced["result"]["active"], 2,
+        "regeneration does not switch"
+    );
+    assert_eq!(forced["result"]["sequence"]["id"], 2);
+    assert_eq!(forced["result"]["sequence"]["fps"], "24/1");
+    assert_eq!(forced["result"]["sequence"]["video"]["width"], 320);
+    assert_eq!(forced["result"]["sequence"]["preset"], "preview");
+    assert_eq!(
+        forced["result"]["sequence"]["playhead"], "95/24",
+        "4 s at 24 fps clamps the preserved 5 s cursor to its last frame"
+    );
+    assert_eq!(serve.read()["method"], "project.changed");
+    let event = serve.read();
+    assert_eq!(event["method"], "sequence.changed");
+    assert_eq!(event["params"]["active"], 2);
+    let event = serve.read();
+    assert_eq!(event["method"], "playhead");
+    assert_eq!(event["params"]["at"], "95/24");
+
+    let show = call(&mut serve, 5, "project.show", None);
+    let copy = &show["result"]["sequences"][1];
+    assert_eq!(copy["manual_edits"], 0, "force reset the counter");
+    assert_eq!(
+        copy["timeline"], show["result"]["sequences"][0]["timeline"],
+        "the copy took the changed source timeline"
+    );
+
+    let stale = call(
+        &mut serve,
+        6,
+        "sequence.regenerate",
+        Some(json!({"base_revision": revision, "id": 2, "force": true})),
+    );
+    assert_eq!(stale["error"]["code"], -32001);
+
+    assert!(serve.finish().success(), "serve exits cleanly");
+}
+
+#[test]
 fn sequence_preset_round_trips_through_the_server() {
     let sandbox = Sandbox::new();
     sandbox.base();

@@ -1,4 +1,5 @@
-//! `:sequence` — list, switch, add, derive, audio and export-preset settings.
+//! `:sequence` — list, switch, add, derive, regenerate, audio and
+//! export-preset settings.
 
 use nle_core::action;
 
@@ -10,15 +11,16 @@ use super::super::super::actions::{persist_and_refresh, select_sequence};
 
 /// `:sequence [ls|N|use N|add NAME [--width W --height H --fps RATE]
 /// [--preset T]|derive --from N --name NAME [--size WxH] [--fps RATE]
-/// [--preset T]|preset ID TIER]` — list, switch, add, snapshot-copy or
-/// configure sequences. Switching is session state: it saves the project
-/// (active + playhead), switches undo, and reloads the monitor.
+/// [--preset T]|regenerate ID [--force]|preset ID TIER]` — list, switch, add,
+/// snapshot-copy, refresh from a changed source or configure sequences.
+/// Switching is session state: it saves the project (active + playhead),
+/// switches undo, and reloads the monitor.
 pub(crate) fn sequence_command(
     app: &mut App,
     player: &dyn Mpv,
     f: &mut action::Flags,
 ) -> Option<String> {
-    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H --fps RATE] [--preset T]|derive --from N --name NAME [--size WxH] [--fps RATE] [--preset T]|preset ID TIER|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
+    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H --fps RATE] [--preset T]|derive --from N --name NAME [--size WxH] [--fps RATE] [--preset T]|regenerate ID [--force]|preset ID TIER|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
     const AUDIO_USAGE: &str =
         "usage: :sequence audio [--normalize [BOOL]] [--fade-in S] [--fade-out S]";
     let parse_preset = |f: &mut action::Flags| -> Result<Option<nle_core::ExportPreset>, String> {
@@ -42,8 +44,19 @@ pub(crate) fn sequence_command(
                 .iter()
                 .map(|sequence| {
                     let mark = if sequence.id == active { "*" } else { " " };
+                    let origin = match &sequence.origin {
+                        nle_core::SequenceOrigin::Root => String::new(),
+                        nle_core::SequenceOrigin::Derived { from, .. } => {
+                            format!(" · from #{from}")
+                        }
+                    };
+                    let edits = if sequence.manual_edits > 0 {
+                        format!(" · {} manual edit(s)", sequence.manual_edits)
+                    } else {
+                        String::new()
+                    };
                     format!(
-                        "{mark}#{} {} · {}",
+                        "{mark}#{} {} · {}{origin}{edits}",
                         sequence.id,
                         sequence.name,
                         sequence.export_preset.label()
@@ -270,6 +283,37 @@ pub(crate) fn sequence_command(
             Some(format!(
                 "sequence #{id} {name} derived from #{from} (not active — `:sequence use {id}`)"
             ))
+        }
+        Some("regenerate") => {
+            let Some(id) = f.positional() else {
+                return Some(USAGE.to_string());
+            };
+            let id = match id.parse::<u32>() {
+                Ok(id) => id,
+                Err(_) => return Some(format!("sequence id expects a number, got {id:?}")),
+            };
+            let force = f.take_bool("force");
+            if let Err(e) = f.finish(USAGE) {
+                return Some(e.to_string());
+            }
+            match app.project.regenerate_sequence(id, force) {
+                Ok(desc) => {
+                    // The active sequence may have a new timeline: keep the
+                    // track index in range and follow the clamped cursor.
+                    if app.project.active_id() == id {
+                        app.active_track = app
+                            .active_track
+                            .min(app.project.timeline.tracks.len().saturating_sub(1));
+                        app.playhead = nle_core::secs_f64(&app.project.playhead);
+                        app.follow_timeline();
+                    }
+                    if !persist_and_refresh(app, player) {
+                        return None;
+                    }
+                    Some(desc)
+                }
+                Err(e) => Some(format!("regenerate failed: {e}")),
+            }
         }
         Some(id) => {
             let id = match id.parse::<u32>() {

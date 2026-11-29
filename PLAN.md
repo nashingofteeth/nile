@@ -493,8 +493,9 @@ shared by the TUI and agents — with no clipgen code present.
   scope, resolved like the active track (`--sequence`, TUI switch, protocol
   param).
 - `Sequence.origin = Root | Derived { from, spec }` and a manual-edit counter;
-  snapshot derive landed on the CLI, protocol and `:sequence derive`; presets
-  and regeneration remain.
+  snapshot derive and regeneration landed on the CLI, protocol and
+  `:sequence`; the spec records explicit fps/video/preset overrides so a
+  refresh keeps them.
 - Export takes a sequence; proxy/export caches key per sequence.
 - Landed: v16 projects with shared media, media groups and annotations, v23
   per-sequence histories with
@@ -681,8 +682,12 @@ shared by the TUI and agents — with no clipgen code present.
   components it created). Per-sequence default export presets landed
   (project v20: `Sequence.export_preset`, `nile sequence preset ID TIER`,
   `sequence add/derive --preset`, `sequence.preset`, `nile export`/`job
-  submit`/`job batch` fall back to the sequence tier, `:sequence preset`);
-  regeneration from a changed source remains.
+  submit`/`job batch` fall back to the sequence tier, `:sequence preset`).
+  Regeneration from a changed source landed too: `sequence regenerate ID
+  [--force]` / `sequence.regenerate` refreshes a derived snapshot, reapplies
+  the recorded fps/video/preset, gates manual edits and resets the target
+  stack; protocol v5 is unchanged and the spec is a JSON value, so
+  regeneration adds no project version bump of its own.
 - Marker/chapter annotations in the TUI (landed: `--marker [TEXT]` on
   `nile annotation add`, `:marker [TEXT]|ls|next|prev`, and the ◆ marker-row
   glyph); transcript and text-based editing build on annotations + time maps

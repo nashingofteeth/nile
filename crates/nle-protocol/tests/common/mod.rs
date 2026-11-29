@@ -155,6 +155,24 @@ impl Handler for Fake {
                     sequence: summary(3, name),
                 }))
             }
+            Call::SequenceRegenerate {
+                base_revision,
+                id,
+                force,
+            } => {
+                self.check(*base_revision)?;
+                self.revision += 1;
+                let name = if *force {
+                    "Regenerated (forced)"
+                } else {
+                    "Regenerated"
+                };
+                Ok(Reply::Sequence(SequenceReply {
+                    revision: self.revision,
+                    active: 1,
+                    sequence: summary(*id, name),
+                }))
+            }
             Call::SequenceAudio {
                 base_revision,
                 audio,
@@ -419,6 +437,11 @@ pub fn all_calls() -> Vec<Call> {
             fps: Some(Seconds::from_integer(30)),
             video: None,
             preset: Some(ExportPreset::Preview),
+        },
+        Call::SequenceRegenerate {
+            base_revision: 0,
+            id: 3,
+            force: true,
         },
         Call::SequenceAudio {
             base_revision: 0,

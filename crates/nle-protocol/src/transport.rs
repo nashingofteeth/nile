@@ -367,6 +367,24 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Regenerate a derived sequence from its current source
+    /// (`sequence.regenerate`); `force` discards the target's manual edits.
+    pub fn regenerate_sequence(
+        &mut self,
+        base_revision: u64,
+        id: u32,
+        force: bool,
+    ) -> Result<SequenceReply, ClientError> {
+        match self.call(Call::SequenceRegenerate {
+            base_revision,
+            id,
+            force,
+        })? {
+            Reply::Sequence(reply) => Ok(reply),
+            other => Err(ClientError::UnexpectedReply(other.kind())),
+        }
+    }
+
     /// Set one sequence's default export tier (`sequence.preset`) without
     /// switching the active one.
     pub fn set_preset(
