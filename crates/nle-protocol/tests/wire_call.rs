@@ -94,6 +94,25 @@ fn golden_sequence_calls_and_events() {
         call
     );
 
+    let call = Call::SequenceRegenerate {
+        base_revision: 7,
+        id: 3,
+        force: true,
+    };
+    let request = Request::new(
+        Id::from(2u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":2,"method":"sequence.regenerate","params":{"base_revision":7,"force":true,"id":3}}"#
+    );
+    assert_eq!(
+        Call::decode(call.method(), call.params().expect("params")).expect("decode"),
+        call
+    );
+
     let call = Call::SequenceAudio {
         base_revision: 7,
         audio: AudioSettings {

@@ -38,8 +38,19 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                 } else {
                     String::new()
                 };
+                let origin = match &sequence.origin {
+                    nle_core::SequenceOrigin::Root => String::new(),
+                    nle_core::SequenceOrigin::Derived { from, .. } => {
+                        format!(" · from #{from}")
+                    }
+                };
+                let edits = if sequence.manual_edits > 0 {
+                    format!(" · {} manual edit(s)", sequence.manual_edits)
+                } else {
+                    String::new()
+                };
                 say!(
-                    "{mark} #{:<2} {:<20} {fps:<12} {video:<11} {clips} clip(s) · preset {}{audio}",
+                    "{mark} #{:<2} {:<20} {fps:<12} {video:<11} {clips} clip(s) · preset {}{audio}{origin}{edits}",
                     sequence.id,
                     sequence.name,
                     sequence.export_preset.label()
@@ -97,6 +108,16 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             let mut doc = Document::new(Project::load(project_path)?);
             let desc = doc.set_export_preset(*id, (*preset).into())?;
             doc.save(project_path)?;
+            say!("✓ {desc}");
+            Ok(())
+        }
+        SequenceCmd::Regenerate { id, force } => {
+            let project = Project::load(project_path)?;
+            let histories = edit::Histories::load_project(project_path).unwrap_or_default();
+            let mut doc = Document::with_histories(project, histories);
+            let desc = doc.regenerate_sequence(*id, *force)?;
+            doc.save(project_path)?;
+            doc.save_history(&edit::Histories::sidecar_path(project_path))?;
             say!("✓ {desc}");
             Ok(())
         }

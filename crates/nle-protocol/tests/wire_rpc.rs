@@ -223,6 +223,22 @@ fn typed_sequence_helpers_match_their_calls() {
     assert_eq!(derived.sequence.id, 3);
     assert_eq!(derived.sequence.name, "Vertical copy");
 
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::SequenceRegenerate {
+            base_revision: 7,
+            id: 3,
+            force: true,
+        },
+    );
+    let mut client = Client::new(Cursor::new(output), Vec::new());
+    let regenerated = client
+        .regenerate_sequence(7, 3, true)
+        .expect("sequence regenerate");
+    assert_eq!(regenerated.revision, 8);
+    assert_eq!(regenerated.sequence.id, 3);
+    assert_eq!(regenerated.sequence.name, "Regenerated (forced)");
+
     let (_, output) = exchange(&mut Fake::new(7), Call::MediaList);
     let mut client = Client::new(Cursor::new(output), Vec::new());
     let list = client.media_list().expect("media list");

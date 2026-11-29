@@ -146,6 +146,11 @@ impl Handler for ServeHandler {
                 video,
                 preset,
             } => self.sequence_derive(*base_revision, *from, name, *fps, video.clone(), *preset),
+            Call::SequenceRegenerate {
+                base_revision,
+                id,
+                force,
+            } => self.sequence_regenerate(*base_revision, *id, *force),
             Call::SequenceAudio {
                 base_revision,
                 audio,

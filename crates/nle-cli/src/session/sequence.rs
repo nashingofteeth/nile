@@ -85,6 +85,31 @@ impl Session {
         }
     }
 
+    /// Regenerate a derived sequence from its current source. Direct sessions
+    /// change the in-memory document and reset the target's stack; the caller
+    /// saves through its usual guarded path. Remote sessions use the
+    /// `sequence.regenerate` CAS write.
+    pub fn regenerate_sequence(&mut self, id: u32, force: bool) -> Result<String, SessionError> {
+        match &mut self.backend {
+            Backend::Direct { document, .. } => {
+                document.regenerate_sequence(id, force).map_err(Into::into)
+            }
+            Backend::Remote(remote) => {
+                let revision = remote.revision;
+                let reply = remote
+                    .call(|client| client.regenerate_sequence(revision, id, force))
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                remote
+                    .refresh()
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                Ok(format!(
+                    "sequence #{} {} regenerated from its source",
+                    reply.sequence.id, reply.sequence.name
+                ))
+            }
+        }
+    }
+
     /// Set the active sequence's audio-post settings. Direct sessions record
     /// the change in the document/history and save both sidecars; remote
     /// sessions send the typed call and re-fetch the server's state. The

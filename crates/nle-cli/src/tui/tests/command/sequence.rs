@@ -222,6 +222,108 @@ fn sequence_derive_copies_without_switching() {
 }
 
 #[test]
+fn sequence_regenerate_gates_manual_edits_and_force_resets_the_stack() {
+    let path = temp_project_path("sequence-regenerate");
+    let mut p = asset_project(); // 6 s, 30 fps, three clips
+    p.video = Some(nle_core::VideoSettings {
+        width: 640,
+        height: 480,
+    });
+    p.save(&path).unwrap();
+    let mut app = App::new(p, path.clone());
+    app.loaded = true;
+
+    // A copy with recorded overrides; the source then changes.
+    let derived = cmd(
+        &mut app,
+        "sequence derive --from 1 --name Copy --size 320x240 --fps 24 --preset preview",
+    );
+    assert!(derived.contains("derived from #1"), "{derived}");
+    let copy = app.project.sequences.last().unwrap().id;
+    assert!(cmd(&mut app, "sequence 1").contains("Sequence 1"));
+    assert!(cmd(&mut app, "split --at 1").contains("split"));
+    let source_segments = app.project.timeline.tracks[0].segments.len();
+
+    // Edit the copy too, then ask for a plain regeneration: refused.
+    assert!(cmd(&mut app, &format!("sequence {copy}")).contains("Copy"));
+    assert!(cmd(&mut app, "split --at 2").contains("split"));
+    assert_eq!(app.project.depth(), 1);
+    assert_eq!(app.project.active_sequence().manual_edits, 1);
+    assert!(cmd(&mut app, "seek 5").contains("playhead"));
+    let edited_segments = app.project.timeline.tracks[0].segments.len();
+    let refused = cmd(&mut app, &format!("sequence regenerate {copy}"));
+    assert!(refused.contains("manual edit"), "{refused}");
+    assert_eq!(app.project.depth(), 1, "the refusal kept the stack");
+    assert_eq!(
+        app.project.active_sequence().manual_edits,
+        1,
+        "the refusal kept the counter"
+    );
+    assert_eq!(
+        app.project.timeline.tracks[0].segments.len(),
+        edited_segments
+    );
+
+    // --force discards the edit, refreshes the timeline and resets history.
+    let forced = cmd(&mut app, &format!("sequence regenerate {copy} --force"));
+    assert!(forced.contains("discarded"), "{forced}");
+    assert!(forced.contains("regenerated from #1"), "{forced}");
+    assert_eq!(
+        app.project.active_id(),
+        copy,
+        "regeneration does not switch"
+    );
+    assert_eq!(app.project.depth(), 0, "the old stack cannot replay");
+    assert_eq!(app.project.active_sequence().manual_edits, 0);
+    assert_eq!(
+        app.project.timeline.tracks[0].segments.len(),
+        source_segments,
+        "the changed source timeline replaced the edited copy"
+    );
+    assert_eq!(
+        app.project.active_sequence().fps,
+        Some(Seconds::from_integer(24)),
+        "the recorded --fps override survived"
+    );
+    assert_eq!(
+        app.project.active_sequence().video,
+        Some(nle_core::VideoSettings {
+            width: 320,
+            height: 240
+        })
+    );
+    assert_eq!(
+        app.project.active_sequence().export_preset,
+        nle_core::ExportPreset::Preview
+    );
+    assert_eq!(app.playhead, 5.0, "the in-range playhead was preserved");
+
+    // It persisted, history included.
+    let saved = Project::load(&path).unwrap();
+    assert_eq!(
+        saved.sequence(copy).unwrap().timeline.tracks[0]
+            .segments
+            .len(),
+        source_segments
+    );
+    assert_eq!(saved.sequence(copy).unwrap().manual_edits, 0);
+    let histories = nle_core::Histories::load_project(&path).unwrap();
+    assert_eq!(
+        histories.get(copy).map(|history| history.depth()),
+        Some(0),
+        "the reset stack persisted"
+    );
+
+    // A root sequence is a typed refusal, not a panic.
+    let root = cmd(&mut app, "sequence regenerate 1");
+    assert!(root.contains("not derived"), "{root}");
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
+#[test]
 fn sequence_derive_refuses_bad_arguments() {
     let path = temp_project_path("sequence-derive-bad");
     let p = asset_project();
