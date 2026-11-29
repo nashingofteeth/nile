@@ -17,7 +17,6 @@ use anyhow::{Context, Result, bail};
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_protocol::{Client, SequenceSummary};
 
-use crate::cmd::export::QualityPreset;
 use crate::{JobCmd, say};
 
 type Rpc = Client<BufReader<UnixStream>, UnixStream>;
@@ -92,7 +91,7 @@ pub(crate) fn cmd_job(project: &Path, action: &JobCmd) -> Result<()> {
                 Some(preset) => (*preset).into(),
                 None => {
                     let listed = client.sequences().map_err(anyhow::Error::msg)?;
-                    preset_for(None, &listed.sequences, sequence)?
+                    sequence_preset(&listed.sequences, sequence)?
                 }
             };
             let export = JobExport {
@@ -137,7 +136,10 @@ pub(crate) fn cmd_job(project: &Path, action: &JobCmd) -> Result<()> {
             for (sequence, output) in plan {
                 // Without a flag every sequence renders at its own tier.
                 let export = JobExport {
-                    preset: explicit.unwrap_or(preset_for(None, &listed.sequences, sequence)?),
+                    preset: match explicit {
+                        Some(preset) => preset,
+                        None => sequence_preset(&listed.sequences, sequence)?,
+                    },
                     crf: *crf,
                     encoder_preset: encoder_preset.clone(),
                 };
@@ -321,17 +323,12 @@ fn absolute_path(output: &Path) -> Result<PathBuf> {
     Ok(std::env::current_dir()?.join(output))
 }
 
-/// The tier a submit uses: an explicit `--preset`, else the sequence's
-/// stored default. An unknown id is refused here (with the available list)
-/// instead of reaching `job.submit` as a server error.
-fn preset_for(
-    explicit: Option<QualityPreset>,
-    listed: &[SequenceSummary],
-    sequence: u32,
-) -> Result<ExportPreset> {
-    if let Some(preset) = explicit {
-        return Ok(preset.into());
-    }
+/// The default tier of a listed sequence. Called only when the caller did not
+/// pass `--preset`; an explicit flag is mapped at the call site, so this
+/// function has no second precedence branch to keep in sync. An unknown id is
+/// refused here (with the available list) instead of reaching `job.submit` as
+/// a server error.
+fn sequence_preset(listed: &[SequenceSummary], sequence: u32) -> Result<ExportPreset> {
     listed
         .iter()
         .find(|item| item.id == sequence)
@@ -376,28 +373,23 @@ mod tests {
     }
 
     #[test]
-    fn a_job_tier_follows_the_sequence_unless_explicit() {
+    fn a_job_tier_follows_the_sequence_default() {
         let listed = listed_sequences();
         assert_eq!(
-            preset_for(None, &listed, 1).expect("sequence 1"),
+            sequence_preset(&listed, 1).expect("sequence 1"),
             ExportPreset::Max
         );
         assert_eq!(
-            preset_for(None, &listed, 2).expect("sequence 2"),
+            sequence_preset(&listed, 2).expect("sequence 2"),
             ExportPreset::Balanced,
             "a missing preset reads as balanced"
-        );
-        assert_eq!(
-            preset_for(Some(QualityPreset::Preview), &listed, 1).expect("explicit"),
-            ExportPreset::Preview,
-            "an explicit flag wins over the stored tier"
         );
     }
 
     #[test]
     fn a_job_tier_for_an_unknown_sequence_names_the_available_ids() {
         let listed = listed_sequences();
-        let error = preset_for(None, &listed, 9)
+        let error = sequence_preset(&listed, 9)
             .expect_err("unknown")
             .to_string();
         assert!(error.contains("no sequence #9"), "{error}");

@@ -91,9 +91,9 @@ pub(crate) fn sequence_command(
             }
             match app.project.set_export_preset(id, preset.into()) {
                 Ok(desc) => {
-                    // The session wrote the project; mark it seen so the
-                    // standard refresh does not read our own write as foreign.
-                    app.note_seen();
+                    // Like `:sequence add`, nothing is written here: the
+                    // standard refresh checks for a foreign write first and
+                    // adopts it rather than clobbering it.
                     if !persist_and_refresh(app, player) {
                         return None;
                     }

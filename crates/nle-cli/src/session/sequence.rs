@@ -110,9 +110,10 @@ impl Session {
             }
         }
     }
-    /// Set one sequence's default export tier. Direct sessions bump the
-    /// document revision and save the project; remote sessions use the
-    /// `sequence.preset` CAS write. It is not an undo entry.
+    /// Set one sequence's default export tier. Direct sessions only update
+    /// the in-memory document: the caller saves through its own guarded path,
+    /// so a foreign write is still detected before this change is persisted.
+    /// Remote sessions use the `sequence.preset` CAS write. Not an undo entry.
     pub fn set_export_preset(
         &mut self,
         id: u32,
@@ -120,9 +121,7 @@ impl Session {
     ) -> Result<String, SessionError> {
         match &mut self.backend {
             Backend::Direct { document, .. } => {
-                let desc = document.set_export_preset(id, preset)?;
-                document.save(&self.path)?;
-                Ok(desc)
+                document.set_export_preset(id, preset).map_err(Into::into)
             }
             Backend::Remote(remote) => {
                 let revision = remote.revision;

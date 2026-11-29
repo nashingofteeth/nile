@@ -35,6 +35,8 @@ else
   echo "shellcheck not installed — skipping (CI runs it)" >&2
 fi
 cargo clippy --locked --all-targets -- -D warnings   # warnings are errors
+# The headless feature set has its own dead-code surface (`tui` is default).
+cargo clippy --locked -p nile --no-default-features --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps  # broken doc links fail
 cargo test --locked                          # unit + behaviour + hostile batteries
 cargo test --locked -p nile --no-default-features  # headless variant

@@ -67,7 +67,9 @@ impl QualityPreset {
     }
 
     /// Parse the CLI/TUI tier names (`preview`, `balanced`, `max`). Clap uses
-    /// `ValueEnum`; the TUI's `:` grammar needs the same three labels.
+    /// `ValueEnum`; the TUI's `:` grammar needs the same three labels. Only
+    /// the TUI calls this, so the headless build does not carry it.
+    #[cfg(feature = "tui")]
     pub(crate) fn parse(label: &str) -> Option<Self> {
         match label {
             "preview" => Some(QualityPreset::Preview),
