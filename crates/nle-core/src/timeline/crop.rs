@@ -125,9 +125,10 @@ impl CropPass {
 }
 
 /// A finite `f64` as the exact rational it denotes, or `None` when it is not
-/// finite or its binary denominator does not fit [`Seconds`]. Crop window
-/// coordinates are bounded percentages, so the guard only refuses a corrupt
-/// in-memory value.
+/// finite or its reduced binary denominator does not fit [`Seconds`]. Crop
+/// window coordinates are bounded percentages; a very small value (below
+/// `2^-10` with an odd mantissa) can still be too fine and takes the f64
+/// fallback.
 fn exact_ratio(value: f64) -> Option<Seconds> {
     if !value.is_finite() {
         return None;
@@ -141,13 +142,18 @@ fn exact_ratio(value: f64) -> Option<Seconds> {
     let mantissa = bits & ((1u64 << 52) - 1);
     // The binary exponent: a normal double is `1.mantissa * 2^(biased - 1023)`,
     // a subnormal `mantissa * 2^-1074`.
-    let (mantissa, shift) = if biased == 0 {
+    let (mut mantissa, mut shift) = if biased == 0 {
         (mantissa, -1074)
     } else {
         (mantissa | (1u64 << 52), biased - 1075)
     };
-    // `2^62` still fits the positive `i64` denominator; a shift beyond that
-    // cannot fit either side of the ratio.
+    // Strip the mantissa's trailing zeros first: a tiny exact dyadic such as
+    // `1/2048` has a raw shift of -63 but reduces to a denominator `Seconds`
+    // holds. Values whose reduced denominator is still finer than 2^62 (or
+    // whose numerator is too wide) fall back to f64.
+    let trailing = mantissa.trailing_zeros() as i32;
+    mantissa >>= trailing;
+    shift += trailing;
     if !(-62..=62).contains(&shift) {
         return None;
     }
@@ -170,11 +176,14 @@ fn exact_ratio(value: f64) -> Option<Seconds> {
 /// `elapsed / span` is inexact even when the percentage lands on a
 /// half-integer, and a split's right half then re-bases its head key one ulp
 /// off the authored line. Evaluating the product as exact rationals keeps the
-/// sampled window on the line to the last bit, so a re-based right half
-/// renders the same pixels as the un-cut clip (24/30 fps split batteries).
+/// sampled window exact until the final `secs_f64` conversion, so a re-based
+/// right half renders the same pixels as the un-cut clip for the documented
+/// 24/30 fps cuts (their reduced pairs fit 53 bits, so that conversion is
+/// correctly rounded).
 ///
-/// Falls back to the f64 expression only when an extreme in-memory window
-/// cannot fit `Seconds`; a validated percentage never takes it.
+/// Falls back to the f64 expression when a coordinate's reduced binary
+/// denominator does not fit `Seconds` (a very small percentage); that value is
+/// still within one ulp.
 fn interpolate(x0: f64, x1: f64, fraction: Seconds) -> f64 {
     match exact_interpolate(x0, x1, fraction) {
         Some(value) => secs_f64(&value),
@@ -403,5 +412,19 @@ impl Clip {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tiny_dyadic_reduces_before_the_guard() {
+        // Raw shift -63 is outside the guard, but 1/2048 reduces to a
+        // denominator Seconds holds.
+        assert_eq!(exact_ratio(1.0 / 2048.0), Some(Seconds::new(1, 2048)));
+        // A genuinely too-fine coordinate still takes the f64 fallback.
+        assert_eq!(exact_ratio(0.0001), None);
     }
 }
