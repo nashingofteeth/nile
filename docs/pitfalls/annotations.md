@@ -46,7 +46,8 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   `Action::AnnotationAddAt`.
 - **`:marker next|prev` are strict.** They seek to the next/previous marker
   **start** on the active sequence (`annotation_span`), not the current one,
-  and leave the playhead put when there is none. `:marker ls` prints the
+  and leave the playhead put when there is none. The `}`/`{` keys call the
+  same step. `:marker ls` prints the
   resolved timecode and title in playback order. `ls`, `next` and `prev` are
   reserved as the first word of `:marker`; a chapter with one of those titles
   needs the catalog form (`:annotation add --marker TEXT --timeline --at T`),

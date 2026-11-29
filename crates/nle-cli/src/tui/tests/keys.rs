@@ -174,3 +174,118 @@ fn reload_is_uppercase_r() {
     handle_key(&mut app, &fake, key('r'));
     assert!(matches!(app.mode, Mode::Command(ref s) if s == "speed "));
 }
+
+// `}` / `{` are `:marker next` / `:marker prev` through the real normal-mode
+// handler. One shared step means the same strict rule, the same persisted
+// cursor, and the same single notice.
+#[test]
+fn marker_keys_step_between_chapters() {
+    let path = temp_project_path("marker-keys");
+    asset_project().save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+    app.loaded = true;
+    let fake = FakeMpv::new();
+    // Two chapters on the active sequence: 1 s and 5 s.
+    app.playhead = 1.0;
+    cmd(&mut app, "marker Intro");
+    app.playhead = 5.0;
+    cmd(&mut app, "marker Outro");
+
+    // `}` is the next chapter, and it writes the cursor the command writes.
+    app.playhead = 0.0;
+    app.notice_writes = 0;
+    handle_key(&mut app, &fake, key('}'));
+    assert_eq!(app.playhead, 1.0);
+    assert_eq!(
+        secs(&Project::load(&path).unwrap().playhead),
+        1.0,
+        "the key persists the same cursor `:marker next` does"
+    );
+    assert_eq!(
+        app.notice_writes, 1,
+        "one message write, not two: {}",
+        app.message
+    );
+
+    handle_key(&mut app, &fake, key('}'));
+    assert_eq!(
+        app.playhead, 5.0,
+        "the second press reaches the second chapter"
+    );
+    handle_key(&mut app, &fake, key('{'));
+    assert_eq!(app.playhead, 1.0, "prev steps back");
+
+    // Strict, like the command: a miss leaves the playhead (and the monitor)
+    // alone.
+    let calls = fake.calls().len();
+    handle_key(&mut app, &fake, key('{'));
+    assert_eq!(app.playhead, 1.0, "a miss leaves the playhead put");
+    assert_eq!(
+        fake.calls().len(),
+        calls,
+        "a miss does not seek the monitor"
+    );
+    assert!(
+        app.message.contains("no previous marker"),
+        "{}",
+        app.message
+    );
+
+    // The `:` route is unchanged: same landing, same notice shape.
+    app.playhead = 0.0;
+    assert!(cmd(&mut app, "marker next").contains("marker →"));
+    assert_eq!(app.playhead, 1.0);
+    app.playhead = 5.0;
+    assert!(cmd(&mut app, "marker prev").contains("marker →"));
+    assert_eq!(app.playhead, 1.0, ":marker prev lands like the prev key");
+
+    // A forward miss is strict too: no move, no monitor call.
+    app.playhead = 5.0;
+    let calls = fake.calls().len();
+    handle_key(&mut app, &fake, key('}'));
+    assert_eq!(app.playhead, 5.0, "a miss leaves the playhead put");
+    assert_eq!(
+        fake.calls().len(),
+        calls,
+        "a forward miss does not seek the monitor"
+    );
+    assert!(app.message.contains("no next marker"), "{}", app.message);
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}
+
+// A key seek is still a write: a shell that moved the cursor first wins.
+#[test]
+fn marker_key_refuses_a_foreign_write() {
+    let path = temp_project_path("marker-key-foreign");
+    asset_project().save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+    app.loaded = true;
+    let fake = FakeMpv::new();
+    app.playhead = 1.0;
+    cmd(&mut app, "marker Intro");
+
+    // A shell moved the stored cursor after we started.
+    let mut shell = Project::load(&path).unwrap();
+    shell.set_playhead(2.0);
+    shell.save(&path).unwrap();
+
+    app.playhead = 0.0;
+    handle_key(&mut app, &fake, key('}'));
+    assert_eq!(app.playhead, 1.0, "the seek still lands in memory");
+    assert!(app.reload_pending, "the caller adopts the foreign file");
+    assert!(
+        app.message.contains("not saved: t.json changed on disk"),
+        "{}",
+        app.message
+    );
+    assert_eq!(
+        secs(&Project::load(&path).unwrap().playhead),
+        2.0,
+        "the foreign cursor was not clobbered"
+    );
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}

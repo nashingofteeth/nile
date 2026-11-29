@@ -171,6 +171,7 @@ Fades longer than the timeline are clamped at export.
 | `j` / `k` | Next/previous cut |
 | `w` / `b` | Next/previous clip start |
 | `n` / `N` | Next/previous gap |
+| `}` / `{` | Next/previous marker |
 | `gg` / `G` / `0` | Start / end / start |
 | `<` `>` (`,` `.`) | Clip start / clip end |
 | `+` / `=` / `-` | Zoom timeline in / in / out |
@@ -286,7 +287,7 @@ The `:` line is the CLI grammar, flag for flag:
 # Tab completes paths; quote paths with spaces, or use the yazi picker (`a`)
 :show / :seek T
 :marker [TEXT] | :marker ls  # chapter at the playhead / list them
-:marker next | :marker prev   # seek between chapters (active sequence)
+:marker next | :marker prev   # seek between chapters; also } / {
 :export -o FILE [--preset T]  :detect FILE
 #        [--parallel N] (chunked export; opt-in)
 :edl-import / :otio-import    :help / :q
