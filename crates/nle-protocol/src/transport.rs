@@ -17,7 +17,7 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 use nle_core::analysis::Word;
-use nle_core::jobs::{JobExport, JobRecord};
+use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{Action, AudioSettings, CheckReport, Project, Seconds, VideoSettings};
 use serde_json::Value;
 
@@ -308,11 +308,24 @@ impl<R: BufRead, W: Write> Client<R, W> {
         fps: Option<Seconds>,
         video: Option<VideoSettings>,
     ) -> Result<SequenceReply, ClientError> {
+        self.add_sequence_with_preset(base_revision, name, fps, video, None)
+    }
+
+    /// Add an empty sequence with an explicit default export tier.
+    pub fn add_sequence_with_preset(
+        &mut self,
+        base_revision: u64,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
+    ) -> Result<SequenceReply, ClientError> {
         match self.call(Call::SequenceAdd {
             base_revision,
             name: name.into(),
             fps,
             video,
+            preset,
         })? {
             Reply::Sequence(reply) => Ok(reply),
             other => Err(ClientError::UnexpectedReply(other.kind())),
@@ -328,12 +341,44 @@ impl<R: BufRead, W: Write> Client<R, W> {
         fps: Option<Seconds>,
         video: Option<VideoSettings>,
     ) -> Result<SequenceReply, ClientError> {
+        self.derive_sequence_with_preset(base_revision, from, name, fps, video, None)
+    }
+
+    /// Copy a sequence snapshot, overriding the copied default export tier.
+    pub fn derive_sequence_with_preset(
+        &mut self,
+        base_revision: u64,
+        from: u32,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
+    ) -> Result<SequenceReply, ClientError> {
         match self.call(Call::SequenceDerive {
             base_revision,
             from,
             name: name.into(),
             fps,
             video,
+            preset,
+        })? {
+            Reply::Sequence(reply) => Ok(reply),
+            other => Err(ClientError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Set one sequence's default export tier (`sequence.preset`) without
+    /// switching the active one.
+    pub fn set_preset(
+        &mut self,
+        base_revision: u64,
+        id: u32,
+        preset: ExportPreset,
+    ) -> Result<SequenceReply, ClientError> {
+        match self.call(Call::SequencePreset {
+            base_revision,
+            id,
+            preset,
         })? {
             Reply::Sequence(reply) => Ok(reply),
             other => Err(ClientError::UnexpectedReply(other.kind())),

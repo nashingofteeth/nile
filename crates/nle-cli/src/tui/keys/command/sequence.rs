@@ -1,24 +1,34 @@
-//! `:sequence` — list, switch, add, derive and audio settings.
+//! `:sequence` — list, switch, add, derive, audio and export-preset settings.
 
 use nle_core::action;
 
+use crate::cmd::export::QualityPreset;
 use crate::mpv::Mpv;
 
 use super::super::super::App;
 use super::super::super::actions::{persist_and_refresh, select_sequence};
 
 /// `:sequence [ls|N|use N|add NAME [--width W --height H --fps RATE]
-/// |derive --from N --name NAME [--size WxH] [--fps RATE]]` — list, switch,
-/// add, or snapshot-copy sequences. Switching is session state: it saves the
-/// project (active + playhead), switches undo, and reloads the monitor.
+/// [--preset T]|derive --from N --name NAME [--size WxH] [--fps RATE]
+/// [--preset T]|preset ID TIER]` — list, switch, add, snapshot-copy or
+/// configure sequences. Switching is session state: it saves the project
+/// (active + playhead), switches undo, and reloads the monitor.
 pub(crate) fn sequence_command(
     app: &mut App,
     player: &dyn Mpv,
     f: &mut action::Flags,
 ) -> Option<String> {
-    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H --fps RATE]|derive --from N --name NAME [--size WxH] [--fps RATE]|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
+    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H --fps RATE] [--preset T]|derive --from N --name NAME [--size WxH] [--fps RATE] [--preset T]|preset ID TIER|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
     const AUDIO_USAGE: &str =
         "usage: :sequence audio [--normalize [BOOL]] [--fade-in S] [--fade-out S]";
+    let parse_preset = |f: &mut action::Flags| -> Result<Option<nle_core::ExportPreset>, String> {
+        let Some(value) = f.take("preset") else {
+            return Ok(None);
+        };
+        QualityPreset::parse(&value)
+            .map(|preset| Some(preset.into()))
+            .ok_or_else(|| format!("--preset expects preview|balanced|max, got {value:?}"))
+    };
     let verb = f.positional();
     match verb.as_deref() {
         None | Some("ls") => {
@@ -32,7 +42,12 @@ pub(crate) fn sequence_command(
                 .iter()
                 .map(|sequence| {
                     let mark = if sequence.id == active { "*" } else { " " };
-                    format!("{mark}#{} {}", sequence.id, sequence.name)
+                    format!(
+                        "{mark}#{} {} · {}",
+                        sequence.id,
+                        sequence.name,
+                        sequence.export_preset.label()
+                    )
                 })
                 .collect();
             for line in &lines {
@@ -56,6 +71,36 @@ pub(crate) fn sequence_command(
                 return Some(e.to_string());
             }
             select_sequence(app, player, id)
+        }
+        Some("preset") => {
+            let Some(id) = f.positional() else {
+                return Some(USAGE.to_string());
+            };
+            let id = match id.parse::<u32>() {
+                Ok(id) => id,
+                Err(_) => return Some(format!("sequence id expects a number, got {id:?}")),
+            };
+            let Some(tier) = f.positional() else {
+                return Some(USAGE.to_string());
+            };
+            let Some(preset) = QualityPreset::parse(&tier) else {
+                return Some(format!("preset expects preview|balanced|max, got {tier:?}"));
+            };
+            if let Err(e) = f.finish(USAGE) {
+                return Some(e.to_string());
+            }
+            match app.project.set_export_preset(id, preset.into()) {
+                Ok(desc) => {
+                    // The session wrote the project; mark it seen so the
+                    // standard refresh does not read our own write as foreign.
+                    app.note_seen();
+                    if !persist_and_refresh(app, player) {
+                        return None;
+                    }
+                    Some(desc)
+                }
+                Err(e) => Some(format!("preset failed: {e}")),
+            }
         }
         Some("audio") => {
             let normalize = match f.take_opt("normalize") {
@@ -156,10 +201,17 @@ pub(crate) fn sequence_command(
                 },
                 None => None,
             };
+            let preset = match parse_preset(f) {
+                Ok(preset) => preset,
+                Err(e) => return Some(e),
+            };
             if let Err(e) = f.finish(USAGE) {
                 return Some(e.to_string());
             }
-            let id = match app.project.add_sequence(name.clone(), fps, video) {
+            let id = match app
+                .project
+                .add_sequence_with_preset(name.clone(), fps, video, preset)
+            {
                 Ok(id) => id,
                 Err(e) => return Some(e.to_string()),
             };
@@ -195,10 +247,20 @@ pub(crate) fn sequence_command(
                 },
                 None => None,
             };
+            let preset = match parse_preset(f) {
+                Ok(preset) => preset,
+                Err(e) => return Some(e),
+            };
             if let Err(e) = f.finish(USAGE) {
                 return Some(e.to_string());
             }
-            let id = match app.project.derive_sequence(from, name.clone(), fps, video) {
+            let id = match app.project.derive_sequence_with_preset(
+                from,
+                name.clone(),
+                fps,
+                video,
+                preset,
+            ) {
                 Ok(id) => id,
                 Err(e) => return Some(e.to_string()),
             };

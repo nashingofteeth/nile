@@ -39,9 +39,10 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                     String::new()
                 };
                 say!(
-                    "{mark} #{:<2} {:<20} {fps:<12} {video:<11} {clips} clip(s){audio}",
+                    "{mark} #{:<2} {:<20} {fps:<12} {video:<11} {clips} clip(s) · preset {}{audio}",
                     sequence.id,
-                    sequence.name
+                    sequence.name,
+                    sequence.export_preset.label()
                 );
             }
             Ok(())
@@ -51,6 +52,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             width,
             height,
             fps,
+            preset,
         } => {
             let video = match (width, height) {
                 (Some(width), Some(height)) => Some(VideoSettings {
@@ -62,7 +64,8 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             };
             let fps = fps.as_deref().map(parse_fps_arg).transpose()?;
             let mut doc = Document::new(Project::load(project_path)?);
-            let id = doc.add_sequence(name.clone(), fps, video)?;
+            let id =
+                doc.add_sequence_with_preset(name.clone(), fps, video, preset.map(Into::into))?;
             doc.save(project_path)?;
             say!("✓ sequence #{id} {name} (not active — `nile sequence use {id}`)");
             Ok(())
@@ -72,20 +75,29 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             name,
             size,
             fps,
+            preset,
         } => {
             let video = size.as_deref().map(parse_size_arg).transpose()?;
             let fps = fps.as_deref().map(parse_fps_arg).transpose()?;
             let mut doc = Document::new(Project::load(project_path)?);
-            let id = doc.derive_sequence(
+            let id = doc.derive_sequence_with_preset(
                 *from,
                 name.clone(),
                 fps,
                 video.map(|(width, height)| VideoSettings { width, height }),
+                preset.map(Into::into),
             )?;
             doc.save(project_path)?;
             say!(
                 "✓ sequence #{id} {name} (derived from #{from}, not active — `nile sequence use {id}`)"
             );
+            Ok(())
+        }
+        SequenceCmd::Preset { id, preset } => {
+            let mut doc = Document::new(Project::load(project_path)?);
+            let desc = doc.set_export_preset(*id, (*preset).into())?;
+            doc.save(project_path)?;
+            say!("✓ {desc}");
             Ok(())
         }
         SequenceCmd::Use { id } => {

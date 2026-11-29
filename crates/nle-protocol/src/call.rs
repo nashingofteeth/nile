@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use nle_core::analysis::Word;
-use nle_core::jobs::{JobExport, JobRecord};
+use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
     Action, Annotation, AudioSettings, CheckReport, Project, ProjectDiff, Seconds, Sequence,
     VideoSettings,
@@ -110,6 +110,9 @@ wire_catalog! {
             /// refuses with "no output size set" until then.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             video: Option<VideoSettings>,
+            /// Default export tier; absent means balanced.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            preset: Option<ExportPreset>,
         } = "sequence.add";
         /// Copy a sequence snapshot into a new sequence (not active). The
         /// source and copy share the media pool but not timelines/histories.
@@ -130,6 +133,9 @@ wire_catalog! {
             /// Picture settings; absent inherits the source's.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             video: Option<VideoSettings>,
+            /// Default export tier; absent inherits the source's.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            preset: Option<ExportPreset>,
         } = "sequence.derive";
         /// Set the active sequence's audio-post settings; a model write
         /// guarded by CAS.
@@ -139,6 +145,16 @@ wire_catalog! {
             /// Loudness and fade settings for the active sequence's mix.
             audio: AudioSettings,
         } = "sequence.audio";
+        /// Set one sequence's default export tier; a model write guarded by
+        /// CAS. Unlike `sequence.audio`, `id` need not be the active sequence.
+        SequencePreset {
+            /// The revision the caller builds the change on (the CAS token).
+            base_revision: u64,
+            /// The sequence whose default tier changes.
+            id: u32,
+            /// The new default quality tier.
+            preset: ExportPreset,
+        } = "sequence.preset";
         /// The media pool, summarized for a client.
         MediaList = "media.list";
         /// Probe and add files to the shared media pool as one undo step.
@@ -386,7 +402,8 @@ impl Reply {
                 Call::SequenceUse { .. }
                 | Call::SequenceAdd { .. }
                 | Call::SequenceDerive { .. }
-                | Call::SequenceAudio { .. },
+                | Call::SequenceAudio { .. }
+                | Call::SequencePreset { .. },
             ) => serde_json::to_value(sequence).map_err(|e| {
                 RpcError::internal(format!("sequence reply is not serializable: {e}"))
             }),
@@ -446,7 +463,8 @@ impl Reply {
             Call::SequenceUse { .. }
             | Call::SequenceAdd { .. }
             | Call::SequenceDerive { .. }
-            | Call::SequenceAudio { .. } => serde_json::from_value(result).map(Reply::Sequence),
+            | Call::SequenceAudio { .. }
+            | Call::SequencePreset { .. } => serde_json::from_value(result).map(Reply::Sequence),
             Call::MediaList | Call::MediaAdd { .. } => {
                 serde_json::from_value(result).map(Reply::Media)
             }
@@ -546,6 +564,9 @@ pub struct SequenceSummary {
     /// Loudness/fade treatment of the mixed programme.
     #[serde(default)]
     pub audio: AudioSettings,
+    /// The sequence's default export tier; missing reads as balanced.
+    #[serde(default)]
+    pub preset: ExportPreset,
     /// The sequence's playhead, in exact rational seconds.
     #[serde(with = "nle_core::time::rational_ser")]
     pub playhead: Seconds,
@@ -569,6 +590,7 @@ impl SequenceSummary {
             fps: sequence.fps,
             video: sequence.video.clone(),
             audio: sequence.audio,
+            preset: sequence.export_preset,
             playhead: sequence.playhead,
             clips,
         }

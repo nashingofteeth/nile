@@ -513,9 +513,9 @@ pub(crate) enum Cmd {
         /// Output file
         #[arg(short, long, value_name = "FILE")]
         output: PathBuf,
-        /// Quality tier: preview, balanced, max
-        #[arg(long, value_enum, default_value = "balanced")]
-        preset: QualityPreset,
+        /// Quality tier: preview, balanced, max (default: the sequence's)
+        #[arg(long, value_enum)]
+        preset: Option<QualityPreset>,
         /// Override the tier's encode engine
         /// (cpu|vaapi|qsv|videotoolbox|x265|svt-av1)
         #[arg(long, value_enum)]

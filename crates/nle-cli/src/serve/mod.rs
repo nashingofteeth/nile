@@ -136,18 +136,25 @@ impl Handler for ServeHandler {
                 name,
                 fps,
                 video,
-            } => self.sequence_add(*base_revision, name, *fps, video.clone()),
+                preset,
+            } => self.sequence_add(*base_revision, name, *fps, video.clone(), *preset),
             Call::SequenceDerive {
                 base_revision,
                 from,
                 name,
                 fps,
                 video,
-            } => self.sequence_derive(*base_revision, *from, name, *fps, video.clone()),
+                preset,
+            } => self.sequence_derive(*base_revision, *from, name, *fps, video.clone(), *preset),
             Call::SequenceAudio {
                 base_revision,
                 audio,
             } => self.sequence_audio(*base_revision, *audio),
+            Call::SequencePreset {
+                base_revision,
+                id,
+                preset,
+            } => self.sequence_preset(*base_revision, *id, *preset),
             Call::MediaList => Ok(Reply::Media(self.media_list())),
             Call::MediaAdd {
                 base_revision,

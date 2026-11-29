@@ -160,7 +160,9 @@ fn a_remote_session_round_trips_actions_and_sequences() {
     session.set_playhead(0.5);
     assert_eq!(session.project().playhead, nle_core::Seconds::new(1, 2));
 
-    let second = session.add_sequence("Second", None, None).unwrap();
+    let second = session
+        .add_sequence_with_preset("Second", None, None, None)
+        .unwrap();
     session.select_sequence(second).unwrap();
     assert_eq!(session.project().active_id(), second);
     session.select_sequence(1).unwrap();

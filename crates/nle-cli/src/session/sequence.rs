@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use nle_core::edit::Histories;
-use nle_core::{AudioSettings, VideoSettings, frame_of, secs_f64};
+use nle_core::{AudioSettings, ExportPreset, VideoSettings, frame_of, secs_f64};
 
 use super::{Backend, Session, SessionError};
 
@@ -30,20 +30,24 @@ impl Session {
         }
     }
 
-    pub fn add_sequence(
+    /// Add an empty sequence with an explicit default export tier.
+    pub fn add_sequence_with_preset(
         &mut self,
         name: impl Into<String>,
         fps: Option<nle_core::Seconds>,
         video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
     ) -> Result<u32, SessionError> {
         match &mut self.backend {
-            Backend::Direct { document, .. } => {
-                document.add_sequence(name, fps, video).map_err(Into::into)
-            }
+            Backend::Direct { document, .. } => document
+                .add_sequence_with_preset(name, fps, video, preset)
+                .map_err(Into::into),
             Backend::Remote(remote) => {
                 let revision = remote.revision;
                 let reply = remote
-                    .call(|client| client.add_sequence(revision, name, fps, video))
+                    .call(|client| {
+                        client.add_sequence_with_preset(revision, name, fps, video, preset)
+                    })
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
                 remote
                     .refresh()
@@ -53,22 +57,25 @@ impl Session {
         }
     }
 
-    /// Copy a sequence snapshot into a new sequence (not active).
-    pub fn derive_sequence(
+    /// Copy a sequence snapshot, overriding the copied default export tier.
+    pub fn derive_sequence_with_preset(
         &mut self,
         from: u32,
         name: impl Into<String>,
         fps: Option<nle_core::Seconds>,
         video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
     ) -> Result<u32, SessionError> {
         match &mut self.backend {
             Backend::Direct { document, .. } => document
-                .derive_sequence(from, name, fps, video)
+                .derive_sequence_with_preset(from, name, fps, video, preset)
                 .map_err(Into::into),
             Backend::Remote(remote) => {
                 let revision = remote.revision;
                 let reply = remote
-                    .call(|client| client.derive_sequence(revision, from, name, fps, video))
+                    .call(|client| {
+                        client.derive_sequence_with_preset(revision, from, name, fps, video, preset)
+                    })
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
                 remote
                     .refresh()
@@ -103,6 +110,38 @@ impl Session {
             }
         }
     }
+    /// Set one sequence's default export tier. Direct sessions bump the
+    /// document revision and save the project; remote sessions use the
+    /// `sequence.preset` CAS write. It is not an undo entry.
+    pub fn set_export_preset(
+        &mut self,
+        id: u32,
+        preset: ExportPreset,
+    ) -> Result<String, SessionError> {
+        match &mut self.backend {
+            Backend::Direct { document, .. } => {
+                let desc = document.set_export_preset(id, preset)?;
+                document.save(&self.path)?;
+                Ok(desc)
+            }
+            Backend::Remote(remote) => {
+                let revision = remote.revision;
+                let reply = remote
+                    .call(|client| client.set_preset(revision, id, preset))
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                remote
+                    .refresh()
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                Ok(format!(
+                    "sequence #{} {} export preset {}",
+                    reply.sequence.id,
+                    reply.sequence.name,
+                    reply.sequence.preset.label()
+                ))
+            }
+        }
+    }
+
     pub fn select_sequence(&mut self, id: u32) -> Result<(), SessionError> {
         match &mut self.backend {
             Backend::Direct { document, .. } => document.select_sequence(id).map_err(Into::into),

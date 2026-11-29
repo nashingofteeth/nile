@@ -43,11 +43,11 @@ pub(crate) fn total_frames(project: &Project) -> u64 {
 /// Map the narrow job DTO onto the CLI's export knobs.
 pub(crate) fn export_options(export: &JobExport) -> ExportOptions {
     ExportOptions {
-        preset: match export.preset {
+        preset: Some(match export.preset {
             nle_core::jobs::ExportPreset::Preview => QualityPreset::Preview,
             nle_core::jobs::ExportPreset::Balanced => QualityPreset::Balanced,
             nle_core::jobs::ExportPreset::Max => QualityPreset::Max,
-        },
+        }),
         crf: export.crf,
         encoder_preset: export.encoder_preset.clone(),
         ..Default::default()

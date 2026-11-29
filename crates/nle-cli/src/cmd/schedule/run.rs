@@ -122,7 +122,7 @@ pub(crate) fn run(
         frames,
         fps.numer(),
         fps.denom(),
-        options.preset.label(),
+        options.preset.unwrap_or_default().label(),
     )))
 }
 
