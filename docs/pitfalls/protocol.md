@@ -121,6 +121,17 @@ Every `SequenceSummary` carries the current `audio`, so `sequence.list` and
 the reply show the setting without a `project.show`. Additive, so
 `PROTOCOL_VERSION` stays at 5.
 
+Every `SequenceSummary` also carries `origin` and `manual_edits`, so a remote
+client can show provenance and the regeneration gate exactly as the local
+CLI/TUI do (`from #N`, `N manual edit(s)`). `origin` is a summary enum, not the
+model's `SequenceOrigin`: `{"kind":"root"}` or `{"kind":"derived","from":N}`.
+An unknown `kind` decodes as `unknown` instead of failing the reply, so a
+newer peer's origin stays readable (and serializes back as
+`{"kind":"unknown"}`). The derive `spec` is model state and stays out of the
+summary — a client that needs it reads `project.show`. A missing
+`origin`/`manual_edits` reads as root and 0, so an older peer's summary
+parses. Additive, so `PROTOCOL_VERSION` stays at 5.
+
 Actions apply to the active sequence. A client that wants another timeline
 calls `sequence.use` first; there is deliberately no per-call sequence field,
 so one request has one unambiguous scope. Undo is the active sequence's stack.
@@ -403,10 +414,11 @@ no `say!`/`println!`; logs go to stderr or `NLE_LOG`.
 ## Tests
 
 `crates/nle-protocol/tests/wire_{call,catalog,rpc,event,transport}.rs`
-share `tests/common/mod.rs`: `wire_call` pins
-golden requests and omitted params, `wire_catalog` walks every action slot,
-`wire_rpc` the handler round trips and revision conflicts, `wire_event`
-notification ordering and replay, `wire_transport` envelopes, ids, parse
-errors and notifications. The line cap is unit-tested in `transport.rs`
+share `tests/common/mod.rs`: `wire_call` pins golden requests, omitted
+params, and the summarized sequence origin/manual-edit fields,
+`wire_catalog` walks every action slot, `wire_rpc` the handler round trips
+and revision conflicts, `wire_event` notification ordering and replay,
+`wire_transport` envelopes, ids, parse errors and notifications. The line
+cap is unit-tested in `transport.rs`
 (`the_line_cap_accepts_the_limit_and_rejects_one_more`).
 `crates/nle-core/src/action/tests/wire.rs` covers every action slot.

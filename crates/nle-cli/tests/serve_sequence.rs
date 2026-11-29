@@ -120,6 +120,13 @@ fn sequence_derive_round_trips_through_the_server() {
     );
     assert_eq!(derived["result"]["sequence"]["fps"], "24/1");
     assert_eq!(derived["result"]["sequence"]["video"]["width"], 1080);
+    // Provenance and the edit counter ride on the summary, so a remote client
+    // can show "from #1" and "N manual edit(s)" like the local CLI.
+    assert_eq!(
+        derived["result"]["sequence"]["origin"],
+        json!({"kind": "derived", "from": 1})
+    );
+    assert_eq!(derived["result"]["sequence"]["manual_edits"], 0);
     assert_eq!(serve.read()["method"], "project.changed");
     let event = serve.read();
     assert_eq!(event["method"], "sequence.changed");
@@ -128,6 +135,11 @@ fn sequence_derive_round_trips_through_the_server() {
     let list = call(&mut serve, 3, "sequence.list", None);
     assert_eq!(list["result"]["sequences"].as_array().unwrap().len(), 2);
     assert_eq!(list["result"]["sequences"][1]["id"], 2);
+    assert_eq!(
+        list["result"]["sequences"][0]["origin"],
+        json!({"kind": "root"}),
+        "the source is a root sequence"
+    );
 
     let bad = call(
         &mut serve,
@@ -206,7 +218,17 @@ fn sequence_regenerate_round_trips_and_gates_manual_edits() {
             .contains("manual edit"),
         "{refused}"
     );
-    let unchanged = call(&mut serve, 3, "hello", None);
+    let listed = call(&mut serve, 3, "sequence.list", None);
+    assert_eq!(
+        listed["result"]["sequences"][1]["origin"],
+        json!({"kind": "derived", "from": 1}),
+        "the list names the copy's source"
+    );
+    assert_eq!(
+        listed["result"]["sequences"][1]["manual_edits"], 1,
+        "the copy's own split is one manual edit"
+    );
+    let unchanged = call(&mut serve, 4, "hello", None);
     assert_eq!(
         unchanged["result"]["revision"], revision,
         "a refused regeneration is not a model write"
@@ -214,7 +236,7 @@ fn sequence_regenerate_round_trips_and_gates_manual_edits() {
 
     let forced = call(
         &mut serve,
-        4,
+        5,
         "sequence.regenerate",
         Some(json!({"base_revision": revision, "id": 2, "force": true})),
     );
@@ -231,6 +253,15 @@ fn sequence_regenerate_round_trips_and_gates_manual_edits() {
         forced["result"]["sequence"]["playhead"], "95/24",
         "4 s at 24 fps clamps the preserved 5 s cursor to its last frame"
     );
+    assert_eq!(
+        forced["result"]["sequence"]["origin"],
+        json!({"kind": "derived", "from": 1}),
+        "regeneration keeps the source it was derived from"
+    );
+    assert_eq!(
+        forced["result"]["sequence"]["manual_edits"], 0,
+        "force reset the counter on the summary too"
+    );
     assert_eq!(serve.read()["method"], "project.changed");
     let event = serve.read();
     assert_eq!(event["method"], "sequence.changed");
@@ -239,7 +270,7 @@ fn sequence_regenerate_round_trips_and_gates_manual_edits() {
     assert_eq!(event["method"], "playhead");
     assert_eq!(event["params"]["at"], "95/24");
 
-    let show = call(&mut serve, 5, "project.show", None);
+    let show = call(&mut serve, 6, "project.show", None);
     let copy = &show["result"]["sequences"][1];
     assert_eq!(copy["manual_edits"], 0, "force reset the counter");
     assert_eq!(
@@ -249,7 +280,7 @@ fn sequence_regenerate_round_trips_and_gates_manual_edits() {
 
     let stale = call(
         &mut serve,
-        6,
+        7,
         "sequence.regenerate",
         Some(json!({"base_revision": revision, "id": 2, "force": true})),
     );

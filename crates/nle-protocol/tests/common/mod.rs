@@ -17,7 +17,8 @@ use nle_core::{
 use nle_protocol::{
     AnalysisHash, AnnotationList, Call, Client, ClientError, Event, Handler, Id, JobList,
     JobPruneReply, MediaAsset, MediaList, MediaUsage, Outcome, PlayheadReply, Preview, Reply,
-    Request, Response, RpcError, SequenceList, SequenceReply, SequenceSummary, Server,
+    Request, Response, RpcError, SequenceList, SequenceOriginSummary, SequenceReply,
+    SequenceSummary, Server,
 };
 
 pub struct Fake {
@@ -394,6 +395,8 @@ pub fn summary(id: u32, name: &str) -> SequenceSummary {
     SequenceSummary {
         id,
         name: name.to_string(),
+        origin: SequenceOriginSummary::Root,
+        manual_edits: 0,
         fps: Some(Seconds::from_integer(30)),
         video: None,
         audio: AudioSettings::default(),
