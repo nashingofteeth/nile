@@ -17,11 +17,12 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
 - **One planner, clamped at every consumer.** `timeline::crop_passes` owns the
   raw ranges, interpolation windows and render ends: the exporter formats its
   passes, the CV checks sample `CropPass::window_at` **and then clamp** it
-  (`clamp_crop_window`), `crop_stable` takes its movement/rate from the passes
-  (not raw key spacing), and `crop_window_at` (rebase) samples it too before
-  writing a key. Validation rejects negative/non-increasing keys at load/save
-  **and** the effect edit boundary (`InvalidEffect`); the planner asserts that
-  order before sorting and skips a negative start defensively in release.
+  (`clamp_crop_window`), `crop_stable` takes its movement/rate from the pass
+  plan (the authored key-pair slope, even when the pass is cut at
+  `render_end`), and `crop_window_at` (rebase) samples it too before writing a
+  key. Validation rejects negative/non-increasing keys at load/save **and** the
+  effect edit boundary (`InvalidEffect`); the planner asserts that order
+  before sorting and skips a negative start defensively in release.
 - **Interpolation window vs render window.** A pass ramps x/y over its
   authored `start..end` and stops rendering at `render_end` (`end` capped at
   the clip duration). Key times are never clamped or skipped: a key at/past
@@ -29,7 +30,8 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   the duration, and a lone past-end key still defines the head ramp (it does
   not hold the base). A tail trim therefore cuts the animation instead of
   compressing it: keys 0/2 s trimmed to 1 s still show the original value at
-  0.5 s.
+  0.5 s. A proxy tail slice likewise keeps the keys and only re-bases the
+  offset.
 - **The head is the origin.** Split/trim-in/head-extend re-base keys onto the
   new head (the cut value becomes the key at 0); retime scales key offsets so
   the same source frame keeps its key. A *left* cut (split/slice/paste head)
@@ -39,10 +41,6 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   re-bases (drops keys at/before the cut, shifts the rest, samples the cut
   window as the key at 0); its f64 head sample can still be one ulp off the
   whole expression.
-- **No synthetic endpoints or cap crossings.** Because a shortened pass keeps
-  its authored interpolation range, there is nothing to sample at the cut and
-  no clamping cross to pin. Proxy tail slicing likewise keeps the keys and
-  only re-bases the offset.
 - **A keyed crop is alone.** Adding another effect to the clip is refused
   (`KeyedCropExclusive`), and so is a transition beside it
   (`KeyedCropTransition`); the renderer repeats the refusal as a backstop.
