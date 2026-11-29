@@ -4,10 +4,11 @@ Project and command: **nile**. Status: **M5 shipped; post-M5 polish shipped;
 M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
 complete; structural pass complete** (module trees, docs lint, line budget,
-per-slice gate, fixture cache, monitor PSNR). **Clipgen port is tabled** for
-the other-device handoff; see `docs/clipgen-port.md`. Async job-event push
-remains deferred. This file is the design/roadmap; the README is the
-user-facing how-to. Keep it in sync as milestones land.
+per-slice gate, fixture cache, monitor PSNR). **Chapter markers (project v21 /
+history v26) and derived-sequence regeneration shipped.** **Clipgen port is
+tabled** for the other-device handoff; see `docs/clipgen-port.md`. Async
+job-event push remains deferred. This file is the design/roadmap; the README
+is the user-facing how-to. Keep it in sync as milestones land.
 
 **Post-M5 additions:** transparent crop/scale masking and the offset effect
 (lower tracks show through); a TUI effects panel with one effect per kind,
@@ -495,7 +496,8 @@ shared by the TUI and agents — with no clipgen code present.
 - `Sequence.origin = Root | Derived { from, spec }` and a manual-edit counter;
   snapshot derive and regeneration landed on the CLI, protocol and
   `:sequence`; the spec records explicit fps/video/preset overrides so a
-  refresh keeps them.
+  refresh keeps them. A copy derived before preset recording has no such key
+  and follows the source's tier on refresh.
 - Export takes a sequence; proxy/export caches key per sequence.
 - Landed: v16 projects with shared media, media groups and annotations, v23
   per-sequence histories with
@@ -503,7 +505,9 @@ shared by the TUI and agents — with no clipgen code present.
   on `show`/`edl`/`export` (it reads another timeline without switching). The
   protocol resolves the sequence in step 2 (`sequence.*`).
 - **Gate (met):** demo + EDL/OTIO builds `sequences[0]`; two sequences with
-  different sizes export; the TUI switches and undo is isolated.
+  different sizes export; the TUI switches and undo is isolated; a derived
+  copy refreshes from a changed source, keeps its overrides, and refuses a
+  dirty copy without `--force`.
 
 ### 2. Protocol (done)
 
@@ -556,10 +560,10 @@ shared by the TUI and agents — with no clipgen code present.
 
 - `Annotation { id, sequence, kind, anchor, payload, provenance, status }`;
   `Anchor = Source { group/asset, time } | Timeline { range }`.
-  Kinds: `Note`, `Expectation`, `Directive`, `Marker`, `Chapter`, `PlanSpan`,
-  `CropPlan`, `AnglePlan`. Large derived data (transcripts, CV) stays in a
-  content-addressed analysis store referenced by range/hash, never in
-  `nile.json`.
+  Kinds: `Note`, `Expectation`, `Directive`, `Marker` (a title makes it a
+  chapter), `PlanSpan`, `CropPlan`, `AnglePlan`. Large derived data
+  (transcripts, CV) stays in a content-addressed analysis store referenced by
+  range/hash, never in `nile.json`.
 - Timeline-anchored annotations remap with the same span transform as clips
   on trim/split/ripple/paste, recorded in the undo `Change`; source-anchored
   data survives edits for free.
@@ -775,6 +779,9 @@ existing renders in `fixtures/`.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
+- Sequence **canvas presets** (9×16 etc.) are not applied yet: `video` sets the
+  export canvas but does not fit the content. The export tier is the only
+  "preset" shipped; canvas presets are the next sequence-side gap.
 - `TrackChange.start_frame` is serialized but unused; a candidate for a later
   protocol/state cleanup.
 - Right-half post-cut crop parity: the right half of a split re-bases its head
