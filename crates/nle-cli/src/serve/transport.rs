@@ -11,6 +11,9 @@ use crate::{log, say_err};
 
 use nle_protocol::{Call, Event, Handler, Reply, RpcError, Server};
 
+#[cfg(unix)]
+use crate::session::lock::{Owner, SessionLock};
+
 use super::ServeHandler;
 
 #[cfg(unix)]
@@ -21,85 +24,6 @@ impl Drop for SocketGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
-}
-
-#[cfg(unix)]
-struct LockGuard(PathBuf);
-
-#[cfg(unix)]
-impl Drop for LockGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-#[cfg(unix)]
-fn pid_alive(pid: u32) -> bool {
-    std::process::Command::new("kill")
-        .arg("-0")
-        .arg(pid.to_string())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-/// Serialize startup before touching the socket path. The lock's PID lets a
-/// later server distinguish a live/starting owner from a crash leftover.
-#[cfg(unix)]
-fn acquire_lock(project_path: &Path, socket: &Path, lock: &Path) -> Result<LockGuard> {
-    use std::fs::{self, OpenOptions};
-    use std::io::Write as _;
-    use std::os::unix::net::UnixStream;
-
-    for _ in 0..4 {
-        match OpenOptions::new().write(true).create_new(true).open(lock) {
-            Ok(mut file) => {
-                writeln!(file, "{}", std::process::id()).context("write the server lock")?;
-                return Ok(LockGuard(lock.to_path_buf()));
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                match UnixStream::connect(socket) {
-                    Ok(_) => anyhow::bail!(
-                        "already serving {} (socket {})",
-                        project_path.display(),
-                        socket.display()
-                    ),
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-                        ) =>
-                    {
-                        let stale = fs::read_to_string(lock)
-                            .ok()
-                            .and_then(|text| text.trim().parse::<u32>().ok());
-                        if stale.is_some_and(pid_alive) {
-                            anyhow::bail!(
-                                "serving is starting for {} (pid {})",
-                                project_path.display(),
-                                stale.unwrap_or(0)
-                            );
-                        }
-                        // Re-read before unlink so a lock re-created between
-                        // the check and removal is not the one we discard.
-                        let unchanged = fs::read_to_string(lock)
-                            .ok()
-                            .and_then(|text| text.trim().parse::<u32>().ok())
-                            == stale;
-                        if unchanged {
-                            let _ = fs::remove_file(lock);
-                        }
-                    }
-                    Err(e) => return Err(e).context("check the project socket"),
-                }
-            }
-            Err(e) => return Err(e).context("create the server lock"),
-        }
-    }
-    anyhow::bail!(
-        "could not acquire the server lock for {} ({})",
-        project_path.display(),
-        lock.display()
-    )
 }
 
 /// Default grace period between the first byte of a frame and its newline.
@@ -286,7 +210,7 @@ pub(super) struct BoundSocket {
     listener: std::os::unix::net::UnixListener,
     /// Removes the socket/lock on drop, including a handler-build failure.
     _socket: SocketGuard,
-    _lock: LockGuard,
+    _lock: SessionLock,
 }
 
 #[cfg(unix)]
@@ -296,13 +220,7 @@ pub(super) fn bind_socket(project_path: &Path) -> Result<BoundSocket> {
     use std::os::unix::net::{UnixListener, UnixStream};
 
     let socket = nle_core::state::session_socket_path(project_path);
-    let lock = nle_core::state::session_lock_path(project_path);
-    let dir = socket
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(dir).context("create the project state directory")?;
-    let lock = acquire_lock(project_path, &socket, &lock)?;
+    let lock = SessionLock::acquire(project_path, Owner::Serve)?;
     // With the lock held, an unconnectable socket is stale and safe to
     // replace; a live one belongs to an older/foreign server.
     match UnixStream::connect(&socket) {

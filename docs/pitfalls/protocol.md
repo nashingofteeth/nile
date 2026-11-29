@@ -344,11 +344,15 @@ then listens on `.nile/<stem>/session.sock` (or one stdin/stdout connection
 with `--stdio`). It is a **single-writer** interface: a `serve.lock` beside
 the socket serializes startup, one server owns the socket, a second server
 refuses, and multiple client connections are serialized through one handler.
+A standalone local TUI (`nile edit` with no live socket) takes the same lock
+through `session/lock.rs`; a TUI attached to a server does not take a second.
 Socket mode binds and takes the lock **before** the handler is built, so a
 refused second server cannot recover the job queue or spawn a dispatcher.
 `--stdio` has no singleton gate (tests and pipes use separate projects).
-A killed owner leaves both files behind; the next start checks the lock PID
-and clears a dead owner's state. One-shot CLI edits are still file-based; do
+A killed server leaves its socket and lock behind; a killed standalone TUI
+leaves only the lock (plus any sidecars, such as `history.json`, it had
+already written). The next start checks the lock PID and clears a dead
+owner's state. One-shot CLI edits are still file-based; do
 not run them alongside the server; `nile edit` attaches to the socket when it
 is live. Foreign-change adoption is not implemented for file writers. The
 socket path is `sun_path`-limited (about 108 bytes on Linux), so very deep

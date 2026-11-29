@@ -12,6 +12,8 @@ pub mod playhead;
 
 mod edit;
 mod jobs;
+#[cfg(unix)]
+pub(crate) mod lock;
 mod remote;
 mod sequence;
 mod state;
