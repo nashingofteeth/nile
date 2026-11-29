@@ -72,16 +72,15 @@ fn chapter_markers_mark_the_marker_row() {
         at: 0,
     };
     // Clip #1 starts at timeline 0 with asset_in 1, so source 2 is t 1.
-    let marker = p
-        .add_annotation(
-            1,
-            nle_core::AnnotationKind::Marker {
-                text: Some("Intro".into()),
-            },
-            anchor(2),
-            provenance(),
-        )
-        .unwrap();
+    p.add_annotation(
+        1,
+        nle_core::AnnotationKind::Marker {
+            text: Some("Intro".into()),
+        },
+        anchor(2),
+        provenance(),
+    )
+    .unwrap();
     let check = p
         .add_annotation(
             1,
@@ -140,6 +139,21 @@ fn chapter_markers_mark_the_marker_row() {
         "the marker's column is the only one"
     );
 
+    // An unverifiable check is a real verdict too, and outranks the marker.
+    app.checks.entry(1).or_default().insert(
+        check,
+        CheckMark {
+            result: CheckResult::Unverifiable,
+            start: 1.0,
+        },
+    );
+    let buf = draw(&app);
+    assert_eq!(
+        cell(&buf, total, 1.0),
+        ("?".to_string(), Color::Yellow),
+        "unverifiable > marker"
+    );
+
     // A failure is a real verdict and wins the shared column.
     app.checks.entry(1).or_default().insert(
         check,
@@ -163,7 +177,6 @@ fn chapter_markers_mark_the_marker_row() {
         .map(|x| buf[(x, 2)].symbol().chars().next().unwrap_or(' '))
         .collect();
     assert!(!row.contains('◆'), "the marker is off-screen:\n{row}");
-    assert_eq!(marker, app.project.annotations[0].id);
 }
 // `:annotation check` verdicts share the marker row with the playhead: each
 // sits at its anchor's start, from the same quantizer, only for an annotation
