@@ -789,9 +789,6 @@ existing renders in `fixtures/`.
   frame one ulp off the un-cut render. The left half is exact (it keeps the
   authored keys); only the right re-base remains, next to the other crop
   tails.
-- The behaviour split's filing has two loose ends: `baseline_export` and the
-  relative-export-name smoke test live in `behaviour_sequence.rs`, and the
-  chunk-scheduler story spans `behaviour_export.rs`/`behaviour_preview.rs`.
 
 ## Open decisions (non-blocking)
 
