@@ -139,6 +139,15 @@ pub(crate) fn marker_line(project: &nle_core::Project, marker: &nle_core::Annota
     )
 }
 
+/// `}` / `{` in Normal mode — the same strict step as `:marker next|prev`.
+/// A key has no command-result slot, so the notice returned by the shared
+/// path is written here; doing it in one place is what keeps the keybinding
+/// from growing a laxer rule than the `:` line.
+pub(crate) fn step_marker_key(app: &mut App, player: &dyn Mpv, forward: bool) {
+    let notice = step_marker(app, player, forward);
+    app.set_message(&notice);
+}
+
 /// Seek to the next (`forward`) or previous marker on the active sequence.
 fn step_marker(app: &mut App, player: &dyn Mpv, forward: bool) -> String {
     let sequence = app.project.active_id();

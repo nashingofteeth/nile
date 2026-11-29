@@ -139,6 +139,9 @@ pub struct App {
     pub reload_requested: bool,
     pub quit: bool,
     pub message: String,
+    /// Test-only count of message writes; `set_message` is the one writer.
+    #[cfg(test)]
+    pub(crate) notice_writes: usize,
     /// The `:` line was opened from the pool. `Some` carries the exact panel
     /// state: leaving the line normally hands the monitor back to the timeline
     /// (`leave_pool_command`), while a view-only command (`:filmstrip`) returns
@@ -264,6 +267,8 @@ impl App {
             reload_requested: false,
             quit: false,
             message: String::new(),
+            #[cfg(test)]
+            notice_writes: 0,
             command_from_pool: None,
             pool_on_monitor: false,
             pool_handoff: None,
@@ -326,6 +331,10 @@ impl App {
     }
 
     pub fn set_message(&mut self, msg: &str) {
+        #[cfg(test)]
+        {
+            self.notice_writes += 1;
+        }
         crate::log::line(msg);
         self.message = msg.to_string();
     }
