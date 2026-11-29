@@ -90,12 +90,35 @@ fn scale_offset_and_eq_enforce_their_model_bounds() {
             "scale width/height must be 1..=1000",
         ),
         (
+            Effect::Scale { w: 100.0, h: 0.5 },
+            "scale width/height must be 1..=1000",
+        ),
+        (
+            Effect::Scale {
+                w: 1001.0,
+                h: 100.0,
+            },
+            "scale width/height must be 1..=1000",
+        ),
+        (
             Effect::Offset { x: 101.0, y: 0.0 },
+            "offset x/y must be -100..=100",
+        ),
+        (
+            Effect::Offset { x: 0.0, y: -101.0 },
             "offset x/y must be -100..=100",
         ),
         (
             Effect::Eq {
                 brightness: 2.0,
+                contrast: 1.0,
+                saturation: 1.0,
+            },
+            "eq brightness must be -1..=1",
+        ),
+        (
+            Effect::Eq {
+                brightness: -2.0,
                 contrast: 1.0,
                 saturation: 1.0,
             },
@@ -112,8 +135,24 @@ fn scale_offset_and_eq_enforce_their_model_bounds() {
         (
             Effect::Eq {
                 brightness: 0.0,
+                contrast: -1001.0,
+                saturation: 1.0,
+            },
+            "eq contrast must be -1000..=1000",
+        ),
+        (
+            Effect::Eq {
+                brightness: 0.0,
                 contrast: 1.0,
                 saturation: 4.0,
+            },
+            "eq saturation must be 0..=3",
+        ),
+        (
+            Effect::Eq {
+                brightness: 0.0,
+                contrast: 1.0,
+                saturation: -1.0,
             },
             "eq saturation must be 0..=3",
         ),

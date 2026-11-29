@@ -108,8 +108,9 @@ impl Effect {
     ///
     /// Refuses non-finite parameters and values outside the model's bounds:
     /// a crop window/key, scale percentages, offset travel, and the `eq`
-    /// fractions. The CLI/TUI enforce the same bounds while authoring, but a
-    /// hand-edited project must not load values the renderer cannot mean.
+    /// fractions. The renderer clamps/saturates some of these, but the
+    /// authoring paths cannot produce them; a hand-edited project must not
+    /// load a state the UI cannot create.
     pub fn validation_error(&self) -> Option<&'static str> {
         if !self.is_finite() {
             return Some("effect parameter is non-finite");
