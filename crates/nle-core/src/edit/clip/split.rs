@@ -8,7 +8,6 @@ use super::super::util::{
     at_least_a_frame, clip_at, replace_with_many, snap, stamp, track_at, video_track_index,
 };
 use super::super::{Batch, EditError};
-use super::fps;
 
 /// `s` — split the clip under the playhead on the first video track.
 pub fn split(project: &Project, playhead: f64) -> Result<Batch, EditError> {
@@ -32,7 +31,7 @@ pub fn split_on(project: &Project, track: usize, playhead: f64) -> Result<Batch,
         checked_sub(&clip_dur, &left_len).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     at_least_a_frame(project, &right_len)?;
 
-    let left = c.split_left_at(left_len, clip_dur, fps(project));
+    let left = c.split_left_at(left_len);
     let mut right = c.split_right_at(left_len, clip_dur);
     right.id = project.next_clip_id()?;
     let left = Segment::Clip(left);

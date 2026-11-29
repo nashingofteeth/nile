@@ -2,7 +2,7 @@
 //! sample, plus the clip methods that re-base, cut and retime those keys.
 
 use super::{Clip, CropKey, Effect};
-use crate::time::{Seconds, checked_frames_to_seconds, checked_mul, secs_f64};
+use crate::time::{Seconds, secs_f64};
 
 /// A resolved crop window, in percentages.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -19,9 +19,10 @@ pub struct CropWindow {
 
 impl Effect {
     /// The crop window at clip-relative timeline `at`, sampled from the same
-    /// [`crop_passes`] plan the exporter renders. `duration` matters at the
-    /// tail: a key past the clip end is the final pass's endpoint, so the
-    /// interpolation runs to the clip end, not to that key's own time.
+    /// [`crop_passes`] plan the exporter renders. `duration` only limits which
+    /// passes are rendered: a key past the clip end is still an interpolation
+    /// endpoint, so a pass crossing the end keeps its authored slope and is
+    /// merely cut at `render_end`.
     ///
     /// Before the head ramp the static window is returned (a head extension
     /// has no rendered frame there); after the last pass the final window is
@@ -64,12 +65,21 @@ impl Effect {
 /// interpolate from `(x0, y0)` to `(x1, y1)` over `[start, end)` while `w`/`h`
 /// stay constant: the renderer steps size at a key, it does not interpolate
 /// it.
+///
+/// `render_end` is where the pass stops rendering — `end` capped at the clip
+/// duration. A cut keeps the authored key list, so a pass may interpolate
+/// past the clip end; the renderer keeps the same expression and only stops
+/// at `render_end`, which makes the left half of a split frame-identical to
+/// the un-cut clip.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CropPass {
     /// Inclusive start on the clip-relative timeline.
     pub start: Seconds,
-    /// Exclusive end on the clip-relative timeline.
+    /// Exclusive interpolation endpoint on the clip-relative timeline. This
+    /// can be past the clip end; [`CropPass::window_at`] ramps toward it.
     pub end: Seconds,
+    /// Exclusive render end: `end` capped at the clip duration.
+    pub render_end: Seconds,
     /// Window x at `start`.
     pub x0: f64,
     /// Window y at `start`.
@@ -112,15 +122,15 @@ impl CropPass {
 /// The keyed-crop pass plan the exporter renders and the CV checks sample.
 /// Returns one pass for a static crop, otherwise a base→first-key head ramp,
 /// one pass per key pair (constant size, interpolated x/y) and the last
-/// window held to `duration`.
+/// window held to `duration` only when the last key is before it.
 ///
 /// Keys are expected valid: `Effect::validation_error` rejects negatives and
 /// non-increasing offsets before a project loads or saves, so this planner
 /// debug-asserts that assumption (before sorting) instead of silently
-/// dropping the head ramp. A key at/past `duration` never starts a pass: a
-/// lone one leaves the base held for the whole clip, while one after an
-/// in-range key is that final pass's endpoint, so the interpolation runs to
-/// the clip end.
+/// dropping the head ramp. Key times are **not** clamped to `duration`: a key
+/// at/past the end is the previous pass's interpolation endpoint, rendered
+/// only up to the clip end. A first key past the end still defines the head
+/// ramp (cut at the end) instead of holding the base.
 pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
     let Effect::Crop { x, y, w, h, keys } = effect else {
         return Vec::new();
@@ -161,6 +171,7 @@ pub(super) fn keyed_passes(
         return vec![CropPass {
             start: zero,
             end: duration,
+            render_end: duration,
             x0: base.x,
             y0: base.y,
             x1: base.x,
@@ -171,21 +182,18 @@ pub(super) fn keyed_passes(
     };
     let mut passes = Vec::new();
     if first.at > zero {
-        let end = first.at.min(duration);
-        if end > zero {
-            // A first key past the clip's end never arrives: the base holds.
-            let (x1, y1) = if first.at <= duration {
-                (first.x, first.y)
-            } else {
-                (base.x, base.y)
-            };
+        // The base ramps toward the first key. A key past the end still
+        // defines that ramp; only the rendering stops at the clip end.
+        let render_end = first.at.min(duration);
+        if render_end > zero {
             passes.push(CropPass {
                 start: zero,
-                end,
+                end: first.at,
+                render_end,
                 x0: base.x,
                 y0: base.y,
-                x1,
-                y1,
+                x1: first.x,
+                y1: first.y,
                 w: base.w,
                 h: base.h,
             });
@@ -197,10 +205,9 @@ pub(super) fn keyed_passes(
         if key.at < zero || key.at >= duration {
             continue;
         }
-        let end = keys
-            .get(index + 1)
-            .map(|next| next.at.min(duration))
-            .unwrap_or(duration);
+        // A key at/past the end terminates this pass's interpolation but
+        // never starts one; the renderer cuts it at `render_end`.
+        let end = keys.get(index + 1).map(|next| next.at).unwrap_or(duration);
         if end <= key.at {
             continue;
         }
@@ -211,6 +218,7 @@ pub(super) fn keyed_passes(
         passes.push(CropPass {
             start: key.at,
             end,
+            render_end: end.min(duration),
             x0: key.x,
             y0: key.y,
             x1,
@@ -235,147 +243,6 @@ pub(crate) fn clamp_crop_window(window: CropWindow) -> CropWindow {
     }
 }
 
-/// The time within `pass` where the raw value moves from `from` to `to` and
-/// crosses `cap`, if that landing is strictly inside the pass and before the
-/// cut `at`. A pass that starts at the cap (or moves away from it) has no
-/// crossing: the renderer is already clamped there.
-fn cap_crossing_time(
-    pass: &CropPass,
-    from: f64,
-    to: f64,
-    cap: f64,
-    at: Seconds,
-) -> Option<Seconds> {
-    if !(from <= cap && cap < to) {
-        return None;
-    }
-    let span = secs_f64(&(pass.end - pass.start));
-    let fraction = (cap - from) / (to - from);
-    // x/y are f64 percentages at the ffmpeg boundary, so the crossing time is
-    // too; the rational key offset is an approximation of that boundary
-    // value, not a second source of truth for the interpolation.
-    let time = Seconds::approximate_float(secs_f64(&pass.start) + span * fraction)?;
-    (time > pass.start && time < at).then_some(time)
-}
-
-/// The frame boundary at and before `time`. Both are exact `Seconds`; the
-/// caller never formats a decimal in between.
-fn frame_bounds(time: Seconds, fps: Seconds) -> Option<(Seconds, Seconds)> {
-    if fps <= Seconds::from_integer(0) {
-        return None;
-    }
-    let scaled = checked_mul(&time, &fps)?;
-    let floor = *scaled.floor().numer();
-    let ceil = *scaled.ceil().numer();
-    Some((
-        checked_frames_to_seconds(floor, fps)?,
-        checked_frames_to_seconds(ceil, fps)?,
-    ))
-}
-
-/// One axis's keys for a copied pass. The pass boundary must land on the
-/// action frame grid or the per-pass `fps` filter shifts the join. The last
-/// frame before the crossing keeps its *raw* window (the un-cut renderer has
-/// not clamped it yet); the first frame at/after carries the cap. Both keys
-/// are exact rationals and the raw one is the value the whole render shows at
-/// that frame, so every frame before the cut still matches.
-fn axis_crossings(
-    pass: &CropPass,
-    at: Seconds,
-    fps: Seconds,
-    from: f64,
-    to: f64,
-    cap: f64,
-    x_axis: bool,
-) -> Vec<CropKey> {
-    let Some(exact) = cap_crossing_time(pass, from, to, cap, at) else {
-        return Vec::new();
-    };
-    let Some((floor, ceil)) = frame_bounds(exact, fps) else {
-        return Vec::new();
-    };
-    let capped = |time: Seconds| {
-        let window = clamp_crop_window(pass.window_at(time));
-        CropKey {
-            at: time,
-            x: if x_axis { cap } else { window.x },
-            y: if x_axis { window.y } else { cap },
-            w: pass.w,
-            h: pass.h,
-        }
-    };
-    if floor == ceil {
-        return (ceil < at).then(|| capped(ceil)).into_iter().collect();
-    }
-    let mut keys = Vec::new();
-    // The pass-start key already carries the raw window when the crossing
-    // falls in the first frame interval.
-    if floor > pass.start && floor < at {
-        let window = clamp_crop_window(pass.window_at(floor));
-        keys.push(CropKey {
-            at: floor,
-            x: window.x,
-            y: window.y,
-            w: pass.w,
-            h: pass.h,
-        });
-    }
-    if ceil < at {
-        keys.push(capped(ceil));
-    }
-    keys
-}
-
-/// Keys that pin a pass's clamped ramp before a left cut. A pass keeps its
-/// starting key's `w`/`h` while x/y interpolate toward a differently sized
-/// next key, so raw x/y can cross the `100 - w`/`100 - h` cap before the cut.
-/// Without a key at that crossing the shortened pass ramps to a different
-/// endpoint and frames before the cut no longer match the un-cut render.
-/// `at` is excluded: the caller appends its own clamped cut endpoint.
-pub(super) fn cap_crossings(pass: &CropPass, at: Seconds, fps: Seconds) -> Vec<CropKey> {
-    let cap_x = (100.0 - pass.w).max(0.0);
-    let cap_y = (100.0 - pass.h).max(0.0);
-    let mut keys = axis_crossings(pass, at, fps, pass.x0, pass.x1, cap_x, true);
-    keys.extend(axis_crossings(
-        pass, at, fps, pass.y0, pass.y1, cap_y, false,
-    ));
-    keys.sort_by_key(|key| key.at);
-    // x and y can snap to the same frame; their windows agree there, so a
-    // stable dedup keeps the list strictly increasing (dedup is load-bearing,
-    // not a rounding afterthought).
-    keys.dedup_by_key(|key| key.at);
-    keys
-}
-
-/// The keys and cut endpoint a left cut writes for a keyed crop, sampled from
-/// the **pre-cut** plan. Only the pass containing `at` is shortened, so only
-/// that pass can need crossing keys; an earlier pass already ended where the
-/// whole render ended it. `None` skips a static crop.
-fn crop_cut_plan(
-    effect: &Effect,
-    at: Seconds,
-    duration: Seconds,
-    fps: Seconds,
-) -> Option<(Vec<CropKey>, Option<CropWindow>)> {
-    let Effect::Crop { keys, .. } = effect else {
-        return None;
-    };
-    if keys.is_empty() {
-        return None;
-    }
-    let crossings = crop_passes(effect, duration)
-        .iter()
-        .find(|pass| pass.start < at && at < pass.end)
-        .map(|pass| cap_crossings(pass, at, fps))
-        .unwrap_or_default();
-    let endpoint = if keys.iter().any(|key| key.at == at) {
-        None
-    } else {
-        effect.crop_window_at(at, duration).map(clamp_crop_window)
-    };
-    Some((crossings, endpoint))
-}
-
 impl Clip {
     /// Re-base crop keys after `removed` timeline seconds disappear from the
     /// head (negative grows it). The value at the new head becomes the key at
@@ -390,10 +257,10 @@ impl Clip {
     /// intentional, not a compatibility shim: pre-cut sampling is a
     /// compile-time obligation at every call site.
     ///
-    /// No cap-crossing keys are needed here: the right half's plan is the
-    /// original plan shifted by `removed`, so raw x/y keep the same ramp and
-    /// the renderer keeps clamping it. Only a *shortened* pass (a left cut)
-    /// needs its crossing pinned.
+    /// The right half keeps every key after the cut: they are the remaining
+    /// plan shifted by `removed`, so raw x/y keep the same ramp and only the
+    /// new head key is sampled. A left cut needs nothing here — it keeps the
+    /// authored list and merely stops rendering at the shorter duration.
     pub fn rebase_crop_keys(&mut self, removed: Seconds, duration: Seconds) {
         if removed == Seconds::from_integer(0) {
             return;
@@ -424,66 +291,18 @@ impl Clip {
         }
     }
 
-    /// End the crop at `at` for the left half of a split/slice. `duration` is
-    /// the *pre-cut* length. The cut's sampled window is appended as a key
-    /// when no key sits exactly there, so the left half's last pass ends on
-    /// the same window the right half re-bases to; keys after the cut are then
-    /// dropped. Without the endpoint the final pass would hold the previous
-    /// key and pop at the seam.
-    ///
-    /// The shortened pass crosses `100 - w`/`100 - h` before `at` in a
-    /// shrinking size step: `cap_crossings` inserts frame-aligned keys there,
-    /// so the left ramp keeps the un-cut render's shape frame for frame. Only
-    /// the pass containing `at` is shortened; every earlier pass stays as the
-    /// whole clip rendered it. The renderer still clamps; the keys only
-    /// preserve the ramp the pre-cut plan had.
-    ///
-    /// `fps` is the planning rate (front-ends use `project.fps.unwrap_or(30)`;
-    /// a no-fps project cannot export, so the fallback only keeps planning
-    /// total). A synthesized crossing must land on the frame grid or the
-    /// per-pass `fps` filter shifts every later frame.
-    ///
-    /// The explicit `duration` is intentional, not a compatibility shim:
-    /// every caller must say which length the cut was sampled from, or a pass
-    /// that ended at the old tail is compressed into the new one.
-    pub fn truncate_crop_keys(&mut self, at: Seconds, duration: Seconds, fps: Seconds) {
-        if at <= Seconds::from_integer(0) {
-            return; // no left half to keep: do not collapse a head ramp at 0
-        }
-        for effect in &mut self.effects {
-            let Some((crossings, endpoint)) = crop_cut_plan(effect, at, duration, fps) else {
-                continue;
-            };
-            let Effect::Crop { keys, .. } = effect else {
-                continue;
-            };
-            keys.extend(crossings);
-            if let Some(value) = endpoint {
-                keys.push(CropKey {
-                    at,
-                    x: value.x,
-                    y: value.y,
-                    w: value.w,
-                    h: value.h,
-                });
-            }
-            keys.retain(|key| key.at <= at);
-            keys.sort_by_key(|key| key.at);
-            keys.dedup_by_key(|key| key.at);
-        }
-    }
-
     /// The left half of a cut at clip-relative `cut`: same id and effects,
-    /// source span `[asset_in, source_at(cut))`, crop tail cut with the
-    /// pre-cut `duration` at `fps`. One helper so paste/insert/split cannot
-    /// leave the left half stretching its last pass.
-    pub(crate) fn split_left_at(&self, cut: Seconds, duration: Seconds, fps: Seconds) -> Clip {
-        let mut left = Clip {
+    /// source span `[asset_in, source_at(cut))`. The key list is left
+    /// untouched; `crop_passes` interpolates each pass over its authored
+    /// `start..end` and only renders up to the shorter clip duration, so the
+    /// left half is frame-identical to the un-cut clip for every pre-cut
+    /// frame — including half-integer authored x/y, because the expressions
+    /// are identical rather than sampled into new keys.
+    pub(crate) fn split_left_at(&self, cut: Seconds) -> Clip {
+        Clip {
             asset_out: self.source_at(cut),
             ..self.clone()
-        };
-        left.truncate_crop_keys(cut, duration, fps);
-        left
+        }
     }
 
     /// The right half of a cut at clip-relative `cut`: same id and effects,

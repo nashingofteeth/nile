@@ -189,7 +189,7 @@ pub fn insert_gap_on(
             let mut next = project.next_clip_id().ok();
             let mut pieces: Vec<Segment> = Vec::new();
             if head_ok {
-                pieces.push(Segment::Clip(c.split_left_at(off, c.duration(), fps)));
+                pieces.push(Segment::Clip(c.split_left_at(off)));
             }
             pieces.push(gap);
             if tail_ok {

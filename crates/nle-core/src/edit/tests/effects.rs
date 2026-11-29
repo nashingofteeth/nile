@@ -150,7 +150,7 @@ fn splitting_a_keyed_clip_rebases_the_right_half() {
 }
 
 #[test]
-fn splitting_between_keys_synthesizes_the_cut_window_on_the_left() {
+fn splitting_between_keys_keeps_the_left_keys_and_meets_at_the_cut() {
     let mut p = clip_pair();
     if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
         c.effects = vec![Effect::Crop {
@@ -190,13 +190,20 @@ fn splitting_between_keys_synthesizes_the_cut_window_on_the_left() {
     let Effect::Crop { keys, .. } = &left.effects[0] else {
         panic!("crop");
     };
-    assert_eq!(keys.len(), 2, "the cut gets a synthetic endpoint");
-    assert_eq!(keys[1].at, Seconds::from_integer(1));
-    assert_eq!(keys[1].x, 25.0, "the cut samples the original ramp");
-    assert!(
-        keys.iter()
-            .all(|key| key.x + key.w <= 100.0 && key.y + key.h <= 100.0),
-        "the synthetic window is in-frame: {keys:?}"
+    assert_eq!(
+        keys.len(),
+        2,
+        "a left cut keeps the authored keys, no synthetic endpoint"
+    );
+    assert_eq!(keys[0].at, Seconds::new(1, 2));
+    assert_eq!(keys[1].at, Seconds::new(3, 2));
+    let left_end = crop_passes(&left.effects[0], left.duration())
+        .last()
+        .expect("the left half keeps its final pass")
+        .window_at(left.duration());
+    assert_eq!(
+        left_end.x, 25.0,
+        "the shortened pass samples the authored ramp at the cut"
     );
     let Effect::Crop { keys, .. } = &right.effects[0] else {
         panic!("crop");
@@ -315,6 +322,58 @@ fn inserting_into_a_keyed_clip_cuts_both_remainders() {
     };
     assert_eq!(keys[0].at, Seconds::from_integer(0));
     assert_eq!(keys[0].x, 25.0, "the insert right head samples the cut");
+}
+
+#[test]
+fn trimming_the_tail_cuts_the_animation_instead_of_compressing_it() {
+    let mut p = clip_pair();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.asset_out = Seconds::from_integer(2);
+        c.effects = vec![Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 50.0,
+            h: 50.0,
+            keys: vec![
+                CropKey {
+                    at: Seconds::from_integer(0),
+                    x: 0.0,
+                    y: 0.0,
+                    w: 50.0,
+                    h: 50.0,
+                },
+                CropKey {
+                    at: Seconds::from_integer(2),
+                    x: 50.0,
+                    y: 0.0,
+                    w: 50.0,
+                    h: 50.0,
+                },
+            ],
+        }];
+    }
+    let mut h = History::default();
+    let batch = trim_out_on(&p, 0, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let Segment::Clip(clip) = &p.timeline.video_track().unwrap().segments[0] else {
+        panic!("the trimmed clip stays first");
+    };
+    assert_eq!(clip.duration(), Seconds::from_integer(1));
+    let Effect::Crop { keys, .. } = &clip.effects[0] else {
+        panic!("crop");
+    };
+    assert_eq!(keys.len(), 2, "a tail cut keeps the authored keys");
+    assert_eq!(keys[1].at, Seconds::from_integer(2));
+    let window = crop_passes(&clip.effects[0], clip.duration())
+        .last()
+        .expect("the shortened clip still renders")
+        .window_at(Seconds::new(1, 2));
+    assert!(
+        (window.x - 12.5).abs() < 1e-9,
+        "0.5 s keeps the original 0→2 ramp (12.5 %), not a 0→1 compression \
+         (25 %): {window:?}"
+    );
 }
 
 #[test]

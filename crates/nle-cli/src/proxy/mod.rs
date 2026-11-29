@@ -31,7 +31,7 @@ pub use render::{proxy_for, proxy_for_with};
 /// Bump when the *meaning* of a segment changes — a filter rewrite, a new
 /// normalize — not only its JSON fields. The hash moves, old renders are
 /// abandoned, and a stale proxy can't be served by the new compiler.
-const RENDER_VERSION: u64 = 5;
+const RENDER_VERSION: u64 = 6;
 
 #[derive(Debug, Error)]
 pub enum ProxyError {

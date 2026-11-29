@@ -42,14 +42,14 @@ pub(super) fn check_crop_stable(
             continue; // a point is vacuously stable: no interval to move over
         }
         // Movement comes from the rendered pass plan, not raw key times: a
-        // key past the clip end stretches its pass to the clip end (so the
-        // rate is higher than key spacing suggests), while a lone past-end
-        // key never starts a pass at all.
+        // pass keeps its authored interpolation range and only stops rendering
+        // at `render_end`, so the rate is the key-pair slope even when the
+        // pass is cut by the clip end.
         let mut previous: Option<CropPass> = None;
         for pass in crop_passes(crop, clip.duration()) {
-            // Only passes that cover the checked window matter; a move
-            // entirely outside the anchor is somebody else's check.
-            let overlaps = pass.start < to && pass.end > from;
+            // Only passes that render inside the checked window matter; a
+            // move entirely outside the anchor is somebody else's check.
+            let overlaps = pass.start < to && pass.render_end > from;
             if overlaps {
                 let dt = secs_f64(&(pass.end - pass.start));
                 if dt <= 0.0 {

@@ -10,7 +10,6 @@ use super::super::util::{
     video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
-use super::fps;
 use super::gap::append_at_end;
 
 /// `p` — replace-paste the clipboard onto the first video track.
@@ -216,11 +215,7 @@ pub fn paste_on(
             // A transition is opaque: the paste consumes it whole.
             Segment::Transition(_) => {}
             Segment::Gap(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
-            Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(
-                left_len,
-                c.duration(),
-                fps(project),
-            ))),
+            Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(left_len))),
         }
     }
     pieces.push(pasted.clone());
@@ -328,11 +323,7 @@ pub fn paste_ripple_on(
             let (head_ok, tail_ok) = split_sides(project, c.duration(), head_len);
             let mut pieces = Vec::new();
             if head_ok {
-                pieces.push(Segment::Clip(c.split_left_at(
-                    head_len,
-                    c.duration(),
-                    fps(project),
-                )));
+                pieces.push(Segment::Clip(c.split_left_at(head_len)));
             }
             let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
             pieces.push(pasted);

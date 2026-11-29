@@ -9,12 +9,6 @@ use super::super::transitions::{Straddle, move_blend_edge};
 use super::super::util::at_least_a_frame;
 use super::super::{EditError, EditOp};
 
-/// The rate a synthesized crop cut is frame-aligned to. A no-fps project
-/// cannot export (`CompileError::NoFps`), so 30 only keeps planning total.
-fn fps(project: &Project) -> Seconds {
-    project.fps.unwrap_or_else(|| Seconds::from_integer(30))
-}
-
 /// Trim a straddled follower's head to `t`, or absorb it whole when under
 /// a frame would remain. A straddled gap simply shrinks to its uncovered
 /// remainder. Appends to `ops`/`absorbed`.
@@ -144,7 +138,7 @@ pub(in crate::edit) fn trim_or_absorb_tail(
                 });
                 return Ok(());
             }
-            let after = c.split_left_at(remainder, c.duration(), fps(project));
+            let after = c.split_left_at(remainder);
             absorbed.push(format!("trimmed clip #{}", c.id));
             ops.push(EditOp::Replace {
                 track: ti,

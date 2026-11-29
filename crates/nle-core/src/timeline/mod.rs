@@ -36,9 +36,9 @@ mod model;
 mod track;
 
 pub(crate) use crop::clamp_crop_window;
-pub use crop::{CropPass, CropWindow, crop_passes};
 #[cfg(test)]
-use crop::{cap_crossings, keyed_passes};
+use crop::keyed_passes;
+pub use crop::{CropPass, CropWindow, crop_passes};
 pub use effects::{CROP_RUNGS, CropKey, Effect, EffectGeometry};
 pub use model::{
     Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, clip_position,
