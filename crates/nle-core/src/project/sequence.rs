@@ -407,6 +407,15 @@ fn derive_overrides(id: u32, spec: &serde_json::Value) -> Result<DeriveOverrides
     let spec = spec.as_object().ok_or_else(|| {
         ProjectError::SequenceSpec(id, "the spec is not a JSON object".to_string())
     })?;
+    // A key this code does not read is a typo or a newer file, not something
+    // to ignore: ignoring `"presett"` would silently drop the caller's choice.
+    const KNOWN: [&str; 4] = ["kind", "fps", "video", "preset"];
+    if let Some(key) = spec.keys().find(|key| !KNOWN.contains(&key.as_str())) {
+        return Err(ProjectError::SequenceSpec(
+            id,
+            format!("unknown derive key {key:?}"),
+        ));
+    }
     if let Some(kind) = spec.get("kind") {
         let kind = kind
             .as_str()

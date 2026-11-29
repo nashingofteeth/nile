@@ -222,6 +222,30 @@ fn a_derive_records_only_an_explicit_preset_in_the_spec() {
 }
 
 #[test]
+fn a_regeneration_without_a_recorded_preset_tracks_the_source_tier() {
+    let mut p = sample_project();
+    p.fps = Some(Seconds::from_integer(30));
+    let source = p.active_id();
+    p.sequence_mut(source).unwrap().export_preset = ExportPreset::Max;
+    let id = p
+        .derive_sequence(source, "Copy", None, None)
+        .expect("derive");
+    assert_eq!(
+        p.sequence(id).unwrap().export_preset,
+        ExportPreset::Max,
+        "derive copies the tier"
+    );
+    // Absence in the spec is "inherit": a source tier change follows through.
+    p.sequence_mut(source).unwrap().export_preset = ExportPreset::Preview;
+    p.regenerate_sequence(id, false).expect("regenerate");
+    assert_eq!(
+        p.sequence(id).unwrap().export_preset,
+        ExportPreset::Preview,
+        "without a recorded preset the copy tracks the source"
+    );
+}
+
+#[test]
 fn regenerating_refreshes_a_derived_sequence_from_its_changed_source() {
     let mut p = sample_project();
     p.fps = Some(Seconds::from_integer(30));
@@ -476,6 +500,34 @@ fn regeneration_clamps_the_target_playhead_and_refuses_bad_targets() {
         p.regenerate_sequence(id, true),
         Err(ProjectError::SequenceSpec(sequence, _)) if sequence == id
     ));
+}
+
+#[test]
+fn a_hand_edited_derive_spec_is_a_typed_refusal_and_changes_nothing() {
+    let mut p = sample_project();
+    let id = p.derive_sequence(1, "Copy", None, None).expect("derive");
+    for spec in [
+        serde_json::json!("copy"),
+        serde_json::json!({ "kind": "other" }),
+        serde_json::json!({ "kind": "copy", "presett": "preview" }),
+        serde_json::json!({ "kind": "copy", "fps": 30 }),
+        serde_json::json!({ "kind": "copy", "preset": "ultra" }),
+        serde_json::json!({ "kind": "copy", "video": { "width": "wide" } }),
+    ] {
+        p.sequence_mut(id).unwrap().origin = SequenceOrigin::Derived {
+            from: 1,
+            spec: spec.clone(),
+        };
+        let before = p.clone();
+        let error = p
+            .regenerate_sequence(id, false)
+            .expect_err("the spec must be read");
+        assert!(
+            matches!(&error, ProjectError::SequenceSpec(sequence, _) if *sequence == id),
+            "{spec}: {error}"
+        );
+        assert_eq!(p, before, "{spec} must not touch the project");
+    }
 }
 
 #[test]

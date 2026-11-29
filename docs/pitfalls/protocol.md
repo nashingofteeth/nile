@@ -8,8 +8,8 @@ client/server, no async runtime. `nile serve` implements `Handler` on a
 
 `hello`, `project.show`, `timeline.edl`, `action.preview`, `action.apply`,
 `undo`, `redo`, `sequence.list`, `sequence.use`, `sequence.add`,
-`sequence.derive`, `sequence.audio`, `sequence.preset`, `media.list`,
-`media.add`, `playhead.set`,
+`sequence.derive`, `sequence.regenerate`, `sequence.audio`, `sequence.preset`,
+`media.list`, `media.add`, `playhead.set`,
 `annotation.list`, `annotation.check`, `analysis.add`, `job.submit`,
 `job.list`, `job.get`, `job.cancel`, `job.remove`, `job.prune`. The internal
 `wire_catalog!` macro
@@ -95,9 +95,19 @@ switch. Both `sequence.add` and `sequence.derive` take an optional `preset`
 `sequence.derive {base_revision, from, name, fps?, video?, preset?}` is the
 snapshot copy: it shares the media pool but not the timeline/history, copies
 the source timeline and expectations (notes/markers stay on the source),
-records any fps/video override in `origin.spec`, does not switch, and returns
-the new `SequenceSummary`. It is the same model-write path as `sequence.add`
-(CAS, revision bump, both events). Additive, so `PROTOCOL_VERSION` stays 5.
+records any fps/video/preset override in `origin.spec`, does not switch, and
+returns the new `SequenceSummary`. It is the same model-write path as
+`sequence.add` (CAS, revision bump, both events). A hand-edited spec with an
+unknown or invalid key is a typed refusal, never an ignored override.
+Additive, so `PROTOCOL_VERSION` stays 5.
+`sequence.regenerate {base_revision, id, force?}` refreshes a `Derived`
+sequence from its current source: the same CAS/save/events path as derive,
+without switching. It reapplies the spec's fps/video/preset; the target's
+playhead clamps to the new timeline (emitting `playhead` when the target is
+active and moved). `manual_edits > 0` refuses unless `force` is set; force
+discards the target's edits and resets its undo stack. Annotations become
+fresh copies of the source expectations. Additive, so `PROTOCOL_VERSION`
+stays 5.
 `sequence.preset {base_revision, id, preset}` sets that sequence's default
 export tier by id (it need not be active); CAS, revision bump, save, then
 `project.changed` + `sequence.changed`. Every `SequenceSummary` carries
