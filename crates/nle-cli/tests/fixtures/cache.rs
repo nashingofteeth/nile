@@ -1,11 +1,12 @@
 //! The two fixture caches: media is shared across worktrees, templates are
 //! per binary. Cache-building tests use their own roots so they never add keys
-//! to or mutate the real home cache; key tests only read the resolved
-//! environment.
+//! to or mutate the real home cache; key tests may create the resolved root but
+//! add no key.
 
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use crate::common::fixtures;
@@ -78,9 +79,15 @@ fn the_tool_stamp_sees_a_build_config_change() {
         fixtures::ffmpeg_version().contains('-'),
         "the real stamp carries the buildconf hash"
     );
-    assert!(
-        fixtures::ffprobe_version().contains('-'),
-        "the ffprobe stamp carries the buildconf hash"
+    assert_eq!(
+        fixtures::ffmpeg_version(),
+        real_tool_stamp("ffmpeg"),
+        "the real ffmpeg stamp is version plus -buildconf"
+    );
+    assert_eq!(
+        fixtures::ffprobe_version(),
+        real_tool_stamp("ffprobe"),
+        "the real ffprobe stamp is version plus -buildconf"
     );
     let ffmpeg = fixtures::tool_stamp_from("n9.1", "--enable-libx264");
     let ffprobe = fixtures::tool_stamp_from("n9.1", "--enable-libx264");
@@ -92,6 +99,31 @@ fn the_tool_stamp_sees_a_build_config_change() {
         ),
         "a buildconf change moves the media key"
     );
+}
+
+/// The tool stamp recomputed from the binaries' own `-version`/`-buildconf`:
+/// this pins the wiring, not just the synthetic `tool_stamp_from` inputs.
+fn real_tool_stamp(tool: &str) -> String {
+    let version = Command::new(tool)
+        .arg("-version")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn {tool} -version: {e}"));
+    assert!(version.status.success(), "{tool} -version failed");
+    let version = String::from_utf8_lossy(&version.stdout);
+    let version = version
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(2))
+        .unwrap_or_else(|| panic!("no version token in {tool} -version"));
+
+    let buildconf = Command::new(tool)
+        .arg("-buildconf")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn {tool} -buildconf: {e}"));
+    assert!(buildconf.status.success(), "{tool} -buildconf failed");
+    let buildconf = String::from_utf8_lossy(&buildconf.stdout);
+
+    fixtures::tool_stamp_from(version, buildconf.trim())
 }
 
 /// Templates are written by the current `nile`, so the key adds the model
