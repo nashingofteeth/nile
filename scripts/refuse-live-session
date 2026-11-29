@@ -24,6 +24,8 @@ lock="$dir/.nile/$stem/serve.lock"
 [ -r "$lock" ] || exit 0
 read -r pid <"$lock" || exit 0
 [[ $pid =~ ^[1-9][0-9]*$ ]] || exit 0
+# `kill -0` treats 4294967295 as signed -1 (every process) on Linux.
+[ "$pid" -le 2147483647 ] || exit 0
 kill -0 "$pid" 2>/dev/null || exit 0
 owner=serve
 if [ "$(sed -n '2p' "$lock" 2>/dev/null)" = "tui" ]; then
