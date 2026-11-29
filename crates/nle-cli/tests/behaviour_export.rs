@@ -275,8 +275,8 @@ fn testsrc_ramp(s: &Sandbox, name: &str, rate: u32) {
 ///
 /// The right half re-bases its head onto the cut. The head sample is taken
 /// from the pass in exact rationals, so the re-based key stays on the authored
-/// line: every post-cut frame must be pixel-identical to the un-cut render.
-/// The frame right after the cut is the one an f64 sample rounds down.
+/// line: for the cut under test, every post-cut frame is pixel-identical to
+/// the un-cut render. Other cuts still ramp in f64 (see the crop notes).
 fn assert_split_frames_match(s: &Sandbox, whole: &str, split: &str, cut_frame: i64) {
     let whole_frames = s.frame_count(whole);
     assert_eq!(
