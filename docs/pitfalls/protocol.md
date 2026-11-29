@@ -8,7 +8,8 @@ client/server, no async runtime. `nile serve` implements `Handler` on a
 
 `hello`, `project.show`, `timeline.edl`, `action.preview`, `action.apply`,
 `undo`, `redo`, `sequence.list`, `sequence.use`, `sequence.add`,
-`sequence.derive`, `sequence.audio`, `media.list`, `media.add`, `playhead.set`,
+`sequence.derive`, `sequence.audio`, `sequence.preset`, `media.list`,
+`media.add`, `playhead.set`,
 `annotation.list`, `annotation.check`, `analysis.add`, `job.submit`,
 `job.list`, `job.get`, `job.cancel`, `job.remove`, `job.prune`. The internal
 `wire_catalog!` macro
@@ -37,7 +38,8 @@ is `batch: <child> · <child>…`, so clients can identify it without parsing
 each child.
 
 `action.preview` returns the outcome fields plus `diff` and `warnings`.
-`settings_changed` covers the sequence's name, fps, video and audio post.
+`settings_changed` covers the sequence's name, fps, video, audio post and
+export preset.
 The diff shape is:
 
 ```text
@@ -88,13 +90,18 @@ but does not bump the revision (session state, like the playhead), then emits
 `sequence.changed` and, when the stored cursor differs, `playhead`.
 `sequence.add` is a model write: it takes `base_revision`, bumps the revision,
 persists, and emits `project.changed` then `sequence.changed`. It does not
-switch.
-`sequence.derive {base_revision, from, name, fps?, video?}` is the snapshot
-copy: it shares the media pool but not the timeline/history, copies the source
-timeline and expectations (notes/markers stay on the source), records any
-fps/video override in `origin.spec`, does not switch, and returns the new
-`SequenceSummary`. It is the same model-write path as `sequence.add` (CAS,
-revision bump, both events). Additive, so `PROTOCOL_VERSION` stays 5.
+switch. Both `sequence.add` and `sequence.derive` take an optional `preset`
+(missing means balanced for add, the source's tier for derive).
+`sequence.derive {base_revision, from, name, fps?, video?, preset?}` is the
+snapshot copy: it shares the media pool but not the timeline/history, copies
+the source timeline and expectations (notes/markers stay on the source),
+records any fps/video override in `origin.spec`, does not switch, and returns
+the new `SequenceSummary`. It is the same model-write path as `sequence.add`
+(CAS, revision bump, both events). Additive, so `PROTOCOL_VERSION` stays 5.
+`sequence.preset {base_revision, id, preset}` sets that sequence's default
+export tier by id (it need not be active); CAS, revision bump, save, then
+`project.changed` + `sequence.changed`. Every `SequenceSummary` carries
+`preset`. Additive, so `PROTOCOL_VERSION` stays 5.
 `sequence.audio {base_revision, audio}` sets the active sequence's
 loudness/fade settings. `audio` is the model's `AudioSettings` serde form
 (`{"normalize":bool,"fade_in":"1/2","fade_out":"1/1"}`; missing fields default

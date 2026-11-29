@@ -1,3 +1,4 @@
+use crate::cmd::export::QualityPreset;
 use clap::Subcommand;
 
 /// Sequence subcommands.
@@ -18,6 +19,9 @@ pub(crate) enum SequenceCmd {
         /// Output frame rate (e.g. 30000/1001, 29.97, 24)
         #[arg(long, value_name = "RATE")]
         fps: Option<String>,
+        /// Default export tier: preview, balanced, max
+        #[arg(long, value_enum)]
+        preset: Option<QualityPreset>,
     },
     /// Copy a sequence's timeline into a new sequence (not active)
     Derive {
@@ -33,6 +37,17 @@ pub(crate) enum SequenceCmd {
         /// Output frame rate (default: copy the source)
         #[arg(long, value_name = "RATE")]
         fps: Option<String>,
+        /// Default export tier (default: copy the source)
+        #[arg(long, value_enum)]
+        preset: Option<QualityPreset>,
+    },
+    /// Set a sequence's default export tier
+    Preset {
+        /// Sequence id (from `nile sequence ls`)
+        id: u32,
+        /// Quality tier: preview, balanced, max
+        #[arg(value_enum)]
+        preset: QualityPreset,
     },
     /// Make a sequence active (edits and undo follow it)
     Use {

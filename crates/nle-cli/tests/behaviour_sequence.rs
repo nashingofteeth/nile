@@ -176,6 +176,58 @@ fn sequence_derive_copies_the_timeline_and_keeps_edits_separate() {
 }
 
 #[test]
+fn sequence_presets_default_the_export_tier_and_survive_derive() {
+    let s = Sandbox::new();
+    s.base();
+
+    let list = s.ok(&["sequence", "ls"]);
+    assert!(list.contains("preset balanced"), "{list}");
+    s.ok(&["sequence", "preset", "1", "max"]);
+    let list = s.ok(&["sequence", "ls"]);
+    assert!(list.contains("preset max"), "{list}");
+    let json: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert_eq!(json["sequences"][0]["export_preset"], "max");
+
+    // No `--preset`: the sequence's tier. An explicit flag still wins.
+    let summary = s.ok(&["export", "-o", "sequence-tier.mp4"]);
+    assert!(summary.contains("· max"), "{summary}");
+    let summary = s.ok(&["export", "-o", "explicit-tier.mp4", "--preset", "balanced"]);
+    assert!(summary.contains("· balanced"), "{summary}");
+
+    s.ok(&["sequence", "add", "Fast", "--preset", "preview"]);
+    s.ok(&["sequence", "derive", "--from", "1", "--name", "Copy"]);
+    s.ok(&[
+        "sequence",
+        "derive",
+        "--from",
+        "1",
+        "--name",
+        "CopyPreview",
+        "--preset",
+        "preview",
+    ]);
+    let json: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let preset = |id: u64| {
+        json["sequences"]
+            .as_array()
+            .expect("sequences")
+            .iter()
+            .find(|seq| seq["id"] == id)
+            .unwrap_or_else(|| panic!("sequence #{id}"))["export_preset"]
+            .clone()
+    };
+    assert_eq!(preset(2), "preview", "add stores an explicit tier");
+    assert_eq!(preset(3), "max", "derive copies the source tier");
+    assert_eq!(preset(4), "preview", "derive --preset overrides");
+
+    // `--sequence N` resolves N's tier, not the active sequence's.
+    let summary = s.ok(&["export", "--sequence", "4", "-o", "copy-tier.mp4"]);
+    assert!(summary.contains("· preview"), "{summary}");
+}
+
+#[test]
 fn sequence_add_rejects_a_non_positive_frame_rate() {
     let s = Sandbox::new();
     s.base();

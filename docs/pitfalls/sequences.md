@@ -2,10 +2,11 @@
 
 `Project { media, sequences, active }` holds one or more editable timelines.
 The media pool is shared; `fps`, `video`, `timeline`, `playhead` and `audio`
-belong to a `Sequence`. Project files are v19 (v11 added sequences, v12 media
+belong to a `Sequence`. Project files are v20 (v11 added sequences, v12 media
 groups, v13 annotations, v14 clip-relative timeline anchors, v15 crop windows,
 v16 crop keyframes, v17 render expectations, v18 audio post, v19 subject-box
-checks); older files are rejected, never migrated.
+checks, v20 per-sequence export presets); older files are rejected, never
+migrated.
 
 ## One active sequence, one undo stack
 
@@ -62,13 +63,14 @@ checks); older files are rejected, never migrated.
 ## Front-ends
 
 - TUI: `:sequence ls`, `:sequence N`/`:sequence use N`, `:sequence add NAME
-  [--width W --height H --fps RATE]`, `:sequence derive --from N --name NAME
-  [--size WxH] [--fps RATE]`. Switching resets the active track (tracks
-  are per sequence), adopts the target's stored playhead, saves the project,
-  and rebuilds the monitor.
-- CLI: `nile sequence ls|add|use|derive|audio`; `--sequence N` on `show`,
-  `edl` and `export` reads/renders that timeline without changing the stored
-  active one.
+  [--width W --height H --fps RATE] [--preset TIER]`, `:sequence derive --from
+  N --name NAME [--size WxH] [--fps RATE] [--preset TIER]`, `:sequence preset
+  ID TIER`. Switching resets the active track (tracks are per sequence),
+  adopts the target's stored playhead, saves the project, and rebuilds the
+  monitor.
+- CLI: `nile sequence ls|add|use|derive|preset|audio`; `--sequence N` on
+  `show`, `edl` and `export` reads/renders that timeline without changing the
+  stored active one.
   `show --json` always prints the whole project, so it refuses `--sequence`
   rather than rewriting `active` in the machine-readable output.
 - `sequence audio [--normalize [BOOL]] [--fade-in S] [--fade-out S]` changes
@@ -87,6 +89,33 @@ checks); older files are rejected, never migrated.
 - The status row names the active sequence only when there is more than one,
   so single-sequence output is unchanged.
 
+## Export preset
+
+`Sequence.export_preset` is the sequence's **default** quality tier
+(`ExportPreset`: preview/balanced/max), with `#[serde(default)]` so a missing
+field reads as balanced. It is a settings write, not a timeline edit:
+`Document::set_export_preset(id, tier)` updates the in-memory model, bumps the
+revision and `manual_edits`, and records no undo entry; **it does not save**.
+The CLI saves after calling it, while the TUI lets `persist_and_refresh` run
+its foreign-write check first (a shell write is adopted, not clobbered).
+`set_export_preset` is id-addressed, so a command can configure a non-active
+sequence; a repeat of the same tier is a no-op.
+
+- `nile export` (and `:export`) with no `--preset` resolves the selected
+  sequence's tier after `--sequence N` selects it; an explicit `--preset`
+  wins. `nile bench` still defaults to all three tiers.
+- `nile job submit` with no `--preset` reads the target sequence's tier from
+  `sequence.list`; `nile job batch` without the flag gives **each** sequence
+  its own tier. The server receives the resolved tier in `JobExport`; it does
+  not re-resolve from the snapshot.
+- `sequence.add` accepts an optional `preset` (missing = balanced) and
+  `sequence.derive` copies the source tier unless its optional `preset`
+  overrides. `sequence.preset {base_revision, id, preset}` is the CAS setter;
+  `sequence.list`/`SequenceSummary` carry `preset`. Additive, so
+  `PROTOCOL_VERSION` stays 5.
+- The CLI's `nile sequence ls` prints `· preset <tier>` on every row; the
+  TUI's `:sequence ls` row prints `· <tier>` without the word `preset`.
+
 ## Derived sequences
 
 `Sequence.origin` is `Root` or `Derived { from, spec }`, and every sequence
@@ -94,8 +123,9 @@ carries a monotonic `manual_edits` counter (undo does not decrement it).
 
 `nile sequence derive --from N --name NAME [--size WxH] [--fps RATE]` (the
 TUI spells it `:sequence derive …`) copies the source sequence's **snapshot**:
-tracks/segments, effects, audio post, and settings. This is deliberately not
-a live derivation:
+tracks/segments, effects, audio post, settings, and the default export preset
+(`--preset` overrides the copy's tier). This is deliberately not a live
+derivation:
 
 - The source and copy share the media pool, but not their timelines or undo
   stacks. Editing either leaves the other untouched.

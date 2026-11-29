@@ -277,7 +277,7 @@ fn chunk_hash_is_stable_but_respects_the_chunk_and_the_preset() {
     let out = Path::new("/tmp/out.mp4");
     let balanced = ExportOptions::default().spec(out);
     let max = ExportOptions {
-        preset: QualityPreset::Max,
+        preset: Some(QualityPreset::Max),
         ..Default::default()
     }
     .spec(out);

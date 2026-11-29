@@ -136,15 +136,18 @@ pub(crate) fn export_command(app: &mut App, f: &mut action::Flags) -> Option<Str
         Some(o) => PathBuf::from(o),
         None => return Some(USAGE.to_string()),
     };
-    let preset = match f.take("preset").as_deref() {
-        None | Some("balanced") => QualityPreset::Balanced,
-        Some("preview") => QualityPreset::Preview,
-        Some("max") => QualityPreset::Max,
-        Some(other) => {
-            return Some(format!(
-                "--preset expects preview|balanced|max, got {other:?}"
-            ));
-        }
+    // No `--preset` leaves the tier to the active sequence's stored default;
+    // `run_export` resolves it. An explicit flag still wins.
+    let preset = match f.take("preset") {
+        None => None,
+        Some(value) => match QualityPreset::parse(&value) {
+            Some(preset) => Some(preset),
+            None => {
+                return Some(format!(
+                    "--preset expects preview|balanced|max, got {value:?}"
+                ));
+            }
+        },
     };
     let encoder = match f.take("encoder").as_deref() {
         None => None,

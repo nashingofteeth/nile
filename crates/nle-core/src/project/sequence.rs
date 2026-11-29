@@ -8,6 +8,7 @@
 use super::id::{next_id, take_id};
 use super::{PROJECT_VERSION, Project, ProjectError, Sequence, SequenceOrigin, VideoSettings};
 use crate::annotation::{Annotation, AnnotationKind};
+use crate::jobs::ExportPreset;
 use crate::time::{Seconds, grid_time, secs_f64};
 
 impl Project {
@@ -74,10 +75,25 @@ impl Project {
         fps: Option<Seconds>,
         video: Option<VideoSettings>,
     ) -> Result<u32, ProjectError> {
+        self.add_sequence_with_preset(name, fps, video, None)
+    }
+
+    /// Add an empty sequence with an explicit default export tier. The plain
+    /// [`add_sequence`](Self::add_sequence) spells the common "no choice" case
+    /// as `None`, which resolves to balanced; `Option` keeps "picked balanced"
+    /// and "left it alone" a single value here because the default is the same.
+    pub fn add_sequence_with_preset(
+        &mut self,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
+    ) -> Result<u32, ProjectError> {
         let id = self.next_sequence_id()?;
         let mut sequence = Sequence::new(id, name);
         sequence.fps = fps;
         sequence.video = video;
+        sequence.export_preset = preset.unwrap_or_default();
         self.sequences.push(sequence);
         Ok(id)
     }
@@ -89,14 +105,28 @@ impl Project {
     /// `origin` records where it came from and any fps/video overrides, and
     /// `manual_edits` starts at zero so a later regeneration command can tell
     /// whether the copy diverged. Expectations are copied with fresh ids;
-    /// notes/markers stay on the source. Settings and audio post are copied.
-    /// The new sequence is not made active.
+    /// notes/markers stay on the source. Settings, audio post and the export
+    /// preset are copied. The new sequence is not made active.
     pub fn derive_sequence(
         &mut self,
         from: u32,
         name: impl Into<String>,
         fps: Option<Seconds>,
         video: Option<VideoSettings>,
+    ) -> Result<u32, ProjectError> {
+        self.derive_sequence_with_preset(from, name, fps, video, None)
+    }
+
+    /// Like [`derive_sequence`](Self::derive_sequence), with an export-tier
+    /// override. `None` copies the source's preset, the snapshot contract;
+    /// `Some` records the caller's choice.
+    pub fn derive_sequence_with_preset(
+        &mut self,
+        from: u32,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
     ) -> Result<u32, ProjectError> {
         let source = self
             .sequence(from)
@@ -146,6 +176,7 @@ impl Project {
         sequence.video = video.or(source.video);
         sequence.timeline = source.timeline;
         sequence.audio = source.audio;
+        sequence.export_preset = preset.unwrap_or(source.export_preset);
         // Sequence::new already has manual_edits = 0 and playhead = 0: a
         // derived sequence starts at its own head, not the source's cursor.
         self.sequences.push(sequence);
@@ -158,6 +189,21 @@ impl Project {
         Ok(id)
     }
 
+    /// Set a sequence's default export tier. Returns `false` when it already
+    /// had that tier, so a no-op cannot bump the revision or manual-edit count.
+    pub fn set_export_preset(
+        &mut self,
+        id: u32,
+        preset: ExportPreset,
+    ) -> Result<bool, ProjectError> {
+        let sequence = self
+            .sequence_mut(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?;
+        let changed = sequence.export_preset != preset;
+        sequence.export_preset = preset;
+        Ok(changed)
+    }
+
     pub(crate) fn next_sequence_id(&self) -> Result<u32, ProjectError> {
         next_id(
             "sequence",
@@ -167,8 +213,15 @@ impl Project {
 
     /// Count one manual edit on the active sequence.
     pub(crate) fn bump_manual_edits(&mut self) {
-        let edits = self.active_sequence().manual_edits;
-        self.active_sequence_mut().manual_edits = edits.saturating_add(1);
+        self.bump_manual_edits_on(self.active);
+    }
+
+    /// Count one manual edit on a named sequence (a settings write from a
+    /// command that does not switch the active one).
+    pub(crate) fn bump_manual_edits_on(&mut self, id: u32) {
+        if let Some(sequence) = self.sequence_mut(id) {
+            sequence.manual_edits = sequence.manual_edits.saturating_add(1);
+        }
     }
 
     /// Bump the monotonic model revision. Crate-private: the mutation paths

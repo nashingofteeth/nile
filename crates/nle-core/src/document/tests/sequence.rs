@@ -259,6 +259,26 @@ fn the_sidecar_round_trips_every_sequence() {
 }
 
 #[test]
+fn setting_an_export_preset_bumps_once_and_a_no_op_changes_nothing() {
+    let mut doc = document();
+    let revision = doc.revision();
+    let edits = doc.active_sequence().manual_edits;
+    let desc = doc
+        .set_export_preset(1, ExportPreset::Max)
+        .expect("set preset");
+    assert!(desc.contains("export preset max"), "{desc}");
+    assert_eq!(doc.active_sequence().export_preset, ExportPreset::Max);
+    assert_eq!(doc.revision(), revision + 1);
+    assert_eq!(doc.active_sequence().manual_edits, edits + 1);
+    assert_eq!(doc.depth(), 0, "a settings write is not an undo entry");
+
+    doc.set_export_preset(1, ExportPreset::Max)
+        .expect("same tier");
+    assert_eq!(doc.revision(), revision + 1, "the no-op did not bump");
+    assert_eq!(doc.active_sequence().manual_edits, edits + 1);
+}
+
+#[test]
 fn filling_the_sequence_settings_bumps_the_revision_once() {
     let mut doc = Document::new(Project::new());
     let before = doc.revision();

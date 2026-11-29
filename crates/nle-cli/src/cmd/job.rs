@@ -15,9 +15,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
-use nle_protocol::Client;
+use nle_protocol::{Client, SequenceSummary};
 
-use crate::cmd::export::QualityPreset;
 use crate::{JobCmd, say};
 
 type Rpc = Client<BufReader<UnixStream>, UnixStream>;
@@ -86,8 +85,17 @@ pub(crate) fn cmd_job(project: &Path, action: &JobCmd) -> Result<()> {
             let hello = client.hello().map_err(anyhow::Error::msg)?;
             let sequence = sequence.unwrap_or(hello.active);
             let output = absolute_path(output)?;
+            // No `--preset`: follow the sequence's stored default. Read the
+            // listing only when needed, so an explicit tier costs no call.
+            let export_preset = match preset {
+                Some(preset) => (*preset).into(),
+                None => {
+                    let listed = client.sequences().map_err(anyhow::Error::msg)?;
+                    sequence_preset(&listed.sequences, sequence)?
+                }
+            };
             let export = JobExport {
-                preset: preset_of(*preset),
+                preset: export_preset,
                 crf: *crf,
                 encoder_preset: encoder_preset.clone(),
             };
@@ -123,14 +131,19 @@ pub(crate) fn cmd_job(project: &Path, action: &JobCmd) -> Result<()> {
             // file must not leave a directory (or half a batch) behind.
             let plan = plan_outputs(&dir, &picked)?;
             let created = create_output_dir(&dir)?;
-            let export = JobExport {
-                preset: preset_of(*preset),
-                crf: *crf,
-                encoder_preset: encoder_preset.clone(),
-            };
+            let explicit: Option<ExportPreset> = preset.map(Into::into);
             let mut queued: Vec<u64> = Vec::new();
             for (sequence, output) in plan {
-                match client.submit_job(hello.revision, output, sequence, export.clone()) {
+                // Without a flag every sequence renders at its own tier.
+                let export = JobExport {
+                    preset: match explicit {
+                        Some(preset) => preset,
+                        None => sequence_preset(&listed.sequences, sequence)?,
+                    },
+                    crf: *crf,
+                    encoder_preset: encoder_preset.clone(),
+                };
+                match client.submit_job(hello.revision, output, sequence, export) {
                     Ok(job) => {
                         say!(
                             "queued job #{} for sequence #{} → {}",
@@ -310,12 +323,23 @@ fn absolute_path(output: &Path) -> Result<PathBuf> {
     Ok(std::env::current_dir()?.join(output))
 }
 
-fn preset_of(preset: QualityPreset) -> ExportPreset {
-    match preset {
-        QualityPreset::Preview => ExportPreset::Preview,
-        QualityPreset::Balanced => ExportPreset::Balanced,
-        QualityPreset::Max => ExportPreset::Max,
-    }
+/// The default tier of a listed sequence. Called only when the caller did not
+/// pass `--preset`; an explicit flag is mapped at the call site, so this
+/// function has no second precedence branch to keep in sync. An unknown id is
+/// refused here (with the available list) instead of reaching `job.submit` as
+/// a server error.
+fn sequence_preset(listed: &[SequenceSummary], sequence: u32) -> Result<ExportPreset> {
+    listed
+        .iter()
+        .find(|item| item.id == sequence)
+        .map(|item| item.preset)
+        .ok_or_else(|| {
+            let ids: Vec<u32> = listed.iter().map(|item| item.id).collect();
+            anyhow::anyhow!(
+                "no sequence #{sequence} in this project (have: {})",
+                id_list(&ids)
+            )
+        })
 }
 
 fn job_line(job: &JobRecord) -> String {
@@ -339,6 +363,38 @@ fn job_line(job: &JobRecord) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn listed_sequences() -> Vec<SequenceSummary> {
+        serde_json::from_value(serde_json::json!([
+            {"id": 1, "name": "A", "preset": "max", "playhead": "0/1", "clips": 0},
+            {"id": 2, "name": "B", "playhead": "0/1", "clips": 0}
+        ]))
+        .expect("sequence summaries")
+    }
+
+    #[test]
+    fn a_job_tier_follows_the_sequence_default() {
+        let listed = listed_sequences();
+        assert_eq!(
+            sequence_preset(&listed, 1).expect("sequence 1"),
+            ExportPreset::Max
+        );
+        assert_eq!(
+            sequence_preset(&listed, 2).expect("sequence 2"),
+            ExportPreset::Balanced,
+            "a missing preset reads as balanced"
+        );
+    }
+
+    #[test]
+    fn a_job_tier_for_an_unknown_sequence_names_the_available_ids() {
+        let listed = listed_sequences();
+        let error = sequence_preset(&listed, 9)
+            .expect_err("unknown")
+            .to_string();
+        assert!(error.contains("no sequence #9"), "{error}");
+        assert!(error.contains("#1, #2"), "{error}");
+    }
 
     #[test]
     fn batch_selection_defaults_to_the_listing_order() {

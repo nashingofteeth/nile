@@ -152,7 +152,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
         return vec![
             "type a command · enter run · esc cancel · tab completes paths",
             "edits   :split :trim-in|out :delete :yank :paste :gap :extend :speed",
-            "history :undo :redo · :track add|rm · :sequence use N",
+            "history :undo :redo · :track add|rm · :sequence use|preset",
             "media   :import PATH|DIR · :add FILE · :media ls · :media rm N",
             "more    :show :seek :purge :detect :edl-import :otio-import :export :jobs",
         ];

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use nle_core::analysis::{AnalysisError, Transcript, TranscriptStore, Word};
-use nle_core::{AudioSettings, Seconds};
+use nle_core::{AudioSettings, ExportPreset, Seconds};
 use nle_protocol::{
     AnalysisHash, AnnotationList, Event, Reply, RpcError, SequenceList, SequenceReply,
     SequenceSummary,
@@ -112,12 +112,13 @@ impl ServeHandler {
         name: &str,
         fps: Option<Seconds>,
         video: Option<nle_core::VideoSettings>,
+        preset: Option<ExportPreset>,
     ) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
         let id = self
             .session
-            .add_sequence(name, fps, video)
+            .add_sequence_with_preset(name, fps, video, preset)
             .map_err(|e| RpcError::invalid_params(e.to_string()))?;
         self.save_or_poison(true, false)?;
         let revision = self.session.revision();
@@ -145,12 +146,13 @@ impl ServeHandler {
         name: &str,
         fps: Option<Seconds>,
         video: Option<nle_core::VideoSettings>,
+        preset: Option<ExportPreset>,
     ) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
         let id = self
             .session
-            .derive_sequence(from, name, fps, video)
+            .derive_sequence_with_preset(from, name, fps, video, preset)
             .map_err(|e| RpcError::invalid_params(e.to_string()))?;
         self.save_or_poison(true, false)?;
         let revision = self.session.revision();
@@ -187,6 +189,39 @@ impl ServeHandler {
         let revision = self.session.revision();
         let active = self.session.project().active_id();
         let sequence = SequenceSummary::of(self.session.project().active_sequence());
+        self.events.push(Event::ProjectChanged { revision });
+        self.events
+            .push(Event::SequenceChanged { active, revision });
+        Ok(Reply::Sequence(SequenceReply {
+            revision,
+            active,
+            sequence,
+        }))
+    }
+
+    /// Set one sequence's default export tier. A model write like
+    /// `sequence.audio`, but the id is explicit, so a client can configure a
+    /// deliverable without switching the edit scope.
+    pub(super) fn sequence_preset(
+        &mut self,
+        base_revision: u64,
+        id: u32,
+        preset: ExportPreset,
+    ) -> Result<Reply, RpcError> {
+        self.ensure_writable()?;
+        self.check_revision(base_revision)?;
+        self.session
+            .set_export_preset(id, preset)
+            .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+        self.save_or_poison(true, false)?;
+        let revision = self.session.revision();
+        let active = self.session.project().active_id();
+        let sequence = SequenceSummary::of(
+            self.session
+                .project()
+                .sequence(id)
+                .expect("the sequence was just configured"),
+        );
         self.events.push(Event::ProjectChanged { revision });
         self.events
             .push(Event::SequenceChanged { active, revision });

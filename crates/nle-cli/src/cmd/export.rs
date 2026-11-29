@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use clap::ValueEnum;
 
 use nle_core::Project;
+use nle_core::jobs::ExportPreset;
 use nle_ffmpeg::{AudioCodec, Encoder, ExportSpec, hardware_encoder};
 
 use crate::cmd::media::parse_f64;
@@ -29,7 +30,9 @@ pub enum QualityPreset {
 /// The export knobs after merging a tier with explicit overrides.
 #[derive(Clone, Debug)]
 pub struct ExportOptions {
-    pub preset: QualityPreset,
+    /// `None` follows the selected sequence's stored default; an explicit
+    /// `--preset` wins.
+    pub preset: Option<QualityPreset>,
     pub encoder: Option<Encoder>,
     pub crf: Option<u8>,
     pub encoder_preset: Option<String>,
@@ -43,7 +46,7 @@ pub struct ExportOptions {
 impl Default for ExportOptions {
     fn default() -> Self {
         Self {
-            preset: QualityPreset::Balanced,
+            preset: None,
             encoder: None,
             crf: None,
             encoder_preset: None,
@@ -63,6 +66,19 @@ impl QualityPreset {
         }
     }
 
+    /// Parse the CLI/TUI tier names (`preview`, `balanced`, `max`). Clap uses
+    /// `ValueEnum`; the TUI's `:` grammar needs the same three labels. Only
+    /// the TUI calls this, so the headless build does not carry it.
+    #[cfg(feature = "tui")]
+    pub(crate) fn parse(label: &str) -> Option<Self> {
+        match label {
+            "preview" => Some(QualityPreset::Preview),
+            "balanced" => Some(QualityPreset::Balanced),
+            "max" => Some(QualityPreset::Max),
+            _ => None,
+        }
+    }
+
     fn base(self) -> (Encoder, u8, &'static str, &'static str) {
         match self {
             QualityPreset::Preview => (hardware_encoder(), 26, "ultrafast", "6M"),
@@ -72,10 +88,36 @@ impl QualityPreset {
     }
 }
 
+impl From<ExportPreset> for QualityPreset {
+    fn from(preset: ExportPreset) -> Self {
+        match preset {
+            ExportPreset::Preview => QualityPreset::Preview,
+            ExportPreset::Balanced => QualityPreset::Balanced,
+            ExportPreset::Max => QualityPreset::Max,
+        }
+    }
+}
+
+impl From<QualityPreset> for ExportPreset {
+    fn from(preset: QualityPreset) -> Self {
+        match preset {
+            QualityPreset::Preview => ExportPreset::Preview,
+            QualityPreset::Balanced => ExportPreset::Balanced,
+            QualityPreset::Max => ExportPreset::Max,
+        }
+    }
+}
+
 impl ExportOptions {
+    /// The effective tier: an explicit choice, else balanced. Callers that
+    /// have a sequence resolve its stored default before rendering.
+    fn tier(&self) -> QualityPreset {
+        self.preset.unwrap_or_default()
+    }
+
     /// Apply explicit flags over the tier defaults.
     pub fn spec(&self, output: &Path) -> ExportSpec {
-        let (tier_encoder, mut crf, tier_preset, tier_bitrate) = self.preset.base();
+        let (tier_encoder, mut crf, tier_preset, tier_bitrate) = self.tier().base();
         let encoder = self.encoder.unwrap_or(tier_encoder);
         let mut bitrate = tier_bitrate.to_string();
         let mut preset = match self.encoder {
@@ -106,7 +148,7 @@ impl ExportOptions {
 
     /// The software retry for a failed hardware encode.
     pub fn cpu_fallback(&self, spec: &ExportSpec) -> ExportSpec {
-        let preset = if self.preset == QualityPreset::Preview {
+        let preset = if self.tier() == QualityPreset::Preview {
             "ultrafast"
         } else {
             "fast"
@@ -149,6 +191,14 @@ pub(crate) fn run_export(
     if let Some(id) = sequence {
         project.select_sequence(id)?;
     }
+    // An explicit `--preset` wins; otherwise the selected sequence's stored
+    // default is the tier. Resolving after `select_sequence` makes
+    // `--sequence N` use N's preset, not the active one's.
+    let mut options = options.clone();
+    if options.preset.is_none() {
+        options.preset = Some(QualityPreset::from(project.export_preset));
+    }
+    let options = &options;
     // The scheduler is opt-in: a local benchmark showed no gain from
     // splitting an x264 (already multithreaded) or a short VAAPI export.
     // `--parallel N` is for benchmarking/experiments and for long-proxy
@@ -177,7 +227,7 @@ pub(crate) fn run_export(
     log::line(&format!(
         "export -> {} ({:?}, {:?})",
         output.display(),
-        options.preset,
+        options.tier(),
         spec.encoder
     ));
     let run = |spec: &ExportSpec| {
@@ -207,7 +257,7 @@ pub(crate) fn run_export(
         .and_then(parse_f64)
         .map(|d| format!("{d:.2}"))
         .unwrap_or_else(|| "?".into());
-    let tier = options.preset.label();
+    let tier = options.tier().label();
     let frames = nle_ffmpeg::frame_count(output).unwrap_or(plan.frames);
     let fallback = if fallback { " · CPU fallback" } else { "" };
     let skipped = skipped
@@ -289,7 +339,7 @@ pub(crate) fn cmd_bench(
         for run in 1..=runs {
             let out = dir.path().join(format!("{}-{run}.mp4", preset.label()));
             let options = ExportOptions {
-                preset,
+                preset: Some(preset),
                 parallel,
                 use_cache: false,
                 ..Default::default()
@@ -333,7 +383,7 @@ mod tests {
     fn presets_resolve_to_the_expected_engines() {
         let out = Path::new("out.mp4");
         let preview = ExportOptions {
-            preset: QualityPreset::Preview,
+            preset: Some(QualityPreset::Preview),
             ..Default::default()
         }
         .spec(out);
@@ -346,7 +396,7 @@ mod tests {
         assert_eq!(balanced.crf, 22);
 
         let max = ExportOptions {
-            preset: QualityPreset::Max,
+            preset: Some(QualityPreset::Max),
             ..Default::default()
         }
         .spec(out);
@@ -359,7 +409,7 @@ mod tests {
     fn explicit_overrides_win_without_mixing_codec_presets() {
         let out = Path::new("out.mp4");
         let options = ExportOptions {
-            preset: QualityPreset::Balanced,
+            preset: Some(QualityPreset::Balanced),
             encoder: Some(Encoder::SvtAv1),
             crf: Some(30),
             ..Default::default()

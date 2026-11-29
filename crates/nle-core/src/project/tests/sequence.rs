@@ -52,7 +52,7 @@ fn last_frame_falls_back_to_the_end_when_the_inset_is_unrepresentable() {
 
 #[test]
 fn a_new_project_has_one_root_sequence() {
-    assert_eq!(PROJECT_VERSION, 19);
+    assert_eq!(PROJECT_VERSION, 20);
     let p = Project::new();
     assert_eq!(p.revision, 0);
     assert_eq!(p.sequences.len(), 1);
@@ -64,6 +64,7 @@ fn a_new_project_has_one_root_sequence() {
     assert!(p.video.is_none());
     assert_eq!(p.audio, AudioSettings::default());
     assert!(!p.audio.is_active(), "audio post is opt-in");
+    assert_eq!(p.active_sequence().export_preset, ExportPreset::Balanced);
     assert_eq!(p.timeline.tracks.len(), 1);
 }
 
@@ -378,4 +379,57 @@ fn a_new_project_starts_at_revision_zero() {
     let text = serde_json::to_string(&p).unwrap();
     let back: Project = serde_json::from_str(&text).unwrap();
     assert_eq!(back.revision, 0);
+}
+
+#[test]
+fn a_sequence_stores_an_explicit_export_preset() {
+    let mut p = Project::new();
+    let id = p
+        .add_sequence_with_preset("Master", None, None, Some(ExportPreset::Max))
+        .expect("add");
+    assert_eq!(p.sequence(id).unwrap().export_preset, ExportPreset::Max);
+
+    // A derive copies the source tier unless the caller overrides it.
+    let copy = p.derive_sequence(id, "Copy", None, None).expect("derive");
+    assert_eq!(p.sequence(copy).unwrap().export_preset, ExportPreset::Max);
+    let preview = p
+        .derive_sequence_with_preset(id, "Preview copy", None, None, Some(ExportPreset::Preview))
+        .expect("derive with a tier");
+    assert_eq!(
+        p.sequence(preview).unwrap().export_preset,
+        ExportPreset::Preview
+    );
+
+    // The setter is id-addressed, not active-sequence-addressed.
+    assert!(p.set_export_preset(copy, ExportPreset::Balanced).unwrap());
+    assert_eq!(
+        p.sequence(copy).unwrap().export_preset,
+        ExportPreset::Balanced
+    );
+    assert!(
+        !p.set_export_preset(copy, ExportPreset::Balanced).unwrap(),
+        "repeating the tier is a no-op"
+    );
+    assert!(matches!(
+        p.set_export_preset(99, ExportPreset::Max),
+        Err(ProjectError::SequenceNotFound(99))
+    ));
+}
+
+#[test]
+fn a_missing_export_preset_reads_as_balanced() {
+    let p = sample_project();
+    let mut value = serde_json::to_value(&p).expect("project json");
+    for sequence in value["sequences"].as_array_mut().expect("sequences") {
+        sequence
+            .as_object_mut()
+            .expect("sequence object")
+            .remove("export_preset");
+    }
+    let back: Project = serde_json::from_value(value).expect("a v20 project without the field");
+    assert_eq!(
+        back.active_sequence().export_preset,
+        ExportPreset::Balanced,
+        "#[serde(default)] keeps an older hand-written sequence readable"
+    );
 }

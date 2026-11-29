@@ -41,9 +41,9 @@ pub(crate) enum JobCmd {
         /// Sequence to render (default: the server's active sequence)
         #[arg(long, value_name = "ID")]
         sequence: Option<u32>,
-        /// Quality tier: preview, balanced, max
-        #[arg(long, value_enum, default_value = "balanced")]
-        preset: QualityPreset,
+        /// Quality tier: preview, balanced, max (default: the sequence's)
+        #[arg(long, value_enum)]
+        preset: Option<QualityPreset>,
         /// Override the tier's quality (0-51, lower = better)
         #[arg(long, value_parser = clap::value_parser!(u8).range(0..=51))]
         crf: Option<u8>,
@@ -60,9 +60,9 @@ pub(crate) enum JobCmd {
         /// Render only these sequences, in this order (default: every sequence)
         #[arg(long, value_name = "ID")]
         sequence: Vec<u32>,
-        /// Quality tier: preview, balanced, max
-        #[arg(long, value_enum, default_value = "balanced")]
-        preset: QualityPreset,
+        /// Quality tier: preview, balanced, max (default: each sequence's)
+        #[arg(long, value_enum)]
+        preset: Option<QualityPreset>,
         /// Override the tier's quality (0-51, lower = better)
         #[arg(long, value_parser = clap::value_parser!(u8).range(0..=51))]
         crf: Option<u8>,

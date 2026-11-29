@@ -47,7 +47,7 @@ nile (process)                       mpv window (child)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v19, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v20, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
@@ -661,7 +661,7 @@ shared by the TUI and agents — with no clipgen code present.
   `cache/analysis` and the bundled analyzer writes per-window RMS/peak
   (millionths of full scale, all channels aggregated) as an `audio_levels`
   product under `analysis/products/`; sidecar protocol 3 and a 250 000-window
-  sampling cap. Project v19/history v25. ML stays out of process and out of
+  sampling cap. Project v20/history v25. ML stays out of process and out of
   the Rust dependency graph.
 
 ### 7. Toolkit hooks (after the core)
@@ -676,8 +676,11 @@ shared by the TUI and agents — with no clipgen code present.
   job owns by canonical whole path when present (else parent + name), publish
   is no-replace (atomic hard link, or a staged complete copy renamed after a
   last-moment check), and a zero-queued failure removes only the directory
-  components it created). Presets/regeneration and per-sequence
-  export presets remain.
+  components it created). Per-sequence default export presets landed
+  (project v20: `Sequence.export_preset`, `nile sequence preset ID TIER`,
+  `sequence add/derive --preset`, `sequence.preset`, `nile export`/`job
+  submit`/`job batch` fall back to the sequence tier, `:sequence preset`);
+  regeneration from a changed source remains.
 - Marker/chapter annotations in the TUI; transcript and text-based editing
   build on annotations + time maps later.
 - `nile mcp` as a thin protocol adapter; a review/log view that shows
