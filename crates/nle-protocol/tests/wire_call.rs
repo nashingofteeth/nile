@@ -6,13 +6,13 @@ mod common;
 use std::io::Cursor;
 use std::path::PathBuf;
 
-use common::{Fake, all_calls, exchange, responses};
+use common::{Fake, all_calls, exchange, responses, summary};
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobState};
 use nle_core::{Action, AudioSettings, Seconds, VideoSettings};
 use nle_protocol::{
     Call, Client, Event, INVALID_PARAMS, Id, JobPruneFailure, JobPruneReply, METHOD_NOT_FOUND,
-    Reply, Request, Response,
+    Reply, Request, Response, SequenceOriginSummary, SequenceSummary,
 };
 use serde_json::{Value, json};
 
@@ -188,6 +188,51 @@ fn golden_sequence_calls_and_events() {
         serde_json::to_string(&event.notification().expect("notification")).expect("serialize"),
         r#"{"jsonrpc":"2.0","method":"sequence.changed","params":{"active":2,"revision":4}}"#
     );
+}
+
+/// A summary names only where a sequence came from, never the derive spec:
+/// the spec is model state a client reads from `project.show`.
+#[test]
+fn a_sequence_summary_reports_origin_and_manual_edits() {
+    let derived = SequenceSummary {
+        origin: SequenceOriginSummary::Derived { from: 1 },
+        manual_edits: 2,
+        ..summary(3, "Vertical")
+    };
+    let value = serde_json::to_value(&derived).expect("summary");
+    assert_eq!(value["origin"], json!({"kind": "derived", "from": 1}));
+    assert_eq!(value["manual_edits"], 2);
+    assert!(
+        value["origin"].get("spec").is_none(),
+        "the derive spec stays out of the summary: {value}"
+    );
+    assert_eq!(
+        serde_json::from_value::<SequenceSummary>(value).expect("round trip"),
+        derived
+    );
+
+    let root = summary(1, "Sequence 1");
+    let value = serde_json::to_value(&root).expect("summary");
+    assert_eq!(value["origin"], json!({"kind": "root"}));
+    assert_eq!(value["manual_edits"], 0);
+}
+
+/// Summaries written before these fields existed still parse: missing reads
+/// as root with no manual edits, not as a decode error.
+#[test]
+fn a_summary_from_before_origin_parses_as_root() {
+    let old = json!({
+        "id": 1,
+        "name": "Sequence 1",
+        "fps": "30/1",
+        "audio": {"normalize": false, "fade_in": "0/1", "fade_out": "0/1"},
+        "preset": "balanced",
+        "playhead": "3/2",
+        "clips": 2
+    });
+    let parsed: SequenceSummary = serde_json::from_value(old).expect("old summary");
+    assert_eq!(parsed.origin, SequenceOriginSummary::Root);
+    assert_eq!(parsed.manual_edits, 0);
 }
 
 #[test]

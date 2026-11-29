@@ -554,6 +554,34 @@ impl AnnotationList {
     }
 }
 
+/// Where a sequence came from, as a summary reports it. The model's
+/// [`nle_core::SequenceOrigin`] also carries the derive `spec`; a summary
+/// names only the source, because the spec is model state a client reads from
+/// `project.show`, not something it needs to display "from #N".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum SequenceOriginSummary {
+    /// Created directly, not derived from another sequence.
+    #[default]
+    Root,
+    /// A snapshot copied from another sequence.
+    Derived {
+        /// Id of the sequence this one was derived from.
+        from: u32,
+    },
+}
+
+impl SequenceOriginSummary {
+    /// The summary form of a model [`nle_core::SequenceOrigin`]; the spec is
+    /// deliberately dropped.
+    pub fn of(origin: &nle_core::SequenceOrigin) -> Self {
+        match origin {
+            nle_core::SequenceOrigin::Root => Self::Root,
+            nle_core::SequenceOrigin::Derived { from, .. } => Self::Derived { from: *from },
+        }
+    }
+}
+
 /// One sequence as the protocol reports it. `active` lives on the enclosing
 /// list/reply: exactly one sequence is the session's edit scope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -562,6 +590,13 @@ pub struct SequenceSummary {
     pub id: u32,
     /// The display name.
     pub name: String,
+    /// Root or a snapshot of another sequence; missing reads as root.
+    #[serde(default)]
+    pub origin: SequenceOriginSummary,
+    /// Manual edits since the last (re)generation. Regeneration of a derived
+    /// sequence refuses a non-zero count unless forced; missing reads as 0.
+    #[serde(default)]
+    pub manual_edits: u64,
     /// The sequence's frame rate; absent means this sequence has none yet
     /// (it stays `None` until the first clip sets it). There is no
     /// project-level default: the 30 fps a client may display is a
@@ -601,6 +636,8 @@ impl SequenceSummary {
         Self {
             id: sequence.id,
             name: sequence.name.clone(),
+            origin: SequenceOriginSummary::of(&sequence.origin),
+            manual_edits: sequence.manual_edits,
             fps: sequence.fps,
             video: sequence.video.clone(),
             audio: sequence.audio,
