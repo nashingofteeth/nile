@@ -21,6 +21,7 @@ mod fx;
 mod import;
 mod jobs_panel;
 mod keys;
+mod lock;
 mod motion;
 mod playhead;
 mod pool;
