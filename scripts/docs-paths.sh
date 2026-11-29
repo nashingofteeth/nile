@@ -3,8 +3,9 @@
 #
 # Usage: scripts/docs-paths.sh [--self-test]
 #
-# Scans AGENTS.md, README.md, PLAN.md, docs/**/*.md and scripts/review/*.md
-# for backticked words, Markdown link targets and plain root-relative paths.
+# Scans AGENTS.md, README.md, docs/**/*.md and scripts/review/*.md for
+# backticked words, Markdown link targets and fenced code blocks. PLAN.md is a
+# roadmap, so it is exempt: a planned path may legitimately not exist yet.
 # A path is checked when it names repo content:
 #
 #   crates/... scripts/... docs/... tests/... fixtures/... .github/...
@@ -17,7 +18,8 @@
 # Runtime state (`nile.json`, `.nile/<stem>/`, `demo-sandbox/`, bare `cache/`)
 # is not repo content and is ignored, as are URLs, placeholders (`<stem>`) and
 # non-path spans. A bare directory name is only checked if it exists, because
-# `cache/`, `analysis/` and friends can be runtime dirs.
+# `cache/`, `analysis/` and friends can be runtime dirs. Resolution uses
+# tracked files only, so an untracked local file cannot hide a CI failure.
 set -euo pipefail
 set -f # never let a doc glob touch the working tree
 
@@ -25,6 +27,20 @@ self_dir=$(cd "$(dirname "$0")" && pwd -P)
 self=$self_dir/$(basename "$0")
 root=$(cd "${DOCS_PATH_GUARD_ROOT:-$self_dir/..}" && pwd -P)
 cd "$root"
+
+expect_pass() {
+  if ! DOCS_PATH_GUARD_ROOT=$1 "$self" >/dev/null; then
+    echo "docs-paths: self-test rejected a valid case" >&2
+    exit 1
+  fi
+}
+
+expect_fail() {
+  if DOCS_PATH_GUARD_ROOT=$1 "$self" >/dev/null 2>&1; then
+    echo "docs-paths: self-test missed: $2" >&2
+    exit 1
+  fi
+}
 
 if [ "${1:-}" = "--self-test" ]; then
   tmp=$(mktemp -d)
@@ -37,36 +53,55 @@ if [ "${1:-}" = "--self-test" ]; then
   : > "$tmp/crates/nle-protocol/tests/wire_catalog.rs"
   : > "$tmp/crates/nle-cli/tests/behaviour_one.rs"
   : > "$tmp/docs/ok.md"
+  # PLAN.md is a roadmap: its planned paths may not exist yet.
+  cat > "$tmp/PLAN.md" <<'EOF'
+Planned: `crates/nle-core/src/future.rs`.
+EOF
   cat > "$tmp/AGENTS.md" <<'EOF'
-Read `crates/nle-core/src/edl.rs`, `edit/speed.rs` and `docs/ok.md`.
+Read `crates/nle-core/src/edl.rs`, `crates/nle-core/src/edl.rs:12`,
+`crates/nle-core/src/edl.rs:12-20`, `crates/nle-core/src/edl.rs:12,`
+and `docs/ok.md#anchor`.
+Links: [a](crates/nle-core/src/edl.rs "title"), [b](<crates/nle-core/src/edl.rs>).
 Globs: `crates/nle-core/src/edit/*.rs`, `crates/nle-protocol/tests/wire_{call,catalog}.rs`.
 Bare: `behaviour_*.rs`.
+
+```sh
+nile serve --stdio   # pipe mode for scripts/tests
+crates/nle-core/src/edl.rs
+```
+
+Prose tokens are not paths: tests/docs scripts/tests src/rec.
 EOF
-  DOCS_PATH_GUARD_ROOT=$tmp "$self" >/dev/null || {
-    echo "docs-paths: self-test rejected a valid path" >&2
-    exit 1
-  }
-  cat >> "$tmp/AGENTS.md" <<'EOF'
-Gone: `crates/nle-core/src/gone.rs`.
+  expect_pass "$tmp"
+
+  cat > "$tmp/AGENTS.md" <<'EOF'
+```sh
+crates/nle-core/src/gone_fenced.rs
+```
 EOF
-  if DOCS_PATH_GUARD_ROOT=$tmp "$self" >/dev/null 2>&1; then
-    echo "docs-paths: self-test did not catch a stale path" >&2
-    exit 1
-  fi
-  sed -i.bak '$d' "$tmp/AGENTS.md"
-  cat >> "$tmp/AGENTS.md" <<'EOF'
+  expect_fail "$tmp" "stale fenced path"
+
+  cat > "$tmp/AGENTS.md" <<'EOF'
+Gone: `crates/nle-core/src/gone.rs:12-20`.
+EOF
+  expect_fail "$tmp" "stale suffixed path"
+
+  cat > "$tmp/AGENTS.md" <<'EOF'
+[gone](<crates/nle-core/src/gone_link.rs> "title")
+EOF
+  expect_fail "$tmp" "stale titled link"
+
+  cat > "$tmp/AGENTS.md" <<'EOF'
 Gone glob: `crates/nle-core/src/gone_*.rs`.
 EOF
-  if DOCS_PATH_GUARD_ROOT=$tmp "$self" >/dev/null 2>&1; then
-    echo "docs-paths: self-test did not catch a stale glob" >&2
-    exit 1
-  fi
+  expect_fail "$tmp" "stale glob"
+
   echo "docs-paths: self-test ok"
   exit 0
 fi
 
 docs=()
-for f in AGENTS.md README.md PLAN.md; do
+for f in AGENTS.md README.md; do
   [ -f "$f" ] && docs+=("$f")
 done
 if [ -d docs ]; then
@@ -85,8 +120,7 @@ fi
 files=$(mktemp)
 trap 'rm -f "$files"' EXIT
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  git ls-files -z --cached --others --exclude-standard | tr '\0' '\n' \
-    | LC_ALL=C sort > "$files"
+  git ls-files -z --cached | tr '\0' '\n' | LC_ALL=C sort > "$files"
 else
   find . -type f -not -path './.git/*' | sed 's|^\./||' | LC_ALL=C sort > "$files"
 fi
@@ -94,7 +128,7 @@ fi
 bad=0
 reported=0
 
-# One expansion level at a time, so nested braces work too.
+# Expand one brace group per pass (docs use flat `{a,b}` groups, not nesting).
 expand_braces() {
   local pat=$1 item
   if [[ $pat =~ ^([^{}]*)\{([^{}]*)\}(.*)$ ]]; then
@@ -136,19 +170,20 @@ report() {
 
 check_token() {
   local token=$1 file=$2 line=$3 plain=${4:-0}
-  local candidates=() required=1 match
+  local candidates=() required=1 match before
 
-  # Strip shell quoting, `path::symbol`, `path:12` and trailing punctuation.
+  # Strip `./`, `path::symbol`, `path:12-20`, `path#anchor` and punctuation.
   token=${token#./}
-  token=${token%%::*}
-  if [[ $token =~ ^(.+):[0-9]+$ ]]; then token=${BASH_REMATCH[1]}; fi
   while :; do
+    before=$token
+    token=${token%%::*}
+    token=${token%%#*}
+    if [[ $token =~ ^(.+):[0-9]+(-[0-9]+)?$ ]]; then token=${BASH_REMATCH[1]}; fi
     case $token in
-      *, | *. | *';' | *: | *')' | *']') token=${token%?} ;;
-      *) break ;;
+      *, | *. | *';' | *: | *')' | *']' | *'"') token=${token%?} ;;
     esac
+    [ "$token" = "$before" ] && break
   done
-  token=${token%\"}
   token=${token%\'}
 
   case $token in
@@ -156,8 +191,7 @@ check_token() {
   esac
   if [ "$plain" = 1 ]; then
     case $token in
-      crates/* | scripts/* | docs/* | tests/* | fixtures/* | .github/* | .cargo/* | .opencode/*) ;;
-      nle-core/* | nle-cli/* | nle-ffmpeg/* | nle-protocol/* | src/*) ;;
+      crates/* | scripts/* | docs/* | tests/* | fixtures/* | .github/* | .cargo/*) ;;
       *) return 0 ;;
     esac
   fi
@@ -214,9 +248,17 @@ check_token() {
 
 for doc in "${docs[@]}"; do
   line_no=0
+  fence=0
   # shellcheck disable=SC2094 # check_token reads the file list, never $doc
   while IFS= read -r line; do
     line_no=$((line_no + 1))
+    trimmed=${line#"${line%%[![:space:]]*}"}
+    case $trimmed in
+      '```'* | '~~~'*)
+        fence=$((1 - fence))
+        continue
+        ;;
+    esac
     rest=$line
     # Backticked words.
     while [[ $rest == *'`'*'`'* ]]; do
@@ -227,7 +269,7 @@ for doc in "${docs[@]}"; do
         check_token "$word" "$doc" "$line_no"
       done
     done
-    # Markdown link targets: [text](path), ignoring URLs and anchors.
+    # Markdown link targets: [text](path "title"), [text](<path>).
     rest=$line
     while [[ $rest =~ \]\(([^\)]+)\) ]]; do
       target=${BASH_REMATCH[1]}
@@ -236,10 +278,13 @@ for doc in "${docs[@]}"; do
       case $target in
         \#* | *://* | mailto:*) continue ;;
       esac
-      target=${target%%#*}
+      target=${target%%[[:space:]]*}
+      target=${target#<}
+      target=${target%>}
       check_token "$target" "$doc" "$line_no"
     done
-    # Plain root-relative paths (cheap; bare filenames stay backtick-only).
+    # Fenced code blocks hold copy-paste commands and trees; check only
+    # root-relative paths there so prose like `tests/docs` stays untouched.
     # Mask backtick spans and link targets so each path is checked once.
     plain=$line
     masked=
@@ -257,11 +302,15 @@ for doc in "${docs[@]}"; do
       plain=${plain#*"${BASH_REMATCH[0]}"}
     done
     plain=$masked$plain
-    while [[ $plain =~ [^[:space:]\(\)\[\]\`]+ ]]; do
-      word=${BASH_REMATCH[0]}
-      plain=${plain#*"$word"}
-      check_token "$word" "$doc" "$line_no" 1
-    done
+    if [ "$fence" = 1 ]; then
+      # A shell comment in an example is prose, not a path (`# for scripts/tests`).
+      plain=${plain%%#*}
+      while [[ $plain =~ [^[:space:]\(\)]+ ]]; do
+        word=${BASH_REMATCH[0]}
+        plain=${plain#*"$word"}
+        check_token "$word" "$doc" "$line_no" 1
+      done
+    fi
   done < "$doc"
 done
 

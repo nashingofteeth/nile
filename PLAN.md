@@ -734,8 +734,9 @@ existing renders in `fixtures/`.
   grandfathered, and `AGENTS.md` is ratcheted at 315 total (target 250). CI
   and both check modes run it.
 - `scripts/docs-paths.sh` rejects docs that name a missing repo path
-  (`crates/...`, crate-relative modules, globs resolved against the tree);
-  `check.sh` and both CI jobs run it, with a temp-fixture `--self-test`.
+  (`crates/...`, crate-relative modules, globs, fenced examples) against
+  tracked files; PLAN.md is exempt as a roadmap. `check.sh` and both CI jobs
+  run it, with a temp-fixture `--self-test`.
 - `scripts/check.sh --quick` is the per-slice gate (fmt, shellcheck, clippy,
   rustdoc, tests, headless); the full gate, with release/install/demo, is
   still required before pushing/merging. The `behaviour` battery is eight
