@@ -461,7 +461,14 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                 };
                 let at = at.as_deref().map(cli_time).transpose()?;
                 let to = to.as_deref().map(cli_time).transpose()?;
-                let track = cli_index(*track, "--track")?;
+                // A source note has no track; leave `--track` as inert (and
+                // unvalidated) as it was before the shared decision, instead
+                // of newly refusing `--track 0` on it.
+                let track = if *timeline {
+                    cli_index(*track, "--track")?
+                } else {
+                    0
+                };
                 annotation_add(AnnotationAddArgs {
                     text: text.clone(),
                     asset: *asset,

@@ -354,6 +354,23 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
             let has_expect = expect_check.is_some();
             let marker = f.take_opt("marker").map(|title| title.unwrap_or_default());
             let text = f.positional();
+            // Keep the pre-refactor refusal order: the marker/expect/text
+            // conflict is named before a missing `--timeline`, and
+            // `--expect` is not parsed (which can fail) until the form is
+            // known. The shared decision runs after extraction; these guards
+            // only preserve which error a combined invalid input reports.
+            if marker.is_some() && (has_expect || text.is_some()) {
+                return Err(ParseError::Invalid(
+                    ":annotation add --marker takes an optional TITLE; do not also pass \
+                     TEXT or --expect"
+                        .to_string(),
+                ));
+            }
+            if has_expect && text.is_some() {
+                return Err(ParseError::Invalid(
+                    ":annotation add takes TEXT or --expect CHECK, not both".to_string(),
+                ));
+            }
             let timeline = f.take_bool("timeline");
             if has_expect && !timeline {
                 return Err(ParseError::Invalid(
@@ -393,6 +410,17 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
             } else {
                 (None, None, d.track)
             };
+            // The source note's flag pair is named before `--time` is parsed,
+            // matching the old branch order and its message.
+            if !timeline
+                && marker.is_none()
+                && !has_expect
+                && matches!((asset, group), (Some(_), Some(_)) | (None, None))
+            {
+                return Err(ParseError::Invalid(
+                    ":annotation add needs exactly one of --asset N or --group N".to_string(),
+                ));
+            }
             // A marker consumes `--time` so the shared decision can say "drop
             // --asset/--group/--time"; a timeline note leaves it for `finish`.
             let source_time = if !timeline || marker.is_some() {

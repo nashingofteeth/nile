@@ -697,6 +697,29 @@ fn annotation_markers_take_a_title_range_and_nothing_else() {
     );
 }
 
+/// A combined invalid input still reports the conflict the old parser named
+/// first: the shared decision moved extraction around, and these are the
+/// messages a user actually sees.
+#[test]
+fn annotation_add_keeps_the_original_conflict_order() {
+    let message = |spec: &str| match parse(spec, &defaults()) {
+        Err(e) => e.to_string(),
+        Ok(action) => panic!("{spec:?} parsed as {action:?}"),
+    };
+    assert!(
+        message("annotation add note --marker --at 1").contains("do not also pass TEXT"),
+        "marker + text is named before the missing --timeline"
+    );
+    assert!(
+        message("annotation add note --expect cam --timeline --at 1").contains("not both"),
+        "text + --expect is named before the check payload is parsed"
+    );
+    assert!(
+        message("annotation add TEXT --time bad").contains("exactly one of --asset"),
+        "a source note names its missing subject before parsing --time"
+    );
+}
+
 // ------------------------------------------------------------ annotation expectations
 
 /// The `:annotation add --expect` grammar is the CLI's: every check, the
