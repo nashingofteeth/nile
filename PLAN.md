@@ -580,7 +580,9 @@ shared by the TUI and agents — with no clipgen code present.
   `nile analysis import` and the protocol's `analysis.add` fill it, and
   `words-complete --transcript` checks whole words against it. The subject
   check landed with project v19 (see §6 for `analysis detect` and the
-  out-of-process detector contract).
+  out-of-process detector contract). Chapter markers landed on the same
+  `Marker` kind: `nile annotation add --marker [TEXT] --timeline …`,
+  `:marker [TEXT]|ls|next|prev`, and the ◆ marker-row glyph.
 - **Gate:** ripple/split/trim/undo move timeline annotations while source
   annotations stay put; a note round-trips through the protocol and is
   visible in the TUI.
@@ -681,8 +683,10 @@ shared by the TUI and agents — with no clipgen code present.
   `sequence add/derive --preset`, `sequence.preset`, `nile export`/`job
   submit`/`job batch` fall back to the sequence tier, `:sequence preset`);
   regeneration from a changed source remains.
-- Marker/chapter annotations in the TUI; transcript and text-based editing
-  build on annotations + time maps later.
+- Marker/chapter annotations in the TUI (landed: `--marker [TEXT]` on
+  `nile annotation add`, `:marker [TEXT]|ls|next|prev`, and the ◆ marker-row
+  glyph); transcript and text-based editing build on annotations + time maps
+  later.
 - `nile mcp` as a thin protocol adapter; a review/log view that shows
   history entries with actor and provenance.
 - Import completeness landed: additive `--append` EDL/OTIO import (kind and

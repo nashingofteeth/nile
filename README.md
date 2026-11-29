@@ -277,6 +277,8 @@ The `:` line is the CLI grammar, flag for flag:
 :import PATH|DIR …            :add FILE
 # Tab completes paths; quote paths with spaces, or use the yazi picker (`a`)
 :show / :seek T
+:marker [TEXT] | :marker ls  # chapter at the playhead / list them
+:marker next | :marker prev   # seek between chapters (active sequence)
 :export -o FILE [--preset T]  :detect FILE
 #        [--parallel N] (chunked export; opt-in)
 :edl-import / :otio-import    :help / :q
@@ -375,6 +377,9 @@ nile annotation add "check the cut" --asset 1 --time 1.5
 nile annotation add "mic check" --group 2 --time 3  # group-clock time
 nile annotation add "look here" --timeline --at 2.5 # clip-relative point
 nile annotation add "this take" --timeline --at 2 --to 5 # range
+nile annotation add --marker "Intro" --timeline --at 0  # chapter marker
+nile annotation add --marker --timeline --at 12.5       # bare marker
+nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # chapter range
 # CHECK = cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver
 nile annotation add --expect cam --asset 1 --timeline --at 2 --to 5
 nile annotation add --expect crop-stable --max-move 10 --timeline --at 2 --track 2
