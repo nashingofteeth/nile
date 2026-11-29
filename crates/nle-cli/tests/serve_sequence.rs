@@ -180,6 +180,12 @@ fn sequence_regenerate_round_trips_and_gates_manual_edits() {
     sandbox.ok(&["sequence", "use", "2"]);
     sandbox.ok(&["split", "--at", "3"]);
     sandbox.ok(&["seek", "5"]);
+    // Shrink the source after the snapshot: the copy's preserved 5 s playhead
+    // no longer fits the 4 s timeline it is about to inherit, so the refresh
+    // clamps it and reports a playhead event.
+    sandbox.ok(&["sequence", "use", "1"]);
+    sandbox.ok(&["delete", "--clip", "3", "--ripple"]);
+    sandbox.ok(&["sequence", "use", "2"]);
     let mut serve = sandbox.serve();
 
     let hello = call(&mut serve, 1, "hello", None);
@@ -221,11 +227,17 @@ fn sequence_regenerate_round_trips_and_gates_manual_edits() {
     assert_eq!(forced["result"]["sequence"]["fps"], "24/1");
     assert_eq!(forced["result"]["sequence"]["video"]["width"], 320);
     assert_eq!(forced["result"]["sequence"]["preset"], "preview");
-    assert_eq!(forced["result"]["sequence"]["playhead"], "5/1");
+    assert_eq!(
+        forced["result"]["sequence"]["playhead"], "95/24",
+        "4 s at 24 fps clamps the preserved 5 s cursor to its last frame"
+    );
     assert_eq!(serve.read()["method"], "project.changed");
     let event = serve.read();
     assert_eq!(event["method"], "sequence.changed");
     assert_eq!(event["params"]["active"], 2);
+    let event = serve.read();
+    assert_eq!(event["method"], "playhead");
+    assert_eq!(event["params"]["at"], "95/24");
 
     let show = call(&mut serve, 5, "project.show", None);
     let copy = &show["result"]["sequences"][1];
