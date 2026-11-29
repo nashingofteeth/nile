@@ -147,8 +147,6 @@ never claim a pass you did not observe.
 - **State lives with the project.** `nile.json` and `.nile/<stem>/`
   (`history.json`, `clipboard.json`, `analysis/`, `cache/`); `nile default FILE`
   sets `.nile/config.json`, `--project` overrides. No scattered state files.
-  The playhead is `Project.playhead`; `persist_playhead`/`persist_register`
-  refuse foreign writes (`Ok(false)`, `docs/pitfalls/playhead.md`).
 - **Gaps and the pool.** `Mode::Pool(PoolState)` keeps "pool open" and its
   selection together; tracks are 1-based (0 refused); a shorter track pads
   with a trailing gap. `view.json` keys source marks by asset id;
@@ -166,8 +164,8 @@ never claim a pass you did not observe.
 - **The monitor proxies whatever `edl://` can't express** (effects, non-1×,
   transitions, foreign sizes, audible mixes) through the export graph, cached
   under `.nile/<stem>/cache/proxy`; see `docs/pitfalls/mpv-ffmpeg.md`.
-- **Export presets and the chunk scheduler are local design choices.** Auto
-  stays single-worker; details and benchmarks: `PLAN.md` (M6).
+- **A sequence's export preset is a setting.** `Document::set_export_preset`
+  bumps revision/`manual_edits`, no undo; export/job fall back to its tier.
 - **Export stays byte-identical for the simple case:** one video track + no
   audio track keeps the classic concat path; otherwise every track is padded
   to the timeline length, video layers `overlay` bottom→top (upper gaps
@@ -198,6 +196,9 @@ never claim a pass you did not observe.
   an action; the catalog is the wire DTO, so no parallel action request type.
 - **CLI, TUI, and serve share one session.** Load/edit/save go through
   `nle-cli/src/session/`; anchoring via `session/playhead.rs` — don't duplicate.
+- **One interactive session per project.** A local TUI and `nile serve` share
+  `serve.lock` (owner `tui`/`serve`, `session/lock.rs`); a second interactive
+  session refuses, remote/`--dump` skip; CLI writes keep the shell↔TUI hand-off.
 - **Range ops are catalog actions.** `DeleteRange`/`YankRange`/
   `PasteRange` back `d`/`y`/`p` via `run_action`, never
   `edit::delete_range_on`/`insert_segments_on`; `DeleteRange` restores the
@@ -209,8 +210,8 @@ never claim a pass you did not observe.
   range deletes apply this at the boundary.
 - **`--clip N` finds the clip's own track** (`resolve_track`); `--track`
   addresses positional targets only; tracks are 1-based (0 refused, `cli_index`).
-- **The message line has one writer.** `run_action` sets the notice, then
-  `persist_and_refresh` **appends** a failure (`{notice} — rebuild failed: …`).
+- **The message line has one writer.** `run_action` sets the notice; a command
+  that already set one returns `None` (`command_key`, `tui/tests/sync.rs`).
 - **Case encodes ripple** (`e`/`E`, `i`/`I`, `o`/`O`) everywhere.
   **`hints_for` is the single source of mode hints**; the message panel shows
   the latest notice only — never hints; `:help` (or `:?`) prints `COMMAND_HELP`.
@@ -227,8 +228,8 @@ never claim a pass you did not observe.
 - Normal edits follow the **media frame** (clip id + source); extend lands on
   the edge; undo/redo restore pre-edit; deletes keep the offset (seam/gap).
 - **A no-op edit must not move it**; an anchor survives while the segment
-  does; writes clamp to `last_frame` (`dur - 1/fps`), never `end`; track/pool
-  changes leave it. Details and audit tests: `docs/pitfalls/playhead.md`.
+  does; each sequence keeps its own cursor; writes clamp to `last_frame`
+  (`dur - 1/fps`), never `end`; track/pool changes leave it.
 
 ## Testing and debugging
 
