@@ -139,7 +139,13 @@ sequence snapshot into a new sequence without switching; the copy keeps its
 own undo stack (starting empty), starts at 0, copies the source's
 expectations and default preset, and the optional `--size`/`--fps`/`--preset`
 set its canvas, grid and tier. Canvas presets such as 9x16 are not applied
-yet — add crop/scale effects or wait for the preset slice. `:sequence preset ID TIER`
+yet — add crop/scale effects or wait for the preset slice. Once the source
+changes, `nile sequence regenerate ID [--force]` (`:sequence regenerate ID
+[--force]`) refreshes a derived sequence from it: the copy keeps its id, name,
+active flag and clamped playhead, and reapplies the fps/size/preset chosen at
+derive time. A copy with manual edits refuses unless `--force` is passed;
+regeneration is not undoable, and it replaces the copy's notes and markers
+with fresh copies of the source's expectations. `:sequence preset ID TIER`
 changes one sequence's default tier. Switching sequences saves `active`,
 adopts that timeline's playhead, resets the active track and reloads the
 monitor. Undo is per sequence: an edit made on one timeline never replays on
@@ -271,6 +277,7 @@ The `:` line is the CLI grammar, flag for flag:
 :track add video|audio        :track mute [N] / :track rm N
 :sequence [ls|N|use N]         :sequence add NAME [--width W --height H --fps RATE] [--preset T]
 :sequence derive --from N --name NAME [--size WxH] [--fps RATE] [--preset T]
+:sequence regenerate ID [--force]
 :sequence preset ID TIER      :sequence audio [--normalize [BOOL]] [--fade-in S --fade-out S]
 :media ls|rm                  :cache prune [--days N] [--dry-run]
 :filmstrip [on|off]           # timeline strips (session-only; needs preview)
@@ -363,6 +370,8 @@ nile track ls
 nile sequence ls                          # timelines, active marked with *
 nile sequence add Vertical --width 1080 --height 1920 --fps 30 --preset max
 nile sequence derive --from 1 --name "Vertical" --size 1080x1920 --fps 24
+nile sequence regenerate 2               # refresh the copy from #1's timeline
+nile sequence regenerate 2 --force       # same, discarding the copy's edits
                                           # snapshot copy, own undo, not active
 nile sequence preset 2 preview            # its default export tier
 nile sequence use 2                       # edits, undo and export follow it

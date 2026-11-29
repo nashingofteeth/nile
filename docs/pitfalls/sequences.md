@@ -65,10 +65,11 @@ files are rejected, never migrated.
 - TUI: `:sequence ls`, `:sequence N`/`:sequence use N`, `:sequence add NAME
   [--width W --height H --fps RATE] [--preset TIER]`, `:sequence derive --from
   N --name NAME [--size WxH] [--fps RATE] [--preset TIER]`, `:sequence preset
-  ID TIER`. Switching resets the active track (tracks are per sequence),
+  ID TIER`, `:sequence regenerate ID [--force]`. Switching resets the active
+  track (tracks are per sequence),
   adopts the target's stored playhead, saves the project, and rebuilds the
   monitor.
-- CLI: `nile sequence ls|add|use|derive|preset|audio`; `--sequence N` on
+- CLI: `nile sequence ls|add|use|derive|preset|regenerate|audio`; `--sequence N` on
   `show`, `edl` and `export` reads/renders that timeline without changing the
   stored active one.
   `show --json` always prints the whole project, so it refuses `--sequence`
@@ -142,8 +143,40 @@ derivation:
   undoable edit; its history starts empty. `spec` is
   `{"kind":"copy"}` plus `fps`/`video` overrides when supplied, so a later
   regeneration can distinguish an inherited canvas from a chosen one.
+  An explicit `--preset` is recorded as `spec.preset`; an inherited tier is
+  **absence**, not a copied value, so regeneration can tell "keep the source
+  tier" from "keep preview".
 - `sequence.derive` exposes the same operation over the protocol. Additive, so
   `PROTOCOL_VERSION` stays 5.
 
-Regeneration from a changed source is not implemented: the origin records the
-snapshot, but no code reapplies it yet.
+## Regenerating a derived sequence
+
+`nile sequence regenerate ID [--force]` (TUI:
+`:sequence regenerate ID [--force]`, protocol: `sequence.regenerate
+{base_revision, id, force}`) refreshes a `Derived` snapshot from its **current**
+source. `Project::regenerate_sequence` builds a candidate project and swaps it
+in only after validation, so every refusal leaves the original untouched;
+`Document::regenerate_sequence` then resets the target's stack and bumps the
+revision.
+
+- It copies the source's timeline, `fps`, `video`, `audio` and default preset,
+  then reapplies the spec's explicit `fps`/`video`/`preset`: a chosen override
+  survives a source change, and an absent one tracks the source.
+- The target keeps its id, name and active flag. Its playhead is preserved but
+  clamped to `Sequence::last_frame` on the new timeline.
+- **Manual edits gate:** `manual_edits > 0` refuses with
+  `ProjectError::SequenceHasManualEdits` unless `--force` (CLI) / `force`
+  (wire) is set. Force discards the edits and resets `manual_edits` to 0.
+- **Annotations:** regeneration replaces **all** target annotations with fresh
+  copies of the source's expectations (new ids, target sequence id). Target
+  notes and markers are dropped — a timeline-anchored note may name a clip the
+  source no longer has. The source keeps its own annotations. This one rule
+  also covers force: it never leaves a half-refreshed annotation set.
+- Regeneration is a whole-sequence write, not an undo entry: the target's
+  history is replaced with an empty stack (its old entries name a timeline
+  that no longer exists), and `undo` refuses until a new edit. The CLI and
+  server save both the project and the history sidecar.
+- The listing marks derived rows `· from #N` and shows `· N manual edit(s)`
+  when the gate would refuse a plain regeneration.
+- Project version stays 20 (the spec is a JSON value) and `PROTOCOL_VERSION`
+  stays 5 (the method is additive).
