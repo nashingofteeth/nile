@@ -233,12 +233,11 @@ never claim a pass you did not observe.
 ## Testing and debugging
 
 - **Integration batteries back the unit tests.** `tests/behaviour_*.rs` assert
-  *results* (pixels, durations, frames, structure); `hostile.rs` holds garbage to
-  *invariants* (never panic, exit 0/1/2 only, a loaded project has finite
-  non-negative length); `fixtures.rs` pins the 2-cam show. End-to-end →
-  `behaviour_*`; garbage → `hostile.rs`; fixture → `fixtures.rs`. `cargo test`
-  runs them against the debug binary (`-p nle-core` is the sub-second loop); bump
-  `FIXTURE_REV` or `rm -rf` stale templates (`tests/common/fixtures.rs`).
+  *results*; `hostile_*` holds garbage to *invariants*; `fixtures.rs` pins the
+  2-cam show. New behaviour → `behaviour_*`; garbage → `hostile_*`; fixture →
+  `fixtures.rs`. `tests/common/fixtures/` shares media at
+  `~/.cache/nile/fixtures-media` (templates per binary); bump `FIXTURE_REV` or
+  delete the key if stale.
 - **Split decide from apply** so logic is testable without mpv/ffmpeg:
   `plan_for_armed`/`apply_extend_plan`, `commit_batch`/`run_commit_action`,
   `pool_step_target`/`pool_step`, `edit_anchor`/`reanchor_playhead`.
