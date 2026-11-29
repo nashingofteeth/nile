@@ -216,6 +216,26 @@ fn asset_history_refuses_when_pool_changed_outside() {
     assert_eq!(p.media, live, "failed undo left the pool untouched");
 }
 
+#[test]
+fn pool_and_group_edits_are_not_manual_edits() {
+    let mut p = fixture();
+    let mut h = History::default();
+    h.add_asset(&mut p, "/media/extra.mp4".into(), probe_report("2"), 0)
+        .expect("asset");
+    let part = crate::group::MediaPart {
+        asset: 1,
+        group_start: Seconds::from_integer(0),
+        file_start: Seconds::from_integer(0),
+        duration: Seconds::from_integer(2),
+    };
+    h.add_group(&mut p, "CAM 3", vec![part], 0).expect("group");
+    assert_eq!(
+        p.active_sequence().manual_edits,
+        0,
+        "pool and group state is project-wide, not a sequence edit"
+    );
+}
+
 // If the group list changed outside the stack, a group undo refuses and
 
 #[test]

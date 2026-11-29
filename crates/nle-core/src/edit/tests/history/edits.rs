@@ -22,9 +22,19 @@ fn a_group_undoes_and_redoes_as_one_step() {
     let batch = trim_in(&p, 1.0).unwrap();
     h.apply(&mut p, batch, 0).unwrap();
     let after = p.clone();
+    assert_eq!(
+        p.active_sequence().manual_edits,
+        2,
+        "each recorded edit counts once"
+    );
 
     h.group_newest(2, "batch: split + trim".into(), 0).unwrap();
     assert_eq!(h.depth(), 1, "the two entries became one");
+    assert_eq!(
+        p.active_sequence().manual_edits,
+        2,
+        "grouping wraps already-counted children, it does not recount"
+    );
 
     let undone = h.undo(&mut p).unwrap();
     assert_eq!(undone.desc, "batch: split + trim");
