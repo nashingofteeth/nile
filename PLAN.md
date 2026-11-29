@@ -587,7 +587,8 @@ shared by the TUI and agents — with no clipgen code present.
   check landed with project v19 (see §6 for `analysis detect` and the
   out-of-process detector contract). Chapter markers landed on the same
   `Marker` kind: `nile annotation add --marker [TEXT] --timeline …`,
-  `:marker [TEXT]|ls|next|prev`, and the ◆ marker-row glyph.
+  `:marker [TEXT]|ls|next|prev`, the ◆ marker-row glyph, and `}`/`{` to step
+  between chapters in the TUI.
 - **Gate:** ripple/split/trim/undo move timeline annotations while source
   annotations stay put; a note round-trips through the protocol and is
   visible in the TUI.
@@ -615,10 +616,10 @@ shared by the TUI and agents — with no clipgen code present.
   are authoring-only. A crop pass ramps x/y over its authored key range but
   renders only to `render_end` (the clip duration). A left cut keeps the key
   list and renders to the cut, so its frames match the un-cut export for every
-  pre-cut frame plus the frame after the cut (guarded by
-  `a_split_keeps_every_pre_cut_frame_at_30fps` and its 24 fps sibling); the
-  right half re-bases from an f64 sample and can remain one ulp off (see
-  Open / deferred). **Audio post** is
+  pre-cut frame (guarded by `a_split_matches_the_uncut_render_at_30fps` and
+  its 24 fps sibling); the right half re-bases its head in exact rationals,
+  while its shortened ramp still runs in f64, so an untested cut can still
+  land one ulp off (see Open / deferred). **Audio post** is
   per-sequence
   `AudioSettings` (project v18, history v24): `nile sequence audio --normalize/--fade-in/--fade-out`,
   with TUI and `sequence.audio` parity; one-pass `loudnorm` at -16 LUFS/
@@ -784,11 +785,11 @@ existing renders in `fixtures/`.
   "preset" shipped; canvas presets are the next sequence-side gap.
 - `TrackChange.start_frame` is serialized but unused; a candidate for a later
   protocol/state cleanup.
-- Right-half post-cut crop parity: the right half of a split re-bases its head
-  from an f64 sample, so a half-integer authored x/y can still put a post-cut
-  frame one ulp off the un-cut render. The left half is exact (it keeps the
-  authored keys); only the right re-base remains, next to the other crop
-  tails.
+- Right-half post-cut crop parity: the re-based head is sampled in exact
+  rationals, so the documented 24/30 fps splits match the un-cut render; the
+  shortened pass itself still ramps in f64, so an arbitrary cut can still land
+  a half-pixel differently. Fixing that means sharing one frame lattice
+  between the planner and the renderer's `move_expr`.
 
 ## Open decisions (non-blocking)
 
