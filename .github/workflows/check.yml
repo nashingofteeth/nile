@@ -76,8 +76,13 @@ jobs:
       - name: Line budget
         run: ./scripts/line-budget.sh
 
+      - name: Docs paths
+        run: |
+          ./scripts/docs-paths.sh --self-test
+          ./scripts/docs-paths.sh
+
       - name: Shell scripts
-        run: shellcheck scripts/check.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session demo.sh
+        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session demo.sh
 
       - name: Live-session guard
         run: |
@@ -164,8 +169,13 @@ jobs:
       - name: Line budget
         run: ./scripts/line-budget.sh
 
+      - name: Docs paths
+        run: |
+          ./scripts/docs-paths.sh --self-test
+          ./scripts/docs-paths.sh
+
       - name: Shell scripts
-        run: shellcheck scripts/check.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session demo.sh
+        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session demo.sh
 
       - name: Live-session guard
         run: |
