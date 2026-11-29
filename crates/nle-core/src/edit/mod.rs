@@ -69,8 +69,9 @@ pub const MAX_HISTORY: usize = 100;
 /// v19 adds media-group creation/removal; v20 adds annotations; v21 scopes
 /// timeline annotations into track changes; v22 stores crop as a window;
 /// v23 adds crop keyframes; v24 adds sequence audio-post settings; v25 adds
-/// the subject-box analysis check payload.
-pub const HISTORY_VERSION: u32 = 25;
+/// the subject-box analysis check payload; v26 adds chapter titles to marker
+/// annotations carried inside a change.
+pub const HISTORY_VERSION: u32 = 26;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]

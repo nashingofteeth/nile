@@ -43,8 +43,9 @@ pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 /// check a render must satisfy) and the CLI that writes and runs it;
 /// v18 adds per-sequence audio-post settings (loudness normalization and
 /// programme fades); v19 adds the subject-box analysis check payload;
-/// v20 adds the per-sequence default export preset.
-pub const PROJECT_VERSION: u32 = 20;
+/// v20 adds the per-sequence default export preset; v21 adds an optional
+/// chapter title to marker annotations.
+pub const PROJECT_VERSION: u32 = 21;
 
 /// Everything that can make a project file or edit invalid.
 #[derive(Debug, Error)]
