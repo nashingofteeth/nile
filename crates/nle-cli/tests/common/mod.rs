@@ -7,10 +7,13 @@
 //!
 //! Requirements: `ffmpeg`/`ffprobe` on `PATH` (the editor needs them anyway).
 //!
-//! Layout: [`fixtures`] builds the media and project templates once per cache
-//! key under `$CARGO_TARGET_TMPDIR/nle-fixtures/<key>/` and publishes the whole
-//! directory atomically, so concurrent test processes share it and a format
-//! bump lands in a new key instead of poisoning every case.
+//! Layout: [`fixtures`] puts the ffmpeg media in a shared, process-independent
+//! cache (`$NILE_FIXTURE_MEDIA_CACHE` → `$XDG_CACHE_HOME/nile/fixtures-media` →
+//! `$HOME/.cache/nile/fixtures-media` → a `CARGO_TARGET_TMPDIR` fallback) and
+//! the `nile`-built project templates in a per-binary
+//! `$CARGO_TARGET_TMPDIR/nle-fixtures/<key>`, each published atomically. Every
+//! worktree reuses one media encode; a format bump lands in a new template key
+//! instead of poisoning every case.
 
 #![allow(dead_code)] // each test binary uses a different subset
 
