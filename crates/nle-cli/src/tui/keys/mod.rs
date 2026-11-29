@@ -8,7 +8,7 @@ use nle_core::track_label;
 
 use crate::mpv::Mpv;
 
-use self::command::command_key;
+use self::command::{command_key, step_marker_key};
 use self::extend::{Side, enter_extend, enter_extend_side, extend_key};
 use self::fx::{
     add_transition, fx_key, open_fx, open_transition_form, transition_form_key, transition_target,
@@ -216,6 +216,10 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
             Some(t) => app.seek_to(player, t),
             None => app.set_message("no gap before the playhead"),
         },
+        // `}`/`{` step between chapters. Same strict seek and notice as
+        // `:marker next|prev` — one path, so the key cannot drift.
+        KeyCode::Char('}') => step_marker_key(app, player, true),
+        KeyCode::Char('{') => step_marker_key(app, player, false),
         KeyCode::Char('g') => app.pending = Pending::G,
         KeyCode::Char('d') => app.pending = Pending::D,
         KeyCode::Char('y') => app.pending = Pending::Y,

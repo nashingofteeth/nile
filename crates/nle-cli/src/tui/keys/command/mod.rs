@@ -13,6 +13,7 @@ use crate::mpv::Mpv;
 
 #[cfg(test)]
 pub(crate) use self::annotation::marker_line;
+pub(crate) use self::annotation::step_marker_key;
 use self::annotation::{annotation_command, marker_command, note_command};
 use self::cache::cache_command;
 use self::import::{edl_import_command, otio_import_command};
