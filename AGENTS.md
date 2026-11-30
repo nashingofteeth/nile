@@ -162,8 +162,8 @@ never claim a pass you did not observe.
 - **The active track drives navigation and edits, not the monitor.** Digits are
   vim counts, so selection is `t`/`T`/`<N>t` — bare `1..9` would break `3l`.
 - **The monitor proxies whatever `edl://` can't express** (effects, non-1×,
-  transitions, foreign sizes, audible mixes) through the export graph, cached
-  under `.nile/<stem>/cache/proxy`; see `docs/pitfalls/mpv-ffmpeg.md`.
+  transitions, non-stretch fit, foreign sizes, audible mixes) via the export
+  graph; cache `.nile/<stem>/cache/proxy` (`docs/pitfalls/mpv-ffmpeg.md`).
 - **A sequence's export preset is a setting.** `Document::set_export_preset`
   bumps revision/`manual_edits`, no undo; export/job fall back to its tier.
 - **Export stays byte-identical for the simple case:** one video track + no
