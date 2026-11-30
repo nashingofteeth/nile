@@ -30,7 +30,7 @@ fn startup_announces_only_this_runs_interruptions() {
     store.update(&running).unwrap();
 
     let queue = JobQueue::start_with(&path, quick_runner()).expect("queue");
-    let events = queue.take_events();
+    let events = queue.bus.take_buffered();
     let changed: Vec<u64> = events
         .iter()
         .filter_map(|event| match event {

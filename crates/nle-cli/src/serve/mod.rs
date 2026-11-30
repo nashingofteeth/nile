@@ -16,6 +16,7 @@
 
 use std::io::{self, BufReader};
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 
@@ -29,11 +30,14 @@ use crate::jobs::JobQueue;
 use crate::session::Session;
 
 mod actions;
+mod events;
 mod jobs;
 mod media;
 mod sequences;
 mod state;
 mod transport;
+
+pub(crate) use events::{EventBus, new_bus};
 
 use transport::{FRAME_POLL, FrameDeadline, PARTIAL_FRAME_DEADLINE, StdinPump};
 #[cfg(unix)]
@@ -50,7 +54,11 @@ use transport::{bind_socket, serve_bound};
 pub(crate) fn cmd_serve(project_path: &Path, stdio: bool) -> Result<()> {
     if stdio {
         let handler = build_handler(project_path)?;
-        let stdout = io::stdout();
+        let bus = Arc::clone(&handler.bus);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let writer =
+            events::spawn_writer(io::stdout(), receiver).context("spawn the stdout writer")?;
+        let id = bus.connect(sender.clone());
         // Same partial-frame policy as a socket connection: the pump makes
         // stdin pollable, so a frame with no newline cannot wedge the process.
         let reader = BufReader::new(FrameDeadline::new(
@@ -58,8 +66,14 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool) -> Result<()> {
             PARTIAL_FRAME_DEADLINE,
             FRAME_POLL,
         ));
-        let mut server = Server::new(reader, stdout.lock(), handler);
-        match server.serve() {
+        let mut server = Server::new(reader, events::ChannelWriter::new(sender), handler);
+        let result = server.serve();
+        // Close the channel before dropping the bus registration so the
+        // writer thread drains what is already queued and then exits.
+        drop(server);
+        bus.disconnect(id);
+        let _ = writer.join();
+        match result {
             Ok(()) => {}
             Err(nle_protocol::ServerError::Io(e)) if e.kind() == io::ErrorKind::TimedOut => {
                 log::line(&format!(
@@ -90,12 +104,14 @@ pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
     // dispatch the job store on its way to the error.
     let mut session = Session::load(project_path)?;
     session.set_actor(Actor::Agent("nile-serve".into()));
-    let jobs = JobQueue::start(project_path).context("open the job queue")?;
+    let bus = new_bus();
+    let jobs = JobQueue::start_on(project_path, Arc::clone(&bus)).context("open the job queue")?;
     Ok(ServeHandler {
         session,
         events: Vec::new(),
         poisoned: None,
         jobs,
+        bus,
     })
 }
 
@@ -105,12 +121,15 @@ pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
 pub(crate) fn build_read_only_handler(project_path: &Path) -> Result<ServeHandler> {
     let mut session = Session::load(project_path)?;
     session.set_actor(Actor::Agent("nile-serve".into()));
-    let jobs = JobQueue::read_only(project_path).context("open the job store")?;
+    let bus = new_bus();
+    let jobs =
+        JobQueue::read_only_on(project_path, Arc::clone(&bus)).context("open the job store")?;
     Ok(ServeHandler {
         session,
         events: Vec::new(),
         poisoned: None,
         jobs,
+        bus,
     })
 }
 
@@ -122,6 +141,9 @@ pub(crate) struct ServeHandler {
     /// The durable job queue this server owns. `nile serve` is the only
     /// process that writes it, so no file lock is needed here.
     pub(crate) jobs: std::sync::Arc<JobQueue>,
+    /// Live worker-event fan-out. The queue holds the same `Arc`, so a render
+    /// thread can reach this handler's connections without holding its lock.
+    pub(crate) bus: Arc<EventBus>,
 }
 
 impl Handler for ServeHandler {

@@ -18,6 +18,7 @@ fn handler() -> ServeHandler {
         session,
         events: Vec::new(),
         poisoned: None,
+        bus: jobs.bus(),
         jobs,
     }
 }

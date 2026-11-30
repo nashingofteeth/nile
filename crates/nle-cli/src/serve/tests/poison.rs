@@ -17,6 +17,7 @@ fn a_save_failure_poisons_mutations() {
         session,
         events: Vec::new(),
         poisoned: None,
+        bus: jobs.bus(),
         jobs,
     };
 
@@ -71,6 +72,7 @@ fn a_panicked_handler_leaves_reads_available() {
         session,
         events: Vec::new(),
         poisoned: None,
+        bus: jobs.bus(),
         jobs,
     }));
 
@@ -195,6 +197,7 @@ fn a_handler_panic_keeps_an_earlier_save_failure_reason() {
         session,
         events: Vec::new(),
         poisoned: Some("save failed: disk full".into()),
+        bus: jobs.bus(),
         jobs,
     }));
 

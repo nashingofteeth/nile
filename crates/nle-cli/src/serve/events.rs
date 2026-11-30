@@ -1,0 +1,408 @@
+//! Live event fan-out for the serve loop.
+//!
+//! A request/response handler writes its reply on the connection's own thread.
+//! A render worker, though, produces `job.progress`/`job.changed` while no call
+//! is in flight, so those events cannot ride a reply. The [`EventBus`] keeps a
+//! registered `mpsc::Sender` per live connection; the worker calls
+//! [`EventBus::emit`] and every connection's writer thread drains its own
+//! receiver in FIFO order.
+//!
+//! Requests and live events share one [`Outgoing`] channel per connection, so
+//! the server's `Write` calls and the worker's notifications cannot reorder
+//! relative to each other: [`ChannelWriter`] implements `Write` by sending
+//! `Outgoing::Bytes`, and the writer thread writes bytes and encoded events in
+//! arrival order. stdout stays protocol-only because there is exactly one
+//! writer thread per connection.
+//!
+//! With no connection registered the bus buffers events. Progress is coalesced
+//! per job id (the newest update replaces the pending one); terminal events
+//! are kept. The next [`EventBus::connect`] flushes the buffer before it starts
+//! receiving new emissions, so a client that connects after a job started still
+//! sees a starting state instead of silently missing it.
+
+use std::io::{self, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+use nle_protocol::Event;
+
+/// One item on a connection's writer channel. The server sends reply bytes; the
+/// bus sends an event for the writer thread to encode as one NDJSON line.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Outgoing {
+    /// Raw bytes already serialized by the protocol server.
+    Bytes(Vec<u8>),
+    /// A live notification to encode and append.
+    Event(Event),
+}
+
+/// Shared fan-out state: the live writers and the coalescing buffer used while
+/// there are none.
+#[derive(Default)]
+struct BusInner {
+    writers: Vec<(u64, Sender<Outgoing>)>,
+    buffered: Vec<Event>,
+}
+
+/// Broadcasts live events to every connected writer, buffering while none is
+/// registered. `Clone` is not needed: handlers share one through `Arc`.
+pub(crate) struct EventBus {
+    inner: Mutex<BusInner>,
+    next_id: AtomicU64,
+}
+
+impl EventBus {
+    pub(crate) fn new() -> Self {
+        Self {
+            inner: Mutex::new(BusInner::default()),
+            next_id: AtomicU64::new(1),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, BusInner> {
+        // A panicking writer thread must not brick the queue or every later
+        // connection: the state is only a list plus a buffer, never half-valid.
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Broadcast one event, or buffer it when no connection is registered.
+    ///
+    /// A failed send means that writer's receiver is gone; only that entry is
+    /// dropped, so one dead client cannot suppress events for the rest.
+    pub(crate) fn emit(&self, event: Event) {
+        let mut inner = self.lock();
+        if inner.writers.is_empty() {
+            if let Event::JobProgress {
+                id,
+                state,
+                progress,
+            } = &event
+                && let Some(Event::JobProgress {
+                    state: pending_state,
+                    progress: pending,
+                    ..
+                }) = inner.buffered.iter_mut().find(|pending| {
+                    matches!(pending, Event::JobProgress { id: pending_id, .. } if pending_id == id)
+                })
+            {
+                *pending_state = *state;
+                *pending = *progress;
+                return;
+            }
+            inner.buffered.push(event);
+            return;
+        }
+        inner
+            .writers
+            .retain(|(_, sender)| sender.send(Outgoing::Event(event.clone())).is_ok());
+    }
+
+    /// Register a writer and return its connection id. Buffered events are
+    /// flushed into it under the same lock, so a concurrent `emit` cannot slip
+    /// ahead of the backlog.
+    pub(crate) fn connect(&self, sender: Sender<Outgoing>) -> u64 {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let mut inner = self.lock();
+        let buffered = std::mem::take(&mut inner.buffered);
+        for event in buffered {
+            if sender.send(Outgoing::Event(event)).is_err() {
+                return id;
+            }
+        }
+        inner.writers.push((id, sender));
+        id
+    }
+
+    /// Remove exactly one connection. A stale id (already dropped by a failed
+    /// send) is a no-op, never a removal of a newer connection.
+    pub(crate) fn disconnect(&self, id: u64) {
+        self.lock().writers.retain(|(writer, _)| *writer != id);
+    }
+
+    /// Drop buffered notifications for a job whose record was removed or
+    /// pruned. A live connection may already have received them; the durable
+    /// record is gone either way, and `job.get`/`job.list` are the recovery
+    /// path. Returns the number of buffered entries dropped.
+    pub(crate) fn discard_buffered_job(&self, id: u64) -> usize {
+        let mut inner = self.lock();
+        let before = inner.buffered.len();
+        inner.buffered.retain(|event| match event {
+            Event::JobProgress { id: event_id, .. } | Event::JobChanged { id: event_id, .. } => {
+                *event_id != id
+            }
+            _ => true,
+        });
+        before - inner.buffered.len()
+    }
+
+    /// Test/diagnostic view: how many writer senders are currently registered.
+    #[cfg(test)]
+    fn writer_count(&self) -> usize {
+        self.lock().writers.len()
+    }
+
+    /// Test-only view of the backlog while no writer is registered. The serve
+    /// transport drains this through `connect`, not directly.
+    #[cfg(test)]
+    pub(crate) fn take_buffered(&self) -> Vec<Event> {
+        std::mem::take(&mut self.lock().buffered)
+    }
+}
+
+/// A `Write` sink that forwards complete NDJSON frames to a connection's
+/// writer thread.
+///
+/// The server writes a JSON value and its newline in separate `write_all`
+/// calls. Sending each call straight through would let a live event land
+/// between them and corrupt the frame, so this buffers until a newline and
+/// sends **one** `Outgoing::Bytes` per complete line. `flush` sends any
+/// trailing partial frame (the server always terminates with a newline).
+pub(crate) struct ChannelWriter {
+    sender: Sender<Outgoing>,
+    pending: Vec<u8>,
+}
+
+impl ChannelWriter {
+    pub(crate) fn new(sender: Sender<Outgoing>) -> Self {
+        Self {
+            sender,
+            pending: Vec::new(),
+        }
+    }
+
+    fn send(&self, bytes: Vec<u8>) -> io::Result<()> {
+        self.sender
+            .send(Outgoing::Bytes(bytes))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "connection writer closed"))
+    }
+}
+
+impl Write for ChannelWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        self.pending.extend_from_slice(buf);
+        while let Some(newline) = self.pending.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = self.pending.drain(..=newline).collect();
+            self.send(line)?;
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        let bytes = std::mem::take(&mut self.pending);
+        self.send(bytes)
+    }
+}
+
+/// Spawn the one thread that owns a connection's write half. It writes
+/// `Outgoing::Bytes` verbatim and encodes `Outgoing::Event` as `line\n`,
+/// flushing after each item, until the channel closes.
+pub(crate) fn spawn_writer<W: Write + Send + 'static>(
+    mut sink: W,
+    receiver: Receiver<Outgoing>,
+) -> io::Result<JoinHandle<()>> {
+    thread::Builder::new()
+        .name("nile-writer".into())
+        .spawn(move || {
+            while let Ok(item) = receiver.recv() {
+                let wrote = match item {
+                    Outgoing::Bytes(bytes) => sink.write_all(&bytes),
+                    Outgoing::Event(event) => {
+                        let Ok(notification) = event.notification() else {
+                            continue;
+                        };
+                        let Ok(line) = serde_json::to_string(&notification) else {
+                            continue;
+                        };
+                        sink.write_all(line.as_bytes())
+                            .and_then(|()| sink.write_all(b"\n"))
+                    }
+                };
+                if wrote.is_err() || sink.flush().is_err() {
+                    break;
+                }
+            }
+        })
+}
+
+/// The bus every `ServeHandler` carries. A separate constructor keeps the two
+/// callers (`nile serve`, `nile mcp`) from forgetting it.
+pub(crate) fn new_bus() -> Arc<EventBus> {
+    Arc::new(EventBus::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::jobs::{JobProgress, JobState};
+    use std::sync::mpsc::channel;
+
+    fn progress(id: u64, done: u64, total: u64) -> Event {
+        Event::JobProgress {
+            id,
+            state: JobState::Running,
+            progress: JobProgress { done, total },
+        }
+    }
+
+    fn changed(id: u64) -> Event {
+        Event::JobChanged {
+            id,
+            state: JobState::Done,
+            report: None,
+        }
+    }
+
+    fn connect(bus: &EventBus) -> (Receiver<Outgoing>, u64) {
+        let (tx, rx) = channel();
+        let id = bus.connect(tx);
+        (rx, id)
+    }
+
+    fn events(rx: &Receiver<Outgoing>) -> Vec<Event> {
+        rx.try_iter()
+            .filter_map(|item| match item {
+                Outgoing::Event(event) => Some(event),
+                Outgoing::Bytes(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_writer_buffers_and_connect_flushes() {
+        let bus = EventBus::new();
+        bus.emit(progress(1, 0, 100));
+        bus.emit(changed(1));
+        assert_eq!(bus.writer_count(), 0);
+
+        let (rx, _id) = connect(&bus);
+        assert_eq!(events(&rx), vec![progress(1, 0, 100), changed(1)]);
+    }
+
+    #[test]
+    fn buffered_progress_coalesces_per_id_and_keeps_terminal_events() {
+        let bus = EventBus::new();
+        bus.emit(progress(1, 10, 100));
+        bus.emit(progress(2, 3, 50));
+        bus.emit(progress(1, 40, 100));
+        bus.emit(changed(1));
+        bus.emit(progress(1, 99, 100));
+
+        let (rx, _id) = connect(&bus);
+        let got = events(&rx);
+        assert_eq!(
+            got,
+            vec![progress(1, 99, 100), progress(2, 3, 50), changed(1),],
+            "one coalesced row per id, in first-seen order; terminal rows stay"
+        );
+    }
+
+    #[test]
+    fn two_writers_both_receive_and_a_dropped_writer_is_pruned() {
+        let bus = EventBus::new();
+        let (first_rx, _first) = connect(&bus);
+        let (second_rx, second) = connect(&bus);
+        bus.emit(progress(7, 1, 2));
+        assert_eq!(events(&first_rx), vec![progress(7, 1, 2)]);
+        assert_eq!(events(&second_rx), vec![progress(7, 1, 2)]);
+
+        drop(first_rx);
+        bus.emit(changed(7));
+        assert_eq!(bus.writer_count(), 1, "the dead sender is dropped");
+        assert_eq!(events(&second_rx), vec![changed(7)]);
+
+        // A fresh connection is not suppressed by the dead one.
+        let (third_rx, _third) = connect(&bus);
+        bus.emit(progress(8, 0, 9));
+        assert_eq!(events(&second_rx), vec![progress(8, 0, 9)]);
+        assert_eq!(events(&third_rx), vec![progress(8, 0, 9)]);
+        bus.disconnect(second);
+        assert_eq!(bus.writer_count(), 1);
+    }
+
+    #[test]
+    fn disconnecting_a_stale_generation_keeps_the_live_writer() {
+        let bus = EventBus::new();
+        let (first_rx, first) = connect(&bus);
+        bus.disconnect(first);
+        // Disconnecting an id that is already gone (or was pruned by a failed
+        // send) must not remove a different, live connection.
+        bus.disconnect(first);
+        let (second_rx, _second) = connect(&bus);
+        bus.emit(progress(1, 1, 1));
+        assert_eq!(events(&first_rx), vec![], "the removed writer gets nothing");
+        assert_eq!(events(&second_rx), vec![progress(1, 1, 1)]);
+        assert_eq!(bus.writer_count(), 1);
+    }
+
+    #[test]
+    fn removing_a_job_drops_its_buffered_events_only() {
+        let bus = EventBus::new();
+        bus.emit(progress(1, 5, 10));
+        bus.emit(changed(2));
+        assert_eq!(bus.discard_buffered_job(1), 1);
+        let (rx, _id) = connect(&bus);
+        assert_eq!(events(&rx), vec![changed(2)]);
+    }
+
+    #[test]
+    fn the_writer_thread_preserves_bytes_and_event_order() {
+        let written = Arc::new(Mutex::new(Vec::new()));
+
+        struct Sink(Arc<Mutex<Vec<u8>>>);
+        impl Write for Sink {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.0.lock().expect("sink").extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let bus = EventBus::new();
+        let (tx, rx) = channel();
+        let writer = spawn_writer(Sink(Arc::clone(&written)), rx).expect("writer");
+        let id = bus.connect(tx.clone());
+        tx.send(Outgoing::Bytes(b"{\"id\":1}\n".to_vec()))
+            .expect("server bytes");
+        bus.emit(changed(1));
+
+        bus.disconnect(id);
+        drop(tx);
+        writer.join().expect("writer exits on a closed channel");
+        let text = String::from_utf8(written.lock().expect("sink").clone()).expect("utf8");
+        assert!(text.starts_with("{\"id\":1}\n"), "{text}");
+        assert!(text.contains("\"method\":\"job.changed\""), "{text}");
+        assert!(text.ends_with('\n'), "{text}");
+    }
+
+    #[test]
+    fn the_channel_writer_sends_one_frame_at_a_time() {
+        let (tx, rx) = channel();
+        let mut writer = ChannelWriter::new(tx);
+        // The server writes the payload, then the newline, as two calls. An
+        // event must not be able to land between them.
+        writer.write_all(b"{\"id\":1}").expect("payload");
+        assert!(rx.try_recv().is_err(), "no partial frame is exposed");
+        writer.write_all(b"\n").expect("newline");
+        assert_eq!(
+            rx.try_recv().expect("one frame"),
+            Outgoing::Bytes(b"{\"id\":1}\n".to_vec())
+        );
+
+        writer.write_all(b"tail").expect("partial");
+        writer.flush().expect("flush");
+        assert_eq!(
+            rx.try_recv().expect("flushed tail"),
+            Outgoing::Bytes(b"tail".to_vec())
+        );
+    }
+}

@@ -15,6 +15,7 @@ fn handler_with_runner(
         session,
         events: Vec::new(),
         poisoned: None,
+        bus: jobs.bus(),
         jobs,
     };
     (dir, handler)
@@ -61,7 +62,7 @@ fn a_job_submit_snapshots_the_project_and_reports_progress() {
 
     let done = wait_done(&handler, queued.id);
     assert_eq!(done.state, nle_core::JobState::Done);
-    let events = handler.take_events();
+    let events = handler.bus.take_buffered();
     assert!(
         events.iter().any(|event| matches!(
             event,
@@ -310,6 +311,7 @@ fn job_prune_removes_terminal_jobs_and_spares_live_ones() {
         session,
         events: Vec::new(),
         poisoned: None,
+        bus: jobs.bus(),
         jobs,
     };
     let store = nle_core::JobStore::at(handler.session.path());

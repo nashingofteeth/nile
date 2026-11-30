@@ -127,11 +127,13 @@ fn a_remote_session_round_trips_actions_and_sequences() {
     let serve = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         let reader = stream.try_clone().unwrap();
+        let jobs = crate::jobs::JobQueue::start(&queue_path).unwrap();
         let handler = crate::serve::ServeHandler {
             session: direct,
             events: Vec::new(),
             poisoned: None,
-            jobs: crate::jobs::JobQueue::start(&queue_path).unwrap(),
+            bus: jobs.bus(),
+            jobs,
         };
         let mut server = Server::new(BufReader::new(reader), stream, handler);
         server.serve().unwrap();
