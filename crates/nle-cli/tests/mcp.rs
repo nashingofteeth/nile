@@ -1,17 +1,21 @@
 //! `nile mcp` over scripted stdio: MCP lifecycle, every tool, the shared
-//! edit seam, CAS recovery and the lock. No media is probed: a minimal
-//! project with one synthetic clip is enough to prove an edit persisted.
+//! edit seam, sequence scope, passive job reads, explicit CAS overrides and
+//! the lock. No media is probed: two synthetic sequences are enough to prove
+//! edits persist and land on the active one.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+use nle_core::jobs::JobExport;
 use nle_core::timeline::Segment;
-use nle_core::{Clip, Project, RawFormat, RawProbe, RawStream, Seconds, TrackKind, VideoSettings};
+use nle_core::{
+    Clip, JobStore, Project, RawFormat, RawProbe, RawStream, Seconds, TrackKind, VideoSettings,
+};
 use serde_json::{Value, json};
 
-/// A one-clip project (`clip.mp4`, source 0–4 s at 30 fps) with a real
-/// timeline and no media file: split/undo only need the model.
+/// Two sequences with one 4 s clip each (`clip.mp4`), at 30 fps, and no
+/// media file: split/switch only need the model.
 fn seed_project(dir: &Path) -> PathBuf {
     let path = dir.join("p.json");
     let mut project = Project::new();
@@ -39,18 +43,33 @@ fn seed_project(dir: &Path) -> PathBuf {
         .add_asset(PathBuf::from("clip.mp4"), probe)
         .expect("pool the clip");
     assert!(new, "the fixture starts with an empty pool");
+    let clip = |id: u32| {
+        Segment::Clip(Clip::new(
+            id,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(4),
+        ))
+    };
     let track = project
         .timeline
         .tracks
         .first_mut()
         .expect("the default video track");
     assert_eq!(track.kind, TrackKind::Video);
-    track.segments.push(Segment::Clip(Clip::new(
-        1,
-        asset,
-        Seconds::from_integer(0),
-        Seconds::from_integer(4),
-    )));
+    track.segments.push(clip(1));
+    let second = project
+        .add_sequence(
+            "Vertical",
+            Some(Seconds::from_integer(30)),
+            Some(VideoSettings {
+                width: 1080,
+                height: 1920,
+            }),
+        )
+        .expect("add the second sequence");
+    let second = project.sequence_mut(second).expect("the second sequence");
+    second.timeline.tracks[0].segments.push(clip(1));
     project.save(&path).expect("save the fixture");
     path
 }
@@ -129,6 +148,15 @@ fn tool_call(id: u64, name: &str, arguments: Option<Value>) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params})
 }
 
+fn sequence(project: &Value, id: u64) -> &Value {
+    project["sequences"]
+        .as_array()
+        .expect("sequences")
+        .iter()
+        .find(|sequence| sequence["id"] == id)
+        .unwrap_or_else(|| panic!("sequence #{id} in {project}"))
+}
+
 #[test]
 fn mcp_round_trip_tools_edit_and_errors() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -150,8 +178,9 @@ fn mcp_round_trip_tools_edit_and_errors() {
         initialize["result"]["capabilities"]["tools"]["listChanged"],
         false
     );
-    // A notification gets no response; the next request still matches.
-    mcp.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    // A notification gets no response, even without a `jsonrpc` marker; the
+    // next request still matches.
+    mcp.send_raw(r#"{"method":"notifications/initialized"}"#);
 
     let listed = mcp.request(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
     let names: Vec<&str> = listed["result"]["tools"]
@@ -226,28 +255,63 @@ fn mcp_round_trip_tools_edit_and_errors() {
     let sequences = tool_text(&mcp.request(tool_call(8, "sequence_list", None)));
     assert_eq!(sequences["active"], 1);
     assert_eq!(sequences["sequences"][0]["clips"], 2);
+    assert_eq!(sequences["sequences"][1]["clips"], 1);
 
-    let used = tool_text(&mcp.request(tool_call(9, "sequence_use", Some(json!({"id": 1})))));
-    assert_eq!(used["active"], 1);
+    // Switch the edit scope; the revision is session state and does not move.
+    let used = tool_text(&mcp.request(tool_call(9, "sequence_use", Some(json!({"id": 2})))));
+    assert_eq!(used["active"], 2);
     assert_eq!(used["revision"], 1);
+    let sequences = tool_text(&mcp.request(tool_call(10, "sequence_list", None)));
+    assert_eq!(sequences["active"], 2);
 
-    let annotations = tool_text(&mcp.request(tool_call(10, "annotation_list", None)));
-    assert_eq!(annotations["sequence"], 1);
+    // The next edit lands on the newly active sequence.
+    let applied = mcp.request(tool_call(
+        11,
+        "action_apply",
+        Some(json!({"actions": [{"action": "split", "track": 0, "at": 1.0}]})),
+    ));
+    let applied = tool_text(&applied);
+    assert_eq!(applied["changed"], true);
+    assert_eq!(applied["revision"], 2);
+    let show = tool_text(&mcp.request(tool_call(12, "project_show", None)));
+    assert_eq!(show["active"], 2);
+    assert_eq!(show["revision"], 2);
+    assert_eq!(
+        sequence(&show, 1)["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2,
+        "the first sequence is untouched"
+    );
+    assert_eq!(
+        sequence(&show, 2)["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2,
+        "the split landed on the active sequence"
+    );
+
+    let annotations = tool_text(&mcp.request(tool_call(13, "annotation_list", None)));
+    assert_eq!(annotations["sequence"], 2);
     assert_eq!(annotations["annotations"], json!([]));
 
-    let jobs = tool_text(&mcp.request(tool_call(11, "job_list", None)));
-    assert_eq!(jobs["revision"], 1);
+    let jobs = tool_text(&mcp.request(tool_call(14, "job_list", None)));
+    assert_eq!(jobs["revision"], 2);
     assert_eq!(jobs["jobs"], json!([]));
 
     // A missing job is a tool failure, not a transport failure.
-    let missing = mcp.request(tool_call(12, "job_get", Some(json!({"id": 999}))));
+    let missing = mcp.request(tool_call(15, "job_get", Some(json!({"id": 999}))));
     assert_eq!(missing["result"]["isError"], true);
     let body = tool_text(&missing);
     assert!(body["error"].is_object(), "{body}");
 
     // An explicit stale CAS token is a tool error with the conflict data.
+    // The adapter's tracked token is already current (every reply advances
+    // it), so the same edit succeeds afterwards without an override.
     let stale = mcp.request(tool_call(
-        13,
+        16,
         "action_apply",
         Some(json!({
             "actions": [{"action": "split", "track": 0, "at": 3.0}],
@@ -258,39 +322,35 @@ fn mcp_round_trip_tools_edit_and_errors() {
     let body = tool_text(&stale);
     assert_eq!(body["error"]["code"], -32001);
     assert_eq!(body["error"]["data"]["expected"], 0);
-    assert_eq!(body["error"]["data"]["actual"], 1);
+    assert_eq!(body["error"]["data"]["actual"], 2);
     assert!(
         body["hint"]
             .as_str()
             .is_some_and(|h| h.contains("project_show"))
     );
 
-    // Refreshing with project_show recovers the tracked revision; the same
-    // edit then succeeds without an override.
-    let refreshed = tool_text(&mcp.request(tool_call(14, "project_show", None)));
-    assert_eq!(refreshed["revision"], 1);
     let retried = mcp.request(tool_call(
-        15,
+        17,
         "action_apply",
         Some(json!({"actions": [{"action": "split", "track": 0, "at": 3.0}]})),
     ));
     let retried = tool_text(&retried);
-    assert_eq!(retried["revision"], 2);
+    assert_eq!(retried["revision"], 3);
     assert_eq!(retried["changed"], true);
 
     // Unknown tool and method are protocol errors; malformed JSON is a
     // parse error with a null id.
-    let unknown_tool = mcp.request(tool_call(16, "not_a_tool", None));
+    let unknown_tool = mcp.request(tool_call(18, "not_a_tool", None));
     assert_eq!(unknown_tool["error"]["code"], -32602);
 
     let unknown_method = mcp.request(json!({
         "jsonrpc": "2.0",
-        "id": 17,
+        "id": 19,
         "method": "tools/nope"
     }));
     assert_eq!(unknown_method["error"]["code"], -32601);
 
-    mcp.send_raw("{\"jsonrpc\":\"2.0\",\"id\":18,");
+    mcp.send_raw("{\"jsonrpc\":\"2.0\",\"id\":20,");
     let parse = mcp.read();
     assert_eq!(parse["id"], Value::Null);
     assert_eq!(parse["error"]["code"], -32700);
@@ -303,14 +363,44 @@ fn mcp_round_trip_tools_edit_and_errors() {
     let status = mcp.finish();
     assert!(status.success(), "nile mcp exited: {status:?}");
 
-    // The edit reached the project file, not just the handler's memory, and
+    // The edits reached the project file, not just the handler's memory, and
     // the history names this front-end as the actor.
     let saved = Project::load(&project_path).expect("reload the project");
-    assert_eq!(saved.revision, 2);
+    assert_eq!(saved.revision, 3);
     assert_eq!(saved.timeline.tracks[0].segments.len(), 3);
+    assert_eq!(
+        saved.sequence(1).unwrap().timeline.tracks[0].segments.len(),
+        2
+    );
     let history =
         std::fs::read_to_string(dir.path().join(".nile/p/history.json")).expect("history sidecar");
     assert!(history.contains("nile-mcp"), "actor provenance: {history}");
+}
+
+#[test]
+fn mcp_reads_queued_jobs_without_dispatching() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project_path = seed_project(dir.path());
+    let project = Project::load(&project_path).expect("load the fixture");
+    let output = dir.path().join("queued.mp4");
+    let job = JobStore::at(&project_path)
+        .create(&project, 1, output.clone(), JobExport::default())
+        .expect("seed a queued job");
+
+    let mut mcp = Mcp::spawn(&project_path);
+    let listed = tool_text(&mcp.request(tool_call(1, "job_list", None)));
+    assert_eq!(listed["jobs"][0]["state"], "queued");
+    let got = tool_text(&mcp.request(tool_call(2, "job_get", Some(json!({"id": job.id})))));
+    assert_eq!(got["state"], "queued");
+
+    // A dispatching queue would pick this up promptly; an MCP observer must
+    // leave it queued and create no deliverable.
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let listed = tool_text(&mcp.request(tool_call(3, "job_list", None)));
+    assert_eq!(listed["jobs"][0]["state"], "queued");
+    assert!(!output.exists(), "MCP must not render the queued job");
+
+    assert!(mcp.finish().success());
 }
 
 #[cfg(unix)]
