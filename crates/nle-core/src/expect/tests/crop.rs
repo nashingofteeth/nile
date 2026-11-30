@@ -121,6 +121,34 @@ fn work_in_frame_passes_inside_the_margin_and_fails_outside_it() {
 }
 
 #[test]
+fn work_in_frame_is_unverifiable_on_a_cover_fit() {
+    let report = report(&[(150, shot(1, 1))]);
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    // A top-left 80% box: it touches the left/top edges under stretch and
+    // contain, but `cover` rescales the picture afterwards.
+    let mut project = with_crop(Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 80.0,
+        h: 80.0,
+        keys: Vec::new(),
+    });
+
+    project.fit = crate::Fit::Cover;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("cover"));
+
+    // The other fits keep the existing geometry verdict on the same clip.
+    for fit in [crate::Fit::Stretch, crate::Fit::Contain] {
+        project.fit = fit;
+        let outcome = evaluate(&project, &report, &expect);
+        assert_eq!(outcome.result, CheckResult::Fail, "{fit:?}: {outcome:?}");
+        assert!(outcome.detail.unwrap().contains("margin"), "{fit:?}");
+    }
+}
+
+#[test]
 fn work_in_frame_judges_only_a_clip_that_constrains_the_picture() {
     let report = report(&[(150, shot(1, 1))]);
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);

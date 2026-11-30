@@ -1,6 +1,7 @@
 //! `work_in_frame`: the picture a clip leaves on the canvas must keep the
 //! payload's margin on every side.
 
+use crate::project::Fit;
 use crate::timeline::{Effect, clamp_crop_window, crop_passes};
 
 use super::run::{RunId, clip_start, run_window, runs};
@@ -15,6 +16,20 @@ pub(super) fn check_work_in_frame(
         out.detail = Some(format!("sequence #{} not found", ctx.sequence));
         return out;
     };
+    // Exhaustive on purpose: a future fit must decide whether the source map
+    // still describes the picture left on the canvas.
+    match sequence.fit {
+        // These leave the source map intact (contain letterboxes, showing all).
+        Fit::Stretch | Fit::Contain => {}
+        // The gate judges the effect chain on the source frame; `cover` scales
+        // and crops that frame afterwards, changing the picture left on the
+        // canvas. The fit sits outside `Effect::geometry`, so no verdict.
+        Fit::Cover => {
+            out.detail =
+                Some("sequence fit cover is not modeled in the CV source mapping".to_string());
+            return out;
+        }
+    }
     let limit = 100.0 - margin;
     for run in runs(ctx.report) {
         if !run.overlaps_timeline(ctx.span) {
