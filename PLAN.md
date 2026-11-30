@@ -498,6 +498,9 @@ shared by the TUI and agents — with no clipgen code present.
   `:sequence`; the spec records explicit fps/video/preset overrides so a
   refresh keeps them. A copy derived before preset recording has no such key
   and follows the source's tier on refresh.
+- Canvas presets are named sizes (`16x9`, `9x16`, `1x1`, `4x5`, `4x3`) on
+  `sequence add/derive --canvas`; like `video`, they set the output size and
+  do not fit the content.
 - Export takes a sequence; proxy/export caches key per sequence.
 - Landed: v16 projects with shared media, media groups and annotations, v23
   per-sequence histories with
@@ -780,9 +783,9 @@ existing renders in `fixtures/`.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
-- Sequence **canvas presets** (9×16 etc.) are not applied yet: `video` sets the
-  export canvas but does not fit the content. The export tier is the only
-  "preset" shipped; canvas presets are the next sequence-side gap.
+- Canvas presets landed as named sizes; a **fit mode** (`contain`/`cover`)
+  that crops/scales the composite to the canvas is the follow-up (A2). Until
+  then, fit content with per-clip crop/scale effects.
 - `TrackChange.start_frame` is serialized but unused; a candidate for a later
   protocol/state cleanup.
 - Right-half post-cut crop parity: the re-based head is sampled in exact
