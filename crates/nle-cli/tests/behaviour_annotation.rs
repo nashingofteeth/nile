@@ -321,6 +321,41 @@ fn annotation_add_help_and_default_agree_on_zero_min_confidence() {
 }
 
 #[test]
+fn annotation_check_refuses_work_in_frame_on_a_cover_fit() {
+    let s = Sandbox::new();
+    s.base();
+    // A right-half crop fails on the right margin under stretch; the cover
+    // fit sits outside the source mapping, so the same check is unverifiable.
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "50", "--w", "50"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "work-in-frame",
+        "--timeline",
+        "--at",
+        "0.5",
+        "--to",
+        "1.5",
+    ]);
+
+    s.export("stretch.mp4");
+    let out = s.run(&["annotation", "check", "--report", "stretch.mp4", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["summary"]["fail"], 1, "{report}");
+
+    s.ok(&["sequence", "fit", "1", "cover"]);
+    s.export("cover.mp4");
+    let out = s.run(&["annotation", "check", "--report", "cover.mp4", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["summary"]["unverifiable"], 1, "{report}");
+    let detail = report["checks"][0]["detail"].as_str().expect("detail");
+    assert!(detail.contains("cover"), "{detail}");
+}
+
+#[test]
 fn annotation_check_counts_unverifiable_and_resolved_failures_as_failed() {
     let s = Sandbox::new();
     s.base();

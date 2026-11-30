@@ -444,6 +444,17 @@ fn analysis_detect_feeds_a_subject_in_frame_check() {
     let detail = report["checks"][0]["detail"].as_str().expect("detail");
     assert!(detail.contains("margin"), "{detail}");
 
+    // A cover fit crops after the source mapping, so the check refuses rather
+    // than judging a source picture the render may have cropped.
+    s.ok(&["sequence", "fit", "1", "cover"]);
+    s.export("cover.mp4");
+    let out = s.run(&["annotation", "check", "--report", "cover.mp4", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["summary"]["unverifiable"], 1, "{report}");
+    let detail = report["checks"][0]["detail"].as_str().expect("detail");
+    assert!(detail.contains("cover"), "{detail}");
+
     // A detector is an explicit absolute executable, never a PATH lookup.
     let out = s.run(&[
         "analysis",
