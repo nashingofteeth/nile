@@ -741,7 +741,7 @@ fn media_add_is_atomic_and_refuses_bad_input() {
 }
 
 #[test]
-fn sequence_add_canvas_resolves_to_the_size() {
+fn sequence_canvas_resolves_and_wins_over_video() {
     let sandbox = Sandbox::new();
     sandbox.base();
     let mut serve = sandbox.serve();

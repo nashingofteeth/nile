@@ -354,11 +354,19 @@ fn typed_canvas_helpers_send_the_preset() {
             preset: None,
         },
     );
-    let mut client = Client::new(Cursor::new(output), Vec::new());
+    let mut sent = Vec::new();
+    let mut client = Client::new(Cursor::new(output), &mut sent);
     let reply = client
         .add_sequence_with_canvas(7, "Vertical", None, CanvasPreset::Portrait9x16, None)
         .expect("add with canvas");
     assert_eq!(reply.sequence.id, 2);
+    let request: serde_json::Value = serde_json::from_slice(&sent).expect("add request");
+    assert_eq!(request["method"], "sequence.add");
+    assert_eq!(request["params"]["canvas"], "9x16");
+    assert!(
+        request["params"].get("video").is_none(),
+        "the helper sends a canvas, not a resolved video: {request}"
+    );
 
     let (_, output) = exchange(
         &mut Fake::new(7),
@@ -372,9 +380,13 @@ fn typed_canvas_helpers_send_the_preset() {
             preset: None,
         },
     );
-    let mut client = Client::new(Cursor::new(output), Vec::new());
+    let mut sent = Vec::new();
+    let mut client = Client::new(Cursor::new(output), &mut sent);
     let reply = client
         .derive_sequence_with_canvas(7, 1, "Feed", None, CanvasPreset::Portrait4x5, None)
         .expect("derive with canvas");
     assert_eq!(reply.sequence.id, 3);
+    let request: serde_json::Value = serde_json::from_slice(&sent).expect("derive request");
+    assert_eq!(request["method"], "sequence.derive");
+    assert_eq!(request["params"]["canvas"], "4x5");
 }
