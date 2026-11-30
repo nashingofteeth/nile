@@ -5,7 +5,7 @@ M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
 complete; structural pass complete** (module trees, docs lint, line budget,
 per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
-(project v22 / history v26) and derived-sequence regeneration shipped.** **Clipgen port is
+(project v23 / history v27) and derived-sequence regeneration shipped.** **Clipgen port is
 tabled** for the other-device handoff; see `docs/clipgen-port.md`. Async
 job-event push remains deferred. This file is the design/roadmap; the README
 is the user-facing how-to. Keep it in sync as milestones land.
@@ -48,12 +48,12 @@ nile (process)                       mpv window (child)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v22, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v23, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
 | Time | `Rational64` everywhere; floats only at ffmpeg/IPC boundaries |
-| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v26 (grouped batches, media groups, annotations, timeline anchors, crop windows, crop keyframes, sequence audio post, subject checks) |
+| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v27 (grouped batches, media groups, annotations, timeline anchors, crop windows, crop keyframes, sequence audio post, subject checks) |
 
 **Lessons banked in comments:** `-filter_complex_script` removed in ffmpeg
 9 → `-/filter_complex`; filter options use `:` not `,`;
@@ -624,9 +624,11 @@ shared by the TUI and agents — with no clipgen code present.
   renders only to `render_end` (the clip duration). A left cut keeps the key
   list and renders to the cut, so its frames match the un-cut export for every
   pre-cut frame (guarded by `a_split_matches_the_uncut_render_at_30fps` and
-  its 24 fps sibling); the right half re-bases its head in exact rationals,
-  while its shortened ramp still runs in f64, so an untested cut can still
-  land one ulp off (see Open / deferred). **Audio post** is
+  its 24 fps sibling). A split/trim-in advances a crop `origin` (project v23,
+  history v27) instead of rewriting keys; the renderer evaluates the authored
+  line on the project frame lattice, so every post-cut frame matches the
+  un-cut render for any cut (guarded by
+  `a_second_arbitrary_cut_matches_the_uncut_render`). **Audio post** is
   per-sequence
   `AudioSettings` (project v18, history v24): `nile sequence audio --normalize/--fade-in/--fade-out`,
   with TUI and `sequence.audio` parity; one-pass `loudnorm` at -16 LUFS/
@@ -676,7 +678,7 @@ shared by the TUI and agents — with no clipgen code present.
   `cache/analysis` and the bundled analyzer writes per-window RMS/peak
   (millionths of full scale, all channels aggregated) as an `audio_levels`
   product under `analysis/products/`; sidecar protocol 3 and a 250 000-window
-  sampling cap. Project v22/history v26. ML stays out of process and out of
+  sampling cap. Project v23/history v27. ML stays out of process and out of
   the Rust dependency graph.
 
 ### 7. Toolkit hooks (after the core)
@@ -789,11 +791,6 @@ existing renders in `fixtures/`.
 - `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
 - `TrackChange.start_frame` is serialized but unused; a candidate for a later
   protocol/state cleanup.
-- Right-half post-cut crop parity: the re-based head is sampled in exact
-  rationals, so the documented 24/30 fps splits match the un-cut render; the
-  shortened pass itself still ramps in f64, so an arbitrary cut can still land
-  a half-pixel differently. Fixing that means sharing one frame lattice
-  between the planner and the renderer's `move_expr`.
 
 ## Open decisions (non-blocking)
 

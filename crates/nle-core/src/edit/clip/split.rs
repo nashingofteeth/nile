@@ -32,7 +32,7 @@ pub fn split_on(project: &Project, track: usize, playhead: f64) -> Result<Batch,
     at_least_a_frame(project, &right_len)?;
 
     let left = c.split_left_at(left_len);
-    let mut right = c.split_right_at(left_len, clip_dur);
+    let mut right = c.split_right_at(left_len);
     right.id = project.next_clip_id()?;
     let left = Segment::Clip(left);
     let right = Segment::Clip(right);

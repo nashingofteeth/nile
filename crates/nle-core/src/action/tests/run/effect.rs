@@ -40,6 +40,56 @@ fn add_effect_finds_the_clips_own_track() {
 }
 
 #[test]
+fn a_crop_key_lands_on_the_authored_line_after_a_cut() {
+    // Clip #1 sits at timeline 1..4. Its crop origin is 0.5 s (a split moved
+    // the visible head), so the playhead at timeline 3.0 is local 2.0 and
+    // authored 2.5: keys are stored on the authored line, not the local one.
+    let mut p = fixture();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[1] {
+        c.effects = vec![Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            keys: vec![crate::timeline::CropKey {
+                at: Seconds::from_integer(1),
+                x: 0.0,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+            }],
+            origin: Seconds::new(1, 2),
+        }];
+    }
+    let mut reg = None;
+    let out = run(
+        &mut p,
+        &mut reg,
+        &Action::CropKey {
+            track: 0,
+            clip: 1,
+            at: 3.0,
+            x: 10.0,
+            y: 0.0,
+            w: 50.0,
+            h: 100.0,
+        },
+    )
+    .unwrap();
+    assert!(out.changed, "{}", out.desc);
+    let Segment::Clip(c) = &p.timeline.video_track().unwrap().segments[1] else {
+        panic!("expected clip #1");
+    };
+    let Effect::Crop { keys, .. } = &c.effects[0] else {
+        panic!("crop");
+    };
+    assert!(
+        keys.iter().any(|key| key.at == Seconds::new(5, 2)),
+        "the key is at authored 2.5 s: {keys:?}"
+    );
+}
+
+#[test]
 fn add_effect_refuses_invalid_crop_keys_before_they_land() {
     let mut p = fixture();
     let mut reg = None;
@@ -49,6 +99,7 @@ fn add_effect_refuses_invalid_crop_keys_before_they_land() {
         w: 100.0,
         h: 100.0,
         keys,
+        origin: Seconds::from_integer(0),
     };
     let key = |at: i64| crate::timeline::CropKey {
         at: Seconds::from_integer(at),

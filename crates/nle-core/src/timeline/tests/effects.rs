@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn crop_origin_omits_zero_and_round_trips_exactly() {
+    let crop = |origin| Effect::Crop {
+        x: 10.0,
+        y: 0.0,
+        w: 50.0,
+        h: 50.0,
+        keys: vec![CropKey {
+            at: Seconds::from_integer(1),
+            x: 10.0,
+            y: 0.0,
+            w: 50.0,
+            h: 50.0,
+        }],
+        origin,
+    };
+    let zero = serde_json::to_string(&crop(Seconds::from_integer(0))).unwrap();
+    assert!(!zero.contains("origin"), "the default stays absent: {zero}");
+    let moved = crop(Seconds::new(3, 2));
+    let json = serde_json::to_string(&moved).unwrap();
+    assert!(json.contains("\"3/2\""), "the origin is exact: {json}");
+    assert_eq!(
+        serde_json::from_str::<Effect>(&json).unwrap(),
+        moved,
+        "the origin round-trips"
+    );
+}
+
+#[test]
 fn non_finite_effect_parameters_are_rejected() {
     let mut t = Timeline::new();
     let mut c = match clip(1, 2) {
@@ -13,6 +41,7 @@ fn non_finite_effect_parameters_are_rejected() {
         w: f64::NAN,
         h: 100.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     });
     t.tracks[0].segments.push(Segment::Clip(c));
     assert!(matches!(t.validate(), Err(TimelineError::Corrupt(_))));
@@ -32,6 +61,7 @@ fn out_of_range_effect_parameters_report_the_range() {
         w: 50.0,
         h: 100.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     });
     t.tracks[0].segments.push(Segment::Clip(c));
     match t.validate() {
@@ -52,6 +82,7 @@ fn out_of_range_effect_parameters_report_the_range() {
         w: f64::NAN,
         h: 100.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     });
     t.tracks[0].segments.push(Segment::Clip(c));
     match t.validate() {
@@ -224,6 +255,7 @@ fn effect_geometry_agrees_with_the_chain_it_renders() {
             w: 80.0,
             h: 80.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         },
         Effect::Scale { w: 50.0, h: 50.0 },
         Effect::Offset { x: 10.0, y: 0.0 },
@@ -261,6 +293,7 @@ fn keyed_crop_geometry_is_only_its_static_base() {
             w: 100.0,
             h: 100.0,
         }],
+        origin: Seconds::from_integer(0),
     }];
     let geometry = Effect::geometry(&effects, (1920, 1080));
     assert_eq!(geometry.visible(), (192, 108, 1536, 864));
@@ -279,6 +312,7 @@ fn no_op_geometry_stays_identity() {
             w: 100.0,
             h: 100.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         }],
     ] {
         let geometry = Effect::geometry(&effects, canvas);

@@ -1,4 +1,5 @@
 use super::*;
+use nle_core::Seconds;
 
 // The keys panel reserves six inner rows (panel_heights gives it 8 with
 // borders) and wraps at the inner width (78 at 80 columns) — one row of
@@ -71,6 +72,7 @@ fn every_mode_hints_fit_the_keys_panel() {
                 w: 100.0 - 0.0 - 0.0,
                 h: 100.0 - 0.0 - 0.0,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             };
             a.mode = Mode::Fx(FxState {
                 clip: 1,

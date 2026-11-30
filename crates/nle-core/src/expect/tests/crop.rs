@@ -36,6 +36,7 @@ fn crop_stable_reads_the_authored_interpolation_rate() {
         w: 100.0,
         h: 100.0,
         keys: vec![key(1, 0.0, 0.0, 10.0, 10.0), key(20, 70.0, 0.0, 10.0, 10.0)],
+        origin: Seconds::from_integer(0),
     }])])]);
     let outcome = evaluate(&moving, &report, &range(expect.clone(), 1, 10));
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
@@ -54,6 +55,7 @@ fn crop_stable_reads_the_authored_interpolation_rate() {
         w: 100.0,
         h: 100.0,
         keys: vec![key(20, 70.0, 0.0, 10.0, 10.0)],
+        origin: Seconds::from_integer(0),
     }])])]);
     let outcome = evaluate(&lone, &report, &range(expect, 0, 10));
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
@@ -110,6 +112,7 @@ fn work_in_frame_passes_inside_the_margin_and_fails_outside_it() {
         w: 80.0,
         h: 80.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     });
     let outcome = evaluate(
         &outside,
@@ -205,6 +208,7 @@ fn work_in_frame_reads_the_key_at_zero_not_the_static_fallback() {
             key(0, 0.0, 0.0, 100.0, 100.0),
             key(2, 10.0, 10.0, 80.0, 80.0),
         ],
+        origin: Seconds::from_integer(0),
     });
     let report = report(&[(150, shot(1, 1))]);
     let outcome = evaluate(
@@ -228,6 +232,7 @@ fn work_in_frame_clamps_a_full_width_head_ramp() {
         w: 100.0,
         h: 100.0,
         keys: vec![key(1, 90.0, 0.0, 10.0, 100.0)],
+        origin: Seconds::from_integer(0),
     });
     let report = report(&[(150, shot(1, 1))]);
     let outcome = evaluate(
@@ -241,6 +246,59 @@ fn work_in_frame_clamps_a_full_width_head_ramp() {
         ),
     );
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
+fn a_cut_pass_window_equals_the_uncut_window_on_the_same_frame() {
+    // The CV checks sample `CropPass::window_at`; a right half must expose the
+    // same window the un-cut plan does at the authored frame.
+    let un_cut = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 100.0,
+        keys: vec![key(2, 42.5, 0.0, 50.0, 100.0)],
+        origin: Seconds::from_integer(0),
+    };
+    let cut = Seconds::new(7, 24);
+    let Effect::Crop {
+        x, y, w, h, keys, ..
+    } = un_cut.clone()
+    else {
+        panic!("crop");
+    };
+    let cut_effect = Effect::Crop {
+        x,
+        y,
+        w,
+        h,
+        keys,
+        origin: cut,
+    };
+    let whole_duration = Seconds::from_integer(2);
+    for local in [
+        Seconds::from_integer(0),
+        Seconds::new(1, 24),
+        Seconds::new(1, 2),
+    ] {
+        let whole_at = cut + local;
+        let whole = crop_passes(&un_cut, whole_duration)
+            .into_iter()
+            .rev()
+            .find(|pass| pass.render_start <= whole_at)
+            .expect("the un-cut plan covers the frame")
+            .window_at(whole_at);
+        let right = crop_passes(&cut_effect, whole_duration - cut)
+            .into_iter()
+            .rev()
+            .find(|pass| pass.render_start <= local)
+            .expect("the cut plan covers the frame")
+            .window_at(local);
+        assert_eq!(
+            right, whole,
+            "local {local} samples the same authored frame"
+        );
+    }
 }
 
 #[test]
@@ -258,6 +316,7 @@ fn keyed_crop_checks_agree_with_the_shared_planner() {
             key(0, 0.0, 0.0, 100.0, 100.0),
             key(2, 10.0, 10.0, 70.0, 70.0),
         ],
+        origin: Seconds::from_integer(0),
     };
     let passes = crop_passes(&effect, Seconds::from_integer(10));
     assert_eq!(passes.len(), 2, "key at 0, then the key at 2");
@@ -311,6 +370,7 @@ fn keyed_crop_checks_interpolate_a_past_end_key_then_stop() {
             key(1, 0.0, 25.0, 20.0, 20.0),
             key(20, 70.0, 25.0, 20.0, 20.0),
         ],
+        origin: Seconds::from_integer(0),
     };
     let pass = crop_passes(&effect, Seconds::from_integer(10))
         .into_iter()
@@ -348,6 +408,7 @@ fn work_in_frame_checks_a_point_anchor() {
         w: 50.0,
         h: 50.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     });
     let outcome = evaluate(
         &outside,

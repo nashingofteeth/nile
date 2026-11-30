@@ -1,6 +1,7 @@
 //! The `effect` verb: build an [`Effect`] from flags (or a crop keyframe
 //! when `--at` names one).
 
+use crate::time::Seconds;
 use crate::timeline::Effect;
 
 use super::super::Action;
@@ -84,6 +85,7 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
                 w,
                 h,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             })
         }
         "scale" => Ok(Effect::Scale {

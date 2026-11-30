@@ -639,6 +639,7 @@ fn non_reanchoring_actions_leave_the_playhead_put() {
                 w: 100.0,
                 h: 100.0,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             }],
         );
         Action::CropKey {

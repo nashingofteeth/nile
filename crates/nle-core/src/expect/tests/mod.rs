@@ -221,6 +221,7 @@ fn crop(keys: Vec<CropKey>) -> Effect {
         w: 80.0,
         h: 80.0,
         keys,
+        origin: Seconds::from_integer(0),
     }
 }
 
