@@ -110,7 +110,7 @@ pub(super) fn check_work_in_frame(
         }) {
             continue; // no geometry: the whole picture fills the frame
         }
-        let Some(canvas) = ctx
+        let Some(source) = ctx
             .project
             .asset(clip.asset)
             .and_then(|asset| asset.video_size())
@@ -121,7 +121,7 @@ pub(super) fn check_work_in_frame(
             ));
             return out;
         };
-        let geometry = Effect::geometry(&clip.effects, canvas);
+        let geometry = Effect::geometry(&clip.effects, source);
         if geometry.is_empty() {
             return failed(out, format!("clip #{id} has no picture left on the canvas"));
         }
@@ -131,12 +131,37 @@ pub(super) fn check_work_in_frame(
             continue;
         }
         let (x, y, w, h) = geometry.visible();
-        let width = f64::from(canvas.0);
-        let height = f64::from(canvas.1);
-        let left = x as f64 * 100.0 / width;
-        let top = y as f64 * 100.0 / height;
-        let right = (x + w) as f64 * 100.0 / width;
-        let bottom = (y + h) as f64 * 100.0 / height;
+        // The geometry tracker works in source pixels. Under `contain` the
+        // whole source is then scaled into the canvas and padded, so the
+        // delivered margin is the pad plus the scaled window, not the source
+        // percentage. (`cover` never reaches here.)
+        let (sw, sh) = (f64::from(source.0), f64::from(source.1));
+        let (left, top, right, bottom) = match sequence.fit {
+            Fit::Stretch => (
+                x as f64 * 100.0 / sw,
+                y as f64 * 100.0 / sh,
+                (x + w) as f64 * 100.0 / sw,
+                (y + h) as f64 * 100.0 / sh,
+            ),
+            Fit::Contain => {
+                let (cw, ch) = sequence
+                    .video
+                    .as_ref()
+                    .map(|v| (v.width, v.height))
+                    .unwrap_or((source.0, source.1));
+                let (cw, ch) = (f64::from(cw), f64::from(ch));
+                let scale = (cw / sw).min(ch / sh);
+                let ox = (cw - sw * scale) / 2.0;
+                let oy = (ch - sh * scale) / 2.0;
+                (
+                    (ox + x as f64 * scale) * 100.0 / cw,
+                    (oy + y as f64 * scale) * 100.0 / ch,
+                    (ox + (x + w) as f64 * scale) * 100.0 / cw,
+                    (oy + (y + h) as f64 * scale) * 100.0 / ch,
+                )
+            }
+            Fit::Cover => unreachable!("cover returns before the run loop"),
+        };
         if left < margin || top < margin || right > limit || bottom > limit {
             return failed(
                 out,
