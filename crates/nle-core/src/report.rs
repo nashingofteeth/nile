@@ -12,12 +12,16 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use thiserror::Error;
 
-use crate::project::Project;
+use crate::project::{Fit, Project, VideoSettings};
 use crate::time::{Seconds, format_seconds, frame_to_seconds_nearest, rational_ser, secs_f64};
 use crate::timeline::{Segment, TransitionSource, source_time};
 
 /// The report schema version, independent of `nile.json`/history versions.
-pub const REPORT_VERSION: u32 = 1;
+///
+/// v2 records the render's `fit` and `canvas`, so a CV check maps the source
+/// through what was actually rendered instead of a project that may have been
+/// hand-edited since.
+pub const REPORT_VERSION: u32 = 2;
 
 /// Why a render report could not be read or written.
 #[derive(Debug, Error)]
@@ -50,6 +54,14 @@ pub struct RenderReport {
     pub revision: u64,
     /// The output path as the caller named it.
     pub output: String,
+    /// How the render fitted each clip layer to the canvas. A v2 report must
+    /// say; a missing field is a malformed report, never a guessed `stretch`.
+    pub fit: Fit,
+    /// The canvas the render fitted clips into. Absent on a report written
+    /// before v2 or by a caller that did not know it; a `contain` check then
+    /// refuses instead of guessing the pad.
+    #[serde(default)]
+    pub canvas: Option<VideoSettings>,
     /// Output frame rate.
     #[serde(with = "rational_ser")]
     pub fps: Seconds,
@@ -83,6 +95,8 @@ impl RenderReport {
             sequence: project.active_id(),
             revision: project.revision,
             output: output.display().to_string(),
+            fit: project.fit,
+            canvas: project.video.clone(),
             fps,
             duration,
             frame_count,
@@ -139,6 +153,15 @@ impl RenderReport {
         }
         if self.frame_count < 0 {
             return Err(ReportError::Invalid("negative frame count".into()));
+        }
+        if self
+            .canvas
+            .as_ref()
+            .is_some_and(|canvas| canvas.width == 0 || canvas.height == 0)
+        {
+            return Err(ReportError::Invalid(
+                "canvas dimensions must be positive".into(),
+            ));
         }
         let mut cursor = 0;
         for span in &self.frame_map {
@@ -614,6 +637,8 @@ mod tests {
             sequence: 1,
             revision: 0,
             output: "out.mp4".into(),
+            fit: Fit::Stretch,
+            canvas: None,
             fps: Seconds::new(1, i64::MAX),
             duration: Seconds::from_integer(1),
             frame_count: 3,
@@ -633,6 +658,61 @@ mod tests {
             }),
             "the nearest-safe whole second, not a panic"
         );
+    }
+
+    #[test]
+    fn the_report_records_the_fit_and_canvas_and_round_trips_them() {
+        let mut project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
+        project.fit = Fit::Contain;
+        project.video = Some(crate::VideoSettings {
+            width: 640,
+            height: 360,
+        });
+        let report = RenderReport::build(&project, Path::new("out.mp4"), 60, None);
+        assert_eq!(report.fit, Fit::Contain);
+        assert_eq!(
+            report.canvas,
+            Some(crate::VideoSettings {
+                width: 640,
+                height: 360,
+            })
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.mp4.report.json");
+        report.save(&path).unwrap();
+        let loaded = RenderReport::load(&path).unwrap();
+        assert_eq!(loaded, report, "fit and canvas survive the sidecar");
+    }
+
+    #[test]
+    fn a_v2_report_without_a_fit_is_refused() {
+        // v2 always writes `fit`; a sidecar that lacks it is malformed, not a
+        // silent `stretch` that could flip a CV verdict.
+        let project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
+        let report = RenderReport::build(&project, Path::new("out.mp4"), 60, None);
+        let mut value = serde_json::to_value(&report).unwrap();
+        value.as_object_mut().unwrap().remove("fit");
+        assert!(serde_json::from_value::<RenderReport>(value).is_err());
+    }
+
+    #[test]
+    fn a_zero_canvas_is_refused() {
+        let project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
+        let mut report = RenderReport::build(&project, Path::new("out.mp4"), 60, None);
+        report.canvas = Some(crate::VideoSettings {
+            width: 0,
+            height: 360,
+        });
+        assert!(matches!(report.validate(), Err(ReportError::Invalid(_))));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.mp4.report.json");
+        report.save(&path).unwrap();
+        assert!(matches!(
+            RenderReport::load(&path),
+            Err(ReportError::Invalid(_))
+        ));
     }
 
     #[test]

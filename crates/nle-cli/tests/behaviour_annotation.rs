@@ -695,3 +695,42 @@ fn work_in_frame_projects_through_the_contain_pad() {
     assert!(outcome.contains("work_in_frame"), "{outcome}");
     assert!(outcome.contains("1 pass"), "{outcome}");
 }
+
+/// A keyed crop's pass graph maps the same source canvas through contain, so
+/// the CV projection must put its window on the padded canvas too. The same
+/// edge-touching window passes under contain and fails under stretch.
+#[test]
+fn work_in_frame_projects_a_keyed_crop_through_the_contain_pad() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "sequence", "derive", "--from", "1", "--name", "Wide", "--size", "640x360", "--fit",
+        "contain",
+    ]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--x", "0", "--y", "10", "--w", "50", "--h", "80",
+    ]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "1", "--x", "0", "--y", "10", "--w", "50", "--h",
+        "80",
+    ]);
+    s.export("wide-keyed.mp4");
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "work-in-frame",
+        "--margin",
+        "5",
+        "--timeline",
+        "--at",
+        "0",
+        "--to",
+        "1",
+    ]);
+    s.export("wide-keyed-check.mp4");
+    let outcome = s.ok(&["annotation", "check", "--report", "wide-keyed-check.mp4"]);
+    assert!(outcome.contains("work_in_frame"), "{outcome}");
+    assert!(outcome.contains("1 pass"), "{outcome}");
+}

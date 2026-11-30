@@ -78,9 +78,10 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   - `work-in-frame [--margin P]`: for a clip carrying a geometry effect
     (crop/scale/offset), the visible picture keeps P% of the frame on all four
     sides (default 5). A static chain composes through `Effect::geometry`; a
-    keyed crop uses its window at each key, and a no-op chain (or a clip with
-    no geometry effect) passes. A keyed crop mixed with another effect is
-    unverifiable, matching `subject-in-frame`.
+    keyed crop uses its window at each key, both projected through the
+    report's fit, and a no-op chain (or a clip with no geometry effect)
+    passes. A keyed crop mixed with another effect is unverifiable, matching
+    `subject-in-frame`.
   - `subject-in-frame --asset N --product a1-… --label NAME [--subject-id ID]
     [--margin P] [--min-confidence F] [--tolerance-frames N]`: every detected
     box of that label (optionally one detector instance) with confidence at
@@ -93,9 +94,9 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
     checks the delivered picture rather than the clip plan. Missing box is a
     fail; blend frames, an out-of-grid frame and a product for another source
     are unverifiable. Static crop/scale/offset are projected through the same
-    tracker the export uses; a keyed crop keeps its percentage window, and a
-    keyed crop mixed with another effect is unverifiable. Details:
-    `docs/pitfalls/analysis.md`.
+    tracker the export uses; a keyed crop keeps its source-space window (and
+    `work-in-frame` projects it through contain), and a keyed crop mixed with
+    another effect is unverifiable. Details: `docs/pitfalls/analysis.md`.
   - `words-complete [--min-coverage F] [--transcript HASH]`: without a
     transcript, F of the checked frames carry audio (default 1.0). With a
     `t1-…` hash, F of the relevant words must be whole: a trim, split or span
@@ -167,14 +168,20 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   transcript asset outside the span is unverifiable. Without a hash, the same
   check is audio coverage.
 
+- **The check reads the render's fit/canvas, not the project's.** Both checks
+  gate on `report.fit`, and `work-in-frame` also projects with
+  `report.canvas`; a hand-edited `project.fit`/`project.video` cannot change
+  the verdict at the same revision. `subject-in-frame` needs no canvas: its
+  window/box relation is source-space, so `contain` only letterboxes it. A
+  `contain` report with no canvas makes `work-in-frame` unverifiable ("report
+  carries no canvas; re-export").
 - **A `cover` fit is outside the source mapping.** `cover` is applied to the
   rendered layer after `subject-in-frame`/`work-in-frame` read the source and
   centre-crops pixels they still see, so both are **unverifiable** on a
   `cover` sequence ("sequence fit cover is not modeled in the CV source
   mapping"). `stretch` keeps its verdicts; `contain` shows the whole source
-  and `work-in-frame` projects the geometry through the contain pad, so a
-  margin kept on the padded canvas passes. A keyed crop
-  ignores the fit in the render, but the check refuses too rather than grow a
-  second mapping. `Effect::geometry` is effects-only; do not approximate by
-  pre-cropping the source, because effects run before the fit (a zoom/offset
-  moves the box the fit then crops).
+  and `work-in-frame` projects the geometry — and a keyed crop's window —
+  through the contain pad, so a margin kept on the padded canvas passes.
+  `Effect::geometry` is effects-only; do not approximate by pre-cropping the
+  source, because effects run before the fit (a zoom/offset moves the box the
+  fit then crops).

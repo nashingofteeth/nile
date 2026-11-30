@@ -6,7 +6,26 @@
 //! unless the sequence opts in and the programme has audio material.
 
 use nle_core::timeline::Segment;
-use nle_core::{AudioSettings, Project, Seconds, format_seconds};
+use nle_core::{AudioSettings, Fit, Project, Seconds, format_seconds};
+
+/// The step that maps a clip layer onto the canvas.
+///
+/// `Stretch` is the historical `scale=w:h` and stays byte-identical.
+/// `Contain` pads (transparent on an upper layer, so it does not occlude the
+/// tracks below); `Cover` scales up and centre-crops.
+pub(super) fn fit_chain(w: u32, h: u32, fit: Fit, transparent: bool) -> String {
+    match fit {
+        Fit::Stretch => format!("scale={w}:{h}"),
+        Fit::Contain => format!(
+            "scale={w}:{h}:force_original_aspect_ratio=decrease,\
+             pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={}",
+            if transparent { "black@0.0" } else { "black" }
+        ),
+        Fit::Cover => {
+            format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}")
+        }
+    }
+}
 
 /// The sample rate of every rendered mix: 48 kHz.
 pub const AUDIO_RATE: u32 = 48_000;

@@ -12,35 +12,16 @@ use std::path::PathBuf;
 
 use nle_core::format_seconds;
 use nle_core::timeline::{Effect, Segment, TrackKind, TransitionKind, TransitionSource};
-use nle_core::{Fit, Project, Seconds};
+use nle_core::{Project, Seconds};
 
 use super::CompileError;
 use super::ExportPlan;
 use super::effects::{clip_effects, effect_chain};
 use super::filter::{
-    AUDIO_LAYOUT, AUDIO_RATE, audio_atempo, audio_post_chain, has_audio_material, secs_f64,
-    video_setpts,
+    AUDIO_LAYOUT, AUDIO_RATE, audio_atempo, audio_post_chain, fit_chain, has_audio_material,
+    secs_f64, video_setpts,
 };
 use super::keyed::{keyed_crop, keyed_crop_video};
-
-/// The step that maps a clip layer onto the canvas.
-///
-/// `Stretch` is the historical `scale=w:h` and stays byte-identical.
-/// `Contain` pads (transparent on an upper layer, so it does not occlude the
-/// tracks below); `Cover` scales up and centre-crops.
-fn fit_chain(w: u32, h: u32, fit: Fit, transparent: bool) -> String {
-    match fit {
-        Fit::Stretch => format!("scale={w}:{h}"),
-        Fit::Contain => format!(
-            "scale={w}:{h}:force_original_aspect_ratio=decrease,\
-             pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={}",
-            if transparent { "black@0.0" } else { "black" }
-        ),
-        Fit::Cover => {
-            format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}")
-        }
-    }
-}
 
 /// One flattened segment for the filter graph.
 enum Piece {
@@ -155,6 +136,8 @@ pub(super) fn compile_single_video(project: &Project) -> Result<ExportPlan, Comp
                         effect,
                         canvas.unwrap_or((w, h)),
                         (w, h),
+                        project.fit,
+                        false,
                         false,
                         &fps_s,
                         fps,
@@ -397,6 +380,8 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
                                     .video_size()
                                     .ok_or(CompileError::MissingGeometry(c.asset))?,
                                 (w, h),
+                                project.fit,
+                                transparent,
                                 true,
                                 &fps_s,
                                 fps,

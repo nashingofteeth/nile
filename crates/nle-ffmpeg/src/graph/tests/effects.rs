@@ -390,10 +390,11 @@ fn a_transition_side_applies_the_neighbours_effects() {
     );
 }
 
-/// A keyed crop defines its own framing; the sequence fit is not applied on
-/// top of the crop window (the docs state the stretch for a differing aspect).
+/// The keyed pass crops and places its window on the source canvas, then the
+/// same sequence fit maps that canvas onto the output as every ordinary clip.
+/// `Stretch` stays the byte-identical plain `scale`.
 #[test]
-fn a_keyed_crop_ignores_the_sequence_fit() {
+fn a_keyed_crop_honours_the_sequence_fit() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
     p.video = Some(VideoSettings {
@@ -431,10 +432,86 @@ fn a_keyed_crop_ignores_the_sequence_fit() {
         origin: Seconds::from_integer(0),
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+
+    p.fit = nle_core::Fit::Stretch;
+    let stretch = compile_export(&p).unwrap().graph;
+    assert!(
+        stretch.contains("overlay=") && stretch.contains("scale=320:180,setsar=1,format=yuv420p"),
+        "stretch stays the historical plain scale: {stretch}"
+    );
+    assert!(
+        !stretch.contains("force_original_aspect_ratio"),
+        "{stretch}"
+    );
+
     p.fit = nle_core::Fit::Contain;
+    let contain = compile_export(&p).unwrap().graph;
+    assert!(
+        contain.contains("force_original_aspect_ratio=decrease")
+            && contain.contains("pad=320:180")
+            && contain.contains("color=black"),
+        "contain letterboxes the keyed canvas: {contain}"
+    );
+
+    p.fit = nle_core::Fit::Cover;
+    let cover = compile_export(&p).unwrap().graph;
+    assert!(
+        cover.contains("force_original_aspect_ratio=increase,crop=320:180"),
+        "cover centre-crops the keyed canvas: {cover}"
+    );
+}
+
+/// A keyed crop's contain pad follows the layer, not the alpha flag: the base
+/// video layer must stay opaque black while an upper layer pads transparent.
+#[test]
+fn a_keyed_crop_pads_by_layer_in_the_multi_track_graph() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    // A 4:3 source on a 16:9 canvas, so contain really pads.
+    let (asset, _) = p
+        .add_asset(
+            "/media/4x3.mp4".into(),
+            probe_report("4", 240, 180, "30/1", false),
+        )
+        .expect("asset");
+    let origin = Seconds::from_integer(0);
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        effects: vec![Effect::Crop {
+            x: 10.0,
+            y: 10.0,
+            w: 50.0,
+            h: 50.0,
+            keys: vec![CropKey {
+                at: origin,
+                x: 10.0,
+                y: 10.0,
+                w: 50.0,
+                h: 50.0,
+            }],
+            origin,
+        }],
+        ..Clip::new(1, asset, origin, Seconds::from_integer(2))
+    })];
+    let upper = p.timeline.add_track(TrackKind::Video);
+    p.timeline.tracks[upper].segments = vec![Segment::Clip(Clip::new(
+        2,
+        asset,
+        origin,
+        Seconds::from_integer(2),
+    ))];
+    p.fit = nle_core::Fit::Contain;
+
     let graph = compile_export(&p).unwrap().graph;
     assert!(
-        !graph.contains("force_original_aspect_ratio"),
-        "the keyed window is the framing: {graph}"
+        graph.contains("color=black,setsar=1,format=yuva420p"),
+        "the base keyed layer pads opaque black: {graph}"
+    );
+    assert!(
+        graph.contains("color=black@0.0"),
+        "the upper ordinary layer pads transparent: {graph}"
     );
 }
