@@ -8,14 +8,16 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 
 use self::fx::{form_hint, render_fx, render_transition_form};
+use self::history::render_history;
 use self::info::render_info;
 use self::jobs::render_jobs;
 use self::pool::render_pool;
 use self::status::render_status;
 use self::timeline::{filmstrip_rows, render_timeline, track_has_audio};
-use super::{App, Mode, fx_state, is_fx, is_jobs, is_pool, pool_strip_active};
+use super::{App, Mode, fx_state, is_fx, is_history, is_jobs, is_pool, pool_strip_active};
 
 pub(super) mod fx;
+pub(super) mod history;
 pub(super) mod info;
 pub(super) mod jobs;
 pub(super) mod pool;
@@ -80,6 +82,8 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         render_transition_form(f, info, app);
     } else if is_jobs(app) {
         render_jobs(f, info, app);
+    } else if is_history(app) {
+        render_history(f, info, app);
     } else {
         render_info(f, info, app);
     }
@@ -154,7 +158,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "edits   :split :trim-in|out :delete :yank :paste :gap :extend :speed",
             "history :undo :redo · :track add|rm · :sequence use|preset",
             "media   :import PATH|DIR · :add FILE · :media ls · :media rm N",
-            "more    :show :seek :purge :detect :edl-import :otio-import :export :jobs",
+            "more    :show :seek :purge :detect :edl|otio-import :export :jobs :history",
         ];
     }
     if matches!(app.mode, Mode::Visual(_)) {
@@ -207,6 +211,12 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "jobs — durable renders owned by nile serve",
             "j/k or ↑↓ select · x cancel · o/enter report path · r reload · q close",
             "submit: nile job submit -o FILE [--preset …] [--sequence N]",
+        ];
+    }
+    if is_history(app) {
+        return vec![
+            "history — this sequence's undo/redo log (read-only)",
+            "j/k or ↑↓ select · g/G ends · r refresh · q close",
         ];
     }
     vec![

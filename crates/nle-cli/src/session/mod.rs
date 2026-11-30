@@ -185,6 +185,7 @@ impl Session {
     /// The active sequence's undo stack, when this session owns the file.
     /// `None` makes "remote has no local history" a type, not a runtime
     /// convention: callers cannot mistake an empty stack for a live one.
+    #[allow(dead_code)] // the TUI history panel (feature `tui`)
     pub fn history(&self) -> Option<&History> {
         self.histories()?.get(self.project().active_id())
     }

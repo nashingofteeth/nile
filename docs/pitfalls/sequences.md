@@ -27,6 +27,10 @@ migrated.
 - Media-group changes are project-wide but recorded on the active sequence's
   stack; changing a group from another sequence can strand older entries.
   Annotations are sequence-scoped for this reason.
+- `history.list`/`nile history` derive their log from **that** sequence's
+  stack: project-wide changes (assets, groups) appear in whichever stack was
+  active when they were recorded. Reviewing, like `nile show`, is read-only
+  and does not switch the active sequence.
 - `Project::select_sequence` is model-only. Use `Document::select_sequence` in
   a front-end so the history switches too.
 - `active` is persisted session state, like the playhead: `Document::save`

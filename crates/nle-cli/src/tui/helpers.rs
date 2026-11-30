@@ -71,6 +71,11 @@ pub(crate) fn is_jobs(app: &App) -> bool {
     matches!(app.mode, Mode::Jobs(_))
 }
 
+/// Whether the read-only history panel owns the info area.
+pub(crate) fn is_history(app: &App) -> bool {
+    matches!(app.mode, Mode::History(_))
+}
+
 /// A copy of the panel state: the handlers mutate `app` (and call
 /// `run_action`), so a `&mut FxState` borrow would collide with the rest.
 pub(crate) fn fx_state(app: &App) -> Option<&FxState> {

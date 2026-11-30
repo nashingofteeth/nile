@@ -5,14 +5,24 @@
 
 use serde::{Deserialize, Serialize};
 
-use nle_core::Armed;
 use nle_core::expect::CheckResult;
 use nle_core::timeline::TransitionKind;
+use nle_core::{Armed, HistoryEntry};
 
 /// Job-queue panel state: the selected row. "Panel open" and the cursor
 /// travel together, like the other panels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct JobsState {
+    pub sel: usize,
+}
+
+/// History-review panel state: a snapshot of one sequence's log and the
+/// selected row. The snapshot is taken on open and on `r`; the panel never
+/// writes, so there is no live coupling to the stacks.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HistoryState {
+    pub sequence: u32,
+    pub entries: Vec<HistoryEntry>,
     pub sel: usize,
 }
 

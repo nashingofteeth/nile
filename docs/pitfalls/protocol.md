@@ -7,7 +7,7 @@ client/server, no async runtime. `nile serve` implements `Handler` on a
 ## Catalog
 
 `hello`, `project.show`, `timeline.edl`, `action.preview`, `action.apply`,
-`undo`, `redo`, `sequence.list`, `sequence.use`, `sequence.add`,
+`undo`, `redo`, `history.list`, `sequence.list`, `sequence.use`, `sequence.add`,
 `sequence.derive`, `sequence.regenerate`, `sequence.audio`, `sequence.preset`,
 `sequence.fit`,
 `media.list`, `media.add`, `playhead.set`,
@@ -82,6 +82,18 @@ parallel DTO. `crates/nle-core/src/action/tests/wire.rs` pins every slot.
 Both go through one handler function so the revision check and event
 emission cannot drift. `from` is ignored for undo/redo: the history restores
 its own playhead.
+
+## History
+
+`history.list {sequence?}` returns `{sequence, depth, entries}`: the
+undo/redo log of one sequence, newest applied first, then the redo stack in
+redo order (`position` restarts at 1 in each half; `state` is `done` or
+`undone`, and `depth` is the applied stack's size). It is a **read**: no
+revision bump, save, history entry or event. Absent `sequence` means the
+active one; an unknown sequence is invalid params (`-32602`), never an empty
+list. The log is derived from that sequence's own stack, so a client can
+review another timeline without switching the edit scope. Additive, so
+`PROTOCOL_VERSION` stays 5.
 
 ## Sequences
 
@@ -470,7 +482,7 @@ JSON `-32700` (null id) and invalid params `-32602`; a tool execution failure
 Tools map one-to-one onto wire calls: `project_show` (`project.show`),
 `sequence_list`, `sequence_use {id}`, `action_preview {actions}`,
 `action_apply {actions, from?, base_revision?}`, `annotation_list {sequence?}`,
-`job_list`, `job_get {id}`. The adapter tracks the model revision from
+`history_list {sequence?}`, `job_list`, `job_get {id}`. The adapter tracks the model revision from
 `hello`, replies and `project.changed` and advances it on every reply before
 using it as `base_revision`. `base_revision` on `action_apply` is an optional
 override for a client that already holds a snapshot; a conflict (including an
