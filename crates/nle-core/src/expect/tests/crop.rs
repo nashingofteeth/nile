@@ -135,6 +135,7 @@ fn work_in_frame_is_unverifiable_on_a_cover_fit() {
         w: 80.0,
         h: 80.0,
         keys: Vec::new(),
+        origin: s(0),
     });
 
     project.fit = crate::Fit::Cover;
@@ -188,6 +189,7 @@ fn work_in_frame_measures_the_padded_frame_under_contain() {
             w: 50.0,
             h: 80.0,
             keys: Vec::new(),
+            origin: s(0),
         }],
         ..Clip::new(1, asset, s(0), s(10))
     })])];
