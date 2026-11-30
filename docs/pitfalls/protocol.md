@@ -392,7 +392,8 @@ refused second server cannot recover the job queue or spawn a dispatcher.
 A killed server leaves its socket and lock behind; a killed standalone TUI
 leaves only the lock (plus any sidecars, such as `history.json`, it had
 already written). The next start checks the lock PID and clears a dead
-owner's state. One-shot CLI edits are still file-based; do
+owner's state; the lock's second line names the owner (`serve`, `tui` or
+`mcp`). One-shot CLI edits are still file-based; do
 not run them alongside the server; `nile edit` attaches to the socket when it
 is live. Foreign-change adoption is not implemented for file writers. The
 socket path is `sun_path`-limited (about 108 bytes on Linux), so very deep
@@ -423,7 +424,39 @@ panic — but it latches the same refusal for the next connection.
 `track` is 0-based while the CLI flag is 1-based. `stdout` is protocol-only:
 no `say!`/`println!`; logs go to stderr or `NLE_LOG`.
 
+## MCP
+
+`nile mcp` is a thin Model Context Protocol adapter on stdio. It builds the
+same in-process `ServeHandler` as `nile serve --stdio` (so the action
+preview/apply seam, saving, CAS, events and the job queue are shared, not
+reimplemented), names history edits `Actor::Agent("nile-mcp")`, and takes
+`serve.lock` with owner `mcp` before loading anything. `--stdio` serving stays
+lock-free for pipes; the MCP process is the one that owns the lock.
+
+The transport is JSON-RPC 2.0 over NDJSON with the MCP lifecycle:
+`initialize` (echoes one of `2024-11-05`, `2025-03-26`, `2025-06-18`, else
+falls back to `2024-11-05`), `notifications/initialized` (ignored),
+`ping`, `tools/list`, `tools/call`. Unknown methods are `-32601`, malformed
+JSON `-32700` (null id) and invalid params `-32602`; a tool execution failure
+(including a stale CAS) is a successful `tools/call` reply with
+`isError: true`, so an agent can read it and recover.
+
+Tools map one-to-one onto wire calls: `project_show` (`project.show`),
+`sequence_list`, `sequence_use {id}`, `action_preview {actions}`,
+`action_apply {actions, from?, base_revision?}`, `annotation_list {sequence?}`,
+`job_list`, `job_get {id}`. The adapter tracks the model revision from
+`hello`, replies and `project.changed` and uses it as `base_revision`.
+`base_revision` on `action_apply` is an optional override for a client that
+already holds a snapshot; a conflict returns `-32001` in the `isError` body
+with `{expected, actual}` and does not advance the tracked revision —
+`project_show` refreshes it. Jobs submit and live job events are deferred:
+the adapter exposes list/get only.
+
 ## Tests
+
+`crates/nle-cli/tests/mcp.rs` scripts `nile mcp` on a synthetic one-clip
+project: initialize, tools/list, every tool, a split that persists, the lock,
+unknown tool/method, malformed JSON and a stale-revision recovery.
 
 `crates/nle-protocol/tests/wire_{call,catalog,rpc,event,transport}.rs`
 share `tests/common/mod.rs`: `wire_call` pins golden requests, omitted
