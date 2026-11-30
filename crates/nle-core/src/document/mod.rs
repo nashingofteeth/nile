@@ -19,7 +19,7 @@ use std::ops::Deref;
 use crate::action::Outcome;
 use crate::edit::{self, Actor, Histories, History};
 use crate::jobs::ExportPreset;
-use crate::project::{Project, ProjectDiff, ProjectError, VideoSettings};
+use crate::project::{Fit, Project, ProjectDiff, ProjectError, VideoSettings};
 use crate::time::Seconds;
 
 mod actions;
@@ -167,6 +167,18 @@ impl Document {
         video: Option<VideoSettings>,
         preset: Option<ExportPreset>,
     ) -> Result<u32, ProjectError> {
+        self.add_sequence_with_fit(name, fps, video, preset, None)
+    }
+
+    /// Add an empty sequence with an explicit default export tier and fit.
+    pub fn add_sequence_with_fit(
+        &mut self,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
+        fit: Option<Fit>,
+    ) -> Result<u32, ProjectError> {
         if fps.is_some_and(|fps| fps <= Seconds::from_integer(0)) {
             return Err(ProjectError::NonPositiveFps(
                 self.project.next_sequence_id()?,
@@ -180,7 +192,7 @@ impl Document {
         }
         let id = self
             .project
-            .add_sequence_with_preset(name, fps, video, preset)?;
+            .add_sequence_with_fit(name, fps, video, preset, fit)?;
         self.histories.ensure(id);
         self.project.bump_revision();
         Ok(id)
@@ -212,6 +224,20 @@ impl Document {
         video: Option<VideoSettings>,
         preset: Option<ExportPreset>,
     ) -> Result<u32, ProjectError> {
+        self.derive_sequence_with_fit(from, name, fps, video, preset, None)
+    }
+
+    /// Copy a sequence snapshot, overriding the copied default export tier
+    /// and fit when present (not active).
+    pub fn derive_sequence_with_fit(
+        &mut self,
+        from: u32,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
+        fit: Option<Fit>,
+    ) -> Result<u32, ProjectError> {
         if fps.is_some_and(|fps| fps <= Seconds::from_integer(0)) {
             return Err(ProjectError::NonPositiveFps(
                 self.project.next_sequence_id()?,
@@ -219,7 +245,7 @@ impl Document {
         }
         let id = self
             .project
-            .derive_sequence_with_preset(from, name, fps, video, preset)?;
+            .derive_sequence_with_fit(from, name, fps, video, preset, fit)?;
         self.histories.ensure(id);
         self.project.bump_revision();
         Ok(id)
@@ -236,6 +262,23 @@ impl Document {
         self.histories.reset(id);
         self.project.bump_revision();
         Ok(desc)
+    }
+
+    /// Set a sequence's fit. A settings write like `set_export_preset`
+    /// (revision bump, `manual_edits`, no undo entry); a no-op changes
+    /// nothing.
+    pub fn set_fit(&mut self, id: u32, fit: Fit) -> Result<String, ProjectError> {
+        let name = self
+            .project
+            .sequence(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?
+            .name
+            .clone();
+        if self.project.set_fit(id, fit)? {
+            self.project.bump_manual_edits_on(id);
+            self.project.bump_revision();
+        }
+        Ok(format!("sequence #{id} {name} fit {}", fit.label()))
     }
 
     /// Set a sequence's default export tier. A settings write like
