@@ -99,7 +99,8 @@ pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> 
     w.hash(&mut hasher);
     h.hash(&mut hasher);
     project.fps.hash(&mut hasher);
-    // The composite is the export graph too, audio post included.
+    // The composite is the export graph too: fit and audio post included.
+    project.fit.hash(&mut hasher);
     project.audio.hash(&mut hasher);
     for track in tracks {
         for seg in &track.segments {

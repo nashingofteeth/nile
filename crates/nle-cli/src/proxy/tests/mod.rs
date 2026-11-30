@@ -539,6 +539,10 @@ fn span_hash_includes_audio_post_settings() {
     let mut fade_out = p.clone();
     fade_out.audio.fade_out = Seconds::new(1, 4);
     assert_ne!(span(&fade_out), plain, "fade-out is part of the key");
+
+    let mut fit = p.clone();
+    fit.fit = nle_core::Fit::Contain;
+    assert_ne!(span(&fit), plain, "fit is part of the key");
 }
 
 /// Write a cache entry of `len` bytes and stamp it `age` before `now`.

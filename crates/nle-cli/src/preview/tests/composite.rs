@@ -309,6 +309,20 @@ fn a_masked_layer_over_picture_is_a_composite() {
         );
     }
 
+    // A contain fit leaves transparent bars even without an effect.
+    let mut p = composite_project();
+    p.fit = nle_core::Fit::Contain;
+    let mixed: Vec<bool> = composite_windows(&p)
+        .unwrap()
+        .iter()
+        .map(|w| matches!(w.kind, WindowKind::Mix))
+        .collect();
+    assert_eq!(
+        mixed,
+        vec![false, true, false],
+        "a contain overlay must reveal the low clip"
+    );
+
     // A zoom (above 100%) still covers the canvas: no composite.
     let mut p = composite_project();
     if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[1].segments[1] {

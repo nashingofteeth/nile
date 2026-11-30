@@ -144,21 +144,29 @@ fn other_track_has_audio(
         || audio.iter().any(|t| audible_at(t))
 }
 
-/// Does this segment leave transparent canvas (a crop, or a scale-down)? The
-/// monitor then needs the layers below composited, not the clip's own proxy.
+/// Does this segment leave transparent canvas (a crop, a scale-down, or a
+/// letterboxing `contain` fit)? The monitor then needs the layers below
+/// composited, not the clip's own proxy.
 fn masks_edges(project: &Project, seg: &TimelineSegment) -> bool {
+    let contain = project.fit == nle_core::Fit::Contain;
     match seg {
-        TimelineSegment::Clip(c) => project
-            .asset(c.asset)
-            .and_then(|a| a.video_size())
-            .is_some_and(|size| Effect::masks(&c.effects, size)),
+        TimelineSegment::Clip(c) => {
+            contain
+                || project
+                    .asset(c.asset)
+                    .and_then(|a| a.video_size())
+                    .is_some_and(|size| Effect::masks(&c.effects, size))
+        }
         // A transition side can carry its neighbour's effects; the blend is
         // rendered material, so ask the same question of both sides.
         TimelineSegment::Transition(t) => [&t.a, &t.b].into_iter().any(|side| match side {
-            TransitionSource::Clip { asset, effects, .. } => project
-                .asset(*asset)
-                .and_then(|a| a.video_size())
-                .is_some_and(|size| Effect::masks(effects, size)),
+            TransitionSource::Clip { asset, effects, .. } => {
+                contain
+                    || project
+                        .asset(*asset)
+                        .and_then(|a| a.video_size())
+                        .is_some_and(|size| Effect::masks(effects, size))
+            }
             TransitionSource::Black => false,
         }),
         TimelineSegment::Gap(_) => false,
