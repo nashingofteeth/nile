@@ -434,13 +434,7 @@ pub fn even(value: i64, max: i64) -> i64 {
 /// so a check comparing a window must allow one source pixel of slack on each
 /// edge. Width/height have no such slack: use `pw`/`ph` here, never the
 /// authored percentages.
-pub fn window_pixels(
-    canvas: (u32, u32),
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-) -> (i64, i64, i64, i64) {
+pub fn window_pixels(canvas: (u32, u32), x: f64, y: f64, w: f64, h: f64) -> (i64, i64, i64, i64) {
     let (cw, ch) = (canvas.0 as i64, canvas.1 as i64);
     let px = ((cw as f64 * x / 100.0).round() as i64).clamp(0, cw - 2) & !1;
     let py = ((ch as f64 * y / 100.0).round() as i64).clamp(0, ch - 2) & !1;

@@ -123,6 +123,55 @@ fn work_in_frame_passes_inside_the_margin_and_fails_outside_it() {
     assert!(outcome.detail.unwrap().contains("margin"));
 }
 
+/// A keyed window's width/height are what `crop=pw:ph` actually renders, and
+/// its fractional x/y only need the one source pixel ffmpeg's round/clamp can
+/// move. 321x241 makes both effects visible: 50% rounds to an odd 161/121 and
+/// the even quantizer renders 160/120, while 4.8% is under the 5% margin by
+/// less than a pixel.
+#[test]
+fn work_in_frame_uses_the_rendered_even_window_and_one_pixel_slack() {
+    let keyed = |x: f64| Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![key(0, x, 20.0, 50.0, 50.0)],
+        origin: s(0),
+    };
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let fits = [
+        (Fit::Stretch, None),
+        (
+            Fit::Contain,
+            Some(VideoSettings {
+                width: 640,
+                height: 480,
+            }),
+        ),
+    ];
+
+    // 4.8% of 321 is 15.408 px: 0.642 px inside the required 16.05 px.
+    for (fit, canvas) in &fits {
+        let project = sized_project((321, 241), (640, 480), vec![keyed(4.8)]);
+        let mut report = report(&[(150, shot(1, 1))]);
+        report.fit = *fit;
+        report.canvas = canvas.clone();
+        let outcome = evaluate(&project, &report, &expect);
+        assert_eq!(outcome.result, CheckResult::Pass, "{fit:?}: {outcome:?}");
+    }
+
+    // 4.377% is 14.05 px, two pixels inside: the slack is one, so it fails.
+    for (fit, canvas) in &fits {
+        let project = sized_project((321, 241), (640, 480), vec![keyed(4.377)]);
+        let mut report = report(&[(150, shot(1, 1))]);
+        report.fit = *fit;
+        report.canvas = canvas.clone();
+        let outcome = evaluate(&project, &report, &expect);
+        assert_eq!(outcome.result, CheckResult::Fail, "{fit:?}: {outcome:?}");
+        assert!(outcome.detail.unwrap().contains("margin"), "{fit:?}");
+    }
+}
+
 #[test]
 fn work_in_frame_is_unverifiable_on_a_cover_fit() {
     let mut report = report(&[(150, shot(1, 1))]);

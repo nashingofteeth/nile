@@ -2,7 +2,7 @@
 //! payload's margin on every side.
 
 use crate::project::{Fit, VideoSettings};
-use crate::timeline::{Effect, clamp_crop_window, crop_passes};
+use crate::timeline::{Effect, clamp_crop_window, crop_passes, window_pixels};
 
 use super::run::{RunId, clip_start, run_window, runs};
 use super::{CheckOutcome, Ctx, failed, passed};
@@ -24,8 +24,7 @@ pub(super) fn check_work_in_frame(
         // These leave the source map intact (contain letterboxes, showing all).
         Fit::Stretch | Fit::Contain => {}
         // The gate judges the effect chain on the source frame; `cover` scales
-        // and crops that frame afterwards, changing the picture left on the
-        // canvas. The fit sits outside `Effect::geometry`, so no verdict.
+        // and crops that frame afterwards. A later slice models it.
         Fit::Cover => {
             out.detail =
                 Some("sequence fit cover is not modeled in the CV source mapping".to_string());
@@ -85,50 +84,52 @@ pub(super) fn check_work_in_frame(
                 }
                 windows
             };
+            // The pass crops and places the window on the source canvas; the
+            // render then maps that canvas onto the output with the report's
+            // fit. The window's width/height are the rendered even-pixel
+            // window (`window_pixels`), not the authored float: `crop=pw:ph`
+            // rounds them, so judging the authored percentage can be off by a
+            // pixel. x/y stay authored/fractional; ffmpeg rounds those per
+            // frame and clamps at the edge, hence the one-source-pixel slack
+            // applied below.
+            let Some(source) = ctx
+                .project
+                .asset(clip.asset)
+                .and_then(|asset| asset.video_size())
+            else {
+                out.detail = Some(format!(
+                    "clip #{id}: a keyed crop needs the asset's frame size"
+                ));
+                return out;
+            };
+            let (sw, sh) = (f64::from(source.0), f64::from(source.1));
             for window in windows {
-                // The pass crops and places the window on the source canvas;
-                // the render then maps that canvas onto the output with the
-                // report's fit. Stretch keeps the percentage window; contain
-                // converts it to source pixels and projects it through the
-                // same letterbox pad as a static effect box.
-                let (left, top, right, bottom) = match fit {
-                    Fit::Stretch => (window.x, window.y, window.x + window.w, window.y + window.h),
-                    Fit::Contain => {
-                        let Some(source) = ctx
-                            .project
-                            .asset(clip.asset)
-                            .and_then(|asset| asset.video_size())
-                        else {
-                            out.detail = Some(format!(
-                                "clip #{id}: a keyed crop under contain needs the asset's frame size"
-                            ));
-                            return out;
-                        };
-                        let (sw, sh) = (f64::from(source.0), f64::from(source.1));
-                        let Some(projected) = canvas_box(
-                            fit,
-                            ctx.report.canvas.as_ref(),
-                            source,
-                            window.x * sw / 100.0,
-                            window.y * sh / 100.0,
-                            window.w * sw / 100.0,
-                            window.h * sh / 100.0,
-                        ) else {
-                            out.detail =
-                                Some(format!("clip #{id}: report carries no canvas; re-export"));
-                            return out;
-                        };
-                        projected
-                    }
-                    Fit::Cover => unreachable!("cover returns before the run loop"),
+                let (pw, ph, _, _) = window_pixels(source, window.x, window.y, window.w, window.h);
+                let Some(projected) = canvas_box(
+                    fit,
+                    ctx.report.canvas.as_ref(),
+                    source,
+                    window.x * sw / 100.0,
+                    window.y * sh / 100.0,
+                    pw as f64,
+                    ph as f64,
+                ) else {
+                    out.detail = Some(format!("clip #{id}: report carries no canvas; re-export"));
+                    return out;
                 };
-                if left < margin || top < margin || right > limit || bottom > limit {
+                if projected.left + projected.tol_x < margin
+                    || projected.top + projected.tol_y < margin
+                    || projected.right - projected.tol_x > limit
+                    || projected.bottom - projected.tol_y > limit
+                {
                     return failed(
                         out,
                         format!(
-                            "clip #{id} crop leaves the {margin}% margin: x {left:.1}, y {top:.1}, w {:.1}, h {:.1}",
-                            right - left,
-                            bottom - top
+                            "clip #{id} crop leaves the {margin}% margin: x {:.1}, y {:.1}, w {:.1}, h {:.1}",
+                            projected.left,
+                            projected.top,
+                            projected.right - projected.left,
+                            projected.bottom - projected.top
                         ),
                     );
                 }
@@ -168,7 +169,7 @@ pub(super) fn check_work_in_frame(
         let (x, y, w, h) = geometry.visible();
         // The geometry tracker works in source pixels; `canvas_box` maps that
         // box through the render's fit, so contain adds the letterbox pad.
-        let Some((left, top, right, bottom)) = canvas_box(
+        let Some(projected) = canvas_box(
             fit,
             ctx.report.canvas.as_ref(),
             source,
@@ -180,13 +181,22 @@ pub(super) fn check_work_in_frame(
             out.detail = Some(format!("clip #{id}: report carries no canvas; re-export"));
             return out;
         };
-        if left < margin || top < margin || right > limit || bottom > limit {
+        // Static geometry is exact integer pixels under stretch/contain; the
+        // one-pixel slack is only for the keyed branch's fractional x/y.
+        let (tol_x, tol_y) = (0.0, 0.0);
+        if projected.left + tol_x < margin
+            || projected.top + tol_y < margin
+            || projected.right - tol_x > limit
+            || projected.bottom - tol_y > limit
+        {
             return failed(
                 out,
                 format!(
-                    "clip #{id} picture leaves the {margin}% margin: x {left:.1}, y {top:.1}, w {:.1}, h {:.1}",
-                    right - left,
-                    bottom - top
+                    "clip #{id} picture leaves the {margin}% margin: x {:.1}, y {:.1}, w {:.1}, h {:.1}",
+                    projected.left,
+                    projected.top,
+                    projected.right - projected.left,
+                    projected.bottom - projected.top
                 ),
             );
         }
@@ -194,13 +204,25 @@ pub(super) fn check_work_in_frame(
     passed(out)
 }
 
-/// A source-pixel box as `(left, top, right, bottom)` percentages of the
-/// canvas the render produced.
+/// A source-pixel box as percentages of the canvas the render produced.
+struct CanvasBox {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    /// One source pixel as a horizontal canvas percentage: the slack a check
+    /// must allow for the renderer's fractional x/rounding and edge clamp.
+    tol_x: f64,
+    /// The vertical counterpart of [`CanvasBox::tol_x`].
+    tol_y: f64,
+}
+
+/// Map a source-pixel box onto the canvas the render produced.
 ///
 /// `stretch` maps the source box straight across; `contain` scales the whole
 /// source into the canvas and pads it, so the delivered box includes the
-/// letterbox. `cover` never reaches here (the gate refuses it), and a
-/// `contain` report without a canvas returns `None` so the caller can answer
+/// letterbox. `cover` never reaches here yet (the gate refuses it). A fit that
+/// needs the canvas without one returns `None` so the caller can answer
 /// "re-export" instead of guessing.
 fn canvas_box(
     fit: Fit,
@@ -210,27 +232,33 @@ fn canvas_box(
     y: f64,
     w: f64,
     h: f64,
-) -> Option<(f64, f64, f64, f64)> {
+) -> Option<CanvasBox> {
     let (sw, sh) = (f64::from(source.0), f64::from(source.1));
     match fit {
-        Fit::Stretch => Some((
-            x * 100.0 / sw,
-            y * 100.0 / sh,
-            (x + w) * 100.0 / sw,
-            (y + h) * 100.0 / sh,
-        )),
+        Fit::Stretch => Some(CanvasBox {
+            left: x * 100.0 / sw,
+            top: y * 100.0 / sh,
+            right: (x + w) * 100.0 / sw,
+            bottom: (y + h) * 100.0 / sh,
+            // One source pixel is 1/sw of the canvas width under stretch.
+            tol_x: 100.0 / sw,
+            tol_y: 100.0 / sh,
+        }),
         Fit::Contain => {
             let canvas = canvas?;
             let (cw, ch) = (f64::from(canvas.width), f64::from(canvas.height));
             let scale = (cw / sw).min(ch / sh);
             let ox = (cw - sw * scale) / 2.0;
             let oy = (ch - sh * scale) / 2.0;
-            Some((
-                (ox + x * scale) * 100.0 / cw,
-                (oy + y * scale) * 100.0 / ch,
-                (ox + (x + w) * scale) * 100.0 / cw,
-                (oy + (y + h) * scale) * 100.0 / ch,
-            ))
+            Some(CanvasBox {
+                left: (ox + x * scale) * 100.0 / cw,
+                top: (oy + y * scale) * 100.0 / ch,
+                right: (ox + (x + w) * scale) * 100.0 / cw,
+                bottom: (oy + (y + h) * scale) * 100.0 / ch,
+                // The source pixel is scaled, then measured on the canvas.
+                tol_x: scale * 100.0 / cw,
+                tol_y: scale * 100.0 / ch,
+            })
         }
         Fit::Cover => unreachable!("cover returns before the run loop"),
     }
