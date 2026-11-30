@@ -410,6 +410,45 @@ pub(super) fn keyed_passes(
     passes
 }
 
+/// The one keyed-crop size quantizer: round `value` down to an even pixel count
+/// in `2..=max`, clamped so a crop is never zero, odd, or wider than `max`.
+///
+/// The exporter emits these pixels in `crop=pw:ph`; the CV checks read the same
+/// helper, so a judged window cannot drift from the rendered one by a rounding
+/// rule. `max` is the room left from the window's x/y (usually `source - px`),
+/// so an even value is also trimmed back to an even bound.
+pub fn even(value: i64, max: i64) -> i64 {
+    let value = value.clamp(2, max.max(2));
+    let even = value & !1;
+    even.max(2).min(max & !1).max(2)
+}
+
+/// A keyed window's rendered pixel rectangle on its source canvas:
+/// `(width, height, x, y)`.
+///
+/// x/y are the authored fractional percentages rounded to the nearest source
+/// pixel, then clamped to keep at least two pixels of travel and forced even;
+/// width/height go through [`even`] with the room left from `x`/`y`. The
+/// filter graph emits `crop=pw:ph:x:y` with the moving x/y kept fractional and
+/// rounded per frame, while a CV check samples the authored fractional x/y —
+/// so a check comparing a window must allow one source pixel of slack on each
+/// edge. Width/height have no such slack: use `pw`/`ph` here, never the
+/// authored percentages.
+pub fn window_pixels(
+    canvas: (u32, u32),
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+) -> (i64, i64, i64, i64) {
+    let (cw, ch) = (canvas.0 as i64, canvas.1 as i64);
+    let px = ((cw as f64 * x / 100.0).round() as i64).clamp(0, cw - 2) & !1;
+    let py = ((ch as f64 * y / 100.0).round() as i64).clamp(0, ch - 2) & !1;
+    let pw = even((cw as f64 * w / 100.0).round() as i64, cw - px);
+    let ph = even((ch as f64 * h / 100.0).round() as i64, ch - py);
+    (pw, ph, px, py)
+}
+
 /// Pull a sampled window inside the frame on both axes. A pass keeps the
 /// starting key's size while x/y interpolate toward a differently sized next
 /// key, so the sampled rectangle can overhang the canvas; writing that window
