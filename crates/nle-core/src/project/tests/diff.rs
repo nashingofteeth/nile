@@ -53,3 +53,16 @@ fn project_diff_reports_audio_settings() {
     assert!(diff.sequences[0].tracks.is_empty());
     assert!(!diff.is_empty());
 }
+
+#[test]
+fn project_diff_reports_fit() {
+    let before = sample_project();
+    let mut after = before.clone();
+    after.fit = crate::Fit::Cover;
+    let diff = before.diff(&after);
+    assert!(
+        diff.sequences[0].settings_changed,
+        "fit is a sequence setting"
+    );
+    assert!(diff.sequences[0].tracks.is_empty());
+}

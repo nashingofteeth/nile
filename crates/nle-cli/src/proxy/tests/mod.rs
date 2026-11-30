@@ -52,6 +52,10 @@ fn needs_proxy_only_for_what_edl_cant_express() {
         cl.speed = Seconds::new(1, 2);
     }
     assert!(needs_proxy(&p, &s), "speed is rendered");
+    // A non-stretch fit changes the framing, so `edl://` cannot express it.
+    let mut fitted = Project::new();
+    fitted.fit = nle_core::Fit::Contain;
+    assert!(needs_proxy(&fitted, &clip()), "fit is rendered");
     assert!(needs_proxy(
         &p,
         &Segment::Transition(Transition {
@@ -463,6 +467,13 @@ fn proxy_hash_tracks_the_segment() {
         proxy_hash(&p30, &a, 320, 240),
         "frame rate is part of the key"
     );
+    let mut pfit = Project::new();
+    pfit.fit = nle_core::Fit::Cover;
+    assert_ne!(
+        ha,
+        proxy_hash(&pfit, &a, 320, 240),
+        "fit is part of the key"
+    );
 }
 
 /// The export bakes the sequence's audio post into the render, so the key
@@ -528,6 +539,10 @@ fn span_hash_includes_audio_post_settings() {
     let mut fade_out = p.clone();
     fade_out.audio.fade_out = Seconds::new(1, 4);
     assert_ne!(span(&fade_out), plain, "fade-out is part of the key");
+
+    let mut fit = p.clone();
+    fit.fit = nle_core::Fit::Contain;
+    assert_ne!(span(&fit), plain, "fit is part of the key");
 }
 
 /// Write a cache entry of `len` bytes and stamp it `age` before `now`.

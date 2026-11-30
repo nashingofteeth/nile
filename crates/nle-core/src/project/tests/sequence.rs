@@ -52,7 +52,7 @@ fn last_frame_falls_back_to_the_end_when_the_inset_is_unrepresentable() {
 
 #[test]
 fn a_new_project_has_one_root_sequence() {
-    assert_eq!(PROJECT_VERSION, 21);
+    assert_eq!(PROJECT_VERSION, 22);
     let p = Project::new();
     assert_eq!(p.revision, 0);
     assert_eq!(p.sequences.len(), 1);
@@ -242,6 +242,46 @@ fn a_regeneration_without_a_recorded_preset_tracks_the_source_tier() {
         p.sequence(id).unwrap().export_preset,
         ExportPreset::Preview,
         "without a recorded preset the copy tracks the source"
+    );
+}
+
+#[test]
+fn a_derive_copies_or_records_a_fit_and_regeneration_follows_it() {
+    let mut p = sample_project();
+    p.fps = Some(Seconds::from_integer(30));
+    p.sequence_mut(1).unwrap().fit = crate::Fit::Contain;
+    let copy = p.derive_sequence(1, "Copy", None, None).expect("derive");
+    assert_eq!(p.sequence(copy).unwrap().fit, crate::Fit::Contain);
+    assert_eq!(
+        p.sequence(copy).unwrap().origin,
+        SequenceOrigin::Derived {
+            from: 1,
+            spec: serde_json::json!({ "kind": "copy" }),
+        },
+        "an inherited fit is absence, not a recorded value"
+    );
+    let cover = p
+        .derive_sequence_with_fit(1, "Cover", None, None, None, Some(crate::Fit::Cover))
+        .expect("derive with fit");
+    assert_eq!(p.sequence(cover).unwrap().fit, crate::Fit::Cover);
+    assert_eq!(
+        p.sequence(cover).unwrap().origin,
+        SequenceOrigin::Derived {
+            from: 1,
+            spec: serde_json::json!({ "kind": "copy", "fit": "cover" }),
+        }
+    );
+
+    // The source changes after the snapshot: the inherited copy follows it,
+    // the explicit override does not.
+    p.sequence_mut(1).unwrap().fit = crate::Fit::Stretch;
+    p.regenerate_sequence(copy, false).expect("regenerate");
+    assert_eq!(p.sequence(copy).unwrap().fit, crate::Fit::Stretch);
+    p.regenerate_sequence(cover, false).expect("regenerate");
+    assert_eq!(
+        p.sequence(cover).unwrap().fit,
+        crate::Fit::Cover,
+        "the recorded override survives a source change"
     );
 }
 

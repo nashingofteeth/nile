@@ -334,6 +334,24 @@ fn setting_an_export_preset_bumps_once_and_a_no_op_changes_nothing() {
 }
 
 #[test]
+fn setting_a_fit_bumps_once_and_is_not_undoable() {
+    let mut doc = document();
+    let revision = doc.revision();
+    let edits = doc.active_sequence().manual_edits;
+    assert_eq!(doc.active_sequence().fit, crate::Fit::Stretch);
+    let desc = doc.set_fit(1, crate::Fit::Cover).expect("set fit");
+    assert!(desc.contains("fit cover"), "{desc}");
+    assert_eq!(doc.active_sequence().fit, crate::Fit::Cover);
+    assert_eq!(doc.revision(), revision + 1);
+    assert_eq!(doc.active_sequence().manual_edits, edits + 1);
+    assert_eq!(doc.depth(), 0, "a settings write is not an undo entry");
+
+    doc.set_fit(1, crate::Fit::Cover).expect("same fit");
+    assert_eq!(doc.revision(), revision + 1, "the no-op did not bump");
+    assert_eq!(doc.active_sequence().manual_edits, edits + 1);
+}
+
+#[test]
 fn filling_the_sequence_settings_bumps_the_revision_once() {
     let mut doc = Document::new(Project::new());
     let before = doc.revision();

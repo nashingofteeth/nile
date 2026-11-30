@@ -365,3 +365,51 @@ fn a_transition_side_applies_the_neighbours_effects() {
         "once on the clip, once on the transition side:\n{g}"
     );
 }
+
+/// A keyed crop defines its own framing; the sequence fit is not applied on
+/// top of the crop window (the docs state the stretch for a differing aspect).
+#[test]
+fn a_keyed_crop_ignores_the_sequence_fit() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("4", 320, 180, "30/1", false),
+        )
+        .expect("asset");
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+    clip.effects = vec![Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![
+            CropKey {
+                at: Seconds::from_integer(0),
+                x: 0.0,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+            },
+            CropKey {
+                at: Seconds::from_integer(1),
+                x: 20.0,
+                y: 0.0,
+                w: 70.0,
+                h: 50.0,
+            },
+        ],
+    }];
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+    p.fit = nle_core::Fit::Contain;
+    let graph = compile_export(&p).unwrap().graph;
+    assert!(
+        !graph.contains("force_original_aspect_ratio"),
+        "the keyed window is the framing: {graph}"
+    );
+}

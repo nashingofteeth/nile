@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use nle_core::format_seconds;
 use nle_core::timeline::{Effect, Segment, TrackKind, TransitionKind, TransitionSource};
-use nle_core::{Project, Seconds};
+use nle_core::{Fit, Project, Seconds};
 
 use super::CompileError;
 use super::ExportPlan;
@@ -22,6 +22,25 @@ use super::filter::{
     video_setpts,
 };
 use super::keyed::{keyed_crop, keyed_crop_video};
+
+/// The step that maps a clip layer onto the canvas.
+///
+/// `Stretch` is the historical `scale=w:h` and stays byte-identical.
+/// `Contain` pads (transparent on an upper layer, so it does not occlude the
+/// tracks below); `Cover` scales up and centre-crops.
+fn fit_chain(w: u32, h: u32, fit: Fit, transparent: bool) -> String {
+    match fit {
+        Fit::Stretch => format!("scale={w}:{h}"),
+        Fit::Contain => format!(
+            "scale={w}:{h}:force_original_aspect_ratio=decrease,\
+             pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={}",
+            if transparent { "black@0.0" } else { "black" }
+        ),
+        Fit::Cover => {
+            format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}")
+        }
+    }
+}
 
 /// One flattened segment for the filter graph.
 enum Piece {
@@ -62,6 +81,7 @@ pub(super) fn compile_single_video(project: &Project) -> Result<ExportPlan, Comp
     let settings = project.video.as_ref().ok_or(CompileError::NoSize)?;
     let (w, h) = (settings.width, settings.height);
     let fps_s = format!("{}/{}", fps.numer(), fps.denom());
+    let scale = fit_chain(w, h, project.fit, false);
 
     let mut pieces: Vec<Piece> = Vec::new();
     let mut input_of: HashMap<u32, usize> = HashMap::new();
@@ -142,7 +162,7 @@ pub(super) fn compile_single_video(project: &Project) -> Result<ExportPlan, Comp
                 } else {
                     graph.push_str(&format!(
                         "[{input}:v]trim=start={src_start}:duration={src_dur},{setpts},{effects}\
-                         scale={w}:{h},setsar=1,fps={fps_s},format=yuv420p[v{i}];\n",
+                         {scale},setsar=1,fps={fps_s},format=yuv420p[v{i}];\n",
                         setpts = video_setpts(speed),
                     ));
                 }
@@ -247,6 +267,7 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
         let is_video = track.kind == TrackKind::Video;
         // Upper video layers are transparent where they have no clip.
         let transparent = is_video && Some(ti) != base_video;
+        let scale = fit_chain(w, h, project.fit, transparent);
         let mut v_labels: Vec<String> = Vec::new();
         let mut a_labels: Vec<String> = Vec::new();
         let mut idx = 0usize;
@@ -306,7 +327,7 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
                                 let fx = effect_chain(effects, asset, (w, h))?;
                                 graph.push_str(&format!(
                                     "[{input}:v]trim=start={src_start}:duration={src_dur},\
-                                     {setpts},{fx}scale={w}:{h},setsar=1,fps={fps_s},\
+                                     {setpts},{fx}{scale},setsar=1,fps={fps_s},\
                                      format=yuva420p[{v}];\n",
                                     setpts = video_setpts(&speed)
                                 ));
@@ -382,7 +403,7 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
                         } else {
                             graph.push_str(&format!(
                                 "[{input}:v]trim=start={src_start}:duration={src_dur},{setpts},{effects}\
-                                 scale={w}:{h},setsar=1,fps={fps_s},format=yuva420p[v{ti}_{idx}];\n",
+                                 {scale},setsar=1,fps={fps_s},format=yuva420p[v{ti}_{idx}];\n",
                                 setpts = video_setpts(&c.speed),
                                 effects = clip_effects(c, asset, (w, h))?,
                             ));

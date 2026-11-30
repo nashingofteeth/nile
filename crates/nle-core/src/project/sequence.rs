@@ -6,7 +6,7 @@
 //! itself lives in `crate::timeline`.
 
 use super::id::{next_id, take_id};
-use super::{PROJECT_VERSION, Project, ProjectError, Sequence, SequenceOrigin, VideoSettings};
+use super::{Fit, PROJECT_VERSION, Project, ProjectError, Sequence, SequenceOrigin, VideoSettings};
 use crate::annotation::{Annotation, AnnotationKind};
 use crate::jobs::ExportPreset;
 use crate::time::{Seconds, grid_time, parse_rate, secs_f64};
@@ -128,11 +128,24 @@ impl Project {
         video: Option<VideoSettings>,
         preset: Option<ExportPreset>,
     ) -> Result<u32, ProjectError> {
+        self.add_sequence_with_fit(name, fps, video, preset, None)
+    }
+
+    /// Add an empty sequence with an explicit default export tier and fit.
+    pub fn add_sequence_with_fit(
+        &mut self,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
+        fit: Option<Fit>,
+    ) -> Result<u32, ProjectError> {
         let id = self.next_sequence_id()?;
         let mut sequence = Sequence::new(id, name);
         sequence.fps = fps;
         sequence.video = video;
         sequence.export_preset = preset.unwrap_or_default();
+        sequence.fit = fit.unwrap_or_default();
         self.sequences.push(sequence);
         Ok(id)
     }
@@ -167,6 +180,21 @@ impl Project {
         video: Option<VideoSettings>,
         preset: Option<ExportPreset>,
     ) -> Result<u32, ProjectError> {
+        self.derive_sequence_with_fit(from, name, fps, video, preset, None)
+    }
+
+    /// Like [`derive_sequence_with_preset`](Self::derive_sequence_with_preset),
+    /// with a fit override. `None` copies the source's fit; `Some` records the
+    /// caller's choice in the derive spec so regeneration keeps it.
+    pub fn derive_sequence_with_fit(
+        &mut self,
+        from: u32,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+        preset: Option<ExportPreset>,
+        fit: Option<Fit>,
+    ) -> Result<u32, ProjectError> {
         let source = self
             .sequence(from)
             .cloned()
@@ -191,6 +219,9 @@ impl Project {
         if let Some(preset) = preset {
             spec["preset"] = serde_json::to_value(preset).expect("an ExportPreset serialises");
         }
+        if let Some(fit) = fit {
+            spec["fit"] = serde_json::to_value(fit).expect("a Fit serialises");
+        }
         // Fresh expectation ids must be known before the sequence is pushed:
         // an exhausted annotation id space refuses the whole derive instead
         // of leaving a half-added sequence behind.
@@ -202,6 +233,7 @@ impl Project {
         sequence.timeline = source.timeline;
         sequence.audio = source.audio;
         sequence.export_preset = preset.unwrap_or(source.export_preset);
+        sequence.fit = fit.unwrap_or(source.fit);
         // Sequence::new already has manual_edits = 0 and playhead = 0: a
         // derived sequence starts at its own head, not the source's cursor.
         self.sequences.push(sequence);
@@ -258,7 +290,12 @@ impl Project {
             .sequence(from)
             .cloned()
             .ok_or(ProjectError::SequenceNotFound(from))?;
-        let DeriveOverrides { fps, video, preset } = derive_overrides(id, &spec)?;
+        let DeriveOverrides {
+            fps,
+            video,
+            preset,
+            fit,
+        } = derive_overrides(id, &spec)?;
         if fps.is_some_and(|fps| fps <= Seconds::from_integer(0)) {
             return Err(ProjectError::NonPositiveFps(id));
         }
@@ -280,6 +317,7 @@ impl Project {
         target.video = video.or(source.video);
         target.audio = source.audio;
         target.export_preset = preset.unwrap_or(source.export_preset);
+        target.fit = fit.unwrap_or(source.fit);
         target.manual_edits = 0;
         target.playhead = target.playhead.min(target.last_frame());
         let name = target.name.clone();
@@ -327,6 +365,17 @@ impl Project {
             copied.push(annotation);
         }
         Ok(copied)
+    }
+
+    /// Set a sequence's fit. Returns `false` when it already had it, so a
+    /// no-op cannot bump the revision or manual-edit count.
+    pub fn set_fit(&mut self, id: u32, fit: Fit) -> Result<bool, ProjectError> {
+        let sequence = self
+            .sequence_mut(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?;
+        let changed = sequence.fit != fit;
+        sequence.fit = fit;
+        Ok(changed)
     }
 
     /// Set a sequence's default export tier. Returns `false` when it already
@@ -391,6 +440,7 @@ struct DeriveOverrides {
     fps: Option<Seconds>,
     video: Option<VideoSettings>,
     preset: Option<ExportPreset>,
+    fit: Option<Fit>,
 }
 
 /// Read a derive spec's explicit overrides.
@@ -406,7 +456,7 @@ fn derive_overrides(id: u32, spec: &serde_json::Value) -> Result<DeriveOverrides
     })?;
     // A key this code does not read is a typo or a newer file, not something
     // to ignore: ignoring `"presett"` would silently drop the caller's choice.
-    const KNOWN: [&str; 4] = ["kind", "fps", "video", "preset"];
+    const KNOWN: [&str; 5] = ["kind", "fps", "video", "preset", "fit"];
     if let Some(key) = spec.keys().find(|key| !KNOWN.contains(&key.as_str())) {
         return Err(ProjectError::SequenceSpec(
             id,
@@ -448,5 +498,17 @@ fn derive_overrides(id: u32, spec: &serde_json::Value) -> Result<DeriveOverrides
                 .map_err(|e| ProjectError::SequenceSpec(id, format!("invalid preset: {e}")))
         })
         .transpose()?;
-    Ok(DeriveOverrides { fps, video, preset })
+    let fit: Option<Fit> = spec
+        .get("fit")
+        .map(|value| {
+            serde_json::from_value(value.clone())
+                .map_err(|e| ProjectError::SequenceSpec(id, format!("invalid fit: {e}")))
+        })
+        .transpose()?;
+    Ok(DeriveOverrides {
+        fps,
+        video,
+        preset,
+        fit,
+    })
 }

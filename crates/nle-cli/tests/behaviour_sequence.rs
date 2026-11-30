@@ -532,3 +532,50 @@ fn sequence_canvas_presets_name_the_size() {
     ]);
     assert_eq!(conflict.status.code(), Some(2), "{}", merged(&conflict));
 }
+
+#[test]
+fn sequence_fit_round_trips_and_derives() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["sequence", "add", "Vertical", "--fit", "contain"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let vertical = project["sequences"]
+        .as_array()
+        .expect("sequences")
+        .iter()
+        .find(|seq| seq["name"] == "Vertical")
+        .expect("Vertical");
+    assert_eq!(vertical["fit"], "contain", "the add flag reaches the model");
+
+    s.ok(&["sequence", "fit", "2", "cover"]);
+
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let sequences = project["sequences"].as_array().expect("sequences");
+    let vertical = sequences
+        .iter()
+        .find(|seq| seq["name"] == "Vertical")
+        .expect("Vertical");
+    assert_eq!(vertical["fit"], "cover");
+
+    s.ok(&[
+        "sequence", "derive", "--from", "1", "--name", "Copy", "--fit", "contain",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let copy = project["sequences"]
+        .as_array()
+        .expect("sequences")
+        .iter()
+        .find(|seq| seq["name"] == "Copy")
+        .expect("Copy");
+    assert_eq!(copy["fit"], "contain");
+    assert_eq!(
+        copy["origin"]["Derived"]["spec"]["fit"], "contain",
+        "an explicit derive fit is recorded for regeneration"
+    );
+
+    let bad = s.run(&["sequence", "fit", "1", "zoom"]);
+    assert_eq!(bad.status.code(), Some(2), "{}", merged(&bad));
+}

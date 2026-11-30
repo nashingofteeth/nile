@@ -287,3 +287,47 @@ fn transition_composes_with_xfade_and_acrossfade() {
     assert!(g.contains("acrossfade=d="), "{g}");
     assert_eq!(plan.duration, Seconds::from_integer(5), "clip|trans|clip");
 }
+
+#[test]
+fn fit_modes_map_layers_to_the_canvas() {
+    let mut p = project_with_two_clips();
+    let g = compile_export(&p).unwrap().graph;
+    assert!(g.contains("scale=1920:1080,setsar=1"), "{g}");
+    assert!(!g.contains("force_original_aspect_ratio"), "{g}");
+
+    p.fit = nle_core::Fit::Contain;
+    let g = compile_export(&p).unwrap().graph;
+    assert!(
+        g.contains(
+            "scale=1920:1080:force_original_aspect_ratio=decrease,\
+             pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black"
+        ),
+        "{g}"
+    );
+
+    p.fit = nle_core::Fit::Cover;
+    let g = compile_export(&p).unwrap().graph;
+    assert!(
+        g.contains("scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080"),
+        "{g}"
+    );
+
+    // An upper video layer pads transparent, so a letterboxed overlay does
+    // not occlude the tracks below it.
+    p.fit = nle_core::Fit::Contain;
+    let asset = p.media[0].id;
+    let ti = p.timeline.add_track(TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![Segment::Clip(Clip {
+        id: 90,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(2),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let g = compile_export(&p).unwrap().graph;
+    assert!(
+        g.contains("color=black@0.0"),
+        "an overlay's contain pad must be transparent: {g}"
+    );
+}

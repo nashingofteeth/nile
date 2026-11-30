@@ -1,6 +1,6 @@
 use crate::cmd::export::QualityPreset;
 use clap::Subcommand;
-use nle_core::CanvasPreset;
+use nle_core::{CanvasPreset, Fit};
 
 /// Sequence subcommands.
 #[derive(Debug, Subcommand)]
@@ -23,6 +23,9 @@ pub(crate) enum SequenceCmd {
         /// Output frame rate (e.g. 30000/1001, 29.97, 24)
         #[arg(long, value_name = "RATE")]
         fps: Option<String>,
+        /// How clips fit the canvas: stretch, contain, cover
+        #[arg(long, value_name = "FIT")]
+        fit: Option<Fit>,
         /// Default export tier: preview, balanced, max
         #[arg(long, value_enum)]
         preset: Option<QualityPreset>,
@@ -44,9 +47,19 @@ pub(crate) enum SequenceCmd {
         /// Output frame rate (default: copy the source)
         #[arg(long, value_name = "RATE")]
         fps: Option<String>,
+        /// How clips fit the canvas (default: copy the source)
+        #[arg(long, value_name = "FIT")]
+        fit: Option<Fit>,
         /// Default export tier (default: copy the source)
         #[arg(long, value_enum)]
         preset: Option<QualityPreset>,
+    },
+    /// Set a sequence's fit mode
+    Fit {
+        /// Sequence id (from `nile sequence ls`)
+        id: u32,
+        /// Fit mode: stretch, contain, cover
+        fit: Fit,
     },
     /// Set a sequence's default export tier
     Preset {

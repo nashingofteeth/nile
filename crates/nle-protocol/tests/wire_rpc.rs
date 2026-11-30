@@ -8,10 +8,11 @@ use std::path::PathBuf;
 
 use common::{Fake, exchange, responses, summary};
 use nle_core::jobs::{ExportPreset, JobExport};
-use nle_core::{Action, AudioSettings, CanvasPreset, ProjectDiff, Seconds};
+use nle_core::{Action, AudioSettings, CanvasPreset, Fit, ProjectDiff, Seconds};
 use nle_protocol::{
     Call, Client, ClientError, Handler, INTERNAL_ERROR, Id, Outcome, PROTOCOL_VERSION, Preview,
-    REVISION_CONFLICT, Reply, Response, RevisionConflict, RpcError, SequenceSummary,
+    REVISION_CONFLICT, Reply, Response, RevisionConflict, RpcError, SequenceSettings,
+    SequenceSummary,
 };
 
 #[test]
@@ -195,6 +196,7 @@ fn typed_sequence_helpers_match_their_calls() {
             fps: Some(Seconds::from_integer(30)),
             video: None,
             canvas: None,
+            fit: None,
             preset: None,
         },
     );
@@ -214,6 +216,7 @@ fn typed_sequence_helpers_match_their_calls() {
             fps: None,
             video: None,
             canvas: None,
+            fit: None,
             preset: None,
         },
     );
@@ -351,6 +354,7 @@ fn typed_canvas_helpers_send_the_preset() {
             fps: None,
             video: None,
             canvas: Some(CanvasPreset::Portrait9x16),
+            fit: None,
             preset: None,
         },
     );
@@ -377,6 +381,7 @@ fn typed_canvas_helpers_send_the_preset() {
             fps: None,
             video: None,
             canvas: Some(CanvasPreset::Portrait4x5),
+            fit: None,
             preset: None,
         },
     );
@@ -389,4 +394,64 @@ fn typed_canvas_helpers_send_the_preset() {
     let request: serde_json::Value = serde_json::from_slice(&sent).expect("derive request");
     assert_eq!(request["method"], "sequence.derive");
     assert_eq!(request["params"]["canvas"], "4x5");
+}
+
+#[test]
+fn typed_settings_helpers_send_fit() {
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::SequenceAdd {
+            base_revision: 7,
+            name: "Vertical".into(),
+            fps: None,
+            video: None,
+            canvas: None,
+            fit: Some(Fit::Contain),
+            preset: None,
+        },
+    );
+    let mut sent = Vec::new();
+    let mut client = Client::new(Cursor::new(output), &mut sent);
+    client
+        .add_sequence_with_settings(
+            7,
+            "Vertical",
+            SequenceSettings {
+                fit: Some(Fit::Contain),
+                ..Default::default()
+            },
+        )
+        .expect("add with fit");
+    let request: serde_json::Value = serde_json::from_slice(&sent).expect("request");
+    assert_eq!(request["params"]["fit"], "contain");
+    assert!(request["params"].get("canvas").is_none());
+
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::SequenceDerive {
+            base_revision: 7,
+            from: 1,
+            name: "Feed".into(),
+            fps: None,
+            video: None,
+            canvas: None,
+            fit: Some(Fit::Cover),
+            preset: None,
+        },
+    );
+    let mut sent = Vec::new();
+    let mut client = Client::new(Cursor::new(output), &mut sent);
+    client
+        .derive_sequence_with_settings(
+            7,
+            1,
+            "Feed",
+            SequenceSettings {
+                fit: Some(Fit::Cover),
+                ..Default::default()
+            },
+        )
+        .expect("derive with fit");
+    let request: serde_json::Value = serde_json::from_slice(&sent).expect("request");
+    assert_eq!(request["params"]["fit"], "cover");
 }

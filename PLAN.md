@@ -4,8 +4,8 @@ Project and command: **nile**. Status: **M5 shipped; post-M5 polish shipped;
 M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
 complete; structural pass complete** (module trees, docs lint, line budget,
-per-slice gate, fixture cache, monitor PSNR). **Chapter markers (project v21 /
-history v26) and derived-sequence regeneration shipped.** **Clipgen port is
+per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
+(project v22 / history v26) and derived-sequence regeneration shipped.** **Clipgen port is
 tabled** for the other-device handoff; see `docs/clipgen-port.md`. Async
 job-event push remains deferred. This file is the design/roadmap; the README
 is the user-facing how-to. Keep it in sync as milestones land.
@@ -48,7 +48,7 @@ nile (process)                       mpv window (child)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v21, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v22, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
@@ -501,6 +501,10 @@ shared by the TUI and agents — with no clipgen code present.
 - Canvas presets are named sizes (`16x9`, `9x16`, `1x1`, `4x5`, `4x3`) on
   `sequence add/derive --canvas`; like `video`, they set the output size and
   do not fit the content.
+- Sequence **fit** (`stretch`/`contain`/`cover`, project v22) maps each clip
+  layer to the canvas: contain pads (transparent on an overlay), cover
+  centre-crops. `sequence add/derive --fit`, `sequence fit ID FIT` and the
+  `sequence.fit` wire method; a non-stretch fit forces the monitor proxy.
 - Export takes a sequence; proxy/export caches key per sequence.
 - Landed: v16 projects with shared media, media groups and annotations, v23
   per-sequence histories with
@@ -672,7 +676,7 @@ shared by the TUI and agents — with no clipgen code present.
   `cache/analysis` and the bundled analyzer writes per-window RMS/peak
   (millionths of full scale, all channels aggregated) as an `audio_levels`
   product under `analysis/products/`; sidecar protocol 3 and a 250 000-window
-  sampling cap. Project v21/history v26. ML stays out of process and out of
+  sampling cap. Project v22/history v26. ML stays out of process and out of
   the Rust dependency graph.
 
 ### 7. Toolkit hooks (after the core)
@@ -783,9 +787,6 @@ existing renders in `fixtures/`.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
-- Canvas presets landed as named sizes; a **fit mode** (`contain`/`cover`)
-  that crops/scales the composite to the canvas is the follow-up (A2). Until
-  then, fit content with per-clip crop/scale effects.
 - `TrackChange.start_frame` is serialized but unused; a candidate for a later
   protocol/state cleanup.
 - Right-half post-cut crop parity: the re-based head is sampled in exact

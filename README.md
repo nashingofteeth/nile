@@ -133,15 +133,17 @@ frame rate, output size, playhead, audio post, default export preset and undo
 stack, sharing one media pool. The TUI edits the active sequence; the status
 row names it when there is more than one. `:sequence ls` lists them, `:sequence
 N` switches, and `:sequence add NAME [--width W --height H|--canvas P]
-[--fps RATE] [--preset TIER]` creates one. `:sequence derive --from N --name
-NAME [--size WxH|--canvas P] [--fps RATE] [--preset TIER]` (or `nile sequence
-derive …`) copies a
+[--fit F] [--fps RATE] [--preset TIER]` creates one. `:sequence derive --from N
+--name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset TIER]`
+(or `nile sequence derive …`) copies a
 sequence snapshot into a new sequence without switching; the copy keeps its
 own undo stack (starting empty), starts at 0, copies the source's
-expectations and default preset, and the optional `--size`/`--canvas`/`--fps`/
-`--preset` set its canvas, grid and tier. `--canvas 9x16` (also `16x9`, `1x1`,
-`4x5`, `4x3`) names the output size; it does not fit the content, so a true
-vertical deliverable still needs crop/scale effects. Once the source
+expectations and default preset, and the optional `--size`/`--canvas`/`--fit`/
+`--fps`/`--preset` set its canvas, framing, grid and tier. `--canvas 9x16`
+(also `16x9`, `1x1`, `4x5`, `4x3`) names the output size; `--fit
+stretch|contain|cover` decides how the picture meets it — stretch is the
+historical default, contain pads (transparent on an overlay), cover
+centre-crops. A non-stretch fit forces the monitor proxy. Once the source
 changes, `nile sequence regenerate ID [--force]` (`:sequence regenerate ID
 [--force]`) refreshes a derived sequence from it: the copy keeps its id, name,
 active flag and clamped playhead, and reapplies the fps/size/preset recorded
@@ -279,8 +281,9 @@ The `:` line is the CLI grammar, flag for flag:
 :effect rm [--index N]        :effect clear
 :undo / :redo                 :purge
 :track add video|audio        :track mute [N] / :track rm N
-:sequence [ls|N|use N]         :sequence add NAME [--width W --height H|--canvas P] [--fps RATE] [--preset T]
-:sequence derive --from N --name NAME [--size WxH|--canvas P] [--fps RATE] [--preset T]
+:sequence [ls|N|use N]         :sequence add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]
+:sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]
+:sequence fit ID FIT
 :sequence regenerate ID [--force]
 :sequence preset ID TIER      :sequence audio [--normalize [BOOL]] [--fade-in S --fade-out S]
 :media ls|rm                  :cache prune [--days N] [--dry-run]
@@ -372,11 +375,12 @@ nile track add video                      # overlay track
 nile track add audio                      # mixed on export
 nile track ls
 nile sequence ls                          # timelines, active marked with *
-nile sequence add Vertical --canvas 9x16 --fps 30 --preset max
-nile sequence derive --from 1 --name "Feed" --canvas 4x5 --fps 24
+nile sequence add Vertical --canvas 9x16 --fit cover --fps 30 --preset max
+nile sequence derive --from 1 --name "Feed" --canvas 4x5 --fit cover --fps 24
                                           # snapshot copy, own undo, not active
 nile sequence regenerate 2               # refresh the copy from #1's timeline
 nile sequence regenerate 2 --force       # same, discarding the copy's edits
+nile sequence fit 2 contain               # stretch|contain|cover
 nile sequence preset 2 preview            # its default export tier
 nile sequence use 2                       # edits, undo and export follow it
 nile sequence audio --normalize           # -16 LUFS / -1.5 dBTP on the mix

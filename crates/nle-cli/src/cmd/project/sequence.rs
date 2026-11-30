@@ -49,8 +49,13 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                 } else {
                     String::new()
                 };
+                let fit = if sequence.fit == nle_core::Fit::Stretch {
+                    String::new()
+                } else {
+                    format!(" · fit {}", sequence.fit.label())
+                };
                 say!(
-                    "{mark} #{:<2} {:<20} {fps:<12} {video:<11} {clips} clip(s) · preset {}{audio}{origin}{edits}",
+                    "{mark} #{:<2} {:<20} {fps:<12} {video:<11} {clips} clip(s) · preset {}{audio}{origin}{edits}{fit}",
                     sequence.id,
                     sequence.name,
                     sequence.export_preset.label()
@@ -63,6 +68,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             width,
             height,
             canvas,
+            fit,
             fps,
             preset,
         } => {
@@ -80,7 +86,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             let fps = fps.as_deref().map(parse_fps_arg).transpose()?;
             let mut doc = Document::new(Project::load(project_path)?);
             let id =
-                doc.add_sequence_with_preset(name.clone(), fps, video, preset.map(Into::into))?;
+                doc.add_sequence_with_fit(name.clone(), fps, video, preset.map(Into::into), *fit)?;
             doc.save(project_path)?;
             say!("✓ sequence #{id} {name} (not active — `nile sequence use {id}`)");
             Ok(())
@@ -90,6 +96,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             name,
             size,
             canvas,
+            fit,
             fps,
             preset,
         } => {
@@ -103,17 +110,25 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             };
             let fps = fps.as_deref().map(parse_fps_arg).transpose()?;
             let mut doc = Document::new(Project::load(project_path)?);
-            let id = doc.derive_sequence_with_preset(
+            let id = doc.derive_sequence_with_fit(
                 *from,
                 name.clone(),
                 fps,
                 video,
                 preset.map(Into::into),
+                *fit,
             )?;
             doc.save(project_path)?;
             say!(
                 "✓ sequence #{id} {name} (derived from #{from}, not active — `nile sequence use {id}`)"
             );
+            Ok(())
+        }
+        SequenceCmd::Fit { id, fit } => {
+            let mut doc = Document::new(Project::load(project_path)?);
+            let desc = doc.set_fit(*id, *fit)?;
+            doc.save(project_path)?;
+            say!("✓ {desc}");
             Ok(())
         }
         SequenceCmd::Preset { id, preset } => {

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use common::{Fake, all_calls, exchange, responses, summary};
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobState};
-use nle_core::{Action, AudioSettings, CanvasPreset, Seconds, VideoSettings};
+use nle_core::{Action, AudioSettings, CanvasPreset, Fit, Seconds, VideoSettings};
 use nle_protocol::{
     Call, Client, Event, INVALID_PARAMS, Id, JobPruneFailure, JobPruneReply, METHOD_NOT_FOUND,
     Reply, Request, Response, SequenceOriginSummary, SequenceSummary,
@@ -54,6 +54,7 @@ fn golden_sequence_calls_and_events() {
         fps: Some(Seconds::from_integer(30)),
         video: None,
         canvas: None,
+        fit: None,
         preset: None,
     };
     let request = Request::new(
@@ -80,6 +81,7 @@ fn golden_sequence_calls_and_events() {
             height: 1920,
         }),
         canvas: None,
+        fit: None,
         preset: None,
     };
     let request = Request::new(
@@ -164,6 +166,7 @@ fn golden_sequence_calls_and_events() {
         fps: None,
         video: None,
         canvas: None,
+        fit: None,
         preset: Some(ExportPreset::Max),
     };
     let params = with_preset.params().expect("params");
@@ -180,6 +183,7 @@ fn golden_sequence_calls_and_events() {
             fps: None,
             video: None,
             canvas: None,
+            fit: None,
             preset: None,
         }
     );
@@ -629,6 +633,7 @@ fn a_sequence_canvas_is_a_wire_preset_name() {
         fps: None,
         video: None,
         canvas: Some(CanvasPreset::Portrait9x16),
+        fit: None,
         preset: None,
     };
     let params = call.params().expect("params");
@@ -639,4 +644,28 @@ fn a_sequence_canvas_is_a_wire_preset_name() {
     let omitted =
         Call::decode("sequence.add", json!({"base_revision": 1, "name": "Plain"})).expect("decode");
     assert!(matches!(omitted, Call::SequenceAdd { canvas: None, .. }));
+}
+
+/// The fit is an additive summary field and a CAS call of its own.
+#[test]
+fn a_sequence_fit_round_trips_on_the_summary_and_call() {
+    let call = Call::SequenceFit {
+        base_revision: 1,
+        id: 2,
+        fit: Fit::Cover,
+    };
+    let params = call.params().expect("params");
+    assert_eq!(params["fit"], "cover");
+    assert_eq!(Call::decode(call.method(), params).expect("decode"), call);
+
+    let summary = SequenceSummary {
+        fit: Fit::Contain,
+        ..summary(1, "A")
+    };
+    let value = serde_json::to_value(&summary).expect("summary");
+    assert_eq!(value["fit"], "contain");
+    let mut old = value;
+    old.as_object_mut().expect("object").remove("fit");
+    let parsed: SequenceSummary = serde_json::from_value(old).expect("old summary");
+    assert_eq!(parsed.fit, Fit::Stretch);
 }

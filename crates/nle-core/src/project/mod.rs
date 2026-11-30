@@ -21,6 +21,7 @@ mod annotation;
 mod asset;
 mod canvas;
 mod diff;
+mod fit;
 mod group;
 mod id;
 mod io;
@@ -29,6 +30,7 @@ mod validate;
 
 pub use canvas::CanvasPreset;
 pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
+pub use fit::Fit;
 
 /// Project file format version. No migration path is kept (see
 /// README "Compatibility: none, by design"): old files are rejected,
@@ -46,8 +48,8 @@ pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 /// v18 adds per-sequence audio-post settings (loudness normalization and
 /// programme fades); v19 adds the subject-box analysis check payload;
 /// v20 adds the per-sequence default export preset; v21 adds an optional
-/// chapter title to marker annotations.
-pub const PROJECT_VERSION: u32 = 21;
+/// chapter title to marker annotations; v22 adds the sequence fit mode.
+pub const PROJECT_VERSION: u32 = 22;
 
 /// Everything that can make a project file or edit invalid.
 #[derive(Debug, Error)]
@@ -317,6 +319,10 @@ pub struct Sequence {
     /// `--preset` still wins; missing reads as balanced.
     #[serde(default)]
     pub export_preset: ExportPreset,
+    /// How clips are fitted to the output canvas. Missing reads as stretch,
+    /// the historical behaviour.
+    #[serde(default)]
+    pub fit: Fit,
     /// The stored playhead for this sequence.
     #[serde(default, with = "rational_ser")]
     pub playhead: Seconds,
@@ -336,6 +342,7 @@ impl Sequence {
             timeline: Timeline::new(),
             audio: AudioSettings::default(),
             export_preset: ExportPreset::default(),
+            fit: Fit::Stretch,
             playhead: Seconds::from_integer(0),
         }
     }

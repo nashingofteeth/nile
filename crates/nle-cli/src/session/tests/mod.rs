@@ -161,7 +161,7 @@ fn a_remote_session_round_trips_actions_and_sequences() {
     assert_eq!(session.project().playhead, nle_core::Seconds::new(1, 2));
 
     let second = session
-        .add_sequence_with_preset("Second", None, None, None)
+        .add_sequence_with_fit("Second", None, None, None, None)
         .unwrap();
     session.select_sequence(second).unwrap();
     assert_eq!(session.project().active_id(), second);
