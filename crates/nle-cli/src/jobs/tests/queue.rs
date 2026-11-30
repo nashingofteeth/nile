@@ -287,7 +287,19 @@ fn prune_removes_terminal_jobs_but_never_running_or_queued() {
     assert_eq!(queued.id, 3);
     let cancelled = queue.cancel(3).expect("cancel queued");
     assert_eq!(cancelled.state, JobState::Cancelled);
-    let _ = queue.take_events(); // drop the cancel notification
+    // A queued cancel is a terminal transition, so it is broadcast (a watcher
+    // on another connection must wake), not left in the calling reply only.
+    assert!(
+        queue.bus.take_buffered().iter().any(|event| matches!(
+            event,
+            Event::JobChanged {
+                id: 3,
+                state: JobState::Cancelled,
+                ..
+            }
+        )),
+        "the queued cancel is announced on the bus"
+    );
 
     // Only the cancelled (terminal) job is a candidate: #1 is running and
     // #2 is queued, so a keep of zero still spares them.

@@ -55,7 +55,7 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool) -> Result<()> {
     if stdio {
         let handler = build_handler(project_path)?;
         let bus = Arc::clone(&handler.bus);
-        let (sender, receiver) = std::sync::mpsc::channel();
+        let (sender, receiver) = std::sync::mpsc::sync_channel(events::WRITER_QUEUE);
         let writer =
             events::spawn_writer(io::stdout(), receiver).context("spawn the stdout writer")?;
         let id = bus.connect(sender.clone());

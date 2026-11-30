@@ -358,18 +358,26 @@ Worker and startup events go through one `EventBus`
 every live connection's writer thread as they happen; a client connected while
 the queue is idle sees `job.progress`/`job.changed` without issuing another
 call. Requests and events share one FIFO `Outgoing` channel per connection
-(`ChannelWriter` implements `Write`), so a reply and the worker's event cannot
-reorder relative to each other on the wire. With **no** connection registered
-the bus buffers, coalescing progress per id and keeping terminal events; the
-next `connect` flushes that backlog before new emissions. A failed write drops
-only that connection (its sender is pruned), so one dead client cannot suppress
-events for the rest. Request-path events (`job.cancel`/`remove`/`prune`) stay
-in `QueueState.events` and are returned on the calling connection's reply;
-another client sees the durable state via `job.list`/`job.get` rather than a
-re-broadcast. An error reply drops only those request events, so terminal state
-must always be read from the durable record. One writer thread per connection
-keeps stdout protocol-only; the reader thread keeps the partial-frame deadline
-and `serve.lock` semantics.
+(`ChannelWriter` implements `Write`), so a frame is never split: the reply's
+payload and newline are one channel item and a live event can only land before
+or after the complete line (a worker event may precede an unrelated reply;
+notifications have no reply ordering to preserve). With **no** connection
+registered the bus buffers, coalescing progress per id and keeping terminal
+events; the next `connect` flushes that backlog before new emissions. A failed
+write drops only that connection (its sender is pruned), so one dead client
+cannot suppress events for the rest. Each writer channel is bounded: a reader
+that stops draining it drops *progress* (advisory; `job.get` recovers the
+position) rather than growing the bus without bound, and a terminal event
+that cannot be enqueued is recovered from the durable record too. A terminal
+transition triggered by a call — a queued `job.cancel` — is broadcast, so a
+watcher on another connection exits instead of blocking forever.
+`remove`/`prune` leave the durable model unchanged for a live watcher (the
+record was already terminal), so those stay request-path events in
+`QueueState.events` and are returned on the calling connection's reply; another
+client sees the durable state via `job.list`/`job.get`. An error reply drops
+only those request events. One writer thread per connection keeps stdout
+protocol-only; the reader thread keeps the partial-frame deadline and
+`serve.lock` semantics.
 
 ## Transport
 

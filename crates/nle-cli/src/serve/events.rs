@@ -3,7 +3,7 @@
 //! A request/response handler writes its reply on the connection's own thread.
 //! A render worker, though, produces `job.progress`/`job.changed` while no call
 //! is in flight, so those events cannot ride a reply. The [`EventBus`] keeps a
-//! registered `mpsc::Sender` per live connection; the worker calls
+//! registered bounded `mpsc::SyncSender` per live connection; the worker calls
 //! [`EventBus::emit`] and every connection's writer thread drains its own
 //! receiver in FIFO order.
 //!
@@ -19,14 +19,24 @@
 //! are kept. The next [`EventBus::connect`] flushes the buffer before it starts
 //! receiving new emissions, so a client that connects after a job started still
 //! sees a starting state instead of silently missing it.
+//!
+//! Each connection's channel is bounded ([`WRITER_QUEUE`]): a reader that stops
+//! draining it makes the bus drop further events rather than grow for the life
+//! of the connection. Progress is advisory (`job.get` recovers the position)
+//! and the durable record is the source of truth for terminal state.
 
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use nle_protocol::Event;
+
+/// Bound on one connection's writer queue. A reader that stops draining it
+/// must not make the bus (or a long render) grow without bound; progress is
+/// advisory and is dropped first.
+pub(crate) const WRITER_QUEUE: usize = 256;
 
 /// One item on a connection's writer channel. The server sends reply bytes; the
 /// bus sends an event for the writer thread to encode as one NDJSON line.
@@ -42,7 +52,7 @@ pub(crate) enum Outgoing {
 /// there are none.
 #[derive(Default)]
 struct BusInner {
-    writers: Vec<(u64, Sender<Outgoing>)>,
+    writers: Vec<(u64, SyncSender<Outgoing>)>,
     buffered: Vec<Event>,
 }
 
@@ -94,21 +104,30 @@ impl EventBus {
             inner.buffered.push(event);
             return;
         }
-        inner
-            .writers
-            .retain(|(_, sender)| sender.send(Outgoing::Event(event.clone())).is_ok());
+        inner.writers.retain(|(_, sender)| {
+            match sender.try_send(Outgoing::Event(event.clone())) {
+                Ok(()) => true,
+                // A stalled reader: drop this event rather than queue forever.
+                // Progress is advisory (`job.get` recovers); a terminal event
+                // is recovered from the durable record too.
+                Err(TrySendError::Full(_)) => true,
+                Err(TrySendError::Disconnected(_)) => false,
+            }
+        });
     }
 
     /// Register a writer and return its connection id. Buffered events are
     /// flushed into it under the same lock, so a concurrent `emit` cannot slip
     /// ahead of the backlog.
-    pub(crate) fn connect(&self, sender: Sender<Outgoing>) -> u64 {
+    pub(crate) fn connect(&self, sender: SyncSender<Outgoing>) -> u64 {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let mut inner = self.lock();
         let buffered = std::mem::take(&mut inner.buffered);
         for event in buffered {
-            if sender.send(Outgoing::Event(event)).is_err() {
-                return id;
+            match sender.try_send(Outgoing::Event(event)) {
+                Ok(()) => {}
+                Err(TrySendError::Full(_)) => break,
+                Err(TrySendError::Disconnected(_)) => return id,
             }
         }
         inner.writers.push((id, sender));
@@ -160,12 +179,12 @@ impl EventBus {
 /// sends **one** `Outgoing::Bytes` per complete line. `flush` sends any
 /// trailing partial frame (the server always terminates with a newline).
 pub(crate) struct ChannelWriter {
-    sender: Sender<Outgoing>,
+    sender: SyncSender<Outgoing>,
     pending: Vec<u8>,
 }
 
 impl ChannelWriter {
-    pub(crate) fn new(sender: Sender<Outgoing>) -> Self {
+    pub(crate) fn new(sender: SyncSender<Outgoing>) -> Self {
         Self {
             sender,
             pending: Vec::new(),
@@ -242,7 +261,7 @@ pub(crate) fn new_bus() -> Arc<EventBus> {
 mod tests {
     use super::*;
     use nle_core::jobs::{JobProgress, JobState};
-    use std::sync::mpsc::channel;
+    use std::sync::mpsc::sync_channel;
 
     fn progress(id: u64, done: u64, total: u64) -> Event {
         Event::JobProgress {
@@ -261,7 +280,7 @@ mod tests {
     }
 
     fn connect(bus: &EventBus) -> (Receiver<Outgoing>, u64) {
-        let (tx, rx) = channel();
+        let (tx, rx) = sync_channel(WRITER_QUEUE);
         let id = bus.connect(tx);
         (rx, id)
     }
@@ -368,7 +387,7 @@ mod tests {
         }
 
         let bus = EventBus::new();
-        let (tx, rx) = channel();
+        let (tx, rx) = sync_channel(WRITER_QUEUE);
         let writer = spawn_writer(Sink(Arc::clone(&written)), rx).expect("writer");
         let id = bus.connect(tx.clone());
         tx.send(Outgoing::Bytes(b"{\"id\":1}\n".to_vec()))
@@ -385,8 +404,23 @@ mod tests {
     }
 
     #[test]
+    fn a_stalled_writer_does_not_grow_without_bound() {
+        let bus = EventBus::new();
+        let (tx, rx) = sync_channel(4);
+        let id = bus.connect(tx);
+        for done in 0..1000 {
+            bus.emit(progress(1, done, 1000));
+        }
+        // The reader is never drained: the writer queue stays capped and the
+        // bus drops the overflow instead of buffering every progress tick.
+        assert!(rx.try_iter().count() <= 4);
+        assert_eq!(bus.writer_count(), 1, "a full queue is not a dead peer");
+        bus.disconnect(id);
+    }
+
+    #[test]
     fn the_channel_writer_sends_one_frame_at_a_time() {
-        let (tx, rx) = channel();
+        let (tx, rx) = sync_channel(WRITER_QUEUE);
         let mut writer = ChannelWriter::new(tx);
         // The server writes the payload, then the newline, as two calls. An
         // event must not be able to land between them.

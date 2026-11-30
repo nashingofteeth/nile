@@ -295,7 +295,7 @@ fn spawn_connection(
         return;
     }
     thread::spawn(move || {
-        let (sender, receiver) = std::sync::mpsc::channel();
+        let (sender, receiver) = std::sync::mpsc::sync_channel(events::WRITER_QUEUE);
         let writer = match events::spawn_writer(writer, receiver) {
             Ok(writer) => writer,
             Err(e) => {

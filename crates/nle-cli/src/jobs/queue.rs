@@ -157,7 +157,7 @@ impl JobQueue {
     /// returns `running` and reports `cancelled` via `job.changed` once the
     /// child has been reaped and the temp file removed.
     pub(crate) fn cancel(&self, id: u64) -> Result<JobRecord, QueueError> {
-        let mut state = self.lock();
+        let state = self.lock();
         if let Some(active) = &state.active
             && active.id == id
         {
@@ -187,7 +187,11 @@ impl JobQueue {
         job.finished_at = Some(now_secs());
         job.error = Some("cancelled while queued".to_string());
         self.store.update(&job)?;
-        state.events.push(Event::JobChanged {
+        // A queued cancel is a terminal transition, so it must reach a
+        // watcher on another connection; `job watch` would otherwise block
+        // forever on a job that is already terminal. This is broadcast (not a
+        // request-path event) even though a call triggered it.
+        self.bus.emit(Event::JobChanged {
             id,
             state: job.state,
             report: job.report.clone(),
