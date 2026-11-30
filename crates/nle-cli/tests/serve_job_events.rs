@@ -77,7 +77,16 @@ fn job_events_reach_an_idle_connection_without_another_call() {
     // The watcher connects and does one call, then goes idle. The submitter is
     // a second connection: the event must fan out to both, not queue until the
     // watcher's next request.
-    let mut watcher = socket_client(&socket, Duration::from_secs(20));
+    // Keep a clone to shorten the read timeout for the no-replay check: a
+    // read timeout is a socket option, shared by the duplicated descriptors.
+    let watcher_stream = std::os::unix::net::UnixStream::connect(&socket).expect("connect");
+    let watcher_reader = watcher_stream.try_clone().expect("clone");
+    let watcher_control = watcher_reader.try_clone().expect("control");
+    watcher_reader
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .expect("read timeout");
+    let mut watcher =
+        nle_protocol::Client::new(std::io::BufReader::new(watcher_reader), watcher_stream);
     watcher.hello().expect("watcher hello");
     let mut submitter = socket_client(&socket, Duration::from_secs(20));
     let hello = submitter.hello().expect("submitter hello");
@@ -133,7 +142,109 @@ fn job_events_reach_an_idle_connection_without_another_call() {
         watcher.drain_buffered_events().is_empty(),
         "a later call must not re-deliver the pushed event"
     );
+    // And nothing is waiting on the socket either: a duplicate written after
+    // the reply would not be buffered by `call`.
+    watcher_control
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .expect("short timeout");
+    match watcher.next_event() {
+        Err(nle_protocol::ClientError::Io(e))
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ) => {}
+        other => panic!("a later call must not replay the pushed event: {other:?}"),
+    }
     drop(submitter);
+    drop(server);
+}
+
+/// A cancel changes a queued job's durable state without a worker; a watcher
+/// on another connection must still see the terminal transition and exit.
+#[cfg(unix)]
+#[test]
+fn watching_a_job_cancelled_while_queued_exits() {
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    struct Guard(Option<Child>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let server = Guard(Some(spawn_socket_server(&sandbox)));
+
+    let mut client = socket_client(&socket, Duration::from_secs(20));
+    let hello = client.hello().expect("hello");
+    let first = client
+        .submit_job(
+            hello.revision,
+            sandbox.file("first.mp4"),
+            1,
+            nle_core::jobs::JobExport {
+                preset: nle_core::ExportPreset::Max,
+                crf: None,
+                encoder_preset: None,
+            },
+        )
+        .expect("first job");
+    let second = client
+        .submit_job(
+            hello.revision,
+            sandbox.file("second.mp4"),
+            1,
+            nle_core::jobs::JobExport {
+                preset: nle_core::ExportPreset::Preview,
+                crf: Some(30),
+                encoder_preset: None,
+            },
+        )
+        .expect("second job");
+
+    let mut watch = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(sandbox.path())
+        .args(["--project", P, "job", "watch", &second.id.to_string()])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn job watch");
+    // Let the watcher connect and read the record before the cancel.
+    std::thread::sleep(Duration::from_millis(300));
+    let cancelled = client.cancel_job(second.id).expect("cancel second");
+    assert!(
+        cancelled.state == nle_core::jobs::JobState::Cancelled
+            || cancelled.state == nle_core::jobs::JobState::Running,
+        "a queued job cancels immediately; a running one is left to the worker: {cancelled:?}"
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = watch.try_wait().expect("wait") {
+            assert!(status.success(), "watch exit: {status:?}");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "job watch did not exit after a terminal cancel"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let output = watch.wait_with_output().expect("watch output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains(&format!("#{}", second.id)), "{stdout}");
+    assert!(
+        stdout.contains("cancelled"),
+        "the watcher saw the terminal cancel: {stdout}"
+    );
+
+    let _ = client.cancel_job(first.id);
     drop(server);
 }
 
