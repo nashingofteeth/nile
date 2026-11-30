@@ -15,9 +15,9 @@ use nle_core::{
     Action, AnnotationStatus, AudioSettings, CheckResult, Project, ProjectDiff, Seconds,
 };
 use nle_protocol::{
-    AnalysisHash, AnnotationList, Call, Client, ClientError, Event, Handler, Id, JobList,
-    JobPruneReply, MediaAsset, MediaList, MediaUsage, Outcome, PlayheadReply, Preview, Reply,
-    Request, Response, RpcError, SequenceList, SequenceOriginSummary, SequenceReply,
+    AnalysisHash, AnnotationList, Call, Client, ClientError, Event, Handler, HistoryList, Id,
+    JobList, JobPruneReply, MediaAsset, MediaList, MediaUsage, Outcome, PlayheadReply, Preview,
+    Reply, Request, Response, RpcError, SequenceList, SequenceOriginSummary, SequenceReply,
     SequenceSummary, Server,
 };
 
@@ -241,6 +241,20 @@ impl Handler for Fake {
                         .collect(),
                 }))
             }
+            Call::HistoryList { sequence } => Ok(Reply::History(HistoryList {
+                sequence: sequence.unwrap_or(1),
+                depth: 1,
+                entries: vec![nle_core::HistoryEntry {
+                    position: 1,
+                    state: nle_core::HistoryEntryState::Done,
+                    desc: "split".to_string(),
+                    provenance: nle_core::Provenance {
+                        actor: nle_core::Actor::Human,
+                        at: 1_700_000_000_000,
+                    },
+                    playhead: 30,
+                }],
+            })),
             Call::PlayheadSet { at } => Ok(Reply::Playhead(PlayheadReply {
                 revision: self.revision,
                 depth: 0,
@@ -436,6 +450,7 @@ pub fn all_calls() -> Vec<Call> {
         },
         Call::Undo { base_revision: 0 },
         Call::Redo { base_revision: 0 },
+        Call::HistoryList { sequence: Some(1) },
         Call::SequenceList,
         Call::SequenceUse { id: 2 },
         Call::SequenceAdd {

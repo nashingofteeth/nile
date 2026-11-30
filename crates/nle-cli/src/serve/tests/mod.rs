@@ -2,6 +2,7 @@ use super::*;
 use nle_core::{Project, Seconds};
 
 mod actions;
+mod history;
 mod jobs;
 mod poison;
 mod transport;

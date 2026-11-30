@@ -55,6 +55,7 @@ pub(crate) fn render_status(f: &mut Frame, area: Rect, app: &App) {
         Mode::Fx(_) => "EFFECTS".to_string(),
         Mode::Transition(_) => "TRANSITION".to_string(),
         Mode::Jobs(_) => "JOBS".to_string(),
+        Mode::History(_) => "HISTORY".to_string(),
     };
     let count = app.count.map(|c| format!("{c}")).unwrap_or_default();
 

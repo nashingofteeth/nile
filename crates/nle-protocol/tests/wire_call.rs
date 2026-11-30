@@ -591,6 +591,29 @@ fn analysis_add_round_trips_words_and_returns_an_address() {
 }
 
 #[test]
+fn history_list_is_a_read_of_one_sequence() {
+    // Absent `sequence` means the active one; the field is omitted, not null.
+    let omitted = Call::HistoryList { sequence: None };
+    let params = omitted.params().expect("params");
+    assert!(params.get("sequence").is_none(), "{params}");
+    assert_eq!(
+        Call::decode("history.list", json!({})).expect("decode"),
+        omitted
+    );
+
+    let (reply, _) = exchange(&mut Fake::new(4), Call::HistoryList { sequence: Some(2) });
+    let Reply::History(list) = reply.expect("history") else {
+        panic!("expected a history list");
+    };
+    assert_eq!(list.sequence, 2);
+    assert_eq!(list.depth, 1);
+    assert_eq!(list.entries.len(), 1);
+    assert_eq!(list.entries[0].state, nle_core::HistoryEntryState::Done);
+    assert_eq!(list.entries[0].desc, "split");
+    assert_eq!(list.entries[0].playhead, 30);
+}
+
+#[test]
 fn every_call_has_a_known_method_and_decodes() {
     let calls = all_calls();
     assert_eq!(

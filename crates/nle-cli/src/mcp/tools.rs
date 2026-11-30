@@ -96,6 +96,22 @@ pub(super) fn list() -> Value {
                 }),
             ),
             tool(
+                "history_list",
+                "Read a sequence's undo/redo log (default: the active one), newest applied first. \
+                 A read: the revision does not change.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "sequence": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "Sequence id; omit for the active sequence."
+                        }
+                    },
+                    "additionalProperties": false
+                }),
+            ),
+            tool(
                 "job_list",
                 "List durable render jobs, oldest first, plus the live project revision.",
                 no_args(),
@@ -195,6 +211,13 @@ struct AnnotationListArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct HistoryListArgs {
+    #[serde(default)]
+    sequence: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct JobGetArgs {
     id: u64,
 }
@@ -246,6 +269,10 @@ pub(super) fn decode(name: &str, arguments: &Value, revision: u64) -> Result<Cal
         "annotation_list" => {
             let AnnotationListArgs { sequence } = decode_args(&arguments, "annotation_list")?;
             Ok(Call::AnnotationList { sequence })
+        }
+        "history_list" => {
+            let HistoryListArgs { sequence } = decode_args(&arguments, "history_list")?;
+            Ok(Call::HistoryList { sequence })
         }
         "job_list" => {
             let _: NoArgs = decode_args(&arguments, "job_list")?;
@@ -307,6 +334,7 @@ mod tests {
                 "action_preview",
                 "action_apply",
                 "annotation_list",
+                "history_list",
                 "job_list",
                 "job_get",
             ]
@@ -321,6 +349,14 @@ mod tests {
     fn sequence_use_maps_to_the_wire_call() {
         let call = decode("sequence_use", &json!({"id": 2}), 7).expect("decode");
         assert!(matches!(call, Call::SequenceUse { id: 2 }));
+    }
+
+    #[test]
+    fn history_list_maps_to_the_wire_call_and_defaults_to_active() {
+        let call = decode("history_list", &json!({}), 7).expect("decode");
+        assert!(matches!(call, Call::HistoryList { sequence: None }));
+        let call = decode("history_list", &json!({"sequence": 2}), 7).expect("decode");
+        assert!(matches!(call, Call::HistoryList { sequence: Some(2) }));
     }
 
     #[test]

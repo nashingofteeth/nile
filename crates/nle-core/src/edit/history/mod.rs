@@ -526,6 +526,23 @@ impl History {
         self.done.len()
     }
 
+    /// A read-only snapshot of both stacks for review: newest applied first
+    /// (`done` reversed), then the redo stack in redo order (`undone`
+    /// reversed, so the next redo is first). `position` is 1-based within its
+    /// own state; the stacks stay private, so this cannot be used to edit
+    /// them.
+    pub fn log(&self) -> Vec<HistoryEntry> {
+        let done =
+            self.done.iter().rev().enumerate().map(|(index, change)| {
+                HistoryEntry::new(index + 1, HistoryEntryState::Done, change)
+            });
+        let undone =
+            self.undone.iter().rev().enumerate().map(|(index, change)| {
+                HistoryEntry::new(index + 1, HistoryEntryState::Undone, change)
+            });
+        done.chain(undone).collect()
+    }
+
     /// Serializable snapshot of this stack's undo entries. Both stacks are
     /// stored: `nile redo` runs in its own process, so a session-only redo
     /// stack would make it permanently empty.
@@ -708,6 +725,46 @@ impl Histories {
             restored.stacks.insert(sequence, History::restore(history));
         }
         restored
+    }
+}
+
+/// Which stack a [`HistoryEntry`] came from. The wire spelling is
+/// `snake_case` (`done`/`undone`); a view may label the redo half "redo".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryEntryState {
+    /// An applied change, newest first.
+    Done,
+    /// An undone change, in redo order (the next redo first).
+    Undone,
+}
+
+/// One row of the read-only history log. Derived from a [`Change`] on every
+/// call: the stored stacks are not exposed, so a view can display history
+/// without gaining a write path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryEntry {
+    /// 1-based position within this entry's own stack.
+    pub position: usize,
+    /// Whether the change is applied or waiting to be redone.
+    pub state: HistoryEntryState,
+    /// The change's human description.
+    pub desc: String,
+    /// Who recorded the change and when.
+    pub provenance: Provenance,
+    /// The timeline frame the change was made from.
+    pub playhead: i64,
+}
+
+impl HistoryEntry {
+    fn new(position: usize, state: HistoryEntryState, change: &Change) -> Self {
+        Self {
+            position,
+            state,
+            desc: change.desc().to_string(),
+            provenance: change.provenance().clone(),
+            playhead: change.playhead(),
+        }
     }
 }
 

@@ -258,6 +258,12 @@ Importing probes on a worker and adds the whole batch as one undo step.
 While the pool is open, the timeline row and monitor show the selected asset;
 reopening returns to the same asset and preview clock.
 
+`:history` (or `:hist`) opens a read-only log of the active sequence's undo
+stack. `j`/`k` (or ↑/↓) select, `g`/`G` jump to the ends, `r` refreshes the
+snapshot, and `q`/Esc closes. `●` is an applied edit, `○` is a redo, and the
+`── now ──` divider marks where undo stops; each row shows its position, age,
+actor and description. The panel never replays an entry.
+
 ### Extend mode
 
 `e`/`E` arms the boundary under the playhead — a gap on the right is preferred.
@@ -280,6 +286,7 @@ The `:` line is the CLI grammar, flag for flag:
 :effect [--clip N] [--index N] crop|scale|offset|eq|lut …
 :effect rm [--index N]        :effect clear
 :undo / :redo                 :purge
+:history / :hist              # read-only undo/redo log panel
 :track add video|audio        :track mute [N] / :track rm N
 :sequence [ls|N|use N]         :sequence add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]
 :sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]
@@ -312,6 +319,28 @@ playing; pausing returns it to idle, and muting closes its eyes.
 While the monitor rebuilds, the status row shows a spinner and
 `proxies 2/5 · 43%`; the monitor keeps the previous frame until the new proxy
 is ready.
+
+### Undo history log
+
+```sh
+nile history                        # active sequence, newest applied first
+nile history --sequence 2 --limit 5 # another stack, newest N rows
+nile history --json                 # the history.list shape
+```
+
+`nile history` reads the project and its undo sidecar like `nile show`: no
+session lock, no save and no revision change. A legacy adjacent
+`<stem>.history.json` is read in place when the current sidecar is absent;
+the read never migrates or rewrites it. A corrupt or old-version sidecar is
+reported as an error, not mistaken for an empty log. Applied edits come first,
+newest first, then redo entries in redo order; `── now ──` separates them.
+Each row carries the 1-based position in its own stack, a relative age
+(`12s`, `3m`, `2h`, `4d`), the actor (`human`, `nile-serve`, `nile-mcp`, or
+`analysis:<name>`), the description and the recorded playhead frame.
+**Provenance** is recorded when an edit happens, not when it is reviewed, so
+undoing or redoing a change never rewrites who made it or when. The wire's
+`history.list` returns the same shape; absent `sequence` means the active
+one, and an unknown sequence is invalid params.
 
 ### Diagnostics
 
@@ -444,6 +473,7 @@ nile extend --clip 3 --edge out --to 8
 nile speed 3 50                           # clip #3 at 50%
 nile transition --at 3 --frames 20
 nile undo / nile redo
+nile history [--sequence N] [--limit N]   # read-only undo/redo log
 nile purge-stumps
 ```
 
@@ -621,7 +651,7 @@ connections serialize their calls through one handler. Call `hello` first,
 then `project.show`, `timeline.edl`,
 `sequence.list|use|add|derive|audio`, `media.list|add`, `playhead.set`,
 `annotation.list|check`, `analysis.add`, `action.preview`,
-`action.apply`, `undo`, `redo`, or the durable
+`action.apply`, `undo`, `redo`, `history.list`, or the durable
 `job.submit|list|get|cancel|remove|prune`.
 Actions apply to the active sequence; add media and a second sequence first,
 then switch to it:
@@ -659,7 +689,8 @@ TUI, socket server or second MCP session cannot edit it at the same time.
 stdout is MCP JSON only; diagnostics go to stderr or `NLE_LOG`.
 
 Tools: `project_show`, `sequence_list`, `sequence_use`, `action_preview`,
-`action_apply`, `annotation_list`, `job_list`, `job_get`. Actions are the
+`action_apply`, `annotation_list`, `history_list`, `job_list`, `job_get`.
+Actions are the
 catalog's wire form (`{"action":"split","track":0,"at":2.0}`), applied
 atomically as one undo step. The adapter tracks the model revision from
 `hello`/replies/`project.changed`, advances it on every reply, and passes it as

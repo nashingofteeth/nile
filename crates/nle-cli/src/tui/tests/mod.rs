@@ -18,6 +18,7 @@ mod extend;
 mod extend_sides;
 mod filmstrip;
 mod fx;
+mod history_panel;
 mod import;
 mod jobs_panel;
 mod keys;

@@ -31,6 +31,7 @@ use crate::session::Session;
 
 mod actions;
 mod events;
+mod history;
 mod jobs;
 mod media;
 mod sequences;
@@ -171,6 +172,7 @@ impl Handler for ServeHandler {
             } => self.apply(*base_revision, actions, *from),
             Call::Undo { base_revision } => self.apply(*base_revision, &[Action::Undo], None),
             Call::Redo { base_revision } => self.apply(*base_revision, &[Action::Redo], None),
+            Call::HistoryList { sequence } => self.history_list(*sequence),
             Call::SequenceList => self.sequence_list(),
             Call::SequenceUse { id } => self.sequence_use(*id),
             Call::SequenceAdd {

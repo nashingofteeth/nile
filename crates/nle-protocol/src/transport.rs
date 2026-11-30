@@ -24,8 +24,8 @@ use nle_core::{
 use serde_json::Value;
 
 use crate::call::{
-    AnalysisHash, AnnotationList, Call, Hello, JobList, JobPruneReply, MediaList, Outcome,
-    PlayheadReply, Preview, Reply, SequenceList, SequenceReply,
+    AnalysisHash, AnnotationList, Call, Hello, HistoryList, JobList, JobPruneReply, MediaList,
+    Outcome, PlayheadReply, Preview, Reply, SequenceList, SequenceReply,
 };
 use crate::error::{ClientError, ServerError};
 use crate::event::Event;
@@ -298,6 +298,15 @@ impl<R: BufRead, W: Write> Client<R, W> {
     /// Redo the active sequence's last undone change (`redo`).
     pub fn redo(&mut self, base_revision: u64) -> Result<Outcome, ClientError> {
         outcome(self.call(Call::Redo { base_revision }))
+    }
+
+    /// Read a sequence's undo/redo log (`history.list`); absent means the
+    /// active sequence. A read: no revision bump, save or event.
+    pub fn history(&mut self, sequence: Option<u32>) -> Result<HistoryList, ClientError> {
+        match self.call(Call::HistoryList { sequence })? {
+            Reply::History(list) => Ok(list),
+            other => Err(ClientError::UnexpectedReply(other.kind())),
+        }
     }
 
     /// List every sequence and the active id (`sequence.list`).

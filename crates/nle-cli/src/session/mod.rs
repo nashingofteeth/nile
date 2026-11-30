@@ -172,6 +172,24 @@ impl Session {
         }
     }
 
+    /// The direct document's per-sequence stacks. `None` for a remote
+    /// session: the server owns the live stacks, and a cached project has
+    /// none to expose.
+    pub fn histories(&self) -> Option<&Histories> {
+        match &self.backend {
+            Backend::Direct { document, .. } => Some(document.histories()),
+            Backend::Remote(_) => None,
+        }
+    }
+
+    /// The active sequence's undo stack, when this session owns the file.
+    /// `None` makes "remote has no local history" a type, not a runtime
+    /// convention: callers cannot mistake an empty stack for a live one.
+    #[allow(dead_code)] // the TUI history panel (feature `tui`)
+    pub fn history(&self) -> Option<&History> {
+        self.histories()?.get(self.project().active_id())
+    }
+
     pub fn set_actor(&mut self, actor: Actor) {
         if let Backend::Direct { document, .. } = &mut self.backend {
             document.set_actor(actor);

@@ -43,9 +43,9 @@ mod view_state;
 pub use run::{dump, run};
 
 pub(crate) use helpers::{
-    clamp_fx_sel, clip_by_id, clip_ending_at, fx_clip, fx_state, fx_state_mut, is_fx, is_jobs,
-    is_pool, pool_pos, pool_resume, pool_sel, remember_pool, set_fx_form, set_fx_sel, set_pool_pos,
-    set_pool_sel,
+    clamp_fx_sel, clip_by_id, clip_ending_at, fx_clip, fx_state, fx_state_mut, is_fx, is_history,
+    is_jobs, is_pool, pool_pos, pool_resume, pool_sel, remember_pool, set_fx_form, set_fx_sel,
+    set_pool_pos, set_pool_sel,
 };
 pub(crate) use persist::{
     adopt_remote_change, forget_missing_assets, persist_playhead, playhead_moved, reload_project,
@@ -54,8 +54,8 @@ pub(crate) use persist::{
 #[cfg(test)]
 pub(crate) use run::{dump_with_dir, enable_live_monitor};
 use state::{
-    CheckMark, ExtendState, FieldKind, FxField, FxForm, FxState, JobsState, Pending, PoolMarks,
-    PoolState, TransitionForm, VisualState,
+    CheckMark, ExtendState, FieldKind, FxField, FxForm, FxState, HistoryState, JobsState, Pending,
+    PoolMarks, PoolState, TransitionForm, VisualState,
 };
 
 use motion::{TimelineView, Viewport, fmt_timecode, gap_under, secs, snap_to_cut, snap_to_frame};
@@ -63,6 +63,7 @@ use motion::{TimelineView, Viewport, fmt_timecode, gap_under, secs, snap_to_cut,
 // ------------------------------------------------------------ cut motions
 
 mod croc;
+mod history;
 mod import_picker;
 mod jobs;
 
@@ -86,6 +87,7 @@ pub enum Mode {
     Fx(FxState),
     Transition(TransitionForm),
     Jobs(JobsState),
+    History(HistoryState),
 }
 
 /// A session file's identity as we last saw it: modification time, length,

@@ -198,6 +198,7 @@ fn mcp_round_trip_tools_edit_and_errors() {
             "action_preview",
             "action_apply",
             "annotation_list",
+            "history_list",
             "job_list",
             "job_get",
         ]
@@ -306,6 +307,38 @@ fn mcp_round_trip_tools_edit_and_errors() {
     assert_eq!(missing["result"]["isError"], true);
     let body = tool_text(&missing);
     assert!(body["error"].is_object(), "{body}");
+
+    // history_list reads one sequence's stack; absent means the active one.
+    let history = tool_text(&mcp.request(tool_call(21, "history_list", None)));
+    assert_eq!(history["sequence"], 2);
+    assert_eq!(history["depth"], 1);
+    assert_eq!(history["entries"][0]["state"], "done");
+    assert!(
+        history["entries"][0]["desc"]
+            .as_str()
+            .is_some_and(|desc| desc.contains("split")),
+        "{history}"
+    );
+    let first =
+        tool_text(&mcp.request(tool_call(22, "history_list", Some(json!({"sequence": 1})))));
+    assert_eq!(first["sequence"], 1);
+    assert_eq!(first["depth"], 1);
+
+    // An unknown sequence is a tool failure, not an empty log.
+    let unknown = mcp.request(tool_call(
+        23,
+        "history_list",
+        Some(json!({"sequence": 999})),
+    ));
+    assert_eq!(unknown["result"]["isError"], true);
+    let body = tool_text(&unknown);
+    assert_eq!(body["error"]["code"], -32602);
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("sequence #999")),
+        "{body}"
+    );
 
     // An explicit stale CAS token is a tool error with the conflict data.
     // The adapter's tracked token is already current (every reply advances

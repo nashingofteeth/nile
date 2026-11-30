@@ -42,8 +42,8 @@ pub use extend::{
 };
 pub use history::{
     AnnotationsChange, AssetChange, Atom, AudioChange, Change, GroupChange, Histories,
-    HistoriesState, History, HistoryState, MediaGroupsChange, TrackChange, TracksChange,
-    UndoOutcome,
+    HistoriesState, History, HistoryEntry, HistoryEntryState, HistoryState, MediaGroupsChange,
+    TrackChange, TracksChange, UndoOutcome,
 };
 pub use speed::{set_speed, set_speed_on};
 pub use transitions::{add_transition, retime_transition_on, transition_at};

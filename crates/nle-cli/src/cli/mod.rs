@@ -338,6 +338,18 @@ pub(crate) enum Cmd {
         #[arg(long, value_name = "ID")]
         sequence: Option<u32>,
     },
+    /// Show a sequence's undo/redo log (read-only)
+    History {
+        /// Print the `history.list` JSON shape
+        #[arg(long)]
+        json: bool,
+        /// Sequence id (default: the active one)
+        #[arg(long, value_name = "ID")]
+        sequence: Option<u32>,
+        /// Show at most N entries, newest first
+        #[arg(long, value_name = "N")]
+        limit: Option<usize>,
+    },
     /// Show or move the stored playhead (shared with the TUI)
     Seek {
         /// Where to move it (seconds or timecode); omit to print it
