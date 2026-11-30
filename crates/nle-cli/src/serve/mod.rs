@@ -72,6 +72,9 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool) -> Result<()> {
         // writer thread drains what is already queued and then exits.
         drop(server);
         bus.disconnect(id);
+        // Unlike a socket, stdout has no shutdown to unblock a writer whose
+        // reader stopped draining it; the join then waits until the process
+        // exits (a broken peer is already a broken session).
         let _ = writer.join();
         match result {
             Ok(()) => {}

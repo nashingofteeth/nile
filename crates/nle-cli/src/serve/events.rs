@@ -413,7 +413,7 @@ mod tests {
         }
         // The reader is never drained: the writer queue stays capped and the
         // bus drops the overflow instead of buffering every progress tick.
-        assert!(rx.try_iter().count() <= 4);
+        assert_eq!(rx.try_iter().count(), 4, "the queue filled exactly");
         assert_eq!(bus.writer_count(), 1, "a full queue is not a dead peer");
         bus.disconnect(id);
     }

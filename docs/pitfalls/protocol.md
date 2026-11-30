@@ -347,8 +347,9 @@ Unknown or malformed notifications are skipped and counted
 events still ride the connection's reply; worker events are pushed live.
 
 `job.progress {id, state, progress}` fires while a render advances (throttled
-and coalesced per id: a pending update is replaced, not appended). Progress
-is advisory and recovered by `job.get`. `job.changed {id, state,
+per render tick; while no client is connected the bus coalesces per id, so a
+pending update is replaced rather than appended). Progress is advisory and
+recovered by `job.get`. `job.changed {id, state,
 report?}` marks every terminal transition; startup emits it only for the
 records **this** run flipped `running` → `interrupted`, never for historical
 ones. `report` is the retained sidecar for a `done` job.
@@ -363,12 +364,15 @@ payload and newline are one channel item and a live event can only land before
 or after the complete line (a worker event may precede an unrelated reply;
 notifications have no reply ordering to preserve). With **no** connection
 registered the bus buffers, coalescing progress per id and keeping terminal
-events; the next `connect` flushes that backlog before new emissions. A failed
-write drops only that connection (its sender is pruned), so one dead client
-cannot suppress events for the rest. Each writer channel is bounded: a reader
-that stops draining it drops *progress* (advisory; `job.get` recovers the
-position) rather than growing the bus without bound, and a terminal event
-that cannot be enqueued is recovered from the durable record too. A terminal
+events; the next `connect` flushes that backlog up to the connection's queue
+bound before new emissions (the tail of a pathological backlog is dropped). A
+failed write drops only that connection (its sender is pruned), so one dead
+client cannot suppress events for the rest. Each writer channel is bounded: a
+reader that stops draining it drops events (progress and, if it stays stalled
+past the bound, terminal ones too) rather than growing the bus without bound.
+The durable record is authoritative: progress is advisory and `job.get`
+recovers both position and terminal state, so a watcher that suspects a
+dropped event re-reads the job. A terminal
 transition triggered by a call — a queued `job.cancel` — is broadcast, so a
 watcher on another connection exits instead of blocking forever.
 `remove`/`prune` leave the durable model unchanged for a live watcher (the

@@ -215,8 +215,18 @@ fn watching_a_job_cancelled_while_queued_exits() {
         .stdout(Stdio::piped())
         .spawn()
         .expect("spawn job watch");
-    // Let the watcher connect and read the record before the cancel.
-    std::thread::sleep(Duration::from_millis(300));
+    // Wait for the watcher's opening line: it has connected, read the record
+    // and is now blocked in `next_event`, so the cancel below exercises the
+    // pushed terminal rather than the terminal-at-start shortcut.
+    use std::io::{BufRead, Read};
+    let mut stdout = std::io::BufReader::new(watch.stdout.take().expect("watch stdout"));
+    let mut first_line = String::new();
+    let read = stdout.read_line(&mut first_line).expect("first watch line");
+    assert!(
+        read > 0 && first_line.contains("watching"),
+        "the watcher is live before the cancel: {first_line:?}"
+    );
+
     let cancelled = client.cancel_job(second.id).expect("cancel second");
     assert!(
         cancelled.state == nle_core::jobs::JobState::Cancelled
@@ -236,8 +246,9 @@ fn watching_a_job_cancelled_while_queued_exits() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
-    let output = watch.wait_with_output().expect("watch output");
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut rest = String::new();
+    stdout.read_to_string(&mut rest).expect("watch output");
+    let stdout = format!("{first_line}{rest}");
     assert!(stdout.contains(&format!("#{}", second.id)), "{stdout}");
     assert!(
         stdout.contains("cancelled"),
