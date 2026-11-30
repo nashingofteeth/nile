@@ -2,11 +2,11 @@
 
 `Project { media, sequences, active }` holds one or more editable timelines.
 The media pool is shared; `fps`, `video`, `timeline`, `playhead` and `audio`
-belong to a `Sequence`. Project files are v21 (v11 added sequences, v12 media
+belong to a `Sequence`. Project files are v22 (v11 added sequences, v12 media
 groups, v13 annotations, v14 clip-relative timeline anchors, v15 crop windows,
 v16 crop keyframes, v17 render expectations, v18 audio post, v19 subject-box
-checks, v20 per-sequence export presets, v21 chapter marker titles); older
-files are rejected, never migrated.
+checks, v20 per-sequence export presets, v21 chapter marker titles, v22
+sequence fit modes); older files are rejected, never migrated.
 
 ## One active sequence, one undo stack
 
@@ -60,12 +60,26 @@ files are rejected, never migrated.
 - `asset_usage` spans every sequence: removing a pool asset must stay refused
   while any timeline uses it.
 
+## Fit
+
+`Sequence.fit` is `stretch` (the historical default: scale each clip to the
+canvas, ignoring aspect), `contain` (preserve aspect and pad — transparent on
+an overlay so it does not occlude lower tracks), or `cover` (preserve aspect
+and centre-crop). It applies at each clip layer's scale step, after authored
+effects. A keyed crop is authored framing of its own; fit is not applied
+inside its window (the keyed path already pads to the canvas).
+
+`sequence add/derive --fit`, `:sequence fit ID FIT` and the protocol's
+`sequence.fit` set it. It is a settings write: revision + `manual_edits`, no
+undo entry, and a no-op changes nothing. A non-stretch fit cannot be expressed
+by `edl://`, so the monitor proxies it; the proxy hash includes the fit.
+
 ## Front-ends
 
 - TUI: `:sequence ls`, `:sequence N`/`:sequence use N`, `:sequence add NAME
-  [--width W --height H|--canvas P] [--fps RATE] [--preset TIER]`,
-  `:sequence derive --from N --name NAME [--size WxH|--canvas P] [--fps RATE]
-  [--preset TIER]`, `:sequence preset
+  [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset TIER]`,
+  `:sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F]
+  [--fps RATE] [--preset TIER]`, `:sequence fit ID FIT`, `:sequence preset
   ID TIER`, `:sequence regenerate ID [--force]`. Switching resets the active
   track (tracks are per sequence),
   adopts the target's stored playhead, saves the project, and rebuilds the
@@ -123,19 +137,20 @@ sequence; a repeat of the same tier is a no-op.
 `Sequence.origin` is `Root` or `Derived { from, spec }`, and every sequence
 carries a monotonic `manual_edits` counter (undo does not decrement it).
 
-`nile sequence derive --from N --name NAME [--size WxH|--canvas P] [--fps RATE]`
-(the TUI spells it `:sequence derive …`) copies the source sequence's
-**snapshot**:
+`nile sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F]
+[--fps RATE]` (the TUI spells it `:sequence derive …`) copies the source
+sequence's **snapshot**:
 tracks/segments, effects, audio post, settings, and the default export preset
 (`--preset` overrides the copy's tier). This is deliberately not a live
 derivation:
 
 - The source and copy share the media pool, but not their timelines or undo
   stacks. Editing either leaves the other untouched.
-- `--size`/`--canvas`/`--fps` override the copy's canvas/grid; without them
-  the source settings are copied. `--canvas` names a size (`16x9`, `9x16`,
-  `1x1`, `4x5`, `4x3`); no crop/scale policy is applied, so fitting content to
-  a vertical canvas stays an effect/toolkit decision.
+- `--size`/`--canvas`/`--fit`/`--fps` override the copy's canvas/framing/grid;
+  without them the source settings are copied. `--canvas` names a size
+  (`16x9`, `9x16`, `1x1`, `4x5`, `4x3`); `--fit` is `stretch`, `contain` or
+  `cover`. An explicit fit is recorded in the derive spec, so a refresh keeps
+  it; an inherited one follows the source.
 - The copy is not made active and starts at playhead 0 with `manual_edits = 0`.
 - **Expectations are copied**, with fresh annotation ids and the copy's
   sequence id. Their clip anchors stay valid because the timeline is identical;

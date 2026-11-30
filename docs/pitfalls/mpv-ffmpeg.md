@@ -29,10 +29,11 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   *export* graph (so there is no second filter chain to drift) and cached
   under `.nile/<stem>/cache/proxy`:
   - a *segment* (`preview::composite::window_needs_proxy`): an effect, a
-    non-1× retime, a transition, or a picture size that isn't the sequence's
-    (mpv re-frames a raw file to *its* aspect while the export scales it, so
-    the framing would jump at the seam); hashed by the segment + geometry +
-    fps + the sequence's audio post + the assets it reads;
+    non-1× retime, a transition, a non-stretch sequence fit, or a picture size
+    that isn't the sequence's (mpv re-frames a raw file to *its* aspect while
+    the export scales it, so the framing would jump at the seam); hashed by
+    the segment + geometry + fps + fit + the sequence's audio post + the
+    assets it reads;
   - a *span* where another track is audible (`proxy::composite_proxy`): every
     unmuted track's slice of it, hashed the same way over the slices. A slice
     re-bases a keyed crop's keys onto its head but never truncates them; the
