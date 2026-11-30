@@ -315,14 +315,21 @@ check, never a sample of the composited render:
    `work-in-frame` uses the same tracker; its margin rule applies only to a
    clip carrying a geometry effect, so a plain full-bleed clip passes. The fit
    comes from **`report.fit`**, never the project (a hand edit cannot skew the
-   verdict), and `work-in-frame` takes the canvas from **`report.canvas`**: a
-   `cover` sequence fit is **unverifiable** for both checks (it crops the
-   source after the tracker); `contain` projects `work-in-frame` — static
-   boxes and keyed windows — through the letterbox pad, so the bars do not
-   turn a kept margin into a failure. A `contain` report without a canvas is
-   unverifiable for `work-in-frame` ("report carries no canvas; re-export");
-   `subject-in-frame` needs no canvas because its box/window relation is
-   source-space.
+   verdict), and `work-in-frame` takes the canvas from **`report.canvas`** for
+   `contain`/`cover`. `contain` projects static boxes and keyed windows through
+   the letterbox pad, so the bars do not turn a kept margin into a failure;
+   `cover` maps the box through the centre crop and margin-checks the visible
+   intersection with a 1-source-pixel slack (an empty intersection is a fail).
+   A keyed window's width/height are the rendered even pixels
+   (`timeline::window_size_pixels`), not the authored percentages. Under
+   `cover` the one-source-pixel slack covers that size and the authored x/y
+   rounding; the fit's own canvas rounding is inside the same budget at the
+   tested cover scales, while a sub-2× cover margin is a known residual. A
+   static box gets one canvas pixel. A
+   `contain`/`cover` report without a canvas is unverifiable for
+   `work-in-frame` ("report carries no canvas; re-export"); `subject-in-frame`
+   needs no canvas because its box/window relation is source-space, and it
+   stays **unverifiable** on `cover` (its rule is window-relative).
 4. `SampleGrid::index_at(source)` floors exactly in `i128`; a source time
    before the grid or past its packed frames is **unverifiable**, never a
    guessed frame.
@@ -438,11 +445,16 @@ Landed with subject detection:
   `Effect::chain`'s final `pad` and `visible`/`project` agree
   (`effect_geometry_agrees_with_the_chain_it_renders`); a no-op scale stays
   identity, a zoom/offset clips the box, and `work-in-frame` passes a plain
-  clip but fails a zoom that fills the frame.
+  clip but fails a zoom that fills the frame. A cover fit maps a 16:9 source
+  onto a 4:3 canvas by centre crop: a keyed window in the kept band passes,
+  and one in a cropped-away band leaves no picture and fails.
 - **End to end:** `behaviour_analysis.rs` runs
   `nile analysis detect --label red`, then
   `annotation add --expect subject-in-frame` and `annotation check` on a real
   export; a crop that excludes the box flips the check to fail.
+  `behaviour_annotation.rs` runs a cover sequence with a keyed crop: the kept
+  centre passes and moving the key into the cropped band fails, agreeing with
+  the real render.
 
 Landed with audio levels:
 - **Compute:** a known half-scale square wave is 500 000 RMS and peak, full

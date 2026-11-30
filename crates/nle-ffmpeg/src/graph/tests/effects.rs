@@ -97,6 +97,50 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
     );
 }
 
+/// The keyed window's `crop=pw:ph` moved into `nle-core` so the CV checks can
+/// read the rendered size. Pin the emitted numbers literally: a rounding
+/// change would move the graph and the check together only if both still call
+/// the one helper, and this line proves the render itself did not shift.
+#[test]
+fn the_keyed_window_pixels_stay_byte_identical() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("4", 320, 180, "30/1", false),
+        )
+        .expect("asset");
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+    clip.effects = vec![Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![CropKey {
+            at: Seconds::from_integer(0),
+            x: 10.0,
+            y: 10.0,
+            w: 50.0,
+            h: 50.0,
+        }],
+        origin: Seconds::from_integer(0),
+    }];
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+
+    // 320×180: 50% is 160×90 (already even); x/y are 32/18 px. The crop
+    // expression is constant inside the one pass, so it is a stable literal.
+    let graph = compile_export(&p).unwrap().graph;
+    assert!(
+        graph.contains("crop=160:90:round(32):round(18)"),
+        "the keyed window's emitted pixels changed:\n{graph}"
+    );
+}
+
 #[test]
 fn a_size_step_clamps_the_pass_to_its_own_travel() {
     let mut p = Project::new();
@@ -195,7 +239,7 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
     assert!(graph.contains("split=3"), "{graph}");
     for pass in &passes {
         let dur = pass.end - pass.start;
-        let (pw, ph, _, _) = window_pixels((320, 180), pass.x0, pass.y0, pass.w, pass.h);
+        let (pw, ph) = window_size_pixels((320, 180), pass.x0, pass.y0, pass.w, pass.h);
         let px0 = 320.0 * pass.x0 / 100.0;
         let py0 = 180.0 * pass.y0 / 100.0;
         let px1 = 320.0 * pass.x1 / 100.0;
@@ -276,7 +320,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
         "the final pass renders only to the clip end:\n{graph}"
     );
     assert!(!graph.contains("trim=start=1:end=3"), "{graph}");
-    let (pw, ph, _, _) = window_pixels((320, 180), 0.0, 0.0, 50.0, 50.0);
+    let (pw, ph) = window_size_pixels((320, 180), 0.0, 0.0, 50.0, 50.0);
     let xexpr = move_expr(
         0.0,
         320.0,

@@ -28,6 +28,7 @@ mod sliver;
 mod subject;
 mod validation;
 mod words;
+mod work_in_frame_rounding;
 
 fn s(n: i64) -> Seconds {
     Seconds::from_integer(n)
@@ -397,4 +398,39 @@ fn key(at: i64, x: f64, y: f64, w: f64, h: f64) -> CropKey {
 
 fn with_crop(effect: Effect) -> Project {
     project_with(vec![track(vec![clip_with(vec![effect])])])
+}
+
+/// One clip (#1/asset #1) whose source is `source`, on a `canvas` sequence.
+/// The report still carries its own fit/canvas; this fixture exists so a test
+/// can use an odd or aspect-mismatched source size.
+fn sized_project(source: (u32, u32), canvas: (u32, u32), effects: Vec<Effect>) -> Project {
+    let mut project = Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    project.video = Some(VideoSettings {
+        width: canvas.0,
+        height: canvas.1,
+    });
+    let probe = RawProbe {
+        streams: vec![RawStream {
+            index: 0,
+            codec_type: Some("video".into()),
+            width: Some(source.0),
+            height: Some(source.1),
+            r_frame_rate: Some("30/1".into()),
+            ..Default::default()
+        }],
+        format: RawFormat {
+            format_name: "mp4".into(),
+            duration: Some("60".into()),
+            ..Default::default()
+        },
+    };
+    let (asset, _) = project
+        .add_asset("/media/sized.mp4".into(), probe)
+        .expect("asset");
+    project.timeline.tracks = vec![track(vec![Segment::Clip(Clip {
+        effects,
+        ..Clip::new(1, asset, s(0), s(10))
+    })])];
+    project
 }

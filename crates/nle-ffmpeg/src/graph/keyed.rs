@@ -10,7 +10,7 @@
 use nle_core::Seconds;
 use nle_core::format_seconds;
 use nle_core::project::Fit;
-use nle_core::timeline::{Clip, Effect, crop_passes};
+use nle_core::timeline::{Clip, Effect, crop_passes, window_size_pixels};
 
 use super::CompileError;
 use super::filter::{fit_chain, video_setpts};
@@ -22,27 +22,6 @@ pub(super) fn keyed_crop(clip: &Clip) -> Option<&Effect> {
             Effect::Crop { keys, .. } if !keys.is_empty()
         )
     })
-}
-
-pub(super) fn even(value: i64, max: i64) -> i64 {
-    let value = value.clamp(2, max.max(2));
-    let even = value & !1;
-    even.max(2).min(max & !1).max(2)
-}
-
-pub(super) fn window_pixels(
-    canvas: (u32, u32),
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-) -> (i64, i64, i64, i64) {
-    let (cw, ch) = (canvas.0 as i64, canvas.1 as i64);
-    let px = ((cw as f64 * x / 100.0).round() as i64).clamp(0, cw - 2) & !1;
-    let py = ((ch as f64 * y / 100.0).round() as i64).clamp(0, ch - 2) & !1;
-    let pw = even((cw as f64 * w / 100.0).round() as i64, cw - px);
-    let ph = even((ch as f64 * h / 100.0).round() as i64, ch - py);
-    (pw, ph, px, py)
 }
 
 /// A pass's x/y expression on the integer frame lattice.
@@ -192,7 +171,7 @@ pub(super) fn keyed_crop_video(
         // straddling it; the expression then evaluates the same authored line
         // as the un-cut clip.
         let offset = (pass.render_start + pass.origin - pass.start).max(Seconds::from_integer(0));
-        let (pw, ph, _, _) = window_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
+        let (pw, ph) = window_size_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
         // Keep the moving x/y in fractional pixels: rounding the pass endpoint
         // to an even pixel would change the ramp slope, and a truncated split
         // pass would then differ from the whole one by ±1 px between frames.
