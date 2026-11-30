@@ -340,23 +340,36 @@ That is the no-parallel-DTO tradeoff. Normalizing it would change persisted
 id, no response. `sequence.changed` carries the active id and the current
 revision (unchanged by a pure switch, bumped by
 `sequence.add`/`derive`). The server
-writes a successful response before its events; the client buffers
+writes a successful response before its request-path events; the client buffers
 events seen before a response and `next_event()` reads those after it.
 Unknown or malformed notifications are skipped and counted
-(`Client::skipped()`); a malformed **response** is fatal. Current events are
-request-triggered; an async event source needs a channel/thread.
+(`Client::skipped()`); a malformed **response** is fatal. Request-triggered
+events still ride the connection's reply; worker events are pushed live.
 
 `job.progress {id, state, progress}` fires while a render advances (throttled
 and coalesced per id: a pending update is replaced, not appended). Progress
 is advisory and recovered by `job.get`. `job.changed {id, state,
 report?}` marks every terminal transition; startup emits it only for the
 records **this** run flipped `running` → `interrupted`, never for historical
-ones. `report` is the retained sidecar for a `done` job. Both are queued by the
-worker and drained after the next successful call, because the
-single-threaded transport writes events only with a reply: a client that wants
-live progress polls `job.list`/`job.get`. An error reply drops queued events
-(the transport contract), so terminal state must always be read from the
-durable record.
+ones. `report` is the retained sidecar for a `done` job.
+
+Worker and startup events go through one `EventBus`
+(`crates/nle-cli/src/serve/events.rs`) to
+every live connection's writer thread as they happen; a client connected while
+the queue is idle sees `job.progress`/`job.changed` without issuing another
+call. Requests and events share one FIFO `Outgoing` channel per connection
+(`ChannelWriter` implements `Write`), so a reply and the worker's event cannot
+reorder relative to each other on the wire. With **no** connection registered
+the bus buffers, coalescing progress per id and keeping terminal events; the
+next `connect` flushes that backlog before new emissions. A failed write drops
+only that connection (its sender is pruned), so one dead client cannot suppress
+events for the rest. Request-path events (`job.cancel`/`remove`/`prune`) stay
+in `QueueState.events` and are returned on the calling connection's reply;
+another client sees the durable state via `job.list`/`job.get` rather than a
+re-broadcast. An error reply drops only those request events, so terminal state
+must always be read from the durable record. One writer thread per connection
+keeps stdout protocol-only; the reader thread keeps the partial-frame deadline
+and `serve.lock` semantics.
 
 ## Transport
 
