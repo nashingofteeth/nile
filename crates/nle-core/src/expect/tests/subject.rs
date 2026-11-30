@@ -216,7 +216,7 @@ fn subject_in_frame_fails_when_the_subject_is_absent_or_the_frame_is_wrong() {
 
 #[test]
 fn subject_in_frame_is_unverifiable_on_a_cover_fit() {
-    let report = report_at(s(5), &[(5, shot(1, 1))]);
+    let mut report = report_at(s(5), &[(5, shot(1, 1))]);
     let product = subject_fixture(
         s(5),
         5,
@@ -224,21 +224,21 @@ fn subject_in_frame_is_unverifiable_on_a_cover_fit() {
     );
     let (_dir, stores) = subject_stores(&product);
     let expect = range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1);
-    let mut project = project_with(vec![track(vec![clip(1, 1, 10)])]);
+    let project = project_with(vec![track(vec![clip(1, 1, 10)])]);
 
     // `cover` crops the source after this check reads it; the same box that
     // passes under stretch cannot be judged from the source alone.
-    project.fit = crate::Fit::Stretch;
+    report.fit = Fit::Stretch;
     let outcome = evaluate_with(&project, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
-    project.fit = crate::Fit::Cover;
+    report.fit = Fit::Cover;
     let outcome = evaluate_with(&project, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("cover"));
 
     // `contain` shows the whole source, just letterboxed, so it still answers.
-    project.fit = crate::Fit::Contain;
+    report.fit = Fit::Contain;
     let outcome = evaluate_with(&project, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 }

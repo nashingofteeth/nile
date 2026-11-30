@@ -4,7 +4,6 @@
 //! through `use super::*`.
 
 use super::*;
-use crate::VideoSettings;
 use crate::analysis::{
     AnalysisProduct, AnalysisStores, AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes, ProductResult,
     ProductSample, ProductStore, SAMPLE_VERSION, SampleGrid, SourceSignature, SubjectKey,
@@ -19,6 +18,7 @@ use crate::timeline::{
     Clip, CropKey, CropWindow, Effect, Gap, Segment, Track, TrackKind, Transition, TransitionKind,
     TransitionSource, crop_passes,
 };
+use crate::{Fit, VideoSettings};
 use std::path::Path;
 
 mod cam;
@@ -139,6 +139,17 @@ fn blend(id: u32, a: Option<u32>, b: Option<u32>) -> FrameSource {
 }
 
 fn report_at(fps: Seconds, parts: &[(i64, FrameSource)]) -> RenderReport {
+    report_at_fit(Fit::Stretch, None, fps, parts)
+}
+
+/// A report with an explicit fit/canvas, the way an export records them. The
+/// CV checks read these from the report, not from the project.
+fn report_at_fit(
+    fit: Fit,
+    canvas: Option<VideoSettings>,
+    fps: Seconds,
+    parts: &[(i64, FrameSource)],
+) -> RenderReport {
     let mut start = 0;
     let mut frame_map = Vec::with_capacity(parts.len());
     for (frames, source) in parts {
@@ -156,6 +167,8 @@ fn report_at(fps: Seconds, parts: &[(i64, FrameSource)]) -> RenderReport {
         sequence: 1,
         revision: 0,
         output: "out.mp4".into(),
+        fit,
+        canvas,
         fps,
         duration: Seconds::from_integer(start) / fps,
         frame_count: start,

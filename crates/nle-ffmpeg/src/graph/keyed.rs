@@ -9,10 +9,11 @@
 
 use nle_core::Seconds;
 use nle_core::format_seconds;
+use nle_core::project::Fit;
 use nle_core::timeline::{Clip, Effect, crop_passes};
 
 use super::CompileError;
-use super::filter::video_setpts;
+use super::filter::{fit_chain, video_setpts};
 
 pub(super) fn keyed_crop(clip: &Clip) -> Option<&Effect> {
     clip.effects.iter().find(|effect| {
@@ -148,6 +149,12 @@ pub(super) fn keyed_crop_video(
     effect: &Effect,
     canvas: (u32, u32),
     out: (u32, u32),
+    fit: Fit,
+    // The layer is not the bottom video layer, so a `contain` pad must be
+    // transparent instead of black.
+    transparent: bool,
+    // The pass has to be alpha-capable; the base video layer also keeps
+    // alpha in the multi-track overlay chain.
     alpha: bool,
     fps_s: &str,
     fps: Seconds,
@@ -228,10 +235,14 @@ pub(super) fn keyed_crop_video(
             canvas.0, canvas.1
         ));
         let fmt = if alpha { "yuva420p" } else { "yuv420p" };
+        // The pass crops and places the window on the *source* canvas; the
+        // sequence fit then maps that canvas onto the output, exactly like
+        // the ordinary effect chain. `Stretch` is the byte-identical
+        // `scale=w:h` it has always emitted.
         graph.push_str(&format!(
             "[{bg}][{c}]overlay=x='{oxexpr}':y='{oyexpr}':format=auto,\
-             scale={}:{},setsar=1,format={fmt}[{q}];\n",
-            out.0, out.1
+             {},setsar=1,format={fmt}[{q}];\n",
+            fit_chain(out.0, out.1, fit, transparent)
         ));
         q_labels.push(format!("[{q}]"));
     }
