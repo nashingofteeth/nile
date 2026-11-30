@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use nle_core::jobs::JobExport;
+use nle_core::jobs::{JobExport, JobState};
 use nle_core::timeline::Segment;
 use nle_core::{
     Clip, JobStore, Project, RawFormat, RawProbe, RawStream, Seconds, TrackKind, VideoSettings,
@@ -383,22 +383,37 @@ fn mcp_reads_queued_jobs_without_dispatching() {
     let project_path = seed_project(dir.path());
     let project = Project::load(&project_path).expect("load the fixture");
     let output = dir.path().join("queued.mp4");
-    let job = JobStore::at(&project_path)
+    let store = JobStore::at(&project_path);
+    let job = store
         .create(&project, 1, output.clone(), JobExport::default())
         .expect("seed a queued job");
+    let running_output = dir.path().join("running.mp4");
+    let mut running = store
+        .create(&project, 1, running_output.clone(), JobExport::default())
+        .expect("seed a running job");
+    running.state = JobState::Running;
+    store.update(&running).expect("mark running");
 
     let mut mcp = Mcp::spawn(&project_path);
     let listed = tool_text(&mcp.request(tool_call(1, "job_list", None)));
     assert_eq!(listed["jobs"][0]["state"], "queued");
+    assert_eq!(listed["jobs"][1]["state"], "running");
     let got = tool_text(&mcp.request(tool_call(2, "job_get", Some(json!({"id": job.id})))));
     assert_eq!(got["state"], "queued");
+    let got = tool_text(&mcp.request(tool_call(3, "job_get", Some(json!({"id": running.id})))));
+    assert_eq!(got["state"], "running", "MCP must not recover it");
 
-    // A dispatching queue would pick this up promptly; an MCP observer must
-    // leave it queued and create no deliverable.
+    // A dispatching queue would pick the queued job up promptly; an MCP
+    // observer must leave both records and create no deliverable.
     std::thread::sleep(std::time::Duration::from_millis(150));
-    let listed = tool_text(&mcp.request(tool_call(3, "job_list", None)));
+    let listed = tool_text(&mcp.request(tool_call(4, "job_list", None)));
     assert_eq!(listed["jobs"][0]["state"], "queued");
+    assert_eq!(listed["jobs"][1]["state"], "running");
     assert!(!output.exists(), "MCP must not render the queued job");
+    assert!(
+        !running_output.exists(),
+        "MCP must not render the running job"
+    );
 
     assert!(mcp.finish().success());
 }
