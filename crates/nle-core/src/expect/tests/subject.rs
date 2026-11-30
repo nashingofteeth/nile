@@ -232,7 +232,14 @@ fn subject_in_frame_is_unverifiable_on_a_cover_fit() {
     let outcome = evaluate_with(&project, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
+    // A canvas does not make `cover` verifiable for this check: the rule is
+    // window-relative and a detection outside the delivered canvas is a
+    // different question from the source-box mapping `work-in-frame` models.
     report.fit = Fit::Cover;
+    report.canvas = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
     let outcome = evaluate_with(&project, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("cover"));

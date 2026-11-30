@@ -173,15 +173,16 @@ fn work_in_frame_uses_the_rendered_even_window_and_one_pixel_slack() {
 }
 
 #[test]
-fn work_in_frame_is_unverifiable_on_a_cover_fit() {
+fn work_in_frame_models_cover_on_an_equal_aspect_fixture() {
     let mut report = report(&[(150, shot(1, 1))]);
     report.canvas = Some(VideoSettings {
         width: 1920,
         height: 1080,
     });
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
-    // A top-left 80% box: it touches the left/top edges under stretch and
-    // contain, but `cover` rescales the picture afterwards.
+    // A top-left 80% box touches the left/top edges. The fixture's asset and
+    // canvas are both 16:9, so `cover` is a no-op here and keeps the same
+    // verdict as the other fits; the real centre-crop is the next test.
     let project = with_crop(Effect::Crop {
         x: 0.0,
         y: 0.0,
@@ -191,19 +192,94 @@ fn work_in_frame_is_unverifiable_on_a_cover_fit() {
         origin: s(0),
     });
 
-    report.fit = Fit::Cover;
-    let outcome = evaluate(&project, &report, &expect);
-    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("cover"));
-
-    // The other fits keep the existing geometry verdict on the same clip.
-    // (The fixture's asset and canvas are both 16:9, so contain is padded by
-    // zero here; the aspect-mismatched case is the next test.)
-    for fit in [Fit::Stretch, Fit::Contain] {
+    for fit in [Fit::Stretch, Fit::Contain, Fit::Cover] {
         report.fit = fit;
         let outcome = evaluate(&project, &report, &expect);
         assert_eq!(outcome.result, CheckResult::Fail, "{fit:?}: {outcome:?}");
         assert!(outcome.detail.unwrap().contains("margin"), "{fit:?}");
+    }
+}
+
+/// A 16:9 source in a 4:3 canvas is scaled to fill and centre-cropped: the
+/// left/right 12.5% bands are gone. A box in the kept centre keeps its margin;
+/// a box wholly in a hidden band has no picture left and fails; a box
+/// straddling the cut is clipped to the canvas edge and fails the margin.
+#[test]
+fn work_in_frame_centre_crops_the_source_under_cover() {
+    let effect = |keyed: bool, x: f64, y: f64, w: f64, h: f64| {
+        if keyed {
+            Effect::Crop {
+                x: 0.0,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+                keys: vec![key(0, x, y, w, h)],
+                origin: s(0),
+            }
+        } else {
+            Effect::Crop {
+                x,
+                y,
+                w,
+                h,
+                keys: Vec::new(),
+                origin: s(0),
+            }
+        }
+    };
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.fit = Fit::Cover;
+    report.canvas = Some(VideoSettings {
+        width: 640,
+        height: 480,
+    });
+
+    for keyed in [false, true] {
+        // Source x 20..70 → canvas x 10..76.7, y 20..70 → 20..70: inside.
+        let project = sized_project(
+            (1280, 720),
+            (640, 480),
+            vec![effect(keyed, 20.0, 20.0, 50.0, 50.0)],
+        );
+        let outcome = evaluate(&project, &report, &expect);
+        assert_eq!(
+            outcome.result,
+            CheckResult::Pass,
+            "keyed {keyed}: {outcome:?}"
+        );
+
+        // Source x 0..10 (0..12.5%): wholly in the hidden left band.
+        let project = sized_project(
+            (1280, 720),
+            (640, 480),
+            vec![effect(keyed, 0.0, 20.0, 10.0, 50.0)],
+        );
+        let outcome = evaluate(&project, &report, &expect);
+        assert_eq!(
+            outcome.result,
+            CheckResult::Fail,
+            "keyed {keyed}: {outcome:?}"
+        );
+        let detail = outcome.detail.unwrap();
+        assert!(detail.contains("no picture"), "keyed {keyed}: {detail}");
+
+        // Source x 5..25 straddles the cut: the visible half starts at 0.
+        let project = sized_project(
+            (1280, 720),
+            (640, 480),
+            vec![effect(keyed, 5.0, 20.0, 20.0, 50.0)],
+        );
+        let outcome = evaluate(&project, &report, &expect);
+        assert_eq!(
+            outcome.result,
+            CheckResult::Fail,
+            "keyed {keyed}: {outcome:?}"
+        );
+        assert!(
+            outcome.detail.unwrap().contains("margin"),
+            "keyed {keyed}: a clipped box loses the margin"
+        );
     }
 }
 
@@ -255,15 +331,16 @@ fn work_in_frame_measures_the_padded_frame_under_contain() {
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
     // Stretch keeps the source percentages on the same 4:3-in-16:9 fixture,
-    // so the left edge still fails; cover refuses the mapping.
+    // so the left edge still fails. Cover scales further (2x vs contain's
+    // 1.5x) and the same x=0 crop still touches the edge: fail.
     report.fit = Fit::Stretch;
     let outcome = evaluate(&project, &report, &expect);
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("margin"));
     report.fit = Fit::Cover;
     let outcome = evaluate(&project, &report, &expect);
-    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("cover"));
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
 }
 
 /// A hand-edited `project.fit`/`project.video` must not move the verdict: the
@@ -398,29 +475,39 @@ fn a_keyed_crop_projects_through_the_contain_pad() {
 }
 
 #[test]
-fn work_in_frame_contain_without_a_canvas_is_unverifiable() {
-    // The report is the render's own account; a hand-built v2 with `contain`
-    // but no canvas must not fall back to the project's (possibly edited)
-    // size. Both the static and the keyed branch refuse instead of guessing.
+fn work_in_frame_without_a_canvas_is_unverifiable() {
+    // The report is the render's own account; a hand-built v2 with a fit that
+    // needs the canvas but no canvas must not fall back to the project's
+    // (possibly edited) size. Both branches refuse for contain and cover.
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
     let mut report = report(&[(150, shot(1, 1))]);
-    report.fit = crate::Fit::Contain;
-
     let static_crop = with_crop(crop(Vec::new()));
-    let outcome = evaluate(&static_crop, &report, &expect);
-    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
-    assert!(
-        outcome.detail.unwrap().contains("report carries no canvas"),
-        "the detail says to re-export"
-    );
-
     let keyed = with_crop(crop(vec![key(0, 10.0, 10.0, 50.0, 50.0)]));
-    let outcome = evaluate(&keyed, &report, &expect);
-    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
-    assert!(
-        outcome.detail.unwrap().contains("report carries no canvas"),
-        "the keyed branch refuses too"
-    );
+
+    for fit in [crate::Fit::Contain, crate::Fit::Cover] {
+        report.fit = fit;
+        let outcome = evaluate(&static_crop, &report, &expect);
+        assert_eq!(
+            outcome.result,
+            CheckResult::Unverifiable,
+            "{fit:?}: {outcome:?}"
+        );
+        assert!(
+            outcome.detail.unwrap().contains("report carries no canvas"),
+            "{fit:?}: the detail says to re-export"
+        );
+
+        let outcome = evaluate(&keyed, &report, &expect);
+        assert_eq!(
+            outcome.result,
+            CheckResult::Unverifiable,
+            "{fit:?}: {outcome:?}"
+        );
+        assert!(
+            outcome.detail.unwrap().contains("report carries no canvas"),
+            "{fit:?}: the keyed branch refuses too"
+        );
+    }
 }
 
 #[test]

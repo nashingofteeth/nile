@@ -20,17 +20,9 @@ pub(super) fn check_work_in_frame(
     // hand-edited since. Exhaustive on purpose: a future fit must decide
     // whether the source map still describes the picture left on the canvas.
     let fit = ctx.report.fit;
-    match fit {
-        // These leave the source map intact (contain letterboxes, showing all).
-        Fit::Stretch | Fit::Contain => {}
-        // The gate judges the effect chain on the source frame; `cover` scales
-        // and crops that frame afterwards. A later slice models it.
-        Fit::Cover => {
-            out.detail =
-                Some("sequence fit cover is not modeled in the CV source mapping".to_string());
-            return out;
-        }
-    }
+    // Stretch and contain leave the whole source visible; cover centre-crops
+    // it, but the crop is deterministic (scale to fill, cut the overflow), so
+    // `canvas_box` can still project the source box onto the delivered picture.
     let limit = 100.0 - margin;
     for run in runs(ctx.report) {
         if !run.overlaps_timeline(ctx.span) {
@@ -117,6 +109,12 @@ pub(super) fn check_work_in_frame(
                     out.detail = Some(format!("clip #{id}: report carries no canvas; re-export"));
                     return out;
                 };
+                let Projected::Visible(projected) = projected else {
+                    return failed(
+                        out,
+                        format!("clip #{id} crop leaves no picture on the cover canvas"),
+                    );
+                };
                 if projected.left + projected.tol_x < margin
                     || projected.top + projected.tol_y < margin
                     || projected.right - projected.tol_x > limit
@@ -181,9 +179,20 @@ pub(super) fn check_work_in_frame(
             out.detail = Some(format!("clip #{id}: report carries no canvas; re-export"));
             return out;
         };
-        // Static geometry is exact integer pixels under stretch/contain; the
-        // one-pixel slack is only for the keyed branch's fractional x/y.
-        let (tol_x, tol_y) = (0.0, 0.0);
+        let Projected::Visible(projected) = projected else {
+            return failed(
+                out,
+                format!("clip #{id} leaves no picture on the cover canvas"),
+            );
+        };
+        // Static geometry is exact integer pixels under stretch/contain; only
+        // `cover` re-samples it through the fit, which the margin check below
+        // gives the same one-pixel slack as a keyed window.
+        let (tol_x, tol_y) = if matches!(fit, Fit::Cover) {
+            (projected.tol_x, projected.tol_y)
+        } else {
+            (0.0, 0.0)
+        };
         if projected.left + tol_x < margin
             || projected.top + tol_y < margin
             || projected.right - tol_x > limit
@@ -217,13 +226,24 @@ struct CanvasBox {
     tol_y: f64,
 }
 
+/// A source box's fate after the sequence fit: visible on the canvas, or
+/// entirely cropped away. `cover` is the only fit that can make it empty; the
+/// enum keeps "no canvas in the report" (`None` from [`canvas_box`]) distinct
+/// from "the fit cut the picture out" so callers give the right answer.
+enum Projected {
+    Visible(CanvasBox),
+    Empty,
+}
+
 /// Map a source-pixel box onto the canvas the render produced.
 ///
 /// `stretch` maps the source box straight across; `contain` scales the whole
 /// source into the canvas and pads it, so the delivered box includes the
-/// letterbox. `cover` never reaches here yet (the gate refuses it). A fit that
-/// needs the canvas without one returns `None` so the caller can answer
-/// "re-export" instead of guessing.
+/// letterbox. `cover` scales to fill and centre-crops the overflow, so the
+/// delivered box is the source box intersected with `[0, cw] x [0, ch]`; a
+/// box wholly in a cropped-away band is [`Projected::Empty`]. A fit that needs
+/// the canvas without one returns `None` so the caller can answer "re-export"
+/// instead of guessing.
 fn canvas_box(
     fit: Fit,
     canvas: Option<&VideoSettings>,
@@ -232,10 +252,10 @@ fn canvas_box(
     y: f64,
     w: f64,
     h: f64,
-) -> Option<CanvasBox> {
+) -> Option<Projected> {
     let (sw, sh) = (f64::from(source.0), f64::from(source.1));
     match fit {
-        Fit::Stretch => Some(CanvasBox {
+        Fit::Stretch => Some(Projected::Visible(CanvasBox {
             left: x * 100.0 / sw,
             top: y * 100.0 / sh,
             right: (x + w) * 100.0 / sw,
@@ -243,14 +263,14 @@ fn canvas_box(
             // One source pixel is 1/sw of the canvas width under stretch.
             tol_x: 100.0 / sw,
             tol_y: 100.0 / sh,
-        }),
+        })),
         Fit::Contain => {
             let canvas = canvas?;
             let (cw, ch) = (f64::from(canvas.width), f64::from(canvas.height));
             let scale = (cw / sw).min(ch / sh);
             let ox = (cw - sw * scale) / 2.0;
             let oy = (ch - sh * scale) / 2.0;
-            Some(CanvasBox {
+            Some(Projected::Visible(CanvasBox {
                 left: (ox + x * scale) * 100.0 / cw,
                 top: (oy + y * scale) * 100.0 / ch,
                 right: (ox + (x + w) * scale) * 100.0 / cw,
@@ -258,8 +278,32 @@ fn canvas_box(
                 // The source pixel is scaled, then measured on the canvas.
                 tol_x: scale * 100.0 / cw,
                 tol_y: scale * 100.0 / ch,
-            })
+            }))
         }
-        Fit::Cover => unreachable!("cover returns before the run loop"),
+        Fit::Cover => {
+            let canvas = canvas?;
+            let (cw, ch) = (f64::from(canvas.width), f64::from(canvas.height));
+            let scale = (cw / sw).max(ch / sh);
+            // The scaled source is centred on the canvas; the negative offset
+            // is the hidden band on each side. `fit_chain` renders exactly
+            // `scale=...:force_original_aspect_ratio=increase,crop=cw:ch`.
+            let ox = (sw * scale - cw) / 2.0;
+            let oy = (sh * scale - ch) / 2.0;
+            let left = (x * scale - ox).max(0.0);
+            let top = (y * scale - oy).max(0.0);
+            let right = ((x + w) * scale - ox).min(cw);
+            let bottom = ((y + h) * scale - oy).min(ch);
+            if right <= left || bottom <= top {
+                return Some(Projected::Empty);
+            }
+            Some(Projected::Visible(CanvasBox {
+                left: left * 100.0 / cw,
+                top: top * 100.0 / ch,
+                right: right * 100.0 / cw,
+                bottom: bottom * 100.0 / ch,
+                tol_x: scale * 100.0 / cw,
+                tol_y: scale * 100.0 / ch,
+            }))
+        }
     }
 }

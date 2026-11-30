@@ -321,11 +321,12 @@ fn annotation_add_help_and_default_agree_on_zero_min_confidence() {
 }
 
 #[test]
-fn annotation_check_refuses_work_in_frame_on_a_cover_fit() {
+fn annotation_check_models_work_in_frame_on_a_cover_fit() {
     let s = Sandbox::new();
     s.base();
-    // A right-half crop fails on the right margin under stretch; the cover
-    // fit sits outside the source mapping, so the same check is unverifiable.
+    // A right-half crop fails on the right margin. The base source and canvas
+    // are both 320x240 (4:3), so `cover` is a no-op here and the same fail
+    // applies — no longer "unverifiable".
     s.ok(&["effect", "crop", "--clip", "1", "--x", "50", "--w", "50"]);
     s.ok(&[
         "annotation",
@@ -350,9 +351,68 @@ fn annotation_check_refuses_work_in_frame_on_a_cover_fit() {
     let out = s.run(&["annotation", "check", "--report", "cover.mp4", "--json"]);
     assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report["summary"]["unverifiable"], 1, "{report}");
+    assert_eq!(report["summary"]["fail"], 1, "{report}");
     let detail = report["checks"][0]["detail"].as_str().expect("detail");
-    assert!(detail.contains("cover"), "{detail}");
+    assert!(detail.contains("margin"), "{detail}");
+}
+
+/// A cover sequence scales a 4:3 source to fill a 16:9 canvas and crops the
+/// top/bottom. The keyed-crop check must project the pass window through that
+/// same centre crop: a window in the kept centre passes, and moving the key
+/// into the hidden top band flips the render and the check to fail.
+#[test]
+fn work_in_frame_models_a_cover_keyed_crop_against_the_render() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "sequence", "derive", "--from", "1", "--name", "Cover", "--size", "640x360", "--fit",
+        "cover",
+    ]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--x", "10", "--y", "20", "--w", "50", "--h", "60",
+    ]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "0", "--x", "10", "--y", "20", "--w", "50", "--h",
+        "60",
+    ]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "work-in-frame",
+        "--timeline",
+        "--at",
+        "0",
+        "--to",
+        "1",
+    ]);
+
+    s.export("cover-keyed.mp4");
+    let outcome = s.ok(&["annotation", "check", "--report", "cover-keyed.mp4"]);
+    assert!(outcome.contains("work_in_frame"), "{outcome}");
+    assert!(outcome.contains("1 pass"), "{outcome}");
+
+    // Source y 0..20% is in the cropped-away top band: the clip still renders,
+    // but the visible intersection starts at the canvas edge and loses the
+    // margin.
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "0", "--x", "10", "--y", "0", "--w", "50", "--h",
+        "20",
+    ]);
+    s.export("cover-keyed-fail.mp4");
+    let out = s.run(&[
+        "annotation",
+        "check",
+        "--report",
+        "cover-keyed-fail.mp4",
+        "--json",
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["summary"]["fail"], 1, "{report}");
+    let detail = report["checks"][0]["detail"].as_str().expect("detail");
+    assert!(detail.contains("margin"), "{detail}");
 }
 
 #[test]
