@@ -63,8 +63,9 @@ files are rejected, never migrated.
 ## Front-ends
 
 - TUI: `:sequence ls`, `:sequence N`/`:sequence use N`, `:sequence add NAME
-  [--width W --height H --fps RATE] [--preset TIER]`, `:sequence derive --from
-  N --name NAME [--size WxH] [--fps RATE] [--preset TIER]`, `:sequence preset
+  [--width W --height H|--canvas P] [--fps RATE] [--preset TIER]`,
+  `:sequence derive --from N --name NAME [--size WxH|--canvas P] [--fps RATE]
+  [--preset TIER]`, `:sequence preset
   ID TIER`, `:sequence regenerate ID [--force]`. Switching resets the active
   track (tracks are per sequence),
   adopts the target's stored playhead, saves the project, and rebuilds the
@@ -122,17 +123,19 @@ sequence; a repeat of the same tier is a no-op.
 `Sequence.origin` is `Root` or `Derived { from, spec }`, and every sequence
 carries a monotonic `manual_edits` counter (undo does not decrement it).
 
-`nile sequence derive --from N --name NAME [--size WxH] [--fps RATE]` (the
-TUI spells it `:sequence derive …`) copies the source sequence's **snapshot**:
+`nile sequence derive --from N --name NAME [--size WxH|--canvas P] [--fps RATE]`
+(the TUI spells it `:sequence derive …`) copies the source sequence's
+**snapshot**:
 tracks/segments, effects, audio post, settings, and the default export preset
 (`--preset` overrides the copy's tier). This is deliberately not a live
 derivation:
 
 - The source and copy share the media pool, but not their timelines or undo
   stacks. Editing either leaves the other untouched.
-- `--size`/`--fps` override the copy's canvas/grid; without them the source
-  settings are copied. No crop/scale policy is applied — a 9x16 preset belongs
-  to the toolkit, not `nle-core`.
+- `--size`/`--canvas`/`--fps` override the copy's canvas/grid; without them
+  the source settings are copied. `--canvas` names a size (`16x9`, `9x16`,
+  `1x1`, `4x5`, `4x3`); no crop/scale policy is applied, so fitting content to
+  a vertical canvas stays an effect/toolkit decision.
 - The copy is not made active and starts at playhead 0 with `manual_edits = 0`.
 - **Expectations are copied**, with fresh annotation ids and the copy's
   sequence id. Their clip anchors stay valid because the timeline is identical;

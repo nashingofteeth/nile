@@ -91,11 +91,15 @@ but does not bump the revision (session state, like the playhead), then emits
 `sequence.add` is a model write: it takes `base_revision`, bumps the revision,
 persists, and emits `project.changed` then `sequence.changed`. It does not
 switch. Both `sequence.add` and `sequence.derive` take an optional `preset`
-(missing means balanced for add, the source's tier for derive).
-`sequence.derive {base_revision, from, name, fps?, video?, preset?}` is the
-snapshot copy: it shares the media pool but not the timeline/history, copies
-the source timeline and expectations (notes/markers stay on the source),
-records any fps/video/preset override in `origin.spec`, does not switch, and
+(missing means balanced for add, the source's tier for derive), and an
+optional `canvas` (`16x9`, `9x16`, `1x1`, `4x5`, `4x3`) that resolves to its
+width/height and wins over `video` when both are sent. A canvas resolves
+before a derive spec is written, so the spec records the size, not the name.
+`sequence.derive {base_revision, from, name, fps?, video?, canvas?, preset?}`
+is the snapshot copy: it shares the media pool but not the timeline/history,
+copies the source timeline and expectations (notes/markers stay on the
+source), records any fps/video/preset override in `origin.spec`, does not
+switch, and
 returns the new `SequenceSummary`. It is the same model-write path as
 `sequence.add` (CAS, revision bump, both events). A hand-edited spec with an
 unknown or invalid key is a typed refusal, never an ignored override.

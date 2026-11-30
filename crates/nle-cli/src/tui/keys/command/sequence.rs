@@ -9,8 +9,8 @@ use crate::mpv::Mpv;
 use super::super::super::App;
 use super::super::super::actions::{persist_and_refresh, select_sequence};
 
-/// `:sequence [ls|N|use N|add NAME [--width W --height H --fps RATE]
-/// [--preset T]|derive --from N --name NAME [--size WxH] [--fps RATE]
+/// `:sequence [ls|N|use N|add NAME [--width W --height H|--canvas P] [--fps RATE]
+/// [--preset T]|derive --from N --name NAME [--size WxH|--canvas P] [--fps RATE]
 /// [--preset T]|regenerate ID [--force]|preset ID TIER]` — list, switch, add,
 /// snapshot-copy, refresh from a changed source or configure sequences.
 /// Switching is session state: it saves the project (active + playhead),
@@ -20,7 +20,7 @@ pub(crate) fn sequence_command(
     player: &dyn Mpv,
     f: &mut action::Flags,
 ) -> Option<String> {
-    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H --fps RATE] [--preset T]|derive --from N --name NAME [--size WxH] [--fps RATE] [--preset T]|regenerate ID [--force]|preset ID TIER|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
+    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H|--canvas P] [--fps RATE] [--preset T]|derive --from N --name NAME [--size WxH|--canvas P] [--fps RATE] [--preset T]|regenerate ID [--force]|preset ID TIER|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
     const AUDIO_USAGE: &str =
         "usage: :sequence audio [--normalize [BOOL]] [--fade-in S] [--fade-out S]";
     let parse_preset = |f: &mut action::Flags| -> Result<Option<nle_core::ExportPreset>, String> {
@@ -196,10 +196,23 @@ pub(crate) fn sequence_command(
                 Ok(h) => h,
                 Err(e) => return Some(e),
             };
-            let video = match (width, height) {
-                (Some(width), Some(height)) => Some(nle_core::VideoSettings { width, height }),
-                (None, None) => None,
-                _ => return Some("--width and --height go together".to_string()),
+            let canvas = match f.take("canvas") {
+                Some(name) => match name.parse::<nle_core::CanvasPreset>() {
+                    Ok(canvas) => Some(canvas),
+                    Err(e) => return Some(e),
+                },
+                None => None,
+            };
+            if canvas.is_some() && (width.is_some() || height.is_some()) {
+                return Some("use --canvas or --width/--height, not both".to_string());
+            }
+            let video = match canvas {
+                Some(canvas) => Some(canvas.size()),
+                None => match (width, height) {
+                    (Some(width), Some(height)) => Some(nle_core::VideoSettings { width, height }),
+                    (None, None) => None,
+                    _ => return Some("--width and --height go together".to_string()),
+                },
             };
             if video
                 .as_ref()
@@ -246,12 +259,26 @@ pub(crate) fn sequence_command(
             let Some(name) = f.take("name") else {
                 return Some(USAGE.to_string());
             };
-            let video = match f.take("size") {
-                Some(size) => match crate::cmd::import::parse_size_arg(&size) {
-                    Ok((width, height)) => Some(nle_core::VideoSettings { width, height }),
-                    Err(e) => return Some(e.to_string()),
+            let size = f.take("size");
+            let canvas = match f.take("canvas") {
+                Some(name) => match name.parse::<nle_core::CanvasPreset>() {
+                    Ok(canvas) => Some(canvas),
+                    Err(e) => return Some(e),
                 },
                 None => None,
+            };
+            if canvas.is_some() && size.is_some() {
+                return Some("use --canvas or --size, not both".to_string());
+            }
+            let video = match canvas {
+                Some(canvas) => Some(canvas.size()),
+                None => match size {
+                    Some(size) => match crate::cmd::import::parse_size_arg(&size) {
+                        Ok((width, height)) => Some(nle_core::VideoSettings { width, height }),
+                        Err(e) => return Some(e.to_string()),
+                    },
+                    None => None,
+                },
             };
             let fps = match f.take("fps") {
                 Some(rate) => match crate::parse_fps_arg(&rate) {

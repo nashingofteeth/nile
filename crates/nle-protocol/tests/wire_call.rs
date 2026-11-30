@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use common::{Fake, all_calls, exchange, responses, summary};
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobState};
-use nle_core::{Action, AudioSettings, Seconds, VideoSettings};
+use nle_core::{Action, AudioSettings, CanvasPreset, Seconds, VideoSettings};
 use nle_protocol::{
     Call, Client, Event, INVALID_PARAMS, Id, JobPruneFailure, JobPruneReply, METHOD_NOT_FOUND,
     Reply, Request, Response, SequenceOriginSummary, SequenceSummary,
@@ -53,6 +53,7 @@ fn golden_sequence_calls_and_events() {
         name: "Vertical".into(),
         fps: Some(Seconds::from_integer(30)),
         video: None,
+        canvas: None,
         preset: None,
     };
     let request = Request::new(
@@ -78,6 +79,7 @@ fn golden_sequence_calls_and_events() {
             width: 1080,
             height: 1920,
         }),
+        canvas: None,
         preset: None,
     };
     let request = Request::new(
@@ -161,6 +163,7 @@ fn golden_sequence_calls_and_events() {
         name: "Master".into(),
         fps: None,
         video: None,
+        canvas: None,
         preset: Some(ExportPreset::Max),
     };
     let params = with_preset.params().expect("params");
@@ -176,6 +179,7 @@ fn golden_sequence_calls_and_events() {
             name: "Master".into(),
             fps: None,
             video: None,
+            canvas: None,
             preset: None,
         }
     );
@@ -614,4 +618,25 @@ fn timeline_edl_is_a_plain_string_reply() {
         other => panic!("expected an EDL, got {other:?}"),
     };
     assert_eq!(text, "TITLE: fake Some(1)");
+}
+
+/// A named canvas is a wire spelling; the model still stores width/height.
+#[test]
+fn a_sequence_canvas_is_a_wire_preset_name() {
+    let call = Call::SequenceAdd {
+        base_revision: 1,
+        name: "Vertical".into(),
+        fps: None,
+        video: None,
+        canvas: Some(CanvasPreset::Portrait9x16),
+        preset: None,
+    };
+    let params = call.params().expect("params");
+    assert_eq!(params["canvas"], "9x16");
+    assert_eq!(Call::decode(call.method(), params).expect("decode"), call);
+
+    // Omitted is absent, not a default canvas.
+    let omitted =
+        Call::decode("sequence.add", json!({"base_revision": 1, "name": "Plain"})).expect("decode");
+    assert!(matches!(omitted, Call::SequenceAdd { canvas: None, .. }));
 }

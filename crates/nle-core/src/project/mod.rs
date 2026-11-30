@@ -19,6 +19,7 @@ use crate::timemap::TimeMapError;
 
 mod annotation;
 mod asset;
+mod canvas;
 mod diff;
 mod group;
 mod id;
@@ -26,6 +27,7 @@ mod io;
 mod sequence;
 mod validate;
 
+pub use canvas::CanvasPreset;
 pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 
 /// Project file format version. No migration path is kept (see

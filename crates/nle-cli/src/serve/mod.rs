@@ -136,16 +136,28 @@ impl Handler for ServeHandler {
                 name,
                 fps,
                 video,
+                canvas,
                 preset,
-            } => self.sequence_add(*base_revision, name, *fps, video.clone(), *preset),
+            } => {
+                let video = canvas
+                    .map(nle_core::CanvasPreset::size)
+                    .or_else(|| video.clone());
+                self.sequence_add(*base_revision, name, *fps, video, *preset)
+            }
             Call::SequenceDerive {
                 base_revision,
                 from,
                 name,
                 fps,
                 video,
+                canvas,
                 preset,
-            } => self.sequence_derive(*base_revision, *from, name, *fps, video.clone(), *preset),
+            } => {
+                let video = canvas
+                    .map(nle_core::CanvasPreset::size)
+                    .or_else(|| video.clone());
+                self.sequence_derive(*base_revision, *from, name, *fps, video, *preset)
+            }
             Call::SequenceRegenerate {
                 base_revision,
                 id,
