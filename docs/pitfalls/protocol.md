@@ -39,8 +39,8 @@ is `batch: <child> · <child>…`, so clients can identify it without parsing
 each child.
 
 `action.preview` returns the outcome fields plus `diff` and `warnings`.
-`settings_changed` covers the sequence's name, fps, video, audio post and
-export preset.
+`settings_changed` covers the sequence's name, fps, video, audio post, fit
+and export preset.
 The diff shape is:
 
 ```text
