@@ -266,3 +266,16 @@ fn project_save_refuses_the_reserved_max_without_touching_the_file() {
         "a refused save leaves the previous file untouched"
     );
 }
+
+#[test]
+fn a_v21_file_is_rejected_after_the_fit_bump() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    let mut value = serde_json::to_value(Project::new()).unwrap();
+    value["version"] = serde_json::json!(21);
+    std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+    assert!(matches!(
+        Project::load(&path),
+        Err(ProjectError::Version(21))
+    ));
+}

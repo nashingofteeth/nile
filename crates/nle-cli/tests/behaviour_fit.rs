@@ -3,14 +3,52 @@
 
 mod common;
 
+use std::process::Command;
+
 use common::*;
 
-/// `contain` letterboxes a 4:3 source on a 9:16 canvas; `cover` fills it.
-/// The base fixture's first clip is solid red, so the corners are decisive.
+/// A blue 4:3 source with a red band on its left edge, so stretch, contain
+/// and cover leave different pixels at the corner.
+fn band_source(s: &Sandbox) {
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=320x240:r=30:d=2",
+            "-vf",
+            "drawbox=x=0:y=0:w=40:h=240:color=red:t=fill",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "band.mp4",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "band source: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 #[test]
-fn fit_contain_letterboxes_and_cover_fills() {
+fn fit_contain_letterboxes_and_cover_crops_the_band() {
     let s = Sandbox::new();
-    s.base();
+    band_source(&s);
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "band.mp4"]);
+    s.ok(&["add", "band.mp4", "--in", "0", "--out", "1"]);
+
     s.ok(&[
         "sequence", "derive", "--from", "1", "--name", "Contain", "--size", "180x320", "--fit",
         "contain",
@@ -21,10 +59,11 @@ fn fit_contain_letterboxes_and_cover_fills() {
     let centre = pixel_at(&s, "contain.mp4", 0, 90, 160);
     assert!(bar.iter().all(|&c| c < 12), "top bar is black: {bar:?}");
     assert!(
-        centre[0] > 200 && centre[1] < 60,
-        "centre is red: {centre:?}"
+        centre[2] > 200 && centre[0] < 60,
+        "centre is blue: {centre:?}"
     );
 
+    // Cover removes the left band; stretch would keep it at the corner.
     s.ok(&[
         "sequence", "derive", "--from", "1", "--name", "Cover", "--size", "180x320", "--fit",
         "cover",
@@ -34,11 +73,11 @@ fn fit_contain_letterboxes_and_cover_fills() {
     let corner = pixel_at(&s, "cover.mp4", 0, 0, 0);
     let centre = pixel_at(&s, "cover.mp4", 0, 90, 160);
     assert!(
-        corner[0] > 200 && corner[1] < 60,
-        "cover has no bar at the corner: {corner:?}"
+        corner[2] > 200 && corner[0] < 60,
+        "cover cropped the red band away: {corner:?}"
     );
     assert!(
-        centre[0] > 200 && centre[1] < 60,
-        "centre is red: {centre:?}"
+        centre[2] > 200 && centre[0] < 60,
+        "centre is blue: {centre:?}"
     );
 }

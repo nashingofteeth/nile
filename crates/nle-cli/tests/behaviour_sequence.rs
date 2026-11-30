@@ -538,6 +538,16 @@ fn sequence_fit_round_trips_and_derives() {
     let s = Sandbox::new();
     s.base();
     s.ok(&["sequence", "add", "Vertical", "--fit", "contain"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let vertical = project["sequences"]
+        .as_array()
+        .expect("sequences")
+        .iter()
+        .find(|seq| seq["name"] == "Vertical")
+        .expect("Vertical");
+    assert_eq!(vertical["fit"], "contain", "the add flag reaches the model");
+
     s.ok(&["sequence", "fit", "2", "cover"]);
 
     let project: serde_json::Value =
