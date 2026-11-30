@@ -878,9 +878,14 @@ impl<R: BufRead, W: Write, H: Handler> Server<R, W, H> {
     }
 }
 
-enum LineError {
+/// Why a capped NDJSON line read failed.
+#[derive(Debug)]
+pub enum LineError {
+    /// The underlying reader failed.
     Io(std::io::Error),
+    /// The line's payload exceeded the caller's cap.
     TooLong,
+    /// The line was not valid UTF-8.
     InvalidUtf8,
 }
 
@@ -889,8 +894,13 @@ enum LineError {
 ///
 /// `BufRead::read_line` itself has no cap, so this fills from `fill_buf` and
 /// stops at `cap + 1` bytes. The extra byte distinguishes "exactly at the
-/// cap, no newline yet" from "one byte over".
-fn read_capped<R: BufRead>(
+/// cap, no newline yet" from "one byte over". The returned count includes a
+/// trailing newline; `Ok(0)` is EOF.
+///
+/// The server/client transport uses this for its wire frames; a front-end
+/// that speaks the same NDJSON envelope (for example `nile mcp`) shares it
+/// rather than carrying a second capped reader.
+pub fn read_capped<R: BufRead>(
     reader: &mut R,
     line: &mut String,
     cap: usize,

@@ -18,6 +18,22 @@ impl JobQueue {
         Self::start_with(project_path, Arc::new(run_export_job))
     }
 
+    /// Open the durable store for reads only: no recovery, no dispatcher and
+    /// no worker thread. `nile mcp` exposes `job.list`/`job.get`; starting
+    /// the queue there would execute a queued render and rewrite a crashed
+    /// `running` record, both of which belong to the serving process.
+    pub(crate) fn read_only(project_path: &Path) -> Result<Arc<Self>, QueueError> {
+        // The receiver is dropped immediately, so a stray submit can never
+        // wake a dispatcher; the exposed read paths never send anyway.
+        let (wake, _rx) = mpsc::channel();
+        Ok(Arc::new(Self {
+            store: JobStore::at(project_path),
+            state: Mutex::new(QueueState::default()),
+            wake,
+            run: Arc::new(run_export_job),
+        }))
+    }
+
     /// [`JobQueue::start`] with an injected renderer (tests).
     pub(crate) fn start_with(
         project_path: &Path,

@@ -57,7 +57,7 @@ nile show --json           # a read without the server
 The socket is `.nile/<stem>/session.sock`; `serve.lock` is the single-writer
 lock. A TUI started with `nile edit` attaches to a live server instead of
 opening a second writer; without one it takes the same lock. One project can
-have one server, and a standalone TUI excludes both a second TUI and a server.
+have one server, and a standalone TUI or `nile mcp` excludes a second writer.
 
 The wire is JSON-RPC 2.0, one line per message, no shell. `hello` returns the
 `PROTOCOL_VERSION`, project version, live revision, undo depth, active

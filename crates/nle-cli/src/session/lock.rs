@@ -1,10 +1,11 @@
 //! The per-project single-writer lock.
 //!
-//! `nile serve` and a standalone `nile edit` both own
+//! `nile serve`, a standalone `nile edit` and `nile mcp` all own
 //! `.nile/<stem>/serve.lock` while they run; a TUI attached to a server only
-//! uses the server's lock. The file starts with the owner PID, so a later
-//! starter can tell a live/starting session from a crash leftover;
-//! `scripts/refuse-live-session` reads that same first line.
+//! uses the server's lock. The file starts with the owner PID and names the
+//! owner (`serve`, `tui` or `mcp`), so a later starter can tell a live/starting
+//! session from a crash leftover; `scripts/refuse-live-session` reads the same
+//! first line.
 //!
 //! The lock is a guard: [`SessionLock::acquire`] creates it and `Drop` removes
 //! it on normal exit, error return and panic unwind. A killed owner leaves it
@@ -24,6 +25,7 @@ use nle_core::state::{session_lock_path, session_socket_path, state_dir};
 pub(crate) enum Owner {
     Serve,
     Tui,
+    Mcp,
 }
 
 impl Owner {
@@ -31,6 +33,7 @@ impl Owner {
         match self {
             Self::Serve => "serve",
             Self::Tui => "tui",
+            Self::Mcp => "mcp",
         }
     }
 
@@ -39,6 +42,7 @@ impl Owner {
     fn parse(line: &str) -> Self {
         match line.trim() {
             "tui" => Self::Tui,
+            "mcp" => Self::Mcp,
             _ => Self::Serve,
         }
     }
@@ -48,6 +52,10 @@ impl Owner {
             Self::Serve => format!("serving is starting for {} (pid {pid})", project.display()),
             Self::Tui => format!(
                 "a TUI is already editing {} (pid {pid}); quit it before starting another session",
+                project.display()
+            ),
+            Self::Mcp => format!(
+                "an MCP session is already editing {} (pid {pid}); quit it before starting another session",
                 project.display()
             ),
         }
@@ -202,6 +210,25 @@ mod tests {
         assert!(
             error.to_string().contains("a TUI is already editing"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn an_mcp_owner_refuses_a_tui_and_a_server() {
+        let (_dir, path) = project();
+        let _held = SessionLock::acquire(&path, Owner::Mcp).expect("mcp lock");
+        for owner in [Owner::Tui, Owner::Serve] {
+            let error = SessionLock::acquire(&path, owner).expect_err("must refuse");
+            assert!(
+                error
+                    .to_string()
+                    .contains("an MCP session is already editing"),
+                "{error}"
+            );
+        }
+        assert_eq!(
+            read_owner(&session_lock_path(&path)).expect("fresh lock").1,
+            Owner::Mcp
         );
     }
 

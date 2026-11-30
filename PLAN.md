@@ -706,8 +706,11 @@ shared by the TUI and agents — with no clipgen code present.
   `nile annotation add`, `:marker [TEXT]|ls|next|prev`, and the ◆ marker-row
   glyph); transcript and text-based editing build on annotations + time maps
   later.
-- `nile mcp` as a thin protocol adapter; a review/log view that shows
-  history entries with actor and provenance.
+- `nile mcp` landed as a thin MCP stdio adapter over the in-process serve
+  handler (eight read/edit tools, revision CAS with `project_show` refresh,
+  owner-`mcp` lock, `Agent("nile-mcp")` provenance); job submit and live job
+  events stay deferred. A review/log view that shows history entries with
+  actor and provenance is next.
 - Import completeness landed: additive `--append` EDL/OTIO import (kind and
   mute state preserved, ids renumbered) and audio-only EDL (empty video track
   plus audio; `--size WxH` supplies the export canvas). Multi-part grouping

@@ -94,8 +94,8 @@ visual-mode and viewport diagnostics. A longer tail keeps zoom/pan meaningful.
 Media generation is cached by `demo-sandbox/.demo-media`. Regression fixtures
 run under `demo-sandbox/checks/` and are removed on success, so the sandbox
 always ends with one demo project. A run refuses while a live `nile serve`, a
-standalone TUI, or a TUI attached to the server owns that project — quit the
-session first. Add new
+standalone TUI, `nile mcp`, or a TUI attached to the server owns that project —
+quit the session first. Add new
 feature coverage there rather than creating another demo project or another
 top-level export. Maintenance notes: [docs/demo.md](docs/demo.md).
 
@@ -641,6 +641,31 @@ stderr or `NLE_LOG` in both modes. The full contract, including the error
 codes and the event order, is in
 [docs/pitfalls/protocol.md](docs/pitfalls/protocol.md).
 
+### MCP adapter (`nile mcp`)
+
+```sh
+nile mcp --project nile.json             # Model Context Protocol on stdio
+```
+
+`nile mcp` exposes the same project session to an agent over the Model Context
+Protocol (JSON-RPC 2.0, newline-delimited, stdio). It reuses the `nile serve`
+handler in-process — the same action preview/apply seam, undo history, save
+policy and CAS — and takes the project's `serve.lock` with owner `mcp`, so a
+TUI, socket server or second MCP session cannot edit it at the same time.
+stdout is MCP JSON only; diagnostics go to stderr or `NLE_LOG`.
+
+Tools: `project_show`, `sequence_list`, `sequence_use`, `action_preview`,
+`action_apply`, `annotation_list`, `job_list`, `job_get`. Actions are the
+catalog's wire form (`{"action":"split","track":0,"at":2.0}`), applied
+atomically as one undo step. The adapter tracks the model revision from
+`hello`/replies/`project.changed`, advances it on every reply, and passes it as
+`base_revision`; `action_apply` also accepts an explicit `base_revision` when
+the client already holds a snapshot. A conflict (including an explicitly stale
+value) is a tool error with `isError: true` and the expected/actual revision;
+re-read with `project_show` before rebuilding the edit. `job.submit` and live
+job events are not exposed yet, and MCP reads the job store without dispatching
+it.
+
 ## Files and concurrency
 
 The project is `nile.json` unless this directory sets another default. The
@@ -655,7 +680,7 @@ video/
     └── nile/
         ├── history.json
         ├── session.sock   # live serve socket (present while serving)
-        ├── serve.lock     # single writer: serve or a standalone TUI
+        ├── serve.lock     # single writer: serve, TUI or mcp
         ├── clipboard.json
         ├── view.json      # zoom, scroll, active track, pool source marks
         ├── analysis/
