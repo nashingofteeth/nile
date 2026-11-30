@@ -384,7 +384,10 @@ fn a_split_matches_the_uncut_render_at_24fps() {
 fn a_second_arbitrary_cut_matches_the_uncut_render() {
     let s = Sandbox::new();
     testsrc_ramp(&s, "ramp24c.mp4", 24);
-    for (tag, at, cut_frame) in [("seven", "0.291666667", 7), ("twenty", "0.833333333", 20)] {
+    for (tag, at, cut_frame, origin) in [
+        ("seven", "0.291666667", 7, "7/24"),
+        ("twenty", "0.833333333", 20, "5/6"),
+    ] {
         s.ok(&["init", "--force"]);
         let mut project: serde_json::Value =
             serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
@@ -400,6 +403,17 @@ fn a_second_arbitrary_cut_matches_the_uncut_render() {
         let split = format!("split_{tag}.mp4");
         s.ok(&["export", "-o", &whole, "--crf", "0"]);
         s.ok(&["split", "--at", at]);
+        // A no-op split must not pass by exporting the un-cut timeline.
+        let project: serde_json::Value =
+            serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+        let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .unwrap();
+        assert_eq!(segments.len(), 2, "the split produced two clips");
+        assert_eq!(
+            segments[1]["Clip"]["effects"][0]["Crop"]["origin"], origin,
+            "the right half starts at the cut"
+        );
         s.ok(&["export", "-o", &split, "--crf", "0"]);
         assert_split_frames_match(&s, &whole, &split, cut_frame);
     }

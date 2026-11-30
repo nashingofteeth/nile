@@ -473,8 +473,8 @@ impl Clip {
         right
     }
 
-    /// Scale key offsets and the origin after a retime. `ratio` is old
-    /// duration / new duration, so material that was at timeline `t` stays at
+    /// Scale key offsets and the origin after a retime. `ratio` is new
+    /// duration / old duration, so material that was at timeline `t` stays at
     /// the same source frame.
     pub fn scale_crop_keys(&mut self, ratio: Seconds) {
         if ratio <= Seconds::from_integer(0) {

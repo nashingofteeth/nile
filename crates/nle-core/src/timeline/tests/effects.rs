@@ -26,6 +26,49 @@ fn crop_origin_omits_zero_and_round_trips_exactly() {
         moved,
         "the origin round-trips"
     );
+
+    // A head extension moves the authored origin before zero; the signed
+    // serde path must accept the exact negative fraction.
+    let extended = crop(-Seconds::new(3, 2));
+    let json = serde_json::to_string(&extended).unwrap();
+    assert!(
+        json.contains("\"-3/2\""),
+        "the negative origin is exact: {json}"
+    );
+    assert_eq!(
+        serde_json::from_str::<Effect>(&json).unwrap(),
+        extended,
+        "a negative origin round-trips"
+    );
+}
+
+#[test]
+fn a_crop_origin_beyond_the_timeline_limit_is_rejected() {
+    let limit = Seconds::from_integer(MAX_TIMELINE_SECONDS);
+    for origin in [
+        limit + Seconds::from_integer(1),
+        -limit - Seconds::from_integer(1),
+    ] {
+        let effect = Effect::Crop {
+            x: 10.0,
+            y: 0.0,
+            w: 50.0,
+            h: 50.0,
+            keys: vec![CropKey {
+                at: Seconds::from_integer(1),
+                x: 10.0,
+                y: 0.0,
+                w: 50.0,
+                h: 50.0,
+            }],
+            origin,
+        };
+        assert_eq!(
+            effect.validation_error(),
+            Some("effect parameter is out of range"),
+            "origin {origin} would overflow origin + duration"
+        );
+    }
 }
 
 #[test]

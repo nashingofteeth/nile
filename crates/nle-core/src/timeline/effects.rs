@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::time::{Seconds, rational_ser};
 
+use super::MAX_TIMELINE_SECONDS;
+
 /// One crop-window keyframe. `at` is clip-relative timeline seconds (after
 /// speed); x/y/w/h use the same percentages as the static window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,7 +81,7 @@ impl CropKey {
         #[serde(
             default = "zero_seconds",
             skip_serializing_if = "is_zero_seconds",
-            with = "rational_ser"
+            with = "rational_ser::signed"
         )]
         origin: Seconds,
     },
@@ -128,8 +130,8 @@ impl Effect {
     /// Why this effect cannot be persisted, or `None` when it is valid.
     ///
     /// Refuses non-finite parameters and values outside the model's bounds:
-    /// a crop window/key, scale percentages, offset travel, and the `eq`
-    /// fractions. The renderer clamps/saturates some of these, but the
+    /// a crop window/key/origin, scale percentages, offset travel, and the
+    /// `eq` fractions. The renderer clamps/saturates some of these, but the
     /// authoring paths cannot produce them; a hand-edited project must not
     /// load a state the UI cannot create.
     pub fn validation_error(&self) -> Option<&'static str> {
@@ -138,15 +140,23 @@ impl Effect {
         }
         match self {
             Effect::Crop {
-                x, y, w, h, keys, ..
+                x,
+                y,
+                w,
+                h,
+                keys,
+                origin,
             } => {
                 let bad = |x: f64, y: f64, w: f64, h: f64| {
                     x < 0.0 || y < 0.0 || w <= 0.0 || h <= 0.0 || x + w > 100.0 || y + h > 100.0
                 };
+                let limit = Seconds::from_integer(MAX_TIMELINE_SECONDS);
                 if bad(*x, *y, *w, *h)
                     || keys.iter().any(|key| bad(key.x, key.y, key.w, key.h))
                     || keys.iter().any(|key| key.at < Seconds::from_integer(0))
                     || keys.windows(2).any(|pair| pair[0].at >= pair[1].at)
+                    || *origin < -limit
+                    || *origin > limit
                 {
                     Some("effect parameter is out of range")
                 } else {

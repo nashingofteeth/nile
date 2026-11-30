@@ -184,6 +184,12 @@ fn hostile_projects() {
     let mut eq_clip = clip(1, "3/1", "1/1");
     eq_clip["Clip"]["effects"] = bad_eq.clone();
     write("h_effect_eq.json", json!([eq_clip]), false);
+    let mut huge_origin = clip(1, "3/1", "1/1");
+    huge_origin["Clip"]["effects"] = json!([{ "Crop": {
+        "x": 0.0, "y": 0.0, "w": 50.0, "h": 50.0,
+        "origin": "86401/1"
+    }}]);
+    write("h_crop_origin.json", json!([huge_origin]), false);
     let mut side = source(1, "0/1", "1/1");
     side["Clip"]["effects"] = bad_eq;
     write(
@@ -286,15 +292,25 @@ fn hostile_projects() {
     for &(label, project, argv) in cases {
         s.insist(label, project, argv);
     }
-    for (label, project) in [
-        ("show a clip with an eq out of range", "h_effect_eq.json"),
+    for (label, project, expected) in [
+        (
+            "show a clip with an eq out of range",
+            "h_effect_eq.json",
+            "eq brightness",
+        ),
         (
             "show an out-of-range effect on a transition side",
             "h_effect_transition.json",
+            "eq brightness",
+        ),
+        (
+            "show a crop origin past the timeline limit",
+            "h_crop_origin.json",
+            "effect parameter is out of range",
         ),
     ] {
         let text = s.insist(label, project, &["show"]);
-        assert!(text.contains("eq brightness"), "[{label}] {text}");
+        assert!(text.contains(expected), "[{label}] {text}");
     }
     s.assert_loads("hostile projects", "");
 }

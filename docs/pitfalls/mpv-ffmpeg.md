@@ -50,6 +50,8 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   entry.
 - The hash includes `RENDER_VERSION` (`proxy/mod.rs`): bump it when the *meaning*
   of a segment's JSON changes (a filter rewrite), or stale renders are served.
+  The 6→7 bump is the keyed-crop frame-lattice rewrite: an origin-0 clip
+  serializes identically, so the JSON hash alone would reuse an old proxy.
 
 ## Preview audio seams
 

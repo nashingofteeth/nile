@@ -175,6 +175,16 @@ pub fn parse_rate(s: &str) -> Option<Seconds> {
     Some(Seconds::new(n, d))
 }
 
+/// Parse a signed `"numerator/denominator"` exact time. `parse_rate` stays
+/// non-negative for rates and frame counts; only a field whose domain allows
+/// negative values (a crop origin) uses this.
+pub fn parse_signed_rate(s: &str) -> Option<Seconds> {
+    match s.strip_prefix('-') {
+        Some(rest) => parse_rate(rest).map(|value| -value),
+        None => parse_rate(s),
+    }
+}
+
 /// A CMX3600-style timecode `HH:MM:SS:FF` (or `;` before the frame field
 /// for drop-frame).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -423,6 +433,27 @@ pub mod rational_ser {
         }
     }
 
+    /// A signed `Seconds` for a field whose domain allows negatives (a crop
+    /// origin). Kept separate from the non-negative time path used by rates,
+    /// frame counts and key offsets.
+    pub mod signed {
+        use serde::{Deserialize, Deserializer, Serializer, de};
+
+        use super::super::{Seconds, parse_signed_rate};
+
+        /// Write the exact `"numerator/denominator"` spelling, sign included.
+        pub fn serialize<S: Serializer>(v: &Seconds, s: S) -> Result<S::Ok, S::Error> {
+            super::serialize(v, s)
+        }
+
+        /// Read a signed `"numerator/denominator"` string.
+        pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Seconds, D::Error> {
+            let s = String::deserialize(d)?;
+            parse_signed_rate(&s)
+                .ok_or_else(|| de::Error::custom(format!("invalid rational time {s:?}")))
+        }
+    }
+
     /// `Option<Seconds>` variant for fields that may be absent.
     pub mod opt {
         use serde::{Deserialize, Deserializer, Serializer, de};
@@ -462,6 +493,23 @@ mod tests {
     fn decimal_seconds() {
         assert_eq!(parse_time("12.5").unwrap(), Seconds::new(25, 2));
         assert_eq!(parse_time(".5").unwrap(), Seconds::new(1, 2));
+    }
+
+    #[test]
+    fn signed_rates_preserve_the_sign_and_stay_exact() {
+        assert_eq!(
+            parse_signed_rate("-3/2"),
+            Some(Seconds::new(-3, 2)),
+            "a crop origin may be negative"
+        );
+        assert_eq!(parse_signed_rate("3/2"), Some(Seconds::new(3, 2)));
+        assert_eq!(parse_signed_rate("--3/2"), None);
+        assert_eq!(parse_signed_rate("3/-2"), None);
+        assert_eq!(
+            parse_rate("-3/2"),
+            None,
+            "the non-negative path is unchanged"
+        );
     }
 
     #[test]
