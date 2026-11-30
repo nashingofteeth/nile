@@ -150,6 +150,11 @@ pub(super) fn keyed_crop_video(
     canvas: (u32, u32),
     out: (u32, u32),
     fit: Fit,
+    // The layer is not the bottom video layer, so a `contain` pad must be
+    // transparent instead of black.
+    transparent: bool,
+    // The pass has to be alpha-capable; the base video layer also keeps
+    // alpha in the multi-track overlay chain.
     alpha: bool,
     fps_s: &str,
     fps: Seconds,
@@ -237,7 +242,7 @@ pub(super) fn keyed_crop_video(
         graph.push_str(&format!(
             "[{bg}][{c}]overlay=x='{oxexpr}':y='{oyexpr}':format=auto,\
              {},setsar=1,format={fmt}[{q}];\n",
-            fit_chain(out.0, out.1, fit, alpha)
+            fit_chain(out.0, out.1, fit, transparent)
         ));
         q_labels.push(format!("[{q}]"));
     }

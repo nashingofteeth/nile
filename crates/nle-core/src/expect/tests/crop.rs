@@ -349,6 +349,32 @@ fn a_keyed_crop_projects_through_the_contain_pad() {
 }
 
 #[test]
+fn work_in_frame_contain_without_a_canvas_is_unverifiable() {
+    // The report is the render's own account; a hand-built v2 with `contain`
+    // but no canvas must not fall back to the project's (possibly edited)
+    // size. Both the static and the keyed branch refuse instead of guessing.
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.fit = crate::Fit::Contain;
+
+    let static_crop = with_crop(crop(Vec::new()));
+    let outcome = evaluate(&static_crop, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(
+        outcome.detail.unwrap().contains("report carries no canvas"),
+        "the detail says to re-export"
+    );
+
+    let keyed = with_crop(crop(vec![key(0, 10.0, 10.0, 50.0, 50.0)]));
+    let outcome = evaluate(&keyed, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(
+        outcome.detail.unwrap().contains("report carries no canvas"),
+        "the keyed branch refuses too"
+    );
+}
+
+#[test]
 fn work_in_frame_judges_only_a_clip_that_constrains_the_picture() {
     let report = report(&[(150, shot(1, 1))]);
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);

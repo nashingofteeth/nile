@@ -54,9 +54,8 @@ pub struct RenderReport {
     pub revision: u64,
     /// The output path as the caller named it.
     pub output: String,
-    /// How the render fitted each clip layer to the canvas. Missing reads as
-    /// `stretch`, the historical behaviour.
-    #[serde(default)]
+    /// How the render fitted each clip layer to the canvas. A v2 report must
+    /// say; a missing field is a malformed report, never a guessed `stretch`.
     pub fit: Fit,
     /// The canvas the render fitted clips into. Absent on a report written
     /// before v2 or by a caller that did not know it; a `contain` check then
@@ -684,6 +683,17 @@ mod tests {
         report.save(&path).unwrap();
         let loaded = RenderReport::load(&path).unwrap();
         assert_eq!(loaded, report, "fit and canvas survive the sidecar");
+    }
+
+    #[test]
+    fn a_v2_report_without_a_fit_is_refused() {
+        // v2 always writes `fit`; a sidecar that lacks it is malformed, not a
+        // silent `stretch` that could flip a CV verdict.
+        let project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
+        let report = RenderReport::build(&project, Path::new("out.mp4"), 60, None);
+        let mut value = serde_json::to_value(&report).unwrap();
+        value.as_object_mut().unwrap().remove("fit");
+        assert!(serde_json::from_value::<RenderReport>(value).is_err());
     }
 
     #[test]
