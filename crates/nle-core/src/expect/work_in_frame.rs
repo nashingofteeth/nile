@@ -67,13 +67,13 @@ pub(super) fn check_work_in_frame(
                 passes
                     .iter()
                     .rev()
-                    .find(|pass| pass.start <= from)
+                    .find(|pass| pass.render_start <= from)
                     .map(|pass| vec![clamp_crop_window(pass.window_at(from))])
                     .unwrap_or_default()
             } else {
                 let mut windows = Vec::new();
                 for pass in &passes {
-                    let a = pass.start.max(from);
+                    let a = pass.render_start.max(from);
                     let b = pass.render_end.min(to);
                     if b <= a {
                         continue;

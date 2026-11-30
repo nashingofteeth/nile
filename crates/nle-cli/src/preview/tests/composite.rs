@@ -289,6 +289,7 @@ fn a_masked_layer_over_picture_is_a_composite() {
             w: 100.0 - 10.0 - 0.0,
             h: 100.0 - 0.0 - 0.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         },
         Effect::Scale { w: 50.0, h: 50.0 },
         Effect::Offset { x: 10.0, y: 0.0 },
@@ -345,6 +346,7 @@ fn a_masked_layer_over_picture_is_a_composite() {
             w: 100.0 - 10.0 - 0.0,
             h: 100.0 - 0.0 - 0.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         }];
     }
     p.timeline.tracks[0].segments = vec![TimelineSegment::Gap(TimelineGap {

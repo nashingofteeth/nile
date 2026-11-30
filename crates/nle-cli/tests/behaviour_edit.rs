@@ -152,6 +152,31 @@ fn paste_over_vs_ripple() {
 }
 
 #[test]
+fn a_head_extended_keyed_crop_saves_a_negative_origin() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0.5", "--out", "2.5"]);
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "1", "--x", "20", "--w", "50",
+    ]);
+    // Reveal 0.5 s before the authored head. The next command reloads the
+    // saved project, so this also exercises the signed origin serializer.
+    s.ok(&["extend", "--clip", "1", "--edge", "in", "--to", "-0.5"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let crop = &project["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"]
+        [0]["Crop"];
+    assert_eq!(
+        crop["origin"], "-1/2",
+        "the head extension persists a signed origin: {crop}"
+    );
+    s.export("negative-origin.mp4");
+    s.assert_dur("negative-origin.mp4", 2.5, "0.5 s head + 2 s clip");
+}
+
+#[test]
 fn speed_source_timeline_math() {
     let s = Sandbox::new();
     s.ok(&["init", "--force"]);

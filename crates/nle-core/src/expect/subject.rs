@@ -225,7 +225,7 @@ pub(super) fn check_subject_in_frame(
                 match passes
                     .iter()
                     .rev()
-                    .find(|pass| pass.start <= at)
+                    .find(|pass| pass.render_start <= at)
                     .map(|pass| clamp_crop_window(pass.window_at(at)))
                 {
                     Some(window) if window.w > 0.0 && window.h > 0.0 => window,

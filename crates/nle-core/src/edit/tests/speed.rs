@@ -255,6 +255,7 @@ fn a_speed_change_keeps_crop_keys_on_their_source_frames() {
                 w: 50.0,
                 h: 50.0,
             }],
+            origin: Seconds::from_integer(0),
         }],
     })];
     let mut h = History::default();

@@ -48,8 +48,10 @@ pub use fit::Fit;
 /// v18 adds per-sequence audio-post settings (loudness normalization and
 /// programme fades); v19 adds the subject-box analysis check payload;
 /// v20 adds the per-sequence default export preset; v21 adds an optional
-/// chapter title to marker annotations; v22 adds the sequence fit mode.
-pub const PROJECT_VERSION: u32 = 22;
+/// chapter title to marker annotations; v22 adds the sequence fit mode;
+/// v23 adds the crop origin a split/trim-in advances instead of rewriting
+/// keys.
+pub const PROJECT_VERSION: u32 = 23;
 
 /// Everything that can make a project file or edit invalid.
 #[derive(Debug, Error)]

@@ -250,7 +250,7 @@ pub(super) fn trim_beside_blend_on(
         }
     };
     if !out {
-        after.rebase_crop_keys(delta, c.duration());
+        after.rebase_crop_keys(delta);
     }
     at_least_a_frame(project, &after.duration())?;
 

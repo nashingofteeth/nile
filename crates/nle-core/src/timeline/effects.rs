@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::time::{Seconds, rational_ser};
 
+use super::MAX_TIMELINE_SECONDS;
+
 /// One crop-window keyframe. `at` is clip-relative timeline seconds (after
 /// speed); x/y/w/h use the same percentages as the static window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -26,6 +28,17 @@ pub struct CropKey {
 /// front-end restriction: removing the list later accepts any valid height
 /// without a schema change.
 pub const CROP_RUNGS: &[f64] = &[20.0, 25.0, 33.0, 40.0, 50.0, 60.0, 66.0, 75.0, 80.0, 100.0];
+
+/// Serde default for a crop origin that predates the field.
+fn zero_seconds() -> Seconds {
+    Seconds::from_integer(0)
+}
+
+/// Skip a zero origin in saved files; the derived `Default` equivalent keeps
+/// hand-written and old projects readable.
+fn is_zero_seconds(value: &Seconds) -> bool {
+    *value == Seconds::from_integer(0)
+}
 
 impl CropKey {
     /// The nearest allowed height that still fits below `y`, for an
@@ -57,10 +70,20 @@ impl CropKey {
         w: f64,
         /// Crop window height, as a percentage of the source height.
         h: f64,
-        /// Keyframes at clip-relative timeline seconds. Empty means a static
-        /// window using the fields above.
+        /// Keyframes at authored clip-relative timeline seconds. Empty means
+        /// a static window using the fields above.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keys: Vec<CropKey>,
+        /// Authored-line origin relative to the clip's visible head. A split
+        /// or trim-in advances it instead of rewriting the keys, so both
+        /// halves keep the same authored ramp; sampling and rendering use
+        /// `local time + origin`.
+        #[serde(
+            default = "zero_seconds",
+            skip_serializing_if = "is_zero_seconds",
+            with = "rational_ser::signed"
+        )]
+        origin: Seconds,
     },
     /// `scale`, as percentages of the picture at this point in the chain
     /// (100 = unchanged). Below 100% it shrinks about its centre and pads
@@ -107,8 +130,8 @@ impl Effect {
     /// Why this effect cannot be persisted, or `None` when it is valid.
     ///
     /// Refuses non-finite parameters and values outside the model's bounds:
-    /// a crop window/key, scale percentages, offset travel, and the `eq`
-    /// fractions. The renderer clamps/saturates some of these, but the
+    /// a crop window/key/origin, scale percentages, offset travel, and the
+    /// `eq` fractions. The renderer clamps/saturates some of these, but the
     /// authoring paths cannot produce them; a hand-edited project must not
     /// load a state the UI cannot create.
     pub fn validation_error(&self) -> Option<&'static str> {
@@ -116,14 +139,24 @@ impl Effect {
             return Some("effect parameter is non-finite");
         }
         match self {
-            Effect::Crop { x, y, w, h, keys } => {
+            Effect::Crop {
+                x,
+                y,
+                w,
+                h,
+                keys,
+                origin,
+            } => {
                 let bad = |x: f64, y: f64, w: f64, h: f64| {
                     x < 0.0 || y < 0.0 || w <= 0.0 || h <= 0.0 || x + w > 100.0 || y + h > 100.0
                 };
+                let limit = Seconds::from_integer(MAX_TIMELINE_SECONDS);
                 if bad(*x, *y, *w, *h)
                     || keys.iter().any(|key| bad(key.x, key.y, key.w, key.h))
                     || keys.iter().any(|key| key.at < Seconds::from_integer(0))
                     || keys.windows(2).any(|pair| pair[0].at >= pair[1].at)
+                    || *origin < -limit
+                    || *origin > limit
                 {
                     Some("effect parameter is out of range")
                 } else {
@@ -172,7 +205,9 @@ impl Effect {
     /// Every numeric parameter is finite.
     pub fn is_finite(&self) -> bool {
         match self {
-            Effect::Crop { x, y, w, h, keys } => {
+            Effect::Crop {
+                x, y, w, h, keys, ..
+            } => {
                 [x, y, w, h].iter().all(|v| v.is_finite())
                     && keys
                         .iter()
@@ -192,7 +227,9 @@ impl Effect {
     /// The parameters as one line — the panel's detail column.
     pub fn details(&self) -> String {
         match self {
-            Effect::Crop { x, y, w, h, keys } if !keys.is_empty() => {
+            Effect::Crop {
+                x, y, w, h, keys, ..
+            } if !keys.is_empty() => {
                 format!("{w}×{h} @ {x},{y} · {} key(s)", keys.len())
             }
             Effect::Crop { x, y, w, h, .. } => format!("{w}×{h} @ {x},{y}"),

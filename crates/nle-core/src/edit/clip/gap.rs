@@ -200,7 +200,7 @@ pub fn insert_gap_on(
                 } else {
                     c.id
                 };
-                let mut tail = c.split_right_at(off, c.duration());
+                let mut tail = c.split_right_at(off);
                 tail.id = id;
                 pieces.push(Segment::Clip(tail));
             }

@@ -195,7 +195,7 @@ pub fn paste_on(
                         if off > Seconds::from_integer(0) {
                             notes.push(format!("trimmed clip #{}", c.id));
                         }
-                        let mut tail = c.split_right_at(off, c.duration());
+                        let mut tail = c.split_right_at(off);
                         tail.id = id;
                         Some(Segment::Clip(tail))
                     }
@@ -331,7 +331,7 @@ pub fn paste_ripple_on(
                 // The right half is a new clip on a split, or keeps the
                 // original's identity on an insert-before.
                 let id = if head_ok { ids.take()? } else { c.id };
-                let mut tail = c.split_right_at(head_len, c.duration());
+                let mut tail = c.split_right_at(head_len);
                 tail.id = id;
                 pieces.push(Segment::Clip(tail));
             }
