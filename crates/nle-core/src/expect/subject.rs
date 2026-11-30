@@ -3,6 +3,7 @@
 //! visible window.
 
 use crate::analysis::{ProductResult, SAMPLE_VERSION};
+use crate::project::Fit;
 use crate::report::FrameLocation;
 use crate::time::format_seconds;
 use crate::timeline::{CropWindow, Effect, clamp_crop_window, crop_passes};
@@ -34,6 +35,22 @@ pub(super) fn check_subject_in_frame(
         out.detail = Some(format!("sequence #{} not found", ctx.sequence));
         return out;
     };
+    // Exhaustive on purpose: a future fit must decide whether the source map
+    // still describes the delivered picture instead of falling through.
+    match sequence.fit {
+        // These show the whole source, so the source map is still the picture.
+        Fit::Stretch | Fit::Contain => {}
+        // `cover` centre-crops the rendered layer after this check has mapped
+        // the source, so a box outside the crop still looks visible here. The
+        // fit is not part of the source tracker (`Effect::geometry` is effects
+        // only), so answer "unverifiable" rather than a verdict the render can
+        // contradict.
+        Fit::Cover => {
+            out.detail =
+                Some("sequence fit cover is not modeled in the CV source mapping".to_string());
+            return out;
+        }
+    }
     if !margin.is_finite() || !(0.0..=50.0).contains(&margin) {
         out.detail = Some("margin_pct must be between 0 and 50".to_string());
         return out;

@@ -313,7 +313,10 @@ check, never a sample of the composited render:
    projected, not skipped; a keyed crop mixed with another effect has no
    render path and is unverifiable.
    `work-in-frame` uses the same tracker; its margin rule applies only to a
-   clip carrying a geometry effect, so a plain full-bleed clip passes.
+   clip carrying a geometry effect, so a plain full-bleed clip passes. A
+   `cover` sequence fit is **unverifiable** for both checks (it crops the
+   source after the tracker); `contain` projects `work-in-frame` through the
+   letterbox pad, so the bars do not turn a kept margin into a failure.
 4. `SampleGrid::index_at(source)` floors exactly in `i128`; a source time
    before the grid or past its packed frames is **unverifiable**, never a
    guessed frame.

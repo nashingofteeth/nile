@@ -167,8 +167,14 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   transcript asset outside the span is unverifiable. Without a hash, the same
   check is audio coverage.
 
-- **A non-stretch fit is outside the source mapping.** `cover`/`contain` are
-  applied to the rendered layer after `subject-in-frame`/`work-in-frame` map
-  the source; `cover` can crop a subject the check still sees in the source.
-  Treat those checks as unverifiable under a non-stretch sequence fit until
-  fit is modeled in the CV mapping.
+- **A `cover` fit is outside the source mapping.** `cover` is applied to the
+  rendered layer after `subject-in-frame`/`work-in-frame` read the source and
+  centre-crops pixels they still see, so both are **unverifiable** on a
+  `cover` sequence ("sequence fit cover is not modeled in the CV source
+  mapping"). `stretch` keeps its verdicts; `contain` shows the whole source
+  and `work-in-frame` projects the geometry through the contain pad, so a
+  margin kept on the padded canvas passes. A keyed crop
+  ignores the fit in the render, but the check refuses too rather than grow a
+  second mapping. `Effect::geometry` is effects-only; do not approximate by
+  pre-cropping the source, because effects run before the fit (a zoom/offset
+  moves the box the fit then crops).

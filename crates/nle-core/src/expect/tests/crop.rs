@@ -124,6 +124,92 @@ fn work_in_frame_passes_inside_the_margin_and_fails_outside_it() {
 }
 
 #[test]
+fn work_in_frame_is_unverifiable_on_a_cover_fit() {
+    let report = report(&[(150, shot(1, 1))]);
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    // A top-left 80% box: it touches the left/top edges under stretch and
+    // contain, but `cover` rescales the picture afterwards.
+    let mut project = with_crop(Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 80.0,
+        h: 80.0,
+        keys: Vec::new(),
+        origin: s(0),
+    });
+
+    project.fit = crate::Fit::Cover;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("cover"));
+
+    // The other fits keep the existing geometry verdict on the same clip.
+    // (The fixture's asset and canvas are both 16:9, so contain is padded by
+    // zero here; the aspect-mismatched case is the next test.)
+    for fit in [crate::Fit::Stretch, crate::Fit::Contain] {
+        project.fit = fit;
+        let outcome = evaluate(&project, &report, &expect);
+        assert_eq!(outcome.result, CheckResult::Fail, "{fit:?}: {outcome:?}");
+        assert!(outcome.detail.unwrap().contains("margin"), "{fit:?}");
+    }
+}
+
+#[test]
+fn work_in_frame_measures_the_padded_frame_under_contain() {
+    let report = report(&[(150, shot(1, 1))]);
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let mut project = Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    project.video = Some(VideoSettings {
+        width: 1280,
+        height: 720,
+    });
+    let probe = RawProbe {
+        streams: vec![RawStream {
+            index: 0,
+            codec_type: Some("video".into()),
+            width: Some(640),
+            height: Some(480),
+            r_frame_rate: Some("30/1".into()),
+            ..Default::default()
+        }],
+        format: RawFormat {
+            format_name: "mp4".into(),
+            duration: Some("60".into()),
+            ..Default::default()
+        },
+    };
+    let (asset, _) = project
+        .add_asset("/media/4x3.mp4".into(), probe)
+        .expect("asset");
+    project.timeline.tracks = vec![track(vec![Segment::Clip(Clip {
+        effects: vec![Effect::Crop {
+            x: 0.0,
+            y: 10.0,
+            w: 50.0,
+            h: 80.0,
+            keys: Vec::new(),
+            origin: s(0),
+        }],
+        ..Clip::new(1, asset, s(0), s(10))
+    })])];
+    project.fit = crate::Fit::Contain;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // Stretch keeps the source percentages on the same 4:3-in-16:9 fixture,
+    // so the left edge still fails; cover refuses the mapping.
+    project.fit = crate::Fit::Stretch;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+    project.fit = crate::Fit::Cover;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("cover"));
+}
+
+#[test]
 fn work_in_frame_judges_only_a_clip_that_constrains_the_picture() {
     let report = report(&[(150, shot(1, 1))]);
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
