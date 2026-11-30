@@ -94,8 +94,8 @@ visual-mode and viewport diagnostics. A longer tail keeps zoom/pan meaningful.
 Media generation is cached by `demo-sandbox/.demo-media`. Regression fixtures
 run under `demo-sandbox/checks/` and are removed on success, so the sandbox
 always ends with one demo project. A run refuses while a live `nile serve`, a
-standalone TUI, or a TUI attached to the server owns that project — quit the
-session first. Add new
+standalone TUI, `nile mcp`, or a TUI attached to the server owns that project —
+quit the session first. Add new
 feature coverage there rather than creating another demo project or another
 top-level export. Maintenance notes: [docs/demo.md](docs/demo.md).
 
@@ -657,12 +657,14 @@ stdout is MCP JSON only; diagnostics go to stderr or `NLE_LOG`.
 Tools: `project_show`, `sequence_list`, `sequence_use`, `action_preview`,
 `action_apply`, `annotation_list`, `job_list`, `job_get`. Actions are the
 catalog's wire form (`{"action":"split","track":0,"at":2.0}`), applied
-atomically as one undo step. The adapter remembers the model revision from
-`hello`/replies/`project.changed` and passes it as `base_revision`; a conflict
-is returned as a tool error with `isError: true` and the expected/actual
-revision, so the agent can call `project_show` and retry. `action_apply` also
-accepts an explicit `base_revision` when the client already holds a snapshot.
-`job.submit` and live job events are not exposed yet.
+atomically as one undo step. The adapter tracks the model revision from
+`hello`/replies/`project.changed`, advances it on every reply, and passes it as
+`base_revision`; `action_apply` also accepts an explicit `base_revision` when
+the client already holds a snapshot. A conflict (including an explicitly stale
+value) is a tool error with `isError: true` and the expected/actual revision;
+re-read with `project_show` before rebuilding the edit. `job.submit` and live
+job events are not exposed yet, and MCP reads the job store without dispatching
+it.
 
 ## Files and concurrency
 
@@ -678,7 +680,7 @@ video/
     └── nile/
         ├── history.json
         ├── session.sock   # live serve socket (present while serving)
-        ├── serve.lock     # single writer: serve or a standalone TUI
+        ├── serve.lock     # single writer: serve, TUI or mcp
         ├── clipboard.json
         ├── view.json      # zoom, scroll, active track, pool source marks
         ├── analysis/

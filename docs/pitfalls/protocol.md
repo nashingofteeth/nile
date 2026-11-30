@@ -428,8 +428,9 @@ no `say!`/`println!`; logs go to stderr or `NLE_LOG`.
 
 `nile mcp` is a thin Model Context Protocol adapter on stdio. It builds the
 same in-process `ServeHandler` as `nile serve --stdio` (so the action
-preview/apply seam, saving, CAS, events and the job queue are shared, not
-reimplemented), names history edits `Actor::Agent("nile-mcp")`, and takes
+preview/apply seam, saving, CAS and events are shared, not reimplemented),
+opens the job store read-only, names history edits `Actor::Agent("nile-mcp")`,
+and takes
 `serve.lock` with owner `mcp` before loading anything. `--stdio` serving stays
 lock-free for pipes; the MCP process is the one that owns the lock.
 
@@ -445,18 +446,27 @@ Tools map one-to-one onto wire calls: `project_show` (`project.show`),
 `sequence_list`, `sequence_use {id}`, `action_preview {actions}`,
 `action_apply {actions, from?, base_revision?}`, `annotation_list {sequence?}`,
 `job_list`, `job_get {id}`. The adapter tracks the model revision from
-`hello`, replies and `project.changed` and uses it as `base_revision`.
-`base_revision` on `action_apply` is an optional override for a client that
-already holds a snapshot; a conflict returns `-32001` in the `isError` body
-with `{expected, actual}` and does not advance the tracked revision —
-`project_show` refreshes it. Jobs submit and live job events are deferred:
-the adapter exposes list/get only.
+`hello`, replies and `project.changed` and advances it on every reply before
+using it as `base_revision`. `base_revision` on `action_apply` is an optional
+override for a client that already holds a snapshot; a conflict (including an
+explicitly stale value) returns `-32001` in the `isError` body with
+`{expected, actual}`. The tracked token itself is already current, so recovery
+is re-reading the model with `project_show` before rebuilding the edit, not
+refreshing the token.
+
+Jobs are read-only in MCP: `job_list`/`job_get` open the durable store without
+recovery or a dispatcher, so starting an agent session cannot execute a queued
+render or flip a crashed `running` record. Submit/cancel/remove/prune and live
+job events are deferred.
 
 ## Tests
 
-`crates/nle-cli/tests/mcp.rs` scripts `nile mcp` on a synthetic one-clip
-project: initialize, tools/list, every tool, a split that persists, the lock,
-unknown tool/method, malformed JSON and a stale-revision recovery.
+`crates/nle-cli/tests/mcp.rs` scripts `nile mcp` on a synthetic two-sequence
+project: initialize, tools/list, every tool, a sequence switch whose following
+edit lands on the new active sequence, persistence, a queued job that stays
+queued (no dispatcher), the lock, unknown tool/method, malformed JSON and an
+explicit stale-CAS override. Unit tests cover the notification envelope, the
+capped line reader (invalid UTF-8 and over-`MAX_LINE`).
 
 `crates/nle-protocol/tests/wire_{call,catalog,rpc,event,transport}.rs`
 share `tests/common/mod.rs`: `wire_call` pins golden requests, omitted
