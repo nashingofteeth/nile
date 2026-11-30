@@ -171,8 +171,9 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   rendered layer after `subject-in-frame`/`work-in-frame` read the source and
   centre-crops pixels they still see, so both are **unverifiable** on a
   `cover` sequence ("sequence fit cover is not modeled in the CV source
-  mapping"). `stretch` and `contain` keep their existing verdicts: contain
-  shows the whole source, just letterboxed, so it hides nothing. A keyed crop
+  mapping"). `stretch` keeps its verdicts; `contain` shows the whole source
+  and `work-in-frame` projects the geometry through the contain pad, so a
+  margin kept on the padded canvas passes. A keyed crop
   ignores the fit in the render, but the check refuses too rather than grow a
   second mapping. `Effect::geometry` is effects-only; do not approximate by
   pre-cropping the source, because effects run before the fit (a zoom/offset
