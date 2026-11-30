@@ -5,10 +5,11 @@ M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
 complete; structural pass complete** (module trees, docs lint, line budget,
 per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
-(project v23 / history v27) and derived-sequence regeneration shipped.** **Clipgen port is
-tabled** for the other-device handoff; see `docs/clipgen-port.md`. Async
-job-event push remains deferred. This file is the design/roadmap; the README
-is the user-facing how-to. Keep it in sync as milestones land.
+(project v23 / history v27), keyed-crop fit (report v2) and derived-sequence
+regeneration shipped.** **Clipgen port is tabled** for the other-device
+handoff; see `docs/clipgen-port.md`. `nile mcp` and async job-event push are
+shipped. This file is the design/roadmap; the README is the user-facing
+how-to. Keep it in sync as milestones land.
 
 **Post-M5 additions:** transparent crop/scale masking and the offset effect
 (lower tracks show through); a TUI effects panel with one effect per kind,
@@ -615,10 +616,12 @@ shared by the TUI and agents — with no clipgen code present.
   sequence/source — the basis for notes on a delivered file.
 - Jobs are persistent, observable and cancellable, with progress events and
   retained reports; the TUI job list becomes the real queue.
-- Landed so far: `RenderReport` v1 beside each export (piecewise frame map,
-  topmost video, blends both sides, chunk windows) and `nile report FILE
-  [--json]`, which `nile annotation check` also consumes (expectations
-  evaluated over the frame map); `Effect::Crop` is a window with keyframes
+- Landed so far: `RenderReport` v2 beside each export (piecewise frame map,
+  topmost video, blends both sides, chunk windows, plus the render's `fit`
+  and `canvas` so CV checks read the geometry the export used) and `nile
+  report FILE [--json]`, which `nile annotation check` also consumes
+  (expectations evaluated over the frame map); `Effect::Crop` is a window with
+  keyframes
   (project v16, history v23): x/y animate, w/h step at keys, and height rungs
   are authoring-only. A crop pass ramps x/y over its authored key range but
   renders only to `render_end` (the clip duration). A left cut keeps the key
@@ -628,7 +631,10 @@ shared by the TUI and agents — with no clipgen code present.
   history v27) instead of rewriting keys; the renderer evaluates the authored
   line on the project frame lattice, so every post-cut frame matches the
   un-cut render for any cut (guarded by
-  `a_second_arbitrary_cut_matches_the_uncut_render`). **Audio post** is
+  `a_second_arbitrary_cut_matches_the_uncut_render`). The keyed pass graph
+  maps its source canvas through the sequence fit (`contain`/`cover`), so a
+  keyed crop is letterboxed or centre-cropped exactly like an ordinary clip;
+  `RENDER_VERSION` 8 abandons older proxies. **Audio post** is
   per-sequence
   `AudioSettings` (project v18, history v24): `nile sequence audio --normalize/--fade-in/--fade-out`,
   with TUI and `sequence.audio` parity; one-pass `loudnorm` at -16 LUFS/
@@ -708,9 +714,13 @@ shared by the TUI and agents — with no clipgen code present.
   later.
 - `nile mcp` landed as a thin MCP stdio adapter over the in-process serve
   handler (eight read/edit tools, revision CAS with `project_show` refresh,
-  owner-`mcp` lock, `Agent("nile-mcp")` provenance); job submit and live job
-  events stay deferred. A review/log view that shows history entries with
-  actor and provenance is next.
+  owner-`mcp` lock, `Agent("nile-mcp")` provenance); job submit stays deferred.
+  Live job events landed for `nile serve`: an `EventBus` plus one writer
+  thread per connection pushes `job.progress`/`job.changed` as they happen
+  (bounded per-connection queue; request-path remove/prune still ride the
+  reply; a queued cancel is broadcast so a watcher wakes), and `nile job watch
+  ID` follows one job. The TUI `:jobs` panel still polls. A review/log view
+  that shows history entries with actor and provenance is next.
 - Import completeness landed: additive `--append` EDL/OTIO import (kind and
   mute state preserved, ids renumbered) and audio-only EDL (empty video track
   plus audio; `--size WxH` supplies the export canvas). Multi-part grouping
@@ -727,10 +737,10 @@ merge modular.
 
 Workspace/revisions/fixtures → sequences → protocol → time maps and media
 groups → annotations → render (keyframes, audio, reports, jobs) → sampling
-contract → toolkit hooks. The engine is merge-ready; async job-event push
-remains deferred. Resume the clipgen port from `docs/clipgen-port.md`: port
-ingest, planners and cases against the protocol and prove parity with the
-existing renders in `fixtures/`.
+contract → toolkit hooks. The engine is merge-ready (async job-event push now
+shipped). Resume the clipgen port from `docs/clipgen-port.md`: port ingest,
+planners and cases against the protocol and prove parity with the existing
+renders in `fixtures/`.
 
 ## Timeline filmstrips (shipped)
 
