@@ -196,9 +196,9 @@ never claim a pass you did not observe.
   an action; the catalog is the wire DTO, so no parallel action request type.
 - **CLI, TUI, and serve share one session.** Load/edit/save go through
   `nle-cli/src/session/`; anchoring via `session/playhead.rs` — don't duplicate.
-- **One interactive session per project.** A local TUI and `nile serve` share
-  `serve.lock` (owner `tui`/`serve`, `session/lock.rs`); a second interactive
-  session refuses, remote/`--dump` skip; CLI writes keep the shell↔TUI hand-off.
+- **One interactive session per project.** A local TUI, `nile serve` and `nile mcp`
+  share `serve.lock` (owner `tui`/`serve`/`mcp`, `session/lock.rs`); a second
+  interactive session refuses, remote/`--dump` skip; CLI writes keep the shell↔TUI hand-off.
 - **Range ops are catalog actions.** `DeleteRange`/`YankRange`/
   `PasteRange` back `d`/`y`/`p` via `run_action`, never
   `edit::delete_range_on`/`insert_segments_on`; `DeleteRange` restores the
