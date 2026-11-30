@@ -313,10 +313,14 @@ check, never a sample of the composited render:
    projected, not skipped; a keyed crop mixed with another effect has no
    render path and is unverifiable.
    `work-in-frame` uses the same tracker; its margin rule applies only to a
-   clip carrying a geometry effect, so a plain full-bleed clip passes. A
-   `cover` sequence fit is **unverifiable** for both checks (it crops the
-   source after the tracker); `contain` projects `work-in-frame` through the
-   letterbox pad, so the bars do not turn a kept margin into a failure.
+   clip carrying a geometry effect, so a plain full-bleed clip passes. The
+   fit and canvas come from **`report.fit`/`report.canvas`**, never the
+   project (a hand edit cannot skew the verdict): a `cover` sequence fit is
+   **unverifiable** for both checks (it crops the source after the tracker);
+   `contain` projects `work-in-frame` — static boxes and keyed windows — through
+   the letterbox pad, so the bars do not turn a kept margin into a failure. A
+   `contain` report without a canvas is unverifiable ("report carries no
+   canvas; re-export").
 4. `SampleGrid::index_at(source)` floors exactly in `i128`; a source time
    before the grid or past its packed frames is **unverifiable**, never a
    guessed frame.

@@ -125,11 +125,15 @@ fn work_in_frame_passes_inside_the_margin_and_fails_outside_it() {
 
 #[test]
 fn work_in_frame_is_unverifiable_on_a_cover_fit() {
-    let report = report(&[(150, shot(1, 1))]);
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
     // A top-left 80% box: it touches the left/top edges under stretch and
     // contain, but `cover` rescales the picture afterwards.
-    let mut project = with_crop(Effect::Crop {
+    let project = with_crop(Effect::Crop {
         x: 0.0,
         y: 0.0,
         w: 80.0,
@@ -138,7 +142,7 @@ fn work_in_frame_is_unverifiable_on_a_cover_fit() {
         origin: s(0),
     });
 
-    project.fit = crate::Fit::Cover;
+    report.fit = Fit::Cover;
     let outcome = evaluate(&project, &report, &expect);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("cover"));
@@ -146,8 +150,8 @@ fn work_in_frame_is_unverifiable_on_a_cover_fit() {
     // The other fits keep the existing geometry verdict on the same clip.
     // (The fixture's asset and canvas are both 16:9, so contain is padded by
     // zero here; the aspect-mismatched case is the next test.)
-    for fit in [crate::Fit::Stretch, crate::Fit::Contain] {
-        project.fit = fit;
+    for fit in [Fit::Stretch, Fit::Contain] {
+        report.fit = fit;
         let outcome = evaluate(&project, &report, &expect);
         assert_eq!(outcome.result, CheckResult::Fail, "{fit:?}: {outcome:?}");
         assert!(outcome.detail.unwrap().contains("margin"), "{fit:?}");
@@ -156,7 +160,11 @@ fn work_in_frame_is_unverifiable_on_a_cover_fit() {
 
 #[test]
 fn work_in_frame_measures_the_padded_frame_under_contain() {
-    let report = report(&[(150, shot(1, 1))]);
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 1280,
+        height: 720,
+    });
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
     let mut project = Project::new();
     project.fps = Some(Seconds::from_integer(30));
@@ -193,20 +201,151 @@ fn work_in_frame_measures_the_padded_frame_under_contain() {
         }],
         ..Clip::new(1, asset, s(0), s(10))
     })])];
-    project.fit = crate::Fit::Contain;
+    report.fit = Fit::Contain;
     let outcome = evaluate(&project, &report, &expect);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
     // Stretch keeps the source percentages on the same 4:3-in-16:9 fixture,
     // so the left edge still fails; cover refuses the mapping.
-    project.fit = crate::Fit::Stretch;
+    report.fit = Fit::Stretch;
     let outcome = evaluate(&project, &report, &expect);
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("margin"));
-    project.fit = crate::Fit::Cover;
+    report.fit = Fit::Cover;
     let outcome = evaluate(&project, &report, &expect);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("cover"));
+}
+
+/// A hand-edited `project.fit`/`project.video` must not move the verdict: the
+/// report records what the render actually applied.
+#[test]
+fn work_in_frame_reads_the_fit_from_the_report_not_the_project() {
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.fit = Fit::Contain;
+    report.canvas = Some(VideoSettings {
+        width: 1280,
+        height: 720,
+    });
+
+    let mut project = Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    project.video = Some(VideoSettings {
+        width: 1280,
+        height: 720,
+    });
+    let probe = RawProbe {
+        streams: vec![RawStream {
+            index: 0,
+            codec_type: Some("video".into()),
+            width: Some(640),
+            height: Some(480),
+            r_frame_rate: Some("30/1".into()),
+            ..Default::default()
+        }],
+        format: RawFormat {
+            format_name: "mp4".into(),
+            duration: Some("60".into()),
+            ..Default::default()
+        },
+    };
+    let (asset, _) = project
+        .add_asset("/media/4x3.mp4".into(), probe)
+        .expect("asset");
+    project.timeline.tracks = vec![track(vec![Segment::Clip(Clip {
+        effects: vec![Effect::Crop {
+            x: 0.0,
+            y: 10.0,
+            w: 50.0,
+            h: 80.0,
+            keys: Vec::new(),
+            origin: s(0),
+        }],
+        ..Clip::new(1, asset, s(0), s(10))
+    })])];
+    // The project lies: a different fit and canvas than the report's render.
+    project.fit = Fit::Stretch;
+    project.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // Flip the lie: a stretch render is judged as stretch even when the
+    // project now claims contain.
+    report.fit = Fit::Stretch;
+    project.fit = Fit::Contain;
+    project.video = Some(VideoSettings {
+        width: 1280,
+        height: 720,
+    });
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+}
+
+/// A keyed crop is cropped on the source canvas like any other picture, so a
+/// window near the left edge passes once contain pads it and fails when the
+/// same window is stretched across the canvas.
+#[test]
+fn a_keyed_crop_projects_through_the_contain_pad() {
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 1280,
+        height: 720,
+    });
+
+    let mut project = Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    project.video = Some(VideoSettings {
+        width: 1280,
+        height: 720,
+    });
+    let probe = RawProbe {
+        streams: vec![RawStream {
+            index: 0,
+            codec_type: Some("video".into()),
+            width: Some(640),
+            height: Some(480),
+            r_frame_rate: Some("30/1".into()),
+            ..Default::default()
+        }],
+        format: RawFormat {
+            format_name: "mp4".into(),
+            duration: Some("60".into()),
+            ..Default::default()
+        },
+    };
+    let (asset, _) = project
+        .add_asset("/media/4x3.mp4".into(), probe)
+        .expect("asset");
+    project.timeline.tracks = vec![track(vec![Segment::Clip(Clip {
+        effects: vec![Effect::Crop {
+            x: 0.0,
+            y: 10.0,
+            w: 50.0,
+            h: 80.0,
+            keys: vec![key(0, 0.0, 10.0, 50.0, 80.0)],
+            origin: s(0),
+        }],
+        ..Clip::new(1, asset, s(0), s(10))
+    })])];
+
+    // 640x480 in 1280x720: contain scales to 960x720 and pads 160 px each
+    // side, so the source's left edge lands at 12.5 % of the canvas. The
+    // 10..90 % window keeps 5 % top/bottom; under stretch its left edge
+    // lands at 0 and fails.
+    report.fit = Fit::Contain;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    report.fit = Fit::Stretch;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
 }
 
 #[test]

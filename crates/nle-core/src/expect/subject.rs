@@ -35,9 +35,11 @@ pub(super) fn check_subject_in_frame(
         out.detail = Some(format!("sequence #{} not found", ctx.sequence));
         return out;
     };
-    // Exhaustive on purpose: a future fit must decide whether the source map
-    // still describes the delivered picture instead of falling through.
-    match sequence.fit {
+    // The report says how the render fitted; the project may have been
+    // hand-edited since. Exhaustive on purpose: a future fit must decide
+    // whether the source map still describes the delivered picture instead of
+    // falling through.
+    match ctx.report.fit {
         // These show the whole source, so the source map is still the picture.
         Fit::Stretch | Fit::Contain => {}
         // `cover` centre-crops the rendered layer after this check has mapped
