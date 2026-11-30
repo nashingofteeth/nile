@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
-    Action, Annotation, AudioSettings, CanvasPreset, CheckReport, Project, ProjectDiff, Seconds,
-    Sequence, VideoSettings,
+    Action, Annotation, AudioSettings, CanvasPreset, CheckReport, Fit, Project, ProjectDiff,
+    Seconds, Sequence, VideoSettings,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -113,6 +113,9 @@ wire_catalog! {
             /// Named output canvas; when set it wins over `video`.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             canvas: Option<CanvasPreset>,
+            /// Fit mode; absent means stretch.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            fit: Option<Fit>,
             /// Default export tier; absent means balanced.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             preset: Option<ExportPreset>,
@@ -139,6 +142,9 @@ wire_catalog! {
             /// Named output canvas; when set it wins over `video`.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             canvas: Option<CanvasPreset>,
+            /// Fit mode; absent inherits the source's.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            fit: Option<Fit>,
             /// Default export tier; absent inherits the source's.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             preset: Option<ExportPreset>,
@@ -173,6 +179,15 @@ wire_catalog! {
             /// The new default quality tier.
             preset: ExportPreset,
         } = "sequence.preset";
+        /// Set a sequence's fit mode; a model write guarded by CAS.
+        SequenceFit {
+            /// The revision the caller builds the change on (the CAS token).
+            base_revision: u64,
+            /// The sequence whose fit changes.
+            id: u32,
+            /// The new fit mode.
+            fit: Fit,
+        } = "sequence.fit";
         /// The media pool, summarized for a client.
         MediaList = "media.list";
         /// Probe and add files to the shared media pool as one undo step.
@@ -422,7 +437,8 @@ impl Reply {
                 | Call::SequenceDerive { .. }
                 | Call::SequenceRegenerate { .. }
                 | Call::SequenceAudio { .. }
-                | Call::SequencePreset { .. },
+                | Call::SequencePreset { .. }
+                | Call::SequenceFit { .. },
             ) => serde_json::to_value(sequence).map_err(|e| {
                 RpcError::internal(format!("sequence reply is not serializable: {e}"))
             }),
@@ -484,7 +500,8 @@ impl Reply {
             | Call::SequenceDerive { .. }
             | Call::SequenceRegenerate { .. }
             | Call::SequenceAudio { .. }
-            | Call::SequencePreset { .. } => serde_json::from_value(result).map(Reply::Sequence),
+            | Call::SequencePreset { .. }
+            | Call::SequenceFit { .. } => serde_json::from_value(result).map(Reply::Sequence),
             Call::MediaList | Call::MediaAdd { .. } => {
                 serde_json::from_value(result).map(Reply::Media)
             }
@@ -627,6 +644,9 @@ pub struct SequenceSummary {
     /// The sequence's default export tier; missing reads as balanced.
     #[serde(default)]
     pub preset: ExportPreset,
+    /// How clips are fitted to the canvas; missing reads as stretch.
+    #[serde(default)]
+    pub fit: Fit,
     /// The sequence's playhead, in exact rational seconds.
     #[serde(with = "nle_core::time::rational_ser")]
     pub playhead: Seconds,
@@ -653,6 +673,7 @@ impl SequenceSummary {
             video: sequence.video.clone(),
             audio: sequence.audio,
             preset: sequence.export_preset,
+            fit: sequence.fit,
             playhead: sequence.playhead,
             clips,
         }

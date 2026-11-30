@@ -20,7 +20,7 @@ pub(crate) fn sequence_command(
     player: &dyn Mpv,
     f: &mut action::Flags,
 ) -> Option<String> {
-    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H|--canvas P] [--fps RATE] [--preset T]|derive --from N --name NAME [--size WxH|--canvas P] [--fps RATE] [--preset T]|regenerate ID [--force]|preset ID TIER|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
+    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]|derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]|regenerate ID [--force]|fit ID FIT|preset ID TIER|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
     const AUDIO_USAGE: &str =
         "usage: :sequence audio [--normalize [BOOL]] [--fade-in S] [--fade-out S]";
     let parse_preset = |f: &mut action::Flags| -> Result<Option<nle_core::ExportPreset>, String> {
@@ -55,8 +55,13 @@ pub(crate) fn sequence_command(
                     } else {
                         String::new()
                     };
+                    let fit = if sequence.fit == nle_core::Fit::Stretch {
+                        String::new()
+                    } else {
+                        format!(" · fit {}", sequence.fit.label())
+                    };
                     format!(
-                        "{mark}#{} {} · {}{origin}{edits}",
+                        "{mark}#{} {} · {}{origin}{edits}{fit}",
                         sequence.id,
                         sequence.name,
                         sequence.export_preset.label()
@@ -84,6 +89,34 @@ pub(crate) fn sequence_command(
                 return Some(e.to_string());
             }
             select_sequence(app, player, id)
+        }
+        Some("fit") => {
+            let Some(id) = f.positional() else {
+                return Some(USAGE.to_string());
+            };
+            let id = match id.parse::<u32>() {
+                Ok(id) => id,
+                Err(_) => return Some(format!("sequence id expects a number, got {id:?}")),
+            };
+            let Some(name) = f.positional() else {
+                return Some(USAGE.to_string());
+            };
+            let fit = match name.parse::<nle_core::Fit>() {
+                Ok(fit) => fit,
+                Err(e) => return Some(e),
+            };
+            if let Err(e) = f.finish(USAGE) {
+                return Some(e.to_string());
+            }
+            match app.project.set_fit(id, fit) {
+                Ok(desc) => {
+                    if !persist_and_refresh(app, player) {
+                        return None;
+                    }
+                    Some(desc)
+                }
+                Err(e) => Some(format!("fit failed: {e}")),
+            }
         }
         Some("preset") => {
             let Some(id) = f.positional() else {
@@ -227,6 +260,13 @@ pub(crate) fn sequence_command(
                 },
                 None => None,
             };
+            let fit = match f.take("fit") {
+                Some(name) => match name.parse::<nle_core::Fit>() {
+                    Ok(fit) => Some(fit),
+                    Err(e) => return Some(e),
+                },
+                None => None,
+            };
             let preset = match parse_preset(f) {
                 Ok(preset) => preset,
                 Err(e) => return Some(e),
@@ -236,7 +276,7 @@ pub(crate) fn sequence_command(
             }
             let id = match app
                 .project
-                .add_sequence_with_preset(name.clone(), fps, video, preset)
+                .add_sequence_with_fit(name.clone(), fps, video, preset, fit)
             {
                 Ok(id) => id,
                 Err(e) => return Some(e.to_string()),
@@ -287,6 +327,13 @@ pub(crate) fn sequence_command(
                 },
                 None => None,
             };
+            let fit = match f.take("fit") {
+                Some(name) => match name.parse::<nle_core::Fit>() {
+                    Ok(fit) => Some(fit),
+                    Err(e) => return Some(e),
+                },
+                None => None,
+            };
             let preset = match parse_preset(f) {
                 Ok(preset) => preset,
                 Err(e) => return Some(e),
@@ -294,12 +341,13 @@ pub(crate) fn sequence_command(
             if let Err(e) = f.finish(USAGE) {
                 return Some(e.to_string());
             }
-            let id = match app.project.derive_sequence_with_preset(
+            let id = match app.project.derive_sequence_with_fit(
                 from,
                 name.clone(),
                 fps,
                 video,
                 preset,
+                fit,
             ) {
                 Ok(id) => id,
                 Err(e) => return Some(e.to_string()),

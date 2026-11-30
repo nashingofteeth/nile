@@ -785,3 +785,36 @@ fn sequence_canvas_resolves_and_wins_over_video() {
     assert_eq!(derived["result"]["sequence"]["video"]["height"], 1350);
     assert!(serve.finish().success(), "serve exits cleanly");
 }
+
+#[test]
+fn sequence_fit_round_trips_through_the_server() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+    let added = call(
+        &mut serve,
+        2,
+        "sequence.add",
+        Some(json!({"base_revision": revision, "name": "Vertical", "fit": "contain"})),
+    );
+    assert_eq!(added["result"]["sequence"]["fit"], "contain");
+    let revision = added["result"]["revision"].as_u64().expect("revision");
+    assert_eq!(serve.read()["method"], "project.changed");
+    assert_eq!(serve.read()["method"], "sequence.changed");
+
+    let fitted = call(
+        &mut serve,
+        3,
+        "sequence.fit",
+        Some(json!({"base_revision": revision, "id": 1, "fit": "cover"})),
+    );
+    assert_eq!(fitted["result"]["sequence"]["fit"], "cover");
+    assert_eq!(serve.read()["method"], "project.changed");
+    assert_eq!(serve.read()["method"], "sequence.changed");
+
+    let listed = call(&mut serve, 4, "sequence.list", None);
+    assert_eq!(listed["result"]["sequences"][0]["fit"], "cover");
+    assert!(serve.finish().success(), "serve exits cleanly");
+}

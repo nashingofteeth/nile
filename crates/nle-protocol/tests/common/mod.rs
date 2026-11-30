@@ -156,6 +156,17 @@ impl Handler for Fake {
                     sequence: summary(3, name),
                 }))
             }
+            Call::SequenceFit {
+                base_revision, id, ..
+            } => {
+                self.check(*base_revision)?;
+                self.revision += 1;
+                Ok(Reply::Sequence(SequenceReply {
+                    revision: self.revision,
+                    active: 1,
+                    sequence: summary(*id, "Sequence 2"),
+                }))
+            }
             Call::SequenceRegenerate {
                 base_revision,
                 id,
@@ -401,6 +412,7 @@ pub fn summary(id: u32, name: &str) -> SequenceSummary {
         video: None,
         audio: AudioSettings::default(),
         preset: ExportPreset::Balanced,
+        fit: nle_core::Fit::Stretch,
         playhead: Seconds::new(3, 2),
         clips: 2,
     }
@@ -432,6 +444,7 @@ pub fn all_calls() -> Vec<Call> {
             fps: Some(Seconds::from_integer(30)),
             video: None,
             canvas: None,
+            fit: None,
             preset: Some(ExportPreset::Max),
         },
         Call::SequenceDerive {
@@ -441,6 +454,7 @@ pub fn all_calls() -> Vec<Call> {
             fps: Some(Seconds::from_integer(30)),
             video: None,
             canvas: None,
+            fit: None,
             preset: Some(ExportPreset::Preview),
         },
         Call::SequenceRegenerate {
@@ -460,6 +474,11 @@ pub fn all_calls() -> Vec<Call> {
             base_revision: 0,
             id: 2,
             preset: ExportPreset::Max,
+        },
+        Call::SequenceFit {
+            base_revision: 0,
+            id: 2,
+            fit: nle_core::Fit::Contain,
         },
         Call::MediaList,
         Call::MediaAdd {

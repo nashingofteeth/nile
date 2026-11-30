@@ -47,4 +47,4 @@ pub use rpc::{
     INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, Id, METHOD_NOT_FOUND, Notification,
     PARSE_ERROR, REVISION_CONFLICT, Request, Response, RevisionConflict, RpcError, Version,
 };
-pub use transport::{Client, Handler, MAX_LINE, Server};
+pub use transport::{Client, Handler, MAX_LINE, SequenceSettings, Server};

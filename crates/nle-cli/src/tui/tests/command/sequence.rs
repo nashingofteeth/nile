@@ -612,3 +612,28 @@ fn sequence_canvas_presets_name_the_size() {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
 }
+
+#[test]
+fn sequence_fit_sets_and_derives() {
+    let path = temp_project_path("sequence-fit");
+    asset_project().save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+
+    assert!(cmd(&mut app, "sequence add Vertical --fit contain").contains("added"));
+    assert_eq!(
+        app.project.sequences.last().unwrap().fit,
+        nle_core::Fit::Contain
+    );
+    assert!(cmd(&mut app, "sequence fit 2 cover").contains("fit cover"));
+    assert_eq!(app.project.sequences[1].fit, nle_core::Fit::Cover);
+    assert!(cmd(&mut app, "sequence derive --from 1 --name Copy --fit cover").contains("derived"));
+    assert_eq!(
+        app.project.sequences.last().unwrap().fit,
+        nle_core::Fit::Cover
+    );
+    let unknown = cmd(&mut app, "sequence fit 2 zoom");
+    assert!(unknown.contains("unknown fit"), "{unknown}");
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}

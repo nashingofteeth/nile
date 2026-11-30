@@ -18,7 +18,9 @@ use std::path::PathBuf;
 
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
-use nle_core::{Action, AudioSettings, CanvasPreset, CheckReport, Project, Seconds, VideoSettings};
+use nle_core::{
+    Action, AudioSettings, CanvasPreset, CheckReport, Fit, Project, Seconds, VideoSettings,
+};
 use serde_json::Value;
 
 use crate::call::{
@@ -73,6 +75,21 @@ pub struct Client<R, W> {
     next_id: u64,
     events: VecDeque<Event>,
     skipped: usize,
+}
+
+/// Optional settings a sequence add/derive carries on the wire.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SequenceSettings {
+    /// Frame rate override; absent keeps the default/source rate.
+    pub fps: Option<Seconds>,
+    /// Picture size override.
+    pub video: Option<VideoSettings>,
+    /// Named canvas; wins over `video` on the server.
+    pub canvas: Option<CanvasPreset>,
+    /// Default export tier.
+    pub preset: Option<ExportPreset>,
+    /// Fit mode.
+    pub fit: Option<Fit>,
 }
 
 impl<R, W> Client<R, W> {
@@ -320,17 +337,17 @@ impl<R: BufRead, W: Write> Client<R, W> {
         video: Option<VideoSettings>,
         preset: Option<ExportPreset>,
     ) -> Result<SequenceReply, ClientError> {
-        match self.call(Call::SequenceAdd {
+        self.add_sequence_with_settings(
             base_revision,
-            name: name.into(),
-            fps,
-            video,
-            canvas: None,
-            preset,
-        })? {
-            Reply::Sequence(reply) => Ok(reply),
-            other => Err(ClientError::UnexpectedReply(other.kind())),
-        }
+            name,
+            SequenceSettings {
+                fps,
+                video,
+                canvas: None,
+                preset,
+                fit: None,
+            },
+        )
     }
 
     /// Add a sequence with a named output canvas.
@@ -342,12 +359,40 @@ impl<R: BufRead, W: Write> Client<R, W> {
         canvas: CanvasPreset,
         preset: Option<ExportPreset>,
     ) -> Result<SequenceReply, ClientError> {
+        self.add_sequence_with_settings(
+            base_revision,
+            name,
+            SequenceSettings {
+                fps,
+                video: None,
+                canvas: Some(canvas),
+                preset,
+                fit: None,
+            },
+        )
+    }
+
+    /// Add a sequence with the full settings surface (named canvas and fit).
+    pub fn add_sequence_with_settings(
+        &mut self,
+        base_revision: u64,
+        name: impl Into<String>,
+        settings: SequenceSettings,
+    ) -> Result<SequenceReply, ClientError> {
+        let SequenceSettings {
+            fps,
+            video,
+            canvas,
+            preset,
+            fit,
+        } = settings;
         match self.call(Call::SequenceAdd {
             base_revision,
             name: name.into(),
             fps,
-            video: None,
-            canvas: Some(canvas),
+            video,
+            canvas,
+            fit,
             preset,
         })? {
             Reply::Sequence(reply) => Ok(reply),
@@ -364,7 +409,18 @@ impl<R: BufRead, W: Write> Client<R, W> {
         fps: Option<Seconds>,
         video: Option<VideoSettings>,
     ) -> Result<SequenceReply, ClientError> {
-        self.derive_sequence_with_preset(base_revision, from, name, fps, video, None)
+        self.derive_sequence_with_settings(
+            base_revision,
+            from,
+            name,
+            SequenceSettings {
+                fps,
+                video,
+                canvas: None,
+                preset: None,
+                fit: None,
+            },
+        )
     }
 
     /// Copy a sequence snapshot, overriding the copied default export tier.
@@ -377,18 +433,18 @@ impl<R: BufRead, W: Write> Client<R, W> {
         video: Option<VideoSettings>,
         preset: Option<ExportPreset>,
     ) -> Result<SequenceReply, ClientError> {
-        match self.call(Call::SequenceDerive {
+        self.derive_sequence_with_settings(
             base_revision,
             from,
-            name: name.into(),
-            fps,
-            video,
-            canvas: None,
-            preset,
-        })? {
-            Reply::Sequence(reply) => Ok(reply),
-            other => Err(ClientError::UnexpectedReply(other.kind())),
-        }
+            name,
+            SequenceSettings {
+                fps,
+                video,
+                canvas: None,
+                preset,
+                fit: None,
+            },
+        )
     }
 
     /// Copy a sequence snapshot, choosing a named output canvas.
@@ -401,14 +457,61 @@ impl<R: BufRead, W: Write> Client<R, W> {
         canvas: CanvasPreset,
         preset: Option<ExportPreset>,
     ) -> Result<SequenceReply, ClientError> {
+        self.derive_sequence_with_settings(
+            base_revision,
+            from,
+            name,
+            SequenceSettings {
+                fps,
+                video: None,
+                canvas: Some(canvas),
+                preset,
+                fit: None,
+            },
+        )
+    }
+
+    /// Copy a sequence snapshot with a canvas and fit.
+    pub fn derive_sequence_with_settings(
+        &mut self,
+        base_revision: u64,
+        from: u32,
+        name: impl Into<String>,
+        settings: SequenceSettings,
+    ) -> Result<SequenceReply, ClientError> {
+        let SequenceSettings {
+            fps,
+            video,
+            canvas,
+            preset,
+            fit,
+        } = settings;
         match self.call(Call::SequenceDerive {
             base_revision,
             from,
             name: name.into(),
             fps,
-            video: None,
-            canvas: Some(canvas),
+            video,
+            canvas,
+            fit,
             preset,
+        })? {
+            Reply::Sequence(reply) => Ok(reply),
+            other => Err(ClientError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Set a sequence's fit mode.
+    pub fn set_fit(
+        &mut self,
+        base_revision: u64,
+        id: u32,
+        fit: Fit,
+    ) -> Result<SequenceReply, ClientError> {
+        match self.call(Call::SequenceFit {
+            base_revision,
+            id,
+            fit,
         })? {
             Reply::Sequence(reply) => Ok(reply),
             other => Err(ClientError::UnexpectedReply(other.kind())),

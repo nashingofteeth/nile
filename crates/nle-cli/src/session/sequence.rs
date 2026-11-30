@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use nle_core::edit::Histories;
-use nle_core::{AudioSettings, ExportPreset, VideoSettings, frame_of, secs_f64};
+use nle_core::{AudioSettings, ExportPreset, Fit, VideoSettings, frame_of, secs_f64};
 
 use super::{Backend, Session, SessionError};
 
@@ -30,23 +30,34 @@ impl Session {
         }
     }
 
-    /// Add an empty sequence with an explicit default export tier.
-    pub fn add_sequence_with_preset(
+    /// Add an empty sequence with an explicit fit.
+    pub fn add_sequence_with_fit(
         &mut self,
         name: impl Into<String>,
         fps: Option<nle_core::Seconds>,
         video: Option<VideoSettings>,
         preset: Option<ExportPreset>,
+        fit: Option<Fit>,
     ) -> Result<u32, SessionError> {
         match &mut self.backend {
             Backend::Direct { document, .. } => document
-                .add_sequence_with_preset(name, fps, video, preset)
+                .add_sequence_with_fit(name, fps, video, preset, fit)
                 .map_err(Into::into),
             Backend::Remote(remote) => {
                 let revision = remote.revision;
                 let reply = remote
                     .call(|client| {
-                        client.add_sequence_with_preset(revision, name, fps, video, preset)
+                        client.add_sequence_with_settings(
+                            revision,
+                            name,
+                            nle_protocol::SequenceSettings {
+                                fps,
+                                video,
+                                canvas: None,
+                                preset,
+                                fit,
+                            },
+                        )
                     })
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
                 remote
@@ -57,24 +68,36 @@ impl Session {
         }
     }
 
-    /// Copy a sequence snapshot, overriding the copied default export tier.
-    pub fn derive_sequence_with_preset(
+    /// Copy a sequence snapshot with an explicit fit.
+    pub fn derive_sequence_with_fit(
         &mut self,
         from: u32,
         name: impl Into<String>,
         fps: Option<nle_core::Seconds>,
         video: Option<VideoSettings>,
         preset: Option<ExportPreset>,
+        fit: Option<Fit>,
     ) -> Result<u32, SessionError> {
         match &mut self.backend {
             Backend::Direct { document, .. } => document
-                .derive_sequence_with_preset(from, name, fps, video, preset)
+                .derive_sequence_with_fit(from, name, fps, video, preset, fit)
                 .map_err(Into::into),
             Backend::Remote(remote) => {
                 let revision = remote.revision;
                 let reply = remote
                     .call(|client| {
-                        client.derive_sequence_with_preset(revision, from, name, fps, video, preset)
+                        client.derive_sequence_with_settings(
+                            revision,
+                            from,
+                            name,
+                            nle_protocol::SequenceSettings {
+                                fps,
+                                video,
+                                canvas: None,
+                                preset,
+                                fit,
+                            },
+                        )
                     })
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
                 remote
@@ -161,6 +184,28 @@ impl Session {
                     reply.sequence.id,
                     reply.sequence.name,
                     reply.sequence.preset.label()
+                ))
+            }
+        }
+    }
+
+    /// Set one sequence's fit.
+    pub fn set_fit(&mut self, id: u32, fit: Fit) -> Result<String, SessionError> {
+        match &mut self.backend {
+            Backend::Direct { document, .. } => document.set_fit(id, fit).map_err(Into::into),
+            Backend::Remote(remote) => {
+                let revision = remote.revision;
+                let reply = remote
+                    .call(|client| client.set_fit(revision, id, fit))
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                remote
+                    .refresh()
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                Ok(format!(
+                    "sequence #{} {} fit {}",
+                    reply.sequence.id,
+                    reply.sequence.name,
+                    reply.sequence.fit.label()
                 ))
             }
         }

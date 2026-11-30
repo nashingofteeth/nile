@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use nle_core::analysis::{AnalysisError, Transcript, TranscriptStore, Word};
-use nle_core::{AudioSettings, ExportPreset, Seconds};
+use nle_core::{AudioSettings, ExportPreset, Fit, Seconds};
 use nle_protocol::{
     AnalysisHash, AnnotationList, Event, Reply, RpcError, SequenceList, SequenceReply,
     SequenceSummary,
@@ -113,12 +113,13 @@ impl ServeHandler {
         fps: Option<Seconds>,
         video: Option<nle_core::VideoSettings>,
         preset: Option<ExportPreset>,
+        fit: Option<Fit>,
     ) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
         let id = self
             .session
-            .add_sequence_with_preset(name, fps, video, preset)
+            .add_sequence_with_fit(name, fps, video, preset, fit)
             .map_err(|e| RpcError::invalid_params(e.to_string()))?;
         self.save_or_poison(true, false)?;
         let revision = self.session.revision();
@@ -139,6 +140,8 @@ impl ServeHandler {
         }))
     }
 
+    // Mirrors the wire fields one-for-one; the dispatch is the boundary.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn sequence_derive(
         &mut self,
         base_revision: u64,
@@ -147,12 +150,13 @@ impl ServeHandler {
         fps: Option<Seconds>,
         video: Option<nle_core::VideoSettings>,
         preset: Option<ExportPreset>,
+        fit: Option<Fit>,
     ) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
         let id = self
             .session
-            .derive_sequence_with_preset(from, name, fps, video, preset)
+            .derive_sequence_with_fit(from, name, fps, video, preset, fit)
             .map_err(|e| RpcError::invalid_params(e.to_string()))?;
         self.save_or_poison(true, false)?;
         let revision = self.session.revision();
@@ -252,6 +256,38 @@ impl ServeHandler {
         self.check_revision(base_revision)?;
         self.session
             .set_export_preset(id, preset)
+            .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+        self.save_or_poison(true, false)?;
+        let revision = self.session.revision();
+        let active = self.session.project().active_id();
+        let sequence = SequenceSummary::of(
+            self.session
+                .project()
+                .sequence(id)
+                .expect("the sequence was just configured"),
+        );
+        self.events.push(Event::ProjectChanged { revision });
+        self.events
+            .push(Event::SequenceChanged { active, revision });
+        Ok(Reply::Sequence(SequenceReply {
+            revision,
+            active,
+            sequence,
+        }))
+    }
+
+    /// Set a sequence's fit. A model write like `sequence.preset`: CAS,
+    /// revision bump, save, both events.
+    pub(super) fn sequence_fit(
+        &mut self,
+        base_revision: u64,
+        id: u32,
+        fit: Fit,
+    ) -> Result<Reply, RpcError> {
+        self.ensure_writable()?;
+        self.check_revision(base_revision)?;
+        self.session
+            .set_fit(id, fit)
             .map_err(|e| RpcError::invalid_params(e.to_string()))?;
         self.save_or_poison(true, false)?;
         let revision = self.session.revision();

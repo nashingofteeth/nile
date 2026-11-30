@@ -137,12 +137,13 @@ impl Handler for ServeHandler {
                 fps,
                 video,
                 canvas,
+                fit,
                 preset,
             } => {
                 let video = canvas
                     .map(nle_core::CanvasPreset::size)
                     .or_else(|| video.clone());
-                self.sequence_add(*base_revision, name, *fps, video, *preset)
+                self.sequence_add(*base_revision, name, *fps, video, *preset, *fit)
             }
             Call::SequenceDerive {
                 base_revision,
@@ -151,12 +152,13 @@ impl Handler for ServeHandler {
                 fps,
                 video,
                 canvas,
+                fit,
                 preset,
             } => {
                 let video = canvas
                     .map(nle_core::CanvasPreset::size)
                     .or_else(|| video.clone());
-                self.sequence_derive(*base_revision, *from, name, *fps, video, *preset)
+                self.sequence_derive(*base_revision, *from, name, *fps, video, *preset, *fit)
             }
             Call::SequenceRegenerate {
                 base_revision,
@@ -172,6 +174,11 @@ impl Handler for ServeHandler {
                 id,
                 preset,
             } => self.sequence_preset(*base_revision, *id, *preset),
+            Call::SequenceFit {
+                base_revision,
+                id,
+                fit,
+            } => self.sequence_fit(*base_revision, *id, *fit),
             Call::MediaList => Ok(Reply::Media(self.media_list())),
             Call::MediaAdd {
                 base_revision,

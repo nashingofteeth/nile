@@ -195,6 +195,7 @@ fn typed_sequence_helpers_match_their_calls() {
             fps: Some(Seconds::from_integer(30)),
             video: None,
             canvas: None,
+            fit: None,
             preset: None,
         },
     );
@@ -214,6 +215,7 @@ fn typed_sequence_helpers_match_their_calls() {
             fps: None,
             video: None,
             canvas: None,
+            fit: None,
             preset: None,
         },
     );
@@ -351,6 +353,7 @@ fn typed_canvas_helpers_send_the_preset() {
             fps: None,
             video: None,
             canvas: Some(CanvasPreset::Portrait9x16),
+            fit: None,
             preset: None,
         },
     );
@@ -377,6 +380,7 @@ fn typed_canvas_helpers_send_the_preset() {
             fps: None,
             video: None,
             canvas: Some(CanvasPreset::Portrait4x5),
+            fit: None,
             preset: None,
         },
     );
