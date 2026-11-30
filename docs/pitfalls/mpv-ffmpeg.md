@@ -52,6 +52,8 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   of a segment's JSON changes (a filter rewrite), or stale renders are served.
   The 6→7 bump is the keyed-crop frame-lattice rewrite: an origin-0 clip
   serializes identically, so the JSON hash alone would reuse an old proxy.
+  The 7→8 bump is the keyed-crop pass graph honouring the sequence fit: the
+  same clip JSON now renders letterboxed/cropped rather than stretched.
 
 ## Preview audio seams
 

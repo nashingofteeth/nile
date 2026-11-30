@@ -390,10 +390,11 @@ fn a_transition_side_applies_the_neighbours_effects() {
     );
 }
 
-/// A keyed crop defines its own framing; the sequence fit is not applied on
-/// top of the crop window (the docs state the stretch for a differing aspect).
+/// The keyed pass crops and places its window on the source canvas, then the
+/// same sequence fit maps that canvas onto the output as every ordinary clip.
+/// `Stretch` stays the byte-identical plain `scale`.
 #[test]
-fn a_keyed_crop_ignores_the_sequence_fit() {
+fn a_keyed_crop_honours_the_sequence_fit() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
     p.video = Some(VideoSettings {
@@ -431,10 +432,31 @@ fn a_keyed_crop_ignores_the_sequence_fit() {
         origin: Seconds::from_integer(0),
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
-    p.fit = nle_core::Fit::Contain;
-    let graph = compile_export(&p).unwrap().graph;
+
+    p.fit = nle_core::Fit::Stretch;
+    let stretch = compile_export(&p).unwrap().graph;
     assert!(
-        !graph.contains("force_original_aspect_ratio"),
-        "the keyed window is the framing: {graph}"
+        stretch.contains("overlay=") && stretch.contains("scale=320:180,setsar=1,format=yuv420p"),
+        "stretch stays the historical plain scale: {stretch}"
+    );
+    assert!(
+        !stretch.contains("force_original_aspect_ratio"),
+        "{stretch}"
+    );
+
+    p.fit = nle_core::Fit::Contain;
+    let contain = compile_export(&p).unwrap().graph;
+    assert!(
+        contain.contains("force_original_aspect_ratio=decrease")
+            && contain.contains("pad=320:180")
+            && contain.contains("color=black"),
+        "contain letterboxes the keyed canvas: {contain}"
+    );
+
+    p.fit = nle_core::Fit::Cover;
+    let cover = compile_export(&p).unwrap().graph;
+    assert!(
+        cover.contains("force_original_aspect_ratio=increase,crop=320:180"),
+        "cover centre-crops the keyed canvas: {cover}"
     );
 }
