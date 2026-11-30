@@ -1,8 +1,12 @@
 //! The read-only history panel: snapshot, rows, keys and the status tag.
 
+use std::io::BufReader;
+use std::os::unix::net::UnixListener;
+
 use nle_core::edit::{History, split, trim_out};
 use nle_core::timeline::TrackKind;
 use nle_core::{Action, HistoryEntryState};
+use nle_protocol::{Call, Handler, Hello, Reply, RpcError, Server};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
@@ -26,6 +30,15 @@ fn history_app() -> App {
         h,
         temp_project_path("history-panel"),
     ))
+}
+
+/// The cursor the panel actually stores. `history_sel` re-clamps for display,
+/// so a clamp bug would hide there; these assertions read the raw field.
+fn stored_sel(app: &App) -> usize {
+    match &app.mode {
+        Mode::History(state) => state.sel,
+        other => panic!("not in the history panel: {other:?}"),
+    }
 }
 
 fn grid(app: &App, width: u16, height: u16) -> String {
@@ -94,14 +107,15 @@ fn jk_moves_and_the_ends_keys_reach_the_last_row() {
     let player = FakeMpv::new();
 
     handle_key(&mut app, &player, key('j'));
-    assert_eq!(history_sel(&app), Some(1));
+    assert_eq!(stored_sel(&app), 1);
     handle_key(&mut app, &player, key('j'));
-    assert_eq!(history_sel(&app), Some(1), "clamped at the last row");
+    assert_eq!(stored_sel(&app), 1, "stored cursor clamped at the last row");
     handle_key(&mut app, &player, key('g'));
-    assert_eq!(history_sel(&app), Some(0));
+    assert_eq!(stored_sel(&app), 0);
     handle_key(&mut app, &player, key('G'));
-    assert_eq!(history_sel(&app), Some(1));
+    assert_eq!(stored_sel(&app), 1);
     handle_key(&mut app, &player, key('k'));
+    assert_eq!(stored_sel(&app), 0);
     assert_eq!(history_sel(&app), Some(0));
 }
 
@@ -125,6 +139,7 @@ fn r_refreshes_the_snapshot_and_q_closes() {
         panic!("the panel stays open");
     };
     assert_eq!(state.entries.len(), 2, "split + track add, no redo");
+    assert_eq!(state.sel, 0, "the stored cursor stayed in range");
     assert!(
         state
             .entries
@@ -142,6 +157,7 @@ fn refresh_keeps_the_cursor_in_range() {
     let mut app = history_app();
     open_history(&mut app);
     set_sel(&mut app, 1);
+    assert_eq!(stored_sel(&app), 1);
     app.project
         .apply_action(
             &Action::TrackAdd {
@@ -151,5 +167,77 @@ fn refresh_keeps_the_cursor_in_range() {
         )
         .expect("track add");
     refresh_history(&mut app).expect("refresh");
-    assert_eq!(history_sel(&app), Some(1), "two rows remain");
+    assert_eq!(stored_sel(&app), 1, "two rows remain");
+}
+
+#[test]
+fn refresh_clamps_the_stored_cursor_when_the_log_shrinks() {
+    let mut app = history_app();
+    open_history(&mut app);
+    set_sel(&mut app, 1);
+    assert_eq!(stored_sel(&app), 1);
+
+    // A whole-stack reset (regeneration does this) leaves nothing to select.
+    app.project
+        .document_mut()
+        .expect("direct session")
+        .set_history(History::default());
+    refresh_history(&mut app).expect("refresh");
+    let Mode::History(state) = &app.mode else {
+        panic!("the panel stays open");
+    };
+    assert!(state.entries.is_empty(), "{:?}", state.entries);
+    assert_eq!(state.sel, 0, "the stored cursor shrank with the log");
+}
+
+#[test]
+fn a_short_panel_renders_without_panicking() {
+    let mut app = history_app();
+    open_history(&mut app);
+    let text = grid(&app, 24, 3);
+    assert!(text.contains('●'), "{text}");
+}
+
+struct FakeRemote {
+    project: nle_core::Project,
+}
+
+impl Handler for FakeRemote {
+    fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
+        match call {
+            Call::Hello => Ok(Reply::Hello(Hello::new(0, 0, 1))),
+            Call::ProjectShow => Ok(Reply::Project(self.project.clone())),
+            other => Err(RpcError::method_not_found(other.method())),
+        }
+    }
+}
+
+#[test]
+fn a_remote_session_refuses_the_local_history_panel() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("t.json");
+    let project = asset_project();
+    project.save(&path).expect("save");
+    let socket = nle_core::state::session_socket_path(&path);
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let listener = UnixListener::bind(&socket).expect("bind");
+    let serve = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().expect("accept");
+        let reader = stream.try_clone().expect("clone");
+        let mut server = Server::new(BufReader::new(reader), stream, FakeRemote { project });
+        let _ = server.serve();
+    });
+
+    let mut app = App::with_session(Session::open(&path).expect("remote session"));
+    assert!(app.project.is_remote());
+    open_history(&mut app);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert!(
+        app.message.contains("direct session"),
+        "the refusal names the reason: {}",
+        app.message
+    );
+
+    drop(app);
+    let _ = serve.join();
 }

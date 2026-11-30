@@ -324,6 +324,22 @@ fn mcp_round_trip_tools_edit_and_errors() {
     assert_eq!(first["sequence"], 1);
     assert_eq!(first["depth"], 1);
 
+    // An unknown sequence is a tool failure, not an empty log.
+    let unknown = mcp.request(tool_call(
+        23,
+        "history_list",
+        Some(json!({"sequence": 999})),
+    ));
+    assert_eq!(unknown["result"]["isError"], true);
+    let body = tool_text(&unknown);
+    assert_eq!(body["error"]["code"], -32602);
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("sequence #999")),
+        "{body}"
+    );
+
     // An explicit stale CAS token is a tool error with the conflict data.
     // The adapter's tracked token is already current (every reply advances
     // it), so the same edit succeeds afterwards without an override.

@@ -85,6 +85,49 @@ fn history_limit_keeps_the_newest_entries() {
 }
 
 #[test]
+fn history_read_does_not_migrate_a_legacy_sidecar() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["split", "--at", "1"]);
+
+    // Move the only sidecar to the pre-state-directory location.
+    let current = s.path().join(".nile/p/history.json");
+    let legacy = s.file("p.history.json");
+    std::fs::copy(&current, &legacy).expect("seed the legacy sidecar");
+    std::fs::remove_file(&current).expect("remove the current sidecar");
+
+    let out = s.ok(&["history"]);
+    assert!(out.contains("#1 done"), "{out}");
+    assert!(
+        !current.exists(),
+        "a read must not migrate (create) the current sidecar"
+    );
+    assert!(legacy.exists(), "the legacy sidecar is left where it was");
+}
+
+#[test]
+fn history_rejects_a_corrupt_or_old_sidecar() {
+    let s = Sandbox::new();
+    s.base();
+    let current = s.path().join(".nile/p/history.json");
+    std::fs::create_dir_all(current.parent().expect("state dir")).expect("state dir");
+    std::fs::write(&current, "not json").expect("write corrupt sidecar");
+
+    let corrupt = s.err(&["history"]);
+    assert!(
+        corrupt.contains("corrupt history file"),
+        "a corrupt sidecar is reported, not treated as empty:\n{corrupt}"
+    );
+
+    std::fs::write(&current, r#"{"version":9999,"stacks":{}}"#).expect("write old sidecar");
+    let old = s.err(&["history"]);
+    assert!(
+        old.contains("history version 9999 unsupported"),
+        "an old sidecar is rejected with its version:\n{old}"
+    );
+}
+
+#[test]
 fn history_sequence_reads_a_stack_without_switching() {
     let s = Sandbox::new();
     s.base();

@@ -329,7 +329,10 @@ nile history --json                 # the history.list shape
 ```
 
 `nile history` reads the project and its undo sidecar like `nile show`: no
-session lock, no save and no revision change. Applied edits come first,
+session lock, no save and no revision change. A legacy adjacent
+`<stem>.history.json` is read in place when the current sidecar is absent;
+the read never migrates or rewrites it. A corrupt or old-version sidecar is
+reported as an error, not mistaken for an empty log. Applied edits come first,
 newest first, then redo entries in redo order; `── now ──` separates them.
 Each row carries the 1-based position in its own stack, a relative age
 (`12s`, `3m`, `2h`, `4d`), the actor (`human`, `nile-serve`, `nile-mcp`, or

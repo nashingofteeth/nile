@@ -5,6 +5,7 @@
 //! derived from the stored stacks, newest applied first, then the redo stack
 //! in redo order.
 
+use std::io::ErrorKind;
 use std::path::Path;
 
 use anyhow::Result;
@@ -15,6 +16,27 @@ use nle_protocol::HistoryList;
 
 use crate::history_view::{REDO_DIVIDER, actor_label, now_ms, relative_age};
 use crate::say;
+
+/// Read the history sidecar without the migrating loader. `load_project`
+/// copies a legacy adjacent sidecar into `.nile/<stem>/`; a review command
+/// must not write. The legacy file is still read when the current one is
+/// absent; only `NotFound` means "no history", so a corrupt or old-version
+/// sidecar is reported, never silently replaced by an empty stack.
+fn load_read_only(project_path: &Path) -> Result<Histories> {
+    let current = Histories::sidecar_path(project_path);
+    match Histories::load(&current) {
+        Ok(histories) => Ok(histories),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let legacy = project_path.with_extension("history.json");
+            match Histories::load(&legacy) {
+                Ok(histories) => Ok(histories),
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(Histories::default()),
+                Err(error) => Err(error.into()),
+            }
+        }
+        Err(error) => Err(error.into()),
+    }
+}
 
 pub(crate) fn cmd_history(
     project_path: &Path,
@@ -27,7 +49,7 @@ pub(crate) fn cmd_history(
     if project.sequence(sequence).is_none() {
         anyhow::bail!("no sequence #{sequence}");
     }
-    let histories = Histories::load_project(project_path).unwrap_or_default();
+    let histories = load_read_only(project_path)?;
     let history = histories.get(sequence);
     let depth = history.map_or(0, |history| history.depth() as u64);
     let mut entries = history.map(|history| history.log()).unwrap_or_default();

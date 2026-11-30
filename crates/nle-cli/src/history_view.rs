@@ -41,3 +41,39 @@ pub(crate) fn actor_label(actor: &Actor) -> String {
         Actor::Analysis(name) => format!("analysis:{name}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_age_rounds_down_at_each_unit_boundary() {
+        let now = 1_000_000_000_000;
+        assert_eq!(relative_age(now, now), "0s");
+        assert_eq!(relative_age(now, now - 59_999), "59s");
+        assert_eq!(relative_age(now, now - 60_000), "1m");
+        assert_eq!(relative_age(now, now - 3_599_999), "59m");
+        assert_eq!(relative_age(now, now - 3_600_000), "1h");
+        assert_eq!(relative_age(now, now - 86_399_999), "23h");
+        assert_eq!(relative_age(now, now - 86_400_000), "1d");
+        assert_eq!(relative_age(now, now - 4 * 86_400_000), "4d");
+    }
+
+    #[test]
+    fn a_future_timestamp_reads_as_zero() {
+        assert_eq!(relative_age(1_000, 2_000), "0s");
+    }
+
+    #[test]
+    fn actor_labels_are_stable() {
+        assert_eq!(actor_label(&Actor::Human), "human");
+        assert_eq!(
+            actor_label(&Actor::Agent("nile-serve".into())),
+            "nile-serve"
+        );
+        assert_eq!(
+            actor_label(&Actor::Analysis("detector".into())),
+            "analysis:detector"
+        );
+    }
+}
