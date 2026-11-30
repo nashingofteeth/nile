@@ -7,22 +7,40 @@ use nle_core::jobs::{JobProgress, JobRecord, JobState, JobStore, now_secs};
 use nle_protocol::Event;
 
 use crate::log;
+use crate::serve::EventBus;
+#[cfg(test)]
+use crate::serve::new_bus;
 
-use super::queue::{ActiveJob, JobQueue, QueueError, QueueState, push_progress};
+use super::queue::{ActiveJob, JobQueue, QueueError, QueueState};
 use super::render::{JobRunError, JobRunner, run_export_job, total_frames};
 
 impl JobQueue {
     /// Open the durable store, recover it, and start the dispatcher. The
     /// caller keeps the `Arc` for the server's lifetime.
+    #[cfg(test)]
     pub(crate) fn start(project_path: &Path) -> Result<Arc<Self>, QueueError> {
-        Self::start_with(project_path, Arc::new(run_export_job))
+        Self::start_on(project_path, new_bus())
+    }
+
+    /// Open the durable store, recover it, and start the dispatcher with the
+    /// server's bus. `nile serve` creates one bus for the handler and the
+    /// queue so worker events reach live connections instead of waiting for
+    /// the next call.
+    pub(crate) fn start_on(
+        project_path: &Path,
+        bus: Arc<EventBus>,
+    ) -> Result<Arc<Self>, QueueError> {
+        Self::start_with_bus(project_path, Arc::new(run_export_job), bus)
     }
 
     /// Open the durable store for reads only: no recovery, no dispatcher and
     /// no worker thread. `nile mcp` exposes `job.list`/`job.get`; starting
     /// the queue there would execute a queued render and rewrite a crashed
     /// `running` record, both of which belong to the serving process.
-    pub(crate) fn read_only(project_path: &Path) -> Result<Arc<Self>, QueueError> {
+    pub(crate) fn read_only_on(
+        project_path: &Path,
+        bus: Arc<EventBus>,
+    ) -> Result<Arc<Self>, QueueError> {
         // The receiver is dropped immediately, so a stray submit can never
         // wake a dispatcher; the exposed read paths never send anyway.
         let (wake, _rx) = mpsc::channel();
@@ -31,13 +49,23 @@ impl JobQueue {
             state: Mutex::new(QueueState::default()),
             wake,
             run: Arc::new(run_export_job),
+            bus,
         }))
     }
 
     /// [`JobQueue::start`] with an injected renderer (tests).
+    #[cfg(test)]
     pub(crate) fn start_with(
         project_path: &Path,
         run: Arc<JobRunner>,
+    ) -> Result<Arc<Self>, QueueError> {
+        Self::start_with_bus(project_path, run, new_bus())
+    }
+
+    fn start_with_bus(
+        project_path: &Path,
+        run: Arc<JobRunner>,
+        bus: Arc<EventBus>,
     ) -> Result<Arc<Self>, QueueError> {
         let store = JobStore::at(project_path);
         let recovery = store.recover()?;
@@ -68,18 +96,18 @@ impl JobQueue {
             state: Mutex::new(QueueState::default()),
             wake,
             run,
+            bus,
         });
-        {
-            let mut state = queue.lock();
-            // Only this startup's flips: a historical `interrupted` record is
-            // not news and must not be re-announced on every serve.
-            for job in recovery.interrupted {
-                state.events.push(Event::JobChanged {
-                    id: job.id,
-                    state: job.state,
-                    report: job.report,
-                });
-            }
+        // Only this startup's flips: a historical `interrupted` record is not
+        // news and must not be re-announced on every serve. Emitting on the
+        // bus (not into `QueueState.events`) means a client that was already
+        // connected during recovery sees the change immediately.
+        for job in recovery.interrupted {
+            queue.bus.emit(Event::JobChanged {
+                id: job.id,
+                state: job.state,
+                report: job.report,
+            });
         }
         let worker = Arc::clone(&queue);
         std::thread::Builder::new()
@@ -120,7 +148,7 @@ impl JobQueue {
                     job.finished_at = Some(now_secs());
                     job.error = Some(format!("snapshot could not be loaded: {e}"));
                     let _ = self.store.update(&job);
-                    state.events.push(Event::JobChanged {
+                    self.bus.emit(Event::JobChanged {
                         id: job.id,
                         state: job.state,
                         report: None,
@@ -135,7 +163,7 @@ impl JobQueue {
                 job.finished_at = Some(now_secs());
                 job.error = Some(format!("sequence #{}: {e}", job.sequence));
                 let _ = self.store.update(&job);
-                state.events.push(Event::JobChanged {
+                self.bus.emit(Event::JobChanged {
                     id: job.id,
                     state: job.state,
                     report: None,
@@ -158,7 +186,11 @@ impl JobQueue {
                 cancel: Arc::clone(&cancel),
                 progress: job.progress,
             });
-            push_progress(&mut state, job.id, job.progress);
+            self.bus.emit(Event::JobProgress {
+                id: job.id,
+                state: JobState::Running,
+                progress: job.progress,
+            });
             return Some((job, cancel, total));
         }
         None
@@ -191,7 +223,11 @@ impl JobQueue {
         if let Err(e) = self.store.update(&job) {
             log::line(&format!("job queue: finish #{}: {e}", job.id));
         }
-        state.events.push(Event::JobChanged {
+        // Emit while the state lock is still held: a `job.get` that sees the
+        // terminal record therefore cannot race ahead of this connection's
+        // event, and a no-connection buffer is complete before the caller
+        // observes the durable state.
+        self.bus.emit(Event::JobChanged {
             id: job.id,
             state: job.state,
             report: job.report.clone(),
@@ -207,7 +243,11 @@ impl JobQueue {
             }
             _ => return,
         };
-        push_progress(&mut state, id, progress);
+        self.bus.emit(Event::JobProgress {
+            id,
+            state: JobState::Running,
+            progress,
+        });
     }
 
     fn dispatch(self: Arc<Self>, rx: Receiver<()>) {

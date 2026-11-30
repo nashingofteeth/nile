@@ -34,7 +34,7 @@ fn jobs_run_one_at_a_time_in_submission_order() {
     }
     assert_eq!(states, vec![JobState::Done; 3]);
     assert!(!overlap.load(Ordering::SeqCst), "two jobs ran at once");
-    let events = queue.take_events();
+    let events = queue.bus.take_buffered();
     assert!(events.iter().any(|e| matches!(
         e,
         Event::JobChanged {
@@ -102,7 +102,7 @@ fn cancelling_a_running_job_kills_it_and_reports_cancelled() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(state, JobState::Cancelled);
-    assert!(queue.take_events().iter().any(|e| matches!(
+    assert!(queue.bus.take_buffered().iter().any(|e| matches!(
         e,
         Event::JobChanged {
             id: 1,
@@ -176,7 +176,7 @@ fn repeated_progress_coalesces_and_terminal_events_stay_ordered() {
     for done in 1..=5 {
         queue.progress(job.id, done * 10, 100);
     }
-    let events = queue.take_events();
+    let events = queue.bus.take_buffered();
     let progress: Vec<_> = events
         .iter()
         .filter(|event| matches!(event, Event::JobProgress { id, .. } if *id == job.id))
@@ -195,7 +195,7 @@ fn repeated_progress_coalesces_and_terminal_events_stay_ordered() {
     queue.progress(job.id, 90, 100);
     release.send(()).unwrap();
     let _ = wait_done(&queue, job.id);
-    let events = queue.take_events();
+    let events = queue.bus.take_buffered();
     let progress_at = events
         .iter()
         .position(|event| matches!(event, Event::JobProgress { id, .. } if *id == job.id))
@@ -287,7 +287,19 @@ fn prune_removes_terminal_jobs_but_never_running_or_queued() {
     assert_eq!(queued.id, 3);
     let cancelled = queue.cancel(3).expect("cancel queued");
     assert_eq!(cancelled.state, JobState::Cancelled);
-    let _ = queue.take_events(); // drop the cancel notification
+    // A queued cancel is a terminal transition, so it is broadcast (a watcher
+    // on another connection must wake), not left in the calling reply only.
+    assert!(
+        queue.bus.take_buffered().iter().any(|event| matches!(
+            event,
+            Event::JobChanged {
+                id: 3,
+                state: JobState::Cancelled,
+                ..
+            }
+        )),
+        "the queued cancel is announced on the bus"
+    );
 
     // Only the cancelled (terminal) job is a candidate: #1 is running and
     // #2 is queued, so a keep of zero still spares them.

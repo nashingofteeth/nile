@@ -14,7 +14,8 @@ use nle_protocol::{Call, Event, Handler, Reply, RpcError, Server};
 #[cfg(unix)]
 use crate::session::lock::{Owner, SessionLock};
 
-use super::ServeHandler;
+use super::events::{self, ChannelWriter};
+use super::{EventBus, ServeHandler};
 
 #[cfg(unix)]
 struct SocketGuard(PathBuf);
@@ -253,20 +254,35 @@ pub(super) fn bind_socket(project_path: &Path) -> Result<BoundSocket> {
 
 #[cfg(unix)]
 pub(super) fn serve_bound(bound: BoundSocket, handler: ServeHandler) -> Result<()> {
+    let bus = Arc::clone(&handler.bus);
     let shared = Arc::new(Mutex::new(handler));
     for stream in bound.listener.incoming() {
         match stream {
-            Ok(stream) => spawn_connection(Arc::clone(&shared), stream),
+            Ok(stream) => spawn_connection(Arc::clone(&shared), Arc::clone(&bus), stream),
             Err(e) => log::line(&format!("project socket accept failed: {e}")),
         }
     }
     Ok(())
 }
 
+/// Start one connection's reader on this thread and its writer on the bus's
+/// channel. The socket is cloned once per direction: the reader keeps the
+/// partial-frame deadline; the writer thread owns the write half.
 #[cfg(unix)]
-fn spawn_connection(shared: Arc<Mutex<ServeHandler>>, stream: std::os::unix::net::UnixStream) {
+fn spawn_connection(
+    shared: Arc<Mutex<ServeHandler>>,
+    bus: Arc<EventBus>,
+    stream: std::os::unix::net::UnixStream,
+) {
     let reader = match stream.try_clone() {
         Ok(reader) => reader,
+        Err(e) => {
+            log::line(&format!("project socket clone failed: {e}"));
+            return;
+        }
+    };
+    let writer = match stream.try_clone() {
+        Ok(writer) => writer,
         Err(e) => {
             log::line(&format!("project socket clone failed: {e}"));
             return;
@@ -279,13 +295,29 @@ fn spawn_connection(shared: Arc<Mutex<ServeHandler>>, stream: std::os::unix::net
         return;
     }
     thread::spawn(move || {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(events::WRITER_QUEUE);
+        let writer = match events::spawn_writer(writer, receiver) {
+            Ok(writer) => writer,
+            Err(e) => {
+                log::line(&format!("project socket writer failed to start: {e}"));
+                return;
+            }
+        };
+        let id = bus.connect(sender.clone());
         let handler = ConnectionHandler {
             shared,
             events: Vec::new(),
         };
         let reader = FrameDeadline::new(reader, PARTIAL_FRAME_DEADLINE, FRAME_POLL);
-        let mut server = Server::new(BufReader::new(reader), stream, handler);
-        match server.serve() {
+        let mut server = Server::new(BufReader::new(reader), ChannelWriter::new(sender), handler);
+        let result = server.serve();
+        drop(server);
+        // Remove this connection before shutting the socket down: a write
+        // already queued to the dead peer fails only its own writer thread.
+        bus.disconnect(id);
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        let _ = writer.join();
+        match result {
             Ok(()) => {}
             Err(nle_protocol::ServerError::Io(e)) if e.kind() == io::ErrorKind::TimedOut => {
                 log::line(&format!(

@@ -13,6 +13,11 @@ pub(crate) enum JobCmd {
         /// Job id (from `nile job ls`)
         id: u64,
     },
+    /// Follow a job's progress until it reaches a terminal state
+    Watch {
+        /// Job id (from `nile job ls`)
+        id: u64,
+    },
     /// Drop a queued job, or kill the running export
     Cancel {
         /// Job id (from `nile job ls`)

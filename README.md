@@ -534,6 +534,7 @@ nile job batch --output-dir renders/ [--sequence 2 --sequence 1] [--preset TIER]
 # every sequence its own. An explicit flag applies to the whole batch.
 nile job ls                                # id, state, progress, output
 nile job show 1                            # the full record as JSON
+nile job watch 1                           # follow live progress to terminal
 nile job cancel 1                          # drop queued or kill the render
 nile job rm 1                              # delete a terminal record + snapshot
 nile job prune --keep 5 [--older-than 30]  # keep the newest terminal jobs
@@ -544,7 +545,10 @@ snapshots the server's current project and queues it: the render keeps working
 after the shell exits, survives a server restart when still queued, and never
 silently resumes a job that was mid-render. One export runs at a time, oldest
 first. A finished job keeps its report beside the output
-(`final.mp4.report.json`) and links it from the record. The TUI's `:jobs`
+(`final.mp4.report.json`) and links it from the record. `nile job watch ID`
+follows one job over the server's live event stream (no polling): it prints
+progress as it happens and exits when that id reaches a terminal state, or
+prints the finished record immediately if it already has. The TUI's `:jobs`
 panel is the same queue; `x` cancels, `o` points at the report.
 
 State lives under `.nile/<stem>/jobs/<id>/` as `job.json` (the record) plus

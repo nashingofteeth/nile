@@ -41,6 +41,7 @@ fn an_unrepresentable_playhead_frame_is_refused() {
         session,
         events: Vec::new(),
         poisoned: None,
+        bus: jobs.bus(),
         jobs,
     };
     assert_eq!(h.frame_seconds(1).unwrap(), Seconds::new(86400, i64::MAX));
@@ -77,6 +78,7 @@ fn a_batch_playhead_at_an_extreme_rate_lands_on_a_representable_bound() {
         session,
         events: Vec::new(),
         poisoned: None,
+        bus: jobs.bus(),
         jobs,
     };
     let base = h.session.revision();

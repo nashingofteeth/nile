@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
-use nle_protocol::{Client, SequenceSummary};
+use nle_protocol::{Client, Event, SequenceSummary};
 
 use crate::{JobCmd, say};
 
@@ -49,6 +49,50 @@ pub(crate) fn cmd_job(project: &Path, action: &JobCmd) -> Result<()> {
         JobCmd::Show { id } => {
             let job = client.job(*id).map_err(anyhow::Error::msg)?;
             say!("{}", serde_json::to_string_pretty(&job)?);
+        }
+        JobCmd::Watch { id } => {
+            let job = client.job(*id).map_err(anyhow::Error::msg)?;
+            if job.state.is_terminal() {
+                say!("{}", job_line(&job));
+                return Ok(());
+            }
+            say!("watching {}", job.summary());
+            loop {
+                match client.next_event().map_err(anyhow::Error::msg)? {
+                    Some(Event::JobProgress {
+                        id: event_id,
+                        state,
+                        progress,
+                    }) if event_id == *id => {
+                        let pct = (progress.fraction() * 100.0).round() as u32;
+                        say!(
+                            "#{id} {} {}/{} {pct}%",
+                            state.label(),
+                            progress.done,
+                            progress.total
+                        );
+                    }
+                    Some(Event::JobChanged {
+                        id: event_id,
+                        state,
+                        report,
+                    }) if event_id == *id => {
+                        match report {
+                            Some(report) => {
+                                say!("#{id} {} report {}", state.label(), report.display())
+                            }
+                            None => say!("#{id} {}", state.label()),
+                        }
+                        if state.is_terminal() {
+                            return Ok(());
+                        }
+                    }
+                    // Another job's event is not ours: a server serves more
+                    // than one watcher, and all events share the connection.
+                    Some(_) => {}
+                    None => bail!("server closed while watching job #{id}"),
+                }
+            }
         }
         JobCmd::Cancel { id } => {
             let job = client.cancel_job(*id).map_err(anyhow::Error::msg)?;
