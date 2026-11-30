@@ -98,10 +98,10 @@ fn work_in_frame_uses_the_rendered_even_window_and_one_pixel_slack() {
 }
 
 /// A hand-edited/re-probed 1-pixel asset must not panic the keyed window
-/// helper (`clamp(0, dim - 2)` would invert). Both branches still answer a
-/// verdict; the defensive 2-px window simply fails the margin.
+/// helper (`clamp(0, dim - 2)` would invert). The defensive 2-px window on the
+/// tiny axis makes the box overrun the frame, so both branches fail the margin.
 #[test]
-fn window_pixels_does_not_panic_on_a_tiny_source() {
+fn window_size_pixels_is_total_on_a_tiny_source() {
     let effect = |keyed: bool| {
         if keyed {
             Effect::Crop {
@@ -129,12 +129,14 @@ fn window_pixels_does_not_panic_on_a_tiny_source() {
             let project = sized_project(source, (640, 480), vec![effect(keyed)]);
             let report = report(&[(150, shot(1, 1))]);
             let outcome = evaluate(&project, &report, &expect);
-            assert!(
-                matches!(
-                    outcome.result,
-                    CheckResult::Fail | CheckResult::Unverifiable
-                ),
+            assert_eq!(
+                outcome.result,
+                CheckResult::Fail,
                 "source {source:?} keyed {keyed}: {outcome:?}"
+            );
+            assert!(
+                outcome.detail.unwrap().contains("margin"),
+                "source {source:?} keyed {keyed}: the 2-px window overruns"
             );
         }
     }
@@ -167,8 +169,17 @@ fn work_in_frame_cover_static_rejects_a_two_canvas_pixel_miss() {
     let outcome = evaluate(&project, &report, &expect);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
-    // 77 source rows -> 34 canvas px: two canvas pixels inside, so the
-    // one-canvas-pixel slack still fails (a source-pixel slack would pass).
+    // A 481-high source keeps the same 2x cover but puts the centre offset at
+    // (962 - 720) / 2 = 121 px, so 78 source rows land at 78 * 2 - 121 = 35
+    // canvas px: one canvas pixel inside the 36 px margin. Only the
+    // one-canvas-pixel slack passes; zero tolerance would fail it.
+    let project = sized_project((640, 481), (1280, 720), vec![crop(78.0 * 100.0 / 481.0)]);
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // 77 source rows on the 480-high source -> 34 canvas px: two canvas
+    // pixels inside, so the one-canvas-pixel slack still fails (a
+    // source-pixel slack would pass).
     let project = sized_project((640, 480), (1280, 720), vec![crop(77.0 * 100.0 / 480.0)]);
     let outcome = evaluate(&project, &report, &expect);
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");

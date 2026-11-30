@@ -184,10 +184,12 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   visible part with a 1-source-pixel slack (a box wholly in a cropped-away
   band leaves no picture and fails). A keyed window uses the rendered
   even-pixel width/height from `timeline::window_size_pixels`, with the same
-  1-px slack on its authored x/y; under cover that one-source-pixel budget
-  covers both the even size and the fit's centre-crop rounding. A static box
-  is already exact source pixels, so its cover slack is one **canvas** pixel
-  (`100/cw`, `100/ch`) — the fit's only rounding — not one source pixel.
+  1-px slack on its authored x/y. Under cover that one-source-pixel budget
+  covers the even size and the authored x/y rounding; the fit's own canvas
+  rounding is inside it at the tested cover scales, while a sub-2× cover
+  margin is a documented residual. A static box is already exact source
+  pixels, so its cover slack is one **canvas** pixel (`100/cw`, `100/ch`) —
+  the fit's only rounding — not one source pixel.
   `subject-in-frame` stays **unverifiable** on
   cover: its rule is window-relative, and a detection outside the delivered
   canvas is a different question. `stretch` keeps its verdicts; `contain`

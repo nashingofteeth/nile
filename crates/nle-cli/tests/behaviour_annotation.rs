@@ -794,3 +794,38 @@ fn work_in_frame_projects_a_keyed_crop_through_the_contain_pad() {
     assert!(outcome.contains("work_in_frame"), "{outcome}");
     assert!(outcome.contains("1 pass"), "{outcome}");
 }
+
+/// A 16:9 source on the base 4:3 canvas is a downscaled cover (scale < 1):
+/// the kept centre is narrower than the source. A keyed window in that centre
+/// must still pass the real export's margin. This is the comfortable-margin
+/// companion to the sub-2x rounding residual documented for `work-in-frame`.
+#[test]
+fn work_in_frame_projects_a_downscaled_keyed_cover() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["import", "wide169.mp4"]);
+    s.ok(&["add", "wide169.mp4", "--in", "0", "--out", "2", "--at", "6"]);
+    s.ok(&["sequence", "fit", "1", "cover"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "4", "--x", "20", "--y", "20", "--w", "50", "--h", "50",
+    ]);
+    s.ok(&[
+        "effect", "crop", "--clip", "4", "--at", "6", "--x", "20", "--y", "20", "--w", "50", "--h",
+        "50",
+    ]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "work-in-frame",
+        "--timeline",
+        "--at",
+        "6",
+        "--to",
+        "7",
+    ]);
+    s.export("downscaled-cover.mp4");
+    let outcome = s.ok(&["annotation", "check", "--report", "downscaled-cover.mp4"]);
+    assert!(outcome.contains("work_in_frame"), "{outcome}");
+    assert!(outcome.contains("1 pass"), "{outcome}");
+}
