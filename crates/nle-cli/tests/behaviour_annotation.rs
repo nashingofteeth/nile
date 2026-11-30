@@ -660,3 +660,38 @@ fn show_json_exposes_time_maps_and_groups() {
             .is_some_and(|spans| !spans.is_empty())
     );
 }
+
+/// The CV work-in-frame check and the export graph must share the contain
+/// mapping: a 4:3 picture on a 16:9 canvas is padded, and a crop that leaves
+/// the 5% margin on the padded canvas must pass.
+#[test]
+fn work_in_frame_projects_through_the_contain_pad() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "sequence", "derive", "--from", "1", "--name", "Wide", "--size", "640x360", "--fit",
+        "contain",
+    ]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--x", "0", "--y", "10", "--w", "50", "--h", "80",
+    ]);
+    s.export("wide.mp4");
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "work-in-frame",
+        "--margin",
+        "5",
+        "--timeline",
+        "--at",
+        "0",
+        "--to",
+        "1",
+    ]);
+    s.export("wide-check.mp4");
+    let outcome = s.ok(&["annotation", "check", "--report", "wide-check.mp4"]);
+    assert!(outcome.contains("work_in_frame"), "{outcome}");
+    assert!(outcome.contains("1 pass"), "{outcome}");
+}

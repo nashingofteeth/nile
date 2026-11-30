@@ -191,6 +191,17 @@ fn work_in_frame_measures_the_padded_frame_under_contain() {
     project.fit = crate::Fit::Contain;
     let outcome = evaluate(&project, &report, &expect);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // Stretch keeps the source percentages on the same 4:3-in-16:9 fixture,
+    // so the left edge still fails; cover refuses the mapping.
+    project.fit = crate::Fit::Stretch;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+    project.fit = crate::Fit::Cover;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("cover"));
 }
 
 #[test]
