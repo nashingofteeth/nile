@@ -22,7 +22,7 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   authored ranges, the local visible slice (`render_start`/`render_end`) and
   the origin: the exporter formats its passes, the CV checks sample
   `CropPass::window_at` **and then clamp** it (`clamp_crop_window`), and a
-  judged window's width/height come from the same `timeline::window_pixels`
+  judged window's width/height come from the same `timeline::window_size_pixels`
   quantizer the pass graph emits — the rendered even pixels, not the authored
   percentages — while its authored x/y get a one-source-pixel slack.
   `crop_stable` takes its movement/rate from the pass plan (the authored

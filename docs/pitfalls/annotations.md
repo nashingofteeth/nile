@@ -81,7 +81,7 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
     keyed crop uses its window at each key, both projected through the
     report's fit (stretch/contain/cover), and a no-op chain (or a clip with no
     geometry effect) passes. A keyed window's width/height are the rendered
-    even pixels (`timeline::window_pixels`) and its authored x/y get a
+    even pixels (`timeline::window_size_pixels`) and its authored x/y get a
     1-source-pixel slack; a keyed crop mixed with another effect is
     unverifiable, matching `subject-in-frame`.
   - `subject-in-frame --asset N --product a1-… --label NAME [--subject-id ID]
@@ -183,8 +183,12 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   that scale/offset, intersects it with the canvas, and margin-checks the
   visible part with a 1-source-pixel slack (a box wholly in a cropped-away
   band leaves no picture and fails). A keyed window uses the rendered
-  even-pixel width/height from `timeline::window_pixels`, with the same 1-px
-  slack on its authored x/y. `subject-in-frame` stays **unverifiable** on
+  even-pixel width/height from `timeline::window_size_pixels`, with the same
+  1-px slack on its authored x/y; under cover that one-source-pixel budget
+  covers both the even size and the fit's centre-crop rounding. A static box
+  is already exact source pixels, so its cover slack is one **canvas** pixel
+  (`100/cw`, `100/ch`) — the fit's only rounding — not one source pixel.
+  `subject-in-frame` stays **unverifiable** on
   cover: its rule is window-relative, and a detection outside the delivered
   canvas is a different question. `stretch` keeps its verdicts; `contain`
   shows the whole source and `work-in-frame` projects the geometry — and a

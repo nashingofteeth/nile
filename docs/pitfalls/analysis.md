@@ -321,7 +321,9 @@ check, never a sample of the composited render:
    `cover` maps the box through the centre crop and margin-checks the visible
    intersection with a 1-source-pixel slack (an empty intersection is a fail).
    A keyed window's width/height are the rendered even pixels
-   (`timeline::window_pixels`), not the authored percentages. A
+   (`timeline::window_size_pixels`), not the authored percentages; under
+   `cover` its one-source-pixel slack covers both that size and the fit's
+   centre-crop rounding, while a static box gets one canvas pixel. A
    `contain`/`cover` report without a canvas is unverifiable for
    `work-in-frame` ("report carries no canvas; re-export"); `subject-in-frame`
    needs no canvas because its box/window relation is source-space, and it

@@ -2,7 +2,7 @@
 //! payload's margin on every side.
 
 use crate::project::{Fit, VideoSettings};
-use crate::timeline::{Effect, clamp_crop_window, crop_passes, window_pixels};
+use crate::timeline::{Effect, clamp_crop_window, crop_passes, window_size_pixels};
 
 use super::run::{RunId, clip_start, run_window, runs};
 use super::{CheckOutcome, Ctx, failed, passed};
@@ -79,7 +79,7 @@ pub(super) fn check_work_in_frame(
             // The pass crops and places the window on the source canvas; the
             // render then maps that canvas onto the output with the report's
             // fit. The window's width/height are the rendered even-pixel
-            // window (`window_pixels`), not the authored float: `crop=pw:ph`
+            // window (`window_size_pixels`), not the authored float: `crop=pw:ph`
             // rounds them, so judging the authored percentage can be off by a
             // pixel. x/y stay authored/fractional; ffmpeg rounds those per
             // frame and clamps at the edge, hence the one-source-pixel slack
@@ -96,7 +96,7 @@ pub(super) fn check_work_in_frame(
             };
             let (sw, sh) = (f64::from(source.0), f64::from(source.1));
             for window in windows {
-                let (pw, ph, _, _) = window_pixels(source, window.x, window.y, window.w, window.h);
+                let (pw, ph) = window_size_pixels(source, window.x, window.y, window.w, window.h);
                 let Some(projected) = canvas_box(
                     fit,
                     ctx.report.canvas.as_ref(),
@@ -185,13 +185,17 @@ pub(super) fn check_work_in_frame(
                 format!("clip #{id} leaves no picture on the cover canvas"),
             );
         };
-        // Static geometry is exact integer pixels under stretch/contain; only
-        // `cover` re-samples it through the fit, which the margin check below
-        // gives the same one-pixel slack as a keyed window.
-        let (tol_x, tol_y) = if matches!(fit, Fit::Cover) {
-            (projected.tol_x, projected.tol_y)
-        } else {
-            (0.0, 0.0)
+        // Static geometry is exact integer source pixels under stretch/contain.
+        // Only `cover` re-samples it, and its error is the fit's **canvas**
+        // rounding — not a source pixel — so this path gets one canvas pixel
+        // of slack. The keyed path keeps one source pixel for its fractional
+        // x/y.
+        let (tol_x, tol_y) = match (fit, ctx.report.canvas.as_ref()) {
+            (Fit::Cover, Some(canvas)) => (
+                100.0 / f64::from(canvas.width),
+                100.0 / f64::from(canvas.height),
+            ),
+            _ => (0.0, 0.0),
         };
         if projected.left + tol_x < margin
             || projected.top + tol_y < margin

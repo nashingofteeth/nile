@@ -38,7 +38,7 @@ pub use filter::{AUDIO_LAYOUT, AUDIO_RATE, LOUDNORM_FILTER, audio_post_filter};
 #[cfg(test)]
 use keyed::move_expr;
 #[cfg(test)]
-use nle_core::timeline::window_pixels;
+use nle_core::timeline::window_size_pixels;
 use track::{compile_multi_track, compile_single_video};
 
 /// Why a project could not be compiled into a filter graph.

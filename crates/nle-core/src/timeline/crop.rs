@@ -416,31 +416,43 @@ pub(super) fn keyed_passes(
 /// The exporter emits these pixels in `crop=pw:ph`; the CV checks read the same
 /// helper, so a judged window cannot drift from the rendered one by a rounding
 /// rule. `max` is the room left from the window's x/y (usually `source - px`),
-/// so an even value is also trimmed back to an even bound.
-pub fn even(value: i64, max: i64) -> i64 {
+/// so an even value is also trimmed back to an even bound. Kept private: only
+/// [`window_size_pixels`] owns the start/size relationship.
+fn even(value: i64, max: i64) -> i64 {
     let value = value.clamp(2, max.max(2));
     let even = value & !1;
     even.max(2).min(max & !1).max(2)
 }
 
-/// A keyed window's rendered pixel rectangle on its source canvas:
-/// `(width, height, x, y)`.
+/// The even-floored x/y start of a keyed window on one source axis.
 ///
-/// x/y are the authored fractional percentages rounded to the nearest source
-/// pixel, then clamped to keep at least two pixels of travel and forced even;
-/// width/height go through [`even`] with the room left from `x`/`y`. The
-/// filter graph emits `crop=pw:ph:x:y` with the moving x/y kept fractional and
-/// rounded per frame, while a CV check samples the authored fractional x/y —
-/// so a check comparing a window must allow one source pixel of slack on each
-/// edge. Width/height have no such slack: use `pw`/`ph` here, never the
-/// authored percentages.
-pub fn window_pixels(canvas: (u32, u32), x: f64, y: f64, w: f64, h: f64) -> (i64, i64, i64, i64) {
+/// A source dimension below 2 has no valid even travel (an inverted
+/// `clamp(0, dim - 2)` would panic), so the usable range collapses to 0 and the
+/// size path reports its 2-pixel minimum. For every normal dimension this is
+/// exactly the old `clamp(0, dim - 2) & !1`.
+fn even_start(dim: i64, pct: f64) -> i64 {
+    let raw = (dim as f64 * pct / 100.0).round() as i64;
+    raw.clamp(0, (dim - 2).max(0)) & !1
+}
+
+/// The rendered keyed-window size on its source canvas: `(width, height)`.
+///
+/// Width/height are rounded, even-floored, and clamped to the room left from
+/// the window's own even-clamped start. Return only the size: the filter graph
+/// emits `crop=pw:ph:x:y` with the moving x/y kept fractional and rounded per
+/// frame, so callers that need a box take the authored fractional x/y and
+/// allow one source pixel of slack, never a returned start.
+///
+/// The helper is total: any source dimension (even a hand-edited 1-pixel one)
+/// yields a positive size instead of a panic. The graph math for normal source
+/// sizes is unchanged.
+pub fn window_size_pixels(canvas: (u32, u32), x: f64, y: f64, w: f64, h: f64) -> (i64, i64) {
     let (cw, ch) = (canvas.0 as i64, canvas.1 as i64);
-    let px = ((cw as f64 * x / 100.0).round() as i64).clamp(0, cw - 2) & !1;
-    let py = ((ch as f64 * y / 100.0).round() as i64).clamp(0, ch - 2) & !1;
+    let px = even_start(cw, x);
+    let py = even_start(ch, y);
     let pw = even((cw as f64 * w / 100.0).round() as i64, cw - px);
     let ph = even((ch as f64 * h / 100.0).round() as i64, ch - py);
-    (pw, ph, px, py)
+    (pw, ph)
 }
 
 /// Pull a sampled window inside the frame on both axes. A pass keeps the

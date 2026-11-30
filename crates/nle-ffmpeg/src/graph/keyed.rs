@@ -10,7 +10,7 @@
 use nle_core::Seconds;
 use nle_core::format_seconds;
 use nle_core::project::Fit;
-use nle_core::timeline::{Clip, Effect, crop_passes, window_pixels};
+use nle_core::timeline::{Clip, Effect, crop_passes, window_size_pixels};
 
 use super::CompileError;
 use super::filter::{fit_chain, video_setpts};
@@ -171,7 +171,7 @@ pub(super) fn keyed_crop_video(
         // straddling it; the expression then evaluates the same authored line
         // as the un-cut clip.
         let offset = (pass.render_start + pass.origin - pass.start).max(Seconds::from_integer(0));
-        let (pw, ph, _, _) = window_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
+        let (pw, ph) = window_size_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
         // Keep the moving x/y in fractional pixels: rounding the pass endpoint
         // to an even pixel would change the ramp slope, and a truncated split
         // pass would then differ from the whole one by ±1 px between frames.

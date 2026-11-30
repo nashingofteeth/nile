@@ -239,7 +239,7 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
     assert!(graph.contains("split=3"), "{graph}");
     for pass in &passes {
         let dur = pass.end - pass.start;
-        let (pw, ph, _, _) = window_pixels((320, 180), pass.x0, pass.y0, pass.w, pass.h);
+        let (pw, ph) = window_size_pixels((320, 180), pass.x0, pass.y0, pass.w, pass.h);
         let px0 = 320.0 * pass.x0 / 100.0;
         let py0 = 180.0 * pass.y0 / 100.0;
         let px1 = 320.0 * pass.x1 / 100.0;
@@ -320,7 +320,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
         "the final pass renders only to the clip end:\n{graph}"
     );
     assert!(!graph.contains("trim=start=1:end=3"), "{graph}");
-    let (pw, ph, _, _) = window_pixels((320, 180), 0.0, 0.0, 50.0, 50.0);
+    let (pw, ph) = window_size_pixels((320, 180), 0.0, 0.0, 50.0, 50.0);
     let xexpr = move_expr(
         0.0,
         320.0,

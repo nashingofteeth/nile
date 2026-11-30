@@ -28,6 +28,7 @@ mod sliver;
 mod subject;
 mod validation;
 mod words;
+mod work_in_frame_rounding;
 
 fn s(n: i64) -> Seconds {
     Seconds::from_integer(n)
