@@ -86,21 +86,26 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool) -> Result<()> {
 /// Load the session and start its queue. Only called once the socket is ours
 /// (or immediately for `--stdio`).
 pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
+    // Load first: a project this build cannot read must not recover or
+    // dispatch the job store on its way to the error.
+    let mut session = Session::load(project_path)?;
+    session.set_actor(Actor::Agent("nile-serve".into()));
     let jobs = JobQueue::start(project_path).context("open the job queue")?;
-    build_handler_with(project_path, jobs)
+    Ok(ServeHandler {
+        session,
+        events: Vec::new(),
+        poisoned: None,
+        jobs,
+    })
 }
 
 /// Load the session with a read-only job view. `nile mcp` exposes
 /// `job.list`/`job.get` but must not dispatch queued renders or flip a
 /// crashed `running` record: that is `nile serve`'s ownership.
 pub(crate) fn build_read_only_handler(project_path: &Path) -> Result<ServeHandler> {
-    let jobs = JobQueue::read_only(project_path).context("open the job store")?;
-    build_handler_with(project_path, jobs)
-}
-
-fn build_handler_with(project_path: &Path, jobs: std::sync::Arc<JobQueue>) -> Result<ServeHandler> {
     let mut session = Session::load(project_path)?;
     session.set_actor(Actor::Agent("nile-serve".into()));
+    let jobs = JobQueue::read_only(project_path).context("open the job store")?;
     Ok(ServeHandler {
         session,
         events: Vec::new(),
