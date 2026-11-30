@@ -721,6 +721,71 @@ pub fn edl_paths(edl: &str) -> Vec<PathBuf> {
     paths
 }
 
+/// Generate a horizontally varying source so a moving crop edge is visible
+/// frame by frame.
+pub fn testsrc_ramp(s: &Sandbox, name: &str, rate: u32) {
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("testsrc2=size=320x240:rate={rate}:duration=2.2"),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            name,
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "testsrc2 generation failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// A left cut keeps the authored key list and origin, so its passes use the
+/// same expression as the un-cut clip. Every pre-cut frame must match, even
+/// with a half-integer authoring value (`--x 42.5`).
+///
+/// The right half advances the crop origin instead of rewriting a key, so its
+/// passes still spell the authored line. Every post-cut frame is therefore
+/// pixel-identical to the un-cut render for any cut, not just the pinned one.
+pub fn assert_split_frames_match(s: &Sandbox, whole: &str, split: &str, cut_frame: i64) {
+    let whole_frames = s.frame_count(whole);
+    assert_eq!(
+        s.frame_count(split),
+        whole_frames,
+        "a split must not grow the export"
+    );
+    for frame in 0..cut_frame {
+        let psnr = frame_psnr(s, whole, split, frame);
+        assert!(
+            psnr >= 60.0,
+            "frame {frame} before the cut must match the un-cut render, \
+             got {psnr:.2} dB"
+        );
+    }
+    for frame in cut_frame..whole_frames {
+        let psnr = frame_psnr(s, whole, split, frame);
+        assert!(
+            psnr == f64::INFINITY,
+            "frame {frame} inside the right half must be identical to the \
+             un-cut render, got {psnr:.2} dB"
+        );
+    }
+}
+
 /// PSNR between one frame of `export` and the same frame of `program`, both in
 /// `sandbox` (used by the golden show and the keyed-crop cut parity test).
 pub fn frame_psnr(sandbox: &Sandbox, export: &str, program: &str, frame: i64) -> f64 {
