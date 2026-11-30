@@ -1,7 +1,7 @@
 //! `nile mcp`: a Model Context Protocol adapter over the wire catalog.
 //!
 //! MCP speaks JSON-RPC 2.0 over newline-delimited stdio. We own an
-//! in-process [`ServeHandler`] — the same handler `nile serve --stdio` uses —
+//! in-process `ServeHandler` — the same handler `nile serve --stdio` uses —
 //! so `action.preview`/`action.apply`, save-on-write, the undo history,
 //! compare-and-swap and the job queue cannot drift from the server. The
 //! adapter never touches `Document`: every tool becomes one typed
@@ -12,11 +12,12 @@
 //! same time. `stdout` is MCP JSON only; diagnostics go through
 //! [`crate::log`] / `NLE_LOG`.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use nle_core::edit::Actor;
+use nle_protocol::transport::{LineError, read_capped};
 use nle_protocol::{
     Call, Event, Handler, INVALID_REQUEST, MAX_LINE, REVISION_CONFLICT, Reply, RpcError,
 };
@@ -24,7 +25,7 @@ use serde_json::{Value, json};
 
 mod tools;
 
-use crate::serve::{ServeHandler, build_handler};
+use crate::serve::build_read_only_handler;
 
 #[cfg(unix)]
 use crate::session::lock::{Owner, SessionLock};
@@ -42,7 +43,7 @@ pub(crate) fn cmd_mcp(project_path: &Path) -> Result<()> {
     #[cfg(unix)]
     let _lock = SessionLock::acquire(project_path, Owner::Mcp)?;
 
-    let mut handler = build_handler(project_path)?;
+    let mut handler = build_read_only_handler(project_path)?;
     // The server's provenance is `Agent("nile-serve")`; name this front-end
     // so history entries tell an agent edit from a server edit.
     handler.session.set_actor(Actor::Agent("nile-mcp".into()));
@@ -57,17 +58,18 @@ pub(crate) fn cmd_mcp(project_path: &Path) -> Result<()> {
         .context("serve MCP on stdin/stdout")
 }
 
-/// The JSON-RPC/MCP loop. Generic over the writer so tests can capture the
-/// exact bytes an agent would see.
-pub(super) struct McpServer<W> {
-    handler: ServeHandler,
+/// The JSON-RPC/MCP loop. Generic over the handler so tests can drive the
+/// transport with a fake, and over the writer so they can capture the exact
+/// bytes an agent would see.
+pub(super) struct McpServer<H, W> {
+    handler: H,
     /// The last model revision seen in a hello/reply/`project.changed`.
     revision: u64,
     writer: W,
 }
 
-impl<W: Write> McpServer<W> {
-    fn new(handler: ServeHandler, writer: W) -> Result<Self, RpcError> {
+impl<H: Handler, W: Write> McpServer<H, W> {
+    fn new(handler: H, writer: W) -> Result<Self, RpcError> {
         let mut session = Self {
             handler,
             revision: 0,
@@ -145,12 +147,11 @@ impl<W: Write> McpServer<W> {
                 RpcError::new(INVALID_REQUEST, "a request must be a JSON object"),
             ));
         };
-        let id = object.get("id").cloned();
-        let response_id = id
-            .as_ref()
-            .filter(|id| !id.is_null())
-            .cloned()
-            .unwrap_or(Value::Null);
+        // A parsed object with no id (or a null id) is a notification. Ignore
+        // it before envelope validation: JSON-RPC forbids answering it, and a
+        // client may legally send `{"method":"notifications/initialized"}`
+        // without repeating `jsonrpc` on a notification.
+        let response_id = object.get("id").cloned().filter(|id| !id.is_null())?;
         if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
             return Some(error_response(
                 response_id,
@@ -163,11 +164,6 @@ impl<W: Write> McpServer<W> {
                 RpcError::new(INVALID_REQUEST, "a request needs a method"),
             ));
         };
-        if id.as_ref().is_none_or(Value::is_null) {
-            // `notifications/initialized` and any future notification are
-            // acknowledgements, not calls; JSON-RPC forbids a response.
-            return None;
-        }
         let params = object.get("params").cloned().unwrap_or(Value::Null);
         Some(match self.dispatch(method, &params) {
             Ok(result) => result_response(response_id, result),
@@ -306,7 +302,9 @@ fn tool_error(error: RpcError) -> Value {
         body["error"]["data"] = data;
     }
     if code == REVISION_CONFLICT {
-        body["hint"] = json!("call project_show to refresh the revision, then retry");
+        body["hint"] = json!(
+            "the request used a stale base_revision; re-read with project_show before retrying"
+        );
     }
     json!({
         "content": [{"type": "text", "text": body.to_string()}],
@@ -334,41 +332,38 @@ fn reply_revision(reply: &Reply) -> Option<u64> {
     }
 }
 
-enum LineError {
-    Io(io::Error),
-    TooLong,
-    InvalidUtf8,
-}
-
-/// Read one newline-terminated line with a bounded allocation. `Take` caps
-/// each frame at `MAX_LINE + 1` bytes, so a hostile peer cannot make us
-/// allocate an unbounded string (the same policy as the serve transport).
+/// Adapt the shared capped line reader to MCP's `Option` framing. The
+/// transport's `read_capped` is the one implementation of the line cap, so
+/// MCP and `nile serve` cannot drift.
 fn read_line<R: BufRead>(reader: &mut R) -> Result<Option<String>, LineError> {
-    let mut bytes = Vec::new();
-    let read = reader
-        .by_ref()
-        .take((MAX_LINE + 1) as u64)
-        .read_until(b'\n', &mut bytes)
-        .map_err(LineError::Io)?;
-    if read == 0 {
-        return Ok(None);
+    let mut line = String::new();
+    match read_capped(reader, &mut line, MAX_LINE) {
+        Ok(0) => Ok(None),
+        Ok(_) => Ok(Some(line)),
+        Err(error) => Err(error),
     }
-    let payload = if bytes.last() == Some(&b'\n') {
-        bytes.len() - 1
-    } else {
-        bytes.len()
-    };
-    if payload > MAX_LINE {
-        return Err(LineError::TooLong);
-    }
-    String::from_utf8(bytes)
-        .map(Some)
-        .map_err(|_| LineError::InvalidUtf8)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
+
+    struct FakeHandler;
+
+    impl Handler for FakeHandler {
+        fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
+            match call {
+                Call::Hello => Ok(Reply::Hello(nle_protocol::Hello::new(0, 0, 1))),
+                other => Err(RpcError::method_not_found(other.method())),
+            }
+        }
+    }
+
+    fn fake() -> McpServer<FakeHandler, Vec<u8>> {
+        McpServer::new(FakeHandler, Vec::new()).expect("initialize the fake")
+    }
 
     #[test]
     fn initialize_echoes_a_supported_version_and_falls_back_otherwise() {
@@ -405,5 +400,55 @@ mod tests {
         let response = error_response(Value::Null, RpcError::parse_error("not json"));
         assert_eq!(response["id"], Value::Null);
         assert_eq!(response["error"]["code"], nle_protocol::PARSE_ERROR);
+    }
+
+    #[test]
+    fn a_notification_without_an_envelope_is_ignored() {
+        let mut server = fake();
+        let input = concat!(
+            r#"{"method":"notifications/initialized"}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#,
+            "\n"
+        );
+        server
+            .serve(&mut Cursor::new(input.as_bytes()))
+            .expect("serve");
+        let output = String::from_utf8(server.writer).expect("UTF-8 output");
+        assert_eq!(output.lines().count(), 1, "{output}");
+        let response: Value = serde_json::from_str(output.trim()).expect("JSON response");
+        assert_eq!(response["id"], 7);
+        assert_eq!(response["result"], json!({}));
+    }
+
+    #[test]
+    fn invalid_utf8_gets_one_null_id_parse_error() {
+        let mut server = fake();
+        server
+            .serve(&mut Cursor::new(vec![0xff, b'\n']))
+            .expect("serve");
+        let output = String::from_utf8(server.writer).expect("UTF-8 output");
+        assert_eq!(output.lines().count(), 1, "{output}");
+        let response: Value = serde_json::from_str(output.trim()).expect("JSON response");
+        assert_eq!(response["id"], Value::Null);
+        assert_eq!(response["error"]["code"], nle_protocol::PARSE_ERROR);
+    }
+
+    #[test]
+    fn an_over_cap_line_reports_too_long_and_ends_without_a_response() {
+        let over = vec![b'x'; MAX_LINE + 2];
+        assert!(
+            matches!(
+                read_line(&mut Cursor::new(over.clone())),
+                Err(LineError::TooLong)
+            ),
+            "the shared capped reader reports TooLong"
+        );
+        let mut server = fake();
+        let error = server
+            .serve(&mut Cursor::new(over))
+            .expect_err("an over-cap line ends the connection");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(server.writer.is_empty(), "{:?}", server.writer);
     }
 }

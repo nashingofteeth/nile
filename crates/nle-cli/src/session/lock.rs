@@ -1,10 +1,11 @@
 //! The per-project single-writer lock.
 //!
-//! `nile serve` and a standalone `nile edit` both own
+//! `nile serve`, a standalone `nile edit` and `nile mcp` all own
 //! `.nile/<stem>/serve.lock` while they run; a TUI attached to a server only
-//! uses the server's lock. The file starts with the owner PID, so a later
-//! starter can tell a live/starting session from a crash leftover;
-//! `scripts/refuse-live-session` reads that same first line.
+//! uses the server's lock. The file starts with the owner PID and names the
+//! owner (`serve`, `tui` or `mcp`), so a later starter can tell a live/starting
+//! session from a crash leftover; `scripts/refuse-live-session` reads the same
+//! first line.
 //!
 //! The lock is a guard: [`SessionLock::acquire`] creates it and `Drop` removes
 //! it on normal exit, error return and panic unwind. A killed owner leaves it
