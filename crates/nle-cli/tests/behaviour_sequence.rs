@@ -496,3 +496,39 @@ fn cli_undo_follows_the_active_sequence() {
         "undo on sequence 1 replayed its own split only"
     );
 }
+
+#[test]
+fn sequence_canvas_presets_name_the_size() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["sequence", "add", "Vertical", "--canvas", "9x16"]);
+    s.ok(&[
+        "sequence", "derive", "--from", "1", "--name", "Feed", "--canvas", "4x5",
+    ]);
+
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let sequences = project["sequences"].as_array().expect("sequences");
+    let vertical = sequences
+        .iter()
+        .find(|seq| seq["name"] == "Vertical")
+        .expect("Vertical");
+    assert_eq!(vertical["video"]["width"], 1080);
+    assert_eq!(vertical["video"]["height"], 1920);
+    let feed = sequences
+        .iter()
+        .find(|seq| seq["name"] == "Feed")
+        .expect("Feed");
+    assert_eq!(feed["video"]["width"], 1080);
+    assert_eq!(feed["video"]["height"], 1350);
+
+    let conflict = s.run(&[
+        "sequence", "add", "Bad", "--canvas", "9x16", "--width", "100",
+    ]);
+    assert_eq!(conflict.status.code(), Some(2), "{}", merged(&conflict));
+    let conflict = s.run(&[
+        "sequence", "derive", "--from", "1", "--name", "Bad", "--canvas", "9x16", "--size",
+        "100x100",
+    ]);
+    assert_eq!(conflict.status.code(), Some(2), "{}", merged(&conflict));
+}

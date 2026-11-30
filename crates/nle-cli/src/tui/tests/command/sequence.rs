@@ -567,3 +567,48 @@ fn a_foreign_write_is_not_hidden_by_a_switch_notice() {
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
     let _ = std::fs::remove_file(nle_core::register_path(&path));
 }
+
+#[test]
+fn sequence_canvas_presets_name_the_size() {
+    let path = temp_project_path("sequence-canvas");
+    asset_project().save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+
+    let added = cmd(&mut app, "sequence add Vertical --canvas 9x16");
+    assert!(added.contains("added"), "{added}");
+    assert_eq!(
+        app.project.sequences.last().unwrap().video,
+        Some(nle_core::VideoSettings {
+            width: 1080,
+            height: 1920
+        })
+    );
+
+    let derived = cmd(
+        &mut app,
+        "sequence derive --from 1 --name Feed --canvas 4x5",
+    );
+    assert!(derived.contains("derived"), "{derived}");
+    assert_eq!(
+        app.project.sequences.last().unwrap().video,
+        Some(nle_core::VideoSettings {
+            width: 1080,
+            height: 1350
+        })
+    );
+
+    // A preset and an explicit size are alternatives, and an unknown name is
+    // a typed refusal rather than a silently unset canvas.
+    let refused = cmd(&mut app, "sequence add Bad --canvas 9x16 --width 100");
+    assert!(refused.contains("not both"), "{refused}");
+    let refused = cmd(
+        &mut app,
+        "sequence derive --from 1 --name Bad --canvas 9x16 --size 100x100",
+    );
+    assert!(refused.contains("not both"), "{refused}");
+    let unknown = cmd(&mut app, "sequence add Bad --canvas 9:16");
+    assert!(unknown.contains("unknown canvas"), "{unknown}");
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}

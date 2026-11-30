@@ -739,3 +739,49 @@ fn media_add_is_atomic_and_refuses_bad_input() {
 
     assert!(serve.finish().success(), "serve exits cleanly");
 }
+
+#[test]
+fn sequence_add_canvas_resolves_to_the_size() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+    let added = call(
+        &mut serve,
+        2,
+        "sequence.add",
+        Some(json!({
+            "base_revision": revision,
+            "name": "Vertical",
+            "video": {"width": 640, "height": 480},
+            "canvas": "9x16"
+        })),
+    );
+    assert_eq!(added["result"]["sequence"]["video"]["width"], 1080);
+    assert_eq!(added["result"]["sequence"]["video"]["height"], 1920);
+    // The add queues its two events; drain them before the next request so
+    // the next `read` is that request's response, not a stale event.
+    assert_eq!(serve.read()["method"], "project.changed");
+    assert_eq!(serve.read()["method"], "sequence.changed");
+
+    // The named canvas wins over an explicit video on derive too.
+    let derived = call(
+        &mut serve,
+        3,
+        "sequence.derive",
+        Some(json!({
+            "base_revision": revision + 1,
+            "from": 1,
+            "name": "Feed",
+            "video": {"width": 640, "height": 480},
+            "canvas": "4x5"
+        })),
+    );
+    assert_eq!(
+        derived["result"]["sequence"]["video"]["width"], 1080,
+        "{derived}"
+    );
+    assert_eq!(derived["result"]["sequence"]["video"]["height"], 1350);
+    assert!(serve.finish().success(), "serve exits cleanly");
+}

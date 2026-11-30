@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use common::{Fake, exchange, responses, summary};
 use nle_core::jobs::{ExportPreset, JobExport};
-use nle_core::{Action, AudioSettings, ProjectDiff, Seconds};
+use nle_core::{Action, AudioSettings, CanvasPreset, ProjectDiff, Seconds};
 use nle_protocol::{
     Call, Client, ClientError, Handler, INTERNAL_ERROR, Id, Outcome, PROTOCOL_VERSION, Preview,
     REVISION_CONFLICT, Reply, Response, RevisionConflict, RpcError, SequenceSummary,
@@ -194,6 +194,7 @@ fn typed_sequence_helpers_match_their_calls() {
             name: "Vertical".into(),
             fps: Some(Seconds::from_integer(30)),
             video: None,
+            canvas: None,
             preset: None,
         },
     );
@@ -212,6 +213,7 @@ fn typed_sequence_helpers_match_their_calls() {
             name: "Vertical copy".into(),
             fps: None,
             video: None,
+            canvas: None,
             preset: None,
         },
     );
@@ -337,4 +339,42 @@ fn a_handler_with_the_wrong_reply_kind_is_an_internal_error() {
         }
         other => panic!("expected an internal error, got {other:?}"),
     }
+}
+
+#[test]
+fn typed_canvas_helpers_send_the_preset() {
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::SequenceAdd {
+            base_revision: 7,
+            name: "Vertical".into(),
+            fps: None,
+            video: None,
+            canvas: Some(CanvasPreset::Portrait9x16),
+            preset: None,
+        },
+    );
+    let mut client = Client::new(Cursor::new(output), Vec::new());
+    let reply = client
+        .add_sequence_with_canvas(7, "Vertical", None, CanvasPreset::Portrait9x16, None)
+        .expect("add with canvas");
+    assert_eq!(reply.sequence.id, 2);
+
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::SequenceDerive {
+            base_revision: 7,
+            from: 1,
+            name: "Feed".into(),
+            fps: None,
+            video: None,
+            canvas: Some(CanvasPreset::Portrait4x5),
+            preset: None,
+        },
+    );
+    let mut client = Client::new(Cursor::new(output), Vec::new());
+    let reply = client
+        .derive_sequence_with_canvas(7, 1, "Feed", None, CanvasPreset::Portrait4x5, None)
+        .expect("derive with canvas");
+    assert_eq!(reply.sequence.id, 3);
 }

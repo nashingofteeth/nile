@@ -1,5 +1,6 @@
 use crate::cmd::export::QualityPreset;
 use clap::Subcommand;
+use nle_core::CanvasPreset;
 
 /// Sequence subcommands.
 #[derive(Debug, Subcommand)]
@@ -16,6 +17,9 @@ pub(crate) enum SequenceCmd {
         /// Output height in pixels (must accompany --width)
         #[arg(long)]
         height: Option<u32>,
+        /// Named canvas: 16x9, 9x16, 1x1, 4x5, 4x3 (sets both dimensions)
+        #[arg(long, value_name = "PRESET", conflicts_with_all = ["width", "height"])]
+        canvas: Option<CanvasPreset>,
         /// Output frame rate (e.g. 30000/1001, 29.97, 24)
         #[arg(long, value_name = "RATE")]
         fps: Option<String>,
@@ -34,6 +38,9 @@ pub(crate) enum SequenceCmd {
         /// Output size WxH (default: copy the source)
         #[arg(long, value_name = "WxH")]
         size: Option<String>,
+        /// Named canvas: 16x9, 9x16, 1x1, 4x5, 4x3 (default: copy the source)
+        #[arg(long, value_name = "PRESET", conflicts_with = "size")]
+        canvas: Option<CanvasPreset>,
         /// Output frame rate (default: copy the source)
         #[arg(long, value_name = "RATE")]
         fps: Option<String>,

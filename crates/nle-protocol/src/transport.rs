@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
-use nle_core::{Action, AudioSettings, CheckReport, Project, Seconds, VideoSettings};
+use nle_core::{Action, AudioSettings, CanvasPreset, CheckReport, Project, Seconds, VideoSettings};
 use serde_json::Value;
 
 use crate::call::{
@@ -325,6 +325,29 @@ impl<R: BufRead, W: Write> Client<R, W> {
             name: name.into(),
             fps,
             video,
+            canvas: None,
+            preset,
+        })? {
+            Reply::Sequence(reply) => Ok(reply),
+            other => Err(ClientError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Add a sequence with a named output canvas.
+    pub fn add_sequence_with_canvas(
+        &mut self,
+        base_revision: u64,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        canvas: CanvasPreset,
+        preset: Option<ExportPreset>,
+    ) -> Result<SequenceReply, ClientError> {
+        match self.call(Call::SequenceAdd {
+            base_revision,
+            name: name.into(),
+            fps,
+            video: None,
+            canvas: Some(canvas),
             preset,
         })? {
             Reply::Sequence(reply) => Ok(reply),
@@ -360,6 +383,31 @@ impl<R: BufRead, W: Write> Client<R, W> {
             name: name.into(),
             fps,
             video,
+            canvas: None,
+            preset,
+        })? {
+            Reply::Sequence(reply) => Ok(reply),
+            other => Err(ClientError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Copy a sequence snapshot, choosing a named output canvas.
+    pub fn derive_sequence_with_canvas(
+        &mut self,
+        base_revision: u64,
+        from: u32,
+        name: impl Into<String>,
+        fps: Option<Seconds>,
+        canvas: CanvasPreset,
+        preset: Option<ExportPreset>,
+    ) -> Result<SequenceReply, ClientError> {
+        match self.call(Call::SequenceDerive {
+            base_revision,
+            from,
+            name: name.into(),
+            fps,
+            video: None,
+            canvas: Some(canvas),
             preset,
         })? {
             Reply::Sequence(reply) => Ok(reply),

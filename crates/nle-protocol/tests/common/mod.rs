@@ -431,6 +431,7 @@ pub fn all_calls() -> Vec<Call> {
             name: "Vertical".into(),
             fps: Some(Seconds::from_integer(30)),
             video: None,
+            canvas: None,
             preset: Some(ExportPreset::Max),
         },
         Call::SequenceDerive {
@@ -439,6 +440,7 @@ pub fn all_calls() -> Vec<Call> {
             name: "Vertical copy".into(),
             fps: Some(Seconds::from_integer(30)),
             video: None,
+            canvas: None,
             preset: Some(ExportPreset::Preview),
         },
         Call::SequenceRegenerate {

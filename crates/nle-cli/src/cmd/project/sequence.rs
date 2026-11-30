@@ -62,16 +62,20 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             name,
             width,
             height,
+            canvas,
             fps,
             preset,
         } => {
-            let video = match (width, height) {
-                (Some(width), Some(height)) => Some(VideoSettings {
-                    width: *width,
-                    height: *height,
-                }),
-                (None, None) => None,
-                _ => bail!("--width and --height go together"),
+            let video = match canvas {
+                Some(canvas) => Some(canvas.size()),
+                None => match (width, height) {
+                    (Some(width), Some(height)) => Some(VideoSettings {
+                        width: *width,
+                        height: *height,
+                    }),
+                    (None, None) => None,
+                    _ => bail!("--width and --height go together"),
+                },
             };
             let fps = fps.as_deref().map(parse_fps_arg).transpose()?;
             let mut doc = Document::new(Project::load(project_path)?);
@@ -85,17 +89,25 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             from,
             name,
             size,
+            canvas,
             fps,
             preset,
         } => {
-            let video = size.as_deref().map(parse_size_arg).transpose()?;
+            let video = match canvas {
+                Some(canvas) => Some(canvas.size()),
+                None => size
+                    .as_deref()
+                    .map(parse_size_arg)
+                    .transpose()?
+                    .map(|(width, height)| VideoSettings { width, height }),
+            };
             let fps = fps.as_deref().map(parse_fps_arg).transpose()?;
             let mut doc = Document::new(Project::load(project_path)?);
             let id = doc.derive_sequence_with_preset(
                 *from,
                 name.clone(),
                 fps,
-                video.map(|(width, height)| VideoSettings { width, height }),
+                video,
                 preset.map(Into::into),
             )?;
             doc.save(project_path)?;

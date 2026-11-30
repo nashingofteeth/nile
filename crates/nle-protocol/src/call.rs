@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
-    Action, Annotation, AudioSettings, CheckReport, Project, ProjectDiff, Seconds, Sequence,
-    VideoSettings,
+    Action, Annotation, AudioSettings, CanvasPreset, CheckReport, Project, ProjectDiff, Seconds,
+    Sequence, VideoSettings,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -110,6 +110,9 @@ wire_catalog! {
             /// refuses with "no output size set" until then.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             video: Option<VideoSettings>,
+            /// Named output canvas; when set it wins over `video`.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            canvas: Option<CanvasPreset>,
             /// Default export tier; absent means balanced.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             preset: Option<ExportPreset>,
@@ -133,6 +136,9 @@ wire_catalog! {
             /// Picture settings; absent inherits the source's.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             video: Option<VideoSettings>,
+            /// Named output canvas; when set it wins over `video`.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            canvas: Option<CanvasPreset>,
             /// Default export tier; absent inherits the source's.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             preset: Option<ExportPreset>,
