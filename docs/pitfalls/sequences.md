@@ -67,9 +67,10 @@ migrated.
 canvas, ignoring aspect), `contain` (preserve aspect and pad — transparent on
 an overlay so it does not occlude lower tracks), or `cover` (preserve aspect
 and centre-crop). It applies at each clip layer's scale step, after authored
-effects. A keyed crop defines its own framing and ignores the sequence fit:
-the keyed path scales its windowed result to the canvas, so a 4:3 asset on a
-9:16 canvas still stretches.
+effects. A keyed crop is not exempt: its pass graph crops and places the
+window on the *source* canvas, then maps that canvas onto the output with the
+same fit, so a 4:3 asset under `contain` is letterboxed (inside and outside the
+window) rather than stretched.
 
 `sequence add/derive --fit`, `:sequence fit ID FIT` and the protocol's
 `sequence.fit` set it. It is a settings write: revision + `manual_edits`, no

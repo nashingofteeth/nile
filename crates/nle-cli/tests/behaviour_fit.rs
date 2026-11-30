@@ -108,9 +108,9 @@ fn a_keyed_crop_honours_the_sequence_fit() {
 
     s.export("keyed-contain.mp4");
     assert_eq!(s.frame_count("keyed-contain.mp4"), 30, "1 s at 30 fps");
-    // The source is 180x135 inside the 180x320 canvas, so the top row is a
-    // pad bar. Without the fit the pass stretches 320x240 to 180x320 and the
-    // corner shows the red band instead.
+    // The 320x240 source scales to 180x135 inside the 180x320 canvas, so the
+    // top row is a pad bar. Without the fit the pass stretches 320x240 to
+    // 180x320 and the corner shows the red band instead.
     let bar = pixel_at(&s, "keyed-contain.mp4", 0, 0, 0);
     assert!(bar.iter().all(|&c| c < 12), "top bar is black: {bar:?}");
     // The keyed window is the left half; x=40 is past the 22 px red band.

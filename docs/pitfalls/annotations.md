@@ -169,10 +169,12 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   check is audio coverage.
 
 - **The check reads the render's fit/canvas, not the project's.** Both checks
-  gate and project with `report.fit`/`report.canvas`; a hand-edited
-  `project.fit`/`project.video` cannot change the verdict at the same
-  revision. A `contain` report with no canvas is unverifiable ("report carries
-  no canvas; re-export").
+  gate on `report.fit`, and `work-in-frame` also projects with
+  `report.canvas`; a hand-edited `project.fit`/`project.video` cannot change
+  the verdict at the same revision. `subject-in-frame` needs no canvas: its
+  window/box relation is source-space, so `contain` only letterboxes it. A
+  `contain` report with no canvas makes `work-in-frame` unverifiable ("report
+  carries no canvas; re-export").
 - **A `cover` fit is outside the source mapping.** `cover` is applied to the
   rendered layer after `subject-in-frame`/`work-in-frame` read the source and
   centre-crops pixels they still see, so both are **unverifiable** on a

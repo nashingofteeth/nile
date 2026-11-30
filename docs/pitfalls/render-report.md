@@ -12,10 +12,11 @@ path.
   all-gaps is black. A blend reports both source sides. Do not expand this to
   one row per frame.
 - **v2 records the fit and canvas.** `fit` and `canvas` say how the render
-  mapped each layer onto the output; the CV checks read them from the report,
-  so a hand-edited `nile.json` cannot skew a verdict at the same revision. A
-  report without a canvas makes a `contain` check unverifiable ("re-export")
-  rather than guessing the pad, and a zero canvas is refused on load.
+  mapped each layer onto the output; the CV checks read the fit from the
+  report (`work-in-frame` also reads the canvas), so a hand-edited `nile.json`
+  cannot skew a verdict at the same revision. A report without a canvas makes
+  a `contain` `work-in-frame` check unverifiable ("re-export") rather than
+  guessing the pad, and a zero canvas is refused on load.
 - **Frame boundaries use the exporter's rounding**, `round(timeline × fps)`.
   Zero-frame spans are skipped, so a sub-frame sliver cannot create a bogus
   mapping. `frame_count` is probed from the finished file; the map ends at the
