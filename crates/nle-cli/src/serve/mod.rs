@@ -85,7 +85,7 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool) -> Result<()> {
 
 /// Load the session and start its queue. Only called once the socket is ours
 /// (or immediately for `--stdio`).
-fn build_handler(project_path: &Path) -> Result<ServeHandler> {
+pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
     let mut session = Session::load(project_path)?;
     session.set_actor(Actor::Agent("nile-serve".into()));
     let jobs = JobQueue::start(project_path).context("open the job queue")?;

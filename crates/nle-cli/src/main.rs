@@ -35,6 +35,7 @@ mod analysis;
 // `say!`/`say_err!` are imported by path via `pub(crate) use`; order is irrelevant.
 mod cmd;
 mod jobs;
+mod mcp;
 mod serve;
 mod session;
 
@@ -148,6 +149,7 @@ fn main() -> Result<()> {
         } => return cmd_edit(&project, *dump, dump_size, dump_keys),
         Cmd::Edl { track, sequence } => return cmd_edl(&project, *track, *sequence),
         Cmd::Serve { stdio } => return serve::cmd_serve(&project, *stdio),
+        Cmd::Mcp => return mcp::cmd_mcp(&project),
         Cmd::Init { force } => return cmd_init(&project, *force),
         Cmd::Import { files, group } => return cmd_import(&project, files, group.as_deref()),
         Cmd::Add {

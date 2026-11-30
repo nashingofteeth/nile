@@ -574,6 +574,9 @@ pub(crate) enum Cmd {
         stdio: bool,
     },
 
+    /// Expose the project to an agent over Model Context Protocol on stdio
+    Mcp,
+
     /// Show what's inside a media file (streams, codecs, rates)
     Probe {
         /// Media file to inspect

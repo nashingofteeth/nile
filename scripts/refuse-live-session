@@ -3,10 +3,11 @@
 #
 # A `nile serve` owns `.nile/<stem>/serve.lock` (its PID) and `session.sock`
 # while it runs; a TUI attached to it keeps using that socket. A standalone
-# `nile edit` takes the same lock (no socket), so it counts too. The lock is
-# the durable half — a clean exit removes it, and a killed owner leaves a stale
-# PID that the next session clears. So a lock whose PID is alive is the
-# existing signal that the project is in use; no process scan.
+# `nile edit` takes the same lock (no socket), and `nile mcp` takes it while an
+# agent owns the project, so they count too. The lock is the durable half — a
+# clean exit removes it, and a killed owner leaves a stale PID that the next
+# session clears. So a lock whose PID is alive is the existing signal that the
+# project is in use; no process scan.
 set -euo pipefail
 
 orig=${1:?usage: refuse-live-session PROJECT}
@@ -28,9 +29,10 @@ read -r pid <"$lock" || exit 0
 [ "$pid" -le 2147483647 ] || exit 0
 kill -0 "$pid" 2>/dev/null || exit 0
 owner=serve
-if [ "$(sed -n '2p' "$lock" 2>/dev/null)" = "tui" ]; then
-  owner=TUI
-fi
+case "$(sed -n '2p' "$lock" 2>/dev/null)" in
+  tui) owner=TUI ;;
+  mcp) owner=MCP ;;
+esac
 echo "refusing: a live nile $owner (pid $pid) owns $orig" >&2
 echo "  quit the TUI/server first — a gate run rebuilds demo-sandbox/" >&2
 echo "  lock: $lock" >&2
