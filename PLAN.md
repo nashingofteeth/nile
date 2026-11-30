@@ -5,8 +5,8 @@ M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
 complete; structural pass complete** (module trees, docs lint, line budget,
 per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
-(project v23 / history v27), keyed-crop fit (report v2) and derived-sequence
-regeneration shipped.** **Clipgen port is tabled** for the other-device
+(project v23 / history v27), keyed-crop fit (report v2), the history log and
+derived-sequence regeneration shipped.** **Clipgen port is tabled** for the other-device
 handoff; see `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
 how-to. Keep it in sync as milestones land.
@@ -679,7 +679,11 @@ shared by the TUI and agents — with no clipgen code present.
   each output frame through the report to the product grid and the clip's
   visible window. `Effect::geometry` is the export's own source/canvas
   tracker, so static crop+scale+offset compose into both `subject-in-frame`
-  and `work-in-frame`; a keyed crop keeps its key-window path. Audio levels
+  and `work-in-frame`; a keyed crop keeps its key-window path, uses the same
+  even-pixel `window_pixels` quantizer as the pass graph, and gives the
+  margin a one-source-pixel slack for ffmpeg's fractional x/y. `cover` is
+  modeled for `work-in-frame` (centre-crop intersection, one canvas pixel for
+  static geometry); `subject-in-frame` stays unverifiable on cover. Audio levels
   landed: `nile analysis analyze-audio` samples through
   `cache/analysis` and the bundled analyzer writes per-window RMS/peak
   (millionths of full scale, all channels aggregated) as an `audio_levels`
@@ -713,14 +717,17 @@ shared by the TUI and agents — with no clipgen code present.
   glyph); transcript and text-based editing build on annotations + time maps
   later.
 - `nile mcp` landed as a thin MCP stdio adapter over the in-process serve
-  handler (eight read/edit tools, revision CAS with `project_show` refresh,
+  handler (nine read/edit tools, revision CAS with `project_show` refresh,
   owner-`mcp` lock, `Agent("nile-mcp")` provenance); job submit stays deferred.
   Live job events landed for `nile serve`: an `EventBus` plus one writer
   thread per connection pushes `job.progress`/`job.changed` as they happen
   (bounded per-connection queue; request-path remove/prune still ride the
   reply; a queued cancel is broadcast so a watcher wakes), and `nile job watch
-  ID` follows one job. The TUI `:jobs` panel still polls. A review/log view
-  that shows history entries with actor and provenance is next.
+  ID` follows one job. The history log landed too: `History::log()` derives a
+  per-sequence undo/redo view, `history.list` (protocol 5, additive) is a
+  read, and `nile history`/`:history`/MCP `history_list` share it with actor
+  and timestamp. The TUI `:jobs` panel still polls; next candidates are that
+  live consumer, MCP job submit, or Resolve import/export.
 - Import completeness landed: additive `--append` EDL/OTIO import (kind and
   mute state preserved, ids renumbered) and audio-only EDL (empty video track
   plus audio; `--size WxH` supplies the export canvas). Multi-part grouping
@@ -778,7 +785,7 @@ renders in `fixtures/`.
   run it, with a temp-fixture `--self-test`.
 - `scripts/check.sh --quick` is the per-slice gate (fmt, shellcheck, clippy,
   rustdoc, tests, headless); the full gate, with release/install/demo, is
-  still required before pushing/merging. The `behaviour` battery is eight
+  still required before pushing/merging. The `behaviour` battery is ten
   `behaviour_*` targets so a slice compiles only its part.
 - Fixture media is content-addressed under a shared root
   (`$NILE_FIXTURE_MEDIA_CACHE` → `$XDG_CACHE_HOME/nile/fixtures-media` →
