@@ -193,6 +193,7 @@ fn slice_tracks_rebases_crop_keys() {
         w: 50.0,
         h: 50.0,
         keys: vec![key(secs(0), 10.0), key(secs(2), 30.0)],
+        origin: Seconds::from_integer(0),
     }];
     p.timeline.tracks[0].segments = vec![Segment::Clip(c)];
 
@@ -204,19 +205,23 @@ fn slice_tracks_rebases_crop_keys() {
     else {
         panic!("the clip is in the slice: {:?}", slice[0].segments);
     };
-    let Effect::Crop { keys, .. } = &clipped.effects[0] else {
+    let Effect::Crop { keys, origin, .. } = &clipped.effects[0] else {
         panic!("the slice keeps the keyed crop");
     };
-    assert_eq!(keys[0].at, secs(0), "the new head is the origin");
+    assert_eq!(*origin, secs(1), "the slice advances the origin");
+    assert_eq!(keys[0].at, secs(0), "the authored keys are untouched");
+    assert_eq!(keys[1].at, secs(2));
     assert_eq!(
-        keys[0].x, 20.0,
-        "the window at the trim offset becomes the head key"
+        clipped.effects[0]
+            .crop_window_at(secs(0), clipped.duration())
+            .expect("the slice samples its head")
+            .x,
+        20.0,
+        "the window at the trim offset is still on the authored line"
     );
-    assert_eq!(keys[1].at, secs(1), "later keys shift with the head");
 
-    // A slice cuts both ends before re-basing. Re-base against the
-    // original 10 s duration, not the 1 s piece: keys 0 (x10) and 3
-    // (x40) put x at 20 at 1 s and 30 at the slice end.
+    // A slice cuts the tail without rewriting the keys: the authored 0→3
+    // line is still sampled at local 0 and at the [1, 2) slice end.
     let mut long = Clip::new(2, a, secs(0), secs(10));
     long.effects = vec![Effect::Crop {
         x: 10.0,
@@ -224,6 +229,7 @@ fn slice_tracks_rebases_crop_keys() {
         w: 50.0,
         h: 50.0,
         keys: vec![key(secs(0), 10.0), key(secs(3), 40.0)],
+        origin: Seconds::from_integer(0),
     }];
     p.timeline.tracks[0].segments = vec![Segment::Clip(long)];
     let slice = slice_tracks(&p, secs(1), secs(2));
@@ -234,10 +240,19 @@ fn slice_tracks_rebases_crop_keys() {
     else {
         panic!("the clip is in the slice: {:?}", slice[0].segments);
     };
-    let Effect::Crop { keys, .. } = &clipped.effects[0] else {
+    let Effect::Crop { keys, origin, .. } = &clipped.effects[0] else {
         panic!("the slice keeps the keyed crop");
     };
-    assert_eq!(keys[0].x, 20.0, "the head samples the original pass");
+    assert_eq!(*origin, secs(1), "both ends cut by moving the origin");
+    assert_eq!(keys.len(), 2, "the authored keys are untouched");
+    assert_eq!(
+        clipped.effects[0]
+            .crop_window_at(secs(0), clipped.duration())
+            .expect("the slice samples its head")
+            .x,
+        20.0,
+        "the head samples the original pass"
+    );
     assert_eq!(
         nle_core::timeline::crop_passes(&clipped.effects[0], clipped.duration())
             .last()
@@ -245,7 +260,7 @@ fn slice_tracks_rebases_crop_keys() {
             .window_at(clipped.duration())
             .x,
         30.0,
-        "the slice end samples the original pass, not a compressed one"
+        "the slice end stays on the authored 0→3 line"
     );
 
     // Past-end key: a 10 s clip with keys 0 and 18 keeps the authored
@@ -258,6 +273,7 @@ fn slice_tracks_rebases_crop_keys() {
         w: 50.0,
         h: 50.0,
         keys: vec![key(secs(0), 0.0), key(secs(18), 40.0)],
+        origin: Seconds::from_integer(0),
     };
     let mut stretched = Clip::new(3, a, secs(0), secs(10));
     stretched.effects = vec![effect.clone()];
@@ -330,6 +346,7 @@ fn slice_tracks_keeps_a_static_crop_static() {
             w: 50.0,
             h: 50.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         },
         Effect::Eq {
             brightness: 0.1,

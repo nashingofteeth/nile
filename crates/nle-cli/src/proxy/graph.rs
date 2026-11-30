@@ -109,16 +109,12 @@ pub(super) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segm
                 asset_out: c.source_at(offset + len),
                 ..c.clone()
             };
-            // The slice's head is clip-relative timeline `offset`, so re-base
-            // crop keys onto it exactly like a trim-in; otherwise the proxy
-            // animates from the old head. Pass the *pre-slice* duration:
-            // `piece` has already lost both the head and the tail, so
-            // `piece.duration()` would compress the pass that ended at the
-            // original clip end. Keys are never truncated: the pass plan keeps
-            // its authored interpolation range and only renders to the
-            // slice's duration, so a slice that ends mid-animation shows the
-            // same window the full clip does at that instant.
-            piece.rebase_crop_keys(offset, c.duration());
+            // The slice's head is clip-relative timeline `offset`, so advance
+            // the crop origin exactly like a trim-in; otherwise the proxy
+            // animates from the old head. Keys are never truncated: the pass
+            // plan keeps its authored interpolation range and only renders the
+            // visible slice, so both ends stay on the full clip's line.
+            piece.rebase_crop_keys(offset);
             Segment::Clip(piece)
         }
         Segment::Transition(t) => {

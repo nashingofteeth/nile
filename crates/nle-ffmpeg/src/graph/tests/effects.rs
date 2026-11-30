@@ -30,6 +30,7 @@ fn a_keyed_crop_refuses_other_effects() {
                 w: 90.0,
                 h: 100.0,
             }],
+            origin: Seconds::from_integer(0),
         },
         Effect::Eq {
             brightness: 0.0,
@@ -81,6 +82,7 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
         w: 100.0,
         h: 100.0,
         keys,
+        origin: Seconds::from_integer(0),
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
 
@@ -90,8 +92,8 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
     assert!(graph.contains("overlay="), "{graph}");
     assert!(graph.contains("concat=n=2:v=1:a=0[v0]"), "{graph}");
     assert!(
-        graph.contains("*t/1") || graph.contains("*t/1.0"),
-        "the x/y expression moves between keys:\n{graph}"
+        graph.contains("((30-n)*"),
+        "the x/y expression moves between keys on the frame lattice:\n{graph}"
     );
 }
 
@@ -125,6 +127,7 @@ fn a_size_step_clamps_the_pass_to_its_own_travel() {
             w: 10.0,
             h: 40.0,
         }],
+        origin: Seconds::from_integer(0),
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
 
@@ -133,11 +136,11 @@ fn a_size_step_clamps_the_pass_to_its_own_travel() {
     // Pin the literal formatting, not a recomputation of `move_expr`: the
     // x raw ramp is rounded before the cap, and the cap itself is rounded.
     assert!(
-        graph.contains("min(round(0+(288-0)*t/1)\\,round(160))"),
+        graph.contains("min(round(((30-n)*0+n*288)/30)\\,round(160))"),
         "x clamped expression:\n{graph}"
     );
     assert!(
-        graph.contains("min(round(0+(108-0)*t/1)\\,round(0))"),
+        graph.contains("min(round(((30-n)*0+n*108)/30)\\,round(0))"),
         "y clamped expression:\n{graph}"
     );
 }
@@ -177,6 +180,7 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
                 h: 30.0,
             },
         ],
+        origin: Seconds::from_integer(0),
     };
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(4));
     clip.effects = vec![effect.clone()];
@@ -198,8 +202,10 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
         let py1 = 180.0 * pass.y1 / 100.0;
         let cap_x = (320.0 * (100.0 - pass.w) / 100.0).max(0.0);
         let cap_y = (180.0 * (100.0 - pass.h) / 100.0).max(0.0);
-        let xexpr = move_expr(px0, px1, dur, cap_x);
-        let yexpr = move_expr(py0, py1, dur, cap_y);
+        let offset = (pass.render_start + pass.origin - pass.start).max(Seconds::from_integer(0));
+        let fps = Seconds::from_integer(30);
+        let xexpr = move_expr(px0, px1, dur, offset, fps, cap_x, "n");
+        let yexpr = move_expr(py0, py1, dur, offset, fps, cap_y, "n");
         assert!(
             graph.contains(&format!(
                 "trim=start={}:end={}",
@@ -252,6 +258,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
                 h: 50.0,
             },
         ],
+        origin: Seconds::from_integer(0),
     };
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
     clip.effects = vec![effect.clone()];
@@ -270,8 +277,24 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
     );
     assert!(!graph.contains("trim=start=1:end=3"), "{graph}");
     let (pw, ph, _, _) = window_pixels((320, 180), 0.0, 0.0, 50.0, 50.0);
-    let xexpr = move_expr(0.0, 320.0, Seconds::from_integer(2), 160.0);
-    let yexpr = move_expr(0.0, 72.0, Seconds::from_integer(2), 90.0);
+    let xexpr = move_expr(
+        0.0,
+        320.0,
+        Seconds::from_integer(2),
+        Seconds::from_integer(0),
+        Seconds::from_integer(30),
+        160.0,
+        "n",
+    );
+    let yexpr = move_expr(
+        0.0,
+        72.0,
+        Seconds::from_integer(2),
+        Seconds::from_integer(0),
+        Seconds::from_integer(30),
+        90.0,
+        "n",
+    );
     assert!(
         graph.contains(&format!("crop={pw}:{ph}:{xexpr}:{yexpr}")),
         "the slope spans the authored 1→3 s, not the cut 1→2 s:\n{graph}"
@@ -290,6 +313,7 @@ fn effects_run_before_the_geometry_normalize() {
                 w: 100.0 - 25.0 - 25.0,
                 h: 100.0 - 25.0 - 25.0,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             },
             // Half width, full height.
             Effect::Scale { w: 50.0, h: 100.0 },
@@ -404,6 +428,7 @@ fn a_keyed_crop_ignores_the_sequence_fit() {
                 h: 50.0,
             },
         ],
+        origin: Seconds::from_integer(0),
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
     p.fit = nle_core::Fit::Contain;

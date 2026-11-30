@@ -142,6 +142,7 @@ fn effect_command_adds_an_effect() {
             w: 100.0 - 10.0 - 0.0,
             h: 100.0 - 0.0 - 0.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         }]
     );
 }

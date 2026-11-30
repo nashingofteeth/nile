@@ -187,6 +187,7 @@ fn crop_is_a_percentage_window() {
             w: 100.0 - 25.0 - 25.0,
             h: 100.0 - 25.0 - 25.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         }
     );
     assert_eq!(
@@ -271,6 +272,7 @@ fn crop_after_scale_resolves_against_the_scaled_picture() {
             w: 100.0 - 30.0 - 0.0,
             h: 100.0 - 0.0 - 0.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         },
     ];
     // 320×240 → a 160×120 picture at (80,60); 30% of 160 = 48 px.
@@ -348,6 +350,7 @@ fn offset_counts_the_distance_to_the_edge() {
             w: 100.0 - 30.0 - 0.0,
             h: 100.0 - 0.0 - 0.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         },
         Effect::Offset { x: 80.0, y: 0.0 },
     ];
@@ -368,6 +371,7 @@ fn offset_counts_the_distance_to_the_edge() {
             w: 100.0 - 30.0 - 0.0,
             h: 100.0 - 0.0 - 0.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         },
         Effect::Offset { x: 100.0, y: 0.0 },
     ];

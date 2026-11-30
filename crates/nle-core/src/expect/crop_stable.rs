@@ -49,13 +49,16 @@ pub(super) fn check_crop_stable(
         for pass in crop_passes(crop, clip.duration()) {
             // Only passes that render inside the checked window matter; a
             // move entirely outside the anchor is somebody else's check.
-            let overlaps = pass.start < to && pass.render_end > from;
+            let overlaps = pass.render_start < to && pass.render_end > from;
             if overlaps {
                 let dt = secs_f64(&(pass.end - pass.start));
                 if dt <= 0.0 {
                     return failed(
                         out,
-                        format!("crop pass is empty at {} s", format_seconds(&pass.start)),
+                        format!(
+                            "crop pass is empty at {} s",
+                            format_seconds(&pass.render_start)
+                        ),
                     );
                 }
                 let dx = (pass.x1 - pass.x0).abs() / dt;
@@ -66,7 +69,7 @@ pub(super) fn check_crop_stable(
                         format!(
                             "clip #{id} crop moves {:.2} %/s over {}..{} s (max {max_move} %/s)",
                             dx.max(dy),
-                            format_seconds(&pass.start),
+                            format_seconds(&pass.render_start),
                             format_seconds(&pass.render_end)
                         ),
                     );
@@ -75,8 +78,8 @@ pub(super) fn check_crop_stable(
                 // when that boundary itself is; a step before `from` does not
                 // move during the checked window.
                 if hold_size
-                    && pass.start > from
-                    && pass.start < to
+                    && pass.render_start > from
+                    && pass.render_start < to
                     && let Some(before) = previous
                     && ((pass.w - before.w).abs() > 1e-9 || (pass.h - before.h).abs() > 1e-9)
                 {
@@ -84,8 +87,8 @@ pub(super) fn check_crop_stable(
                         out,
                         format!(
                             "clip #{id} crop size changes between {} s and {} s (hold_size)",
-                            format_seconds(&before.start),
-                            format_seconds(&pass.start)
+                            format_seconds(&before.render_start),
+                            format_seconds(&pass.render_start)
                         ),
                     );
                 }

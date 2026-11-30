@@ -20,6 +20,7 @@ fn effect_floats_round_trip_exactly() {
             w: 100.0 - 25.936_916_977_875_356 - -51.972_412_671_360_22,
             h: 100.0 - 109.115_355_159_373_05 - 137.207_469_284_410_93,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         });
     }
     let json = serde_json::to_string(&p).unwrap();

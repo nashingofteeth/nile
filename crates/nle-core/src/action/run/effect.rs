@@ -8,7 +8,7 @@
 
 use crate::edit::{self, EditError, History};
 use crate::project::Project;
-use crate::time::grid_time;
+use crate::time::{Seconds, grid_time};
 use crate::timeline::{CropKey, Effect, Segment};
 
 use super::super::{Outcome, Target};
@@ -71,11 +71,19 @@ pub(super) fn crop_key(
         return Err(EditError::NoCropEffect);
     };
     let mut effect = c.effects[pos].clone();
-    let Effect::Crop { keys, .. } = &mut effect else {
+    let Effect::Crop { keys, origin, .. } = &mut effect else {
         unreachable!("position found a crop");
     };
+    // The playhead is local to the visible clip; keys live on the authored
+    // line, which a split/trim-in shifts by `origin`. A head extension has
+    // no authored line before 0 (the base holds there), so a key there has no
+    // representable offset: refuse it instead of letting `InvalidEffect` fire.
+    let authored = at - start + *origin;
+    if authored < Seconds::from_integer(0) {
+        return Err(EditError::CropKeyOutside);
+    }
     let key = CropKey {
-        at: at - start,
+        at: authored,
         x,
         y,
         w,

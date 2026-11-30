@@ -4,7 +4,6 @@
 mod common;
 
 use std::fs;
-use std::process::Command;
 
 use common::*;
 
@@ -333,72 +332,6 @@ fn a_keyed_crop_moves_between_passes() {
     );
 }
 
-/// Generate a horizontally varying source so a moving crop edge is visible
-/// frame by frame.
-fn testsrc_ramp(s: &Sandbox, name: &str, rate: u32) {
-    let out = Command::new("ffmpeg")
-        .current_dir(s.path())
-        .args([
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            &format!("testsrc2=size=320x240:rate={rate}:duration=2.2"),
-            "-c:v",
-            "libx264",
-            "-preset",
-            "fast",
-            "-crf",
-            "18",
-            "-pix_fmt",
-            "yuv420p",
-            "-an",
-            name,
-        ])
-        .output()
-        .expect("spawn ffmpeg");
-    assert!(
-        out.status.success(),
-        "testsrc2 generation failed:\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-/// A left cut keeps the authored key list, so its passes use the same
-/// expression as the un-cut clip. Every pre-cut frame must then match, even
-/// with a half-integer authoring value (`--x 42.5`).
-///
-/// The right half re-bases its head onto the cut. The head sample is taken
-/// from the pass in exact rationals, so the re-based key stays on the authored
-/// line: for the cut under test, every post-cut frame is pixel-identical to
-/// the un-cut render. Other cuts still ramp in f64 (see the crop notes).
-fn assert_split_frames_match(s: &Sandbox, whole: &str, split: &str, cut_frame: i64) {
-    let whole_frames = s.frame_count(whole);
-    assert_eq!(
-        s.frame_count(split),
-        whole_frames,
-        "a split must not grow the export"
-    );
-    for frame in 0..cut_frame {
-        let psnr = frame_psnr(s, whole, split, frame);
-        assert!(
-            psnr >= 60.0,
-            "frame {frame} before the cut must match the un-cut render, \
-             got {psnr:.2} dB"
-        );
-    }
-    for frame in cut_frame..whole_frames {
-        let psnr = frame_psnr(s, whole, split, frame);
-        assert!(
-            psnr == f64::INFINITY,
-            "frame {frame} inside the right half must be identical to the \
-             un-cut render, got {psnr:.2} dB"
-        );
-    }
-}
-
 #[test]
 fn a_split_matches_the_uncut_render_at_30fps() {
     let s = Sandbox::new();
@@ -440,6 +373,50 @@ fn a_split_matches_the_uncut_render_at_24fps() {
     s.ok(&["export", "-o", "split24.mp4", "--crf", "0"]);
     // 1.6 s snaps to frame 38 at 24 fps; the right half starts there.
     assert_split_frames_match(&s, "whole24.mp4", "split24.mp4", 38);
+}
+
+/// The re-based head used to be a lossy f64 sample, so a cut whose authored
+/// x landed exactly on a half pixel (frame 21 or 39 after a frame-7 cut)
+/// rounded one pixel off. Frame 20 is the harder case: its exact sample is
+/// already below the nearest f64, so no key sample can reproduce the un-cut
+/// line. Moving the origin fixes both because the renderer never sees a sample.
+#[test]
+fn a_second_arbitrary_cut_matches_the_uncut_render() {
+    let s = Sandbox::new();
+    testsrc_ramp(&s, "ramp24c.mp4", 24);
+    for (tag, at, cut_frame, origin) in [
+        ("seven", "0.291666667", 7, "7/24"),
+        ("twenty", "0.833333333", 20, "5/6"),
+    ] {
+        s.ok(&["init", "--force"]);
+        let mut project: serde_json::Value =
+            serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+        project["sequences"][0]["fps"] = serde_json::json!("24/1");
+        s.write(P, &serde_json::to_string_pretty(&project).unwrap());
+        s.ok(&["import", "ramp24c.mp4"]);
+        s.ok(&["add", "ramp24c.mp4", "--in", "0", "--out", "2.2"]);
+        s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
+        s.ok(&[
+            "effect", "crop", "--clip", "1", "--at", "2", "--x", "42.5", "--w", "50",
+        ]);
+        let whole = format!("whole_{tag}.mp4");
+        let split = format!("split_{tag}.mp4");
+        s.ok(&["export", "-o", &whole, "--crf", "0"]);
+        s.ok(&["split", "--at", at]);
+        // A no-op split must not pass by exporting the un-cut timeline.
+        let project: serde_json::Value =
+            serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+        let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .unwrap();
+        assert_eq!(segments.len(), 2, "the split produced two clips");
+        assert_eq!(
+            segments[1]["Clip"]["effects"][0]["Crop"]["origin"], origin,
+            "the right half starts at the cut"
+        );
+        s.ok(&["export", "-o", &split, "--crf", "0"]);
+        assert_split_frames_match(&s, &whole, &split, cut_frame);
+    }
 }
 
 #[test]

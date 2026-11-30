@@ -68,7 +68,7 @@ pub(in crate::edit) fn trim_or_absorb_head(
                 });
                 return Ok(());
             }
-            let after = c.split_right_at(t - start, c.duration());
+            let after = c.split_right_at(t - start);
             absorbed.push(format!("trimmed clip #{}", c.id));
             ops.push(EditOp::Replace {
                 track: ti,

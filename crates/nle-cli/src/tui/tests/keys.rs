@@ -3,6 +3,7 @@ use super::super::keys::fx::form_for_effect;
 use super::super::keys::{completes_gg, handle_key};
 use super::*;
 use nle_core::Armed;
+use nle_core::Seconds;
 use nle_core::timeline::Effect;
 
 // Ctrl-C quits from whichever panel owns the keys — raw mode means no
@@ -65,6 +66,7 @@ fn ctrl_c_quits_from_every_panel() {
                 w: 100.0 - 0.0 - 0.0,
                 h: 100.0 - 0.0 - 0.0,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             };
             a.mode = Mode::Fx(FxState {
                 clip: 1,

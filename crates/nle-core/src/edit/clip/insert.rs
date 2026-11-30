@@ -150,7 +150,7 @@ fn split_segment_at(
             at_least_a_frame(project, &offset)?;
             at_least_a_frame(project, &(c.duration() - offset))?;
             let left = c.split_left_at(offset);
-            let mut right = c.split_right_at(offset, c.duration());
+            let mut right = c.split_right_at(offset);
             right.id = take_id(next_id)?;
             Ok((Segment::Clip(left), Segment::Clip(right)))
         }
@@ -247,7 +247,7 @@ pub(super) fn insert_segments_on_with(
                 return Ok(plain_insert(track, tr, si + 1, payload, &desc));
             }
             let left = Segment::Clip(c.split_left_at(offset));
-            let mut right = c.split_right_at(offset, c.duration());
+            let mut right = c.split_right_at(offset);
             right.id = take_id(next)?;
             let right = Segment::Clip(right);
             let mut pieces = vec![left];

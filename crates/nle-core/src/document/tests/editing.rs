@@ -16,6 +16,7 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
                 w: 100.0,
                 h: 100.0,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             },
             index: None,
         },

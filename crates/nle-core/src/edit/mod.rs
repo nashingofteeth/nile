@@ -70,8 +70,9 @@ pub const MAX_HISTORY: usize = 100;
 /// timeline annotations into track changes; v22 stores crop as a window;
 /// v23 adds crop keyframes; v24 adds sequence audio-post settings; v25 adds
 /// the subject-box analysis check payload; v26 adds chapter titles to marker
-/// annotations carried inside a change.
-pub const HISTORY_VERSION: u32 = 26;
+/// annotations carried inside a change; v27 carries the crop origin that a
+/// split/trim-in advances instead of rewriting keys.
+pub const HISTORY_VERSION: u32 = 27;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]

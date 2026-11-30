@@ -1,4 +1,5 @@
 use super::*;
+use crate::time::Seconds;
 
 #[test]
 fn subject_in_frame_passes_a_box_that_keeps_the_margin() {
@@ -51,6 +52,7 @@ fn subject_in_frame_checks_the_box_against_the_crop_window() {
         w: 50.0,
         h: 100.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     }])])]);
     let report = report_at(s(5), &[(5, shot(1, 1))]);
     let outcome = evaluate_with(

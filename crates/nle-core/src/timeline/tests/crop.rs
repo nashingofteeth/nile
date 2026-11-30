@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn crop_keys_rebase_and_scale_with_the_clip() {
+fn crop_origin_advances_and_scales_with_the_clip() {
     let mut c = Clip::new(1, 1, Seconds::from_integer(0), Seconds::from_integer(2));
     c.effects = vec![Effect::Crop {
         x: 0.0,
@@ -24,23 +24,31 @@ fn crop_keys_rebase_and_scale_with_the_clip() {
                 h: 50.0,
             },
         ],
+        origin: Seconds::from_integer(0),
     }];
-    c.rebase_crop_keys(Seconds::from_integer(1), Seconds::from_integer(2));
-    let Effect::Crop { keys, .. } = &c.effects[0] else {
+    c.rebase_crop_keys(Seconds::from_integer(1));
+    let Effect::Crop { keys, origin, .. } = &c.effects[0] else {
         panic!("crop");
     };
-    assert_eq!(keys[0].at, Seconds::from_integer(0));
-    assert_eq!(keys[0].x, 25.0, "the cut value becomes the new head");
-    assert_eq!(keys[0].w, 50.0);
-    assert_eq!(keys[1].at, Seconds::new(1, 2));
-    assert_eq!(keys[1].x, 50.0);
+    assert_eq!(
+        *origin,
+        Seconds::from_integer(1),
+        "the head moves, not the keys"
+    );
+    assert_eq!(keys[0].at, Seconds::new(1, 2), "the authored key stays");
+    assert_eq!(keys[1].at, Seconds::new(3, 2));
 
     c.scale_crop_keys(Seconds::new(1, 2));
-    let Effect::Crop { keys, .. } = &c.effects[0] else {
+    let Effect::Crop { keys, origin, .. } = &c.effects[0] else {
         panic!("crop");
     };
-    assert_eq!(keys[0].at, Seconds::from_integer(0));
-    assert_eq!(keys[1].at, Seconds::new(1, 4));
+    assert_eq!(
+        *origin,
+        Seconds::new(1, 2),
+        "the origin retimes with the keys"
+    );
+    assert_eq!(keys[0].at, Seconds::new(1, 4));
+    assert_eq!(keys[1].at, Seconds::new(3, 4));
 }
 
 fn crop_key(at: i64, x: f64, y: f64, w: f64, h: f64) -> CropKey {
@@ -60,6 +68,7 @@ fn crop_effect(base: (f64, f64, f64, f64), keys: Vec<CropKey>) -> Effect {
         w: base.2,
         h: base.3,
         keys,
+        origin: Seconds::from_integer(0),
     }
 }
 
@@ -79,7 +88,9 @@ fn crop_pass_rendered(
     CropPass {
         start: Seconds::from_integer(start),
         end: Seconds::from_integer(end),
+        render_start: Seconds::from_integer(start),
         render_end: Seconds::from_integer(render_end),
+        origin: Seconds::from_integer(0),
         x0,
         y0,
         x1,
@@ -277,7 +288,7 @@ fn crop_passes_skip_a_negative_key_without_the_debug_assert() {
 }
 
 #[test]
-fn head_trim_rebases_to_the_rendered_tail_key_window() {
+fn head_trim_moves_the_origin_and_keeps_sampling_the_authored_line() {
     let effect = crop_effect(
         (0.0, 25.0, 20.0, 20.0),
         vec![
@@ -285,40 +296,42 @@ fn head_trim_rebases_to_the_rendered_tail_key_window() {
             crop_key(20, 70.0, 25.0, 20.0, 20.0),
         ],
     );
-    // The pre-trim clip is [0, 10) with a key past its end. A head trim
-    // at 5 leaves `asset_in = 5` (duration 5) and only then rebases.
-    let rendered = crop_passes(&effect, Seconds::from_integer(10))
+    let duration = Seconds::from_integer(10);
+    let cut = Seconds::from_integer(5);
+    let original = crop_passes(&effect, duration)
         .iter()
         .rev()
-        .find(|pass| pass.start <= Seconds::from_integer(5))
+        .find(|pass| pass.render_start <= cut)
         .expect("a pass covers the trim point")
-        .window_at(Seconds::from_integer(5));
+        .window_at(cut);
     assert!(
-        (rendered.x - 280.0 / 19.0).abs() < 1e-9,
-        "the renderer interpolates key 1→20 over [1, 20], cut at 10: {rendered:?}"
+        (original.x - 280.0 / 19.0).abs() < 1e-9,
+        "the renderer interpolates key 1→20 over [1, 20], cut at 10: {original:?}"
     );
 
-    let mut clip = Clip::new(1, 1, Seconds::from_integer(5), Seconds::from_integer(10));
+    let mut clip = Clip::new(1, 1, Seconds::from_integer(5), duration);
     clip.effects = vec![effect.clone()];
-    clip.rebase_crop_keys(Seconds::from_integer(5), Seconds::from_integer(10));
-    let Effect::Crop { keys, .. } = &clip.effects[0] else {
+    clip.rebase_crop_keys(cut);
+    let Effect::Crop { keys, origin, .. } = &clip.effects[0] else {
         panic!("crop");
     };
-    let head = keys
-        .iter()
-        .find(|key| key.at == Seconds::from_integer(0))
-        .expect("the cut value becomes the head key");
-    assert_eq!(head.x, rendered.x, "the rebase samples the pass plan");
-    assert_eq!(head.y, rendered.y);
-    assert_eq!(head.w, rendered.w);
-    assert_eq!(head.h, rendered.h);
+    assert_eq!(*origin, cut, "the origin moves to the trimmed head");
+    assert_eq!(keys.len(), 2, "the authored keys are untouched");
+    assert_eq!(keys[0].at, Seconds::from_integer(1));
+
+    let local = Seconds::new(1, 2);
+    assert_eq!(
+        clip.effects[0].crop_window_at(local, duration - cut),
+        effect.crop_window_at(cut + local, duration),
+        "the trimmed clip samples the same authored line"
+    );
 }
 
 #[test]
-fn a_right_rebase_keeps_the_cut_window_and_the_authored_line() {
+fn a_right_rebase_keeps_the_authored_keys_and_the_uncut_window() {
     // Base x 0 → key x 42.5 over 2 s; split at frame 38 of 24 fps. The head
-    // sample is 1615/48 % — not what `42.5 * (19/12 / 2)` rounds to in f64 —
-    // so an f64 sample puts the re-based head one ulp off the authored line.
+    // is a sample, not a key: the right half moves the origin so its window
+    // at every local frame equals the un-cut window at the authored frame.
     let effect = crop_effect(
         (0.0, 0.0, 50.0, 100.0),
         vec![crop_key(2, 42.5, 0.0, 50.0, 100.0)],
@@ -330,31 +343,111 @@ fn a_right_rebase_keeps_the_cut_window_and_the_authored_line() {
         .expect("the head pass covers the cut");
     assert_eq!(
         at_cut.x, 33.645833333333336,
-        "the sample is the exact rational rounded once"
+        "sampling still lands on the authored line"
     );
 
     let mut clip = Clip::new(1, 1, Seconds::from_integer(0), duration);
     clip.effects = vec![effect.clone()];
-    clip.rebase_crop_keys(cut, duration);
-    let Effect::Crop { keys, .. } = &clip.effects[0] else {
+    clip.rebase_crop_keys(cut);
+    let Effect::Crop { keys, origin, .. } = &clip.effects[0] else {
         panic!("crop");
     };
-    let head = keys
-        .iter()
-        .find(|key| key.at == Seconds::from_integer(0))
-        .expect("the cut value becomes the head key");
+    assert_eq!(*origin, cut);
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].at, Seconds::from_integer(2), "no key was rewritten");
     assert_eq!(
-        (head.x, head.y, head.w, head.h),
-        (at_cut.x, at_cut.y, at_cut.w, at_cut.h),
-        "the re-based head is the un-cut window at the cut"
+        clip.effects[0].crop_window_at(Seconds::from_integer(0), duration - cut),
+        effect.crop_window_at(cut, duration),
+        "the right head is the un-cut window at the cut"
     );
-
-    // The first frame after the cut is the one an f64 sample rounds down:
-    // the re-based right window must still equal the un-cut window there.
     assert_eq!(
         clip.effects[0].crop_window_at(Seconds::new(1, 24), duration - cut),
         effect.crop_window_at(Seconds::new(39, 24), duration),
-        "the right half samples the same line as the un-cut clip"
+        "the first post-cut frame samples the same line"
+    );
+}
+
+#[test]
+fn a_cut_keeps_the_authored_pass_and_only_clips_its_render_window() {
+    // Base x 0 → key x 42.5 over 2 s, cut at frame 7 of 24 fps. The pass
+    // must still spell the authored 0→42.5 line; the renderer gets the cut
+    // as an origin/frame offset, never as a sampled `x0`.
+    let effect = crop_effect(
+        (0.0, 0.0, 50.0, 100.0),
+        vec![crop_key(2, 42.5, 0.0, 50.0, 100.0)],
+    );
+    let duration = Seconds::new(11, 5);
+    let cut = Seconds::new(7, 24);
+    let un_cut = effect.clone();
+    let mut clip = Clip::new(1, 1, Seconds::from_integer(0), duration);
+    clip.effects = vec![effect];
+    clip.rebase_crop_keys(cut);
+
+    let passes = crop_passes(&clip.effects[0], duration - cut);
+    assert_eq!(passes.len(), 2, "the clipped head pass and the held tail");
+    let pass = passes[0];
+    assert_eq!(pass.start, Seconds::from_integer(0), "authored start");
+    assert_eq!(pass.end, Seconds::from_integer(2), "authored endpoint");
+    assert_eq!(pass.origin, cut, "the cut is an offset, not a key");
+    assert_eq!(pass.render_start, Seconds::from_integer(0));
+    assert_eq!(pass.render_end, Seconds::from_integer(2) - cut);
+    assert_eq!(
+        (pass.x0, pass.x1),
+        (0.0, 42.5),
+        "the pass still carries the authored endpoints"
+    );
+    for local in [
+        Seconds::from_integer(0),
+        Seconds::new(1, 24),
+        Seconds::new(7, 24),
+    ] {
+        assert_eq!(
+            clip.effects[0].crop_window_at(local, duration - cut),
+            un_cut.crop_window_at(cut + local, duration),
+            "local {local} samples the un-cut line"
+        );
+    }
+}
+
+#[test]
+fn a_head_extend_holds_the_base_before_the_authored_head() {
+    // Moving the origin negative reveals material before the authored line;
+    // there is no keybed there, so the static base holds until local 0.
+    let mut effect = crop_effect(
+        (10.0, 20.0, 50.0, 40.0),
+        vec![crop_key(1, 20.0, 20.0, 50.0, 40.0)],
+    );
+    let Effect::Crop { origin, .. } = &mut effect else {
+        panic!("crop");
+    };
+    *origin = -Seconds::from_integer(1);
+    let passes = crop_passes(&effect, Seconds::from_integer(2));
+    assert_eq!(passes.len(), 2, "base hold + authored head ramp");
+    assert_eq!(
+        (passes[0].start, passes[0].end),
+        (-Seconds::from_integer(1), Seconds::from_integer(0))
+    );
+    assert_eq!(passes[0].render_start, Seconds::from_integer(0));
+    assert_eq!(passes[0].render_end, Seconds::from_integer(1));
+    assert_eq!((passes[0].x0, passes[0].x1), (10.0, 10.0));
+    assert_eq!(
+        effect.crop_window_at(Seconds::from_integer(0), Seconds::from_integer(2)),
+        Some(CropWindow {
+            x: 10.0,
+            y: 20.0,
+            w: 50.0,
+            h: 40.0,
+        })
+    );
+    assert_eq!(
+        effect.crop_window_at(Seconds::new(3, 2), Seconds::from_integer(2)),
+        Some(CropWindow {
+            x: 15.0,
+            y: 20.0,
+            w: 50.0,
+            h: 40.0,
+        }),
+        "after the authored head the original ramp resumes"
     );
 }
 
@@ -376,6 +469,7 @@ fn a_past_end_key_interpolates_then_stops_at_the_duration() {
         .expect("a pass covers the tail");
     assert_eq!(pass.start, Seconds::from_integer(1));
     assert_eq!(pass.end, Seconds::from_integer(20), "authored endpoint");
+    assert_eq!(pass.render_start, Seconds::from_integer(1));
     assert_eq!(pass.render_end, Seconds::from_integer(10), "cut at the end");
     assert!((pass.window_at(Seconds::from_integer(5)).x - 280.0 / 19.0).abs() < 1e-9);
     assert!((pass.window_at(Seconds::from_integer(10)).x - 630.0 / 19.0).abs() < 1e-9);
@@ -395,6 +489,7 @@ fn a_lone_past_end_key_ramps_and_stops_at_the_duration() {
         .expect("the head ramp");
     assert_eq!(pass.start, Seconds::from_integer(0));
     assert_eq!(pass.end, Seconds::from_integer(4));
+    assert_eq!(pass.render_start, Seconds::from_integer(0));
     assert_eq!(pass.render_end, Seconds::from_integer(2));
     assert!((pass.window_at(Seconds::from_integer(1)).x - 20.0).abs() < 1e-9);
     assert!((pass.window_at(Seconds::from_integer(2)).x - 40.0).abs() < 1e-9);

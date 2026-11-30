@@ -19,6 +19,7 @@ fn effects_panel_drops_the_selected_row_and_undo_restores_it() {
         w: 100.0 - 10.0 - 10.0,
         h: 100.0 - 0.0 - 0.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     };
     set_effects(&mut app, 1, vec![scale.clone(), crop.clone()]);
 
@@ -73,6 +74,7 @@ fn effects_panel_digits_open_a_row() {
                 w: 100.0 - 10.0 - 0.0,
                 h: 100.0 - 0.0 - 0.0,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             },
             Effect::Eq {
                 brightness: 0.0,
@@ -188,6 +190,7 @@ fn effects_panel_form_takes_values_and_exits() {
             w: 90.0,
             h: 90.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         })
     );
 }
@@ -248,6 +251,7 @@ fn effect_form_letters_jump_and_tab_moves() {
             w: 100.0,
             h: 12.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         })
     );
 }
@@ -440,6 +444,7 @@ fn selecting_an_effect_opens_it_for_editing() {
         w: 100.0 - 30.0 - 0.0,
         h: 100.0 - 0.0 - 0.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     };
     set_effects(&mut app, 1, vec![old.clone()]);
     handle_key(&mut app, &fake, key('x'));
@@ -465,6 +470,7 @@ fn selecting_an_effect_opens_it_for_editing() {
             w: 10.0,
             h: 100.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         }]
     );
     assert!(app.message.starts_with("edit crop"), "{}", app.message);
@@ -542,6 +548,7 @@ fn the_edit_form_shows_the_old_value_beside_a_blank_input() {
         w: 100.0 - 30.0 - 0.0,
         h: 100.0 - 0.0 - 0.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     };
     app.mode = Mode::Fx(FxState {
         clip: 1,
@@ -577,6 +584,7 @@ fn adding_an_existing_kind_opens_it_for_editing() {
             w: 100.0 - 30.0 - 0.0,
             h: 100.0 - 0.0 - 0.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         }],
     );
     handle_key(&mut app, &fake, key('x'));
@@ -599,6 +607,7 @@ fn adding_an_existing_kind_opens_it_for_editing() {
             w: 10.0,
             h: 100.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         }],
         "still one crop row"
     );
@@ -622,6 +631,7 @@ fn an_existing_duplicate_edits_the_selected_row() {
                 w: 100.0 - 10.0 - 0.0,
                 h: 100.0 - 0.0 - 0.0,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             },
             Effect::Crop {
                 x: 20.0,
@@ -629,6 +639,7 @@ fn an_existing_duplicate_edits_the_selected_row() {
                 w: 100.0 - 20.0 - 0.0,
                 h: 100.0 - 0.0 - 0.0,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             },
         ],
     );
@@ -660,6 +671,7 @@ fn the_effects_panel_shows_rows_or_an_empty_hint() {
                 w: 100.0 - 10.0 - 10.0,
                 h: 100.0 - 10.0 - 10.0,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             },
             nle_core::timeline::Effect::Eq {
                 brightness: 0.1,
@@ -763,6 +775,7 @@ fn moving_a_full_width_crop_shrinks_it_to_the_edge() {
             w: 100.0,
             h: 100.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         }],
     );
 
@@ -786,6 +799,7 @@ fn moving_a_full_width_crop_shrinks_it_to_the_edge() {
             w: 90.0,
             h: 100.0,
             keys: Vec::new(),
+            origin: Seconds::from_integer(0),
         }],
         "a blank width shrinks to the edge"
     );
@@ -813,6 +827,7 @@ fn a_keyed_crop_refuses_the_static_edit_form() {
                 w: 90.0,
                 h: 100.0,
             }],
+            origin: Seconds::from_integer(0),
         }],
     );
 

@@ -157,6 +157,7 @@ pub(super) fn compile_single_video(project: &Project) -> Result<ExportPlan, Comp
                         (w, h),
                         false,
                         &fps_s,
+                        fps,
                         &format!("v{i}"),
                     )?);
                 } else {
@@ -398,6 +399,7 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
                                 (w, h),
                                 true,
                                 &fps_s,
+                                fps,
                                 &format!("v{ti}_{idx}"),
                             )?);
                         } else {

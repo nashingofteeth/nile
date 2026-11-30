@@ -19,6 +19,7 @@ fn a_transition_side_follows_its_neighbours_effects() {
         w: 100.0 - 10.0 - 10.0,
         h: 100.0 - 0.0 - 0.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     };
     let mut p = clip_pair(); // C1 0..3, C2 3..6
     for seg in &mut p.timeline.video_track_mut().unwrap().segments {
@@ -110,6 +111,7 @@ fn splitting_a_keyed_clip_rebases_the_right_half() {
                     h: 50.0,
                 },
             ],
+            origin: Seconds::from_integer(0),
         }];
     }
     let mut h = History::default();
@@ -131,20 +133,27 @@ fn splitting_a_keyed_clip_rebases_the_right_half() {
         .window_at(Seconds::new(7, 5));
     assert_eq!(left_at.x, 45.0, "the left half renders the original ramp");
 
-    let Effect::Crop { keys, .. } = &right.effects[0] else {
+    let Effect::Crop { keys, origin, .. } = &right.effects[0] else {
         panic!("crop");
     };
-    assert_eq!(keys.len(), 1, "the left key does not survive the split");
-    assert_eq!(keys[0].at, Seconds::from_integer(0));
-    assert_eq!(keys[0].x, 50.0, "the right half starts at the cut value");
-    assert_eq!(keys[0].w, 50.0);
+    assert_eq!(
+        *origin,
+        Seconds::new(3, 2),
+        "the right half advances the origin to the cut"
+    );
+    assert_eq!(keys.len(), 2, "the authored keys survive the split");
+    assert_eq!(keys[0].at, Seconds::new(1, 2));
+    assert_eq!(keys[1].at, Seconds::new(3, 2));
     let left_end = crop_passes(&left.effects[0], left.duration())
         .last()
         .expect("the left half keeps its final pass")
         .window_at(left.duration());
+    let right_head = right.effects[0]
+        .crop_window_at(Seconds::from_integer(0), right.duration())
+        .expect("the right crop samples its head");
     assert_eq!(
         (left_end.x, left_end.y),
-        (keys[0].x, keys[0].y),
+        (right_head.x, right_head.y),
         "both halves meet at the same cut window"
     );
 }
@@ -174,6 +183,7 @@ fn splitting_between_keys_keeps_the_left_keys_and_meets_at_the_cut() {
                     h: 50.0,
                 },
             ],
+            origin: Seconds::from_integer(0),
         }];
     }
     let mut h = History::default();
@@ -201,14 +211,27 @@ fn splitting_between_keys_keeps_the_left_keys_and_meets_at_the_cut() {
         left_end.x, 25.0,
         "the shortened pass samples the authored ramp at the cut"
     );
-    let Effect::Crop { keys, .. } = &right.effects[0] else {
+    let Effect::Crop { keys, origin, .. } = &right.effects[0] else {
         panic!("crop");
     };
-    assert_eq!(keys[0].x, 25.0, "the right half re-bases to the same cut");
+    assert_eq!(
+        *origin,
+        Seconds::from_integer(1),
+        "the origin moves to the cut"
+    );
+    assert_eq!(keys.len(), 2, "the authored keys are untouched");
+    assert_eq!(
+        right.effects[0]
+            .crop_window_at(Seconds::from_integer(0), right.duration())
+            .expect("the right crop samples its head")
+            .x,
+        25.0,
+        "the right half starts on the same authored value"
+    );
 }
 
 #[test]
-fn trimming_the_head_clamps_a_rebased_key_into_the_frame() {
+fn trimming_the_head_keeps_the_authored_keys_valid() {
     let mut p = clip_pair();
     if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
         c.effects = vec![Effect::Crop {
@@ -232,6 +255,7 @@ fn trimming_the_head_clamps_a_rebased_key_into_the_frame() {
                     h: 50.0,
                 },
             ],
+            origin: Seconds::from_integer(0),
         }];
     }
     let mut h = History::default();
@@ -251,18 +275,21 @@ fn trimming_the_head_clamps_a_rebased_key_into_the_frame() {
             _ => None,
         })
         .expect("trimmed clip");
-    let Effect::Crop { keys, .. } = &clip.effects[0] else {
+    let Effect::Crop { keys, origin, .. } = &clip.effects[0] else {
         panic!("crop");
     };
-    assert_eq!(keys[0].at, Seconds::from_integer(0));
-    assert!(
-        keys[0].x + keys[0].w <= 100.0 && keys[0].y + keys[0].h <= 100.0,
-        "the rebased head is clamped into the frame: {keys:?}"
+    assert_eq!(
+        *origin,
+        Seconds::new(3, 2),
+        "the trimmed head is an origin, not a rewritten key"
     );
+    assert_eq!(keys.len(), 2, "the authored keys are untouched");
+    assert_eq!(keys[0].at, Seconds::from_integer(1));
+    assert_eq!(keys[1].at, Seconds::from_integer(2));
     assert_eq!(
         clip.effects[0].validation_error(),
         None,
-        "the saved key is valid"
+        "kept keys stay valid"
     );
 }
 
@@ -292,6 +319,7 @@ fn inserting_into_a_keyed_clip_cuts_both_remainders() {
                     h: 50.0,
                 },
             ],
+            origin: Seconds::from_integer(0),
         }];
     }
     let payload = [Segment::Gap(Gap {
@@ -313,11 +341,23 @@ fn inserting_into_a_keyed_clip_cuts_both_remainders() {
         .expect("left half keeps its final pass")
         .window_at(Seconds::new(19, 10));
     assert_eq!(left_at.x, 23.75, "the left half keeps the original ramp");
-    let Effect::Crop { keys, .. } = &right.effects[0] else {
+    let Effect::Crop { keys, origin, .. } = &right.effects[0] else {
         panic!("crop");
     };
-    assert_eq!(keys[0].at, Seconds::from_integer(0));
-    assert_eq!(keys[0].x, 25.0, "the insert right head samples the cut");
+    assert_eq!(
+        *origin,
+        Seconds::from_integer(2),
+        "the origin moves to the cut"
+    );
+    assert_eq!(keys.len(), 2, "the authored keys survive the insert");
+    assert_eq!(
+        right.effects[0]
+            .crop_window_at(Seconds::from_integer(0), right.duration())
+            .expect("the right crop samples its head")
+            .x,
+        25.0,
+        "the right half starts on the cut window"
+    );
 }
 
 #[test]
@@ -346,6 +386,7 @@ fn trimming_the_tail_cuts_the_animation_instead_of_compressing_it() {
                     h: 50.0,
                 },
             ],
+            origin: Seconds::from_integer(0),
         }];
     }
     let mut h = History::default();
@@ -373,7 +414,7 @@ fn trimming_the_tail_cuts_the_animation_instead_of_compressing_it() {
 }
 
 #[test]
-fn trimming_the_head_rebases_crop_keys() {
+fn trimming_the_head_moves_the_origin_not_the_keys() {
     let mut p = clip_pair();
     if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
         c.effects = vec![Effect::Crop {
@@ -397,6 +438,7 @@ fn trimming_the_head_rebases_crop_keys() {
                     h: 50.0,
                 },
             ],
+            origin: Seconds::from_integer(0),
         }];
     }
     let mut h = History::default();
@@ -413,13 +455,14 @@ fn trimming_the_head_rebases_crop_keys() {
             _ => None,
         })
         .expect("trimmed clip");
-    let Effect::Crop { keys, .. } = &clip.effects[0] else {
+    let Effect::Crop { keys, origin, .. } = &clip.effects[0] else {
         panic!("crop");
     };
-    assert_eq!(keys[0].at, Seconds::from_integer(0));
-    assert_eq!(keys[1].at, Seconds::new(1, 2));
-    assert_eq!(keys[2].at, Seconds::new(3, 2));
-    assert_eq!(keys[2].x, 50.0);
+    assert_eq!(*origin, Seconds::new(1, 2), "the origin moves to the trim");
+    assert_eq!(keys.len(), 2, "no key is inserted or shifted");
+    assert_eq!(keys[0].at, Seconds::from_integer(1));
+    assert_eq!(keys[1].at, Seconds::from_integer(2));
+    assert_eq!(keys[1].x, 50.0);
 }
 
 #[test]
@@ -437,6 +480,7 @@ fn a_keyed_crop_is_exclusive_and_survives_static_edits() {
             w: 90.0,
             h: 100.0,
         }],
+        origin: Seconds::from_integer(0),
     };
     if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
         c.effects = vec![keyed.clone()];
@@ -466,6 +510,7 @@ fn a_keyed_crop_is_exclusive_and_survives_static_edits() {
                 w: 80.0,
                 h: 100.0,
                 keys: Vec::new(),
+                origin: Seconds::from_integer(0),
             }
         ),
         Err(EditError::CropKeysWouldBeLost)
@@ -636,6 +681,7 @@ fn adding_the_same_kind_replaces_the_previous_one() {
         w: 100.0 - 10.0 - 0.0,
         h: 100.0 - 0.0 - 0.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     };
     let second = Effect::Crop {
         x: 30.0,
@@ -643,6 +689,7 @@ fn adding_the_same_kind_replaces_the_previous_one() {
         w: 100.0 - 30.0 - 0.0,
         h: 100.0 - 0.0 - 0.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     };
     for effect in [eq.clone(), first.clone()] {
         let batch = add_effect(&p, 1, effect).unwrap();
@@ -678,6 +725,7 @@ fn effects_can_be_removed_and_cleared() {
         w: 100.0 - 10.0 - 10.0,
         h: 100.0 - 0.0 - 0.0,
         keys: Vec::new(),
+        origin: Seconds::from_integer(0),
     };
 
     let mut p = fixture();
