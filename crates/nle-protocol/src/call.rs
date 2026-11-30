@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
-    Action, Annotation, AudioSettings, CanvasPreset, CheckReport, Fit, Project, ProjectDiff,
-    Seconds, Sequence, VideoSettings,
+    Action, Annotation, AudioSettings, CanvasPreset, CheckReport, Fit, HistoryEntry, Project,
+    ProjectDiff, Seconds, Sequence, VideoSettings,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -84,6 +84,12 @@ wire_catalog! {
             /// The revision the caller redoes from (the CAS token).
             base_revision: u64,
         } = "redo";
+        /// The undo/redo log for a sequence; a read that changes nothing.
+        HistoryList {
+            /// The sequence to inspect; absent means the active one.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            sequence: Option<u32>,
+        } = "history.list";
         /// Every sequence in the project, with the active id.
         SequenceList = "sequence.list";
         /// Switch the active sequence (session state, like the playhead).
@@ -394,6 +400,8 @@ pub enum Reply {
     Jobs(JobList),
     /// The terminal jobs a prune pass removed.
     Pruned(JobPruneReply),
+    /// One sequence's read-only undo/redo log.
+    History(HistoryList),
 }
 
 impl Reply {
@@ -416,6 +424,7 @@ impl Reply {
             Reply::Job(_) => "job",
             Reply::Jobs(_) => "jobs",
             Reply::Pruned(_) => "pruned",
+            Reply::History(_) => "history",
         }
     }
 
@@ -474,6 +483,8 @@ impl Reply {
                 .map_err(|e| RpcError::internal(format!("job list is not serializable: {e}"))),
             (Reply::Pruned(pruned), Call::JobPrune { .. }) => serde_json::to_value(pruned)
                 .map_err(|e| RpcError::internal(format!("prune reply is not serializable: {e}"))),
+            (Reply::History(list), Call::HistoryList { .. }) => serde_json::to_value(list)
+                .map_err(|e| RpcError::internal(format!("history reply is not serializable: {e}"))),
             (
                 Reply::Outcome(outcome),
                 Call::ActionApply { .. } | Call::Undo { .. } | Call::Redo { .. },
@@ -516,6 +527,7 @@ impl Reply {
             | Call::JobRemove { .. } => serde_json::from_value(result).map(Reply::Job),
             Call::JobList => serde_json::from_value(result).map(Reply::Jobs),
             Call::JobPrune { .. } => serde_json::from_value(result).map(Reply::Pruned),
+            Call::HistoryList { .. } => serde_json::from_value(result).map(Reply::History),
             Call::ActionApply { .. } | Call::Undo { .. } | Call::Redo { .. } => {
                 serde_json::from_value(result).map(Reply::Outcome)
             }
@@ -553,6 +565,19 @@ pub struct AnnotationList {
     pub sequence: u32,
     /// Every annotation on that sequence, in project order.
     pub annotations: Vec<Annotation>,
+}
+
+/// One sequence's undo/redo log, as `history.list` reports it. Entries are
+/// newest applied first, then the redo stack in redo order; `depth` is the
+/// number still applied.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryList {
+    /// The sequence the log belongs to.
+    pub sequence: u32,
+    /// The applied stack's depth (entries that undo would step through).
+    pub depth: u64,
+    /// Every applied entry, then every redo entry.
+    pub entries: Vec<HistoryEntry>,
 }
 
 /// The content address returned by `analysis.add`.

@@ -25,6 +25,7 @@ pub(crate) mod analysis;
 pub(crate) mod check;
 pub(crate) mod detect;
 pub(crate) mod export;
+pub(crate) mod history;
 pub(crate) mod import;
 pub(crate) mod job;
 pub(crate) mod media;

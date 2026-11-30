@@ -1,0 +1,108 @@
+//! Behaviour: `nile history` reads the sidecar log of one sequence.
+//!
+//! Every edit is a real CLI action, so the sidecar is the one the TUI and
+//! server write; no fixture pokes at `HistoryEntry` directly.
+
+mod common;
+
+use common::*;
+use serde_json::Value;
+
+#[test]
+fn an_untouched_sequence_has_no_history() {
+    let s = Sandbox::new();
+    s.base();
+    assert_eq!(s.ok(&["history"]), "no history for sequence #1\n");
+}
+
+#[test]
+fn history_lists_applied_edits_newest_first_then_redos() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["split", "--at", "1"]);
+    s.ok(&["trim-in", "--at", "0.5"]);
+
+    let out = s.ok(&["history"]);
+    assert!(out.contains("#1 done"), "{out}");
+    assert!(out.contains("#2 done"), "{out}");
+    assert!(out.contains("human"), "{out}");
+    assert!(out.contains("frame "), "{out}");
+    assert!(!out.contains("── now ──"), "nothing is undone yet:\n{out}");
+
+    s.ok(&["undo"]);
+    let out = s.ok(&["history"]);
+    assert!(
+        out.contains("── now ──"),
+        "the redo divider appears:\n{out}"
+    );
+    assert!(out.contains("#1 redo"), "{out}");
+    assert!(out.contains("#1 done"), "{out}");
+    // The divider sits before the redo half, not between the applied rows.
+    let divider = out.find("── now ──").expect("divider");
+    let done = out.find("#1 done").expect("applied row");
+    let redo = out.find("#1 redo").expect("redo row");
+    assert!(done < divider && divider < redo, "{out}");
+}
+
+#[test]
+fn history_json_is_the_wire_shape() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["split", "--at", "1"]);
+    s.ok(&["trim-in", "--at", "0.5"]);
+    s.ok(&["undo"]);
+
+    let json: Value = serde_json::from_str(&s.ok(&["history", "--json"])).expect("history json");
+    assert_eq!(json["sequence"], 1);
+    assert_eq!(json["depth"], 1);
+    let entries = json["entries"].as_array().expect("entries");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["state"], "done");
+    assert_eq!(entries[0]["position"], 1);
+    assert_eq!(entries[1]["state"], "undone");
+    assert_eq!(entries[1]["position"], 1);
+    assert_eq!(entries[0]["provenance"]["actor"], "Human");
+    assert!(entries[0]["provenance"]["at"].as_u64().unwrap() > 0);
+    assert!(entries[0]["desc"].is_string());
+}
+
+#[test]
+fn history_limit_keeps_the_newest_entries() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["split", "--at", "1"]);
+    s.ok(&["split", "--at", "3"]);
+    s.ok(&["trim-in", "--at", "0.5"]);
+
+    let out = s.ok(&["history", "--limit", "1"]);
+    assert!(out.contains("#1 done"), "{out}");
+    assert!(!out.contains("#2 done"), "older rows are truncated:\n{out}");
+
+    let json: Value =
+        serde_json::from_str(&s.ok(&["history", "--json", "--limit", "2"])).expect("json");
+    assert_eq!(json["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(json["depth"], 3, "depth still reports the whole stack");
+}
+
+#[test]
+fn history_sequence_reads_a_stack_without_switching() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["split", "--at", "1"]);
+    s.ok(&["sequence", "add", "Second", "--fps", "30/1"]);
+    s.ok(&["sequence", "use", "2"]);
+
+    let second = s.ok(&["history"]);
+    assert_eq!(second, "no history for sequence #2\n");
+    let first = s.ok(&["history", "--sequence", "1"]);
+    assert!(first.contains("#1 done"), "{first}");
+    let listing = s.ok(&["sequence", "ls"]);
+    assert!(
+        listing.contains("* #2"),
+        "reading a history does not switch the active sequence:\n{listing}"
+    );
+    assert!(
+        s.err(&["history", "--sequence", "99"])
+            .contains("no sequence #99")
+    );
+}

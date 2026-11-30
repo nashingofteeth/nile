@@ -34,6 +34,7 @@ mod analysis;
 
 // `say!`/`say_err!` are imported by path via `pub(crate) use`; order is irrelevant.
 mod cmd;
+mod history_view;
 mod jobs;
 mod mcp;
 mod serve;
@@ -86,6 +87,7 @@ use nle_ffmpeg::RawProbe;
 use cmd::check::cmd_annotation_check;
 use cmd::detect::{DetectArgs, cmd_detect_edits};
 use cmd::export::{ExportOptions, cmd_export};
+use cmd::history::cmd_history;
 use cmd::import::{EdlImport, OtioImport, cmd_import, cmd_import_edl, cmd_import_otio};
 use cmd::media::{cmd_probe, cmd_trim};
 #[cfg(feature = "tui")]
@@ -173,6 +175,11 @@ fn main() -> Result<()> {
             maps,
             sequence,
         } => return cmd_show(&project, *json, *maps, *sequence),
+        Cmd::History {
+            json,
+            sequence,
+            limit,
+        } => return cmd_history(&project, *json, *sequence, *limit),
         Cmd::Seek { at } => return cmd_seek(&project, at.as_deref()),
         Cmd::Track {
             action: TrackCmd::Ls,

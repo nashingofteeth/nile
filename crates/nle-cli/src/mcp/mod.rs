@@ -328,7 +328,8 @@ fn reply_revision(reply: &Reply) -> Option<u64> {
         | Reply::Checks(_)
         | Reply::Analysis(_)
         | Reply::Job(_)
-        | Reply::Pruned(_) => None,
+        | Reply::Pruned(_)
+        | Reply::History(_) => None,
     }
 }
 
