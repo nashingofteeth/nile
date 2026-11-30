@@ -30,4 +30,5 @@ fn load(path: &Path) -> History {
 mod annotations;
 mod assets;
 mod edits;
+mod log;
 mod sidecar;
