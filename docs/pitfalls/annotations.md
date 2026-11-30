@@ -166,3 +166,9 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   point anchor, a missing/corrupt transcript, an absent/silent asset, or a
   transcript asset outside the span is unverifiable. Without a hash, the same
   check is audio coverage.
+
+- **A non-stretch fit is outside the source mapping.** `cover`/`contain` are
+  applied to the rendered layer after `subject-in-frame`/`work-in-frame` map
+  the source; `cover` can crop a subject the check still sees in the source.
+  Treat those checks as unverifiable under a non-stretch sequence fit until
+  fit is modeled in the CV mapping.
