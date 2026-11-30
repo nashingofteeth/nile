@@ -58,6 +58,7 @@ pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
         Segment::Clip(c) => {
             !c.effects.is_empty()
                 || c.speed != Seconds::from_integer(1)
+                || project.fit != nle_core::Fit::Stretch
                 || off_geometry(project, c.asset)
         }
         Segment::Transition(_) => true,

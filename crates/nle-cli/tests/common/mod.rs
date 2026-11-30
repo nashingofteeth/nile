@@ -831,3 +831,36 @@ impl Drop for Serve {
         }
     }
 }
+
+/// One RGB pixel from `frame` of `file` in `sandbox` (a solid-colour fixture
+/// makes the fit modes observable without a reference render).
+pub fn pixel_at(sandbox: &Sandbox, file: &str, frame: i64, x: u32, y: u32) -> [u8; 3] {
+    // yuv420 needs even crop dimensions, so take a 2x2 block and read its
+    // top-left pixel; the callers sample even coordinates.
+    let (x, y) = (x & !1, y & !1);
+    let filter = format!("crop=2:2:{x}:{y},select=eq(n\\,{frame}),format=rgb24");
+    let out = Command::new("ffmpeg")
+        .current_dir(sandbox.path())
+        .args([
+            "-v",
+            "error",
+            "-i",
+            file,
+            "-vf",
+            &filter,
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "pixel read failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stdout.len() >= 3, "no pixel decoded");
+    [out.stdout[0], out.stdout[1], out.stdout[2]]
+}

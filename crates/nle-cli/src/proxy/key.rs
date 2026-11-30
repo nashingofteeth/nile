@@ -26,6 +26,8 @@ pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u6
     // …and so does the sequence's audio post (`loudnorm`, `afade`), which the
     // export chain applies to this render after the mix.
     project.audio.hash(&mut hasher);
+    // …and the sequence fit, which changes the clip's scale/pad/crop.
+    project.fit.hash(&mut hasher);
     let mut assets: Vec<u32> = Vec::new();
     match seg {
         Segment::Clip(c) => assets.push(c.asset),
