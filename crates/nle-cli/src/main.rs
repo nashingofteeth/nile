@@ -211,6 +211,7 @@ fn main() -> Result<()> {
                     window,
                     sample_rate,
                     channels,
+                    analyzer,
                 },
         } => {
             return cmd::analysis::cmd_analyze_audio(
@@ -222,6 +223,7 @@ fn main() -> Result<()> {
                     window: window.as_deref(),
                     sample_rate: *sample_rate,
                     channels: *channels,
+                    analyzer: analyzer.as_deref(),
                 },
             );
         }

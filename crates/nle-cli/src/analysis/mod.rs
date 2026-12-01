@@ -217,11 +217,16 @@ impl SidecarError {
 }
 
 mod host;
+mod run;
 mod sidecar;
 mod tasks;
 mod wire;
 
 pub(crate) use host::{StageDir, check_sample_budget, prune, run_sidecar, sample_cache_dir};
+pub(crate) use run::{
+    AnalysisSource, audio_spec, confidence_floor, frame_spec, is_request_error, normalize_labels,
+    run_audio, run_frames,
+};
 pub(crate) use sidecar::run_analyzer;
 
 #[cfg(test)]
