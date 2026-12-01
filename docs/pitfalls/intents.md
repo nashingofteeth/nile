@@ -11,18 +11,29 @@ methods.
   ≤256 actions per intent, artifact paths relative to the expert workspace and
   free of `..`. Validate on load.
 - **Sequence first, then actions.** `IntentSequence::Create|Derive` runs before
-  the action batch; the resulting sequence is the batch target, and the whole
-  apply is one CAS/undo step. Sequence operations stay out of the `Action`
-  catalog.
+  the action batch; the resulting sequence is the batch target and becomes
+  active. The actions and expectations are grouped as one undo entry
+  (`Document::apply_intent`); sequence creation is a `sequence.add`-style
+  model write, not an undoable one, so undo leaves the new sequence in place.
+  Sequence operations stay out of the `Action` catalog.
 - **Apply needs approval or a skip.** A new intent is `Proposed`; `approve`
   accepts only `Actor::Human`; `skip` accepts a human when the policy allows
   it, or a matching `Actor::Policy(id)` whose policy exists and names the same
   expert. An `Agent` may propose only. `apply` refuses while neither is true.
+- **Apply is CAS on two tokens.** The request's `base_revision` and the
+  intent's own build baseline must both equal the live revision; a mismatch is
+  `-32001` naming `expected`/`actual`. Marking the store `applied` happens
+  after the project save succeeds; a store failure after that save is the
+  documented residual (the project moved, the review did not).
 - **Approval policy** is `.nile/<stem>/approval.json` (version 1):
   `default_required`, `skip_by` (`human`/`policy`) and named policies. No file
   means: required, both skip actors allowed, no named policies.
-- **Trust model.** Approve/skip carry a `by` claim; this is a single-user
-  workflow gate, not an authenticated sandbox. MCP exposes intent list/get
-  only, never approve/skip.
-- **Provenance** is the only expert identity nile sees: the proposing actor is
-  `Agent("<name>/<version>")`; applying records the acting actor in history.
+- **Trust model.** Approve/skip/reject carry a `by` claim; this is a
+  single-user workflow gate, not an authenticated sandbox. MCP exposes no
+  approve/skip/reject/apply tool.
+- **Provenance** is the only expert identity nile sees: the server builds the
+  proposing actor as `Agent("<name>/<version>")` from `intent.propose`; apply
+  records the acting actor in history.
+- **The panel reviews; the CLI applies.** `:intent` lists and writes only the
+  store (approve/skip/reject). `nile intent apply` owns the project write so a
+  review key cannot change the timeline by accident.

@@ -12,8 +12,10 @@ client/server, no async runtime. `nile serve` implements `Handler` on a
 `sequence.fit`,
 `media.list`, `media.add`, `playhead.set`,
 `annotation.list`, `annotation.check`, `analysis.add`, `analysis.detect`,
-`analysis.audio`, `analysis.list`, `analysis.get`, `job.submit`,
-`job.list`, `job.get`, `job.cancel`, `job.remove`, `job.prune`. The internal
+`analysis.audio`, `analysis.list`, `analysis.get`, `intent.list`, `intent.get`,
+`intent.propose`, `intent.preview`, `intent.approve`, `intent.skip`,
+`intent.reject`, `intent.apply`, `job.submit`, `job.list`, `job.get`,
+`job.cancel`, `job.remove`, `job.prune`. The internal
 `wire_catalog!` macro
 (`crates/nle-protocol/src/catalog.rs`) is the single source: it generates the
 enum, `method()`, and `METHODS`/`EVENTS`. Add a
@@ -247,6 +249,47 @@ it, and then samples and runs the child; a slow detector cannot stall a second
 connection's `project.show`. A poisoned handler still serves analysis reads
 and runs (they touch `analysis/`, never the project model); it stays read-only
 for project writes.
+
+## Intents
+
+`intent.list {sequence?}` and `intent.get {id}` read the store beside the
+project; `intent.list` filters on the recorded target sequence and both are
+plain reads (no revision bump, save, history entry or event).
+`intent.propose {expert, expert_version, sequence, title, brief?, scope?,
+sequence_plan?, payload?, actions?, expectations?, artifacts?, base_revision}`
+stores a `Proposed` intent. The server constructs
+`Actor::Agent("<expert>/<version>")` from the request — never from a client
+string — and takes `default_required` from `.nile/<stem>/approval.json`.
+Propose, approve, skip and reject never move the project revision.
+
+`intent.approve {id, by}`, `intent.skip {id, by, policy?, reason?}` and
+`intent.reject {id, by, reason?}` carry a **trust-based** `by` claim. This is a
+single-user workflow gate, not authentication: `Agent` is refused for all
+three, a human may approve/reject (and skip when the policy's `skip_by` allows
+it), and a `Policy(id)` skip needs a configured policy whose `expert` matches.
+The refusal is invalid params (`-32602`), like any rejected request.
+
+`intent.preview {id}` simulates the sequence plan, action batch and
+expectations on a clone and returns the same `preview` shape as
+`action.preview` (outcome + `diff` + `warnings`); it writes nothing. A plan
+whose action batch cannot simulate refuses with its typed error.
+
+`intent.apply {id, base_revision}` is the only project write. Both the request
+token and the intent's own `base_revision` must equal the live revision; either
+mismatch is `-32001` with `{expected, actual}`. The intent must be approved or
+skipped (`may_apply`), then the sequence plan (`create`/`derive`) runs first,
+its new sequence becomes the target, and the actions plus expectations form
+one undo entry on that sequence's stack. Sequence creation itself is not
+undoable anywhere in nile, so one undo reverses the actions and expectations
+while leaving the created sequence. Apply bumps the revision, saves project
+and history, emits `project.changed` (and `sequence.changed` when a plan ran,
+plus `playhead` when the cursor moved), and only then marks the intent
+`applied` in the store. If that final store write fails, the project is
+already saved: re-applying would duplicate the edit, so the server reports an
+internal error and leaves the review to a person.
+
+Additive, so `PROTOCOL_VERSION` stays 5. MCP deliberately exposes no
+approve/skip/reject/apply intent tool.
 
 ## Jobs
 
@@ -540,6 +583,10 @@ render or flip a crashed `running` record. Submit/cancel/remove/prune and live
 job events are deferred.
 
 ## Tests
+
+`crates/nle-cli/tests/serve_intent.rs` pins the intent lifecycle over stdio:
+propose/preview/approve/skip/reject/apply, agent refusals, both CAS tokens,
+the one-undo batch, the expectation annotation and the CLI's apply path.
 
 `crates/nle-cli/tests/mcp.rs` scripts `nile mcp` on a synthetic two-sequence
 project: initialize, tools/list, every tool, a sequence switch whose following
