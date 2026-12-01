@@ -10,7 +10,7 @@
 use nle_core::Seconds;
 use nle_core::format_seconds;
 use nle_core::project::Fit;
-use nle_core::timeline::{Clip, Effect, crop_passes, window_size_pixels};
+use nle_core::timeline::{Clip, Ease, Effect, crop_passes, window_size_pixels};
 
 use super::CompileError;
 use super::filter::{fit_chain, video_setpts};
@@ -39,6 +39,7 @@ pub(super) fn keyed_crop(clip: &Clip) -> Option<&Effect> {
 /// rendered frame is pinned exactly like the window the model writes back and
 /// the CV checks sample (both run `clamp_crop_window`; a raw `crop_passes`
 /// window is *not* the rendered one).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn move_expr(
     a: f64,
     b: f64,
@@ -47,45 +48,123 @@ pub(super) fn move_expr(
     fps: Seconds,
     cap: f64,
     frame: &str,
+    ease: Ease,
 ) -> String {
-    let linear = if a == b {
+    let expression = if a == b {
         a.to_string()
     } else if let Some((per_frame, constant, denominator)) = frame_ratio(span, offset, fps) {
-        // Convex form: `((D - (n*P + C))*a + (n*P + C)*b) / D`.
-        // Multiplying before dividing keeps exact half-pixel authors on the
-        // correct side of `round`, unlike `a + (b - a)*t/span`.
-        if per_frame == 1 && constant == 0 {
-            format!("(({denominator}-{frame})*{a}+{frame}*{b})/{denominator}")
-        } else if per_frame == 1 {
-            format!(
-                "(({denominator}-({frame}+{constant}))*{a}\
-                 +({frame}+{constant})*{b})/{denominator}"
-            )
-        } else if constant == 0 {
-            format!(
-                "(({denominator}-{frame}*{per_frame})*{a}\
-                 +{frame}*{per_frame}*{b})/{denominator}"
-            )
-        } else {
-            format!(
-                "(({denominator}-({frame}*{per_frame}+{constant}))*{a}\
-                 +({frame}*{per_frame}+{constant})*{b})/{denominator}"
-            )
-        }
+        eased_move(a, b, per_frame, constant, denominator, frame, span, ease)
     } else {
         // An in-memory effect with an extreme rational time: keep the exact
         // time-domain spelling as a last resort.
-        format!("{a}+({b}-{a})*t/{}", format_seconds(&span))
+        time_move(a, b, span, ease)
     };
     // Round to nearest before the crop filter truncates, for both the raw
     // ramp and the clamped cap.
-    let raw = format!("round({linear})");
+    let raw = format!("round({expression})");
     if b <= cap {
         raw
     } else {
         // The comma is a filter separator inside a filter-graph value, so it
         // needs its own backslash; the graph quote is not enough.
         format!("min({raw}\\,round({cap}))")
+    }
+}
+
+/// The convex frame-lattice expression: `t = (n*P + C) / D`.
+///
+/// Linear keeps the historical spelling byte-identical. Smoothstep expands
+/// `t*t*(3-2t)` into the same integer coefficients, so a cut pass evaluates
+/// the authored line at the same frame; it falls back to the time-domain form
+/// if cubing the denominator would overflow the exact rational helper.
+#[allow(clippy::too_many_arguments)]
+fn eased_move(
+    a: f64,
+    b: f64,
+    per_frame: i128,
+    constant: i128,
+    denominator: i128,
+    frame: &str,
+    span: Seconds,
+    ease: Ease,
+) -> String {
+    match ease {
+        Ease::Linear => linear_move(a, b, per_frame, constant, denominator, frame),
+        Ease::Smoothstep => smoothstep_move(a, b, per_frame, constant, denominator, frame)
+            .unwrap_or_else(|| time_move(a, b, span, ease)),
+    }
+}
+
+/// The historical linear expression. Keep this formatting byte-identical: the
+/// simple export and its pinned graph tests depend on it.
+fn linear_move(
+    a: f64,
+    b: f64,
+    per_frame: i128,
+    constant: i128,
+    denominator: i128,
+    frame: &str,
+) -> String {
+    // Convex form: `((D - (n*P + C))*a + (n*P + C)*b) / D`.
+    // Multiplying before dividing keeps exact half-pixel authors on the
+    // correct side of `round`, unlike `a + (b - a)*t/span`.
+    if per_frame == 1 && constant == 0 {
+        format!("(({denominator}-{frame})*{a}+{frame}*{b})/{denominator}")
+    } else if per_frame == 1 {
+        format!(
+            "(({denominator}-({frame}+{constant}))*{a}\
+             +({frame}+{constant})*{b})/{denominator}"
+        )
+    } else if constant == 0 {
+        format!(
+            "(({denominator}-{frame}*{per_frame})*{a}\
+             +{frame}*{per_frame}*{b})/{denominator}"
+        )
+    } else {
+        format!(
+            "(({denominator}-({frame}*{per_frame}+{constant}))*{a}\
+             +({frame}*{per_frame}+{constant})*{b})/{denominator}"
+        )
+    }
+}
+
+/// The smoothstep expression in the same convex frame-lattice form:
+/// `t*(t)*(3 - 2*t)` over `t = num/denominator` is
+/// `num*num*(3*denominator - 2*num) / denominator^3`.
+fn smoothstep_move(
+    a: f64,
+    b: f64,
+    per_frame: i128,
+    constant: i128,
+    denominator: i128,
+    frame: &str,
+) -> Option<String> {
+    let denominator3 = denominator.checked_pow(3)?;
+    let three_d = denominator.checked_mul(3)?;
+    let num = if per_frame == 1 && constant == 0 {
+        frame.to_string()
+    } else if per_frame == 1 {
+        format!("({frame}+{constant})")
+    } else if constant == 0 {
+        format!("{frame}*{per_frame}")
+    } else {
+        format!("({frame}*{per_frame}+{constant})")
+    };
+    let eased = format!("{num}*{num}*({three_d}-2*{num})");
+    Some(format!(
+        "(({denominator3}-{eased})*{a}+{eased}*{b})/{denominator3}"
+    ))
+}
+
+/// The exact time-domain spelling, used when the lattice coefficients would
+/// overflow. Smoothstep expands the same `t*t*(3-2t)` here too.
+fn time_move(a: f64, b: f64, span: Seconds, ease: Ease) -> String {
+    let span = format_seconds(&span);
+    match ease {
+        Ease::Linear => format!("{a}+({b}-{a})*t/{span}"),
+        Ease::Smoothstep => {
+            format!("{a}+({b}-{a})*(t/{span})*(t/{span})*(3-2*(t/{span}))")
+        }
     }
 }
 
@@ -186,12 +265,12 @@ pub(super) fn keyed_crop_video(
         // push the visible window off the canvas between here and there.
         let cap_x = (canvas.0 as f64 * (100.0 - pass.w) / 100.0).max(0.0);
         let cap_y = (canvas.1 as f64 * (100.0 - pass.h) / 100.0).max(0.0);
-        let xexpr = move_expr(px0, px1, span, offset, fps, cap_x, "n");
-        let yexpr = move_expr(py0, py1, span, offset, fps, cap_y, "n");
+        let xexpr = move_expr(px0, px1, span, offset, fps, cap_x, "n", pass.ease);
+        let yexpr = move_expr(py0, py1, span, offset, fps, cap_y, "n", pass.ease);
         // overlay counts its main input from 1; `crop` counts from 0. The
         // same authored frame is therefore `n-1` in the overlay domain.
-        let oxexpr = move_expr(px0, px1, span, offset, fps, cap_x, "(n-1)");
-        let oyexpr = move_expr(py0, py1, span, offset, fps, cap_y, "(n-1)");
+        let oxexpr = move_expr(px0, px1, span, offset, fps, cap_x, "(n-1)", pass.ease);
+        let oyexpr = move_expr(py0, py1, span, offset, fps, cap_y, "(n-1)", pass.ease);
         let c = format!("{label}_c{i}");
         let bg = format!("{label}_g{i}");
         let q = if n == 1 {
