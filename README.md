@@ -660,7 +660,7 @@ connections serialize their calls through one handler, except the analysis
 runs (they resolve under it and sample outside it, so a slow detector does not
 block other clients). Call `hello` first,
 then `project.show`, `timeline.edl`,
-`sequence.list|use|add|derive|audio`, `media.list|add`, `playhead.set`,
+`sequence.list|use|add|derive|regenerate|preset|fit|audio`, `media.list|add`, `playhead.set`,
 `annotation.list|check`, `analysis.add|detect|audio|list|get`,
 `action.preview`, `action.apply`, `undo`, `redo`, `history.list`, or the
 durable `job.submit|list|get|cancel|remove|prune`.

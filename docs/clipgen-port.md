@@ -245,18 +245,19 @@ fixture/CLI patterns.
 | `crates/nle-cli/src/serve/`, `jobs/` | Socket/lock, RPC handlers, job queue |
 | `crates/nle-cli/tests/behaviour_*.rs` | Fixture-backed end-to-end patterns |
 
-## 10. Handoff questions for `muta`
+## 11. Handoff questions for `muta`
 
 1. Where does the clipgen checkout live, and is its detector available on the
-   nile host? If not, the CV case is blocked on a local detector or a
-   server-side allowlist decision.
-2. Does the port need a crop/9x16 preset or regeneration, or is snapshot
-   `sequence derive` plus toolkit-added effects enough? Answer this before
-   starting the first code slice.
-3. Does it need batch submission/async events, or is a polling helper enough
-   for the initial cases?
+   nile host? The wire takes only an allowlist key (`NILE_ANALYZER_ALLOW`,
+   `bundled` always available); decide which keys the host configures.
+2. Does the port need a crop/9x16 preset, or is `sequence derive`/
+   `sequence regenerate` plus toolkit-added effects enough? Angle/crop policy
+   is toolkit-side; decide before the first code slice.
+3. Does the toolkit want a polling helper, or is `nile job watch` enough?
+   `nile job batch` exists; the wire still has no batch call and job events are
+   one-way notifications.
 4. Will the toolkit write only through `nile serve`, or also need CLI-only
    import/analysis on the same host? Keep one writer per project.
 
-If the answer to (2) is “preset/regeneration,” make that the next nile slice;
-do not build a parallel timeline in the toolkit.
+Compile plans and cases into nile actions/effects; do not build a parallel
+timeline in the toolkit.
