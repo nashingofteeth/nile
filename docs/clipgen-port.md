@@ -5,8 +5,10 @@ working on the other device (`muta`) when the `clip-generator` port resumes.
 It records the surface to build against, the gaps, and the decisions that
 should be made before writing a second engine.
 
-Baseline at the time of writing: `main` at `3d3cd03` (2026-11-27). Check the
-current tree and `git log` before relying on a hash.
+Baseline: `main` after the pre-port slices (ATEM import, analysis wire, crop
+easing) — project **24** / history **28**. The clipgen side is `e590b41`; the
+local checkout is `e1c02d0`, but `clipgen/edl.js` is unchanged between them.
+Check the current tree and `git log` before relying on a hash.
 
 ## 1. Ground rules
 
@@ -26,19 +28,21 @@ current tree and `git log` before relying on a hash.
   `scripts/check.sh` on `main` after each merge.
   Start with `git worktree add .worktrees/<slice> -b <slice> main`.
 - Read `AGENTS.md` and the relevant `docs/pitfalls/*.md` before touching an
-  area. `PLAN.md` changes need approval; README/docs can move with code.
+  area. `PLAN.md`, `README.md` and `docs/` move with the code; `AGENTS.md`
+  needs approval.
 
 ## 2. Current formats and versions
 
 | Contract | Version |
 |---|---|
-| `nile.json` / project | **19** |
-| Undo sidecar | **25** |
+| `nile.json` / project | **24** |
+| Undo sidecar | **28** |
 | JSON-RPC protocol (`nle-protocol`) | **5** |
 | Analysis sidecar (NDJSON, host↔analyzer) | **3** |
 | Packed sample format | **2** |
 | Analyzer product (`a1-…`) | **1** |
-| Render report | **1** |
+| Job record | **1** |
+| Render report | **2** |
 
 The project file is `nile.json` (or the directory default in
 `.nile/config.json`); state and caches live under `.nile/<stem>/`:
@@ -88,11 +92,12 @@ Reads do not need CAS.
 |---|---|
 | Project/read | `hello`, `project.show`, `timeline.edl`, `playhead.set` |
 | Edit | `action.preview`, `action.apply`, `undo`, `redo` |
-| Sequences | `sequence.list`, `sequence.use`, `sequence.add`, `sequence.derive`, `sequence.regenerate`, `sequence.audio` |
+| Sequences | `sequence.list`, `sequence.use`, `sequence.add`, `sequence.derive`, `sequence.regenerate`, `sequence.audio`, `sequence.preset`, `sequence.fit` |
 | Media | `media.list`, `media.add` (removal is the `AssetRm` action) |
 | Annotations/checks | `annotation.list`, `annotation.check` |
-| Transcripts | `analysis.add` |
-| Jobs | `job.submit|list|get|cancel|remove|prune` |
+| History | `history.list` (per-sequence undo/redo, actor + timestamp) |
+| Analysis | `analysis.add`, `analysis.detect`, `analysis.audio`, `analysis.list`, `analysis.get` |
+| Jobs | `job.submit|list|get|cancel|remove|prune` (no batch wire call; `nile job batch` loops submits) |
 
 `action.apply` takes a list of catalog actions and is one undo step. The
 `Action` enum (`crates/nle-core/src/action/mod.rs`) is the edit API and the
@@ -107,10 +112,12 @@ floats on the wire.
 ## 4. Events and jobs
 
 The server queues `project.changed`, `playhead`, `sequence.changed`,
-`job.progress` and `job.changed` notifications. They are **request-drained**:
-there is no async push. A client polls `job.get`/`job.list` or drains events
-with `Client::next_event`/`drain_buffered_events` during its own calls. The TUI
-does the same. Do not block waiting for an unsolicited notification.
+`job.progress` and `job.changed` notifications. `nile serve` now **pushes job
+events** to every live connection through a bounded per-connection writer;
+request-path events still ride the reply and are drained per call. `nile job
+watch` follows the push stream; a client that needs an event after a non-job
+call should still drain with `Client::next_event`/`drain_buffered_events`
+rather than block on an unsolicited notification.
 
 A job submit takes `{base_revision, output, sequence, export}`, snapshots the
 project, and returns a durable record. Output must be absolute. Rendering is
@@ -124,44 +131,54 @@ returned on the terminal event / record.
 
 | Clipgen concern | nile surface today | Status / gap |
 |---|---|---|
-| Live-show ingest | CLI `nile import`, `import-edl`, `import-otio`; protocol `media.add` | CLI-only for EDL/OTIO; protocol only pools already-known files. Append and audio-only EDL are landed. |
+| Live-show ingest | `nile import-atem`; CLI `nile import`, `import-edl`, `import-otio`; protocol `media.add` | ATEM JSON-lines is native (parts, source groups, optional manifest/audio). EDL/OTIO remain CLI-only; protocol only pools already-known files. Append and audio-only EDL are landed. |
 | Multi-cam/media groups | Model `MediaGroup`, import `--group`, time maps | Ready; group parts are logical recordings, not duplicate assets. |
 | Transcript mining | Protocol `analysis.add {asset, words}`; `t1-…` store | Ready. Words are exact source seconds; server validates asset/duration. |
-| Subject/CV mining | CLI `nile analysis detect --asset N --label … [--analyzer]`; `a1-…` product | **No protocol method.** Run the CLI locally, then name the product in an expectation. External detectors are absolute executables; no PATH/project-file detector. |
-| Audio mining | CLI `nile analysis analyze-audio`; `audio_levels` product | **No protocol method and no consumer check yet.** CLI-only. |
-| Angle/crop planning | Sequences, `sequence derive` snapshot, `AddEffect` crop/scale/offset, keyed crop, undo | Snapshot derive exists; no preset/regeneration policy. |
+| Subject/CV mining | `analysis.detect` / CLI `nile analysis detect`; `a1-…` product | Ready over the protocol. A served client names an allowlisted analyzer key (`NILE_ANALYZER_ALLOW`, `bundled` default), never a path. |
+| Audio mining | `analysis.audio` / CLI `nile analysis analyze-audio`; `audio_levels` product | Ready over the protocol; the same allowlist applies. |
+| Angle/crop planning | Sequences, `sequence derive`, `sequence regenerate`, `AddEffect` crop/scale/offset, keyed crop with optional easing, undo | Snapshot derive and regeneration exist; a 9x16/crop preset policy stays in the toolkit. |
 | Cases/expectations | Catalog actions `AnnotationAddAt` with an `AnnotationKind::Expectation`; `annotation.check` | Ready. `subject-in-frame` is source-product based; `words-complete` uses a transcript. |
 | Verification | `annotation.check` returns `CheckReport` (pass/fail/unverifiable); `nile report` | Ready. Check does not write. |
 | Review/provenance | History actors/labels, annotation status/resolve | History is available in the model; a review UI is not built. |
-| Batch rendering | Loop `job.submit` over sequences/presets | The queue is one-at-a-time; no batch DTO/command and no async push. |
+| Batch rendering | `nile job batch --output-dir DIR`; loop `job.submit` | CLI batch exists (one submit per sequence, one revision); no batch wire call. The queue is one-at-a-time. |
 
 ## 6. Gaps to decide before porting
 
-1. **Derived sequences are snapshot-only.** `sequence derive` copies the
-   timeline, effects, audio post and **expectations** into a new sequence (own
-   history, shared media; notes/markers stay on the source), but does not apply
-   a 9x16/crop preset or regenerate from a changed source. The origin records
-   the `fps`/`video` overrides. Decide whether angle/crop planning should add
-   effects in the toolkit or whether nile needs a preset/regeneration
-   operation. Do not build a parallel timeline in the toolkit.
-2. **Analysis is CLI-only.** `analysis.add` stores transcripts but there is no
-   protocol `analysis.detect`/`analyze-audio`. The earlier contract deliberately
-   keeps a remote client from naming executables. Options: run the CLI on the
-   server host and exchange `a1-…` hashes, or add a server-level detector
-   allowlist (never a path from `nile.json`). Do not add an arbitrary
-   executable field to the protocol.
-3. **Batch jobs and async events.** The queue can accept N submissions, but
-   each is a separate snapshot and the client must poll. A batch helper belongs
-   above the protocol; async push remains deferred.
-4. **Scale/offset geometry.** Landed: `Effect::geometry` is the export's own
-   source/canvas tracker, and `subject-in-frame`/`work-in-frame` compose static
-   crop+scale+offset through it. Keyed crops keep their percentage window;
-   mixing a keyed crop with another effect remains unverifiable.
-5. **Chunked cancellation.** Jobs deliberately exclude the parallel knob; a
+1. **Angle/crop policy is toolkit-side.** `sequence derive` snapshots a
+   sequence and `sequence regenerate` refreshes it (recorded fps/video/preset,
+   manual-edit gate); neither applies a 9x16/crop preset. Decide the policy and
+   compile it to effects/actions in the toolkit. Do not build a parallel
+   timeline.
+2. **Analysis is over the wire; the consumer set is not.** `analysis.detect` /
+   `analysis.audio` run under a startup allowlist, and `analysis.list|get`
+   expose stored records. The existing checks (`subject-in-frame`,
+   `work-in-frame`, `words-complete`) consume products/transcripts; new
+   consumers (review, selection) belong in the toolkit.
+3. **Resolve conversion stays toolkit-side.** Native ingest is ATEM only;
+   convert `.drp`/`.drt` to OTIO or EDL plus `--group`, then use nile's
+   importer. Do not add Resolve parsing to nile in this port.
+4. **Chunked cancellation.** Jobs deliberately exclude the parallel knob; a
    job renders one cancellable graph. Do not promise chunked cancellation
    through the job API without a scheduler redesign.
 
-## 7. A safe first vertical case
+## 7. Plan/case ownership
+
+nile owns the editable project and the deliverables: sequences, effects,
+notes/markers, expectations and checks, history/provenance, render reports and
+analysis products/transcripts.
+
+The toolkit owns planning and review: selection/candidates, prompts, judge
+records, edit plans and corrections (compiled into nile actions/effects), the
+case registry (`open`/`addressed`/`unresolved`/`dismissed`), evidence frames
+and the review UI.
+
+Status mapping: `open` ↔ an open annotation; `addressed` ↔ a passing check
+acknowledged in the toolkit; `unresolved` ↔ an open note/expectation;
+`dismissed` ↔ the annotation removed or resolved. `nle-core` has no
+`PlanSpan`/`CropPlan`/`AnglePlan`/`Directive` kinds — do not add clipgen
+concepts to the model.
+
+## 8. A safe first vertical case
 
 Use the checked-in 2-cam fixture, not a real show:
 
@@ -169,8 +186,9 @@ Use the checked-in 2-cam fixture, not a real show:
 2. `hello` / `project.show`; note the revision.
 3. `media.add` the fixture assets (or use the fixture project already pooled).
 4. `analysis.add` a known transcript.
-5. Run `nile analysis detect` (CLI) for a known colour label; keep the
-   `a1-…` hash.
+5. Call `analysis.detect` for a known colour label (or use the CLI on the
+   server host); keep the `a1-…` hash. `analysis.list`/`analysis.get` prove
+   the store read path.
 6. `action.apply` an `AnnotationAddAt` with a `subject-in-frame` (or
    `words-complete`) expectation.
 7. `job.submit` an export; poll `job.get` until terminal; load the report.
@@ -182,7 +200,7 @@ without changing `nle-core`. Add the case as an integration test in the
 toolkit repo; nile’s `crates/nle-cli/tests/behaviour_*.rs` targets already show the
 fixture/CLI patterns.
 
-## 8. Invariants that bite a client
+## 9. Invariants that bite a client
 
 - **Frames are 0-based; a `dur` timeline is `[0, dur)`.** The last position is
   `dur - 1/fps`. Edit-path frame→seconds conversions use
@@ -211,7 +229,7 @@ fixture/CLI patterns.
   unverifiable, offline sources stay readable. Cache is disposable;
   `analysis/products/` is state and is never swept.
 
-## 9. Files and docs to read first
+## 10. Files and docs to read first
 
 | Read | Why |
 |---|---|

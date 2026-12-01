@@ -5,8 +5,9 @@ M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
 complete; structural pass complete** (module trees, docs lint, line budget,
 per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
-(project v24 / history v28), keyed-crop fit (report v2), the history log and
-derived-sequence regeneration shipped.** **Clipgen port is tabled** for the other-device
+(project v24 / history v28), keyed-crop fit (report v2), the history log,
+derived-sequence regeneration, ATEM switcher-log import, protocol analysis
+methods and optional crop-keyframe easing shipped.** **Clipgen port is tabled** for the other-device
 handoff; see `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
 how-to. Keep it in sync as milestones land.
@@ -568,8 +569,8 @@ shared by the TUI and agents — with no clipgen code present.
 
 - `Annotation { id, sequence, kind, anchor, payload, provenance, status }`;
   `Anchor = Source { group/asset, time } | Timeline { range }`.
-  Kinds: `Note`, `Expectation`, `Directive`, `Marker` (a title makes it a
-  chapter), `PlanSpan`, `CropPlan`, `AnglePlan`. Large derived data
+  Kinds: `Note`, `Expectation`, `Marker` (a title makes it a chapter). Large
+  derived data
   (transcripts, CV) stays in a content-addressed analysis store referenced by
   range/hash, never in `nile.json`.
 - Timeline-anchored annotations remap with the same span transform as clips
@@ -654,8 +655,8 @@ shared by the TUI and agents — with no clipgen code present.
   order, ids never recycled, a partial pass reports removed and failed ids)
   and a startup sweep of hidden `.name.jobN.ext` temps named by terminal
   records. The normalize chain scrubs loudnorm's non-finite silence output (a
-  present-but-silent stream) before fades. Remaining: async job-event push.
-  Known gap:
+  present-but-silent stream) before fades. Live job-event push shipped for
+  `nile serve` (`nile job watch`). Known gap:
   explicit EDL/OTIO `--map`/`--group` non-UTF-8 paths (CLI import and the
   `--media` scan are guarded).
 - **Gate (met):** a keyframed crop export is frame-exact and its report maps a
