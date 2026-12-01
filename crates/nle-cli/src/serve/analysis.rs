@@ -258,27 +258,37 @@ impl ServeHandler {
     /// file is internal.
     pub(super) fn analysis_get(&self, hash: &str) -> Result<Reply, RpcError> {
         let project_path = self.session.path();
-        if is_transcript_hash(hash) {
+        let record = if is_transcript_hash(hash) {
             let transcript = TranscriptStore::at(project_path)
                 .get(hash)
                 .map_err(transcript_read_error)?;
-            Ok(Reply::AnalysisRecord(AnalysisRecord::Transcript {
+            AnalysisRecord::Transcript {
                 hash: hash.to_string(),
                 transcript,
-            }))
+            }
         } else if is_product_hash(hash) {
             let product = ProductStore::at(project_path)
                 .get(hash)
                 .map_err(product_read_error)?;
-            Ok(Reply::AnalysisRecord(AnalysisRecord::Product {
+            AnalysisRecord::Product {
                 hash: hash.to_string(),
                 product: Box::new(product),
-            }))
+            }
         } else {
-            Err(RpcError::invalid_params(format!(
+            return Err(RpcError::invalid_params(format!(
                 "not a transcript or product hash: {hash:?}"
-            )))
+            )));
+        };
+        // One record travels in one JSON-RPC line; the client abandons a line
+        // over 64 MiB. A product can be stored up to 256 MiB, so refuse an
+        // unrepresentable read explicitly instead of killing the connection.
+        const MAX_ANALYSIS_RECORD_BYTES: usize = 48 * 1024 * 1024;
+        if serde_json::to_vec(&record).is_ok_and(|bytes| bytes.len() > MAX_ANALYSIS_RECORD_BYTES) {
+            return Err(RpcError::internal(format!(
+                "analysis record {hash} is too large for one wire line (limit {MAX_ANALYSIS_RECORD_BYTES} bytes); add a paginated read"
+            )));
         }
+        Ok(Reply::AnalysisRecord(record))
     }
 }
 
@@ -296,18 +306,17 @@ fn analysis_run_error(error: SidecarError) -> RpcError {
 
 fn transcript_read_error(error: AnalysisError) -> RpcError {
     match error {
-        AnalysisError::Invalid(_) | AnalysisError::NotFound(_) => {
-            RpcError::invalid_params(error.to_string())
-        }
+        // The address was valid but names nothing: the request is wrong.
+        AnalysisError::NotFound(_) => RpcError::invalid_params(error.to_string()),
+        // A stored record that no longer validates is the server's state,
+        // not the caller's params.
         _ => RpcError::internal(error.to_string()),
     }
 }
 
 fn product_read_error(error: ProductError) -> RpcError {
     match error {
-        ProductError::Invalid(_) | ProductError::NotFound(_) => {
-            RpcError::invalid_params(error.to_string())
-        }
+        ProductError::NotFound(_) => RpcError::invalid_params(error.to_string()),
         _ => RpcError::internal(error.to_string()),
     }
 }

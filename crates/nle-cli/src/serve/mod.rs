@@ -111,9 +111,10 @@ pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
     // dispatch the job store on its way to the error.
     let mut session = Session::load(project_path)?;
     session.set_actor(Actor::Agent("nile-serve".into()));
+    // Validate configuration before the queue recovers or dispatches.
+    let analyzers = AnalyzerAllowlist::from_env().context("read NILE_ANALYZER_ALLOW")?;
     let bus = new_bus();
     let jobs = JobQueue::start_on(project_path, Arc::clone(&bus)).context("open the job queue")?;
-    let analyzers = AnalyzerAllowlist::from_env().context("read NILE_ANALYZER_ALLOW")?;
     Ok(ServeHandler {
         session,
         events: Vec::new(),
@@ -130,10 +131,10 @@ pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
 pub(crate) fn build_read_only_handler(project_path: &Path) -> Result<ServeHandler> {
     let mut session = Session::load(project_path)?;
     session.set_actor(Actor::Agent("nile-serve".into()));
+    let analyzers = AnalyzerAllowlist::from_env().context("read NILE_ANALYZER_ALLOW")?;
     let bus = new_bus();
     let jobs =
         JobQueue::read_only_on(project_path, Arc::clone(&bus)).context("open the job store")?;
-    let analyzers = AnalyzerAllowlist::from_env().context("read NILE_ANALYZER_ALLOW")?;
     Ok(ServeHandler {
         session,
         events: Vec::new(),
