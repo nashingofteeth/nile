@@ -472,3 +472,150 @@ fn analysis_detect_feeds_a_subject_in_frame_check() {
     assert!(merged(&out).contains("absolute"), "{}", merged(&out));
 }
 
+#[test]
+fn frames_writes_ppm_stills_and_a_manifest_and_reuses_the_cache() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6; red's asset is #1
+    let project_before = s.read(P);
+    let out = s.file("stills");
+    let manifest_path = s
+        .ok(&[
+            "frames",
+            "--asset",
+            "1",
+            "--duration",
+            "1",
+            "--fps",
+            "5",
+            "--width",
+            "8",
+            "--height",
+            "6",
+            "--out",
+            out.to_str().expect("a UTF-8 temp path"),
+        ])
+        .trim()
+        .to_string();
+    let manifest_path = std::path::PathBuf::from(manifest_path);
+    assert_eq!(
+        manifest_path,
+        out.join("manifest.json"),
+        "the printed manifest"
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).expect("manifest"))
+            .expect("manifest json");
+    assert_eq!(manifest["version"], 1);
+    assert_eq!(manifest["format"], "ppm");
+    assert_eq!(manifest["grid"]["start"], "0/1");
+    assert_eq!(manifest["grid"]["duration"], "1/1");
+    assert_eq!(manifest["grid"]["fps"], "5/1");
+    assert_eq!(manifest["grid"]["width"], 8);
+    assert_eq!(manifest["grid"]["height"], 6);
+    assert_eq!(manifest["sample"]["version"], 2);
+    assert_eq!(
+        manifest["sample"]["key"].as_str().map(str::len),
+        Some(16),
+        "{}",
+        manifest["sample"]
+    );
+    assert!(
+        manifest["source"]["source_size"]
+            .as_u64()
+            .is_some_and(|n| n > 0),
+        "{}",
+        manifest["source"]
+    );
+
+    let frames = manifest["frames"].as_array().expect("frames");
+    assert_eq!(frames.len(), 5, "1 s at 5 fps");
+    for (index, frame) in frames.iter().enumerate() {
+        assert_eq!(frame["index"], index as u64);
+        assert_eq!(
+            frame["time"],
+            serde_json::json!(format!(
+                "{}/{}",
+                nle_core::Seconds::new(index as i64, 5).numer(),
+                nle_core::Seconds::new(index as i64, 5).denom()
+            )),
+            "exact source times"
+        );
+        assert_eq!(frame["file"], format!("frame_{index:04}.ppm"));
+        assert_eq!(frame["bytes"], 11 + 8 * 6 * 3, "header + RGB24");
+        let ppm = fs::read(out.join(frame["file"].as_str().expect("file"))).expect("a still");
+        assert_eq!(&ppm[..11], b"P6\n8 6\n255\n", "a P6 header");
+        assert_eq!(ppm.len(), 11 + 8 * 6 * 3);
+        // red.mp4's first second is red; the still is the sampled picture,
+        // not a black placeholder.
+        assert!(ppm[11] > 200, "red channel: {ppm:?}");
+        assert!(ppm[12] < 40 && ppm[13] < 40, "red frame: {ppm:?}");
+    }
+    assert_eq!(
+        s.read(P),
+        project_before,
+        "frame evidence must not rewrite the project"
+    );
+
+    // The stills come from the sample cache: the source can be gone and a
+    // second run produces the same manifest without a new cache entry.
+    let cache = nle_core::state::state_dir(&s.file(P)).join("cache/analysis");
+    let entries = || {
+        fs::read_dir(&cache)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_file())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(entries().len(), 2, "{:?}", entries());
+    fs::remove_file(s.file("red.mp4")).unwrap();
+    let alt = s.file("alt/evidence.json");
+    let again = s
+        .ok(&[
+            "frames",
+            "--asset",
+            "1",
+            "--duration",
+            "1",
+            "--fps",
+            "5",
+            "--width",
+            "8",
+            "--height",
+            "6",
+            "--out",
+            out.to_str().expect("a UTF-8 temp path"),
+            "--manifest",
+            alt.to_str().expect("a UTF-8 temp path"),
+        ])
+        .trim()
+        .to_string();
+    assert_eq!(std::path::PathBuf::from(again), alt, "an explicit manifest");
+    let offline: serde_json::Value =
+        serde_json::from_slice(&fs::read(&alt).expect("alt manifest")).expect("alt json");
+    assert_eq!(
+        offline, manifest,
+        "the offline sample produced the same stills"
+    );
+    assert_eq!(entries().len(), 2, "the sample hit did not grow the cache");
+    assert_eq!(s.read(P), project_before);
+
+    // The frame cap refuses before sampling and before the output directory
+    // is created (so a refused run leaves nothing on disk).
+    let refused_out = s.file("too-many");
+    let text = s.err(&[
+        "frames",
+        "--asset",
+        "1",
+        "--duration",
+        "100",
+        "--fps",
+        "30",
+        "--out",
+        refused_out.to_str().expect("a UTF-8 temp path"),
+    ]);
+    assert!(text.contains("3000"), "{text}");
+    assert!(text.contains("1000"), "{text}");
+    assert!(text.contains("--duration"), "{text}");
+    assert!(!refused_out.exists(), "a refused run writes nothing");
+}

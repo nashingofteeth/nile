@@ -284,6 +284,30 @@ fn main() -> Result<()> {
                 },
             );
         }
+        Cmd::Frames {
+            asset,
+            start,
+            duration,
+            fps,
+            width,
+            height,
+            out,
+            manifest,
+        } => {
+            return cmd::frames::cmd_frames(
+                &project,
+                cmd::frames::FramesArgs {
+                    asset: *asset,
+                    start: start.as_deref(),
+                    duration: duration.as_deref(),
+                    fps: fps.as_deref(),
+                    width: *width,
+                    height: *height,
+                    out,
+                    manifest: manifest.as_deref(),
+                },
+            );
+        }
         Cmd::Report { .. } => unreachable!("handled before project resolution"),
         Cmd::AnalysisAnalyzer { .. } => unreachable!("handled before project resolution"),
         Cmd::Job { action } => return cmd::job::cmd_job(&project, action),
