@@ -487,7 +487,7 @@ state.
   `DIR/manifest.json`; `--manifest` may point elsewhere (its parent is
   created).
 - **Caps refuse before sampling.** `MAX_EVIDENCE_FRAMES` (1 000) and
-  `MAX_EVIDENCE_BYTES` (2 GiB; PPM is ~6 MB at 1080p) are checked from the
+  `MAX_EVIDENCE_BYTES` (256 MiB, the sampler ceiling; ~43 stills at 1080p) are checked from the
   requested grid before the cache or ffmpeg is touched, naming the count and
   suggesting a shorter `--duration`, lower `--fps` or smaller geometry. A
   refused run creates no output directory. Each still is written through a
