@@ -2,7 +2,7 @@ use super::super::keys::fx::{form_for, form_for_effect};
 use super::super::keys::handle_key;
 use super::super::panels::fx::render_fx;
 use super::*;
-use nle_core::timeline::Effect;
+use nle_core::timeline::{Ease, Effect};
 
 // `j`/`k` move the row cursor; `d` drops that row (one undo step) and the
 // cursor clamps onto the surviving list.
@@ -826,6 +826,7 @@ fn a_keyed_crop_refuses_the_static_edit_form() {
                 y: 0.0,
                 w: 90.0,
                 h: 100.0,
+                ease: Ease::Linear,
             }],
             origin: Seconds::from_integer(0),
         }],

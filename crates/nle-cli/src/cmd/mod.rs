@@ -8,8 +8,9 @@ use anyhow::Result;
 
 use nle_core::action::{
     AnnotationAddArgs, EffectArgs, ExpectArgs, annotation_add, effect_from_args, expect_from_args,
+    parse_ease,
 };
-use nle_core::timeline::TrackKind;
+use nle_core::timeline::{Ease, TrackKind};
 use nle_core::{
     Action, Asset, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, Target, TransitionKind, TransitionLen,
     format_seconds, frame_of, parse_signed_time, secs_f64,
@@ -300,6 +301,7 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
             track,
             index,
             at,
+            ease,
             w,
             h,
             x,
@@ -309,6 +311,9 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
             saturation,
             path,
         } => Some(cli_index(*track, "--track").and_then(|track| {
+            if ease.is_some() && matches!(kind.as_str(), "rm" | "clear") {
+                return Err("--ease applies to a crop keyframe — pass --at T".to_string());
+            }
             match kind.as_str() {
                 "rm" => Ok(Action::RemoveEffect {
                     track,
@@ -331,6 +336,10 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                 )
                 .map_err(|e| e.to_string())
                 .and_then(|effect| {
+                    let parsed_ease = match ease.as_deref() {
+                        Some(name) => parse_ease(name).map_err(|e| e.to_string())?,
+                        None => Ease::Linear,
+                    };
                     if let Some(at) = at {
                         let nle_core::timeline::Effect::Crop { x, y, w, h, .. } = effect else {
                             return Err(
@@ -345,7 +354,11 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                             y,
                             w,
                             h,
+                            ease: parsed_ease,
                         });
+                    }
+                    if ease.is_some() {
+                        return Err("--ease applies to a crop keyframe — pass --at T".to_string());
                     }
                     Ok(Action::AddEffect {
                         track,

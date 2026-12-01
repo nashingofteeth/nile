@@ -291,6 +291,9 @@ pub(crate) enum Cmd {
         /// crop: add/replace a keyframe at this timeline position
         #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
         at: Option<String>,
+        /// crop keyframe ease: linear (default) or smoothstep
+        #[arg(long, value_name = "EASE")]
+        ease: Option<String>,
         /// crop/scale: width as a percentage (crop window; scale 100 = unchanged)
         #[arg(long, value_name = "P", allow_negative_numbers = true)]
         w: Option<f64>,

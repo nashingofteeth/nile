@@ -11,7 +11,7 @@ use nle_core::format_seconds;
 use crate::trim::Encoder;
 use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{
-    Clip, CropKey, Effect, Gap, TrackKind, Transition, TransitionKind, TransitionSource,
+    Clip, CropKey, Ease, Effect, Gap, TrackKind, Transition, TransitionKind, TransitionSource,
     crop_passes,
 };
 

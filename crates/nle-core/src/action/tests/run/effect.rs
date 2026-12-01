@@ -57,6 +57,7 @@ fn a_crop_key_lands_on_the_authored_line_after_a_cut() {
                 y: 0.0,
                 w: 100.0,
                 h: 100.0,
+                ease: crate::timeline::Ease::Linear,
             }],
             origin: Seconds::new(1, 2),
         }];
@@ -73,6 +74,7 @@ fn a_crop_key_lands_on_the_authored_line_after_a_cut() {
             y: 0.0,
             w: 50.0,
             h: 100.0,
+            ease: crate::timeline::Ease::Linear,
         },
     )
     .unwrap();
@@ -107,6 +109,7 @@ fn add_effect_refuses_invalid_crop_keys_before_they_land() {
         y: 0.0,
         w: 50.0,
         h: 100.0,
+        ease: crate::timeline::Ease::Linear,
     };
     let add = |effect, index| Action::AddEffect {
         track: 0,

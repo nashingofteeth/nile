@@ -15,8 +15,8 @@ use crate::media::{RawFormat, RawProbe, RawStream};
 use crate::provenance::{Actor, Provenance};
 use crate::report::{FrameSource, REPORT_VERSION, RenderWindow, SourceSide};
 use crate::timeline::{
-    Clip, CropKey, CropWindow, Effect, Gap, Segment, Track, TrackKind, Transition, TransitionKind,
-    TransitionSource, crop_passes,
+    Clip, CropKey, CropWindow, Ease, Effect, Gap, Segment, Track, TrackKind, Transition,
+    TransitionKind, TransitionSource, crop_passes,
 };
 use crate::{Fit, VideoSettings};
 use std::path::Path;
@@ -393,6 +393,7 @@ fn key(at: i64, x: f64, y: f64, w: f64, h: f64) -> CropKey {
         y,
         w,
         h,
+        ease: Ease::Linear,
     }
 }
 

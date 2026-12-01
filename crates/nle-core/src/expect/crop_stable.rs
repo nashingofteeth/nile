@@ -43,8 +43,9 @@ pub(super) fn check_crop_stable(
         }
         // Movement comes from the rendered pass plan, not raw key times: a
         // pass keeps its authored interpolation range and only stops rendering
-        // at `render_end`, so the rate is the key-pair slope even when the
-        // pass is cut by the clip end.
+        // at `render_end`, so the average rate is the key-pair slope even when
+        // the pass is cut by the clip end. A non-linear ease can peak above
+        // that average, so multiply by its peak factor before judging.
         let mut previous: Option<CropPass> = None;
         for pass in crop_passes(crop, clip.duration()) {
             // Only passes that render inside the checked window matter; a
@@ -61,8 +62,9 @@ pub(super) fn check_crop_stable(
                         ),
                     );
                 }
-                let dx = (pass.x1 - pass.x0).abs() / dt;
-                let dy = (pass.y1 - pass.y0).abs() / dt;
+                let peak = pass.ease.peak_rate_factor();
+                let dx = (pass.x1 - pass.x0).abs() / dt * peak;
+                let dy = (pass.y1 - pass.y0).abs() / dt * peak;
                 if dx > max_move || dy > max_move {
                     return failed(
                         out,

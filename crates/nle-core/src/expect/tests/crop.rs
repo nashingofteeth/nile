@@ -798,3 +798,32 @@ fn a_crop_outside_the_anchor_is_not_checked() {
     );
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 }
+
+#[test]
+fn crop_stable_accounts_for_a_smoothstep_peak() {
+    // 24 % over 2 s averages 12 %/s, under a 15 %/s budget — but smoothstep
+    // peaks at 1.5x, 18 %/s, so the check must fail.
+    let report = report(&[(300, shot(1, 1))]);
+    let mut slow = key(0, 10.0, 10.0, 60.0, 80.0);
+    let mut fast = key(2, 34.0, 10.0, 60.0, 80.0);
+    fast.ease = Ease::Smoothstep;
+    slow.ease = Ease::Linear;
+    let project = project_with(vec![track(vec![clip_with(vec![crop(vec![slow, fast])])])]);
+    let outcome = evaluate(
+        &project,
+        &report,
+        &range(
+            Expectation::CropStable {
+                max_move_pct_per_sec: 15.0,
+                hold_size: false,
+            },
+            0,
+            2,
+        ),
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(
+        outcome.detail.clone().unwrap().contains("18.00 %/s"),
+        "{outcome:?}"
+    );
+}

@@ -3,7 +3,7 @@ use super::graph::slice_tracks;
 use super::key::{proxy_hash, span_hash};
 use super::*;
 use nle_core::timeline::{
-    Clip, CropKey, Effect, Gap, TrackKind, Transition, TransitionKind, TransitionSource,
+    Clip, CropKey, Ease, Effect, Gap, TrackKind, Transition, TransitionKind, TransitionSource,
 };
 use std::time::{Duration, SystemTime};
 
@@ -185,6 +185,7 @@ fn slice_tracks_rebases_crop_keys() {
         y: 0.0,
         w: 50.0,
         h: 50.0,
+        ease: Ease::Linear,
     };
     let mut c = Clip::new(1, a, secs(0), secs(3));
     c.effects = vec![Effect::Crop {
