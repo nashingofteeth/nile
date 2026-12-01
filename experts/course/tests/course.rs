@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use course::fixture::{fixture, words};
+use course::fixture::{fixture, renamed_iso_fixture, same_name_fixture, words};
 
 use course_expert::plan::PickupKind;
 use course_expert::{
@@ -135,6 +135,42 @@ fn inventory_closes_an_open_switcher_part_from_media_then_the_manifest() {
         "the manifest beside the log wins over the media length"
     );
     assert_eq!(switcher.duration, Seconds::from_integer(4));
+}
+
+#[test]
+fn an_open_part_uses_the_file_beside_the_log_not_a_same_named_asset() {
+    let mut fixture = same_name_fixture();
+    let inventory = build_inventory(&mut fixture.fake, &fixture.options).unwrap();
+    let switcher = inventory.switcher.as_ref().expect("switcher summary");
+    assert_eq!(
+        switcher.parts[0].end,
+        Some(Seconds::from_integer(2)),
+        "S1's 2 s camera closes the part; S2's 8 s namesake must not"
+    );
+    assert_eq!(switcher.duration, Seconds::from_integer(2));
+}
+
+#[test]
+fn a_manifest_renamed_iso_closes_the_open_part() {
+    let mut fixture = renamed_iso_fixture();
+    let inventory = build_inventory(&mut fixture.fake, &fixture.options).unwrap();
+    let switcher = inventory.switcher.as_ref().expect("switcher summary");
+    assert_eq!(
+        switcher.parts[0].end,
+        Some(Seconds::from_integer(4)),
+        "the log's on-set name is missing; the manifest's renamed ISO is probed"
+    );
+    assert_eq!(switcher.duration, Seconds::from_integer(4));
+}
+
+#[test]
+fn a_project_without_a_frame_rate_derives_it_from_the_camera_probe() {
+    let mut fixture = fixture();
+    fixture.fake.project.sequences[0].fps = None;
+    let inventory = build_inventory(&mut fixture.fake, &fixture.options).unwrap();
+    let switcher = inventory.switcher.as_ref().expect("switcher summary");
+    assert_eq!(switcher.duration, Seconds::from_integer(6));
+    assert!(inventory.notes.is_empty(), "{:?}", inventory.notes);
 }
 
 #[test]
@@ -301,6 +337,22 @@ fn a_real_project_stays_read_only_across_a_plan() {
         ],
     );
 
+    // The documented prepare flow leaves the project's rate unset; a log
+    // beside it must still summarize from the camera's probe.
+    let log = root.join("show.jsonl");
+    let header = serde_json::json!({
+        "version": 1,
+        "masterTimecode": "00:00:00:00",
+        "mixEffectBlocks": [{"source": 0, "onAir": true}],
+        "sources": [{
+            "_index_": 0,
+            "name": "Camera 1",
+            "file": "cam1a.mp4",
+            "startTimecode": "00:00:00:00"
+        }]
+    });
+    std::fs::write(&log, serde_json::to_string(&header).unwrap() + "\n").unwrap();
+
     let project_bytes = std::fs::read(root.join("nile.json")).unwrap();
     let state_before = state_snapshot(&root);
     let manifest = course_expert::manifest().unwrap();
@@ -315,7 +367,11 @@ fn a_real_project_stays_read_only_across_a_plan() {
         words(vec![("Intro", 0, 1)]),
     )
     .unwrap();
-    let plan = run_plan(&mut nile, &manifest, &root, &BuildOptions::new()).unwrap();
+    let options = BuildOptions {
+        switcher_log: Some(log),
+        frames: Vec::new(),
+    };
+    let plan = run_plan(&mut nile, &manifest, &root, &options).unwrap();
     assert_eq!(
         nile.revision(),
         hello_revision,
@@ -338,6 +394,17 @@ fn a_real_project_stays_read_only_across_a_plan() {
         "analysis.add must write the state the comparison excludes"
     );
     assert!(plan.report.contains("S1/CAM 1"), "{}", plan.report);
+    let switcher = plan
+        .inventory
+        .switcher
+        .as_ref()
+        .expect("the documented prepare flow yields a switcher summary");
+    assert_eq!(
+        switcher.parts[0].end,
+        Some(Seconds::from_integer(2)),
+        "the 2 s camera file closes the open part"
+    );
+    assert!(plan.report.contains("Switcher log"), "{}", plan.report);
 }
 
 #[test]
