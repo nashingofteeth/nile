@@ -18,6 +18,14 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   x/y interpolate with a filter expression. Before the first key the static
   size is held and x/y move toward the first key, clamped to the available
   travel (the window never pre-shrinks); after the last key it holds.
+- **Ease belongs to the destination key.** `CropKey.ease` shapes the move
+  *ending* at that key, so the head ramp uses the first key's ease. `linear`
+  (the default) keeps the exact-rational model path and the byte-identical
+  graph expression; `smoothstep` evaluates `t*t*(3-2t)` as `f64` in the
+  model and as an expanded integer-coefficient expression on the same frame
+  lattice in the renderer, so a cut still replays the authored line. Author
+  it with `--ease linear|smoothstep` (`smooth` is an alias); the TUI panel
+  authors linear keys only.
 - **One planner, clamped at every consumer.** `timeline::crop_passes` owns the
   authored ranges, the local visible slice (`render_start`/`render_end`) and
   the origin: the exporter formats its passes, the CV checks sample

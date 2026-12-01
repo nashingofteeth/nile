@@ -631,7 +631,10 @@ shared by the TUI and agents — with no clipgen code present.
   history v27) instead of rewriting keys; the renderer evaluates the authored
   line on the project frame lattice, so every post-cut frame matches the
   un-cut render for any cut (guarded by
-  `a_second_arbitrary_cut_matches_the_uncut_render`). The keyed pass graph
+  `a_second_arbitrary_cut_matches_the_uncut_render`). Keyframe easing landed
+  (project v24, history v28): `--ease linear|smoothstep` shapes the move
+  ending at a key, linear stays byte-identical, and the renderer expands the
+  same authored frame lattice. The keyed pass graph
   maps its source canvas through the sequence fit (`contain`/`cover`), so a
   keyed crop is letterboxed or centre-cropped exactly like an ordinary clip;
   `RENDER_VERSION` 8 abandons older proxies. **Audio post** is
