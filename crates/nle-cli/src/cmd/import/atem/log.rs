@@ -130,8 +130,10 @@ pub(super) fn parse_part(file: &str) -> Option<u32> {
 }
 
 fn frames(tc: Option<&str>, fps: Seconds) -> Option<i64> {
-    let tc = parse_timecode(tc?).ok()?;
-    timecode_to_frames(tc, fps, false)
+    let text = tc?;
+    let drop_frame = text.contains(';');
+    let tc = parse_timecode(text).ok()?;
+    timecode_to_frames(tc, fps, drop_frame)
 }
 
 /// Parse the log with `fps`; unresolved part tails stay `None`.
@@ -168,9 +170,10 @@ pub(super) fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
         if media.is_empty() {
             continue;
         }
-        if rec.version.is_none() && media.len() < 2 {
-            continue;
-        }
+        // A version-less single-source line is only a re-declaration when it
+        // repeats the previous part's media start (checked below). A single
+        // camera that rolls into a second part still has a new start timecode.
+        let versionless_single = rec.version.is_none() && media.len() < 2;
         let media_start = frames(media[0].start.as_deref(), fps);
         let start = frames(rec.master.as_deref(), fps)
             .or(media_start)
@@ -193,6 +196,9 @@ pub(super) fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
                     }
                 }
             }
+        }
+        if headers.is_empty() && versionless_single {
+            continue;
         }
         let files = list
             .iter()
@@ -417,5 +423,37 @@ mod tests {
         ]
         .join("\n");
         assert_eq!(parse_log(&text, fps()).unwrap().sessions.len(), 1);
+    }
+
+    #[test]
+    fn a_versionless_single_camera_part_is_still_a_part() {
+        let text = [
+        header("00:00:00:00", &[("Camera 1", "CAM 1 01.mp4", "00:00:00:00")]),
+        cut("00:00:02:00", 0, false),
+        // Part 2: one camera, no `version` (a state dump would repeat the
+        // media start; this one advances it).
+        "{\"masterTimecode\":\"00:00:04:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"CAM 1 02.mp4\",\"startTimecode\":\"00:00:04:00\"}]}".to_string(),
+        cut("00:00:06:00", 0, false),
+    ]
+    .join("\n");
+        let log = parse_log(&text, fps()).unwrap();
+        assert_eq!(log.sessions.len(), 2);
+        assert_eq!(log.sessions[1].start, 120);
+    }
+
+    #[test]
+    fn a_drop_frame_semicolon_is_not_lost() {
+        let rate = Seconds::new(30_000, 1001);
+        let text = [
+            header(
+                "00:00:00;00",
+                &[("Camera 1", "CAM 1 01.mp4", "00:00:00;00")],
+            ),
+            cut("00:01:00;00", 0, false),
+        ]
+        .join("\n");
+        let log = parse_log(&text, rate).unwrap();
+        assert_eq!(log.sessions[0].start, 0);
+        assert_eq!(log.sessions[0].end, Some(1798));
     }
 }
