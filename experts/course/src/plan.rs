@@ -11,7 +11,7 @@ use nle_core::ArtifactRef;
 use nle_core::Seconds;
 use nle_core::format_seconds;
 use nle_core::time::rational_ser;
-use nle_expert_kit::{ArtifactStore, Manifest};
+use nle_expert_kit::{ArtifactStore, Manifest, workspace_inside};
 use serde::{Deserialize, Serialize};
 
 use crate::error::CourseError;
@@ -567,7 +567,10 @@ pub fn run_plan(
     let outline = outline(&inventory, &coverage, &pickups);
     let report = report(&inventory, &coverage, &pickups);
 
-    let store = ArtifactStore::open(manifest.state_dir(project_root))?;
+    // Refuse a symlinked `experts/course` before the first artifact write:
+    // the store would otherwise canonicalize into the link target.
+    let workspace = workspace_inside(project_root, &manifest.state_dir(project_root))?;
+    let store = ArtifactStore::open(workspace)?;
     let inventory_bytes = json(&inventory)?;
     let coverage_bytes = json(&coverage)?;
     let pickups_bytes = json(&pickups)?;

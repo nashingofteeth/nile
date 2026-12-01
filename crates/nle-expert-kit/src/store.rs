@@ -134,6 +134,23 @@ pub(crate) fn safe_target(
     Ok(target)
 }
 
+/// Canonicalize `project_root` and create `workspace` only when it stays
+/// inside it. This is the one door an expert uses before writing artifacts:
+/// a symlinked `experts/<name>` (or a symlinked ancestor) is refused before
+/// `create_dir_all` can escape the project.
+pub fn workspace_inside(project_root: &Path, workspace: &Path) -> Result<PathBuf, StoreError> {
+    let root = fs::canonicalize(project_root).map_err(|error| io(project_root, error))?;
+    let workspace = ensure_dir_inside(&root, workspace)?;
+    if !workspace.starts_with(&root) {
+        return Err(StoreError::Invalid(format!(
+            "expert workspace {} escapes {}",
+            workspace.display(),
+            root.display()
+        )));
+    }
+    Ok(workspace)
+}
+
 /// Create `dir` only after proving its nearest existing ancestor is inside
 /// `root`; returns the canonical directory. This refuses a symlinked parent
 /// before `create_dir_all` can make directories outside the store.
