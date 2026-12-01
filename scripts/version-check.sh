@@ -18,9 +18,16 @@ if [ "${1:-}" = "--self-test" ]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   mkdir -p "$tmp/crates/nle-core/src/project" "$tmp/crates/nle-core/src/edit" \
+    "$tmp/crates/nle-core/src/analysis" "$tmp/crates/nle-core/src/jobs" \
+    "$tmp/crates/nle-protocol/src" "$tmp/crates/nle-cli/src/analysis" \
     "$tmp/docs/pitfalls"
   cp crates/nle-core/src/project/mod.rs "$tmp/crates/nle-core/src/project/"
   cp crates/nle-core/src/edit/mod.rs "$tmp/crates/nle-core/src/edit/"
+  cp crates/nle-core/src/analysis/product.rs "$tmp/crates/nle-core/src/analysis/"
+  cp crates/nle-core/src/jobs/mod.rs "$tmp/crates/nle-core/src/jobs/"
+  cp crates/nle-core/src/report.rs "$tmp/crates/nle-core/src/"
+  cp crates/nle-protocol/src/call.rs "$tmp/crates/nle-protocol/src/"
+  cp crates/nle-cli/src/analysis/mod.rs "$tmp/crates/nle-cli/src/analysis/"
   cp PLAN.md "$tmp/PLAN.md"
   cp docs/clipgen-port.md "$tmp/docs/clipgen-port.md"
   cp docs/pitfalls/sequences.md "$tmp/docs/pitfalls/sequences.md"
@@ -45,19 +52,22 @@ if [ "${1:-}" = "--self-test" ]; then
     echo "version-check: self-test: an older mention broke the max" >&2
     exit 1
   }
-  # The headline is a checked phrase, not just the table row.
-  sed 's/project v[0-9][0-9]*/project v0/' "$tmp/PLAN.md" > "$tmp/PLAN.md.new"
-  mv "$tmp/PLAN.md.new" "$tmp/PLAN.md"
-  if run 2>/dev/null; then
-    echo "version-check: self-test: a stale headline passed" >&2
-    exit 1
-  fi
-  # The handoff table is guarded row by row; a stale report row must fail.
+  # The handoff table is guarded row by row. Mutate it while PLAN is still
+  # pristine, or the stale-headline test below would mask a missing guard.
+  cp "$tmp/docs/clipgen-port.md" "$tmp/docs/clipgen-port.md.keep"
   awk '{ if ($0 ~ /project \| \*\*/) sub(/\*\*[0-9]+\*\*/, "**0**"); print }' \
     "$tmp/docs/clipgen-port.md" > "$tmp/docs/clipgen-port.md.new"
   mv "$tmp/docs/clipgen-port.md.new" "$tmp/docs/clipgen-port.md"
   if run 2>/dev/null; then
     echo "version-check: self-test: a stale handoff row passed" >&2
+    exit 1
+  fi
+  mv "$tmp/docs/clipgen-port.md.keep" "$tmp/docs/clipgen-port.md"
+  # The headline is a checked phrase, not just the table row.
+  sed 's/project v[0-9][0-9]*/project v0/' "$tmp/PLAN.md" > "$tmp/PLAN.md.new"
+  mv "$tmp/PLAN.md.new" "$tmp/PLAN.md"
+  if run 2>/dev/null; then
+    echo "version-check: self-test: a stale headline passed" >&2
     exit 1
   fi
   echo "version-check: self-test ok"
@@ -68,8 +78,25 @@ project=$(sed -n 's/^pub const PROJECT_VERSION: u32 = \([0-9][0-9]*\);$/\1/p' \
   crates/nle-core/src/project/mod.rs)
 history=$(sed -n 's/^pub const HISTORY_VERSION: u32 = \([0-9][0-9]*\);$/\1/p' \
   crates/nle-core/src/edit/mod.rs)
-if [ -z "$project" ] || [ -z "$history" ]; then
-  echo "version-check: cannot read PROJECT_VERSION/HISTORY_VERSION" >&2
+
+# The contract versions live in several crates; read them instead of pinning
+# literals, or a real bump leaves the handoff stale while this gate passes.
+const_value() { # file name
+  awk -v name="$2" '
+    $0 ~ "^(pub )?const " name ": u32 = [0-9]+;$" {
+      sub(/^.*= /, ""); sub(/;.*/, ""); print; exit
+    }' "$1"
+}
+protocol=$(const_value crates/nle-protocol/src/call.rs PROTOCOL_VERSION)
+sidecar=$(const_value crates/nle-cli/src/analysis/mod.rs PROTOCOL)
+sample=$(const_value crates/nle-core/src/analysis/product.rs SAMPLE_VERSION)
+product=$(const_value crates/nle-core/src/analysis/product.rs PRODUCT_VERSION)
+job=$(const_value crates/nle-core/src/jobs/mod.rs JOB_VERSION)
+report=$(const_value crates/nle-core/src/report.rs REPORT_VERSION)
+if [ -z "$project" ] || [ -z "$history" ] || [ -z "$protocol" ] \
+  || [ -z "$sidecar" ] || [ -z "$sample" ] || [ -z "$product" ] \
+  || [ -z "$job" ] || [ -z "$report" ]; then
+  echo "version-check: cannot read the project/history/protocol/report versions" >&2
   exit 1
 fi
 
@@ -113,12 +140,12 @@ phrase docs/pitfalls/sequences.md "Project files are v$project"
 phrase docs/pitfalls/sequences.md "History sidecars are v$history"
 phrase docs/clipgen-port.md "project | **$project** |"
 phrase docs/clipgen-port.md "Undo sidecar | **$history** |"
-phrase docs/clipgen-port.md "protocol (\`nle-protocol\`) | **5** |"
-phrase docs/clipgen-port.md "Analysis sidecar (NDJSON, host↔analyzer) | **3** |"
-phrase docs/clipgen-port.md "Packed sample format | **2** |"
-phrase docs/clipgen-port.md "Analyzer product (\`a1-…\`) | **1** |"
-phrase docs/clipgen-port.md "Job record | **1** |"
-phrase docs/clipgen-port.md "Render report | **2** |"
+phrase docs/clipgen-port.md "protocol (\`nle-protocol\`) | **$protocol** |"
+phrase docs/clipgen-port.md "Analysis sidecar (NDJSON, host↔analyzer) | **$sidecar** |"
+phrase docs/clipgen-port.md "Packed sample format | **$sample** |"
+phrase docs/clipgen-port.md "Analyzer product (\`a1-…\`) | **$product** |"
+phrase docs/clipgen-port.md "Job record | **$job** |"
+phrase docs/clipgen-port.md "Render report | **$report** |"
 
 if [ "$fail" -ne 0 ]; then
   echo "version-check: bump every list together" >&2
