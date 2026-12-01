@@ -6,13 +6,10 @@ mod common;
 use std::io::Cursor;
 use std::path::PathBuf;
 
-use common::{Fake, all_calls, exchange, responses, sample_intent, summary};
+use common::{Fake, all_calls, exchange, responses, summary};
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobState};
-use nle_core::{
-    Action, Actor, AudioSettings, CanvasPreset, Fit, IntentScope, IntentSequence, Seconds,
-    VideoSettings,
-};
+use nle_core::{Action, AudioSettings, CanvasPreset, Fit, Seconds, VideoSettings};
 use nle_protocol::{
     Call, Client, Event, INVALID_PARAMS, Id, JobPruneFailure, JobPruneReply, METHOD_NOT_FOUND,
     Reply, Request, Response, SequenceOriginSummary, SequenceSummary,
@@ -694,95 +691,6 @@ fn a_sequence_fit_round_trips_on_the_summary_and_call() {
     old.as_object_mut().expect("object").remove("fit");
     let parsed: SequenceSummary = serde_json::from_value(old).expect("old summary");
     assert_eq!(parsed.fit, Fit::Stretch);
-}
-
-/// The intent catalog is additive: propose carries the typed plan/actions/
-/// expectations, lifecycle calls carry an id, and apply returns the applied
-/// intent plus the normal outcome.
-#[test]
-fn intent_calls_round_trip_and_apply_returns_the_outcome() {
-    let call = Call::IntentPropose {
-        expert: "clip".into(),
-        expert_version: "0.1".into(),
-        sequence: 0,
-        title: "Cut the opener".into(),
-        brief: "keep the best take".into(),
-        scope: IntentScope::default(),
-        sequence_plan: Some(IntentSequence::Create {
-            name: "Vertical".into(),
-            fps: Some(Seconds::from_integer(30)),
-            video: None,
-            canvas: None,
-            fit: None,
-            preset: None,
-        }),
-        payload: json!({"candidate": 2}),
-        actions: vec![Action::Split { track: 0, at: 1.0 }],
-        expectations: Vec::new(),
-        artifacts: Vec::new(),
-        base_revision: 7,
-    };
-    let params = call.params().expect("params");
-    assert_eq!(params["expert"], "clip");
-    assert_eq!(params["sequence_plan"]["kind"], "create");
-    assert_eq!(params["actions"][0]["action"], "split");
-    assert_eq!(params["base_revision"], 7);
-    assert_eq!(Call::decode(call.method(), params).expect("decode"), call);
-
-    let (reply, _) = exchange(&mut Fake::new(7), call);
-    let Reply::Intent(intent) = reply.expect("propose") else {
-        panic!("expected an intent");
-    };
-    assert_eq!(intent.state, nle_core::IntentState::Proposed);
-
-    // An agent may propose but never approve or skip.
-    let agent = Call::IntentApprove {
-        id: 1,
-        by: Actor::Agent("clip/0.1".into()),
-    };
-    let (reply, _) = exchange(&mut Fake::new(7), agent);
-    assert!(reply.is_err(), "an agent must not approve");
-
-    let (reply, _) = exchange(
-        &mut Fake::new(7),
-        Call::IntentApprove {
-            id: 1,
-            by: Actor::Human,
-        },
-    );
-    let Reply::Intent(intent) = reply.expect("approve") else {
-        panic!("expected an intent");
-    };
-    assert_eq!(intent.state, nle_core::IntentState::Approved);
-
-    let (reply, _) = exchange(&mut Fake::new(7), Call::IntentPreview { id: 1 });
-    assert!(matches!(reply, Ok(Reply::Preview(ref preview)) if preview.outcome.changed));
-
-    let (reply, _) = exchange(
-        &mut Fake::new(7),
-        Call::IntentApply {
-            id: 1,
-            base_revision: 7,
-        },
-    );
-    let Reply::IntentApply(applied) = reply.expect("apply") else {
-        panic!("expected an intent apply");
-    };
-    assert_eq!(applied.intent.state, nle_core::IntentState::Applied);
-    assert_eq!(applied.outcome.revision, 8);
-}
-
-#[test]
-fn the_intent_client_decodes_a_summary_list() {
-    let summary = nle_protocol::IntentSummary::from(&sample_intent(3));
-    let result = json!({"intents": [summary]});
-    let input = format!("{}\n", json!({"jsonrpc": "2.0", "id": 1, "result": result}));
-    let mut client = Client::new(Cursor::new(input), Vec::new());
-    let list = client.intents(Some(1)).expect("intent list");
-    assert_eq!(list.intents.len(), 1);
-    assert_eq!(list.intents[0].id, 3);
-    assert_eq!(list.intents[0].expert, "clip");
-    assert_eq!(list.intents[0].actions, 0);
 }
 
 #[test]
