@@ -1,0 +1,42 @@
+# ATEM switcher-log import
+
+Read before touching `crates/nle-cli/src/cmd/import/atem/mod.rs` or `import-atem`.
+
+- **The log is JSON lines, not an EDL.** The header holds `sources[]` with
+  `name`/`file`/`startTimecode`; each later record carries `masterTimecode`
+  and `mixEffectBlocks[0].source`/`onAir`. Junk lines are skipped, but a log
+  with no media header or no program cuts is refused.
+- **A recording part is not a source re-declaration.** Each part's header
+  re-declares the camera files with that part's own `startTimecode`; a mid-log
+  state dump repeats the same media start (a still getting its file is
+  single-source). Compare media start timecodes first, the filename part
+  number only when either is missing — treating a re-declaration as a session
+  duplicates the tail.
+- **Per-session files, not the merged table.** The global source table is
+  merged, so it ends up naming the last part's files. Every session keeps its
+  own header's `index → file` map or part 1 imports part 2's media.
+- **Cut rules.** Start from the header's program source; a later record with
+  a different `source` is a cut; `onAir: false` ends the part. A part with no
+  off-air marker falls back to its media/manifest length. The run-in before
+  the first logged change is backfilled with the first observed source.
+- **Parts concatenate on one show timeline.** Clip source times are
+  part-local (`master − part start`), so a later part starts at 0 in its own
+  file. The wall-clock gap while the recorder was stopped is not a timeline
+  gap.
+- **Resolve in this order:** `--map NAME=PATH`, the log's file (absolute or
+  beside the log), `--media` (path then basename), the clipgen manifest ISO
+  for `(cam, part)`. A missing camera file is fatal and names the source.
+  Program graphics/stills have no timeline model here; they are refused, not
+  silently dropped.
+- **`--manifest` is optional** (`<log dir>/.clipgen/manifest.json` is picked
+  up too): it supplies `timelineFps`, ISOs, and part durations for the
+  no-off-air fallback. Without it, `--fps` is required and a probed media
+  duration closes the tail.
+- **One media group per camera**, built from its on-air clips in show order
+  with part-local `file_start`. Two clips may share one asset when their file
+  ranges are disjoint (a camera cuts away and back). A group is skipped with a
+  warning when the ranges overlap or a part runs past its asset (a too-long
+  manifest tail), so a rejected group never blocks the import.
+- **`--append` behaves like the EDL/OTIO importers**: it uses the project's
+  frame rate and canvas, creates or reuses tracks by kind/mute, and
+  re-baselines history. `--force` and `--append` conflict.

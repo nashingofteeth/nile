@@ -8,7 +8,8 @@ A tiny synthetic show for the golden harness. Media is generated at test time
 |---|---|
 | `show.edl` | CMX3600 cut list: A 0–2, B 0–2, A 2–4 (record 0–6) |
 | `show.otio` | The same show as a Resolve/Kdenlive-style OTIO timeline, plus the mic audio track |
-| `atem.log` | Synthetic switcher log: program bus cuts at 0, 2, 4 s |
+| `atem.log` | Synthetic text log for the EDL cut check: program cuts at 0, 2, 4 s |
+| `atem.jsonl` | Two-part 2-cam switcher log (JSON lines) for `import-atem` |
 | `expected/project.json` | Normalized project shape (asset names, source spans, track order) |
 | `expected/monitor.edl` | Normalized video-track EDL: file, source offset, timeline length |
 | `expected/frames.txt` | Expected export frame count (6 s @ 30 fps) |
