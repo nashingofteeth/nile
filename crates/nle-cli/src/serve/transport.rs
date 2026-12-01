@@ -362,9 +362,26 @@ impl Handler for ConnectionHandler {
                 handler
             }
         };
-        let reply = handler.handle(call);
-        self.events.extend(handler.take_events());
-        reply
+        // An analysis run resolves under the lock (asset/probe/allowlist) and
+        // then executes without it: sampling and the detector child may take
+        // seconds, and other connections must still reach `project.show`.
+        // Every other call stays under the shared lock.
+        match handler.prepare_analysis(call) {
+            Ok(Some(job)) => {
+                self.events.extend(handler.take_events());
+                drop(handler);
+                job.run()
+            }
+            Ok(None) => {
+                let reply = handler.handle(call);
+                self.events.extend(handler.take_events());
+                reply
+            }
+            Err(error) => {
+                self.events.extend(handler.take_events());
+                Err(error)
+            }
+        }
     }
 
     fn take_events(&mut self) -> Vec<Event> {

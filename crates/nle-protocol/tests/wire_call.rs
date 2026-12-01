@@ -692,3 +692,77 @@ fn a_sequence_fit_round_trips_on_the_summary_and_call() {
     let parsed: SequenceSummary = serde_json::from_value(old).expect("old summary");
     assert_eq!(parsed.fit, Fit::Stretch);
 }
+
+#[test]
+fn analysis_windows_are_rational_and_absent_options_are_omitted() {
+    let detect = Call::AnalysisDetect {
+        asset: 1,
+        start: None,
+        duration: Some(Seconds::new(3, 2)),
+        fps: None,
+        width: Some(8),
+        height: Some(6),
+        labels: vec!["red".to_string()],
+        min_confidence: None,
+        analyzer: Some("bundled".to_string()),
+    };
+    let params = detect.params().expect("params");
+    assert!(params.get("start").is_none(), "{params}");
+    assert_eq!(params["duration"], "3/2");
+    assert!(params.get("fps").is_none(), "{params}");
+    assert!(params.get("min_confidence").is_none(), "{params}");
+    assert_eq!(Call::decode("analysis.detect", params).unwrap(), detect);
+
+    let audio = Call::AnalysisAudio {
+        asset: 1,
+        start: None,
+        duration: None,
+        window: Some(Seconds::new(1, 10)),
+        sample_rate: None,
+        channels: None,
+        analyzer: None,
+    };
+    let params = audio.params().expect("params");
+    assert!(params.get("analyzer").is_none(), "{params}");
+    assert_eq!(params["window"], "1/10");
+    assert_eq!(Call::decode("analysis.audio", params).unwrap(), audio);
+
+    let list = Call::AnalysisList { kind: None };
+    let params = list.params().expect("params");
+    assert!(params.get("kind").is_none(), "{params}");
+    assert_eq!(Call::decode("analysis.list", params).unwrap(), list);
+}
+
+#[test]
+fn analysis_list_and_get_round_trip_through_a_handler() {
+    use nle_protocol::AnalysisKind;
+
+    let (reply, _) = exchange(
+        &mut Fake::new(3),
+        Call::AnalysisList {
+            kind: Some(AnalysisKind::Product),
+        },
+    );
+    let Reply::AnalysisList(list) = reply.expect("list") else {
+        panic!("expected an analysis list");
+    };
+    assert_eq!(list.items.len(), 1);
+    assert!(matches!(
+        list.items[0],
+        nle_protocol::AnalysisSummary::Product { .. }
+    ));
+
+    let (reply, _) = exchange(
+        &mut Fake::new(3),
+        Call::AnalysisGet {
+            hash: "t1-0000000000000000".to_string(),
+        },
+    );
+    let Reply::AnalysisRecord(record) = reply.expect("get") else {
+        panic!("expected an analysis record");
+    };
+    assert!(matches!(
+        record,
+        nle_protocol::AnalysisRecord::Transcript { .. }
+    ));
+}
