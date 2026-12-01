@@ -68,8 +68,8 @@ pub(crate) use say_err;
 #[cfg(test)]
 pub(crate) use cli::ExpectCheck;
 pub(crate) use cli::{
-    AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, GroupCmd, JobCmd, MediaCmd, SequenceCmd,
-    TrackCmd, TrackKindArg,
+    AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, GroupCmd, IntentCmd, JobCmd, MediaCmd,
+    SequenceCmd, TrackCmd, TrackKindArg,
 };
 
 #[cfg(test)]
@@ -284,6 +284,7 @@ fn main() -> Result<()> {
                 },
             );
         }
+        Cmd::Intent { action } => return cmd::intent::cmd_intent(&project, action),
         Cmd::Report { .. } => unreachable!("handled before project resolution"),
         Cmd::AnalysisAnalyzer => unreachable!("handled before project resolution"),
         Cmd::Job { action } => return cmd::job::cmd_job(&project, action),

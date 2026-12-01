@@ -14,6 +14,7 @@ use self::fx::{
     add_transition, fx_key, open_fx, open_transition_form, transition_form_key, transition_target,
 };
 use self::history::history_key;
+use self::intent::intent_key;
 use self::jobs::jobs_key;
 use self::pool::{open_pool, pool_key};
 use super::actions::{edit_delete, edit_yank, run_action, seek_clip_end};
@@ -21,13 +22,14 @@ use super::motion::{
     cut_points, half_frame, next_clip_start, next_cut, next_gap_start, prev_clip_start, prev_cut,
     prev_gap_start,
 };
-use super::{App, Mode, Pending, is_fx, is_history, is_jobs, is_pool};
+use super::{App, Mode, Pending, is_fx, is_history, is_intents, is_jobs, is_pool};
 
 pub(crate) mod command;
 pub(crate) mod complete;
 pub(crate) mod extend;
 pub(crate) mod fx;
 pub(crate) mod history;
+pub(crate) mod intent;
 pub(crate) mod jobs;
 pub(crate) mod pool;
 pub(crate) mod visual;
@@ -60,6 +62,8 @@ pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         jobs_key(app, player, key);
     } else if is_history(app) {
         history_key(app, player, key);
+    } else if is_intents(app) {
+        intent_key(app, player, key);
     } else {
         normal_key(app, player, key);
     }

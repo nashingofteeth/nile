@@ -20,6 +20,9 @@ pub(crate) use annotation::ExpectCheck;
 mod analysis;
 pub(crate) use analysis::AnalysisCmd;
 
+mod intent;
+pub(crate) use intent::IntentCmd;
+
 mod group;
 pub(crate) use group::GroupCmd;
 
@@ -378,6 +381,11 @@ pub(crate) enum Cmd {
     Analysis {
         #[command(subcommand)]
         action: AnalysisCmd,
+    },
+    /// Expert proposals: list, show, approve, skip, reject, apply
+    Intent {
+        #[command(subcommand)]
+        action: IntentCmd,
     },
     /// Print the report written beside an exported file (output-relative)
     Report {
