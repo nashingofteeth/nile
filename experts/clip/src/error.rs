@@ -42,6 +42,9 @@ pub enum Error {
     /// No transcript run produced a usable candidate.
     #[error("no transcript run covers a pooled video asset")]
     NoCandidate,
+    /// The chosen window is shorter than one whole frame at the asset's rate.
+    #[error("the candidate window is shorter than one whole frame at the asset's rate")]
+    ShortCandidate,
     /// The named asset is not in the project's pool.
     #[error("asset {0:?} is not pooled")]
     MissingAsset(String),

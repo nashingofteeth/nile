@@ -2,8 +2,10 @@
 //!
 //! This slice deliberately has no model. A candidate is a contiguous run of
 //! transcript words that stays close together in time; longer runs win, then
-//! earlier runs, then lower asset ids. The ordering is total, so the same
-//! project and transcript always produce the same clip plan.
+//! earlier runs, then lower asset ids. A padded window must span at least one
+//! whole frame at the asset's rate, so the paste/delete plan always applies.
+//! The ordering is total, so the same project and transcript always produce
+//! the same clip plan.
 
 use nle_core::analysis::Transcript;
 use nle_core::time::rational_ser;
@@ -27,7 +29,8 @@ pub struct Candidate {
     pub end: Seconds,
     /// Words that form the run, in source order.
     pub words: Vec<Word>,
-    /// Deterministic rank: word count first, then whole-second length.
+    /// Deterministic rank: the run's word count. `start` then `asset` break
+    /// ties, so a score alone never decides between equal runs.
     pub score: u64,
     /// A short one-line explanation for the intent payload.
     pub rationale: String,
@@ -41,6 +44,16 @@ impl Candidate {
             .map(|word| word.text.as_str())
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    /// Whether the padded window floors to at least one whole frame at `fps`.
+    /// A sub-frame window would make `insert` floor the paste to zero frames,
+    /// leaving the following delete to remove material the plan did not mean.
+    pub(crate) fn spans_a_frame(&self, fps: Seconds) -> bool {
+        let Some(frame) = nle_core::frames_to_seconds(1, fps) else {
+            return false;
+        };
+        self.end - self.start >= frame
     }
 }
 
@@ -67,9 +80,11 @@ impl Default for SelectOptions {
 
 /// Rank every usable transcript run, best first.
 ///
-/// A transcript whose asset is missing or has no picture contributes nothing;
-/// an empty transcript is skipped. The result is deterministic for a given
-/// project, transcript set and options.
+/// A transcript whose asset is missing, has no picture, has no frame rate, or
+/// has no duration contributes nothing; an empty transcript is skipped. A
+/// padded window shorter than one whole frame at the asset's rate is skipped:
+/// its paste would floor to zero frames. The result is deterministic for a
+/// given project, transcript set and options.
 pub fn rank_candidates(
     project: &Project,
     transcripts: &[Transcript],
@@ -96,6 +111,11 @@ pub fn rank_candidates(
         if duration <= Seconds::from_integer(0) {
             continue;
         }
+        // A window must floor to at least one whole frame; without a frame
+        // rate there is no grid to prove that on.
+        let Some(fps) = asset.fps() else {
+            continue;
+        };
         let asset_name = asset
             .path
             .file_name()
@@ -120,7 +140,7 @@ pub fn rank_candidates(
                 continue;
             }
             let span = end - start;
-            let score = run.len() as u64 * 1_000_000 + span.to_integer().max(0) as u64;
+            let score = run.len() as u64;
             let rationale = format!(
                 "{} word(s), {}–{} s ({} s)",
                 run.len(),
@@ -128,7 +148,7 @@ pub fn rank_candidates(
                 format_seconds(&end),
                 format_seconds(&span)
             );
-            candidates.push(Candidate {
+            let candidate = Candidate {
                 asset: asset.id,
                 asset_name: asset_name.clone(),
                 start,
@@ -136,7 +156,11 @@ pub fn rank_candidates(
                 words: run,
                 score,
                 rationale,
-            });
+            };
+            if !candidate.spans_a_frame(fps) {
+                continue;
+            }
+            candidates.push(candidate);
         }
     }
     candidates.sort_by(|a, b| {
@@ -268,5 +292,62 @@ mod tests {
                 .to_string(),
             "no transcript is stored in the project's analysis state"
         );
+    }
+
+    #[test]
+    fn equal_word_counts_prefer_the_earlier_run() {
+        // The earlier run covers less than a whole second even after padding;
+        // the later one covers two. Under the old "span first" rank the later
+        // run won, which contradicted SKILL.md's "ties: earlier start".
+        let transcript = Transcript::new(
+            1,
+            vec![
+                word("early", (1, 2), (3, 5)),
+                word("one", (3, 5), (9, 10)),
+                word("late", (3, 1), (7, 2)),
+                word("run", (7, 2), (23, 5)),
+            ],
+        );
+        let ranked = rank_candidates(
+            &project(),
+            std::slice::from_ref(&transcript),
+            &SelectOptions::default(),
+        );
+        assert_eq!(ranked.len(), 2, "{ranked:?}");
+        assert_eq!(ranked[0].label(), "early one");
+        assert_eq!(ranked[1].label(), "late run");
+        assert_eq!(ranked[0].score, ranked[1].score, "the same word count");
+        assert_eq!(
+            select_candidate(&project(), &[transcript], &SelectOptions::default())
+                .expect("a candidate")
+                .label(),
+            "early one"
+        );
+    }
+
+    #[test]
+    fn a_window_shorter_than_one_frame_is_skipped() {
+        let options = SelectOptions {
+            padding: Seconds::from_integer(0),
+            ..SelectOptions::default()
+        };
+        let tiny = Transcript::new(1, vec![word("blink", (0, 1), (1, 1000))]);
+        assert_eq!(
+            select_candidate(&project(), std::slice::from_ref(&tiny), &options)
+                .unwrap_err()
+                .to_string(),
+            "no transcript run covers a pooled video asset"
+        );
+
+        let mixed = Transcript::new(
+            1,
+            vec![
+                word("blink", (0, 1), (1, 1000)),
+                word("spoken", (3, 1), (7, 2)),
+            ],
+        );
+        let ranked = rank_candidates(&project(), std::slice::from_ref(&mixed), &options);
+        assert_eq!(ranked.len(), 1, "{ranked:?}");
+        assert_eq!(ranked[0].label(), "spoken");
     }
 }
