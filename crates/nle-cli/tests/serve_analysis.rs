@@ -365,3 +365,371 @@ fn annotation_check_reads_a_report_without_writing() {
     let status = elsewhere.finish();
     assert!(status.success(), "nile serve exited: {status:?}");
 }
+
+#[test]
+fn analysis_detect_audio_list_and_get_over_the_protocol() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+
+    let detect = call(
+        &mut serve,
+        2,
+        "analysis.detect",
+        Some(json!({
+            "asset": 1,
+            "duration": "1/1",
+            "fps": "5/1",
+            "width": 8,
+            "height": 6,
+            "labels": ["red"]
+        })),
+    );
+    let detect_hash = detect["result"]["hash"]
+        .as_str()
+        .expect("detect hash")
+        .to_string();
+    assert!(detect_hash.starts_with("a1-"), "{detect}");
+
+    let audio = call(
+        &mut serve,
+        3,
+        "analysis.audio",
+        Some(json!({
+            "asset": 1,
+            "duration": "1/1",
+            "window": "1/2",
+            "sample_rate": 8000,
+            "channels": 1
+        })),
+    );
+    let audio_hash = audio["result"]["hash"]
+        .as_str()
+        .expect("audio hash")
+        .to_string();
+    assert!(audio_hash.starts_with("a1-"), "{audio}");
+
+    // Analysis state is beside the project, not in it: the revision does not
+    // move for a detect, an audio run, a list or a get.
+    let after = call(&mut serve, 4, "hello", None);
+    assert_eq!(after["result"]["revision"], revision);
+
+    let listed = call(&mut serve, 5, "analysis.list", None);
+    let items = listed["result"]["items"].as_array().expect("items");
+    assert_eq!(items.len(), 2, "{listed}");
+    let detect_item = items
+        .iter()
+        .find(|item| item["hash"] == json!(detect_hash))
+        .expect("the detect product");
+    assert_eq!(detect_item["kind"], "product");
+    assert_eq!(detect_item["result"], "subject_boxes");
+    assert_eq!(detect_item["frames"], 5, "1 s at 5 fps");
+    assert_eq!(detect_item["analyzer"]["name"], "color-boxes");
+    let audio_item = items
+        .iter()
+        .find(|item| item["hash"] == json!(audio_hash))
+        .expect("the audio product");
+    assert_eq!(audio_item["result"], "audio_levels");
+    assert_eq!(audio_item["windows"], 2, "1 s in half-second windows");
+    assert_eq!(audio_item["analyzer"]["name"], "audio-levels");
+
+    let got = call(
+        &mut serve,
+        6,
+        "analysis.get",
+        Some(json!({"hash": detect_hash})),
+    );
+    assert_eq!(got["result"]["kind"], "product");
+    assert_eq!(got["result"]["product"]["result"]["kind"], "subject_boxes");
+    assert_eq!(got["result"]["product"]["version"], 1);
+    assert_eq!(got["result"]["product"]["analyzer"]["name"], "color-boxes");
+
+    let added = call(
+        &mut serve,
+        7,
+        "analysis.add",
+        Some(json!({
+            "asset": 1,
+            "words": [{"text": "hello", "start": "0/1", "end": "1/2"}]
+        })),
+    );
+    let transcript_hash = added["result"]["hash"]
+        .as_str()
+        .expect("transcript hash")
+        .to_string();
+    assert!(transcript_hash.starts_with("t1-"), "{added}");
+
+    let all = call(&mut serve, 8, "analysis.list", None);
+    assert_eq!(all["result"]["items"].as_array().expect("items").len(), 3);
+    let only_products = call(
+        &mut serve,
+        9,
+        "analysis.list",
+        Some(json!({"kind": "product"})),
+    );
+    assert!(
+        only_products["result"]["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .all(|item| item["kind"] == "product")
+    );
+    let only_transcripts = call(
+        &mut serve,
+        10,
+        "analysis.list",
+        Some(json!({"kind": "transcript"})),
+    );
+    let transcripts = only_transcripts["result"]["items"]
+        .as_array()
+        .expect("items");
+    assert_eq!(transcripts.len(), 1);
+    assert_eq!(transcripts[0]["hash"], transcript_hash);
+    assert_eq!(transcripts[0]["asset"], 1);
+    assert_eq!(transcripts[0]["words"], 1);
+
+    let transcript = call(
+        &mut serve,
+        11,
+        "analysis.get",
+        Some(json!({"hash": transcript_hash})),
+    );
+    assert_eq!(transcript["result"]["kind"], "transcript");
+    assert_eq!(transcript["result"]["transcript"]["asset"], 1);
+    assert_eq!(
+        transcript["result"]["transcript"]["words"]
+            .as_array()
+            .expect("words")
+            .len(),
+        1
+    );
+
+    // A request-side refusal is invalid params: an unknown kind, a path-like
+    // address, an absent address and an unknown asset.
+    for (id, method, params) in [
+        (12, "analysis.list", json!({"kind": "bogus"})),
+        (13, "analysis.get", json!({"hash": "../nile.json"})),
+        (14, "analysis.get", json!({"hash": "t1-0000000000000000"})),
+        (15, "analysis.get", json!({"hash": "a1-0000000000000000"})),
+        (
+            16,
+            "analysis.detect",
+            json!({
+                "asset": 99,
+                "duration": "1/1",
+                "fps": "5/1",
+                "labels": ["red"]
+            }),
+        ),
+    ] {
+        let refused = call(&mut serve, id, method, Some(params));
+        assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    }
+
+    let status = serve.finish();
+    assert!(status.success(), "nile serve exited: {status:?}");
+}
+
+#[cfg(unix)]
+fn analyzer_script(sandbox: &Sandbox, name: &str, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = sandbox.file(name);
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\n{body}\nexec \"{}\" analysis-analyzer\n",
+            env!("CARGO_BIN_EXE_nile")
+        ),
+    )
+    .expect("write the analyzer script");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    path
+}
+
+#[cfg(unix)]
+#[test]
+fn the_allowlist_gates_external_analyzers_for_detect_and_audio() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let script = analyzer_script(&sandbox, "external-analyzer.sh", "");
+    let allow = json!({"external": script}).to_string();
+    let mut serve = sandbox.serve_with_env(&[("NILE_ANALYZER_ALLOW", &allow)]);
+
+    let unknown = call(
+        &mut serve,
+        1,
+        "analysis.detect",
+        Some(json!({
+            "asset": 1,
+            "duration": "1/1",
+            "fps": "5/1",
+            "labels": ["red"],
+            "analyzer": "missing"
+        })),
+    );
+    assert_eq!(unknown["error"]["code"], -32602);
+    assert!(
+        unknown["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("NILE_ANALYZER_ALLOW"),
+        "{unknown}"
+    );
+
+    // A path-like value is refused even when it points at the configured
+    // executable: the request names a key, not an executable.
+    let path_like = script.display().to_string();
+    let refused = call(
+        &mut serve,
+        2,
+        "analysis.detect",
+        Some(json!({
+            "asset": 1,
+            "duration": "1/1",
+            "fps": "5/1",
+            "labels": ["red"],
+            "analyzer": path_like
+        })),
+    );
+    assert_eq!(refused["error"]["code"], -32602);
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("not a path"),
+        "{refused}"
+    );
+
+    let detect = call(
+        &mut serve,
+        3,
+        "analysis.detect",
+        Some(json!({
+            "asset": 1,
+            "duration": "1/1",
+            "fps": "5/1",
+            "width": 8,
+            "height": 6,
+            "labels": ["red"],
+            "analyzer": "external"
+        })),
+    );
+    assert!(
+        detect["result"]["hash"]
+            .as_str()
+            .is_some_and(|hash| hash.starts_with("a1-")),
+        "{detect}"
+    );
+
+    // The same allowlisted executable may run the audio task.
+    let audio = call(
+        &mut serve,
+        4,
+        "analysis.audio",
+        Some(json!({
+            "asset": 1,
+            "duration": "1/1",
+            "window": "1/2",
+            "sample_rate": 8000,
+            "channels": 1,
+            "analyzer": "external"
+        })),
+    );
+    assert!(
+        audio["result"]["hash"]
+            .as_str()
+            .is_some_and(|hash| hash.starts_with("a1-")),
+        "{audio}"
+    );
+
+    // The bundled analyzer needs no entry.
+    let bundled = call(
+        &mut serve,
+        5,
+        "analysis.detect",
+        Some(json!({
+            "asset": 1,
+            "duration": "1/1",
+            "fps": "5/1",
+            "labels": ["red"],
+            "analyzer": "bundled"
+        })),
+    );
+    assert_eq!(
+        bundled["error"],
+        serde_json::Value::Null,
+        "bundled must stay allowed: {bundled}"
+    );
+
+    let status = serve.finish();
+    assert!(status.success(), "nile serve exited: {status:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_slow_detector_does_not_block_a_second_connection() {
+    use std::process::Child;
+    use std::time::{Duration, Instant};
+
+    struct Guard(Option<Child>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let script = analyzer_script(&sandbox, "slow-analyzer.sh", "sleep 2");
+    let allow = json!({"slow": script}).to_string();
+    let socket = nle_core::state::session_socket_path(&sandbox.file(common::P));
+    let _server = Guard(Some(common::spawn_socket_server(
+        &sandbox,
+        &[("NILE_ANALYZER_ALLOW", &allow)],
+    )));
+
+    let mut detector = common::socket_client(&socket, Duration::from_secs(20));
+    detector.hello().expect("detector hello");
+    let mut watcher = common::socket_client(&socket, Duration::from_secs(20));
+    watcher.hello().expect("watcher hello");
+
+    let (started, detected) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let result = detector.detect_subjects(
+            1,
+            None,
+            Some(Seconds::from_integer(1)),
+            Some(Seconds::from_integer(5)),
+            Some(8),
+            Some(6),
+            vec!["red".to_string()],
+            None,
+            Some("slow".to_string()),
+        );
+        started.send(()).ok();
+        result
+    });
+
+    // Let the detection request get past the allowlist and into the child.
+    std::thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    let project = watcher.show().expect("project.show during detection");
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "project.show waited {elapsed:?} for the detector"
+    );
+    assert!(
+        detected.try_recv().is_err(),
+        "the detector finished before the concurrent read; make the script slower"
+    );
+    assert_eq!(project.active_id(), 1);
+
+    let hash = worker.join().expect("join the detector").expect("detect");
+    assert!(hash.hash.starts_with("a1-"), "{hash:?}");
+}
