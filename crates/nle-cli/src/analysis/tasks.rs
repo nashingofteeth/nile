@@ -128,6 +128,29 @@ pub(super) fn frame_result(
         Task::AudioLevels { .. } => Err(SidecarError::Unsupported(
             "audio_levels needs an audio sample, not frames".to_string(),
         )),
+        // The deterministic boundary double for an external task: echo the
+        // packed shape and the request's opaque params. A real task is an
+        // external executable; this only proves the wire/adoption contract.
+        Task::External {
+            name,
+            params,
+            window_samples,
+        } => {
+            if window_samples.is_some() {
+                return Err(SidecarError::BadRequest(
+                    "a frame task does not take an audio window".to_string(),
+                ));
+            }
+            Ok(ProductResult::External {
+                schema: name.clone(),
+                data: serde_json::json!({
+                    "frames": frames,
+                    "width": width,
+                    "height": height,
+                    "params": params,
+                }),
+            })
+        }
     }
 }
 
@@ -181,6 +204,23 @@ pub(super) fn audio_result(
         )));
     }
     let Task::AudioLevels { window_samples } = task else {
+        if let Task::External {
+            name,
+            params,
+            window_samples,
+        } = task
+        {
+            return Ok(ProductResult::External {
+                schema: name.clone(),
+                data: serde_json::json!({
+                    "samples": samples,
+                    "sample_rate": sample_rate,
+                    "channels": channels,
+                    "window_samples": window_samples,
+                    "params": params,
+                }),
+            });
+        }
         return Err(SidecarError::Unsupported(format!(
             "task {} needs a frame sample, not audio",
             task.wire_name()

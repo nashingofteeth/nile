@@ -206,6 +206,34 @@ pub(crate) fn check_audio_window_budget(samples: u64, window_samples: u64) -> Re
     Ok(())
 }
 
+/// Which packed sample an external task runs on. The variant owns the spec so
+/// the server can resolve the window under its handler lock and drop the lock
+/// before sampling.
+#[derive(Debug, Clone)]
+pub(crate) enum ExternalInput {
+    Frames(FrameSpec),
+    Audio(AudioSpec),
+}
+
+/// Sample a window and adopt an analyzer-defined product. Returns its `a1-…`
+/// address. The task names the capability the child advertised; nile only
+/// checks the product is an `external` payload.
+pub(crate) fn run_external(
+    project_path: &Path,
+    input: &ExternalInput,
+    task: &Task,
+    analyzer: &Analyzer,
+) -> Result<String, SidecarError> {
+    match input {
+        ExternalInput::Frames(spec) => {
+            run_task(project_path, SampleRequest::Frames(spec), task, analyzer)
+        }
+        ExternalInput::Audio(spec) => {
+            run_task(project_path, SampleRequest::Audio(spec), task, analyzer)
+        }
+    }
+}
+
 /// Sample a frame window and adopt the analyzer's product. Returns its `a1-…`
 /// address.
 pub(crate) fn run_frames(
@@ -214,21 +242,7 @@ pub(crate) fn run_frames(
     task: &Task,
     analyzer: &Analyzer,
 ) -> Result<String, SidecarError> {
-    check_sample_budget(spec)?;
-    let cache = SampleCache::new(sample_cache_dir(project_path));
-    let (_sample, entry) = cache.frames_entry(spec).map_err(sample_error)?;
-    let stage = StageDir::create(cache.root())?;
-    let store = ProductStore::at(project_path);
-    let hash = run_sidecar(
-        SampleRequest::Frames(spec),
-        &entry,
-        &stage,
-        &store,
-        task,
-        analyzer,
-    )?;
-    validate_stored(&store, &hash)?;
-    Ok(hash)
+    run_task(project_path, SampleRequest::Frames(spec), task, analyzer)
 }
 
 /// Sample an audio window and adopt the analyzer's product. Returns its `a1-…`
@@ -243,18 +257,34 @@ pub(crate) fn run_audio(
     // this host owns, so refuse it before ffmpeg spawns.
     check_audio_window_budget(spec.sample_count(), window_samples)
         .map_err(|error| SidecarError::BadRequest(error.to_string()))?;
-    let cache = SampleCache::new(sample_cache_dir(project_path));
-    let (_sample, entry) = cache.audio_entry(spec).map_err(sample_error)?;
-    let stage = StageDir::create(cache.root())?;
-    let store = ProductStore::at(project_path);
-    let hash = run_sidecar(
+    run_task(
+        project_path,
         SampleRequest::Audio(spec),
-        &entry,
-        &stage,
-        &store,
         &Task::AudioLevels { window_samples },
         analyzer,
-    )?;
+    )
+}
+
+/// The one sample → stage → child → store path. Both typed runs and an
+/// external task go through it, so the cache key, staging directory and
+/// adoption checks cannot drift between them.
+fn run_task(
+    project_path: &Path,
+    request: SampleRequest<'_>,
+    task: &Task,
+    analyzer: &Analyzer,
+) -> Result<String, SidecarError> {
+    let cache = SampleCache::new(sample_cache_dir(project_path));
+    let entry = match request {
+        SampleRequest::Frames(spec) => {
+            check_sample_budget(spec)?;
+            cache.frames_entry(spec).map_err(sample_error)?.1
+        }
+        SampleRequest::Audio(spec) => cache.audio_entry(spec).map_err(sample_error)?.1,
+    };
+    let stage = StageDir::create(cache.root())?;
+    let store = ProductStore::at(project_path);
+    let hash = run_sidecar(request, &entry, &stage, &store, task, analyzer)?;
     validate_stored(&store, &hash)?;
     Ok(hash)
 }

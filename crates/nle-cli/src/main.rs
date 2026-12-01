@@ -131,11 +131,11 @@ fn main() -> Result<()> {
     }
     // The analyzer child has no project: it reads the packed sample paths the
     // parent put on its stdin, so dispatch before project resolution.
-    if let Cmd::AnalysisAnalyzer = &cli.command {
+    if let Cmd::AnalysisAnalyzer { external_task } = &cli.command {
         if cli.project.is_some() {
             anyhow::bail!("analysis-analyzer is an internal child command; --project is not used");
         }
-        return analysis::run_analyzer().map_err(Into::into);
+        return analysis::run_analyzer(external_task).map_err(Into::into);
     }
     let project = match cli.project.clone() {
         Some(project) => project,
@@ -285,7 +285,7 @@ fn main() -> Result<()> {
             );
         }
         Cmd::Report { .. } => unreachable!("handled before project resolution"),
-        Cmd::AnalysisAnalyzer => unreachable!("handled before project resolution"),
+        Cmd::AnalysisAnalyzer { .. } => unreachable!("handled before project resolution"),
         Cmd::Job { action } => return cmd::job::cmd_job(&project, action),
         Cmd::ImportEdl {
             file,

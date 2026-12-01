@@ -497,7 +497,11 @@ pub(crate) enum Cmd {
     },
     /// Internal: the analyzer child `nile analysis analyze`/`detect` spawns
     #[command(hide = true)]
-    AnalysisAnalyzer,
+    AnalysisAnalyzer {
+        /// Advertise an analyzer-defined task (process-boundary test double)
+        #[arg(long = "external-task", value_name = "NAME")]
+        external_task: Vec<String>,
+    },
     /// Detect the cuts in a rendered file and rebuild an editable timeline
     DetectEdits {
         /// The rendered/edited video to analyze

@@ -348,5 +348,6 @@ fn result_kind(result: &ProductResult) -> &'static str {
         ProductResult::MeanLuma { .. } => "mean_luma",
         ProductResult::SubjectBoxes { .. } => "subject_boxes",
         ProductResult::AudioLevels { .. } => "audio_levels",
+        ProductResult::External { .. } => "external",
     }
 }

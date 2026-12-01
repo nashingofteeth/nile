@@ -251,10 +251,10 @@ impl Handler for ServeHandler {
             // running the job under its own lock is the whole session. Socket
             // mode intercepts these two calls in `ConnectionHandler` and drops
             // the shared lock before `run`.
-            Call::AnalysisDetect { .. } | Call::AnalysisAudio { .. } => {
+            Call::AnalysisDetect { .. } | Call::AnalysisAudio { .. } | Call::AnalysisRun { .. } => {
                 match self.prepare_analysis(call)? {
                     Some(job) => job.run(),
-                    None => unreachable!("only detect/audio prepare an analysis job"),
+                    None => unreachable!("only detect/audio/run prepare an analysis job"),
                 }
             }
             Call::AnalysisList { kind } => self.analysis_list(*kind),
