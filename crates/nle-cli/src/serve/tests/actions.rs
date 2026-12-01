@@ -43,6 +43,7 @@ fn an_unrepresentable_playhead_frame_is_refused() {
         poisoned: None,
         bus: jobs.bus(),
         jobs,
+        analyzers: crate::serve::AnalyzerAllowlist::default(),
     };
     assert_eq!(h.frame_seconds(1).unwrap(), Seconds::new(86400, i64::MAX));
     let error = h.frame_seconds(i64::MAX - 1).expect_err("unrepresentable");
@@ -80,6 +81,7 @@ fn a_batch_playhead_at_an_extreme_rate_lands_on_a_representable_bound() {
         poisoned: None,
         bus: jobs.bus(),
         jobs,
+        analyzers: crate::serve::AnalyzerAllowlist::default(),
     };
     let base = h.session.revision();
     // The first delete folds the two half-second neighbours into one

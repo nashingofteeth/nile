@@ -11,7 +11,9 @@
 
 use std::path::PathBuf;
 
-use nle_core::analysis::Word;
+use nle_core::analysis::{
+    AnalysisProduct, AnalyzerInfo, ProductKind, ProductSummary, Transcript, TranscriptSummary, Word,
+};
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
     Action, Annotation, AudioSettings, CanvasPreset, CheckReport, Fit, HistoryEntry, Project,
@@ -235,6 +237,100 @@ wire_catalog! {
             /// Timed words, in source order.
             words: Vec<Word>,
         } = "analysis.add";
+        /// Run a subject detector over one source window and store its
+        /// product. Not a project write: the revision and history are
+        /// untouched. `analyzer` names a key from `NILE_ANALYZER_ALLOW` (or
+        /// `bundled`); a path is refused.
+        AnalysisDetect {
+            /// The pooled asset to sample.
+            asset: u32,
+            /// Source start; absent means zero.
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            start: Option<Seconds>,
+            /// Source window length; absent means from `start` to the media end.
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            duration: Option<Seconds>,
+            /// Sampling rate; absent uses the asset's frame rate.
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            fps: Option<Seconds>,
+            /// Sample width in pixels; pass with `height` (default 64×36).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            width: Option<u32>,
+            /// Sample height in pixels; pass with `width`.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            height: Option<u32>,
+            /// Detector classes to find.
+            labels: Vec<String>,
+            /// Lowest confidence the product retains (0..=1; absent means 0).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            min_confidence: Option<f64>,
+            /// Allowlist key naming the detector; absent or `bundled` runs the
+            /// bundled colour-box test detector.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            analyzer: Option<String>,
+        } = "analysis.detect";
+        /// Run the audio-level analyzer over one source window and store its
+        /// product. Not a project write.
+        AnalysisAudio {
+            /// The pooled asset to sample (it must have an audio stream).
+            asset: u32,
+            /// Source start; absent means zero.
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            start: Option<Seconds>,
+            /// Source window length; absent means from `start` to the media end.
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            duration: Option<Seconds>,
+            /// RMS/peak window length; absent means 0.1 s.
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            window: Option<Seconds>,
+            /// Sample rate; absent uses the asset's audio stream, else 48 kHz.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            sample_rate: Option<u32>,
+            /// Channels; absent uses the asset's audio stream, else mono.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            channels: Option<u16>,
+            /// Allowlist key naming the analyzer; absent or `bundled` runs the
+            /// bundled level analyzer.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            analyzer: Option<String>,
+        } = "analysis.audio";
+        /// List stored transcripts and/or analyzer products. A read: no
+        /// revision bump, save, history entry or event.
+        AnalysisList {
+            /// Restrict the listing to one family; absent lists both.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            kind: Option<AnalysisKind>,
+        } = "analysis.list";
+        /// Read one stored transcript or product by its content address. A
+        /// read; a malformed or unknown address is invalid params.
+        AnalysisGet {
+            /// A `t1-…` transcript or `a1-…` product address.
+            hash: String,
+        } = "analysis.get";
         /// Queue a durable export. The server snapshots the project at
         /// `base_revision` and renders that snapshot; the live document may
         /// move on. `output` must be absolute (the server's cwd is its own).
@@ -388,8 +484,12 @@ pub enum Reply {
     Annotations(AnnotationList),
     /// A render-report check.
     Checks(CheckReport),
-    /// The content address of a stored transcript.
+    /// The content address of a stored transcript or analyzer product.
     Analysis(AnalysisHash),
+    /// Stored transcripts and/or products, summarized.
+    AnalysisList(AnalysisListReply),
+    /// One stored transcript or product.
+    AnalysisRecord(AnalysisRecord),
     /// A non-writing preview of an action batch.
     Preview(Preview),
     /// Where the playhead landed.
@@ -419,6 +519,8 @@ impl Reply {
             Reply::Annotations(_) => "annotations",
             Reply::Checks(_) => "checks",
             Reply::Analysis(_) => "analysis",
+            Reply::AnalysisList(_) => "analysis list",
+            Reply::AnalysisRecord(_) => "analysis record",
             Reply::Preview(_) => "preview",
             Reply::Playhead(_) => "playhead",
             Reply::Job(_) => "job",
@@ -462,8 +564,18 @@ impl Reply {
                 }),
             (Reply::Checks(checks), Call::AnnotationCheck { .. }) => serde_json::to_value(checks)
                 .map_err(|e| RpcError::internal(format!("check report is not serializable: {e}"))),
-            (Reply::Analysis(hash), Call::AnalysisAdd { .. }) => serde_json::to_value(hash)
+            (
+                Reply::Analysis(hash),
+                Call::AnalysisAdd { .. } | Call::AnalysisDetect { .. } | Call::AnalysisAudio { .. },
+            ) => serde_json::to_value(hash)
                 .map_err(|e| RpcError::internal(format!("analysis hash is not serializable: {e}"))),
+            (Reply::AnalysisList(list), Call::AnalysisList { .. }) => serde_json::to_value(list)
+                .map_err(|e| RpcError::internal(format!("analysis list is not serializable: {e}"))),
+            (Reply::AnalysisRecord(record), Call::AnalysisGet { .. }) => {
+                serde_json::to_value(record).map_err(|e| {
+                    RpcError::internal(format!("analysis record is not serializable: {e}"))
+                })
+            }
             (Reply::Playhead(at), Call::PlayheadSet { .. }) => {
                 serde_json::to_value(at).map_err(|e| {
                     RpcError::internal(format!("playhead reply is not serializable: {e}"))
@@ -518,7 +630,11 @@ impl Reply {
             }
             Call::AnnotationList { .. } => serde_json::from_value(result).map(Reply::Annotations),
             Call::AnnotationCheck { .. } => serde_json::from_value(result).map(Reply::Checks),
-            Call::AnalysisAdd { .. } => serde_json::from_value(result).map(Reply::Analysis),
+            Call::AnalysisAdd { .. } | Call::AnalysisDetect { .. } | Call::AnalysisAudio { .. } => {
+                serde_json::from_value(result).map(Reply::Analysis)
+            }
+            Call::AnalysisList { .. } => serde_json::from_value(result).map(Reply::AnalysisList),
+            Call::AnalysisGet { .. } => serde_json::from_value(result).map(Reply::AnalysisRecord),
             Call::PlayheadSet { .. } => serde_json::from_value(result).map(Reply::Playhead),
             Call::ActionPreview { .. } => serde_json::from_value(result).map(Reply::Preview),
             Call::JobSubmit { .. }
@@ -580,11 +696,109 @@ pub struct HistoryList {
     pub entries: Vec<HistoryEntry>,
 }
 
-/// The content address returned by `analysis.add`.
+/// The content address returned by `analysis.add`/`detect`/`audio`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnalysisHash {
-    /// The content-address hash of the stored transcript.
+    /// The content-address hash (`t1-…` or `a1-…`).
     pub hash: String,
+}
+
+/// Which stored analysis family a listing or a summary names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnalysisKind {
+    /// A words transcript (`t1-…`).
+    Transcript,
+    /// An analyzer product (`a1-…`).
+    Product,
+}
+
+/// One stored record as `analysis.list` reports it. The summary carries the
+/// address and the facts a client needs to choose one; `analysis.get` loads
+/// the typed payload.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AnalysisSummary {
+    /// A words transcript.
+    Transcript {
+        /// The `t1-…` address.
+        hash: String,
+        /// The asset the source times belong to.
+        asset: u32,
+        /// How many words the transcript holds.
+        words: u64,
+    },
+    /// An analyzer product.
+    Product {
+        /// The `a1-…` address.
+        hash: String,
+        /// Which analyzer produced the product, and its version.
+        analyzer: AnalyzerInfo,
+        /// Product schema version.
+        version: u32,
+        /// Sampler version recorded in the product.
+        sample_version: u32,
+        /// The result family.
+        result: ProductKind,
+        /// Per-frame results, for a frame-shaped product.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frames: Option<u64>,
+        /// Per-window results, for an audio product.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        windows: Option<u64>,
+    },
+}
+
+impl From<TranscriptSummary> for AnalysisSummary {
+    fn from(summary: TranscriptSummary) -> Self {
+        Self::Transcript {
+            hash: summary.hash,
+            asset: summary.asset,
+            words: summary.words,
+        }
+    }
+}
+
+impl From<ProductSummary> for AnalysisSummary {
+    fn from(summary: ProductSummary) -> Self {
+        Self::Product {
+            hash: summary.hash,
+            analyzer: summary.analyzer,
+            version: summary.version,
+            sample_version: summary.sample_version,
+            result: summary.result,
+            frames: summary.frames,
+            windows: summary.windows,
+        }
+    }
+}
+
+/// `analysis.list` result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnalysisListReply {
+    /// Every stored record the request's `kind` selected, by address.
+    pub items: Vec<AnalysisSummary>,
+}
+
+/// `analysis.get` result: the family tag and the typed record it names.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AnalysisRecord {
+    /// A words transcript.
+    Transcript {
+        /// The `t1-…` address the record was read from.
+        hash: String,
+        /// The validated transcript.
+        transcript: Transcript,
+    },
+    /// An analyzer product.
+    Product {
+        /// The `a1-…` address the record was read from.
+        hash: String,
+        /// The validated product. Boxed so a product payload does not make
+        /// every `Reply` carry the larger variant's footprint.
+        product: Box<AnalysisProduct>,
+    },
 }
 
 impl AnnotationList {
