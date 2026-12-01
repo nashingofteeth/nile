@@ -473,7 +473,7 @@ state.
   `SampleCache::frames_entry` under `cache/analysis` is the only decoder
   involved, so a window that was already sampled costs one cache hit and the
   media may even be offline. `--out` is an explicit output directory (made
-  absolute and created); nothing is written under `.nile/`. All frames are
+  absolute and created); no evidence files are written under `.nile/` (the disposable sample cache is). All frames are
   written by hand as **PPM P6** (`P6\nW H\n255\n` + tightly packed RGB24), so
   no image dependency is added.
 - **The manifest is authoritative.** `{"version":1,"format":"ppm","source":

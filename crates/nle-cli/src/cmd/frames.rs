@@ -29,10 +29,15 @@ pub(crate) const EVIDENCE_VERSION: u32 = 1;
 /// an export: a thousand stills is already a very long review.
 pub(crate) const MAX_EVIDENCE_FRAMES: u64 = 1_000;
 
-/// The most PPM bytes one run may write (2 GiB). A 1080p still is ~6 MB, so
-/// this caps a full-size run at about three hundred frames; the frame cap
-/// usually bites first.
-pub(crate) const MAX_EVIDENCE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// The most PPM bytes one run may write. The sampler packs the whole window
+/// into one cache entry and refuses more than `MAX_SAMPLE_BYTES` (256 MiB), so
+/// evidence shares that ceiling; at 1080p that is ~43 stills.
+pub(crate) const MAX_EVIDENCE_BYTES: u64 =
+    if nle_ffmpeg::sampling::MAX_SAMPLE_BYTES < 2 * 1024 * 1024 * 1024 {
+        nle_ffmpeg::sampling::MAX_SAMPLE_BYTES
+    } else {
+        2 * 1024 * 1024 * 1024
+    };
 
 /// `nile frames --asset N …` arguments, already parsed by clap.
 pub(crate) struct FramesArgs<'a> {
@@ -114,7 +119,27 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
     };
     let bytes = serde_json::to_vec(&manifest).context("encoding the manifest")?;
     write_atomic(&manifest_path, &bytes)?;
+    prune_stale_frames(&out, &manifest.frames)?;
     say!("{}", manifest_path.display());
+    Ok(())
+}
+
+/// Remove `frame_*.ppm` files a previous longer run left behind. Only the
+/// exact evidence prefix is touched; the manifest is authoritative.
+fn prune_stale_frames(out: &Path, frames: &[ManifestFrame]) -> Result<()> {
+    let keep: std::collections::BTreeSet<&str> = frames.iter().map(|f| f.file.as_str()).collect();
+    let entries = match std::fs::read_dir(out) {
+        Ok(entries) => entries,
+        Err(_) => return Ok(()),
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name.starts_with("frame_") && name.ends_with(".ppm") && !keep.contains(name) {
+            std::fs::remove_file(entry.path())
+                .with_context(|| format!("removing stale {}", entry.path().display()))?;
+        }
+    }
     Ok(())
 }
 
@@ -372,5 +397,29 @@ mod tests {
         assert_eq!(grid.fps, "5/1");
         assert_eq!((grid.width, grid.height), (32, 24));
         assert_eq!(rational(&Seconds::new(1, 5)), "1/5");
+    }
+
+    #[test]
+    fn stale_stills_are_pruned_but_other_files_survive() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("frame_0000.ppm"), b"old").unwrap();
+        std::fs::write(dir.path().join("frame_0009.ppm"), b"old").unwrap();
+        std::fs::write(dir.path().join("notes.txt"), b"keep").unwrap();
+        let frames = vec![ManifestFrame {
+            index: 0,
+            time: "0/1".into(),
+            file: "frame_0000.ppm".into(),
+            bytes: 3,
+        }];
+        prune_stale_frames(dir.path(), &frames).unwrap();
+        assert!(dir.path().join("frame_0000.ppm").exists());
+        assert!(!dir.path().join("frame_0009.ppm").exists());
+        assert!(dir.path().join("notes.txt").exists());
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn the_evidence_cap_fits_one_sample() {
+        assert!(MAX_EVIDENCE_BYTES <= nle_ffmpeg::sampling::MAX_SAMPLE_BYTES);
     }
 }

@@ -448,7 +448,7 @@ nile analysis analyze-audio --asset 1 --duration 1 --window 0.1
 # analyzer: --analyzer /abs/analyzer (or NILE_ANALYZER), same as detect.
 nile frames --asset 1 --duration 2 --fps 5 --width 64 --height 36 --out stills
 # numbered PPM (P6) stills from the shared sample cache + stills/manifest.json
-# (exact times, indices, geometry, source signature); capped at 1000 frames
+# (exact times, per-frame position, geometry, source signature); capped at 1000 frames
 # and 2 GiB, and refused before sampling. --manifest FILE writes it elsewhere.
 nile annotation add --expect words-complete --timeline --at 2 --to 5 --transcript t1-…
 nile annotation ls                        # id, status, anchor and text
