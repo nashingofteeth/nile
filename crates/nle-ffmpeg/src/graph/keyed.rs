@@ -53,11 +53,21 @@ pub(super) fn move_expr(
     let expression = if a == b {
         a.to_string()
     } else if let Some((per_frame, constant, denominator)) = frame_ratio(span, offset, fps) {
-        eased_move(a, b, per_frame, constant, denominator, frame, span, ease)
+        eased_move(
+            a,
+            b,
+            per_frame,
+            constant,
+            denominator,
+            frame,
+            span,
+            offset,
+            ease,
+        )
     } else {
         // An in-memory effect with an extreme rational time: keep the exact
         // time-domain spelling as a last resort.
-        time_move(a, b, span, ease)
+        time_move(a, b, span, offset, ease)
     };
     // Round to nearest before the crop filter truncates, for both the raw
     // ramp and the clamped cap.
@@ -86,12 +96,13 @@ fn eased_move(
     denominator: i128,
     frame: &str,
     span: Seconds,
+    offset: Seconds,
     ease: Ease,
 ) -> String {
     match ease {
         Ease::Linear => linear_move(a, b, per_frame, constant, denominator, frame),
         Ease::Smoothstep => smoothstep_move(a, b, per_frame, constant, denominator, frame)
-            .unwrap_or_else(|| time_move(a, b, span, ease)),
+            .unwrap_or_else(|| time_move(a, b, span, offset, ease)),
     }
 }
 
@@ -158,12 +169,21 @@ fn smoothstep_move(
 
 /// The exact time-domain spelling, used when the lattice coefficients would
 /// overflow. Smoothstep expands the same `t*t*(3-2t)` here too.
-fn time_move(a: f64, b: f64, span: Seconds, ease: Ease) -> String {
+fn time_move(a: f64, b: f64, span: Seconds, offset: Seconds, ease: Ease) -> String {
     let span = format_seconds(&span);
+    // `t` counts from the pass's render start; the authored line starts
+    // `offset` seconds before it when a cut straddles the pass. Without this
+    // term the fallback restarts the ramp at a cut.
+    let offset = format_seconds(&offset);
+    let t = if offset == "0" {
+        "t".to_string()
+    } else {
+        format!("(t+{offset})")
+    };
     match ease {
-        Ease::Linear => format!("{a}+({b}-{a})*t/{span}"),
+        Ease::Linear => format!("{a}+({b}-{a})*{t}/{span}"),
         Ease::Smoothstep => {
-            format!("{a}+({b}-{a})*(t/{span})*(t/{span})*(3-2*(t/{span}))")
+            format!("{a}+({b}-{a})*({t}/{span})*({t}/{span})*(3-2*({t}/{span}))")
         }
     }
 }

@@ -28,6 +28,16 @@ impl Ease {
     pub fn is_linear(&self) -> bool {
         matches!(self, Ease::Linear)
     }
+
+    /// The ratio of the ramp's peak speed to its average (`|x1-x0|/span`).
+    /// Smoothstep peaks at `1.5` in the middle; a check that bounds the
+    /// average rate must multiply by this, or a fast eased pan passes.
+    pub fn peak_rate_factor(self) -> f64 {
+        match self {
+            Ease::Linear => 1.0,
+            Ease::Smoothstep => 1.5,
+        }
+    }
 }
 
 /// One crop-window keyframe. `at` is clip-relative timeline seconds (after

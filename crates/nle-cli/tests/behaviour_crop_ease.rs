@@ -64,3 +64,32 @@ fn a_smoothstep_split_matches_the_uncut_render_at_24_and_30_fps() {
         }
     }
 }
+
+#[test]
+fn a_smoothstep_pan_differs_from_linear() {
+    let s = Sandbox::new();
+    let media = "ramp_ease.mp4";
+    testsrc_ramp(&s, media, 30);
+    let render = |ease: Option<&str>, out: &str| {
+        s.ok(&["init", "--force"]);
+        s.ok(&["import", media]);
+        s.ok(&["add", media, "--in", "0", "--out", "2.2"]);
+        s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
+        let mut argv = vec![
+            "effect", "crop", "--clip", "1", "--at", "2", "--x", "42.5", "--w", "50",
+        ];
+        if let Some(ease) = ease {
+            argv.extend(["--ease", ease]);
+        }
+        s.ok(&argv);
+        s.ok(&["export", "-o", out, "--crf", "0"]);
+    };
+    render(Some("smoothstep"), "smooth.mp4");
+    render(None, "linear.mp4");
+    // 0.8 s (frame 24) is comfortably inside the diverging part of the curve.
+    let psnr = frame_psnr(&s, "smooth.mp4", "linear.mp4", 24);
+    assert!(
+        psnr < 50.0,
+        "smoothstep and linear rendered the same frame ({psnr:.2} dB)"
+    );
+}

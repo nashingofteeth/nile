@@ -311,6 +311,9 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
             saturation,
             path,
         } => Some(cli_index(*track, "--track").and_then(|track| {
+            if ease.is_some() && matches!(kind.as_str(), "rm" | "clear") {
+                return Err("--ease applies to a crop keyframe — pass --at T".to_string());
+            }
             match kind.as_str() {
                 "rm" => Ok(Action::RemoveEffect {
                     track,
