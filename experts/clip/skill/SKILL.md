@@ -9,7 +9,7 @@ the kit/protocol loop end to end.
 - **Selection** (`clipgen plan`/`propose`): read the project's stored
   transcripts, group words into contiguous runs, and pick the longest run
   (ties: earlier start, lower asset id). Pad the run and clamp it to the pooled
-  media.
+  media; a window shorter than one whole frame is skipped.
 - **Compilation**: derive a 9:16 `cover` sequence from the active sequence,
   delete the base video track (the master sequence ripples the other tracks),
   paste one clip, add a centre 9:16 crop, and attach one `cam` expectation.

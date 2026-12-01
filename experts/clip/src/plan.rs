@@ -40,7 +40,8 @@ pub struct ClipPlan {
     pub clip_id: u32,
     /// The 0-based video track the actions address.
     pub track: usize,
-    /// Claimed source range.
+    /// Claimed ranges: the source window read and the base-track timeline
+    /// range the derive replaces.
     pub scope: IntentScope,
     /// Ordered catalog actions (delete base material, add the clip, crop).
     pub actions: Vec<Action>,
@@ -99,6 +100,14 @@ pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, E
     let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
         asset: candidate.asset,
     })?;
+    // A direct `build_plan` call can carry a hand-built candidate; the same
+    // whole-frame rule `rank_candidates` applies must hold here, or the paste
+    // floors to zero frames and the delete removes the wrong material.
+    if let Some(fps) = asset.fps()
+        && !candidate.spans_a_frame(fps)
+    {
+        return Err(Error::ShortCandidate);
+    }
     let source_sequence = if project.sequences.is_empty() {
         None
     } else {
@@ -107,7 +116,7 @@ pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, E
     let source =
         source_sequence.and_then(|id| project.sequences.iter().find(|sequence| sequence.id == id));
     let mut actions = Vec::new();
-    let (track, existing) = match source.and_then(|sequence| {
+    let (track, existing, base_end) = match source.and_then(|sequence| {
         sequence
             .timeline
             .tracks
@@ -115,7 +124,7 @@ pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, E
             .enumerate()
             .find(|(_, track)| track.kind == TrackKind::Video)
     }) {
-        Some((index, track)) => (index, track.segments.len()),
+        Some((index, track)) => (index, track.segments.len(), track.end()),
         None => {
             actions.push(Action::TrackAdd {
                 kind: TrackKind::Video,
@@ -123,6 +132,7 @@ pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, E
             (
                 source.map_or(0, |sequence| sequence.timeline.tracks.len()),
                 0,
+                Seconds::from_integer(0),
             )
         }
     };
@@ -182,13 +192,26 @@ pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, E
         },
     };
     let target_sequence = source_sequence.unwrap_or(0);
-    let scope = IntentScope {
-        ranges: vec![IntentRange::Source {
-            asset: candidate.asset,
-            start: candidate.start,
-            end: candidate.end,
-        }],
-    };
+    let mut ranges = vec![IntentRange::Source {
+        asset: candidate.asset,
+        start: candidate.start,
+        end: candidate.end,
+    }];
+    // The base track is the master sequence: the delete removes its whole
+    // original range (the paste at 0 shifts it later, and the sync drops the
+    // same span on every other track). The derived sequence has no id yet, so
+    // the range names the source sequence it copies.
+    if existing > 0
+        && base_end > Seconds::from_integer(0)
+        && let Some(sequence) = source_sequence
+    {
+        ranges.push(IntentRange::Timeline {
+            sequence,
+            start: Seconds::from_integer(0),
+            end: base_end,
+        });
+    }
+    let scope = IntentScope { ranges };
     let expectation = IntentExpectation {
         anchor: Anchor::Timeline {
             start: ClipPoint {
@@ -362,5 +385,61 @@ mod tests {
                 kind: TrackKind::Video
             }
         ));
+    }
+
+    #[test]
+    fn the_scope_covers_the_source_and_the_deleted_base_range() {
+        let project = project_with_video();
+        let base = project.active_sequence();
+        let base_end = base.timeline.tracks[0].end();
+        assert_eq!(base_end, Seconds::from_integer(2));
+        let plan = build_plan(&project, candidate()).expect("plan");
+        assert_eq!(
+            plan.scope.ranges,
+            vec![
+                IntentRange::Source {
+                    asset: 1,
+                    start: Seconds::new(1, 2),
+                    end: Seconds::new(5, 2),
+                },
+                IntentRange::Timeline {
+                    sequence: base.id,
+                    start: Seconds::from_integer(0),
+                    end: base_end,
+                },
+            ],
+            "the base-track delete is a timeline range, not only a source read"
+        );
+    }
+
+    #[test]
+    fn a_sub_frame_candidate_is_refused_before_it_becomes_actions() {
+        let mut short = candidate();
+        short.start = Seconds::from_integer(0);
+        short.end = Seconds::new(1, 1000);
+        let error = build_plan(&project_with_video(), short).expect_err("sub-frame window");
+        assert!(matches!(error, Error::ShortCandidate), "{error:?}");
+    }
+
+    #[test]
+    fn crop_9x16_centres_a_4x3_source() {
+        let Effect::Crop { x, y, w, h, .. } = crop_9x16(320, 240) else {
+            panic!("a crop effect");
+        };
+        assert!((x - 28.906_25).abs() < 1e-9, "x was {x}");
+        assert_eq!(y, 0.0);
+        assert!((w - 42.187_5).abs() < 1e-9, "w was {w}");
+        assert_eq!(h, 100.0);
+    }
+
+    #[test]
+    fn crop_9x16_centres_a_1080p_source() {
+        let Effect::Crop { x, y, w, h, .. } = crop_9x16(1920, 1080) else {
+            panic!("a crop effect");
+        };
+        assert!((x - 34.179_687_5).abs() < 1e-9, "x was {x}");
+        assert_eq!(y, 0.0);
+        assert!((w - 31.640_625).abs() < 1e-9, "w was {w}");
+        assert_eq!(h, 100.0);
     }
 }
