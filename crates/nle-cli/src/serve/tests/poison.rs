@@ -19,6 +19,7 @@ fn a_save_failure_poisons_mutations() {
         poisoned: None,
         bus: jobs.bus(),
         jobs,
+        analyzers: crate::serve::AnalyzerAllowlist::default(),
     };
 
     let error = handler
@@ -74,6 +75,7 @@ fn a_panicked_handler_leaves_reads_available() {
         poisoned: None,
         bus: jobs.bus(),
         jobs,
+        analyzers: crate::serve::AnalyzerAllowlist::default(),
     }));
 
     let (applied_tx, applied_rx) = std::sync::mpsc::channel();
@@ -199,6 +201,7 @@ fn a_handler_panic_keeps_an_earlier_save_failure_reason() {
         poisoned: Some("save failed: disk full".into()),
         bus: jobs.bus(),
         jobs,
+        analyzers: crate::serve::AnalyzerAllowlist::default(),
     }));
 
     let panicking = Arc::clone(&shared);

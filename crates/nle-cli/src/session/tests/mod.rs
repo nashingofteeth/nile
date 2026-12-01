@@ -134,6 +134,7 @@ fn a_remote_session_round_trips_actions_and_sequences() {
             poisoned: None,
             bus: jobs.bus(),
             jobs,
+            analyzers: crate::serve::AnalyzerAllowlist::default(),
         };
         let mut server = Server::new(BufReader::new(reader), stream, handler);
         server.serve().unwrap();

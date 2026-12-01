@@ -30,6 +30,7 @@ use crate::jobs::JobQueue;
 use crate::session::Session;
 
 mod actions;
+mod analysis;
 mod events;
 mod history;
 mod jobs;
@@ -37,6 +38,8 @@ mod media;
 mod sequences;
 mod state;
 mod transport;
+
+pub(crate) use analysis::AnalyzerAllowlist;
 
 pub(crate) use events::{EventBus, new_bus};
 
@@ -110,12 +113,14 @@ pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
     session.set_actor(Actor::Agent("nile-serve".into()));
     let bus = new_bus();
     let jobs = JobQueue::start_on(project_path, Arc::clone(&bus)).context("open the job queue")?;
+    let analyzers = AnalyzerAllowlist::from_env().context("read NILE_ANALYZER_ALLOW")?;
     Ok(ServeHandler {
         session,
         events: Vec::new(),
         poisoned: None,
         jobs,
         bus,
+        analyzers,
     })
 }
 
@@ -128,12 +133,14 @@ pub(crate) fn build_read_only_handler(project_path: &Path) -> Result<ServeHandle
     let bus = new_bus();
     let jobs =
         JobQueue::read_only_on(project_path, Arc::clone(&bus)).context("open the job store")?;
+    let analyzers = AnalyzerAllowlist::from_env().context("read NILE_ANALYZER_ALLOW")?;
     Ok(ServeHandler {
         session,
         events: Vec::new(),
         poisoned: None,
         jobs,
         bus,
+        analyzers,
     })
 }
 
@@ -148,6 +155,9 @@ pub(crate) struct ServeHandler {
     /// Live worker-event fan-out. The queue holds the same `Arc`, so a render
     /// thread can reach this handler's connections without holding its lock.
     pub(crate) bus: Arc<EventBus>,
+    /// External analyzers a remote client may name, frozen at startup. The
+    /// bundled analyzer is always available without an entry.
+    pub(crate) analyzers: AnalyzerAllowlist,
 }
 
 impl Handler for ServeHandler {
@@ -236,6 +246,18 @@ impl Handler for ServeHandler {
                 id,
             } => self.annotation_check(report, *sequence, id),
             Call::AnalysisAdd { asset, words } => self.analysis_add(*asset, words.clone()),
+            // A direct stdio server has one connection by construction, so
+            // running the job under its own lock is the whole session. Socket
+            // mode intercepts these two calls in `ConnectionHandler` and drops
+            // the shared lock before `run`.
+            Call::AnalysisDetect { .. } | Call::AnalysisAudio { .. } => {
+                match self.prepare_analysis(call)? {
+                    Some(job) => job.run(),
+                    None => unreachable!("only detect/audio prepare an analysis job"),
+                }
+            }
+            Call::AnalysisList { kind } => self.analysis_list(*kind),
+            Call::AnalysisGet { hash } => self.analysis_get(hash),
             Call::JobSubmit {
                 base_revision,
                 output,

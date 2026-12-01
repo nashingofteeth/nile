@@ -21,6 +21,7 @@ fn handler() -> ServeHandler {
         poisoned: None,
         bus: jobs.bus(),
         jobs,
+        analyzers: AnalyzerAllowlist::default(),
     }
 }
 
