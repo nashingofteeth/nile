@@ -17,6 +17,7 @@ pub const MANIFEST_SCHEMA: &str = "nile.expert/1";
 
 /// One expert's `expert.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Manifest {
     /// Schema tag, [`MANIFEST_SCHEMA`].
     pub schema: String,
@@ -57,6 +58,7 @@ pub struct Manifest {
 
 /// The two ways to start an expert.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Entrypoints {
     /// CLI binary name (e.g. `clipgen`).
     pub cli: String,
@@ -66,6 +68,7 @@ pub struct Entrypoints {
 
 /// Wire-level requirements.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Protocol {
     /// Minimum nile `PROTOCOL_VERSION`.
     pub min: u32,
@@ -76,6 +79,7 @@ pub struct Protocol {
 
 /// Advisory permissions recorded in the manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Permissions {
     /// `read-only` or `read-write`.
     #[serde(default = "read_only")]
@@ -112,6 +116,7 @@ impl Default for Permissions {
 
 /// Defaults the expert asks nile to enforce.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ApprovalDefaults {
     /// `required` or `skippable`.
     #[serde(default = "required")]
@@ -239,10 +244,20 @@ impl Manifest {
                 || path
                     .components()
                     .any(|c| matches!(c, std::path::Component::ParentDir))
-                || !state.starts_with(&expected)
+                || !(state == &expected || state.starts_with(&format!("{expected}/")))
             {
                 return Err(ManifestError::Invalid(format!(
                     "permissions.state must start with {expected:?} and stay relative"
+                )));
+            }
+        }
+        for (what, level) in [
+            ("permissions.project", &self.permissions.project),
+            ("permissions.analysis", &self.permissions.analysis),
+        ] {
+            if level != "read-only" && level != "read-write" {
+                return Err(ManifestError::Invalid(format!(
+                    "{what} must be read-only or read-write, found {level:?}"
                 )));
             }
         }
@@ -257,6 +272,13 @@ impl Manifest {
                     "approval.skip_by has unknown actor {who:?}"
                 )));
             }
+        }
+        if self.approval.default == "skippable"
+            && (!self.approval.skippable || self.approval.skip_by.is_empty())
+        {
+            return Err(ManifestError::Invalid(
+                "approval.default=skippable needs skippable=true and a skip_by actor".into(),
+            ));
         }
         Ok(())
     }
@@ -302,9 +324,11 @@ fn valid_name(name: &str) -> bool {
 
 fn matches_any(pattern: &str, served: &BTreeSet<&str>) -> bool {
     match pattern.strip_suffix(".*") {
-        Some(prefix) => served
-            .iter()
-            .any(|method| method.starts_with(prefix) && method.len() > prefix.len()),
+        Some(prefix) if !prefix.is_empty() => {
+            let family = format!("{prefix}.");
+            served.iter().any(|method| method.starts_with(&family))
+        }
+        Some(_) => false,
         None => served.contains(pattern),
     }
 }
@@ -386,12 +410,47 @@ mod tests {
 
     #[test]
     fn state_and_skill_paths_cannot_escape() {
-        let mut bad = manifest();
-        bad.permissions.state = Some("../outside".into());
-        assert!(bad.validate().is_err());
+        for state in ["../outside", "experts/clip-tools", "experts/clip_other"] {
+            let mut bad = manifest();
+            bad.permissions.state = Some(state.into());
+            assert!(bad.validate().is_err(), "{state:?} was accepted");
+        }
         let mut bad = manifest();
         bad.entrypoints.skill = "../SKILL.md".into();
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn wildcards_require_the_dot_separator() {
+        let mut m = manifest();
+        m.protocol.requires = vec!["job.*".into()];
+        assert!(m.check(&hello(5, &["jobs.list"])).is_err());
+        m.protocol.requires = vec![".*".into()];
+        assert!(m.check(&hello(5, &["hello"])).is_err());
+    }
+
+    #[test]
+    fn permission_levels_and_approval_pairs_are_checked() {
+        let mut bad = manifest();
+        bad.permissions.project = "root".into();
+        assert!(bad.validate().is_err());
+        let mut bad = manifest();
+        bad.permissions.analysis = "none".into();
+        assert!(bad.validate().is_err());
+        let mut bad = manifest();
+        bad.approval.default = "skippable".into();
+        bad.approval.skippable = false;
+        assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn unknown_fields_are_refused() {
+        let text = r#"{
+            "schema":"nile.expert/1","name":"clip","version":"0.1",
+            "entrypoints":{"cli":"clipgen","skill":"skill/SKILL.md"},
+            "protocol":{"min":5,"require":["action.apply"]}
+        }"#;
+        assert!(serde_json::from_str::<Manifest>(text).is_err());
     }
 
     #[test]
