@@ -28,8 +28,8 @@ use nle_protocol::{
 };
 
 use crate::analysis::{
-    AnalysisSource, Analyzer, SidecarError, Task, audio_spec, confidence_floor, frame_spec,
-    is_request_error, normalize_labels, run_audio, run_frames,
+    AnalysisSource, Analyzer, ExternalInput, SidecarError, Task, audio_spec, confidence_floor,
+    frame_spec, is_request_error, normalize_labels, run_audio, run_external, run_frames,
 };
 
 use super::ServeHandler;
@@ -133,6 +133,14 @@ pub(super) enum AnalysisJob {
         window_samples: u64,
         analyzer: Analyzer,
     },
+    /// An analyzer-defined task. `task` names the capability the child must
+    /// advertise; nile stores the product without interpreting it.
+    External {
+        project_path: PathBuf,
+        input: ExternalInput,
+        task: Task,
+        analyzer: Analyzer,
+    },
 }
 
 impl AnalysisJob {
@@ -153,6 +161,12 @@ impl AnalysisJob {
                 window_samples,
                 analyzer,
             } => run_audio(&project_path, &spec, window_samples, &analyzer),
+            AnalysisJob::External {
+                project_path,
+                input,
+                task,
+                analyzer,
+            } => run_external(&project_path, &input, &task, &analyzer),
         }
         .map_err(analysis_run_error)?;
         Ok(Reply::Analysis(AnalysisHash { hash }))
@@ -219,6 +233,96 @@ impl ServeHandler {
                     project_path: self.session.path().to_path_buf(),
                     spec,
                     window_samples,
+                    analyzer,
+                }))
+            }
+            Call::AnalysisRun {
+                asset,
+                input,
+                start,
+                duration,
+                fps,
+                width,
+                height,
+                sample_rate,
+                channels,
+                window,
+                task,
+                params,
+                analyzer,
+            } => {
+                let project = self.session.project();
+                let media = project.asset(*asset).ok_or_else(|| {
+                    RpcError::invalid_params(format!("asset #{asset} is not in the media pool"))
+                })?;
+                let source = AnalysisSource::from_asset(media, project.fps);
+                // The task is the analyzer's own capability, so no path and no
+                // bundled child: a key in the startup allowlist names the
+                // executable, and that child must advertise `task`.
+                let key = analyzer.as_deref().ok_or_else(|| {
+                    RpcError::invalid_params(format!(
+                        "analysis.run needs an analyzer key from {ANALYZER_ALLOW_ENV}"
+                    ))
+                })?;
+                if key == BUNDLED_ANALYZER {
+                    return Err(RpcError::invalid_params(
+                        "analysis.run needs an allowlisted external analyzer; the bundled child has no expert tasks",
+                    ));
+                }
+                let analyzer = self.analyzers.resolve(Some(key))?;
+                let name = task.trim();
+                if name.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "analysis.run needs a task name the analyzer advertises",
+                    ));
+                }
+                let (input, window_samples) = match input.as_str() {
+                    "frames" => {
+                        if sample_rate.is_some() || channels.is_some() || window.is_some() {
+                            return Err(RpcError::invalid_params(
+                                "a frames run takes start/duration/fps/width/height, not sample_rate/channels/window",
+                            ));
+                        }
+                        let spec = frame_spec(&source, *start, *duration, *fps, *width, *height)
+                            .map_err(params_error)?;
+                        (ExternalInput::Frames(spec), None)
+                    }
+                    "audio" => {
+                        if fps.is_some() || width.is_some() || height.is_some() {
+                            return Err(RpcError::invalid_params(
+                                "an audio run takes start/duration/sample_rate/channels/window, not fps/width/height",
+                            ));
+                        }
+                        let (spec, window_samples) = audio_spec(
+                            &source,
+                            *start,
+                            *duration,
+                            *window,
+                            *sample_rate,
+                            *channels,
+                        )
+                        .map_err(params_error)?;
+                        // An absent `window` means the caller has no normalized
+                        // window in mind; sending the default would invent one.
+                        (
+                            ExternalInput::Audio(spec),
+                            window.is_some().then_some(window_samples),
+                        )
+                    }
+                    other => {
+                        return Err(RpcError::invalid_params(format!(
+                            "input must be \"frames\" or \"audio\", got {other:?}"
+                        )));
+                    }
+                };
+                Ok(Some(AnalysisJob::External {
+                    project_path: self.session.path().to_path_buf(),
+                    input,
+                    task: Task::External {
+                        name: name.to_string(),
+                        params: params.clone().unwrap_or_else(|| serde_json::json!({})),
+                        window_samples,
+                    },
                     analyzer,
                 }))
             }

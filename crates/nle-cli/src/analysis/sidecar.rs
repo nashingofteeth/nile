@@ -9,7 +9,12 @@ use super::*;
 /// Run the hidden `analysis-analyzer` subcommand: read NDJSON requests from
 /// stdin, answer one line each on stdout, and write a product into the host's
 /// staging directory.
-pub(crate) fn run_analyzer() -> Result<(), SidecarError> {
+///
+/// `external_tasks` names analyzer-defined capabilities this child should
+/// advertise and answer with the deterministic echo double. It exists for the
+/// process-boundary tests (a real task is an external executable); the host
+/// never passes it, so the shipped child advertises only its typed tasks.
+pub(crate) fn run_analyzer(external_tasks: &[String]) -> Result<(), SidecarError> {
     let stdin = std::io::stdin();
     let mut input = BufReader::new(stdin.lock());
     let stdout = std::io::stdout();
@@ -17,6 +22,8 @@ pub(crate) fn run_analyzer() -> Result<(), SidecarError> {
 
     let mut hello_seen = false;
     let mut last_id = 0_u64;
+    let mut tasks: Vec<&str> = vec!["mean_luma", "subject_boxes", "audio_levels"];
+    tasks.extend(external_tasks.iter().map(String::as_str));
     while let Some(line) = read_line_limited(&mut input, MAX_CONTROL_LINE)? {
         let control = match parse_control(&line) {
             Ok(control) => control,
@@ -67,7 +74,7 @@ pub(crate) fn run_analyzer() -> Result<(), SidecarError> {
                     &serde_json::json!({
                         "protocol": PROTOCOL,
                         "analyzer": { "name": BUILTIN_NAME, "version": BUILTIN_VERSION },
-                        "tasks": ["mean_luma", "subject_boxes", "audio_levels"],
+                        "tasks": tasks,
                     }),
                 )?;
                 hello_seen = true;
@@ -241,6 +248,12 @@ pub(super) struct TaskIn {
     pub(super) floor_milli: Option<u32>,
     #[serde(default)]
     pub(super) window_samples: Option<u64>,
+    /// The analyzer-defined task name (`kind: "external"`).
+    #[serde(default)]
+    pub(super) task: Option<String>,
+    /// Opaque parameters for an external task.
+    #[serde(default)]
+    pub(super) params: Option<serde_json::Value>,
 }
 
 impl TaskIn {
@@ -255,6 +268,7 @@ impl TaskIn {
                         "mean_luma does not take labels/floor_milli/window_samples".to_string(),
                     ));
                 }
+                self.only_typed()?;
                 Ok(Task::MeanLuma)
             }
             "subject_boxes" => {
@@ -263,6 +277,7 @@ impl TaskIn {
                         "subject_boxes does not take window_samples".to_string(),
                     ));
                 }
+                self.only_typed()?;
                 let mut labels = self.labels.clone().ok_or_else(|| {
                     SidecarError::BadRequest("subject_boxes needs labels".to_string())
                 })?;
@@ -291,6 +306,7 @@ impl TaskIn {
                         "audio_levels does not take labels/floor_milli".to_string(),
                     ));
                 }
+                self.only_typed()?;
                 let window_samples = self.window_samples.ok_or_else(|| {
                     SidecarError::BadRequest("audio_levels needs window_samples".to_string())
                 })?;
@@ -301,10 +317,49 @@ impl TaskIn {
                 }
                 Ok(Task::AudioLevels { window_samples })
             }
+            "external" => {
+                if self.labels.is_some() || self.floor_milli.is_some() {
+                    return Err(SidecarError::BadRequest(
+                        "external does not take labels/floor_milli".to_string(),
+                    ));
+                }
+                if self.window_samples == Some(0) {
+                    return Err(SidecarError::BadRequest(
+                        "external needs a positive window_samples".to_string(),
+                    ));
+                }
+                let name = self
+                    .task
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| {
+                        SidecarError::BadRequest("external needs a task name".to_string())
+                    })?
+                    .to_string();
+                Ok(Task::External {
+                    name,
+                    // Absent params mean an empty object: an external task
+                    // always receives one JSON value, never a missing key.
+                    params: self.params.clone().unwrap_or_else(|| serde_json::json!({})),
+                    window_samples: self.window_samples,
+                })
+            }
             other => Err(SidecarError::Unsupported(format!(
-                "task {other:?} (this analyzer knows mean_luma, subject_boxes and audio_levels)"
+                "task {other:?} (this analyzer knows mean_luma, subject_boxes, audio_levels and external)"
             ))),
         }
+    }
+
+    /// A typed task carries no external task name or params; refuse the pair
+    /// rather than silently ignoring a field the request meant.
+    fn only_typed(&self) -> Result<(), SidecarError> {
+        if self.task.is_some() || self.params.is_some() {
+            return Err(SidecarError::BadRequest(
+                "a typed task does not take task/params".to_string(),
+            ));
+        }
+        Ok(())
     }
 }
 

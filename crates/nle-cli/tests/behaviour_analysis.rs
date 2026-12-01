@@ -101,7 +101,7 @@ fn analysis_analyze_stores_a_mean_luma_product_and_reuses_the_sample_offline() {
     let product_path = state.join("analysis/products").join(&hash);
     let product: serde_json::Value =
         serde_json::from_slice(&fs::read(&product_path).expect("the product file")).unwrap();
-    assert_eq!(product["version"], 1);
+    assert_eq!(product["version"], 2);
     assert_eq!(product["analyzer"]["name"], "mean-luma");
     assert_eq!(product["sample"]["key"].as_str().map(str::len), Some(16));
     assert_eq!(product["result"]["kind"], "mean_luma");
@@ -471,3 +471,4 @@ fn analysis_detect_feeds_a_subject_in_frame_check() {
     assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
     assert!(merged(&out).contains("absolute"), "{}", merged(&out));
 }
+

@@ -137,6 +137,8 @@ fn a_task_is_typed_on_the_wire() {
         labels: Some(vec!["face".to_string(), "face".to_string()]),
         floor_milli: Some(500),
         window_samples: None,
+        task: None,
+        params: None,
     }
     .parse()
     .expect("parse");
@@ -161,6 +163,8 @@ fn a_task_is_typed_on_the_wire() {
             labels: None,
             floor_milli: None,
             window_samples: Some(4_800),
+            task: None,
+            params: None,
         }
         .parse()
         .expect("audio task"),
@@ -172,6 +176,8 @@ fn a_task_is_typed_on_the_wire() {
         labels: None,
         floor_milli: None,
         window_samples: Some(0),
+        task: None,
+        params: None,
     }
     .parse()
     .unwrap_err();
@@ -182,6 +188,8 @@ fn a_task_is_typed_on_the_wire() {
         labels: None,
         floor_milli: None,
         window_samples: None,
+        task: None,
+        params: None,
     }
     .parse()
     .unwrap_err();
@@ -238,4 +246,86 @@ fn the_wire_request_names_the_mode_and_its_fields() {
     assert_eq!(json["sample_rate"], 48_000);
     assert_eq!(json["channels"], 1);
     assert!(json.get("width").is_none(), "{json}");
+}
+
+#[test]
+fn an_external_task_names_the_advertised_capability_and_opaque_params() {
+    let task = Task::External {
+        name: "clip.frame_stats".to_string(),
+        params: serde_json::json!({"min": 1, "labels": ["face"]}),
+        window_samples: None,
+    };
+    assert_eq!(task.wire_name(), "clip.frame_stats");
+    assert_eq!(
+        serde_json::to_value(wire_task(&task)).unwrap(),
+        serde_json::json!({
+            "kind": "external",
+            "task": "clip.frame_stats",
+            "params": {"min": 1, "labels": ["face"]}
+        })
+    );
+
+    let parsed = TaskIn {
+        kind: "external".to_string(),
+        labels: None,
+        floor_milli: None,
+        window_samples: None,
+        task: Some("clip.frame_stats".to_string()),
+        params: Some(serde_json::json!({"min": 1, "labels": ["face"]})),
+    }
+    .parse()
+    .expect("external task");
+    assert_eq!(parsed, task);
+
+    // Absent params reach the child as one empty object, never as no value.
+    let empty = TaskIn {
+        kind: "external".to_string(),
+        labels: None,
+        floor_milli: None,
+        window_samples: Some(4_800),
+        task: Some("clip.audio_stats".to_string()),
+        params: None,
+    }
+    .parse()
+    .expect("external audio task");
+    assert_eq!(
+        empty,
+        Task::External {
+            name: "clip.audio_stats".to_string(),
+            params: serde_json::json!({}),
+            window_samples: Some(4_800),
+        }
+    );
+
+    // A missing name, a zero window, and a typed task carrying the external
+    // fields are all refused rather than guessed at.
+    for task in [
+        TaskIn {
+            kind: "external".to_string(),
+            labels: None,
+            floor_milli: None,
+            window_samples: None,
+            task: None,
+            params: None,
+        },
+        TaskIn {
+            kind: "external".to_string(),
+            labels: None,
+            floor_milli: None,
+            window_samples: Some(0),
+            task: Some("clip.frame_stats".to_string()),
+            params: None,
+        },
+        TaskIn {
+            kind: "mean_luma".to_string(),
+            labels: None,
+            floor_milli: None,
+            window_samples: None,
+            task: Some("clip.frame_stats".to_string()),
+            params: None,
+        },
+    ] {
+        let error = task.parse().unwrap_err();
+        assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
+    }
 }

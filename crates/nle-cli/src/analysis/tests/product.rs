@@ -244,3 +244,108 @@ fn an_audio_product_must_cover_the_packed_payload() {
     .unwrap_err();
     assert!(error.to_string().contains("window"), "{error}");
 }
+
+fn external_product(result: ProductResult) -> AnalysisProduct {
+    AnalysisProduct {
+        version: nle_core::analysis::PRODUCT_VERSION,
+        analyzer: AnalyzerInfo {
+            name: "clip-expert".to_string(),
+            version: 1,
+        },
+        sample: ProductSample {
+            version: SAMPLE_VERSION,
+            key: "0123456789abcdef".to_string(),
+            params: "fedcba9876543210".to_string(),
+            source: SourceSignature {
+                source: "/media/a.mp4".to_string(),
+                source_arg: "/media/a.mp4".to_string(),
+                source_size: 1,
+                source_mtime_secs: 2,
+                source_mtime_nanos: 3,
+            },
+        },
+        result,
+    }
+}
+
+#[test]
+fn an_external_result_is_checked_only_for_its_family() {
+    let spec = FrameSpec {
+        source: PathBuf::from("/media/a.mp4"),
+        mode: FrameMode::Grid {
+            start: Seconds::from_integer(0),
+            duration: Seconds::from_integer(1),
+            fps: Seconds::from_integer(5),
+        },
+        width: 8,
+        height: 6,
+    };
+    let data = SampleData::Frames {
+        width: 8,
+        height: 6,
+        frames: 5,
+        times: (0..5).map(|index| Seconds::new(index, 5)).collect(),
+        indices: None,
+    };
+    let task = Task::External {
+        name: "clip.frame_stats".to_string(),
+        params: serde_json::json!({"min": 1}),
+        window_samples: None,
+    };
+    let product = external_product(ProductResult::External {
+        schema: "clip.frame_stats/1".to_string(),
+        data: serde_json::json!({"frames": 5}),
+    });
+    // The host trusts the payload but not that a typed result answered an
+    // external task: nile does not know what a frame count would mean there.
+    require_result_shape(&product, &data, SampleRequest::Frames(&spec), &task)
+        .expect("an external result answers an external task");
+
+    // A typed answer to an external task is a different kind.
+    let typed = external_product(ProductResult::MeanLuma {
+        luma_milli: vec![1, 2, 3, 4, 5],
+    });
+    let error =
+        require_result_shape(&typed, &data, SampleRequest::Frames(&spec), &task).unwrap_err();
+    assert!(error.to_string().contains("mean_luma"), "{error}");
+
+    // And an external answer cannot answer a typed task.
+    let error = require_result_shape(
+        &product,
+        &data,
+        SampleRequest::Frames(&spec),
+        &Task::MeanLuma,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("external"), "{error}");
+
+    // The audio branch checks the same single fact.
+    let audio_spec = AudioSpec {
+        source: PathBuf::from("/media/tone.wav"),
+        start: Seconds::from_integer(0),
+        duration: Seconds::from_integer(1),
+        sample_rate: 8,
+        channels: 1,
+    };
+    let audio = SampleData::Audio {
+        sample_rate: 8,
+        channels: 1,
+        samples: 8,
+    };
+    let audio_task = Task::External {
+        name: "clip.audio_stats".to_string(),
+        params: serde_json::json!({}),
+        window_samples: Some(4),
+    };
+    let audio_product = external_product(ProductResult::External {
+        schema: "clip.audio_stats/1".to_string(),
+        data: serde_json::json!({"samples": 8}),
+    });
+    require_result_shape(
+        &audio_product,
+        &audio,
+        SampleRequest::Audio(&audio_spec),
+        &audio_task,
+    )
+    .expect("an external audio result");
+}

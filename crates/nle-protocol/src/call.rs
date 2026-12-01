@@ -318,6 +318,66 @@ wire_catalog! {
             #[serde(default, skip_serializing_if = "Option::is_none")]
             analyzer: Option<String>,
         } = "analysis.audio";
+        /// Run an allowlisted analyzer's own task over one source window and
+        /// store the product it writes. nile does not interpret the payload;
+        /// the analyzer advertises `task` in its handshake. Not a project
+        /// write.
+        AnalysisRun {
+            /// The pooled asset to sample.
+            asset: u32,
+            /// Which sampler to use: `frames` or `audio`.
+            input: String,
+            /// Source start; absent means zero.
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            start: Option<Seconds>,
+            /// Source window length; absent means from `start` to the media end.
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            duration: Option<Seconds>,
+            /// Frame sampling rate; frames input only.
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            fps: Option<Seconds>,
+            /// Sample width in pixels; frames input only (default 64×36).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            width: Option<u32>,
+            /// Sample height in pixels; frames input only.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            height: Option<u32>,
+            /// Audio sample rate; audio input only.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            sample_rate: Option<u32>,
+            /// Audio channels; audio input only.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            channels: Option<u16>,
+            /// Audio analysis window length; audio input only. The host sends
+            /// the normalized per-channel sample count to the analyzer.
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            window: Option<Seconds>,
+            /// The task name the analyzer advertises (`clip.frame_stats`).
+            task: String,
+            /// Opaque analyzer parameters; absent means `{}`.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            params: Option<Value>,
+            /// Allowlist key naming the analyzer; it must be external
+            /// (`bundled` is refused: nile's child has no expert tasks).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            analyzer: Option<String>,
+        } = "analysis.run";
         /// List stored transcripts and/or analyzer products. A read: no
         /// revision bump, save, history entry or event.
         AnalysisList {
@@ -566,7 +626,10 @@ impl Reply {
                 .map_err(|e| RpcError::internal(format!("check report is not serializable: {e}"))),
             (
                 Reply::Analysis(hash),
-                Call::AnalysisAdd { .. } | Call::AnalysisDetect { .. } | Call::AnalysisAudio { .. },
+                Call::AnalysisAdd { .. }
+                | Call::AnalysisDetect { .. }
+                | Call::AnalysisAudio { .. }
+                | Call::AnalysisRun { .. },
             ) => serde_json::to_value(hash)
                 .map_err(|e| RpcError::internal(format!("analysis hash is not serializable: {e}"))),
             (Reply::AnalysisList(list), Call::AnalysisList { .. }) => serde_json::to_value(list)
@@ -630,9 +693,10 @@ impl Reply {
             }
             Call::AnnotationList { .. } => serde_json::from_value(result).map(Reply::Annotations),
             Call::AnnotationCheck { .. } => serde_json::from_value(result).map(Reply::Checks),
-            Call::AnalysisAdd { .. } | Call::AnalysisDetect { .. } | Call::AnalysisAudio { .. } => {
-                serde_json::from_value(result).map(Reply::Analysis)
-            }
+            Call::AnalysisAdd { .. }
+            | Call::AnalysisDetect { .. }
+            | Call::AnalysisAudio { .. }
+            | Call::AnalysisRun { .. } => serde_json::from_value(result).map(Reply::Analysis),
             Call::AnalysisList { .. } => serde_json::from_value(result).map(Reply::AnalysisList),
             Call::AnalysisGet { .. } => serde_json::from_value(result).map(Reply::AnalysisRecord),
             Call::PlayheadSet { .. } => serde_json::from_value(result).map(Reply::Playhead),
@@ -740,6 +804,9 @@ pub enum AnalysisSummary {
         sample_version: u32,
         /// The result family.
         result: ProductKind,
+        /// The external result's schema, when the result is opaque.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        schema: Option<String>,
         /// Per-frame results, for a frame-shaped product.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         frames: Option<u64>,
@@ -767,6 +834,7 @@ impl From<ProductSummary> for AnalysisSummary {
             version: summary.version,
             sample_version: summary.sample_version,
             result: summary.result,
+            schema: summary.schema,
             frames: summary.frames,
             windows: summary.windows,
         }
