@@ -146,6 +146,38 @@ fn the_keyed_window_pixels_stay_byte_identical() {
 }
 
 #[test]
+fn the_linear_move_expression_stays_byte_identical() {
+    let fps = Seconds::from_integer(30);
+    let span = Seconds::from_integer(1);
+    let offset = Seconds::from_integer(0);
+    assert_eq!(
+        move_expr(0.0, 288.0, span, offset, fps, 300.0, "n", Ease::Linear),
+        "round(((30-n)*0+n*288)/30)"
+    );
+    assert_eq!(
+        move_expr(0.0, 288.0, span, offset, fps, 160.0, "n", Ease::Linear),
+        "min(round(((30-n)*0+n*288)/30)\\,round(160))"
+    );
+}
+
+#[test]
+fn smoothstep_expands_the_same_authored_frame_lattice() {
+    let fps = Seconds::from_integer(30);
+    let span = Seconds::from_integer(1);
+    let offset = Seconds::from_integer(0);
+    // t = n/30, so t*t*(3-2t) expands to n*n*(90-2n)/27000. The authored
+    // line (0 → 288 px) still uses the convex form around that fraction.
+    assert_eq!(
+        move_expr(0.0, 288.0, span, offset, fps, 300.0, "n", Ease::Smoothstep),
+        "round(((27000-n*n*(90-2*n))*0+n*n*(90-2*n)*288)/27000)"
+    );
+    assert_eq!(
+        move_expr(0.0, 288.0, span, offset, fps, 160.0, "n", Ease::Smoothstep),
+        "min(round(((27000-n*n*(90-2*n))*0+n*n*(90-2*n)*288)/27000)\\,round(160))"
+    );
+}
+
+#[test]
 fn a_size_step_clamps_the_pass_to_its_own_travel() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
@@ -255,8 +287,8 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
         let cap_y = (180.0 * (100.0 - pass.h) / 100.0).max(0.0);
         let offset = (pass.render_start + pass.origin - pass.start).max(Seconds::from_integer(0));
         let fps = Seconds::from_integer(30);
-        let xexpr = move_expr(px0, px1, dur, offset, fps, cap_x, "n");
-        let yexpr = move_expr(py0, py1, dur, offset, fps, cap_y, "n");
+        let xexpr = move_expr(px0, px1, dur, offset, fps, cap_x, "n", pass.ease);
+        let yexpr = move_expr(py0, py1, dur, offset, fps, cap_y, "n", pass.ease);
         assert!(
             graph.contains(&format!(
                 "trim=start={}:end={}",
@@ -338,6 +370,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
         Seconds::from_integer(30),
         160.0,
         "n",
+        Ease::Linear,
     );
     let yexpr = move_expr(
         0.0,
@@ -347,6 +380,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
         Seconds::from_integer(30),
         90.0,
         "n",
+        Ease::Linear,
     );
     assert!(
         graph.contains(&format!("crop={pw}:{ph}:{xexpr}:{yexpr}")),
