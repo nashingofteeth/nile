@@ -81,8 +81,9 @@ impl Show {
         self.dir.path()
     }
 
-    /// Add a second video track with cam_b across the whole base cut, so the
-    /// master-sequence ripple has material to remove.
+    /// Add a second video track with cam_b from 2 s to 8 s over the 6 s base,
+    /// so a master-sequence ripple only partly overlaps it: the clip's head
+    /// goes with the deleted span and its 4–6 s tail survives.
     pub fn add_overlay(&self) {
         let track = Command::new(nile_bin())
             .current_dir(self.root())
@@ -90,6 +91,24 @@ impl Show {
             .output()
             .expect("spawn nile track add");
         assert_ok(&track, "nile track add video");
+        // The lead gap makes the overlay start past the base's head, so the
+        // base delete cannot cover the whole clip.
+        let gap = Command::new(nile_bin())
+            .current_dir(self.root())
+            .args([
+                "--project",
+                "nile.json",
+                "gap",
+                "--track",
+                "2",
+                "--at",
+                "0",
+                "--dur",
+                "2",
+            ])
+            .output()
+            .expect("spawn nile gap");
+        assert_ok(&gap, "nile gap --dur 2");
         let add = Command::new(nile_bin())
             .current_dir(self.root())
             .args([
@@ -100,7 +119,7 @@ impl Show {
                 "--track",
                 "2",
                 "--at",
-                "0",
+                "2",
                 "--in",
                 "0",
                 "--out",
