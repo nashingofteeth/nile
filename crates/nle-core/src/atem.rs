@@ -6,13 +6,13 @@
 //! touched.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::Seconds;
-use crate::time::{nominal_fps, parse_timecode, timecode_to_frames};
+use crate::time::{nominal_fps, parse_rate, parse_timecode, timecode_to_frames};
 
 /// One record of the switcher log.
 #[derive(Debug, Deserialize)]
@@ -189,6 +189,49 @@ pub fn manifest_part_frames(manifest: Option<&Value>, part: u32, fps: Seconds) -
     };
     let seconds: f64 = text.parse().ok()?;
     Some((seconds * crate::secs_f64(&fps)).round() as i64)
+}
+
+/// The file a clipgen manifest names for camera `cam`, part `part`.
+///
+/// An entry without `part` belongs to part 1, like [`manifest_part_frames`].
+/// Import resolves the ISO beside the manifest when the log's declared file
+/// is missing; analysis uses the same lookup for an open part's media length.
+pub fn manifest_iso_file(manifest: Option<&Value>, cam: u32, part: u32) -> Option<PathBuf> {
+    let isos = manifest?.get("isos")?.as_array()?;
+    isos.iter()
+        .find(|iso| {
+            iso.get("cam").and_then(Value::as_u64) == Some(cam as u64)
+                && iso
+                    .get("part")
+                    .and_then(Value::as_u64)
+                    .map_or(part == 1, |p| p == part as u64)
+        })
+        .and_then(|iso| iso.get("file"))
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+}
+
+/// A clipgen manifest's show frame rate (`timelineFps`), when parseable.
+///
+/// Import and analysis derive a missing project rate from this one field, so
+/// both read the same exact rational (`30000/1001`, `29.97`, `24`).
+pub fn manifest_timeline_fps(manifest: &Value) -> Option<Seconds> {
+    let text = match manifest.get("timelineFps")? {
+        Value::String(text) => text.trim().to_string(),
+        Value::Number(number) => number.to_string(),
+        _ => return None,
+    };
+    let rate = match text.as_str() {
+        "23.976" => Seconds::new(24000, 1001),
+        "29.97" => Seconds::new(30000, 1001),
+        "59.94" => Seconds::new(60000, 1001),
+        _ => parse_rate(&text).or_else(|| {
+            text.parse::<f64>()
+                .ok()
+                .and_then(Seconds::approximate_float)
+        })?,
+    };
+    (rate > Seconds::from_integer(0)).then_some(rate)
 }
 
 fn frames(tc: Option<&str>, fps: Seconds) -> Option<i64> {
@@ -496,6 +539,57 @@ mod tests {
         );
         assert_eq!(manifest_part_frames(Some(&manifest), 3, fps()), None);
         assert_eq!(manifest_part_frames(None, 1, fps()), None);
+    }
+
+    #[test]
+    fn a_manifest_iso_file_matches_its_camera_and_part() {
+        let manifest = serde_json::json!({
+            "isos": [
+                {"cam": 1, "part": 1, "file": "renamed one.mp4"},
+                {"cam": 1, "part": 2, "file": "later.mp4"},
+                {"cam": 2, "file": "cam2 part1.mp4"}
+            ]
+        });
+        assert_eq!(
+            manifest_iso_file(Some(&manifest), 1, 1),
+            Some(PathBuf::from("renamed one.mp4"))
+        );
+        assert_eq!(
+            manifest_iso_file(Some(&manifest), 1, 2),
+            Some(PathBuf::from("later.mp4"))
+        );
+        assert_eq!(
+            manifest_iso_file(Some(&manifest), 2, 1),
+            Some(PathBuf::from("cam2 part1.mp4")),
+            "an ISO without a part names part 1"
+        );
+        assert_eq!(manifest_iso_file(Some(&manifest), 2, 2), None);
+        assert_eq!(manifest_iso_file(None, 1, 1), None);
+    }
+
+    #[test]
+    fn a_manifest_timeline_fps_parses_like_the_import() {
+        assert_eq!(
+            manifest_timeline_fps(&serde_json::json!({"timelineFps": 24})),
+            Some(Seconds::from_integer(24))
+        );
+        assert_eq!(
+            manifest_timeline_fps(&serde_json::json!({"timelineFps": "30000/1001"})),
+            Some(Seconds::new(30_000, 1001))
+        );
+        assert_eq!(
+            manifest_timeline_fps(&serde_json::json!({"timelineFps": "29.97"})),
+            Some(Seconds::new(30_000, 1001))
+        );
+        assert_eq!(
+            manifest_timeline_fps(&serde_json::json!({"timelineFps": "2"})),
+            Some(Seconds::from_integer(2))
+        );
+        assert_eq!(manifest_timeline_fps(&serde_json::json!({})), None);
+        assert_eq!(
+            manifest_timeline_fps(&serde_json::json!({"timelineFps": "pal"})),
+            None
+        );
     }
 
     #[test]

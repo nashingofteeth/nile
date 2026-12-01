@@ -26,7 +26,10 @@ use super::super::project::save_and_reset_history;
 use super::{CommandReport, append_timeline, settle_video_size};
 use crate::parse_fps_arg;
 
-use nle_core::atem::{Log, Session, manifest_part_frames, parse_cam, parse_log};
+use nle_core::atem::{
+    Log, Session, manifest_iso_file, manifest_part_frames, manifest_timeline_fps, parse_cam,
+    parse_log,
+};
 // ------------------------------------------------------------ build
 
 /// A resolved source file.
@@ -349,30 +352,7 @@ fn parse_maps(raw: &[String]) -> Result<BTreeMap<String, PathBuf>> {
 }
 
 fn manifest_fps(manifest: &Value) -> Result<Seconds> {
-    let raw = manifest
-        .get("timelineFps")
-        .with_context(|| "manifest has no timelineFps — pass --fps")?;
-    let text = match raw {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
-        _ => bail!("manifest timelineFps is not a number"),
-    };
-    parse_fps_arg(&text)
-}
-
-fn manifest_file(manifest: Option<&Value>, cam: u32, part: u32) -> Option<PathBuf> {
-    let isos = manifest?.get("isos")?.as_array()?;
-    isos.iter()
-        .find(|iso| {
-            iso.get("cam").and_then(Value::as_u64) == Some(cam as u64)
-                && iso
-                    .get("part")
-                    .and_then(Value::as_u64)
-                    .map_or(part == 1, |p| p == part as u64)
-        })
-        .and_then(|iso| iso.get("file"))
-        .and_then(Value::as_str)
-        .map(PathBuf::from)
+    manifest_timeline_fps(manifest).with_context(|| "manifest has no timelineFps — pass --fps")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -418,7 +398,7 @@ fn resolve_source(
             }
         }
     }
-    if let Some(iso) = manifest_file(manifest, cam, session.part) {
+    if let Some(iso) = manifest_iso_file(manifest, cam, session.part) {
         if iso.is_absolute() {
             candidates.push(iso);
         } else {
