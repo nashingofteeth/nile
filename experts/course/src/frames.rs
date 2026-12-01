@@ -67,11 +67,16 @@ fn same_path(recorded: &str, asset: &Path) -> bool {
 
 /// Load every `manifest.json` in `dirs` and the stills it names.
 ///
-/// Each directory is one `nile frames --out` run; the command may be repeated.
+/// Each entry is one `nile frames --out` run (a directory or its
+/// `manifest.json`); the command may be repeated.
 pub fn load(dirs: &[PathBuf]) -> Result<Vec<Evidence>, CourseError> {
     let mut evidence = Vec::new();
     for dir in dirs {
-        let manifest_path = dir.join("manifest.json");
+        let manifest_path = if dir.file_name().is_some_and(|name| name == "manifest.json") {
+            dir.clone()
+        } else {
+            dir.join("manifest.json")
+        };
         let bytes =
             std::fs::read(&manifest_path).map_err(|e| CourseError::io(&manifest_path, e))?;
         let manifest: FramesManifest =
@@ -83,9 +88,10 @@ pub fn load(dirs: &[PathBuf]) -> Result<Vec<Evidence>, CourseError> {
                 manifest.format
             )));
         }
+        let base = manifest_path.parent().unwrap_or(Path::new("."));
         let mut luma_milli = Vec::with_capacity(manifest.frames.len());
         for frame in &manifest.frames {
-            let still = dir.join(&frame.file);
+            let still = base.join(&frame.file);
             let bytes = std::fs::read(&still).map_err(|e| CourseError::io(&still, e))?;
             luma_milli.push(ppm_mean_luma(&bytes).map_err(|detail| {
                 CourseError::Invalid(format!("{}: {detail}", still.display()))
