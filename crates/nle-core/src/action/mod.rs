@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::annotation::{Anchor, AnnotationKind};
 use crate::time::Seconds;
-use crate::timeline::{Effect, Gap, Segment, TrackKind, TransitionKind};
+use crate::timeline::{Ease, Effect, Gap, Segment, TrackKind, TransitionKind};
 
 /// Default crossfade length, in project frames.
 pub const DEFAULT_TRANSITION_FRAMES: i64 = 12;
@@ -208,6 +208,9 @@ pub enum Action {
         w: f64,
         /// Crop window height, as a percentage of the source height.
         h: f64,
+        /// Ease shaping the move ending at this key (default: linear).
+        #[serde(default, skip_serializing_if = "Ease::is_linear")]
+        ease: Ease,
     },
     /// Remove an annotation by id.
     AnnotationRemove {
@@ -481,6 +484,7 @@ pub fn sample_actions() -> Vec<Action> {
             y: 0.0,
             w: 100.0,
             h: 100.0,
+            ease: Ease::Smoothstep,
         },
     ]
 }
@@ -510,7 +514,8 @@ pub use run::{run_action, track_label};
 
 pub use parse::{
     AnnotationAddArgs, BOOL_FLAGS, EFFECT_USAGE, EffectArgs, ExpectArgs, Flags, ParseDefaults,
-    ParseError, TRACK_USAGE, annotation_add, effect_from_args, expect_from_args, parse, split_args,
+    ParseError, TRACK_USAGE, annotation_add, effect_from_args, expect_from_args, parse, parse_ease,
+    split_args,
 };
 pub use register::{
     REGISTER_VERSION, Register, RegisterEntry, load_register, load_register_without_migration,

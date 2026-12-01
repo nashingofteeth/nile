@@ -74,6 +74,7 @@ fn a_crop_key_lands_on_the_authored_line_after_a_cut() {
             y: 0.0,
             w: 50.0,
             h: 100.0,
+            ease: crate::timeline::Ease::Linear,
         },
     )
     .unwrap();

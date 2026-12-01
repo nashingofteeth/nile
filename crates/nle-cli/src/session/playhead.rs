@@ -196,7 +196,7 @@ mod tests {
     use super::*;
     use nle_core::Target;
     use nle_core::annotation::{Anchor as AnnotationAnchor, AnnotationKind, SourceRef};
-    use nle_core::timeline::{Gap, Timeline, TrackKind};
+    use nle_core::timeline::{Ease, Gap, Timeline, TrackKind};
 
     /// The negative list in `reanchors` is the contract, so every excluded
     /// variant must classify as "leave it put". `TrackRm` is the
@@ -236,6 +236,7 @@ mod tests {
                 y: 0.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
         ];
         for action in &excluded {

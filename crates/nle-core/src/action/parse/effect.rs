@@ -2,7 +2,7 @@
 //! when `--at` names one).
 
 use crate::time::Seconds;
-use crate::timeline::Effect;
+use crate::timeline::{Ease, Effect};
 
 use super::super::Action;
 use super::values::{opt_time, opt_u32, opt_usize, parse_track};
@@ -11,12 +11,25 @@ use super::{Flags, ParseDefaults, ParseError};
 /// The `:effect` / `nile effect` usage string — one spelling for both
 /// front-ends.
 pub const EFFECT_USAGE: &str = ":effect [--clip N] [--track N] [--index N] \
-     [--at T] crop --x P --y P --w P --h P (% window: x/y top-left, w/h size) | \
+     [--at T] [--ease linear|smoothstep] \
+     crop --x P --y P --w P --h P (% window: x/y top-left, w/h size) | \
      scale --w P --h P (%: 100 = unchanged) | \
      offset --x P --y P (% of the way to the edge; ±100 = off-screen) | \
      eq [--brightness --contrast --saturation] | lut --path P | \
      rm [--index N] | clear (one per kind: adding a kind again replaces it; \
      --index N replaces that row instead of appending)";
+
+/// Parse a crop keyframe ease name. `smooth` is a convenience alias for
+/// `smoothstep`; the model stores the typed [`Ease`], never the word.
+pub fn parse_ease(name: &str) -> Result<Ease, ParseError> {
+    match name {
+        "linear" => Ok(Ease::Linear),
+        "smoothstep" | "smooth" => Ok(Ease::Smoothstep),
+        other => Err(ParseError::Invalid(format!(
+            "--ease expects linear or smoothstep, got {other:?}"
+        ))),
+    }
+}
 
 /// The parameters of an effect call, before the kind picks which of them
 /// apply. Shared by the `:cmd` grammar and the CLI so a new kind can't drift
@@ -152,6 +165,11 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
         _ => {
             let index = opt_usize(f, "index")?;
             let at = opt_time(f, "at")?;
+            let ease_name = f.take("ease");
+            let ease = match ease_name.as_deref() {
+                Some(name) => parse_ease(name)?,
+                None => Ease::Linear,
+            };
             let args = EffectArgs {
                 w: opt_time(f, "w")?,
                 h: opt_time(f, "h")?,
@@ -178,7 +196,13 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                     y,
                     w,
                     h,
+                    ease,
                 });
+            }
+            if ease_name.is_some() {
+                return Err(ParseError::Invalid(
+                    "--ease applies to a crop keyframe — pass --at T".to_string(),
+                ));
             }
             Ok(Action::AddEffect {
                 track,
