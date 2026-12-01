@@ -405,6 +405,32 @@ pub mod rational_ser {
         parse_rate(&s).ok_or_else(|| de::Error::custom(format!("invalid rational time {s:?}")))
     }
 
+    /// Optional `Seconds` with the same `"n/d"` spelling.
+    pub mod option {
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        use super::super::Seconds;
+
+        /// Write `None` as absent and `Some` as the rational string.
+        pub fn serialize<S: Serializer>(v: &Option<Seconds>, s: S) -> Result<S::Ok, S::Error> {
+            match v {
+                Some(value) => super::serialize(value, s),
+                None => s.serialize_none(),
+            }
+        }
+
+        /// Read an optional rational string.
+        pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Seconds>, D::Error> {
+            Option::<String>::deserialize(d)?
+                .map(|value| {
+                    super::super::parse_rate(&value).ok_or_else(|| {
+                        serde::de::Error::custom(format!("invalid rational time {value:?}"))
+                    })
+                })
+                .transpose()
+        }
+    }
+
     /// `Vec<Seconds>` variant for a per-frame time list: every entry is the
     /// same `"n/d"` spelling, so a sample's times hash and round-trip exactly.
     pub mod vec {
