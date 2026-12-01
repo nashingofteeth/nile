@@ -444,7 +444,8 @@ nile analysis detect --asset 1 --duration 2 --fps 5 --label red
 #   nile analysis detect --asset 1 --analyzer /abs/detector --label face
 nile analysis analyze-audio --asset 1 --duration 1 --window 0.1
 # per-window RMS/peak from the asset's audio (millionths of full scale);
-# defaults to the probed rate/channels, else 48 kHz mono
+# defaults to the probed rate/channels, else 48 kHz mono. For a real level
+# analyzer: --analyzer /abs/analyzer (or NILE_ANALYZER), same as detect.
 nile annotation add --expect words-complete --timeline --at 2 --to 5 --transcript t1-…
 nile annotation ls                        # id, status, anchor and text
 nile annotation resolve 1                 # undoable; rm deletes instead
@@ -650,9 +651,9 @@ server per project owns the socket; a second `nile serve` refuses. Multiple
 connections serialize their calls through one handler. Call `hello` first,
 then `project.show`, `timeline.edl`,
 `sequence.list|use|add|derive|audio`, `media.list|add`, `playhead.set`,
-`annotation.list|check`, `analysis.add`, `action.preview`,
-`action.apply`, `undo`, `redo`, `history.list`, or the durable
-`job.submit|list|get|cancel|remove|prune`.
+`annotation.list|check`, `analysis.add|detect|audio|list|get`,
+`action.preview`, `action.apply`, `undo`, `redo`, `history.list`, or the
+durable `job.submit|list|get|cancel|remove|prune`.
 Actions apply to the active sequence; add media and a second sequence first,
 then switch to it:
 
@@ -665,8 +666,18 @@ then switch to it:
 ```
 
 `action.preview` additionally returns a structural `diff` and clamp
-`warnings`; `action.apply` returns the plain outcome. The wire is pre-1.0 and
-may change. In socket mode one server is the single writer for the project;
+`warnings`; `action.apply` returns the plain outcome.
+
+`analysis.detect`/`analysis.audio` sample one **pooled asset id** (not a
+path) and return an `a1-…` product hash; `start`/`duration`/`window`/`fps` are
+exact rational seconds. A remote request may name only a key in the server's
+startup `NILE_ANALYZER_ALLOW` JSON map (`{"face": "/abs/detector"}`), or
+`bundled`; a path in the request is refused. `analysis.list {kind?}` and
+`analysis.get {hash}` re-validate and read the `.nile/<stem>/analysis/`
+stores without changing the project. A slow detector runs outside the shared
+handler lock, so another connection's `project.show` keeps answering.
+
+The wire is pre-1.0 and may change. In socket mode one server is the single writer for the project;
 one-shot CLI edits are still file-based and should not run alongside it (a
 standalone TUI adopts them, but a second TUI or server refuses its lock).
 Piping requests into bare `nile serve` now blocks waiting for the socket; add
