@@ -9,6 +9,7 @@ members = [
     "crates/nle-expert-kit",
     "crates/nle-cli",
     "experts/clip",
+    "experts/course",
 ]
 
 [workspace.package]

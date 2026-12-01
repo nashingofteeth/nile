@@ -446,17 +446,11 @@ impl ExpertContext {
                 detail: error.to_string(),
             })?;
         let workspace =
-            crate::store::ensure_dir_inside(&project_root, &manifest.state_dir(&project_root))
+            crate::store::workspace_inside(&project_root, &manifest.state_dir(&project_root))
                 .map_err(|error| ContextError::Workspace {
                     path: manifest.state_dir(&project_root),
                     detail: error.to_string(),
                 })?;
-        if !workspace.starts_with(&project_root) {
-            return Err(ContextError::Workspace {
-                path: workspace,
-                detail: "expert state escapes the project root".into(),
-            });
-        }
         let artifacts = ArtifactStore::open(&workspace)?;
         let cases = CaseStore::open(&workspace)?;
         let mut transport = transport;

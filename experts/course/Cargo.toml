@@ -1,0 +1,25 @@
+[package]
+name = "course-expert"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Course shoot inventory, transcripts and coverage planning"
+
+[lib]
+name = "course_expert"
+path = "src/lib.rs"
+
+[[bin]]
+name = "course"
+path = "src/main.rs"
+
+[dependencies]
+nle-core = { path = "../../crates/nle-core" }
+nle-protocol = { path = "../../crates/nle-protocol" }
+nle-expert-kit = { path = "../../crates/nle-expert-kit" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
