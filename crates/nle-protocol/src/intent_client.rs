@@ -10,9 +10,11 @@ use nle_core::{
     Action, Actor, ArtifactRef, Intent, IntentExpectation, IntentScope, IntentSequence,
 };
 
-use crate::call::{Call, IntentApplied, Preview, Reply};
+use crate::call::{Call, Reply};
 use crate::error::ClientError;
 use crate::intent_summary::IntentListReply;
+use crate::replies::IntentApplied;
+use crate::replies::Preview;
 use crate::transport::Client;
 
 impl<R: BufRead, W: Write> Client<R, W> {

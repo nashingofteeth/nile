@@ -24,11 +24,12 @@ use nle_core::{
 use serde_json::Value;
 
 use crate::call::{
-    AnalysisHash, AnnotationList, Call, Hello, HistoryList, JobList, JobPruneReply, MediaList,
-    Outcome, PlayheadReply, Preview, Reply, SequenceList, SequenceReply,
+    AnnotationList, Call, Hello, HistoryList, MediaList, Outcome, Reply, SequenceList,
+    SequenceReply,
 };
 use crate::error::{ClientError, ServerError};
 use crate::event::Event;
+use crate::replies::{AnalysisHash, JobList, JobPruneReply, PlayheadReply, Preview};
 use crate::rpc::{Id, Notification, Request, Response, RpcError};
 
 /// The largest accepted NDJSON payload, excluding the trailing newline.

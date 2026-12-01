@@ -9,8 +9,9 @@ use std::io::{BufRead, Write};
 
 use nle_core::Seconds;
 
-use crate::call::{AnalysisHash, AnalysisKind, AnalysisListReply, AnalysisRecord, Call, Reply};
+use crate::call::{AnalysisKind, AnalysisListReply, AnalysisRecord, Call, Reply};
 use crate::error::ClientError;
+use crate::replies::AnalysisHash;
 use crate::transport::Client;
 
 impl<R: BufRead, W: Write> Client<R, W> {
