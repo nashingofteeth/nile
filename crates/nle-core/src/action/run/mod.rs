@@ -79,7 +79,10 @@ pub fn run_action(
             y,
             w,
             h,
-        } => effect::crop_key(project, history, *track, *clip, *at, *x, *y, *w, *h, from),
+            ease,
+        } => effect::crop_key(
+            project, history, *track, *clip, *at, *x, *y, *w, *h, *ease, from,
+        ),
         Action::RemoveEffect { track, clip, index } => {
             effect::remove(project, history, *track, *clip, *index, from)
         }

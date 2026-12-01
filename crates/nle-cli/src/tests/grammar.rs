@@ -371,6 +371,25 @@ fn clap_spellings_map_to_their_values() {
             saturation: 0.8,
         }
     );
+    match clap_action(&[
+        "effect",
+        "crop",
+        "--clip",
+        "1",
+        "--at",
+        "1",
+        "--x",
+        "10",
+        "--w",
+        "90",
+        "--ease",
+        "smoothstep",
+    ]) {
+        Action::CropKey { ease, .. } => {
+            assert_eq!(ease, nle_core::timeline::Ease::Smoothstep)
+        }
+        other => panic!("crop --ease parsed as {other:?}"),
+    }
 
     // The three addressing flags land on three different target shapes.
     let target = |argv: &[&str]| match clap_action(argv) {
@@ -380,4 +399,19 @@ fn clap_spellings_map_to_their_values() {
     assert_eq!(target(&["delete", "--at", "2"]), Target::At(2.0));
     assert_eq!(target(&["delete", "--clip", "7"]), Target::Clip(7));
     assert_eq!(target(&["delete", "--seg", "3"]), Target::Segment(3));
+}
+
+#[test]
+fn ease_is_rejected_on_effect_rm_and_clear() {
+    for argv in [
+        &["effect", "clear", "--clip", "1", "--ease", "smoothstep"][..],
+        &["effect", "rm", "--clip", "1", "--ease", "smoothstep"][..],
+    ] {
+        let mut full = vec!["nile"];
+        full.extend_from_slice(argv);
+        let cli = Cli::try_parse_from(&full).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
+        let result =
+            to_action(&cli.command).unwrap_or_else(|| panic!("{argv:?} is not an edit command"));
+        assert!(result.is_err(), "{argv:?} accepted --ease: {result:?}");
+    }
 }

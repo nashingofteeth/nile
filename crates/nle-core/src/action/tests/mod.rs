@@ -10,6 +10,7 @@ use crate::project::{Project, ProjectError};
 use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Track};
 
 mod parse;
+mod parse_ease;
 mod register;
 mod run;
 mod wire;

@@ -1,7 +1,7 @@
 //! Keyed-crop planning: the authored pass plan the exporter renders and the CV
 //! checks sample, plus the clip methods that move its origin, cut and retime it.
 
-use super::{Clip, CropKey, Effect};
+use super::{Clip, CropKey, Ease, Effect};
 use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub, secs_f64};
 
 /// A resolved crop window, in percentages.
@@ -104,6 +104,8 @@ pub struct CropPass {
     pub w: f64,
     /// Constant window height for the pass.
     pub h: f64,
+    /// Ease shaping the move into the pass's destination key.
+    pub ease: Ease,
 }
 
 impl CropPass {
@@ -129,10 +131,25 @@ impl CropPass {
             one
         };
         CropWindow {
-            x: interpolate(self.x0, self.x1, fraction),
-            y: interpolate(self.y0, self.y1, fraction),
+            x: interpolate_eased(self.x0, self.x1, fraction, self.ease),
+            y: interpolate_eased(self.y0, self.y1, fraction, self.ease),
             w: self.w,
             h: self.h,
+        }
+    }
+}
+
+/// Apply the pass's ease to an exact-rational `fraction`. Linear keeps the
+/// historical exact-rational interpolation (so cut frames stay bit-identical);
+/// smoothstep shapes the fraction in `f64`, matching the renderer's cubic
+/// `t*t*(3-2t)` expansion.
+fn interpolate_eased(x0: f64, x1: f64, fraction: Seconds, ease: Ease) -> f64 {
+    match ease {
+        Ease::Linear => interpolate(x0, x1, fraction),
+        Ease::Smoothstep => {
+            let t = secs_f64(&fraction);
+            let shaped = t * t * (3.0 - 2.0 * t);
+            x0 + (x1 - x0) * shaped
         }
     }
 }
@@ -256,6 +273,7 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
             y1: base.y,
             w: base.w,
             h: base.h,
+            ease: Ease::Linear,
         }];
     }
     let keys: Vec<&CropKey> = keys.iter().collect();
@@ -291,6 +309,7 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
                 y1: base.y,
                 w: base.w,
                 h: base.h,
+                ease: Ease::Linear,
             });
         }
     }
@@ -321,6 +340,7 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
                 y1: pass.y1,
                 w: pass.w,
                 h: pass.h,
+                ease: pass.ease,
             });
         }
     }
@@ -351,6 +371,7 @@ pub(super) fn keyed_passes(
             y1: base.y,
             w: base.w,
             h: base.h,
+            ease: Ease::Linear,
         }];
     };
     let mut passes = Vec::new();
@@ -371,6 +392,7 @@ pub(super) fn keyed_passes(
                 y1: first.y,
                 w: base.w,
                 h: base.h,
+                ease: first.ease,
             });
         }
     }
@@ -389,10 +411,10 @@ pub(super) fn keyed_passes(
         if end <= key.at {
             continue;
         }
-        let (x1, y1) = keys
+        let (x1, y1, ease) = keys
             .get(index + 1)
-            .map(|next| (next.x, next.y))
-            .unwrap_or((key.x, key.y));
+            .map(|next| (next.x, next.y, next.ease))
+            .unwrap_or((key.x, key.y, key.ease));
         passes.push(CropPass {
             start: key.at,
             end,
@@ -405,6 +427,7 @@ pub(super) fn keyed_passes(
             y1,
             w: key.w,
             h: key.h,
+            ease,
         });
     }
     passes

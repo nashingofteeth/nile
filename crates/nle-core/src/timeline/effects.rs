@@ -7,8 +7,43 @@ use crate::time::{Seconds, rational_ser};
 
 use super::MAX_TIMELINE_SECONDS;
 
+/// How a crop key's move is shaped between the previous key (or the static
+/// base) and this key.
+///
+/// The ease belongs to the **destination** key: it shapes the move *ending* at
+/// that key. The head ramp (static base to the first key) therefore uses the
+/// first key's ease.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Ease {
+    /// Constant speed: the historical exact-rational ramp.
+    #[default]
+    Linear,
+    /// Smoothstep: `t*t*(3-2t)`, with a zero-slope start and end.
+    Smoothstep,
+}
+
+impl Ease {
+    /// Is this the linear (historical, exact-rational) ramp?
+    pub fn is_linear(&self) -> bool {
+        matches!(self, Ease::Linear)
+    }
+
+    /// The ratio of the ramp's peak speed to its average (`|x1-x0|/span`).
+    /// Smoothstep peaks at `1.5` in the middle; a check that bounds the
+    /// average rate must multiply by this, or a fast eased pan passes.
+    pub fn peak_rate_factor(self) -> f64 {
+        match self {
+            Ease::Linear => 1.0,
+            Ease::Smoothstep => 1.5,
+        }
+    }
+}
+
 /// One crop-window keyframe. `at` is clip-relative timeline seconds (after
-/// speed); x/y/w/h use the same percentages as the static window.
+/// speed); x/y/w/h use the same percentages as the static window. A key's
+/// [`ease`](CropKey::ease) shapes the move ending at it, so the head ramp uses
+/// the first key's ease.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CropKey {
     /// Clip-relative timeline time of the key (after speed), in seconds.
@@ -22,6 +57,9 @@ pub struct CropKey {
     pub w: f64,
     /// Crop window height, as a percentage of the source height.
     pub h: f64,
+    /// Ease shaping the move ending at this key. Defaults to linear.
+    #[serde(default, skip_serializing_if = "Ease::is_linear")]
+    pub ease: Ease,
 }
 
 /// Closed height rungs for authoring keyframes. This is deliberately only a

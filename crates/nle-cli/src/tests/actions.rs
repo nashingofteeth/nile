@@ -124,6 +124,7 @@ fn every_action_is_reachable_from_the_cli() {
             contrast: None,
             saturation: None,
             at: None,
+            ease: None,
             path: None,
         },
         Cmd::Effect {
@@ -139,6 +140,7 @@ fn every_action_is_reachable_from_the_cli() {
             contrast: None,
             saturation: None,
             at: Some("1".into()),
+            ease: None,
             path: None,
         },
         Cmd::Effect {
@@ -154,6 +156,7 @@ fn every_action_is_reachable_from_the_cli() {
             contrast: None,
             saturation: None,
             at: None,
+            ease: None,
             path: None,
         },
         Cmd::Effect {
@@ -169,6 +172,7 @@ fn every_action_is_reachable_from_the_cli() {
             contrast: None,
             saturation: None,
             at: None,
+            ease: None,
             path: None,
         },
         Cmd::Annotation {

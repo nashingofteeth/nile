@@ -15,6 +15,7 @@ fn crop_origin_advances_and_scales_with_the_clip() {
                 y: 0.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
             CropKey {
                 at: Seconds::new(3, 2),
@@ -22,6 +23,7 @@ fn crop_origin_advances_and_scales_with_the_clip() {
                 y: 0.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
         ],
         origin: Seconds::from_integer(0),
@@ -52,12 +54,17 @@ fn crop_origin_advances_and_scales_with_the_clip() {
 }
 
 fn crop_key(at: i64, x: f64, y: f64, w: f64, h: f64) -> CropKey {
+    crop_key_eased(at, x, y, w, h, Ease::Linear)
+}
+
+fn crop_key_eased(at: i64, x: f64, y: f64, w: f64, h: f64, ease: Ease) -> CropKey {
     CropKey {
         at: Seconds::from_integer(at),
         x,
         y,
         w,
         h,
+        ease,
     }
 }
 
@@ -97,6 +104,7 @@ fn crop_pass_rendered(
         y1,
         w,
         h,
+        ease: Ease::Linear,
     }
 }
 
@@ -473,6 +481,88 @@ fn a_past_end_key_interpolates_then_stops_at_the_duration() {
     assert_eq!(pass.render_end, Seconds::from_integer(10), "cut at the end");
     assert!((pass.window_at(Seconds::from_integer(5)).x - 280.0 / 19.0).abs() < 1e-9);
     assert!((pass.window_at(Seconds::from_integer(10)).x - 630.0 / 19.0).abs() < 1e-9);
+}
+
+#[test]
+fn smoothstep_shapes_the_move_without_moving_the_endpoints() {
+    let mut pass = crop_pass((0, 1), (0.0, 0.0, 100.0, 100.0), (50.0, 50.0));
+    pass.ease = Ease::Smoothstep;
+    assert_eq!(pass.window_at(Seconds::from_integer(0)).x, 0.0);
+    assert_eq!(pass.window_at(Seconds::new(1, 2)).x, 50.0);
+    assert_eq!(
+        pass.window_at(Seconds::new(1, 4)).x,
+        15.625,
+        "t=0.25 → t*t*(3-2t) = 0.15625, so x = 15.625%"
+    );
+    assert_eq!(pass.window_at(Seconds::from_integer(1)).x, 100.0);
+}
+
+#[test]
+fn crop_passes_carry_the_destination_keys_ease() {
+    let effect = crop_effect(
+        (0.0, 0.0, 100.0, 100.0),
+        vec![
+            crop_key_eased(1, 10.0, 10.0, 50.0, 50.0, Ease::Smoothstep),
+            crop_key_eased(3, 30.0, 20.0, 40.0, 30.0, Ease::Linear),
+        ],
+    );
+    let passes = crop_passes(&effect, Seconds::from_integer(4));
+    assert_eq!(passes.len(), 3, "head ramp + keyed move + hold");
+    assert_eq!(
+        passes[0].ease,
+        Ease::Smoothstep,
+        "the head ramp uses the first key's ease"
+    );
+    assert_eq!(
+        passes[1].ease,
+        Ease::Linear,
+        "the move into key 3 uses key 3's ease"
+    );
+    assert_eq!(passes[2].ease, Ease::Linear, "the final hold");
+
+    let reverse = crop_effect(
+        (0.0, 0.0, 100.0, 100.0),
+        vec![
+            crop_key_eased(1, 10.0, 10.0, 50.0, 50.0, Ease::Linear),
+            crop_key_eased(3, 30.0, 20.0, 40.0, 30.0, Ease::Smoothstep),
+        ],
+    );
+    let passes = crop_passes(&reverse, Seconds::from_integer(4));
+    assert_eq!(passes[0].ease, Ease::Linear, "first key, linear head ramp");
+    assert_eq!(
+        passes[1].ease,
+        Ease::Smoothstep,
+        "the move into the smooth key"
+    );
+}
+
+#[test]
+fn smoothstep_cuts_replay_the_authored_line_at_24_and_30_fps() {
+    for fps in [24i64, 30] {
+        let effect = crop_effect(
+            (0.0, 0.0, 50.0, 100.0),
+            vec![crop_key_eased(2, 42.5, 0.0, 50.0, 100.0, Ease::Smoothstep)],
+        );
+        let duration = Seconds::new(11, 5);
+        let first = Seconds::new(7, fps);
+        let second = Seconds::new(1, fps);
+        let origin = first + second;
+        let mut clip = Clip::new(1, 1, Seconds::from_integer(0), duration);
+        clip.effects = vec![effect.clone()];
+        clip.rebase_crop_keys(first);
+        clip.rebase_crop_keys(second);
+        for frame in [0, 1, 7, 20, 38] {
+            let local = Seconds::new(frame, fps);
+            if local >= duration - origin {
+                continue;
+            }
+            assert_eq!(
+                clip.effects[0].crop_window_at(local, duration - origin),
+                effect.crop_window_at(origin + local, duration),
+                "{fps} fps, frame {frame}: a twice-cut clip replays the authored line"
+            );
+        }
+    }
 }
 
 #[test]

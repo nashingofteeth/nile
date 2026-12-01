@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn crop_keys_snap_height_and_stay_inside_the_clip() {
-    use crate::timeline::{CropKey, Effect};
+    use crate::timeline::{CropKey, Ease, Effect};
 
     let mut doc = document();
     let mut register = None;
@@ -33,6 +33,7 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
             y: 0.0,
             w: 90.0,
             h: 37.0,
+            ease: Ease::Linear,
         },
         0.0,
         &mut register,
@@ -67,6 +68,7 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
             y: 0.0,
             w: 70.0,
             h: 50.0,
+            ease: Ease::Linear,
         },
         0.0,
         &mut register,
@@ -79,7 +81,8 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
             x: 20.0,
             y: 0.0,
             w: 70.0,
-            h: 50.0
+            h: 50.0,
+            ease: Ease::Linear,
         }]
     );
 
@@ -93,6 +96,7 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
             y: 62.0,
             w: 50.0,
             h: 38.0,
+            ease: Ease::Linear,
         },
         0.0,
         &mut register,
@@ -109,6 +113,7 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
                 y: 95.0,
                 w: 5.0,
                 h: 5.0,
+                ease: Ease::Linear,
             },
             0.0,
             &mut register,
@@ -126,6 +131,7 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
                 y: 0.0,
                 w: 100.0,
                 h: 100.0,
+                ease: Ease::Linear,
             },
             0.0,
             &mut register,

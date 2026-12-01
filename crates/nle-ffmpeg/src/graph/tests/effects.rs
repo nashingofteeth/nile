@@ -29,6 +29,7 @@ fn a_keyed_crop_refuses_other_effects() {
                 y: 0.0,
                 w: 90.0,
                 h: 100.0,
+                ease: Ease::Linear,
             }],
             origin: Seconds::from_integer(0),
         },
@@ -66,6 +67,7 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
             y: 0.0,
             w: 100.0,
             h: 100.0,
+            ease: Ease::Linear,
         },
         CropKey {
             at: Seconds::from_integer(1),
@@ -73,6 +75,7 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
             y: 0.0,
             w: 70.0,
             h: 50.0,
+            ease: Ease::Linear,
         },
     ];
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
@@ -127,6 +130,7 @@ fn the_keyed_window_pixels_stay_byte_identical() {
             y: 10.0,
             w: 50.0,
             h: 50.0,
+            ease: Ease::Linear,
         }],
         origin: Seconds::from_integer(0),
     }];
@@ -138,6 +142,38 @@ fn the_keyed_window_pixels_stay_byte_identical() {
     assert!(
         graph.contains("crop=160:90:round(32):round(18)"),
         "the keyed window's emitted pixels changed:\n{graph}"
+    );
+}
+
+#[test]
+fn the_linear_move_expression_stays_byte_identical() {
+    let fps = Seconds::from_integer(30);
+    let span = Seconds::from_integer(1);
+    let offset = Seconds::from_integer(0);
+    assert_eq!(
+        move_expr(0.0, 288.0, span, offset, fps, 300.0, "n", Ease::Linear),
+        "round(((30-n)*0+n*288)/30)"
+    );
+    assert_eq!(
+        move_expr(0.0, 288.0, span, offset, fps, 160.0, "n", Ease::Linear),
+        "min(round(((30-n)*0+n*288)/30)\\,round(160))"
+    );
+}
+
+#[test]
+fn smoothstep_expands_the_same_authored_frame_lattice() {
+    let fps = Seconds::from_integer(30);
+    let span = Seconds::from_integer(1);
+    let offset = Seconds::from_integer(0);
+    // t = n/30, so t*t*(3-2t) expands to n*n*(90-2n)/27000. The authored
+    // line (0 → 288 px) still uses the convex form around that fraction.
+    assert_eq!(
+        move_expr(0.0, 288.0, span, offset, fps, 300.0, "n", Ease::Smoothstep),
+        "round(((27000-n*n*(90-2*n))*0+n*n*(90-2*n)*288)/27000)"
+    );
+    assert_eq!(
+        move_expr(0.0, 288.0, span, offset, fps, 160.0, "n", Ease::Smoothstep),
+        "min(round(((27000-n*n*(90-2*n))*0+n*n*(90-2*n)*288)/27000)\\,round(160))"
     );
 }
 
@@ -170,6 +206,7 @@ fn a_size_step_clamps_the_pass_to_its_own_travel() {
             y: 60.0,
             w: 10.0,
             h: 40.0,
+            ease: Ease::Linear,
         }],
         origin: Seconds::from_integer(0),
     }];
@@ -215,6 +252,7 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
                 y: 10.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
             CropKey {
                 at: Seconds::from_integer(3),
@@ -222,6 +260,7 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
                 y: 20.0,
                 w: 40.0,
                 h: 30.0,
+                ease: Ease::Smoothstep,
             },
         ],
         origin: Seconds::from_integer(0),
@@ -248,8 +287,8 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
         let cap_y = (180.0 * (100.0 - pass.h) / 100.0).max(0.0);
         let offset = (pass.render_start + pass.origin - pass.start).max(Seconds::from_integer(0));
         let fps = Seconds::from_integer(30);
-        let xexpr = move_expr(px0, px1, dur, offset, fps, cap_x, "n");
-        let yexpr = move_expr(py0, py1, dur, offset, fps, cap_y, "n");
+        let xexpr = move_expr(px0, px1, dur, offset, fps, cap_x, "n", pass.ease);
+        let yexpr = move_expr(py0, py1, dur, offset, fps, cap_y, "n", pass.ease);
         assert!(
             graph.contains(&format!(
                 "trim=start={}:end={}",
@@ -293,6 +332,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
                 y: 0.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
             CropKey {
                 at: Seconds::from_integer(3),
@@ -300,6 +340,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
                 y: 40.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
         ],
         origin: Seconds::from_integer(0),
@@ -329,6 +370,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
         Seconds::from_integer(30),
         160.0,
         "n",
+        Ease::Linear,
     );
     let yexpr = move_expr(
         0.0,
@@ -338,6 +380,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
         Seconds::from_integer(30),
         90.0,
         "n",
+        Ease::Linear,
     );
     assert!(
         graph.contains(&format!("crop={pw}:{ph}:{xexpr}:{yexpr}")),
@@ -464,6 +507,7 @@ fn a_keyed_crop_honours_the_sequence_fit() {
                 y: 0.0,
                 w: 100.0,
                 h: 100.0,
+                ease: Ease::Linear,
             },
             CropKey {
                 at: Seconds::from_integer(1),
@@ -471,6 +515,7 @@ fn a_keyed_crop_honours_the_sequence_fit() {
                 y: 0.0,
                 w: 70.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
         ],
         origin: Seconds::from_integer(0),
@@ -535,6 +580,7 @@ fn a_keyed_crop_pads_by_layer_in_the_multi_track_graph() {
                 y: 10.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             }],
             origin,
         }],
@@ -558,4 +604,33 @@ fn a_keyed_crop_pads_by_layer_in_the_multi_track_graph() {
         graph.contains("color=black@0.0"),
         "the upper ordinary layer pads transparent: {graph}"
     );
+}
+
+#[test]
+fn the_smoothstep_overflow_fallback_keeps_the_cut_offset() {
+    // Extreme fps makes `denominator^3` overflow, taking `time_move`; the
+    // offset must still be part of the expression or a cut restarts the ramp.
+    let span = Seconds::from_integer(1);
+    let fps = Seconds::from_integer(10_000_000_000_000);
+    let plain = move_expr(
+        0.0,
+        100.0,
+        span,
+        Seconds::from_integer(0),
+        fps,
+        200.0,
+        "n",
+        Ease::Smoothstep,
+    );
+    let cut = move_expr(
+        0.0,
+        100.0,
+        span,
+        Seconds::new(1, 2),
+        fps,
+        200.0,
+        "n",
+        Ease::Smoothstep,
+    );
+    assert_ne!(plain, cut, "the fallback dropped the cut offset: {plain}");
 }
