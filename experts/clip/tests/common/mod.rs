@@ -81,6 +81,36 @@ impl Show {
         self.dir.path()
     }
 
+    /// Add a second video track with cam_b across the whole base cut, so the
+    /// master-sequence ripple has material to remove.
+    pub fn add_overlay(&self) {
+        let track = Command::new(nile_bin())
+            .current_dir(self.root())
+            .args(["--project", "nile.json", "track", "add", "video"])
+            .output()
+            .expect("spawn nile track add");
+        assert_ok(&track, "nile track add video");
+        let add = Command::new(nile_bin())
+            .current_dir(self.root())
+            .args([
+                "--project",
+                "nile.json",
+                "add",
+                "cam_b.mp4",
+                "--track",
+                "2",
+                "--at",
+                "0",
+                "--in",
+                "0",
+                "--out",
+                "6",
+            ])
+            .output()
+            .expect("spawn nile add");
+        assert_ok(&add, "nile add cam_b.mp4");
+    }
+
     pub fn open(&self) -> ExpertContext {
         ExpertContext::spawn_stdio_with(manifest(), self.root(), nile_bin())
             .expect("open the expert session")
