@@ -34,7 +34,8 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   quantizer the pass graph emits — the rendered even pixels, not the authored
   percentages — while its authored x/y get a one-source-pixel slack.
   `crop_stable` takes its movement/rate from the pass plan (the authored
-  key-pair slope, even when the pass is cut at `render_end`), and
+  key-pair slope times the ease's peak factor — 1.5 for smoothstep — even when
+  the pass is cut at `render_end`), and
   `crop_window_at` samples it too. Validation rejects negative/non-increasing
   keys at load/save **and** the effect edit boundary (`InvalidEffect`); the
   planner asserts that order before sorting and skips a negative start

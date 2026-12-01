@@ -260,7 +260,7 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
                 y: 20.0,
                 w: 40.0,
                 h: 30.0,
-                ease: Ease::Linear,
+                ease: Ease::Smoothstep,
             },
         ],
         origin: Seconds::from_integer(0),
@@ -604,4 +604,33 @@ fn a_keyed_crop_pads_by_layer_in_the_multi_track_graph() {
         graph.contains("color=black@0.0"),
         "the upper ordinary layer pads transparent: {graph}"
     );
+}
+
+#[test]
+fn the_smoothstep_overflow_fallback_keeps_the_cut_offset() {
+    // Extreme fps makes `denominator^3` overflow, taking `time_move`; the
+    // offset must still be part of the expression or a cut restarts the ramp.
+    let span = Seconds::from_integer(1);
+    let fps = Seconds::from_integer(10_000_000_000_000);
+    let plain = move_expr(
+        0.0,
+        100.0,
+        span,
+        Seconds::from_integer(0),
+        fps,
+        200.0,
+        "n",
+        Ease::Smoothstep,
+    );
+    let cut = move_expr(
+        0.0,
+        100.0,
+        span,
+        Seconds::new(1, 2),
+        fps,
+        200.0,
+        "n",
+        Ease::Smoothstep,
+    );
+    assert_ne!(plain, cut, "the fallback dropped the cut offset: {plain}");
 }

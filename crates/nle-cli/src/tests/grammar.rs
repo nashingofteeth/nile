@@ -400,3 +400,18 @@ fn clap_spellings_map_to_their_values() {
     assert_eq!(target(&["delete", "--clip", "7"]), Target::Clip(7));
     assert_eq!(target(&["delete", "--seg", "3"]), Target::Segment(3));
 }
+
+#[test]
+fn ease_is_rejected_on_effect_rm_and_clear() {
+    for argv in [
+        &["effect", "clear", "--clip", "1", "--ease", "smoothstep"][..],
+        &["effect", "rm", "--clip", "1", "--ease", "smoothstep"][..],
+    ] {
+        let mut full = vec!["nile"];
+        full.extend_from_slice(argv);
+        let cli = Cli::try_parse_from(&full).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
+        let result =
+            to_action(&cli.command).unwrap_or_else(|| panic!("{argv:?} is not an edit command"));
+        assert!(result.is_err(), "{argv:?} accepted --ease: {result:?}");
+    }
+}

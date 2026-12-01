@@ -53,9 +53,10 @@ pub(super) fn check_work_in_frame(
             };
             let passes = crop_passes(crop, clip.duration());
             // A point anchor samples the one frame it names. An interval
-            // samples each pass's ends: x/y are linear inside a pass and
-            // w/h are constant, so a margin extreme is always at an end — no
-            // per-frame walk.
+            // samples each pass's ends: x/y are monotone inside a pass
+            // (linear, or smoothstep on [0,1]) and w/h are constant, so a
+            // margin extreme is always at an end — no per-frame walk. A future
+            // non-monotone ease must add a per-frame walk.
             let windows = if from == to {
                 passes
                     .iter()
