@@ -1,6 +1,7 @@
 //! Applying an intent's typed work: sequence plan first, then one undo batch.
 
 use super::*;
+use crate::TrackKind;
 use crate::annotation::{Anchor, ClipPoint};
 use crate::expect::Expectation;
 use crate::intent::{IntentExpectation, IntentSequence};
@@ -52,6 +53,7 @@ fn an_intent_creates_the_sequence_then_applies_one_undo_batch() {
     let batch = doc
         .apply_intent(
             Some(&plan_derive()),
+            1,
             &[Action::Split { track: 0, at: 1.0 }],
             &[expectation()],
             0.0,
@@ -91,7 +93,7 @@ fn an_empty_intent_still_marks_a_sequence_plan() {
     let mut doc = document();
     let mut register = None;
     let batch = doc
-        .apply_intent(Some(&plan_derive()), &[], &[], 0.0, &mut register)
+        .apply_intent(Some(&plan_derive()), 1, &[], &[], 0.0, &mut register)
         .expect("plan only");
     assert!(batch.outcome.changed);
     assert_eq!(doc.depth(), 0, "the plan itself is not undoable");
@@ -106,6 +108,7 @@ fn preview_intent_changes_nothing_and_reports_the_sequence() {
     let preview = doc
         .preview_intent(
             Some(&plan_derive()),
+            1,
             &[Action::Split { track: 0, at: 1.0 }],
             &[expectation()],
             0.0,
@@ -126,6 +129,7 @@ fn undo_redo_inside_an_intent_is_refused_and_changes_nothing() {
     assert!(matches!(
         doc.apply_intent(
             Some(&plan_derive()),
+            1,
             &[Action::Undo],
             &[],
             0.0,
@@ -135,4 +139,37 @@ fn undo_redo_inside_an_intent_is_refused_and_changes_nothing() {
     ));
     assert_eq!(doc.project(), &before, "a refused plan rolls back");
     assert_eq!(doc.project.sequences.len(), 1);
+}
+
+#[test]
+fn a_no_plan_intent_targets_its_recorded_sequence() {
+    let mut doc = document();
+    let second = doc
+        .add_sequence_with_fit("Second", Some(Seconds::from_integer(30)), None, None, None)
+        .expect("second sequence");
+    doc.select_sequence(1).expect("active first");
+    let first_tracks = doc.project.sequence(1).unwrap().timeline.tracks.len();
+    let batch = doc
+        .apply_intent(
+            None,
+            second,
+            &[Action::TrackAdd {
+                kind: TrackKind::Audio,
+            }],
+            &[],
+            0.0,
+            &mut None,
+        )
+        .expect("apply to the recorded sequence");
+    assert!(batch.outcome.changed);
+    assert_eq!(doc.project.active_id(), second);
+    assert_eq!(
+        doc.project.sequence(1).unwrap().timeline.tracks.len(),
+        first_tracks,
+        "the active sequence must not be edited"
+    );
+    assert_eq!(
+        doc.project.sequence(second).unwrap().timeline.tracks.len(),
+        2
+    );
 }

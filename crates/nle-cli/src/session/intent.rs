@@ -73,6 +73,7 @@ impl Session {
                 let intent = store.get(id)?;
                 Ok(document.preview_intent(
                     intent.sequence_plan.as_ref(),
+                    intent.sequence,
                     &intent.actions,
                     &intent.expectations,
                     secs_f64(&document.project().playhead),
@@ -235,6 +236,7 @@ impl Session {
         match &mut self.backend {
             Backend::Direct { document, register } => Ok(document.apply_intent(
                 intent.sequence_plan.as_ref(),
+                intent.sequence,
                 &intent.actions,
                 &intent.expectations,
                 from,

@@ -285,8 +285,8 @@ while leaving the created sequence. Apply bumps the revision, saves project
 and history, emits `project.changed` (and `sequence.changed` when a plan ran,
 plus `playhead` when the cursor moved), and only then marks the intent
 `applied` in the store. If that final store write fails, the project is
-already saved: re-applying would duplicate the edit, so the server reports an
-internal error and leaves the review to a person.
+already saved: the project revision moved, so a retry conflicts instead of
+duplicating the edit; the intent is left for a person to inspect.
 
 Additive, so `PROTOCOL_VERSION` stays 5. MCP deliberately exposes no
 approve/skip/reject/apply intent tool.
