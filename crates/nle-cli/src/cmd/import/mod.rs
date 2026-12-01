@@ -245,7 +245,7 @@ pub(crate) fn parse_size_arg(s: &str) -> Result<(u32, u32)> {
 /// asset. Either way the final size must be known: an audio-only import still
 /// needs a canvas for export's black base, and writing a project that cannot
 /// render is not a successful import.
-fn settle_video_size(
+pub(super) fn settle_video_size(
     project: &mut Project,
     append: bool,
     requested: Option<&str>,
@@ -301,7 +301,7 @@ fn matching_track(
 /// tracks stay aligned instead of starting at their own ends. Clip ids are
 /// renumbered from the project's next free id: the builders number from 1,
 /// which would collide with existing clips.
-fn append_timeline(
+pub(super) fn append_timeline(
     project: &mut Project,
     mut incoming: Timeline,
     video_track: Option<usize>,
@@ -377,6 +377,7 @@ fn add_matching_track(project: &mut Project, kind: TrackKind, muted: bool) -> us
     i
 }
 
+mod atem;
 mod edl_import;
 mod media;
 mod otio_import;
@@ -385,6 +386,7 @@ mod tests;
 
 // `import_edl_work`/`import_otio_work`/`match_asset` are consumed by the TUI
 // and the unit tests; the headless binary does not call them directly.
+pub(crate) use atem::{AtemImport, cmd_import_atem};
 #[allow(unused_imports)]
 pub(crate) use edl_import::{EdlImport, cmd_import_edl, import_edl_work};
 #[allow(unused_imports)]
