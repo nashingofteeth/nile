@@ -22,6 +22,7 @@ if [ "${1:-}" = "--self-test" ]; then
   cp crates/nle-core/src/project/mod.rs "$tmp/crates/nle-core/src/project/"
   cp crates/nle-core/src/edit/mod.rs "$tmp/crates/nle-core/src/edit/"
   cp PLAN.md "$tmp/PLAN.md"
+  cp docs/clipgen-port.md "$tmp/docs/clipgen-port.md"
   cp docs/pitfalls/sequences.md "$tmp/docs/pitfalls/sequences.md"
 
   run() { NILE_VERSION_CHECK_ROOT="$tmp" "$script" >/dev/null; }
@@ -102,6 +103,8 @@ phrase PLAN.md "project v$project /"
 phrase PLAN.md "history v$history)"
 phrase docs/pitfalls/sequences.md "Project files are v$project"
 phrase docs/pitfalls/sequences.md "History sidecars are v$history"
+phrase docs/clipgen-port.md "project | **$project** |"
+phrase docs/clipgen-port.md "Undo sidecar | **$history** |"
 
 if [ "$fail" -ne 0 ]; then
   echo "version-check: bump every list together" >&2
