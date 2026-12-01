@@ -18,7 +18,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 use nle_core::time::frames_to_seconds;
-use nle_core::timeline::{Clip, Segment, Timeline, TrackKind};
+use nle_core::timeline::{Clip, Gap, Segment, Timeline, TrackKind};
 use nle_core::{MediaPart, Project, Seconds};
 use nle_ffmpeg::probe;
 
@@ -134,6 +134,18 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
             let start = cut.frames;
             let end = cuts.get(i + 1).map_or(session.end, |c| Some(c.frames));
             let Some(end) = end else {
+                if !cut_is_camera(&log, cut) {
+                    let end = session.end.unwrap_or(start);
+                    if end > start {
+                        push_gap(&mut timeline, seconds_between(start, end, fps)?);
+                        notes.push(format!(
+                            "warning: {} imported as a gap (program graphics/stills are not clips)",
+                            cut_name(&log, cut)
+                        ));
+                        offset += seconds_between(start, end, fps)?;
+                    }
+                    continue;
+                }
                 // The part never went off air and has no next cut: use the
                 // camera file's own length as the tail fallback.
                 let resolved = resolve_source(
@@ -179,6 +191,15 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                 continue;
             };
             if end <= start {
+                continue;
+            }
+            if !cut_is_camera(&log, cut) {
+                push_gap(&mut timeline, seconds_between(start, end, fps)?);
+                notes.push(format!(
+                    "warning: {} imported as a gap (program graphics/stills are not clips)",
+                    cut_name(&log, cut)
+                ));
+                offset += seconds_between(start, end, fps)?;
                 continue;
             }
             let resolved = resolve_source(
@@ -287,6 +308,31 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
 
 fn push_clip(timeline: &mut Timeline, clip: Clip) {
     timeline.tracks[0].segments.push(Segment::Clip(clip));
+}
+
+fn push_gap(timeline: &mut Timeline, duration: Seconds) {
+    if let Some(Segment::Gap(gap)) = timeline.tracks[0].segments.last_mut() {
+        gap.duration += duration;
+    } else {
+        timeline.tracks[0]
+            .segments
+            .push(Segment::Gap(Gap { duration }));
+    }
+}
+
+fn cut_is_camera(log: &Log, cut: &log::Cut) -> bool {
+    log.sources
+        .get(&cut.source)
+        .and_then(|source| source.name.as_deref())
+        .and_then(parse_cam)
+        .is_some()
+}
+
+fn cut_name(log: &Log, cut: &log::Cut) -> String {
+    log.sources
+        .get(&cut.source)
+        .and_then(|source| source.name.clone())
+        .unwrap_or_else(|| format!("source {}", cut.source))
 }
 
 fn clip_for(
