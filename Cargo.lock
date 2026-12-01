@@ -815,6 +815,7 @@ dependencies = [
 name = "nle-expert-kit"
 version = "0.1.0"
 dependencies = [
+ "nle-core",
  "nle-protocol",
  "serde",
  "serde_json",

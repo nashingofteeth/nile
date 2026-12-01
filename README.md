@@ -672,6 +672,28 @@ approve or skip. A `Policy(id)` skip must name a configured policy whose
 project, applies the intent's sequence plan and action batch as one undo entry,
 attaches its expectations as ordinary annotations, saves, and marks it applied.
 
+### Expert kit (`nle-expert-kit`)
+
+The client-side toolbox for an expert program lives in `crates/nle-expert-kit`.
+It validates `expert.json` against `hello`, wraps the typed client in
+`ExpertContext`, builds `intent.propose` drafts with the expert's identity, and
+owns the expert state directory under `experts/<name>/`.
+
+```rust
+let manifest = Manifest::load("experts/clip/expert.json".as_ref())?;
+let mut context = ExpertContext::spawn_stdio(manifest, "/show")?;
+let draft = context.draft(1, "Cut the opener").brief("keep the best take");
+let intent = context.propose(draft)?;
+let preview = context.preview_intent(intent.id)?;
+```
+
+The context exposes propose, list/get, preview and apply only. There is no
+approve/skip/reject method: a person still approves in nile, and the server
+refuses apply otherwise. `ArtifactStore` writes content-fingerprinted files
+atomically under the workspace; `CaseStore` keeps one JSON case per id under
+`cases/`; `FakeNile` is the in-process test seam. Details:
+[docs/experts.md](docs/experts.md).
+
 ### One-shot tools and logging
 
 ```sh
