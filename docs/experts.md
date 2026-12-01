@@ -143,6 +143,8 @@ lifecycle.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.
-- The two-shoot fixture (`experts/course/tests/`) pins a dead multi-part
-  camera, a clipped mic, a coverage hole and transcript gaps, and asserts the
-  project revision and `nile.json`/`.nile/` sentinels are unchanged.
+- The two-shoot fixture (`experts/course/tests/`) pins a mixed multi-part
+  camera, a dead camera, a clipped mic, a coverage hole and transcript gaps,
+  and asserts the project revision and `nile.json`/`.nile/` sentinels are
+  unchanged. A real-project test compares `nile.json` bytes, `hello.revision`
+  and `.nile` outside `analysis/`; a symlinked workspace root is refused.

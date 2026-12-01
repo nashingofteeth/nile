@@ -5,6 +5,8 @@ Read before touching `crates/nle-core/src/atem.rs`, `crates/nle-cli/src/cmd/impo
 - **One parser, two consumers.** `nle-core::atem::parse_log` is the single
   parser; `nile import-atem` builds a timeline from it and the course expert's
   switcher summary reuses it, so a summary cannot disagree with the import.
+  Both close an open tail from `manifest_part_frames` (ISO, program part, then
+  program) and the summary places parts on the concatenated show clock.
 - **The log is JSON lines, not an EDL.** The header holds `sources[]` with
   `name`/`file`/`startTimecode`; each later record carries `masterTimecode`
   and `mixEffectBlocks[0].source`/`onAir`. Junk lines are skipped, but a log
