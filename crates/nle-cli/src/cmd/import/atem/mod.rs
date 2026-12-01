@@ -85,6 +85,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         .manifest
         .map(Path::to_path_buf)
         .or_else(|| auto_manifest.exists().then_some(auto_manifest));
+    let manifest_dir = manifest_path.as_deref().and_then(Path::parent);
     let manifest = manifest_path
         .as_deref()
         .map(|path| {
@@ -143,6 +144,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                     media_dir,
                     &maps,
                     manifest.as_ref(),
+                    manifest_dir,
                 )?;
                 let asset = probe_cached(&mut project, &resolved.path)?;
                 let part_frames = manifest_part_frames(manifest.as_ref(), session.part, fps)
@@ -187,6 +189,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                 media_dir,
                 &maps,
                 manifest.as_ref(),
+                manifest_dir,
             )?;
             let asset = probe_cached(&mut project, &resolved.path)?;
             let clip = clip_for(&mut next_clip, asset, start, end, session.start, fps)?;
@@ -404,6 +407,7 @@ fn manifest_file(manifest: Option<&Value>, cam: u32, part: u32) -> Option<PathBu
         .map(PathBuf::from)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_source(
     log: &Log,
     session: &Session,
@@ -412,6 +416,7 @@ fn resolve_source(
     media: Option<&Path>,
     maps: &BTreeMap<String, PathBuf>,
     manifest: Option<&Value>,
+    manifest_dir: Option<&Path>,
 ) -> Result<Resolved> {
     let source = log
         .sources
@@ -449,6 +454,9 @@ fn resolve_source(
         if iso.is_absolute() {
             candidates.push(iso);
         } else {
+            if let Some(dir) = manifest_dir {
+                candidates.push(dir.join(&iso));
+            }
             candidates.push(show_dir.join(&iso));
             if let Some(dir) = media {
                 candidates.push(dir.join(&iso));
