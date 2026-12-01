@@ -7,6 +7,7 @@ use crate::timeline::{Clip, Segment};
 use std::path::Path;
 
 mod editing;
+mod intent;
 mod persist;
 mod sequence;
 

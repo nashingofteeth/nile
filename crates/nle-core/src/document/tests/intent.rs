@@ -1,0 +1,138 @@
+//! Applying an intent's typed work: sequence plan first, then one undo batch.
+
+use super::*;
+use crate::annotation::{Anchor, ClipPoint};
+use crate::expect::Expectation;
+use crate::intent::{IntentExpectation, IntentSequence};
+
+fn plan_derive() -> IntentSequence {
+    IntentSequence::Derive {
+        from: 1,
+        name: "Intent copy".into(),
+        video: None,
+        canvas: None,
+        fit: None,
+        fps: None,
+        preset: None,
+        force: false,
+    }
+}
+
+fn expectation() -> IntentExpectation {
+    IntentExpectation {
+        anchor: Anchor::Timeline {
+            start: ClipPoint {
+                clip: 1,
+                source: Seconds::from_integer(0),
+            },
+            end: ClipPoint {
+                clip: 1,
+                source: Seconds::from_integer(1),
+            },
+        },
+        expect: Expectation::Cam {
+            asset: Some(1),
+            group: None,
+            tolerance_frames: 0,
+        },
+    }
+}
+
+#[test]
+fn an_intent_creates_the_sequence_then_applies_one_undo_batch() {
+    let mut doc = document();
+    let before: usize = doc
+        .project
+        .timeline
+        .tracks
+        .iter()
+        .map(|track| track.segments.len())
+        .sum();
+    let mut register = None;
+    let batch = doc
+        .apply_intent(
+            Some(&plan_derive()),
+            &[Action::Split { track: 0, at: 1.0 }],
+            &[expectation()],
+            0.0,
+            &mut register,
+        )
+        .expect("apply intent");
+
+    assert!(
+        batch.outcome.changed,
+        "the copy and split changed the model"
+    );
+    assert_eq!(doc.project.sequences.len(), 2);
+    let target = doc.project.active_id();
+    assert_ne!(target, 1, "the new sequence is the action target");
+    assert_eq!(doc.project.sequence(target).unwrap().name, "Intent copy");
+    assert_eq!(doc.depth(), 1, "actions + expectation are one undo entry");
+    assert_eq!(doc.project.annotations.len(), 1);
+    assert_eq!(doc.project.annotations[0].sequence, target);
+
+    // One undo reverses the edit and the expectation; the created sequence
+    // stays, exactly like a `sequence.add` that undo never owned.
+    doc.undo().expect("undo intent batch");
+    assert_eq!(doc.project.active_id(), target);
+    assert!(doc.project.annotations.is_empty());
+    let after: usize = doc
+        .project
+        .timeline
+        .tracks
+        .iter()
+        .map(|track| track.segments.len())
+        .sum();
+    assert_eq!(after, before, "the split was part of the one batch");
+}
+
+#[test]
+fn an_empty_intent_still_marks_a_sequence_plan() {
+    let mut doc = document();
+    let mut register = None;
+    let batch = doc
+        .apply_intent(Some(&plan_derive()), &[], &[], 0.0, &mut register)
+        .expect("plan only");
+    assert!(batch.outcome.changed);
+    assert_eq!(doc.depth(), 0, "the plan itself is not undoable");
+    assert_eq!(doc.project.sequences.len(), 2);
+}
+
+#[test]
+fn preview_intent_changes_nothing_and_reports_the_sequence() {
+    let mut doc = document();
+    let before = doc.project().clone();
+    let mut register = None;
+    let preview = doc
+        .preview_intent(
+            Some(&plan_derive()),
+            &[Action::Split { track: 0, at: 1.0 }],
+            &[expectation()],
+            0.0,
+            &mut register,
+        )
+        .expect("preview");
+    assert!(preview.outcome.changed);
+    assert_eq!(doc.project(), &before, "preview is a read");
+    assert_eq!(preview.diff.sequences_added, vec![2]);
+    assert_eq!(preview.diff.annotations_added.len(), 1);
+}
+
+#[test]
+fn undo_redo_inside_an_intent_is_refused_and_changes_nothing() {
+    let mut doc = document();
+    let before = doc.project().clone();
+    let mut register = None;
+    assert!(matches!(
+        doc.apply_intent(
+            Some(&plan_derive()),
+            &[Action::Undo],
+            &[],
+            0.0,
+            &mut register
+        ),
+        Err(EditError::BatchUndoRedo)
+    ));
+    assert_eq!(doc.project(), &before, "a refused plan rolls back");
+    assert_eq!(doc.project.sequences.len(), 1);
+}

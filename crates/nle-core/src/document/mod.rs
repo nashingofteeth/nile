@@ -24,6 +24,7 @@ use crate::time::Seconds;
 
 mod actions;
 mod assets;
+mod intent;
 mod persist;
 
 /// A project plus one undo stack per sequence. Undo acts on the active
