@@ -90,6 +90,54 @@ fn inventory_finds_the_mixed_and_dead_cameras_and_the_clipped_mic() {
 }
 
 #[test]
+fn inventory_closes_an_open_switcher_part_from_media_then_the_manifest() {
+    let mut fixture = fixture();
+    let root = fixture.root();
+    let log = root.join("open.jsonl");
+    let header = serde_json::json!({
+        "version": 1,
+        "masterTimecode": "00:00:00:00",
+        "mixEffectBlocks": [{"source": 0, "onAir": true}],
+        "sources": [{
+            "_index_": 0,
+            "name": "Camera 1",
+            "file": "s1_cam1a.mov",
+            "startTimecode": "00:00:00:00"
+        }]
+    });
+    std::fs::write(&log, serde_json::to_string(&header).unwrap() + "\n").unwrap();
+    fixture.options.switcher_log = Some(log);
+
+    let inventory = build_inventory(&mut fixture.fake, &fixture.options).unwrap();
+    let switcher = inventory.switcher.as_ref().unwrap();
+    assert_eq!(
+        switcher.parts[0].end,
+        Some(Seconds::from_integer(3)),
+        "no off-air marker and no manifest: the 3 s media closes the part"
+    );
+    assert_eq!(switcher.duration, Seconds::from_integer(3));
+
+    std::fs::create_dir_all(root.join(".clipgen")).unwrap();
+    std::fs::write(
+        root.join(".clipgen/manifest.json"),
+        serde_json::to_string(&serde_json::json!({
+            "timelineFps": 2,
+            "isos": [{"cam": 1, "part": 1, "duration": 4}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let inventory = build_inventory(&mut fixture.fake, &fixture.options).unwrap();
+    let switcher = inventory.switcher.as_ref().unwrap();
+    assert_eq!(
+        switcher.parts[0].end,
+        Some(Seconds::from_integer(4)),
+        "the manifest beside the log wins over the media length"
+    );
+    assert_eq!(switcher.duration, Seconds::from_integer(4));
+}
+
+#[test]
 fn plan_writes_coverage_pickups_and_a_report_without_touching_the_project() {
     let mut fixture = fixture();
     let root = fixture.root();
