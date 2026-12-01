@@ -676,7 +676,9 @@ exact rational seconds. A remote request may name only a key in the server's
 startup `NILE_ANALYZER_ALLOW` JSON map (`{"face": "/abs/detector"}`), or
 `bundled`; a path in the request is refused. `analysis.list {kind?}` and
 `analysis.get {hash}` re-validate and read the `.nile/<stem>/analysis/`
-stores without changing the project. A slow detector runs outside the shared
+stores without changing the project. `analysis.get` refuses a stored record
+over 48 MiB with `-32603` (one record must fit a wire line; pagination is the
+follow-up). A slow detector runs outside the shared
 handler lock, so another connection's `project.show` keeps answering.
 
 The wire is pre-1.0 and may change. In socket mode one server is the single writer for the project;
