@@ -6,6 +6,7 @@
 //! protocol client behind a small trait. The fake in the tests implements the
 //! trait, so planner tests never spawn nile or touch a project.
 
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -52,7 +53,18 @@ impl ProtocolNile {
     /// protocol requirements before the expert reads anything.
     pub fn spawn(project_root: &Path, manifest: &Manifest) -> Result<Self, CourseError> {
         let program = std::env::var_os("NILE_BIN").unwrap_or_else(|| "nile".into());
-        let mut child = Command::new(&program)
+        Self::spawn_with(project_root, manifest, program)
+    }
+
+    /// Spawn a specific `nile` binary. The test seam for a workspace binary
+    /// that is not on `PATH`.
+    pub fn spawn_with(
+        project_root: &Path,
+        manifest: &Manifest,
+        program: impl AsRef<OsStr>,
+    ) -> Result<Self, CourseError> {
+        let program = program.as_ref();
+        let mut child = Command::new(program)
             .arg("serve")
             .arg("--stdio")
             .current_dir(project_root)
@@ -63,7 +75,7 @@ impl ProtocolNile {
             .map_err(|error| {
                 CourseError::Invalid(format!(
                     "spawning {} serve --stdio in {}: {error}",
-                    Path::new(&program).display(),
+                    Path::new(program).display(),
                     project_root.display()
                 ))
             })?;

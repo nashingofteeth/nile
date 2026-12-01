@@ -14,24 +14,30 @@ use crate::model::{GroupKey, Role};
 use crate::nile::CourseNile;
 
 /// Resolve a mic group's 1-based part to its pooled asset id.
+///
+/// The name is matched by its parsed key, so `S1/MIC 01` and `MIC 1` find the
+/// same group as `S1/MIC 1`.
 pub fn resolve_mic_asset(
     project: &Project,
     group_name: &str,
     part: usize,
 ) -> Result<u32, CourseError> {
-    let group = project
-        .groups
-        .iter()
-        .find(|group| group.name == group_name)
-        .ok_or_else(|| CourseError::Invalid(format!("no media group named {group_name:?}")))?;
-    match GroupKey::parse(&group.name).map(|key| key.role) {
-        Some(Role::Mic { .. }) => {}
-        _ => {
+    let wanted = GroupKey::parse(group_name).ok_or_else(|| {
+        CourseError::Invalid(format!("{group_name:?} is not a <shoot>/MIC n group"))
+    })?;
+    match wanted.role {
+        Role::Mic { .. } => {}
+        Role::Camera { .. } => {
             return Err(CourseError::Invalid(format!(
                 "{group_name:?} is not a <shoot>/MIC n group"
             )));
         }
     }
+    let group = project
+        .groups
+        .iter()
+        .find(|group| GroupKey::parse(&group.name).as_ref() == Some(&wanted))
+        .ok_or_else(|| CourseError::Invalid(format!("no media group named {group_name:?}")))?;
     if part == 0 {
         return Err(CourseError::Invalid("part numbers are 1-based".into()));
     }
