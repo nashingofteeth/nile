@@ -282,14 +282,23 @@ impl ServeHandler {
         // One record travels in one JSON-RPC line; the client abandons a line
         // over 64 MiB. A product can be stored up to 256 MiB, so refuse an
         // unrepresentable read explicitly instead of killing the connection.
-        const MAX_ANALYSIS_RECORD_BYTES: usize = 48 * 1024 * 1024;
-        if serde_json::to_vec(&record).is_ok_and(|bytes| bytes.len() > MAX_ANALYSIS_RECORD_BYTES) {
+        let bytes = serde_json::to_vec(&record)
+            .map_err(|error| RpcError::internal(format!("analysis record {hash}: {error}")))?;
+        if !record_fits_one_line(bytes.len()) {
             return Err(RpcError::internal(format!(
                 "analysis record {hash} is too large for one wire line (limit {MAX_ANALYSIS_RECORD_BYTES} bytes); add a paginated read"
             )));
         }
         Ok(Reply::AnalysisRecord(record))
     }
+}
+
+/// Leave room for the JSON-RPC envelope inside [`nle_protocol::MAX_LINE`].
+const MAX_ANALYSIS_RECORD_BYTES: usize = 48 * 1024 * 1024;
+
+/// The `analysis.get` payload cap, shared by the handler and its test.
+fn record_fits_one_line(bytes: usize) -> bool {
+    bytes <= MAX_ANALYSIS_RECORD_BYTES
 }
 
 fn params_error(error: anyhow::Error) -> RpcError {
@@ -358,4 +367,15 @@ mod tests {
         }
         assert!(AnalyzerAllowlist::parse("{}").is_ok());
     }
+}
+
+#[test]
+#[allow(clippy::assertions_on_constants)]
+fn an_analysis_record_leaves_wire_headroom() {
+    assert!(record_fits_one_line(MAX_ANALYSIS_RECORD_BYTES));
+    assert!(!record_fits_one_line(MAX_ANALYSIS_RECORD_BYTES + 1));
+    assert!(
+        MAX_ANALYSIS_RECORD_BYTES + 1024 <= nle_protocol::MAX_LINE,
+        "the record cap plus the envelope must fit one wire line"
+    );
 }

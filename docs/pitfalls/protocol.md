@@ -227,7 +227,10 @@ products carry `hash`, `analyzer`, `version`, `sample_version`, `result`
 `kind` is `transcript` or `product`; absent lists both, an unknown spelling is
 `-32602`. `analysis.get {hash}` returns `{kind, transcript}` or `{kind,
 product}` after re-validating the stored bytes. A malformed prefix/address or
-an absent address is `-32602`; a corrupt file is `-32603`. Both are **reads**:
+an absent address is `-32602`; a corrupt file is `-32603`. A record whose JSON exceeds 48 MiB is
+also `-32603`: one record must fit a single wire line (the client abandons a
+line over 64 MiB). Pagination/streaming is the follow-up; an over-large
+`analysis.add` can be stored but not read back until then. Both are **reads**:
 no save, revision bump, history entry or event.
 
 **The allowlist gates external analyzers.** A request's `analyzer` names a key
