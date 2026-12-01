@@ -6,10 +6,7 @@
 //! intent's sequence plan and typed work as one undo batch, saves through the
 //! usual guarded path, then marks the intent applied.
 
-use nle_core::{
-    Actor, ApprovalPolicy, BatchOutcome, Intent, IntentState, IntentStore, frames_to_seconds,
-    secs_f64,
-};
+use nle_core::{Actor, ApprovalPolicy, BatchOutcome, Intent, IntentState, IntentStore, secs_f64};
 use nle_protocol::{IntentApplied as WireIntentApplied, IntentSummary, Preview as WirePreview};
 
 use super::remote::{remote_action_outcome, remote_edit_error};
@@ -179,20 +176,24 @@ impl Session {
                     return Err(conflict(intent.base_revision, live));
                 }
                 let current = secs_f64(&self.project().playhead);
+                let track = self
+                    .project()
+                    .timeline
+                    .tracks
+                    .iter()
+                    .position(|track| track.kind == nle_core::TrackKind::Video)
+                    .unwrap_or(0);
+                let anchor = super::playhead::edit_anchor(self.project(), current, track);
                 let batch = self.apply_intent_plan(&intent, current)?;
                 let explicit = batch.outcome.playhead.is_some();
-                let target = batch
-                    .outcome
-                    .playhead
-                    .and_then(|frame| self.project().fps.as_ref().map(|fps| (frame, *fps)))
-                    .and_then(|(frame, fps)| frames_to_seconds(frame, fps))
-                    .map(|at| secs_f64(&at))
-                    .or_else(|| {
-                        batch
-                            .outcome
-                            .changed
-                            .then(|| current.clamp(0.0, secs_f64(&self.project().last_frame())))
-                    });
+                let target = super::playhead::land_batch(
+                    self.project(),
+                    current,
+                    track,
+                    anchor,
+                    &intent.actions,
+                    &batch.outcome,
+                );
                 let before = self.project().playhead;
                 if let Some(at) = target {
                     self.set_playhead(at);

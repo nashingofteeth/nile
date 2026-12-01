@@ -1,6 +1,4 @@
-use nle_core::{
-    Outcome as ActionOutcome, Seconds, frame_to_seconds_nearest, frames_to_seconds, secs_f64,
-};
+use nle_core::{Outcome as ActionOutcome, Seconds, frames_to_seconds, secs_f64};
 use nle_protocol::{Event, Outcome as WireOutcome, PlayheadReply, Reply, RpcError};
 
 use super::ServeHandler;
@@ -86,25 +84,6 @@ impl ServeHandler {
                 ))
             }),
             None => Ok(Seconds::from_integer(frame)),
-        }
-    }
-
-    /// Like [`Self::frame_seconds`], but an unrepresentable frame lands on the
-    /// nearest expressible whole second instead of failing. The write path
-    /// uses this: by the time the reply playhead is known the session has
-    /// already been mutated and its revision bumped, so an error there would
-    /// leave the model and the reply disagreeing.
-    pub(super) fn frame_seconds_nearest(&self, frame: i64) -> Seconds {
-        match self.frame_seconds(frame) {
-            Ok(at) => at,
-            Err(_) => {
-                let project = self.session.project();
-                match project.fps.as_ref() {
-                    Some(fps) => frame_to_seconds_nearest(frame, *fps)
-                        .clamp(Seconds::from_integer(0), project.last_frame()),
-                    None => Seconds::from_integer(frame),
-                }
-            }
         }
     }
 
