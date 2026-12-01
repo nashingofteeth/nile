@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::time::{Seconds, rational_ser};
 
-use super::validation::{is_hex16, validate_audio_levels, validate_subject_boxes};
+use super::validation::{
+    is_hex16, validate_audio_levels, validate_external, validate_subject_boxes,
+};
 use super::{ProductError, fnv1a64};
 
 // ---------------------------------------------------------------- products
@@ -19,7 +21,21 @@ pub const SAMPLE_VERSION: u32 = 2;
 
 /// Version of the on-disk analyzer-product shape. A product from another
 /// schema is refused with a clear error; there is no migration code.
-pub const PRODUCT_VERSION: u32 = 1;
+///
+/// v2 added [`ProductResult::External`]; a v1 product is rejected by
+/// [`AnalysisProduct::validate`] and must be rebuilt by re-running its
+/// analyzer (compatibility is none by design, so there is no migration).
+pub const PRODUCT_VERSION: u32 = 2;
+
+/// The largest external payload a product may carry: 16 MiB of canonical JSON.
+/// nile stores and addresses the bytes but never interprets them, so the cap
+/// is what keeps one opaque expert payload from becoming an unbounded file.
+pub const MAX_EXTERNAL_PAYLOAD_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The longest external schema name accepted. A schema is a plain token
+/// (`clip.frame_stats/1`), not a sentence; the cap is generous enough for a
+/// namespaced name and small enough to keep a summary cheap.
+pub const MAX_EXTERNAL_SCHEMA_LEN: usize = 96;
 
 /// A product's analyzer identity: `mean-luma` v1 today, anything a future
 /// out-of-process tool reports.
@@ -202,7 +218,12 @@ pub struct AudioWindowLevel {
 /// What an analyzer produced. Tagged so a second analyzer cannot be mistaken
 /// for the first; `luma_milli` is per-frame mean Rec. 709 luma × 1000, in
 /// presentation order (integer units keep the canonical bytes float-free).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// This cannot derive `Eq`: [`ProductResult::External`] carries an opaque
+/// [`serde_json::Value`], and JSON numbers include floats. Canonical order (not
+/// `Eq`) is what keeps an address stable, and `serde_json` sorts object keys by
+/// default, so the same payload always hashes alike.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProductResult {
     /// Mean Rec. 709 luma × 1000, one entry per output frame.
@@ -240,6 +261,17 @@ pub enum ProductResult {
         /// The measured windows, tiling the payload.
         windows: Vec<AudioWindowLevel>,
     },
+    /// An expert-defined payload. nile stores and content-addresses it but
+    /// never interprets it: `schema` names the payload's own contract
+    /// (`clip.frame_stats/1`) and `data` is opaque JSON under
+    /// [`MAX_EXTERNAL_PAYLOAD_BYTES`]. A typed check cannot read this result;
+    /// a consumer that knows the schema reads `analysis.get`.
+    External {
+        /// The payload's schema name, e.g. `clip.frame_stats/1`.
+        schema: String,
+        /// Opaque, canonical-JSON payload.
+        data: serde_json::Value,
+    },
 }
 
 /// The result family a product carries, without its payload. A listing names
@@ -254,6 +286,8 @@ pub enum ProductKind {
     SubjectBoxes,
     /// Per-window audio RMS/peak.
     AudioLevels,
+    /// An expert-defined payload nile does not interpret.
+    External,
 }
 
 impl ProductResult {
@@ -263,15 +297,25 @@ impl ProductResult {
             ProductResult::MeanLuma { .. } => ProductKind::MeanLuma,
             ProductResult::SubjectBoxes { .. } => ProductKind::SubjectBoxes,
             ProductResult::AudioLevels { .. } => ProductKind::AudioLevels,
+            ProductResult::External { .. } => ProductKind::External,
         }
     }
 
     /// How many per-frame results the product holds, when it is frame-shaped.
+    /// An external payload is opaque: nile cannot claim a frame count for it.
     pub fn frame_count(&self) -> Option<u64> {
         match self {
             ProductResult::MeanLuma { luma_milli } => Some(luma_milli.len() as u64),
             ProductResult::SubjectBoxes { frames, .. } => Some(frames.len() as u64),
-            ProductResult::AudioLevels { .. } => None,
+            ProductResult::AudioLevels { .. } | ProductResult::External { .. } => None,
+        }
+    }
+
+    /// The external result's schema, when the result is opaque.
+    pub fn schema(&self) -> Option<&str> {
+        match self {
+            ProductResult::External { schema, .. } => Some(schema),
+            _ => None,
         }
     }
 
@@ -298,6 +342,9 @@ pub struct ProductSummary {
     pub sample_version: u32,
     /// The result family.
     pub result: ProductKind,
+    /// The external result's schema, when the result is opaque.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
     /// Per-frame results, when the result is frame-shaped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frames: Option<u64>,
@@ -315,6 +362,7 @@ impl ProductSummary {
             version: product.version,
             sample_version: product.sample.version,
             result: product.result.kind(),
+            schema: product.result.schema().map(str::to_string),
             frames: product.result.frame_count(),
             windows: product.result.window_count(),
         }
@@ -322,7 +370,7 @@ impl ProductSummary {
 }
 
 /// A content-addressed analyzer product.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnalysisProduct {
     /// Schema version ([`PRODUCT_VERSION`]).
     pub version: u32,
@@ -399,6 +447,11 @@ impl AnalysisProduct {
         if self.analyzer.name.is_empty() {
             return Err(ProductError::Invalid("empty analyzer name".into()));
         }
+        if self.analyzer.name.len() > 256 {
+            return Err(ProductError::Invalid(
+                "analyzer name is longer than 256 bytes".into(),
+            ));
+        }
         if self.analyzer.version == 0 {
             return Err(ProductError::Invalid(
                 "analyzer version must be positive".into(),
@@ -448,6 +501,9 @@ impl AnalysisProduct {
                 windows,
             } => {
                 validate_audio_levels(*start, *sample_rate, *channels, *window_samples, windows)?;
+            }
+            ProductResult::External { schema, data } => {
+                validate_external(schema, data)?;
             }
         }
         Ok(())

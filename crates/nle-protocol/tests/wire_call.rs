@@ -858,3 +858,59 @@ fn analysis_list_and_get_round_trip_through_a_handler() {
         nle_protocol::AnalysisRecord::Transcript { .. }
     ));
 }
+
+#[test]
+fn analysis_run_names_its_input_and_omits_absent_options() {
+    let frames = Call::AnalysisRun {
+        asset: 1,
+        input: "frames".to_string(),
+        start: None,
+        duration: Some(Seconds::from_integer(2)),
+        fps: Some(Seconds::new(30_000, 1001)),
+        width: Some(64),
+        height: Some(36),
+        sample_rate: None,
+        channels: None,
+        window: None,
+        task: "clip.frame_stats".to_string(),
+        params: Some(json!({"min_face": 2})),
+        analyzer: Some("expert".to_string()),
+    };
+    let params = frames.params().expect("params");
+    assert_eq!(params["input"], "frames");
+    assert_eq!(params["duration"], "2/1");
+    assert_eq!(params["fps"], "30000/1001");
+    assert_eq!(params["params"], json!({"min_face": 2}));
+    for absent in ["start", "sample_rate", "channels", "window"] {
+        assert!(params.get(absent).is_none(), "{absent}: {params}");
+    }
+    assert_eq!(Call::decode("analysis.run", params).unwrap(), frames);
+
+    // Audio carries the window; a frame-only field stays omitted.
+    let audio = Call::AnalysisRun {
+        asset: 1,
+        input: "audio".to_string(),
+        start: Some(Seconds::new(1, 2)),
+        duration: None,
+        fps: None,
+        width: None,
+        height: None,
+        sample_rate: Some(8000),
+        channels: Some(1),
+        window: Some(Seconds::new(1, 4)),
+        task: "clip.audio_stats".to_string(),
+        params: None,
+        analyzer: Some("expert".to_string()),
+    };
+    let params = audio.params().expect("params");
+    assert_eq!(params["window"], "1/4");
+    assert!(params.get("params").is_none(), "{params}");
+    assert!(params.get("fps").is_none(), "{params}");
+    assert_eq!(Call::decode("analysis.run", params).unwrap(), audio);
+
+    let (reply, _) = exchange(&mut Fake::new(1), frames);
+    let Reply::Analysis(hash) = reply.expect("analysis run") else {
+        panic!("expected an analysis hash");
+    };
+    assert!(hash.hash.starts_with("a1-"), "{hash:?}");
+}
