@@ -1,7 +1,7 @@
 use super::super::*;
 use super::*;
 use crate::time::Seconds;
-use crate::timeline::{CropKey, Effect, Track, crop_passes};
+use crate::timeline::{CropKey, Ease, Effect, Track, crop_passes};
 
 // A transition renders its neighbours' material, so each side carries a
 // copy of that neighbour's effects; effect edits keep the copies in sync,
@@ -102,6 +102,7 @@ fn splitting_a_keyed_clip_rebases_the_right_half() {
                     y: 0.0,
                     w: 100.0,
                     h: 100.0,
+                    ease: Ease::Linear,
                 },
                 CropKey {
                     at: Seconds::new(3, 2),
@@ -109,6 +110,7 @@ fn splitting_a_keyed_clip_rebases_the_right_half() {
                     y: 0.0,
                     w: 50.0,
                     h: 50.0,
+                    ease: Ease::Linear,
                 },
             ],
             origin: Seconds::from_integer(0),
@@ -174,6 +176,7 @@ fn splitting_between_keys_keeps_the_left_keys_and_meets_at_the_cut() {
                     y: 0.0,
                     w: 50.0,
                     h: 50.0,
+                    ease: Ease::Linear,
                 },
                 CropKey {
                     at: Seconds::new(3, 2),
@@ -181,6 +184,7 @@ fn splitting_between_keys_keeps_the_left_keys_and_meets_at_the_cut() {
                     y: 0.0,
                     w: 50.0,
                     h: 50.0,
+                    ease: Ease::Linear,
                 },
             ],
             origin: Seconds::from_integer(0),
@@ -246,6 +250,7 @@ fn trimming_the_head_keeps_the_authored_keys_valid() {
                     y: 0.0,
                     w: 100.0,
                     h: 100.0,
+                    ease: Ease::Linear,
                 },
                 CropKey {
                     at: Seconds::from_integer(2),
@@ -253,6 +258,7 @@ fn trimming_the_head_keeps_the_authored_keys_valid() {
                     y: 0.0,
                     w: 50.0,
                     h: 50.0,
+                    ease: Ease::Linear,
                 },
             ],
             origin: Seconds::from_integer(0),
@@ -310,6 +316,7 @@ fn inserting_into_a_keyed_clip_cuts_both_remainders() {
                     y: 0.0,
                     w: 50.0,
                     h: 50.0,
+                    ease: Ease::Linear,
                 },
                 CropKey {
                     at: Seconds::from_integer(4),
@@ -317,6 +324,7 @@ fn inserting_into_a_keyed_clip_cuts_both_remainders() {
                     y: 0.0,
                     w: 50.0,
                     h: 50.0,
+                    ease: Ease::Linear,
                 },
             ],
             origin: Seconds::from_integer(0),
@@ -377,6 +385,7 @@ fn trimming_the_tail_cuts_the_animation_instead_of_compressing_it() {
                     y: 0.0,
                     w: 50.0,
                     h: 50.0,
+                    ease: Ease::Linear,
                 },
                 CropKey {
                     at: Seconds::from_integer(2),
@@ -384,6 +393,7 @@ fn trimming_the_tail_cuts_the_animation_instead_of_compressing_it() {
                     y: 0.0,
                     w: 50.0,
                     h: 50.0,
+                    ease: Ease::Linear,
                 },
             ],
             origin: Seconds::from_integer(0),
@@ -429,6 +439,7 @@ fn trimming_the_head_moves_the_origin_not_the_keys() {
                     y: 0.0,
                     w: 100.0,
                     h: 100.0,
+                    ease: Ease::Linear,
                 },
                 CropKey {
                     at: Seconds::from_integer(2),
@@ -436,6 +447,7 @@ fn trimming_the_head_moves_the_origin_not_the_keys() {
                     y: 0.0,
                     w: 50.0,
                     h: 50.0,
+                    ease: Ease::Linear,
                 },
             ],
             origin: Seconds::from_integer(0),
@@ -479,6 +491,7 @@ fn a_keyed_crop_is_exclusive_and_survives_static_edits() {
             y: 0.0,
             w: 90.0,
             h: 100.0,
+            ease: Ease::Linear,
         }],
         origin: Seconds::from_integer(0),
     };

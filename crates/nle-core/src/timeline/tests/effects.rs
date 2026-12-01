@@ -13,6 +13,7 @@ fn crop_origin_omits_zero_and_round_trips_exactly() {
             y: 0.0,
             w: 50.0,
             h: 50.0,
+            ease: Ease::Linear,
         }],
         origin,
     };
@@ -43,6 +44,33 @@ fn crop_origin_omits_zero_and_round_trips_exactly() {
 }
 
 #[test]
+fn a_crop_key_ease_is_optional_and_round_trips() {
+    let key = |ease| CropKey {
+        at: Seconds::from_integer(1),
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        ease,
+    };
+    let smooth = key(Ease::Smoothstep);
+    let json = serde_json::to_string(&smooth).unwrap();
+    assert!(json.contains("\"ease\":\"smoothstep\""), "{json}");
+    assert_eq!(
+        serde_json::from_str::<CropKey>(&json).unwrap(),
+        smooth,
+        "the ease round-trips"
+    );
+
+    let linear = key(Ease::Linear);
+    let json = serde_json::to_string(&linear).unwrap();
+    assert!(!json.contains("ease"), "the default stays absent: {json}");
+    let old: CropKey =
+        serde_json::from_str(r#"{"at":"1/1","x":0.0,"y":0.0,"w":100.0,"h":100.0}"#).unwrap();
+    assert_eq!(old.ease, Ease::Linear, "an old key reads as linear");
+}
+
+#[test]
 fn a_crop_origin_beyond_the_timeline_limit_is_rejected() {
     let limit = Seconds::from_integer(MAX_TIMELINE_SECONDS);
     for origin in [
@@ -60,6 +88,7 @@ fn a_crop_origin_beyond_the_timeline_limit_is_rejected() {
                 y: 0.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             }],
             origin,
         };
@@ -335,6 +364,7 @@ fn keyed_crop_geometry_is_only_its_static_base() {
             y: 0.0,
             w: 100.0,
             h: 100.0,
+            ease: Ease::Linear,
         }],
         origin: Seconds::from_integer(0),
     }];

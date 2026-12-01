@@ -29,6 +29,7 @@ fn a_keyed_crop_refuses_other_effects() {
                 y: 0.0,
                 w: 90.0,
                 h: 100.0,
+                ease: Ease::Linear,
             }],
             origin: Seconds::from_integer(0),
         },
@@ -66,6 +67,7 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
             y: 0.0,
             w: 100.0,
             h: 100.0,
+            ease: Ease::Linear,
         },
         CropKey {
             at: Seconds::from_integer(1),
@@ -73,6 +75,7 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
             y: 0.0,
             w: 70.0,
             h: 50.0,
+            ease: Ease::Linear,
         },
     ];
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
@@ -127,6 +130,7 @@ fn the_keyed_window_pixels_stay_byte_identical() {
             y: 10.0,
             w: 50.0,
             h: 50.0,
+            ease: Ease::Linear,
         }],
         origin: Seconds::from_integer(0),
     }];
@@ -170,6 +174,7 @@ fn a_size_step_clamps_the_pass_to_its_own_travel() {
             y: 60.0,
             w: 10.0,
             h: 40.0,
+            ease: Ease::Linear,
         }],
         origin: Seconds::from_integer(0),
     }];
@@ -215,6 +220,7 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
                 y: 10.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
             CropKey {
                 at: Seconds::from_integer(3),
@@ -222,6 +228,7 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
                 y: 20.0,
                 w: 40.0,
                 h: 30.0,
+                ease: Ease::Linear,
             },
         ],
         origin: Seconds::from_integer(0),
@@ -293,6 +300,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
                 y: 0.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
             CropKey {
                 at: Seconds::from_integer(3),
@@ -300,6 +308,7 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
                 y: 40.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
         ],
         origin: Seconds::from_integer(0),
@@ -464,6 +473,7 @@ fn a_keyed_crop_honours_the_sequence_fit() {
                 y: 0.0,
                 w: 100.0,
                 h: 100.0,
+                ease: Ease::Linear,
             },
             CropKey {
                 at: Seconds::from_integer(1),
@@ -471,6 +481,7 @@ fn a_keyed_crop_honours_the_sequence_fit() {
                 y: 0.0,
                 w: 70.0,
                 h: 50.0,
+                ease: Ease::Linear,
             },
         ],
         origin: Seconds::from_integer(0),
@@ -535,6 +546,7 @@ fn a_keyed_crop_pads_by_layer_in_the_multi_track_graph() {
                 y: 10.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             }],
             origin,
         }],
