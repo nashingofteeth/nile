@@ -13,7 +13,7 @@ use nle_core::{
 use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
-use crate::candidate::{Candidate, SelectOptions, select_candidate};
+use crate::candidate::{Candidate, SelectOptions, select_candidate, timeline_fps};
 use crate::error::Error;
 
 /// The opaque payload schema carried by an intent.
@@ -102,8 +102,10 @@ pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, E
     })?;
     // A direct `build_plan` call can carry a hand-built candidate; the same
     // whole-frame rule `rank_candidates` applies must hold here, or the paste
-    // floors to zero frames and the delete removes the wrong material.
-    if let Some(fps) = asset.fps()
+    // floors to zero frames and the delete removes the wrong material. The
+    // paste lands on the *target* sequence's grid — a derive inherits the
+    // source sequence's rate — so guard on that, not on the asset's rate.
+    if let Some(fps) = timeline_fps(project, asset)
         && !candidate.spans_a_frame(fps)
     {
         return Err(Error::ShortCandidate);
@@ -418,6 +420,20 @@ mod tests {
         short.start = Seconds::from_integer(0);
         short.end = Seconds::new(1, 1000);
         let error = build_plan(&project_with_video(), short).expect_err("sub-frame window");
+        assert!(matches!(error, Error::ShortCandidate), "{error:?}");
+    }
+
+    #[test]
+    fn a_window_under_one_sequence_frame_is_refused_at_a_higher_asset_rate() {
+        // 1/60 s is a whole frame of this asset, but the derive inherits the
+        // source sequence's 24 fps grid, where it floors to zero frames.
+        let mut project = project_with_video();
+        project.media[0].probe.streams[0].r_frame_rate = Some("60/1".into());
+        project.active_sequence_mut().fps = Some(Seconds::new(24, 1));
+        let mut short = candidate();
+        short.start = Seconds::from_integer(0);
+        short.end = Seconds::new(1, 60);
+        let error = build_plan(&project, short).expect_err("sub-frame window");
         assert!(matches!(error, Error::ShortCandidate), "{error:?}");
     }
 

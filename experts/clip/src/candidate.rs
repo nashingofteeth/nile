@@ -3,13 +3,14 @@
 //! This slice deliberately has no model. A candidate is a contiguous run of
 //! transcript words that stays close together in time; longer runs win, then
 //! earlier runs, then lower asset ids. A padded window must span at least one
-//! whole frame at the asset's rate, so the paste/delete plan always applies.
+//! whole frame on the target sequence's grid, so the paste/delete plan always
+//! applies — even when the asset's own rate is higher than the sequence's.
 //! The ordering is total, so the same project and transcript always produce
 //! the same clip plan.
 
 use nle_core::analysis::Transcript;
 use nle_core::time::rational_ser;
-use nle_core::{Project, Seconds, Word, format_seconds};
+use nle_core::{Asset, Project, Seconds, Word, format_seconds};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
@@ -57,6 +58,20 @@ impl Candidate {
     }
 }
 
+/// The rate the plan's paste lands on: the target sequence's, not the asset's.
+///
+/// The plan derives from the source sequence with `fps: None`, so the derived
+/// copy inherits its rate; a project with no sequence is created at the asset's
+/// rate, and a sequence with no rate yet falls back to the asset's. Guarding on
+/// the asset's rate instead would accept a window one high-rate source frame
+/// long that the timeline then floors to zero frames.
+pub(crate) fn timeline_fps(project: &Project, asset: &Asset) -> Option<Seconds> {
+    if project.sequences.is_empty() {
+        return asset.fps();
+    }
+    project.fps.or_else(|| asset.fps())
+}
+
 /// How runs are grouped and padded.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectOptions {
@@ -82,9 +97,9 @@ impl Default for SelectOptions {
 ///
 /// A transcript whose asset is missing, has no picture, has no frame rate, or
 /// has no duration contributes nothing; an empty transcript is skipped. A
-/// padded window shorter than one whole frame at the asset's rate is skipped:
-/// its paste would floor to zero frames. The result is deterministic for a
-/// given project, transcript set and options.
+/// padded window shorter than one whole frame on the target sequence's grid is
+/// skipped: its paste would floor to zero frames. The result is deterministic
+/// for a given project, transcript set and options.
 pub fn rank_candidates(
     project: &Project,
     transcripts: &[Transcript],
@@ -111,9 +126,9 @@ pub fn rank_candidates(
         if duration <= Seconds::from_integer(0) {
             continue;
         }
-        // A window must floor to at least one whole frame; without a frame
-        // rate there is no grid to prove that on.
-        let Some(fps) = asset.fps() else {
+        // A window must floor to at least one whole frame of the *target*
+        // sequence's grid; without a rate there is no grid to prove that on.
+        let Some(fps) = timeline_fps(project, asset) else {
             continue;
         };
         let asset_name = asset
@@ -349,5 +364,34 @@ mod tests {
         let ranked = rank_candidates(&project(), std::slice::from_ref(&mixed), &options);
         assert_eq!(ranked.len(), 1, "{ranked:?}");
         assert_eq!(ranked[0].label(), "spoken");
+    }
+
+    #[test]
+    fn a_window_shorter_than_one_timeline_frame_is_skipped_at_a_higher_asset_rate() {
+        // One 60 fps source frame is 0.4 of a 24 fps timeline frame. The paste
+        // lands on the sequence's grid, so `insert` would floor it to zero.
+        let options = SelectOptions {
+            padding: Seconds::from_integer(0),
+            ..SelectOptions::default()
+        };
+        let blink = Transcript::new(1, vec![word("blink", (0, 1), (1, 60))]);
+        let slow = mixed_rate_project();
+        assert!(
+            rank_candidates(&slow, std::slice::from_ref(&blink), &options).is_empty(),
+            "a 60 fps asset frame is not a 24 fps timeline frame"
+        );
+
+        // The same window is exactly one frame of a 60 fps timeline.
+        let mut fast = mixed_rate_project();
+        fast.active_sequence_mut().fps = Some(Seconds::new(60, 1));
+        assert_eq!(rank_candidates(&fast, &[blink], &options).len(), 1);
+    }
+
+    /// The transcript's asset runs at 60 fps, but the source sequence is 24.
+    fn mixed_rate_project() -> Project {
+        let mut project = project();
+        project.media[0].probe.streams[0].r_frame_rate = Some("60/1".into());
+        project.active_sequence_mut().fps = Some(Seconds::new(24, 1));
+        project
     }
 }
