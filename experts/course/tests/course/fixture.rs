@@ -171,6 +171,95 @@ pub fn fixture() -> Fixture {
     }
 }
 
+/// Two shoots whose camera files share a name but not a length: S1's log
+/// declares `CAM 1 01.mp4` (2 s) and should never borrow S2's 8 s namesake.
+pub fn same_name_fixture() -> Fixture {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    let nile_json = b"{\"fixture\":\"not a real project\"}\n".to_vec();
+    let state_json = b"{\"keep\":true}\n".to_vec();
+    std::fs::write(root.join("nile.json"), &nile_json).unwrap();
+    std::fs::create_dir_all(root.join(".nile")).unwrap();
+    std::fs::write(root.join(".nile/state.json"), &state_json).unwrap();
+    std::fs::create_dir_all(root.join("S1")).unwrap();
+    std::fs::create_dir_all(root.join("S2")).unwrap();
+
+    let mut project = Project::new();
+    project.revision = 1;
+    // No project rate, like `nile init`: the switcher takes the camera probe.
+    let (s1, _) = add(&mut project, root, "S1/CAM 1 01.mp4", true, false, "2");
+    let (s2, _) = add(&mut project, root, "S2/CAM 1 01.mp4", true, false, "8");
+    group(&mut project, "S1/CAM 1", vec![part(s1, 0, 2)]);
+    group(&mut project, "S2/CAM 1", vec![part(s2, 0, 8)]);
+    let fake = FakeCourse::new(project, BTreeMap::new());
+
+    let mut options = BuildOptions::new();
+    options.switcher_log = Some(open_log(&root.join("S1"), "CAM 1 01.mp4"));
+    Fixture {
+        dir,
+        fake,
+        options,
+        nile_json,
+        state_json,
+    }
+}
+
+/// A log whose declared ISO name is missing; the clipgen manifest renames it.
+pub fn renamed_iso_fixture() -> Fixture {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    let nile_json = b"{\"fixture\":\"not a real project\"}\n".to_vec();
+    let state_json = b"{\"keep\":true}\n".to_vec();
+    std::fs::write(root.join("nile.json"), &nile_json).unwrap();
+    std::fs::create_dir_all(root.join(".nile")).unwrap();
+    std::fs::write(root.join(".nile/state.json"), &state_json).unwrap();
+    std::fs::create_dir_all(root.join(".clipgen")).unwrap();
+
+    let mut project = Project::new();
+    project.revision = 1;
+    project.sequences[0].fps = Some(Seconds::from_integer(2));
+    let (iso, _) = add(&mut project, root, ".clipgen/renamed.mp4", true, false, "4");
+    group(&mut project, "S1/CAM 1", vec![part(iso, 0, 4)]);
+    let fake = FakeCourse::new(project, BTreeMap::new());
+
+    std::fs::write(
+        root.join(".clipgen/manifest.json"),
+        serde_json::to_string(&serde_json::json!({
+            "timelineFps": 2,
+            "isos": [{"cam": 1, "part": 1, "file": "renamed.mp4"}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut options = BuildOptions::new();
+    options.switcher_log = Some(open_log(root, "CAM 1 01.mp4"));
+    Fixture {
+        dir,
+        fake,
+        options,
+        nile_json,
+        state_json,
+    }
+}
+
+/// A header-only log: one source on air, no off-air marker, no cuts.
+fn open_log(dir: &Path, file: &str) -> PathBuf {
+    let header = serde_json::json!({
+        "version": 1,
+        "masterTimecode": "00:00:00:00",
+        "mixEffectBlocks": [{"source": 0, "onAir": true}],
+        "sources": [{
+            "_index_": 0,
+            "name": "Camera 1",
+            "file": file,
+            "startTimecode": "00:00:00:00"
+        }]
+    });
+    let path = dir.join("show.jsonl");
+    std::fs::write(&path, serde_json::to_string(&header).unwrap() + "\n").unwrap();
+    path
+}
+
 fn add(
     project: &mut Project,
     root: &Path,

@@ -105,18 +105,31 @@ pub fn build_inventory(
     let switcher = match &options.switcher_log {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| CourseError::io(path, e))?;
-            let fps = project.fps.or_else(|| {
-                notes.push(format!(
-                    "{}: project has no frame rate; the switcher log was not summarized",
-                    path.display()
-                ));
-                None
-            });
-            fps.map(|fps| {
-                let lengths = part_lengths(path, &probes, fps)?;
-                switcher::summarize_with(&text, fps, &lengths)
-            })
-            .transpose()?
+            let (manifest, manifest_dir) = manifest_beside(path)?;
+            // `init` leaves the sequence's rate unset; import-atem then takes
+            // the manifest's `timelineFps`, else the camera probes. Match that
+            // order so the summary can run on the documented prepare flow.
+            let fps = project
+                .fps
+                .or_else(|| {
+                    manifest
+                        .as_ref()
+                        .and_then(nle_core::atem::manifest_timeline_fps)
+                })
+                .or_else(|| first_camera_fps(&probes));
+            match fps {
+                Some(fps) => {
+                    let lengths = part_lengths(path, manifest, manifest_dir, &probes, fps);
+                    Some(switcher::summarize_with(&text, fps, &lengths)?)
+                }
+                None => {
+                    notes.push(format!(
+                        "{}: project has no frame rate and no camera probe; the switcher log was not summarized",
+                        path.display()
+                    ));
+                    None
+                }
+            }
         }
         None => None,
     };
@@ -203,35 +216,52 @@ fn parts_for(
     Ok(parts)
 }
 
-/// The importer's open-tail inputs: the clipgen manifest beside the log
-/// (`.clipgen/manifest.json`) and the pool's probed media lengths.
-fn part_lengths(
-    log: &Path,
-    probes: &BTreeMap<u32, AssetInventory>,
-    fps: Seconds,
-) -> Result<switcher::PartLengths, CourseError> {
-    let manifest_path = log
-        .parent()
-        .unwrap_or(Path::new("."))
-        .join(".clipgen")
-        .join("manifest.json");
-    let manifest = if manifest_path.is_file() {
-        let bytes =
-            std::fs::read(&manifest_path).map_err(|e| CourseError::io(&manifest_path, e))?;
-        Some(serde_json::from_slice(&bytes).map_err(|e| CourseError::json(&manifest_path, e))?)
+/// The clipgen manifest beside the log (`.clipgen/manifest.json`), with the
+/// directory a relative ISO file resolves against.
+fn manifest_beside(log: &Path) -> Result<(Option<serde_json::Value>, PathBuf), CourseError> {
+    let dir = log.parent().unwrap_or(Path::new(".")).join(".clipgen");
+    let path = dir.join("manifest.json");
+    let manifest = if path.is_file() {
+        let bytes = std::fs::read(&path).map_err(|e| CourseError::io(&path, e))?;
+        Some(serde_json::from_slice(&bytes).map_err(|e| CourseError::json(&path, e))?)
     } else {
         None
     };
+    Ok((manifest, dir))
+}
+
+/// The first pool asset that names a frame rate, in id order.
+fn first_camera_fps(probes: &BTreeMap<u32, AssetInventory>) -> Option<Seconds> {
+    probes.values().find_map(|asset| asset.fps)
+}
+
+/// The importer's open-tail inputs: the clipgen manifest beside the log and
+/// the pool's probed media lengths, keyed by the path the import resolves.
+fn part_lengths(
+    log: &Path,
+    manifest: Option<serde_json::Value>,
+    manifest_dir: PathBuf,
+    probes: &BTreeMap<u32, AssetInventory>,
+    fps: Seconds,
+) -> switcher::PartLengths {
     let media = probes
         .values()
         .filter_map(|asset| {
             let duration = asset.duration?;
             let frames = (nle_core::secs_f64(&duration) * nle_core::secs_f64(&fps)).round() as i64;
-            let name = Path::new(&asset.path).file_name()?.to_str()?.to_string();
-            (frames > 0).then_some((name, frames))
+            (frames > 0).then(|| {
+                let path = Path::new(&asset.path);
+                let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+                (key, frames)
+            })
         })
         .collect();
-    Ok(switcher::PartLengths { manifest, media })
+    switcher::PartLengths {
+        manifest,
+        media,
+        log_dir: log.parent().map(Path::to_path_buf),
+        manifest_dir: Some(manifest_dir),
+    }
 }
 
 fn summarize_liveness(parts: &[PartInventory]) -> LivenessSummary {
