@@ -27,7 +27,7 @@ use super::{CommandReport, append_timeline, settle_video_size};
 use crate::parse_fps_arg;
 
 use nle_core::atem::{
-    Log, Session, manifest_iso_file, manifest_part_frames, manifest_timeline_fps, parse_cam,
+    Cut, Log, Session, manifest_iso_file, manifest_part_frames, manifest_timeline_fps, parse_cam,
     parse_log,
 };
 // ------------------------------------------------------------ build
@@ -322,7 +322,7 @@ fn push_gap(timeline: &mut Timeline, duration: Seconds) {
     }
 }
 
-fn cut_is_camera(log: &Log, cut: &log::Cut) -> bool {
+fn cut_is_camera(log: &Log, cut: &Cut) -> bool {
     log.sources
         .get(&cut.source)
         .and_then(|source| source.name.as_deref())
@@ -330,7 +330,7 @@ fn cut_is_camera(log: &Log, cut: &log::Cut) -> bool {
         .is_some()
 }
 
-fn cut_name(log: &Log, cut: &log::Cut) -> String {
+fn cut_name(log: &Log, cut: &Cut) -> String {
     log.sources
         .get(&cut.source)
         .and_then(|source| source.name.clone())
