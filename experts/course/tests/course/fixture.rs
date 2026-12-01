@@ -1,4 +1,5 @@
-//! A two-shoot fixture: a dead multi-part camera and a clipped mic.
+//! A two-shoot fixture: a mixed multi-part camera, a dead camera and a
+//! clipped mic.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -121,7 +122,9 @@ pub fn fixture() -> Fixture {
 
     let (cam1a, cam1a_path) = add(&mut project, root, "s1_cam1a.mov", true, false, "3");
     let (cam1b, cam1b_path) = add(&mut project, root, "s1_cam1b.mov", true, false, "3");
-    let (cam4, cam4_path) = add(&mut project, root, "s1_cam4.mov", true, false, "6");
+    let (cam4a, cam4a_path) = add(&mut project, root, "s1_cam4a.mov", true, false, "3");
+    let (cam4b, cam4b_path) = add(&mut project, root, "s1_cam4b.mov", true, false, "3");
+    let (cam5, cam5_path) = add(&mut project, root, "s1_cam5.mov", true, false, "6");
     let (mic1, _) = add(&mut project, root, "s1_mic1.wav", false, true, "6");
     let (cam2, cam2_path) = add(&mut project, root, "s2_cam2.mov", true, false, "3");
     let (mic2, _) = add(&mut project, root, "s2_mic2.wav", false, true, "4");
@@ -132,7 +135,12 @@ pub fn fixture() -> Fixture {
         "S1/CAM 1",
         vec![part(cam1a, 0, 3), part(cam1b, 3, 3)],
     );
-    group(&mut project, "S1/CAM 4", vec![part(cam4, 0, 6)]);
+    group(
+        &mut project,
+        "S1/CAM 4",
+        vec![part(cam4a, 0, 3), part(cam4b, 3, 3)],
+    );
+    group(&mut project, "S1/CAM 5", vec![part(cam5, 0, 6)]);
     group(&mut project, "S1/MIC 1", vec![part(mic1, 0, 6)]);
     group(&mut project, "S2/CAM 2", vec![part_at(cam2, 1, 3)]);
     group(&mut project, "S2/MIC 2", vec![part(mic2, 0, 4)]);
@@ -147,7 +155,9 @@ pub fn fixture() -> Fixture {
     options.frames = vec![
         frames(root, "cam1a", &cam1a_path, 180),
         frames(root, "cam1b", &cam1b_path, 170),
-        frames(root, "cam4", &cam4_path, 0),
+        frames(root, "cam4a", &cam4a_path, 0),
+        frames(root, "cam4b", &cam4b_path, 170),
+        frames(root, "cam5", &cam5_path, 0),
         frames(root, "cam2", &cam2_path, 100),
     ];
     options.switcher_log = Some(switcher_log(root));

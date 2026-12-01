@@ -5,14 +5,15 @@ pub mod course {
 }
 
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
 use course::fixture::{fixture, words};
 
 use course_expert::plan::PickupKind;
 use course_expert::{
-    AudioStatus, GroupKey, LivenessSummary, Role, add_transcript, build_inventory, run_plan,
+    AudioStatus, BuildOptions, CourseNile, GroupKey, LivenessSummary, ProtocolNile, Role,
+    add_transcript, build_inventory, run_plan,
 };
 use nle_core::Seconds;
 
@@ -44,7 +45,7 @@ fn group_names_parse_a_shoot_and_a_role() {
 }
 
 #[test]
-fn inventory_finds_the_dead_camera_and_the_clipped_mic() {
+fn inventory_finds_the_mixed_and_dead_cameras_and_the_clipped_mic() {
     let mut fixture = fixture();
     let inventory = build_inventory(&mut fixture.fake, &fixture.options).unwrap();
     assert_eq!(inventory.revision, 7);
@@ -66,7 +67,18 @@ fn inventory_finds_the_dead_camera_and_the_clipped_mic() {
         .iter()
         .find(|camera| camera.group == "S1/CAM 4")
         .unwrap();
-    assert_eq!(cam4.liveness, LivenessSummary::Dead);
+    assert_eq!(cam4.parts.len(), 2);
+    assert_eq!(
+        cam4.liveness,
+        LivenessSummary::Mixed,
+        "one part is black, one is live"
+    );
+    let cam5 = s1
+        .cameras
+        .iter()
+        .find(|camera| camera.group == "S1/CAM 5")
+        .unwrap();
+    assert_eq!(cam5.liveness, LivenessSummary::Dead);
     let mic1 = &s1.mics[0];
     assert_eq!(mic1.health.status, AudioStatus::Clipped);
     assert_eq!(mic1.health.peak_milli, 1_000_000);
@@ -87,7 +99,7 @@ fn plan_writes_coverage_pickups_and_a_report_without_touching_the_project() {
     let hash = add_transcript(
         &mut fixture.fake,
         &project,
-        "S1/MIC 1",
+        "S1/MIC 01",
         1,
         words(vec![("Welcome", 0, 1), ("later", 5, 6)]),
     )
@@ -122,7 +134,8 @@ fn plan_writes_coverage_pickups_and_a_report_without_touching_the_project() {
     assert_eq!(s2.holes[0].start, Seconds::from_integer(0));
     assert_eq!(s2.holes[0].end, Seconds::from_integer(1));
 
-    assert!(has(&plan.pickups, PickupKind::DeadCamera, "S1/CAM 4"));
+    assert!(has(&plan.pickups, PickupKind::DeadCamera, "S1/CAM 5"));
+    assert!(has(&plan.pickups, PickupKind::MixedCamera, "S1/CAM 4"));
     assert!(has(&plan.pickups, PickupKind::ClippedMic, "S1/MIC 1"));
     assert!(has(&plan.pickups, PickupKind::CoverageHole, "S2"));
     let gap = plan
@@ -132,9 +145,11 @@ fn plan_writes_coverage_pickups_and_a_report_without_touching_the_project() {
         .expect("S1 transcript gap");
     assert_eq!(gap.start, Some(Seconds::from_integer(1)));
     assert_eq!(gap.end, Some(Seconds::from_integer(5)));
-    assert_eq!(plan.pickups.len(), 5, "{:?}", plan.pickups);
+    assert_eq!(plan.pickups.len(), 6, "{:?}", plan.pickups);
 
     assert!(plan.outline.contains("S1/CAM 4"));
+    assert!(plan.outline.contains("mixed"));
+    assert!(plan.outline.contains("S1/CAM 5"));
     assert!(plan.outline.contains("dead"));
     assert!(plan.report.contains("revision: 7"));
     assert!(plan.report.contains("Switcher log"));
@@ -179,6 +194,104 @@ fn plan_writes_coverage_pickups_and_a_report_without_touching_the_project() {
     assert_eq!(second.pickups, plan.pickups);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_symlinked_workspace_root_is_refused_before_writing() {
+    let mut fixture = fixture();
+    let root = fixture.root();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.join("experts")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.join("experts/course")).unwrap();
+
+    let manifest = course_expert::manifest().unwrap();
+    let error = match run_plan(&mut fixture.fake, &manifest, &root, &fixture.options) {
+        Ok(_) => panic!("a symlinked workspace root must be refused"),
+        Err(error) => error,
+    };
+    assert!(error.to_string().contains("escapes"), "{error}");
+    assert_eq!(
+        std::fs::read_dir(outside.path()).unwrap().count(),
+        0,
+        "nothing may be written through the symlink"
+    );
+}
+
+#[test]
+fn a_real_project_stays_read_only_across_a_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let nile = nile_bin();
+    run_nile_ok(&nile, &root, &["--project", "nile.json", "init"]);
+    generate_media(&root);
+    for name in ["cam1a.mp4", "cam1b.mp4", "mic1a.mp4", "mic1b.mp4"] {
+        std::fs::copy(root.join("base.mp4"), root.join(name)).unwrap();
+    }
+    run_nile_ok(
+        &nile,
+        &root,
+        &[
+            "--project",
+            "nile.json",
+            "import",
+            "--group",
+            "S1/CAM 1",
+            "cam1a.mp4",
+            "cam1b.mp4",
+        ],
+    );
+    run_nile_ok(
+        &nile,
+        &root,
+        &[
+            "--project",
+            "nile.json",
+            "import",
+            "--group",
+            "S1/MIC 1",
+            "mic1a.mp4",
+            "mic1b.mp4",
+        ],
+    );
+
+    let project_bytes = std::fs::read(root.join("nile.json")).unwrap();
+    let state_before = state_snapshot(&root);
+    let manifest = course_expert::manifest().unwrap();
+    let mut nile = ProtocolNile::spawn_with(&root, &manifest, &nile).unwrap();
+    let hello_revision = nile.revision();
+    let project = nile.project().unwrap();
+    add_transcript(
+        &mut nile,
+        &project,
+        "S1/MIC 01",
+        1,
+        words(vec![("Intro", 0, 1)]),
+    )
+    .unwrap();
+    let plan = run_plan(&mut nile, &manifest, &root, &BuildOptions::new()).unwrap();
+    assert_eq!(
+        nile.revision(),
+        hello_revision,
+        "analysis is not a revision"
+    );
+    drop(nile);
+
+    assert_eq!(
+        std::fs::read(root.join("nile.json")).unwrap(),
+        project_bytes,
+        "nile.json changed"
+    );
+    assert_eq!(
+        state_snapshot(&root),
+        state_before,
+        ".nile changed outside analysis/"
+    );
+    assert!(
+        root.join(".nile/nile/analysis/transcripts").is_dir(),
+        "analysis.add must write the state the comparison excludes"
+    );
+    assert!(plan.report.contains("S1/CAM 1"), "{}", plan.report);
+}
+
 #[test]
 fn the_binary_has_a_help_path() {
     let output = Command::new(env!("CARGO_BIN_EXE_course"))
@@ -219,4 +332,102 @@ fn walk(root: &Path, dir: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
             files.insert(relative, std::fs::read(&path).unwrap());
         }
     }
+}
+
+/// `.nile` without the analysis sidecars the expert is allowed to write.
+fn state_snapshot(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    let state = root.join(".nile");
+    if state.is_dir() {
+        walk_state(&state, &state, &mut files);
+    }
+    files
+}
+
+fn walk_state(base: &Path, dir: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        let relative = path.strip_prefix(base).unwrap();
+        if relative
+            .components()
+            .any(|part| part.as_os_str() == "analysis")
+        {
+            continue;
+        }
+        if path.is_dir() {
+            walk_state(base, &path, files);
+        } else if path.is_file() {
+            files.insert(
+                relative.to_string_lossy().replace('\\', "/"),
+                std::fs::read(&path).unwrap(),
+            );
+        }
+    }
+}
+
+fn nile_bin() -> PathBuf {
+    if let Some(bin) = std::env::var_os("NILE_BIN") {
+        return PathBuf::from(bin);
+    }
+    let sibling = Path::new(env!("CARGO_BIN_EXE_course"))
+        .parent()
+        .unwrap()
+        .join("nile");
+    assert!(
+        sibling.is_file(),
+        "course tests need the workspace nile binary at {}; run `cargo build -p nile`, or set NILE_BIN",
+        sibling.display()
+    );
+    sibling
+}
+
+fn run_nile_ok(nile: &Path, root: &Path, args: &[&str]) -> Output {
+    let output = Command::new(nile)
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap_or_else(|error| panic!("spawn {} {args:?}: {error}", nile.display()));
+    assert!(
+        output.status.success(),
+        "{} {args:?} failed:\nstdout:\n{}\nstderr:\n{}",
+        nile.display(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
+fn generate_media(root: &Path) {
+    let output = Command::new("ffmpeg")
+        .current_dir(root)
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=160x120:d=2:r=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "base.mp4",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        output.status.success(),
+        "ffmpeg fixture media failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
