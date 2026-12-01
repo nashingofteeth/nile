@@ -137,7 +137,12 @@ pub(crate) fn safe_target(
 /// Create `dir` only after proving its nearest existing ancestor is inside
 /// `root`; returns the canonical directory. This refuses a symlinked parent
 /// before `create_dir_all` can make directories outside the store.
-pub(crate) fn ensure_dir_inside(root: &Path, dir: &Path) -> Result<PathBuf, StoreError> {
+///
+/// The order matters: `create_dir_all` followed by a canonicalization check
+/// has already created the outside directories. Experts that write a file
+/// outside the artifact store (`clip` deliverable paths) use this before
+/// asking nile to render.
+pub fn ensure_dir_inside(root: &Path, dir: &Path) -> Result<PathBuf, StoreError> {
     let mut existing = dir;
     while !existing.exists() {
         existing = existing.parent().ok_or_else(|| {
