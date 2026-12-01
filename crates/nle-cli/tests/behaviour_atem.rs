@@ -285,3 +285,68 @@ fn import_atem_resolves_a_relative_manifest_iso_beside_the_log() {
             .ends_with("show/cam_a.mp4")
     );
 }
+
+#[test]
+fn import_atem_fallback_ends_at_the_session_start_plus_the_part_length() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"cam_b.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n\
+         {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":1,\"onAir\":true}]}\n",
+    );
+    s.write(
+        "manifest.json",
+        r#"{"timelineFps":30,"isos":[{"cam":1,"part":1,"file":"cam_a.mp4","duration":2}]}"#,
+    );
+    s.ok(&[
+        "import-atem",
+        "show.jsonl",
+        "--manifest",
+        "manifest.json",
+        "--media",
+        ".",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let clips = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(clips.len(), 2);
+    assert_eq!(clips[1]["Clip"]["asset_in"], "1/1");
+    assert_eq!(
+        clips[1]["Clip"]["asset_out"], "2/1",
+        "the 2 s manifest part ends the tail at session_start+2 s, not cut_start+2 s"
+    );
+    assert_eq!(project["groups"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn import_atem_resolves_a_relative_iso_beside_an_explicit_manifest() {
+    let s = Sandbox::new();
+    fs::create_dir_all(s.path().join("logs")).unwrap();
+    fs::create_dir_all(s.path().join("manifest")).unwrap();
+    fs::copy(s.file("red.mp4"), s.path().join("manifest/cam_a.mp4")).unwrap();
+    s.write(
+        "logs/show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"missing.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n",
+    );
+    s.write(
+        "manifest/m.json",
+        r#"{"timelineFps":30,"isos":[{"cam":1,"part":1,"file":"cam_a.mp4","duration":2}]}"#,
+    );
+    s.ok(&[
+        "import-atem",
+        "logs/show.jsonl",
+        "--manifest",
+        "manifest/m.json",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert!(
+        project["media"][0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("manifest/cam_a.mp4")
+    );
+}

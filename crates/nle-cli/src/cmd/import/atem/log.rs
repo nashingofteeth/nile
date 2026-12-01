@@ -131,7 +131,11 @@ pub(super) fn parse_part(file: &str) -> Option<u32> {
 
 fn frames(tc: Option<&str>, fps: Seconds) -> Option<i64> {
     let text = tc?;
-    let drop_frame = text.contains(';');
+    // `;` is the drop-frame marker only at a drop-frame rate (30/1.001 or
+    // 60/1.001). A 25 fps log that happens to use `;` is still non-drop.
+    let drop_frame = text.contains(';')
+        && *fps.denom() == 1001
+        && matches!(nle_core::time::nominal_fps(fps), 30 | 60);
     let tc = parse_timecode(text).ok()?;
     timecode_to_frames(tc, fps, drop_frame)
 }
@@ -455,5 +459,20 @@ mod tests {
         let log = parse_log(&text, rate).unwrap();
         assert_eq!(log.sessions[0].start, 0);
         assert_eq!(log.sessions[0].end, Some(1798));
+    }
+
+    #[test]
+    fn a_semicolon_at_25fps_is_not_dropped() {
+        let rate = Seconds::from_integer(25);
+        let text = [
+            header(
+                "00:00:00;00",
+                &[("Camera 1", "CAM 1 01.mp4", "00:00:00;00")],
+            ),
+            cut("00:01:00;00", 0, false),
+        ]
+        .join("\n");
+        let log = parse_log(&text, rate).unwrap();
+        assert_eq!(log.sessions[0].end, Some(1500));
     }
 }

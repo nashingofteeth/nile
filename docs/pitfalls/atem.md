@@ -32,9 +32,10 @@ Read before touching `crates/nle-cli/src/cmd/import/atem/mod.rs` or `import-atem
   up too): it supplies `timelineFps`, ISOs, and part durations for the
   no-off-air fallback. Without it, `--fps` is required and a probed media
   duration closes the tail.
-- **One media group per camera**, parts in show order, part-local
-  `file_start`. If two parts share one asset, the group is skipped with a
-  warning rather than overlapping that file's ranges.
+- **One media group per camera**, built from its on-air clips in show order
+  with part-local `file_start`. Two clips may share one asset when their file
+  ranges are disjoint (a camera cuts away and back); a group is skipped with a
+  warning only when the ranges overlap.
 - **`--append` behaves like the EDL/OTIO importers**: it uses the project's
   frame rate and canvas, creates or reuses tracks by kind/mute, and
   re-baselines history. `--force` and `--append` conflict.
