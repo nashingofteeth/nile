@@ -34,8 +34,9 @@ Read before touching `crates/nle-cli/src/cmd/import/atem/mod.rs` or `import-atem
   duration closes the tail.
 - **One media group per camera**, built from its on-air clips in show order
   with part-local `file_start`. Two clips may share one asset when their file
-  ranges are disjoint (a camera cuts away and back); a group is skipped with a
-  warning only when the ranges overlap.
+  ranges are disjoint (a camera cuts away and back). A group is skipped with a
+  warning when the ranges overlap or a part runs past its asset (a too-long
+  manifest tail), so a rejected group never blocks the import.
 - **`--append` behaves like the EDL/OTIO importers**: it uses the project's
   frame rate and canvas, creates or reuses tracks by kind/mute, and
   re-baselines history. `--force` and `--append` conflict.
