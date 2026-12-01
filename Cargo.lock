@@ -812,6 +812,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nle-expert-kit"
+version = "0.1.0"
+dependencies = [
+ "nle-protocol",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "nle-ffmpeg"
 version = "0.1.0"
 dependencies = [
