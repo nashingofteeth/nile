@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use clip_expert::{SelectOptions, deliver, propose, report_path};
 use nle_core::timeline::{Effect, Segment};
-use nle_core::{Action, CanvasPreset, CheckResult, Fit, IntentSequence, IntentState, TrackKind};
+use nle_core::{
+    Action, CanvasPreset, CheckResult, Fit, IntentSequence, IntentState, Seconds, TrackKind,
+};
 use serde_json::Value;
 
 #[test]
@@ -33,13 +35,24 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     let base_project = context.show().expect("the imported project");
     let base_sequence = base_project.active_sequence().clone();
     let base_active = base_project.active_id();
+    let cam_b = base_project
+        .media
+        .iter()
+        .find(|asset| {
+            asset
+                .path
+                .file_name()
+                .is_some_and(|name| name == "cam_b.mp4")
+        })
+        .map(|asset| asset.id)
+        .expect("cam_b in the pool");
     let base_overlay = &base_sequence.timeline.tracks[1];
     assert!(
         base_overlay
             .segments
             .iter()
             .any(|segment| matches!(segment, Segment::Clip(_))),
-        "the fixture's second video track starts with a clip"
+        "the fixture's second video track holds an overlay clip"
     );
 
     let seeded = show.seed(&mut context);
@@ -160,20 +173,31 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     assert!(matches!(clips[0].effects[0], Effect::Crop { .. }));
 
     // The base track is the master sequence: deleting its old material must
-    // ripple the same span out of the overlay track added by the fixture.
+    // ripple the same span out of the overlay track added by the fixture. The
+    // overlay only partly overlaps that span, so a track-clearing bug cannot
+    // pass: the clip's 4–6 s tail survives with its own source window.
     let overlay = target
         .timeline
         .tracks
         .get(1)
         .expect("the derived copy keeps both video tracks");
-    assert!(
-        overlay
-            .segments
-            .iter()
-            .all(|segment| !matches!(segment, Segment::Clip(_))),
-        "the overlay clip survived the master ripple: {:?}",
+    let surviving: Vec<_> = overlay
+        .segments
+        .iter()
+        .filter_map(|segment| match segment {
+            Segment::Clip(clip) => Some(clip),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        surviving.len(),
+        1,
+        "the overlay's tail survived the master ripple: {:?}",
         overlay.segments
     );
+    assert_eq!(surviving[0].asset, cam_b);
+    assert_eq!(surviving[0].asset_in, Seconds::from_integer(4));
+    assert_eq!(surviving[0].asset_out, Seconds::from_integer(6));
 
     let expectations: Vec<_> = project
         .annotations
