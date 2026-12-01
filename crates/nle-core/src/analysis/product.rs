@@ -242,6 +242,85 @@ pub enum ProductResult {
     },
 }
 
+/// The result family a product carries, without its payload. A listing names
+/// this so a client can tell a face product from an audio-level one without
+/// loading every record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProductKind {
+    /// Per-frame mean luma.
+    MeanLuma,
+    /// Per-frame subject boxes.
+    SubjectBoxes,
+    /// Per-window audio RMS/peak.
+    AudioLevels,
+}
+
+impl ProductResult {
+    /// The result's family tag.
+    pub fn kind(&self) -> ProductKind {
+        match self {
+            ProductResult::MeanLuma { .. } => ProductKind::MeanLuma,
+            ProductResult::SubjectBoxes { .. } => ProductKind::SubjectBoxes,
+            ProductResult::AudioLevels { .. } => ProductKind::AudioLevels,
+        }
+    }
+
+    /// How many per-frame results the product holds, when it is frame-shaped.
+    pub fn frame_count(&self) -> Option<u64> {
+        match self {
+            ProductResult::MeanLuma { luma_milli } => Some(luma_milli.len() as u64),
+            ProductResult::SubjectBoxes { frames, .. } => Some(frames.len() as u64),
+            ProductResult::AudioLevels { .. } => None,
+        }
+    }
+
+    /// How many per-window results the product holds, for an audio product.
+    pub fn window_count(&self) -> Option<u64> {
+        match self {
+            ProductResult::AudioLevels { windows, .. } => Some(windows.len() as u64),
+            _ => None,
+        }
+    }
+}
+
+/// One product as a listing reports it: its address, identity and a result
+/// count. The payload stays in the store until `get`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductSummary {
+    /// Content address (`a1-` plus 16 hex digits).
+    pub hash: String,
+    /// Which analyzer produced the product, and its version.
+    pub analyzer: AnalyzerInfo,
+    /// Product schema version ([`PRODUCT_VERSION`]).
+    pub version: u32,
+    /// Sampler version recorded in the product ([`SAMPLE_VERSION`]).
+    pub sample_version: u32,
+    /// The result family.
+    pub result: ProductKind,
+    /// Per-frame results, when the result is frame-shaped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames: Option<u64>,
+    /// Per-window results, for an audio product.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows: Option<u64>,
+}
+
+impl ProductSummary {
+    /// Summarize `product`, whose stored address is `hash`.
+    pub fn of(hash: impl Into<String>, product: &AnalysisProduct) -> Self {
+        Self {
+            hash: hash.into(),
+            analyzer: product.analyzer.clone(),
+            version: product.version,
+            sample_version: product.sample.version,
+            result: product.result.kind(),
+            frames: product.result.frame_count(),
+            windows: product.result.window_count(),
+        }
+    }
+}
+
 /// A content-addressed analyzer product.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnalysisProduct {

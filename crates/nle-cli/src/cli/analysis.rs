@@ -53,6 +53,10 @@ pub(crate) enum AnalysisCmd {
         /// Channels (default: the asset's audio stream, else 1)
         #[arg(long, value_name = "N")]
         channels: Option<u16>,
+        /// Absolute analyzer executable (default: NILE_ANALYZER or the
+        /// bundled level analyzer)
+        #[arg(long, value_name = "FILE")]
+        analyzer: Option<PathBuf>,
     },
     /// Sample an asset and run a subject detector, printing its a1-… product
     Detect {

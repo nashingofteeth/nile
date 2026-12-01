@@ -251,3 +251,36 @@ fn validation_refuses_impossible_words() {
     let error = sample().validate(Some(s(1))).unwrap_err().to_string();
     assert!(error.contains("past the asset"), "{error}");
 }
+
+#[test]
+fn listing_returns_summaries_and_skips_foreign_or_corrupt_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = TranscriptStore::at(&dir.path().join("nile.json"));
+    assert!(store.list().unwrap().is_empty(), "a missing store is empty");
+
+    let first = sample();
+    let second = Transcript::new(2, vec![word("three", 0, 1)]);
+    let first_hash = store.import(&first).unwrap();
+    let second_hash = store.import(&second).unwrap();
+
+    // Names that are not transcript addresses are not entries; a member that
+    // no longer validates is a miss, never a listing failure.
+    std::fs::write(store.dir().unwrap().join("notes.txt"), b"not a transcript").unwrap();
+    std::fs::write(store.dir().unwrap().join("t1-0000000000000000"), b"{}").unwrap();
+
+    let mut listed = store.list().unwrap();
+    listed.sort_by(|a, b| a.hash.cmp(&b.hash));
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert!(listed.iter().any(|summary| summary.hash == first_hash));
+    let summary = listed
+        .iter()
+        .find(|summary| summary.hash == second_hash)
+        .expect("the second transcript");
+    assert_eq!(summary.asset, 2);
+    assert_eq!(summary.words, 1);
+    assert_eq!(store.get(&first_hash).unwrap(), first);
+
+    // The read does not rewrite the store: every member is still present.
+    assert!(store.dir().unwrap().join(&first_hash).is_file());
+    assert!(store.dir().unwrap().join(&second_hash).is_file());
+}
