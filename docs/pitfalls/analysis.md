@@ -1,13 +1,14 @@
 # Analysis sampling + sidecar contract
 
-Read before adding frame/audio sampling, an analyzer sidecar, or a CV-backed
-expectation. The **sampler** lives in `crates/nle-ffmpeg/src/sampling/`
-(`FrameSpec`/`AudioSpec`, `SampleCache`, RGB24/PCM); the **sidecar host and
-bundled analyzers** live in `crates/nle-cli/src/analysis/`, with products
-in `crates/nle-core/src/analysis/` (`ProductStore`, `a1-` addresses, the
-`subject_boxes` result). Frame times/indices, subject boxes and audio levels
-have landed. Precedents: `crates/nle-cli/src/proxy/`
-(`RENDER_VERSION`, tmp+rename, `prune_at`),
+Read before adding frame/audio sampling, an analyzer sidecar, frame evidence,
+or a CV-backed expectation. The **sampler** lives in
+`crates/nle-ffmpeg/src/sampling/` (`FrameSpec`/`AudioSpec`, `SampleCache`,
+RGB24/PCM); the **sidecar host and bundled analyzers** live in
+`crates/nle-cli/src/analysis/`, with products in
+`crates/nle-core/src/analysis/` (`ProductStore`, `a1-` addresses, the
+`subject_boxes` result). Frame times/indices, subject boxes, audio levels,
+external products and `nile frames` evidence have landed. Precedents:
+`crates/nle-cli/src/proxy/` (`RENDER_VERSION`, tmp+rename, `prune_at`),
 `crates/nle-cli/src/filmstrip.rs`/`thumbnails.rs` (`asset.path` + size + mtime
 key; filmstrip also the source span and dimensions) and the transcript store
 (`t1-` addresses).
@@ -138,20 +139,23 @@ JSON-RPC envelope. stderr is unstructured log text and is never parsed. A
 control line is capped at 1 MiB; a longer line is fatal, not truncated.
 Packed bytes never travel on the wire — only paths.
 
-- **Handshake.** Host: `{"id":1,"method":"hello","protocol":3}`; analyzer:
-  `{"id":1,"ok":{"protocol":3,"analyzer":{"name","version"},
+- **Handshake.** Host: `{"id":1,"method":"hello","protocol":4}`; analyzer:
+  `{"id":1,"ok":{"protocol":4,"analyzer":{"name","version"},
   "tasks":["mean_luma","subject_boxes","audio_levels"]}}`. A protocol mismatch
   refuses to run, and so does asking for a task the analyzer did not
   advertise. The host samples before the handshake, so an unsupported detector
   still pays for the packed window (the sample is cached); the child never
   reads or decodes it. Protocol 3 added `audio_levels` and an audio `request`
-  tag; the envelope shape is otherwise unchanged.
+  tag; protocol 4 added the `external` task and product
+  (`PRODUCT_VERSION` 1 → 2). The envelope shape is otherwise unchanged.
 - **Request.** `analyze` carries `input` (`kind`, `sample` — the cache key —
   plus the absolute `data` and `meta` paths), `request` (tagged by `mode`: a
   grid's `start`/`duration`/`fps`, an index request's `rate`/`indices`, or an
   audio window's `start`/`duration`/`sample_rate`/`channels`; grid/index also
   carry `width`/`height`), `task` (tagged by `kind`: `mean_luma`,
-  `subject_boxes` with `labels` and `floor_milli`, or `audio_levels` with
+  `subject_boxes` with `labels` and `floor_milli`, `audio_levels` with
+  `window_samples`, or `external` with the analyzer's advertised `task` name,
+  opaque `params` and — for an audio input only — a host-normalized
   `window_samples`), `stage` (a host-made temp directory under
   `cache/analysis/`), and `limits`. A mode may not carry another mode's
   fields, and `input.kind` must agree with it. `meta` is authoritative for
@@ -183,6 +187,14 @@ Packed bytes never travel on the wire — only paths.
  "sample_rate":48000,"channels":1},
  "task":{"kind":"audio_levels","window_samples":4800},
  "stage":"/p/.nile/nile/cache/analysis/staging/1234-8"}
+{"id":5,"method":"analyze", … "request":{"mode":"grid","start":"0/1",
+ "duration":"1/1","fps":"5/1","width":64,"height":36},
+ "task":{"kind":"external","task":"clip.frame_stats",
+ "params":{"min_face":1}}, …}
+{"id":6,"method":"analyze", … "request":{"mode":"audio","start":"0/1",
+ "duration":"1/1","sample_rate":48000,"channels":1},
+ "task":{"kind":"external","task":"clip.audio_stats","params":{},
+ "window_samples":4800}, …}
 {"id":2,"ok":{"hash":"a1-…","stage":"product.json"}}
 {"id":2,"error":{"code":"bad_request","message":"relative path"}}
 ```
@@ -202,7 +214,7 @@ Packed bytes never travel on the wire — only paths.
   (`max_product_bytes`, default 256 MiB), verifies the `a1-` address against
   its content, then renames it to `analysis/products/a1-<16 hex>`; identical
   bytes at an existing address are idempotent, different bytes are a refusal.
-- **Landed product shape.** `{"version":1,"analyzer":{"name","version"},
+- **Landed product shape.** `{"version":2,"analyzer":{"name","version"},
   "sample":{"version","key","params","source","source_arg","source_size",
   "source_mtime_secs","source_mtime_nanos"},"result":{"kind":"mean_luma",
   "luma_milli":[…]}}`; `luma_milli` is per-frame Rec. 709 luma ×1000 in
@@ -213,7 +225,9 @@ Packed bytes never travel on the wire — only paths.
   a truncated result is refused rather than read as a shorter sample.
   `AnalysisProduct::freshness` compares the recorded signature with the live
   file and answers `Fresh`/`Stale`/`Offline`; `is_compatible` owns the
-  product/sampler version check.
+  product/sampler version check. `PRODUCT_VERSION` 2 added the external
+  result; a stored version-1 product is **rejected** by `validate` (never
+  misread), so re-run its analyzer instead of migrating it.
 - **Subject product shape.** The same envelope with
   `"result":{"kind":"subject_boxes","grid":{"start","fps","width","height"},
   "labels":["face"],"floor_milli":200,"frames":[{"index":0,"boxes":[
@@ -247,6 +261,20 @@ Packed bytes never travel on the wire — only paths.
   read as a shorter sample. `cmd_analyze_audio` refuses a window shape over
   `MAX_AUDIO_WINDOWS` (250 000) **before** sampling, naming the count and
   suggesting a longer `--window` or shorter `--duration`.
+- **External product shape.** The same envelope with
+  `"result":{"kind":"external","schema":"clip.frame_stats/1",
+  "data":{…}}`. `schema` is a non-empty plain printable-ASCII token (≤96
+  bytes, no whitespace) naming the payload's own contract; `data` is opaque
+  JSON under `MAX_EXTERNAL_PAYLOAD_BYTES` (16 MiB of canonical bytes). nile
+  validates the schema shape, the payload size and its canonical
+  serialization — it never interprets `data`. `serde_json` sorts object keys
+  by default, so the same payload always produces the same `a1-` address.
+  The host's adoption check only requires that an `external` task was
+  answered with an `external` result; a typed result for an external task
+  (or the reverse) is refused. `ProductSummary` carries the `schema`, and
+  `AnalysisProduct` cannot derive `Eq` because JSON numbers include floats.
+  `analysis.get` returns the whole payload; a consumer that knows the schema
+  is the only reader that can.
 - **`shutdown` is the third method.** Ids are 1/2/3 for hello/analyze/
   shutdown; the analyzer answers `{"id":3,"ok":{"shutdown":true}}` and exits.
   A bad line after the handshake gets its own error line and the loop
@@ -281,9 +309,12 @@ Packed bytes never travel on the wire — only paths.
   installed bin) computes per-frame mean luma or deterministic colour-region
   boxes from the packed RGB24 and writes a product into `stage`. The colour
   detector only understands `red`/`green`/`blue`/`white`/`black`; it is a test
-  double for the process boundary, not a face detector.
-  `behaviour_analysis.rs` drives `nile analysis analyze`/`detect` through
-  `env!("CARGO_BIN_EXE_nile")`, so
+  double for the process boundary, not a face detector. Its hidden
+  `--external-task NAME` flag advertises and answers an analyzer-defined task
+  with a deterministic echo payload (the packed shape plus the request's
+  params) — that is how the v4 external-task wire is tested without a real
+  expert; the host never passes the flag. `behaviour_analysis.rs` drives
+  `nile analysis analyze`/`detect` through `env!("CARGO_BIN_EXE_nile")`, so
   the process boundary — not a function call — is what the test pins.
   `nile analysis detect --analyzer /abs/path` (or `NILE_ANALYZER`) runs a real
   detector; there is no PATH search and no project-file detector setting. ML
@@ -384,15 +415,16 @@ uses empty stores, so it stays pure.
 
 ## Wire and allowlist
 
-`analysis.detect`/`analysis.audio` reuse the CLI's run path, not a second
-implementation. The command bodies live in `crates/nle-cli/src/analysis/run.rs`
-behind [`AnalysisSource`] (path, duration, fps, audio rate/channels — a
-snapshot, not `Project`): `frame_spec`/`audio_spec` resolve the window, then
-`run_frames`/`run_audio` sample, create one staging directory, run the
-sidecar, adopt the `a1-…` product and re-validate the stored bytes. The CLI
-loads the project to build `AnalysisSource`; the server builds the same value
-from its session. Sampling caps and `MAX_AUDIO_WINDOWS` stay in one place, and
-the address for the same window is identical on both paths.
+`analysis.detect`/`analysis.audio`/`analysis.run` reuse the CLI's run path, not
+a second implementation. The command bodies live in
+`crates/nle-cli/src/analysis/run.rs` behind [`AnalysisSource`] (path, duration,
+fps, audio rate/channels — a snapshot, not `Project`): `frame_spec`/`audio_spec`
+resolve the window, then `run_frames`/`run_audio`/`run_external` sample, create
+one staging directory, run the sidecar, adopt the `a1-…` product and
+re-validate the stored bytes. The CLI loads the project to build
+`AnalysisSource`; the server builds the same value from its session. Sampling
+caps and `MAX_AUDIO_WINDOWS` stay in one place, and the address for the same
+window is identical on both paths.
 
 - **The wire names an allowlist key.** `NILE_ANALYZER_ALLOW` is read once in
   `build_handler` (`build_read_only_handler` too) as a JSON map
@@ -401,24 +433,68 @@ the address for the same window is identical on both paths.
   startup or a path-like request value is refused. A remote client cannot
   name an executable; the local CLI keeps `--analyzer /abs/path` and
   `NILE_ANALYZER`, and both detect and `analyze-audio` accept it.
+- **`analysis.run` needs an external key.** It takes the union of the detect
+  and audio window fields plus `input` (`frames`/`audio`), `task`, opaque
+  `params` and `analyzer`. `analyzer` is required and may not be `bundled`:
+  the child compiled into nile has no expert tasks, so the request names a
+  startup-allowlisted executable whose `hello.tasks` advertises `task`; an
+  unadvertised task is `-32602`. `window` is accepted for an audio input and
+  forwarded as the host-normalized `window_samples`; an absent `window` sends
+  none rather than inventing the 0.1 s default. nile stores the `external`
+  product without interpreting it.
 - **A read is a read.** `TranscriptStore::list/get` and `ProductStore::list/get`
   validate each loaded record (version, canonical hash) and never write,
   prune, or bump the project revision. `list` skips a foreign name or a
   corrupt member rather than failing the whole view; the protocol orders the
-  summaries by address. `analysis.get` routes by the `t1-`/`a1-` prefix and
-  re-validates the payload before returning it.
+  summaries by address and a product summary carries the external `schema`.
+  `analysis.get` routes by the `t1-`/`a1-` prefix and re-validates the payload
+  before returning it.
 - **Never hold the server lock across the child.** `ServeHandler` is behind one
   `Arc<Mutex<…>>`. `prepare_analysis` does only lock-scoped work (asset lookup,
   probe facts, allowlist resolution, cheap argument validation) and returns an
   owned `AnalysisJob`; `ConnectionHandler` drops the guard before
-  `run_frames`/`run_audio`. The stdio server has one connection by
-  construction, so it runs the job in `ServeHandler::handle`. A poisoned
+  `run_frames`/`run_audio`/`run_external`. The stdio server has one connection
+  by construction, so it runs the job in `ServeHandler::handle`. A poisoned
   handler keeps serving analysis (it writes only `analysis/`), and the
   read-only latch still refuses project writes.
 - **Errors split by cause.** A bad label/window/asset, an unknown analyzer key
   or an unsupported task is invalid params (`-32602`); a sampler/child/store
   failure is internal (`-32603`). A malformed or absent `analysis.get`
   address is invalid params; a corrupt file at a valid address is internal.
+
+## Frame evidence (`nile frames`)
+
+`nile frames --asset N --start T --duration D --fps R --width W --height H
+--out DIR [--manifest FILE]` writes numbered stills plus a JSON manifest. It is
+the evidence path for an expert's own contact sheet, not an export or analysis
+state.
+
+- **Cache-backed.** The stills are the same packed RGB24 the analyzers get:
+  `SampleCache::frames_entry` under `cache/analysis` is the only decoder
+  involved, so a window that was already sampled costs one cache hit and the
+  media may even be offline. `--out` is an explicit output directory (made
+  absolute and created); no evidence files are written under `.nile/` (the disposable sample cache is). All frames are
+  written by hand as **PPM P6** (`P6\nW H\n255\n` + tightly packed RGB24), so
+  no image dependency is added.
+- **The manifest is authoritative.** `{"version":1,"format":"ppm","source":
+  {source,source_arg,source_size,source_mtime_secs,source_mtime_nanos},
+  "sample":{version,key,params},"grid":{start,duration,fps,width,height},
+  "frames":[{index,time,file,bytes}]}`. `frames[i].time` is the exact rational
+  source time of sample frame `i`, `index` is its position, and `file` names
+  the still; `grid` records the request's own clock and the sampled geometry,
+  `sample` the cache key it came from, and `source` the recorded signature
+  (offline stills stay explainable). The default manifest is
+  `DIR/manifest.json`; `--manifest` may point elsewhere (its parent is
+  created).
+- **Caps refuse before sampling.** `MAX_EVIDENCE_FRAMES` (1 000) and
+  `MAX_EVIDENCE_BYTES` (2 GiB; PPM is ~6 MB at 1080p) are checked from the
+  requested grid before the cache or ffmpeg is touched, naming the count and
+  suggesting a shorter `--duration`, lower `--fps` or smaller geometry. A
+  refused run creates no output directory. Each still is written through a
+  sibling temp and a rename; an interrupted run leaves an obvious `.tmp-<pid>`
+  file, never a short still under a name the manifest lists. A protocol
+  variant is deliberately absent: a remote server must not write client-side
+  evidence, and the CLI is the only writer.
 
 ## Test plan
 
@@ -526,3 +602,24 @@ Landed with the analysis wire:
   second while detection is still in flight.
 - **Store reads:** `list` summarizes both families, skips foreign/corrupt
   members, and `get` returns the validated record (`nle-core` analysis tests).
+
+Landed with external products and frame evidence:
+- **Product schema:** an external product round-trips through `ProductStore`,
+  its summary carries the `schema` and no frame/window count, a non-token or
+  over-16-MiB payload is refused, canonical bytes sort object keys (so two
+  spellings share one `a1-…`), and a stored version-1 product is rejected by
+  the v2 schema (`a_version_1_product_is_rejected_by_the_v2_schema`).
+- **Sidecar contract:** the hidden child's `--external-task` double answers an
+  `external` task with the packed shape and the request params, absent params
+  become `{}`, a typed task carrying `task`/`params` is `bad_request`, and the
+  host's `require_result_shape` accepts only an `external` result for an
+  external task (`serve_analysis.rs`, `analysis/tests/`).
+- **Handshake v4:** an allowlisted script that execs the child with
+  `--external-task` runs through `analysis.run`; a script answering protocol 3
+  is refused with "host speaks 4" (`a_sidecar_speaking_protocol_3_is_refused_by_the_v4_host`).
+- **Non-blocking:** a slow external analyzer's `analysis.run` does not delay a
+  second connection's `project.show` (`a_slow_external_analyzer_does_not_block_a_second_connection`).
+- **Frames:** `frames_writes_ppm_stills_and_a_manifest_and_reuses_the_cache`
+  pins the count, P6 header/size, exact times, geometry, source signature and
+  sample key, proves an offline cache hit produces the same manifest without
+  a new entry, and refuses an over-cap run before creating the output dir.

@@ -387,6 +387,33 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         action: IntentCmd,
     },
+    /// Write numbered PPM stills plus a JSON manifest for one source window
+    Frames {
+        /// Asset id (from `nile media ls`)
+        #[arg(long)]
+        asset: u32,
+        /// Source start (seconds or timecode; default 0)
+        #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
+        start: Option<String>,
+        /// Source window length (default: from --start to the asset's end)
+        #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
+        duration: Option<String>,
+        /// Sampling rate (default: the asset's frame rate)
+        #[arg(long, value_name = "RATE")]
+        fps: Option<String>,
+        /// Sample width in pixels (default 64; pass with --height)
+        #[arg(long)]
+        width: Option<u32>,
+        /// Sample height in pixels (default 36; pass with --width)
+        #[arg(long)]
+        height: Option<u32>,
+        /// Existing-or-new output directory for the frames and manifest
+        #[arg(long, value_name = "DIR")]
+        out: PathBuf,
+        /// Write the manifest here instead of DIR/manifest.json
+        #[arg(long, value_name = "FILE")]
+        manifest: Option<PathBuf>,
+    },
     /// Print the report written beside an exported file (output-relative)
     Report {
         /// The exported video (or its .report.json)
@@ -505,7 +532,11 @@ pub(crate) enum Cmd {
     },
     /// Internal: the analyzer child `nile analysis analyze`/`detect` spawns
     #[command(hide = true)]
-    AnalysisAnalyzer,
+    AnalysisAnalyzer {
+        /// Advertise an analyzer-defined task (process-boundary test double)
+        #[arg(long = "external-task", value_name = "NAME")]
+        external_task: Vec<String>,
+    },
     /// Detect the cuts in a rendered file and rebuild an editable timeline
     DetectEdits {
         /// The rendered/edited video to analyze

@@ -302,6 +302,9 @@ impl Handler for Fake {
                     hash: format!("a1-{:016x}", u64::from(*asset)),
                 }))
             }
+            Call::AnalysisRun { asset, .. } => Ok(Reply::Analysis(AnalysisHash {
+                hash: format!("a1-{:016x}", u64::from(*asset) + 1),
+            })),
             Call::AnalysisList { kind } => {
                 let items = match kind {
                     Some(AnalysisKind::Transcript) => vec![transcript_summary()],
@@ -570,6 +573,7 @@ fn product_summary() -> AnalysisSummary {
         version: 1,
         sample_version: 2,
         result: ProductKind::MeanLuma,
+        schema: None,
         frames: Some(2),
         windows: None,
     }
@@ -679,6 +683,21 @@ pub fn all_calls() -> Vec<Call> {
             sample_rate: Some(8000),
             channels: Some(1),
             analyzer: None,
+        },
+        Call::AnalysisRun {
+            asset: 1,
+            input: "frames".to_string(),
+            start: None,
+            duration: Some(Seconds::from_integer(1)),
+            fps: Some(Seconds::from_integer(5)),
+            width: Some(8),
+            height: Some(6),
+            sample_rate: None,
+            channels: None,
+            window: None,
+            task: "clip.frame_stats".to_string(),
+            params: Some(serde_json::json!({"min": 1})),
+            analyzer: Some("expert".to_string()),
         },
         Call::AnalysisList {
             kind: Some(AnalysisKind::Product),

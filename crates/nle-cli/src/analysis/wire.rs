@@ -32,6 +32,14 @@ pub(super) enum TaskRef<'a> {
     AudioLevels {
         window_samples: u64,
     },
+    /// An analyzer-defined task: the advertised name, opaque params and the
+    /// host-normalized audio window (audio input only).
+    External {
+        task: &'a str,
+        params: &'a serde_json::Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        window_samples: Option<u64>,
+    },
 }
 
 pub(super) fn wire_task(task: &Task) -> TaskRef<'_> {
@@ -45,6 +53,15 @@ pub(super) fn wire_task(task: &Task) -> TaskRef<'_> {
             floor_milli: *floor_milli,
         },
         Task::AudioLevels { window_samples } => TaskRef::AudioLevels {
+            window_samples: *window_samples,
+        },
+        Task::External {
+            name,
+            params,
+            window_samples,
+        } => TaskRef::External {
+            task: name,
+            params,
             window_samples: *window_samples,
         },
     }

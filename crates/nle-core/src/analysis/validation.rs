@@ -3,7 +3,10 @@
 use crate::time::Seconds;
 
 use super::ProductError;
-use super::product::{AudioWindowLevel, BOX_MIN_SIDE, DetectedBox, FrameBoxes, SampleGrid};
+use super::product::{
+    AudioWindowLevel, BOX_MIN_SIDE, DetectedBox, FrameBoxes, MAX_EXTERNAL_PAYLOAD_BYTES,
+    MAX_EXTERNAL_SCHEMA_LEN, SampleGrid,
+};
 
 pub(super) fn validate_subject_boxes(
     grid: &SampleGrid,
@@ -170,6 +173,42 @@ pub(super) fn validate_audio_levels(
         expected = expected
             .checked_add(window.samples)
             .ok_or_else(|| ProductError::Invalid("the audio window coverage overflows".into()))?;
+    }
+    Ok(())
+}
+
+pub(super) fn validate_external(
+    schema: &str,
+    data: &serde_json::Value,
+) -> Result<(), ProductError> {
+    if schema.is_empty() {
+        return Err(ProductError::Invalid(
+            "the external product names no schema".into(),
+        ));
+    }
+    if schema.len() > MAX_EXTERNAL_SCHEMA_LEN {
+        return Err(ProductError::Invalid(format!(
+            "the external schema is {} bytes (limit {MAX_EXTERNAL_SCHEMA_LEN})",
+            schema.len()
+        )));
+    }
+    // A plain token: printable ASCII with no spaces. A schema is an identity
+    // (`clip.frame_stats/1`), not prose, and this keeps `analysis.list` output
+    // and any keyed comparison free of whitespace surprises.
+    if !schema.bytes().all(|byte| (0x21..=0x7e).contains(&byte)) {
+        return Err(ProductError::Invalid(format!(
+            "external schema {schema:?} must be a plain printable-ASCII token"
+        )));
+    }
+    // The payload cap is measured on exactly the bytes the address hashes.
+    let bytes = serde_json::to_vec(data).map_err(|error| {
+        ProductError::Invalid(format!("the external payload is not JSON: {error}"))
+    })?;
+    if bytes.len() as u64 > MAX_EXTERNAL_PAYLOAD_BYTES {
+        return Err(ProductError::Invalid(format!(
+            "the external payload is {} bytes (limit {MAX_EXTERNAL_PAYLOAD_BYTES})",
+            bytes.len()
+        )));
     }
     Ok(())
 }
