@@ -42,4 +42,4 @@ pub use context::{ContextError, ExpertContext};
 pub use fake::FakeNile;
 pub use intent::IntentDraft;
 pub use manifest::{CapabilityError, Manifest, ManifestError};
-pub use store::{StoreError, ensure_dir_inside, fingerprint};
+pub use store::{StoreError, ensure_dir_inside, fingerprint, workspace_inside};

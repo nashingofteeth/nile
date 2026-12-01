@@ -1,0 +1,242 @@
+//! The read-only nile surface the expert needs, and its stdio implementation.
+//!
+//! The shared kit's [`nle_expert_kit::ExpertContext`] deliberately exposes
+//! only the intent lifecycle. A read-only expert also needs `project.show`,
+//! `media.list` and the analysis reads, so this crate wraps the same typed
+//! protocol client behind a small trait. The fake in the tests implements the
+//! trait, so planner tests never spawn nile or touch a project.
+
+use std::ffi::OsStr;
+use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+
+use nle_core::ProductResult;
+use nle_core::analysis::{AudioWindowLevel, TranscriptSummary};
+use nle_core::{Project, Transcript, Word};
+use nle_expert_kit::Manifest;
+use nle_protocol::{
+    AnalysisKind, AnalysisRecord, AnalysisSummary, Client, Hello, MediaList, Reply,
+};
+
+use crate::error::CourseError;
+use crate::model::AudioHealth;
+
+/// The nile calls a course command makes. All are reads except
+/// `add_transcript` and `audio_health`, which write nile's analysis state.
+pub trait CourseNile {
+    /// The project revision the session last saw.
+    fn revision(&self) -> u64;
+    /// Read the whole project (`project.show`).
+    fn project(&mut self) -> Result<Project, CourseError>;
+    /// Read the shared pool summary (`media.list`).
+    fn media(&mut self) -> Result<MediaList, CourseError>;
+    /// Store transcript words for one pooled asset (`analysis.add`).
+    fn add_transcript(&mut self, asset: u32, words: Vec<Word>) -> Result<String, CourseError>;
+    /// List transcript summaries (`analysis.list`).
+    fn transcripts(&mut self) -> Result<Vec<TranscriptSummary>, CourseError>;
+    /// Read one transcript (`analysis.get`).
+    fn transcript(&mut self, hash: &str) -> Result<Transcript, CourseError>;
+    /// Measure and classify one asset's audio (`analysis.audio` + get).
+    fn audio_health(&mut self, asset: u32) -> Result<Option<AudioHealth>, CourseError>;
+}
+
+/// A live session over `nile serve --stdio`.
+pub struct ProtocolNile {
+    client: Client<Box<dyn BufRead>, Box<dyn Write>>,
+    child: Child,
+    revision: u64,
+}
+
+impl ProtocolNile {
+    /// Spawn `nile serve --stdio` in `project_root` and check the manifest's
+    /// protocol requirements before the expert reads anything.
+    pub fn spawn(project_root: &Path, manifest: &Manifest) -> Result<Self, CourseError> {
+        let program = std::env::var_os("NILE_BIN").unwrap_or_else(|| "nile".into());
+        Self::spawn_with(project_root, manifest, program)
+    }
+
+    /// Spawn a specific `nile` binary. The test seam for a workspace binary
+    /// that is not on `PATH`.
+    pub fn spawn_with(
+        project_root: &Path,
+        manifest: &Manifest,
+        program: impl AsRef<OsStr>,
+    ) -> Result<Self, CourseError> {
+        let program = program.as_ref();
+        let mut child = Command::new(program)
+            .arg("serve")
+            .arg("--stdio")
+            .current_dir(project_root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|error| {
+                CourseError::Invalid(format!(
+                    "spawning {} serve --stdio in {}: {error}",
+                    Path::new(program).display(),
+                    project_root.display()
+                ))
+            })?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| CourseError::Invalid("nile did not expose stdin".into()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| CourseError::Invalid("nile did not expose stdout".into()))?;
+        let reader: Box<dyn BufRead> = Box::new(BufReader::new(stdout));
+        let writer: Box<dyn Write> = Box::new(BufWriter::new(stdin));
+        let mut client = Client::new(reader, writer);
+        let hello: Hello = client.hello()?;
+        manifest.check(&hello)?;
+        Ok(Self {
+            revision: hello.revision,
+            client,
+            child,
+        })
+    }
+}
+
+impl Drop for ProtocolNile {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl CourseNile for ProtocolNile {
+    fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn project(&mut self) -> Result<Project, CourseError> {
+        match self.client.call(nle_protocol::Call::ProjectShow)? {
+            Reply::Project(project) => {
+                self.revision = project.revision;
+                Ok(project)
+            }
+            other => Err(other_reply(other)),
+        }
+    }
+
+    fn media(&mut self) -> Result<MediaList, CourseError> {
+        match self.client.call(nle_protocol::Call::MediaList)? {
+            Reply::Media(media) => Ok(media),
+            other => Err(other_reply(other)),
+        }
+    }
+
+    fn add_transcript(&mut self, asset: u32, words: Vec<Word>) -> Result<String, CourseError> {
+        match self
+            .client
+            .call(nle_protocol::Call::AnalysisAdd { asset, words })?
+        {
+            Reply::Analysis(hash) => Ok(hash.hash),
+            other => Err(other_reply(other)),
+        }
+    }
+
+    fn transcripts(&mut self) -> Result<Vec<TranscriptSummary>, CourseError> {
+        match self.client.call(nle_protocol::Call::AnalysisList {
+            kind: Some(AnalysisKind::Transcript),
+        })? {
+            Reply::AnalysisList(list) => Ok(list
+                .items
+                .into_iter()
+                .filter_map(|item| match item {
+                    AnalysisSummary::Transcript { hash, asset, words } => {
+                        Some(TranscriptSummary { hash, asset, words })
+                    }
+                    AnalysisSummary::Product { .. } => None,
+                })
+                .collect()),
+            other => Err(other_reply(other)),
+        }
+    }
+
+    fn transcript(&mut self, hash: &str) -> Result<Transcript, CourseError> {
+        match self.client.call(nle_protocol::Call::AnalysisGet {
+            hash: hash.to_string(),
+        })? {
+            Reply::AnalysisRecord(AnalysisRecord::Transcript { transcript, .. }) => Ok(transcript),
+            Reply::AnalysisRecord(AnalysisRecord::Product { .. }) => Err(CourseError::Invalid(
+                format!("{hash} is a product, not a transcript"),
+            )),
+            other => Err(other_reply(other)),
+        }
+    }
+
+    fn audio_health(&mut self, asset: u32) -> Result<Option<AudioHealth>, CourseError> {
+        let hash = match self.client.call(nle_protocol::Call::AnalysisAudio {
+            asset,
+            start: None,
+            duration: None,
+            window: None,
+            sample_rate: None,
+            channels: None,
+            analyzer: None,
+        })? {
+            Reply::Analysis(hash) => hash.hash,
+            other => return Err(other_reply(other)),
+        };
+        let product = match self.client.call(nle_protocol::Call::AnalysisGet { hash })? {
+            Reply::AnalysisRecord(AnalysisRecord::Product { product, .. }) => product,
+            Reply::AnalysisRecord(AnalysisRecord::Transcript { .. }) => return Ok(None),
+            other => return Err(other_reply(other)),
+        };
+        let ProductResult::AudioLevels { windows, .. } = &product.result else {
+            return Ok(None);
+        };
+        Ok(Some(aggregate(windows)))
+    }
+}
+
+/// Fold a product's per-window levels into one health answer.
+pub fn aggregate(windows: &[AudioWindowLevel]) -> AudioHealth {
+    let peak = windows
+        .iter()
+        .map(|window| window.peak_millionths)
+        .max()
+        .unwrap_or(0);
+    let rms = windows
+        .iter()
+        .map(|window| window.rms_millionths)
+        .max()
+        .unwrap_or(0);
+    let clipped = windows
+        .iter()
+        .filter(|window| window.peak_millionths >= crate::model::CLIP_PEAK_MILLI)
+        .count() as u64;
+    AudioHealth::classify(windows.len() as u64, peak, rms, clipped)
+}
+
+fn other_reply(reply: Reply) -> CourseError {
+    CourseError::Invalid(format!(
+        "the server returned an unexpected {} reply",
+        reply.kind()
+    ))
+}
+
+/// Resolve `--project`: a project directory or its `nile.json`.
+pub fn resolve_project_root(path: &Path) -> Result<PathBuf, CourseError> {
+    let canonical =
+        std::fs::canonicalize(path).map_err(|error| CourseError::io(path.to_path_buf(), error))?;
+    let root = if canonical.is_dir() {
+        canonical
+    } else {
+        canonical
+            .parent()
+            .ok_or_else(|| CourseError::Invalid(format!("{} has no parent", canonical.display())))?
+            .to_path_buf()
+    };
+    if !root.join("nile.json").is_file() {
+        return Err(CourseError::Invalid(format!(
+            "{} is not a nile project (no nile.json)",
+            root.display()
+        )));
+    }
+    Ok(root)
+}
