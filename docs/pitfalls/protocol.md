@@ -12,7 +12,7 @@ client/server, no async runtime. `nile serve` implements `Handler` on a
 `sequence.fit`,
 `media.list`, `media.add`, `playhead.set`,
 `annotation.list`, `annotation.check`, `analysis.add`, `analysis.detect`,
-`analysis.audio`, `analysis.list`, `analysis.get`, `job.submit`,
+`analysis.audio`, `analysis.run`, `analysis.list`, `analysis.get`, `job.submit`,
 `job.list`, `job.get`, `job.cancel`, `job.remove`, `job.prune`. The internal
 `wire_catalog!` macro
 (`crates/nle-protocol/src/catalog.rs`) is the single source: it generates the
@@ -220,18 +220,35 @@ bump, history entry or event. A missing asset/stream or a bad window is
 `-32602`; sampling and product-store failures are `-32603`. Additive, so
 `PROTOCOL_VERSION` stays 5.
 
+`analysis.run {asset, input, start?, duration?, fps?, width?, height?,
+sample_rate?, channels?, window?, task, params?, analyzer}` runs an
+allowlisted analyzer's **own** task and stores the `external` product it
+writes; nile never interprets the payload. `input` is `frames` or `audio` and
+selects which sampler fields are legal (a frame-only field on an audio run, or
+the reverse, is `-32602`). `analyzer` is required and must be a
+startup-allowlisted external key — `bundled` is refused, because the compiled
+child has no expert tasks — and the child must advertise `task` in its
+handshake; an unknown key, a path-like value or an unadvertised task is
+`-32602`. `params` is opaque JSON (absent means `{}`). For an audio input,
+`window` is forwarded to the child as the host-normalized per-channel
+`window_samples`; absent sends none. The product summary carries `schema`
+(`clip.frame_stats/1`) and no frame/window count. Additive, so
+`PROTOCOL_VERSION` stays 5.
+
 `analysis.list {kind?}` returns `{items}` with one summary per stored record,
 ordered by address within family: transcripts carry `hash`, `asset`, `words`;
 products carry `hash`, `analyzer`, `version`, `sample_version`, `result`
-(`mean_luma`/`subject_boxes`/`audio_levels`) and `frames` or `windows`.
-`kind` is `transcript` or `product`; absent lists both, an unknown spelling is
-`-32602`. `analysis.get {hash}` returns `{kind, transcript}` or `{kind,
-product}` after re-validating the stored bytes. A malformed prefix/address or
-an absent address is `-32602`; a corrupt file is `-32603`. A record whose JSON exceeds 48 MiB is
-also `-32603`: one record must fit a single wire line (the client abandons a
-line over 64 MiB). Pagination/streaming is the follow-up; an over-large
-`analysis.add` can be stored but not read back until then. Both are **reads**:
-no save, revision bump, history entry or event.
+(`mean_luma`/`subject_boxes`/`audio_levels`/`external`), `schema` for an
+external result, and `frames` or `windows`. `kind` is `transcript` or
+`product`; absent lists both, an unknown spelling is `-32602`. `analysis.get
+{hash}` returns `{kind, transcript}` or `{kind, product}` after re-validating
+the stored bytes. A malformed prefix/address or an absent address is `-32602`;
+a corrupt file is `-32603`. A record whose JSON exceeds 48 MiB is also
+`-32603`: one record must fit a single wire line (the client abandons a
+line over 64 MiB). An external payload is capped at 16 MiB by the product
+schema, so it always fits. Pagination/streaming is the follow-up; an
+over-large `analysis.add` can be stored but not read back until then. All of
+these are **reads**: no save, revision bump, history entry or event.
 
 **The allowlist gates external analyzers.** A request's `analyzer` names a key
 in the server's startup `NILE_ANALYZER_ALLOW` JSON map (`{"face":
@@ -461,9 +478,9 @@ then listens on `.nile/<stem>/session.sock` (or one stdin/stdout connection
 with `--stdio`). It is a **single-writer** interface: a `serve.lock` beside
 the socket serializes startup, one server owns the socket, a second server
 refuses, and multiple client connections are serialized through one handler
-except `analysis.detect`/`analysis.audio`: those resolve their asset and
-request under the handler and run the sampler/detector outside the lock (see
-the analysis section below).
+except `analysis.detect`/`analysis.audio`/`analysis.run`: those resolve their
+asset and request under the handler and run the sampler/detector outside the
+lock (see the analysis section below).
 A standalone local TUI (`nile edit` with no live socket) takes the same lock
 through `session/lock.rs`; a TUI attached to a server does not take a second.
 Socket mode binds and takes the lock **before** the handler is built, so a
