@@ -109,15 +109,17 @@ pub(crate) fn safe_target(
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new(""));
     let parent = root.join(parent_relative);
-    if create_parents {
-        fs::create_dir_all(&parent).map_err(|error| io(&parent, error))?;
-    }
-    let parent = fs::canonicalize(&parent).map_err(|error| io(&parent, error))?;
-    if !parent.starts_with(root) {
-        return Err(StoreError::Invalid(format!(
-            "state path {relative:?} escapes the workspace"
-        )));
-    }
+    let parent = if create_parents {
+        ensure_dir_inside(root, &parent)?
+    } else {
+        let parent = fs::canonicalize(&parent).map_err(|error| io(&parent, error))?;
+        if !parent.starts_with(root) {
+            return Err(StoreError::Invalid(format!(
+                "state path {relative:?} escapes the workspace"
+            )));
+        }
+        parent
+    };
     let file_name = relative
         .file_name()
         .ok_or_else(|| StoreError::Invalid(format!("state path {relative:?} names no file")))?;
@@ -130,6 +132,37 @@ pub(crate) fn safe_target(
         )));
     }
     Ok(target)
+}
+
+/// Create `dir` only after proving its nearest existing ancestor is inside
+/// `root`; returns the canonical directory. This refuses a symlinked parent
+/// before `create_dir_all` can make directories outside the store.
+pub(crate) fn ensure_dir_inside(root: &Path, dir: &Path) -> Result<PathBuf, StoreError> {
+    let mut existing = dir;
+    while !existing.exists() {
+        existing = existing.parent().ok_or_else(|| {
+            StoreError::Invalid(format!(
+                "state path {} has no existing ancestor",
+                dir.display()
+            ))
+        })?;
+    }
+    let canonical = fs::canonicalize(existing).map_err(|error| io(existing, error))?;
+    if !canonical.starts_with(root) {
+        return Err(StoreError::Invalid(format!(
+            "state path {} escapes the workspace",
+            dir.display()
+        )));
+    }
+    fs::create_dir_all(dir).map_err(|error| io(dir, error))?;
+    let canonical = fs::canonicalize(dir).map_err(|error| io(dir, error))?;
+    if !canonical.starts_with(root) {
+        return Err(StoreError::Invalid(format!(
+            "state path {} escapes the workspace",
+            dir.display()
+        )));
+    }
+    Ok(canonical)
 }
 
 /// Write `bytes` to `root/relative` via a temporary sibling and one rename.
