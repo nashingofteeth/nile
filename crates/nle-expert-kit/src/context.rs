@@ -21,7 +21,7 @@ use crate::artifact::ArtifactStore;
 use crate::case::CaseStore;
 use crate::intent::IntentDraft;
 use crate::manifest::{CapabilityError, Manifest, ManifestError};
-use crate::store::{StoreError, ensure_dir};
+use crate::store::StoreError;
 
 /// Why connecting, refreshing or proposing failed.
 #[derive(Debug, thiserror::Error)]
@@ -106,6 +106,7 @@ impl ExpertContext {
         manifest: Manifest,
         project_root: impl AsRef<Path>,
     ) -> Result<Self, ContextError> {
+        manifest.validate()?;
         let root =
             fs::canonicalize(project_root.as_ref()).map_err(|error| ContextError::Workspace {
                 path: project_root.as_ref().to_path_buf(),
@@ -289,7 +290,12 @@ impl ExpertContext {
                 path: requested.to_path_buf(),
                 detail: error.to_string(),
             })?;
-        let workspace = ensure_dir(&manifest.state_dir(&project_root))?;
+        let workspace =
+            crate::store::ensure_dir_inside(&project_root, &manifest.state_dir(&project_root))
+                .map_err(|error| ContextError::Workspace {
+                    path: manifest.state_dir(&project_root),
+                    detail: error.to_string(),
+                })?;
         if !workspace.starts_with(&project_root) {
             return Err(ContextError::Workspace {
                 path: workspace,

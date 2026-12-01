@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::store::{StoreError, atomic_write, ensure_dir, normalize_relative, now_ms, safe_target};
+use crate::store::{StoreError, atomic_write, normalize_relative, now_ms, safe_target};
 
 /// Where a case is in the expert's review loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -77,8 +77,13 @@ pub struct CaseStore {
 impl CaseStore {
     /// Open (creating if needed) the case registry under `workspace`.
     pub fn open(workspace: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let workspace =
+            std::fs::canonicalize(workspace.as_ref()).map_err(|error| StoreError::Io {
+                path: workspace.as_ref().to_path_buf(),
+                detail: error.to_string(),
+            })?;
         Ok(Self {
-            root: ensure_dir(&workspace.as_ref().join("cases"))?,
+            root: crate::store::ensure_dir_inside(&workspace, &workspace.join("cases"))?,
         })
     }
 
