@@ -9,7 +9,7 @@
 use crate::edit::{self, EditError, History};
 use crate::project::Project;
 use crate::time::{Seconds, grid_time};
-use crate::timeline::{CropKey, Effect, Segment};
+use crate::timeline::{CropKey, Ease, Effect, Segment};
 
 use super::super::{Outcome, Target};
 use super::{apply, resolve_track};
@@ -88,6 +88,7 @@ pub(super) fn crop_key(
         y,
         w,
         h,
+        ease: Ease::Linear,
     };
     let key = CropKey {
         h: key.snapped_h().ok_or(EditError::CropKeyHeight)?,

@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn crop_keys_snap_height_and_stay_inside_the_clip() {
-    use crate::timeline::{CropKey, Effect};
+    use crate::timeline::{CropKey, Ease, Effect};
 
     let mut doc = document();
     let mut register = None;
@@ -79,7 +79,8 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
             x: 20.0,
             y: 0.0,
             w: 70.0,
-            h: 50.0
+            h: 50.0,
+            ease: Ease::Linear,
         }]
     );
 

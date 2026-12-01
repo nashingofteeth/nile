@@ -71,8 +71,9 @@ pub const MAX_HISTORY: usize = 100;
 /// v23 adds crop keyframes; v24 adds sequence audio-post settings; v25 adds
 /// the subject-box analysis check payload; v26 adds chapter titles to marker
 /// annotations carried inside a change; v27 carries the crop origin that a
-/// split/trim-in advances instead of rewriting keys.
-pub const HISTORY_VERSION: u32 = 27;
+/// split/trim-in advances instead of rewriting keys; v28 carries optional
+/// crop-keyframe easing.
+pub const HISTORY_VERSION: u32 = 28;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]

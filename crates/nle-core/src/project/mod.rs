@@ -50,8 +50,8 @@ pub use fit::Fit;
 /// v20 adds the per-sequence default export preset; v21 adds an optional
 /// chapter title to marker annotations; v22 adds the sequence fit mode;
 /// v23 adds the crop origin a split/trim-in advances instead of rewriting
-/// keys.
-pub const PROJECT_VERSION: u32 = 23;
+/// keys; v24 adds optional crop-keyframe easing.
+pub const PROJECT_VERSION: u32 = 24;
 
 /// Everything that can make a project file or edit invalid.
 #[derive(Debug, Error)]

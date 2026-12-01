@@ -1,6 +1,6 @@
 use super::*;
 use crate::time::Seconds;
-use crate::timeline::{Clip, CropKey, Effect, Gap, Segment};
+use crate::timeline::{Clip, CropKey, Ease, Effect, Gap, Segment};
 
 #[test]
 fn speed_change_always_ripples() {
@@ -254,6 +254,7 @@ fn a_speed_change_keeps_crop_keys_on_their_source_frames() {
                 y: 0.0,
                 w: 50.0,
                 h: 50.0,
+                ease: Ease::Linear,
             }],
             origin: Seconds::from_integer(0),
         }],
