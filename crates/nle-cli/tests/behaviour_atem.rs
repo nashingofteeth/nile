@@ -350,3 +350,32 @@ fn import_atem_resolves_a_relative_iso_beside_an_explicit_manifest() {
             .ends_with("manifest/cam_a.mp4")
     );
 }
+
+#[test]
+fn import_atem_refuses_an_overflowing_manifest_tail_without_panicking() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"01:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n",
+    );
+    s.write(
+        "manifest.json",
+        r#"{"timelineFps":30,"isos":[{"cam":1,"part":1,"file":"cam_a.mp4","duration":1e19}]}"#,
+    );
+    let out = s.run(&[
+        "import-atem",
+        "show.jsonl",
+        "--manifest",
+        "manifest.json",
+        "--media",
+        ".",
+    ]);
+    let text = merged(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        !text.contains("panicked"),
+        "typed refusal, not a panic: {text}"
+    );
+    assert!(!s.file(P).exists(), "no project was written");
+}

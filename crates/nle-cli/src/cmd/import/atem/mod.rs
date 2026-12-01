@@ -155,7 +155,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                     });
                 let fallback = part_frames
                     .filter(|f| *f > 0)
-                    .map(|f| session.start + f)
+                    .and_then(|f| session.start.checked_add(f))
                     .unwrap_or(start);
                 if fallback <= start {
                     notes.push(format!(
