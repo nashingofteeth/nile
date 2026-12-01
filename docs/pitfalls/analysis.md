@@ -382,6 +382,44 @@ uses empty stores, so it stays pure.
   project untouched; `stage` lives under `cache/analysis/`, so the next prune
   removes it.
 
+## Wire and allowlist
+
+`analysis.detect`/`analysis.audio` reuse the CLI's run path, not a second
+implementation. The command bodies live in `crates/nle-cli/src/analysis/run.rs`
+behind [`AnalysisSource`] (path, duration, fps, audio rate/channels — a
+snapshot, not `Project`): `frame_spec`/`audio_spec` resolve the window, then
+`run_frames`/`run_audio` sample, create one staging directory, run the
+sidecar, adopt the `a1-…` product and re-validate the stored bytes. The CLI
+loads the project to build `AnalysisSource`; the server builds the same value
+from its session. Sampling caps and `MAX_AUDIO_WINDOWS` stay in one place, and
+the address for the same window is identical on both paths.
+
+- **The wire names an allowlist key.** `NILE_ANALYZER_ALLOW` is read once in
+  `build_handler` (`build_read_only_handler` too) as a JSON map
+  `{"face": "/abs/detector"}`; `bundled` is always allowed. A request's
+  `analyzer` is a key only: an unknown key, an empty name, a relative value at
+  startup or a path-like request value is refused. A remote client cannot
+  name an executable; the local CLI keeps `--analyzer /abs/path` and
+  `NILE_ANALYZER`, and both detect and `analyze-audio` accept it.
+- **A read is a read.** `TranscriptStore::list/get` and `ProductStore::list/get`
+  validate each loaded record (version, canonical hash) and never write,
+  prune, or bump the project revision. `list` skips a foreign name or a
+  corrupt member rather than failing the whole view; the protocol orders the
+  summaries by address. `analysis.get` routes by the `t1-`/`a1-` prefix and
+  re-validates the payload before returning it.
+- **Never hold the server lock across the child.** `ServeHandler` is behind one
+  `Arc<Mutex<…>>`. `prepare_analysis` does only lock-scoped work (asset lookup,
+  probe facts, allowlist resolution, cheap argument validation) and returns an
+  owned `AnalysisJob`; `ConnectionHandler` drops the guard before
+  `run_frames`/`run_audio`. The stdio server has one connection by
+  construction, so it runs the job in `ServeHandler::handle`. A poisoned
+  handler keeps serving analysis (it writes only `analysis/`), and the
+  read-only latch still refuses project writes.
+- **Errors split by cause.** A bad label/window/asset, an unknown analyzer key
+  or an unsupported task is invalid params (`-32602`); a sampler/child/store
+  failure is internal (`-32603`). A malformed or absent `analysis.get`
+  address is invalid params; a corrupt file at a valid address is internal.
+
 ## Test plan
 
 Live in `sampling/`:
@@ -471,3 +509,20 @@ Landed with audio levels:
   proves a frame sample and an audio sample get
   different cache entries, refuses an audio-less asset, and re-runs with the
   source removed to prove the offline sample hit.
+
+Landed with the analysis wire:
+- **Catalog and replies:** every new method survives encode/decode, absent
+  window/analyzer/kind fields stay omitted, and `analysis.list`/`get`
+  round-trip through the fake handler (`wire_call.rs`).
+- **Serve reads and runs:** `analysis.detect`/`audio` store `a1-…` products,
+  `analysis.list` filters by family, `analysis.get` returns the typed record,
+  malformed/absent addresses and an unknown analyzer key are `-32602`, and the
+  project revision does not move (`serve_analysis.rs`).
+- **Allowlist:** an unknown key and a path-like value are refused; an
+  allowlisted external script runs both a detect and an audio task; `bundled`
+  needs no entry.
+- **Non-blocking:** a script that sleeps 2 s before delegating to the bundled
+  child proves a second socket connection's `project.show` returns in under a
+  second while detection is still in flight.
+- **Store reads:** `list` summarizes both families, skips foreign/corrupt
+  members, and `get` returns the validated record (`nle-core` analysis tests).

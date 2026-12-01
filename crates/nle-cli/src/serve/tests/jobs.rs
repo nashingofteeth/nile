@@ -17,6 +17,7 @@ fn handler_with_runner(
         poisoned: None,
         bus: jobs.bus(),
         jobs,
+        analyzers: crate::serve::AnalyzerAllowlist::default(),
     };
     (dir, handler)
 }
@@ -313,6 +314,7 @@ fn job_prune_removes_terminal_jobs_and_spares_live_ones() {
         poisoned: None,
         bus: jobs.bus(),
         jobs,
+        analyzers: crate::serve::AnalyzerAllowlist::default(),
     };
     let store = nle_core::JobStore::at(handler.session.path());
 

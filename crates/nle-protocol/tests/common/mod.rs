@@ -8,17 +8,17 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use nle_core::analysis::Word;
+use nle_core::analysis::{AnalyzerInfo, ProductKind, Transcript, Word};
 use nle_core::expect::{CheckOutcome, CheckReport, CheckSummary, ReportRef};
 use nle_core::jobs::{ExportPreset, JobExport, JobProgress, JobRecord, JobState};
 use nle_core::{
     Action, AnnotationStatus, AudioSettings, CheckResult, Project, ProjectDiff, Seconds,
 };
 use nle_protocol::{
-    AnalysisHash, AnnotationList, Call, Client, ClientError, Event, Handler, HistoryList, Id,
-    JobList, JobPruneReply, MediaAsset, MediaList, MediaUsage, Outcome, PlayheadReply, Preview,
-    Reply, Request, Response, RpcError, SequenceList, SequenceOriginSummary, SequenceReply,
-    SequenceSummary, Server,
+    AnalysisHash, AnalysisKind, AnalysisListReply, AnalysisRecord, AnalysisSummary, AnnotationList,
+    Call, Client, ClientError, Event, Handler, HistoryList, Id, JobList, JobPruneReply, MediaAsset,
+    MediaList, MediaUsage, Outcome, PlayheadReply, Preview, Reply, Request, Response, RpcError,
+    SequenceList, SequenceOriginSummary, SequenceReply, SequenceSummary, Server,
 };
 
 pub struct Fake {
@@ -295,6 +295,23 @@ impl Handler for Fake {
             Call::AnalysisAdd { asset, words } => Ok(Reply::Analysis(AnalysisHash {
                 hash: format!("t1-{:016x}", u64::from(*asset) + words.len() as u64),
             })),
+            Call::AnalysisDetect { asset, .. } | Call::AnalysisAudio { asset, .. } => {
+                Ok(Reply::Analysis(AnalysisHash {
+                    hash: format!("a1-{:016x}", u64::from(*asset)),
+                }))
+            }
+            Call::AnalysisList { kind } => {
+                let items = match kind {
+                    Some(AnalysisKind::Transcript) => vec![transcript_summary()],
+                    Some(AnalysisKind::Product) => vec![product_summary()],
+                    None => vec![transcript_summary(), product_summary()],
+                };
+                Ok(Reply::AnalysisList(AnalysisListReply { items }))
+            }
+            Call::AnalysisGet { hash } => Ok(Reply::AnalysisRecord(AnalysisRecord::Transcript {
+                hash: hash.clone(),
+                transcript: Transcript::new(1, Vec::new()),
+            })),
             Call::JobSubmit {
                 base_revision,
                 output,
@@ -432,6 +449,29 @@ pub fn summary(id: u32, name: &str) -> SequenceSummary {
     }
 }
 
+fn transcript_summary() -> AnalysisSummary {
+    AnalysisSummary::Transcript {
+        hash: "t1-0000000000000000".to_string(),
+        asset: 1,
+        words: 2,
+    }
+}
+
+fn product_summary() -> AnalysisSummary {
+    AnalysisSummary::Product {
+        hash: "a1-0000000000000000".to_string(),
+        analyzer: AnalyzerInfo {
+            name: "mean-luma".to_string(),
+            version: 1,
+        },
+        version: 1,
+        sample_version: 2,
+        result: ProductKind::MeanLuma,
+        frames: Some(2),
+        windows: None,
+    }
+}
+
 pub fn all_calls() -> Vec<Call> {
     let action = Action::Undo;
     vec![
@@ -516,6 +556,32 @@ pub fn all_calls() -> Vec<Call> {
                 start: Seconds::from_integer(0),
                 end: Seconds::from_integer(1),
             }],
+        },
+        Call::AnalysisDetect {
+            asset: 1,
+            start: Some(Seconds::new(1, 2)),
+            duration: Some(Seconds::from_integer(1)),
+            fps: Some(Seconds::from_integer(5)),
+            width: Some(8),
+            height: Some(6),
+            labels: vec!["red".to_string()],
+            min_confidence: Some(0.5),
+            analyzer: Some("bundled".to_string()),
+        },
+        Call::AnalysisAudio {
+            asset: 1,
+            start: None,
+            duration: Some(Seconds::from_integer(1)),
+            window: Some(Seconds::new(1, 4)),
+            sample_rate: Some(8000),
+            channels: Some(1),
+            analyzer: None,
+        },
+        Call::AnalysisList {
+            kind: Some(AnalysisKind::Product),
+        },
+        Call::AnalysisGet {
+            hash: "t1-0000000000000000".to_string(),
         },
         Call::JobSubmit {
             base_revision: 0,

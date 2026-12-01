@@ -653,11 +653,24 @@ impl Sandbox {
     /// the project is named absolutely. Proves a path rule that must not
     /// depend on the client and server sharing a cwd.
     pub fn serve_in(&self, cwd: &Path) -> Serve {
+        self.serve_in_with_env(cwd, &[])
+    }
+
+    /// Spawn `nile serve --stdio` with extra environment variables (the
+    /// analyzer allowlist, for one).
+    pub fn serve_with_env(&self, envs: &[(&str, &str)]) -> Serve {
+        self.serve_in_with_env(self.path(), envs)
+    }
+
+    pub fn serve_in_with_env(&self, cwd: &Path, envs: &[(&str, &str)]) -> Serve {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_nile"));
         cmd.current_dir(cwd)
             .arg("--project")
             .arg(self.file(P))
             .args(["serve", "--stdio"]);
+        for (key, value) in envs {
+            cmd.env(key, value);
+        }
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
@@ -691,6 +704,54 @@ impl Sandbox {
         out.sort();
         out
     }
+}
+
+/// Spawn `nile serve` (socket mode) for `sandbox` and wait until it binds.
+/// The child is the caller's to kill; tests usually wrap it in a guard.
+#[cfg(unix)]
+pub fn spawn_socket_server(sandbox: &Sandbox, envs: &[(&str, &str)]) -> std::process::Child {
+    use std::os::unix::net::UnixStream;
+    use std::time::{Duration, Instant};
+
+    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_nile"));
+    cmd.current_dir(sandbox.path())
+        .args(["--project", P, "serve"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit());
+    for (key, value) in envs {
+        cmd.env(key, value);
+    }
+    let server = cmd.spawn().expect("spawn nile serve");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while UnixStream::connect(&socket).is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "server never bound {}",
+            socket.display()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    server
+}
+
+/// A socket client whose reads time out instead of hanging a broken test.
+#[cfg(unix)]
+pub fn socket_client(
+    socket: &Path,
+    timeout: std::time::Duration,
+) -> nle_protocol::Client<
+    std::io::BufReader<std::os::unix::net::UnixStream>,
+    std::os::unix::net::UnixStream,
+> {
+    use std::os::unix::net::UnixStream;
+    let stream = UnixStream::connect(socket).expect("connect");
+    let reader = stream.try_clone().expect("clone");
+    reader
+        .set_read_timeout(Some(timeout))
+        .expect("read timeout");
+    nle_protocol::Client::new(std::io::BufReader::new(reader), stream)
 }
 
 /// stdout then stderr, for failure messages and message assertions.
