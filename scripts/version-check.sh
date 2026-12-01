@@ -52,6 +52,14 @@ if [ "${1:-}" = "--self-test" ]; then
     echo "version-check: self-test: a stale headline passed" >&2
     exit 1
   fi
+  # The handoff table is guarded row by row; a stale report row must fail.
+  awk '{ if ($0 ~ /project \| \*\*/) sub(/\*\*[0-9]+\*\*/, "**0**"); print }' \
+    "$tmp/docs/clipgen-port.md" > "$tmp/docs/clipgen-port.md.new"
+  mv "$tmp/docs/clipgen-port.md.new" "$tmp/docs/clipgen-port.md"
+  if run 2>/dev/null; then
+    echo "version-check: self-test: a stale handoff row passed" >&2
+    exit 1
+  fi
   echo "version-check: self-test ok"
   exit 0
 fi
@@ -105,6 +113,12 @@ phrase docs/pitfalls/sequences.md "Project files are v$project"
 phrase docs/pitfalls/sequences.md "History sidecars are v$history"
 phrase docs/clipgen-port.md "project | **$project** |"
 phrase docs/clipgen-port.md "Undo sidecar | **$history** |"
+phrase docs/clipgen-port.md "protocol (\`nle-protocol\`) | **5** |"
+phrase docs/clipgen-port.md "Analysis sidecar (NDJSON, host↔analyzer) | **3** |"
+phrase docs/clipgen-port.md "Packed sample format | **2** |"
+phrase docs/clipgen-port.md "Analyzer product (\`a1-…\`) | **1** |"
+phrase docs/clipgen-port.md "Job record | **1** |"
+phrase docs/clipgen-port.md "Render report | **2** |"
 
 if [ "$fail" -ne 0 ]; then
   echo "version-check: bump every list together" >&2
