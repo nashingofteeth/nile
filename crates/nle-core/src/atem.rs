@@ -59,7 +59,6 @@ pub struct Cut {
     pub source: u32,
 }
 
-/// One recording part.
 /// One recording part: a session between two media headers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
@@ -151,6 +150,45 @@ pub fn parse_part(file: &str) -> Option<u32> {
     let part = fields.next()?;
     let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
     digits.parse().ok()
+}
+
+/// A clipgen manifest's length for `part`, in frames.
+///
+/// Import and analysis share this lookup: an ISO wins, then the program's
+/// part, then the whole program for part 1. A manifest without a matching
+/// entry leaves the part open.
+pub fn manifest_part_frames(manifest: Option<&Value>, part: u32, fps: Seconds) -> Option<i64> {
+    let manifest = manifest?;
+    let iso = manifest
+        .get("isos")
+        .and_then(Value::as_array)
+        .and_then(|isos| {
+            isos.iter()
+                .find(|iso| iso.get("part").and_then(Value::as_u64) == Some(part as u64))
+                .and_then(|iso| iso.get("duration"))
+        });
+    let seconds = iso
+        .or_else(|| {
+            manifest
+                .get("program")?
+                .get("parts")?
+                .as_array()?
+                .iter()
+                .find(|p| p.get("part").and_then(Value::as_u64) == Some(part as u64))
+                .and_then(|p| p.get("duration"))
+        })
+        .or_else(|| {
+            (part == 1)
+                .then(|| manifest.get("program")?.get("duration"))
+                .flatten()
+        })?;
+    let text = match seconds {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    let seconds: f64 = text.parse().ok()?;
+    Some((seconds * crate::secs_f64(&fps)).round() as i64)
 }
 
 fn frames(tc: Option<&str>, fps: Seconds) -> Option<i64> {
@@ -426,6 +464,38 @@ mod tests {
         let log = parse_log(&text, fps()).unwrap();
         assert_eq!(log.sessions.len(), 1);
         assert_eq!(log.sessions[0].cuts.len(), 1);
+    }
+
+    #[test]
+    fn a_manifest_length_falls_back_from_iso_to_part_to_program() {
+        let manifest = serde_json::json!({
+            "isos": [{"cam": 1, "part": 1, "duration": "2.5"}],
+            "program": {
+                "duration": 9,
+                "parts": [{"part": 2, "duration": 4}]
+            }
+        });
+        assert_eq!(
+            manifest_part_frames(Some(&manifest), 1, fps()),
+            Some(75),
+            "the ISO wins for part 1"
+        );
+        assert_eq!(
+            manifest_part_frames(Some(&manifest), 2, fps()),
+            Some(120),
+            "program.parts closes a part with no ISO"
+        );
+        assert_eq!(
+            manifest_part_frames(
+                Some(&serde_json::json!({"program": {"duration": 3}})),
+                1,
+                fps()
+            ),
+            Some(90),
+            "part 1 falls back to the whole program"
+        );
+        assert_eq!(manifest_part_frames(Some(&manifest), 3, fps()), None);
+        assert_eq!(manifest_part_frames(None, 1, fps()), None);
     }
 
     #[test]

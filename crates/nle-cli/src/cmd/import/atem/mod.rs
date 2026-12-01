@@ -26,7 +26,7 @@ use super::super::project::save_and_reset_history;
 use super::{CommandReport, append_timeline, settle_video_size};
 use crate::parse_fps_arg;
 
-use nle_core::atem::{Log, Session, parse_cam, parse_log};
+use nle_core::atem::{Log, Session, manifest_part_frames, parse_cam, parse_log};
 // ------------------------------------------------------------ build
 
 /// A resolved source file.
@@ -358,37 +358,6 @@ fn manifest_fps(manifest: &Value) -> Result<Seconds> {
         _ => bail!("manifest timelineFps is not a number"),
     };
     parse_fps_arg(&text)
-}
-
-fn manifest_part_frames(manifest: Option<&Value>, part: u32, fps: Seconds) -> Option<i64> {
-    let manifest = manifest?;
-    let seconds = manifest
-        .get("isos")?
-        .as_array()?
-        .iter()
-        .find(|iso| iso.get("part").and_then(Value::as_u64) == Some(part as u64))
-        .and_then(|iso| iso.get("duration"))
-        .or_else(|| {
-            manifest
-                .get("program")?
-                .get("parts")?
-                .as_array()?
-                .iter()
-                .find(|p| p.get("part").and_then(Value::as_u64) == Some(part as u64))
-                .and_then(|p| p.get("duration"))
-        })
-        .or_else(|| {
-            (part == 1)
-                .then(|| manifest.get("program")?.get("duration"))
-                .flatten()
-        })?;
-    let text = match seconds {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
-        _ => return None,
-    };
-    let seconds: f64 = text.parse().ok()?;
-    Some((seconds * nle_core::secs_f64(&fps)).round() as i64)
 }
 
 fn manifest_file(manifest: Option<&Value>, cam: u32, part: u32) -> Option<PathBuf> {
