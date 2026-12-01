@@ -315,12 +315,20 @@ impl ServeHandler {
                         )));
                     }
                 };
+                let params = params.clone().unwrap_or_else(|| serde_json::json!({}));
+                // The child control line is capped at 1 MiB; refuse an
+                // oversized request as params instead of after sampling.
+                if serde_json::to_vec(&params).is_ok_and(|bytes| bytes.len() > 1024 * 1024) {
+                    return Err(RpcError::invalid_params(
+                        "analysis.run params exceed the 1 MiB analyzer control-line limit",
+                    ));
+                }
                 Ok(Some(AnalysisJob::External {
                     project_path: self.session.path().to_path_buf(),
                     input,
                     task: Task::External {
                         name: name.to_string(),
-                        params: params.clone().unwrap_or_else(|| serde_json::json!({})),
+                        params,
                         window_samples,
                     },
                     analyzer,

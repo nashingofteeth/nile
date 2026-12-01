@@ -447,6 +447,11 @@ impl AnalysisProduct {
         if self.analyzer.name.is_empty() {
             return Err(ProductError::Invalid("empty analyzer name".into()));
         }
+        if self.analyzer.name.len() > 256 {
+            return Err(ProductError::Invalid(
+                "analyzer name is longer than 256 bytes".into(),
+            ));
+        }
         if self.analyzer.version == 0 {
             return Err(ProductError::Invalid(
                 "analyzer version must be positive".into(),
