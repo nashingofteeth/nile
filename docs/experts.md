@@ -4,9 +4,9 @@ An expert is a toolkit over the nile protocol, not a second engine. nile owns
 projects, sequences, actions, analysis, jobs and reports; an expert owns taste,
 workflow and its own state under `experts/<name>/`.
 
-The shared crate is `crates/nle-expert-kit`; later slices add the protocol
-client, intent drafts and the state helpers. This note pins the manifest
-contract.
+The shared crate is `crates/nle-expert-kit`: it owns the manifest, the
+connected context, intent drafts, and the artifact/case stores. This note
+pins the manifest contract and the kit API.
 
 ## `expert.json`
 
@@ -42,3 +42,83 @@ subdirectory of it, and stay relative; `entrypoints.skill` must be a
 relative path without `..`. `approval.skip_by` accepts only `human`/`policy`.
 `protocol.min` is checked against the server's `hello.protocol`, and every
 `requires` entry against `hello.methods`.
+
+## Kit API
+
+`nle-expert-kit` is the client side of the contract. It owns no engine and
+adds no concepts to `nle-core`; it wraps the typed protocol client and the
+expert's own state directory.
+
+```rust
+use nle_expert_kit::{ExpertContext, Manifest};
+
+let manifest = Manifest::load("experts/clip/expert.json".as_ref())?;
+let mut context = ExpertContext::spawn_stdio(manifest, "/show")?;
+
+let draft = context
+    .draft(1, "Cut the opener")
+    .brief("keep the best take")
+    .action(action)
+    .artifact(artifact);
+let intent = context.propose(draft)?;   // intent.propose
+let preview = context.preview_intent(intent.id)?;
+```
+
+### Context
+
+`ExpertContext::connect(manifest, project_root, reader, writer)` wraps an
+existing connection; `spawn_stdio` starts `nile serve --stdio` in the project
+root (`NILE_BIN` overrides the binary) and kills it on drop;
+`from_handler` is the in-process test seam. Construction validates the
+manifest, canonicalizes the project root, creates the workspace, performs
+`hello`, and refuses a protocol or method mismatch before the expert touches
+the project.
+
+The context records `Actor::Agent("<name>/<version>")` as the only provenance
+nile sees, tracks the model revision, and exposes `refresh()`/`hello()` to
+re-read `hello` after a conflict. `apply_intent` advances the tracked revision
+from the reply.
+
+### Intents
+
+`draft(sequence, title)` starts an `IntentDraft` at the current revision;
+`brief`, `scope`, `sequence_plan`, `payload`, `actions`/`action`,
+`expectations`/`expectation`, `artifacts`/`artifact`, and `base_revision` fill
+it in. `propose` adds the manifest identity and calls `intent.propose`.
+`intents`, `intent`, `preview_intent`, and `apply_intent` are the rest of the
+expert-facing surface.
+
+There is deliberately no approve, skip or reject method. `apply_intent` calls
+the server, which refuses an unapproved intent and a stale proposal; a
+conflict is typed (`-32001`) and recovery is `refresh` plus a fresh proposal,
+never a guessed token. See `docs/pitfalls/intents.md`.
+
+### Artifacts
+
+`ArtifactStore` is rooted at the expert workspace. `put(name, path, bytes)`
+writes through one temp-file rename and returns an `ArtifactRef` with the
+relative path, byte count, and a stable FNV-1a 64 fingerprint (16 hex digits).
+`read` and `verify` use the same checks. Paths must stay relative, may not
+contain `..`, and may not escape through a symlinked directory or final file.
+
+### Cases
+
+`CaseStore` keeps one JSON file per case under `<workspace>/cases/`:
+
+```text
+{id, title, state, data, created, updated}
+```
+
+`state` is `open`, `addressed`, `unresolved` or `dismissed`; `data` is opaque
+expert JSON. `list` is sorted by id; `add` refuses an existing id and assigns
+timestamps; `update` preserves the creation time. Case ids are letters,
+digits, `-` and `_`, so the registry uses the same path and atomic-write
+rules as artifacts.
+
+### FakeNile
+
+`FakeNile` is an in-process `Handler` with a small intent store and a
+revision. It enforces the same two-token CAS and approval gate, and its
+`approve` method stands in for the human the expert API cannot impersonate.
+Clones share state, so a test can keep a handle to bump the revision or
+approve while the context owns another.
