@@ -1,7 +1,7 @@
 //! Build the inventory: probe facts, groups, liveness, audio and transcripts.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use nle_core::{MediaGroup, Project, Seconds, format_seconds};
 use nle_protocol::MediaList;
@@ -112,7 +112,11 @@ pub fn build_inventory(
                 ));
                 None
             });
-            fps.map(|fps| switcher::summarize(&text, fps)).transpose()?
+            fps.map(|fps| {
+                let lengths = part_lengths(path, &probes, fps)?;
+                switcher::summarize_with(&text, fps, &lengths)
+            })
+            .transpose()?
         }
         None => None,
     };
@@ -197,6 +201,37 @@ fn parts_for(
         });
     }
     Ok(parts)
+}
+
+/// The importer's open-tail inputs: the clipgen manifest beside the log
+/// (`.clipgen/manifest.json`) and the pool's probed media lengths.
+fn part_lengths(
+    log: &Path,
+    probes: &BTreeMap<u32, AssetInventory>,
+    fps: Seconds,
+) -> Result<switcher::PartLengths, CourseError> {
+    let manifest_path = log
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(".clipgen")
+        .join("manifest.json");
+    let manifest = if manifest_path.is_file() {
+        let bytes =
+            std::fs::read(&manifest_path).map_err(|e| CourseError::io(&manifest_path, e))?;
+        Some(serde_json::from_slice(&bytes).map_err(|e| CourseError::json(&manifest_path, e))?)
+    } else {
+        None
+    };
+    let media = probes
+        .values()
+        .filter_map(|asset| {
+            let duration = asset.duration?;
+            let frames = (nle_core::secs_f64(&duration) * nle_core::secs_f64(&fps)).round() as i64;
+            let name = Path::new(&asset.path).file_name()?.to_str()?.to_string();
+            (frames > 0).then_some((name, frames))
+        })
+        .collect();
+    Ok(switcher::PartLengths { manifest, media })
 }
 
 fn summarize_liveness(parts: &[PartInventory]) -> LivenessSummary {

@@ -5,9 +5,10 @@
 //! cuts. It reports durations and camera usage; it does not import media.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use nle_core::Seconds;
-use nle_core::atem::parse_cam;
+use nle_core::atem::{manifest_part_frames, parse_cam};
 use nle_core::time::{frames_to_seconds, rational_ser};
 use serde::{Deserialize, Serialize};
 
@@ -68,8 +69,42 @@ pub struct SwitcherSummary {
     pub duration: Seconds,
 }
 
+/// Lengths that close a part the log never took off air.
+///
+/// The importer reads a clipgen manifest's part duration first, then the
+/// camera file's own length. The summary takes the same two inputs, so an
+/// open part ends where the imported timeline ends.
+#[derive(Debug, Clone, Default)]
+pub struct PartLengths {
+    /// A clipgen manifest's JSON, when the log sits beside one.
+    pub manifest: Option<serde_json::Value>,
+    /// Probed media length in frames, keyed by the file name the log declared.
+    pub media: BTreeMap<String, i64>,
+}
+
+impl PartLengths {
+    /// The length of `part` in frames: manifest first, then the declared file.
+    pub fn frames(&self, part: u32, file: Option<&str>, fps: Seconds) -> Option<i64> {
+        manifest_part_frames(self.manifest.as_ref(), part, fps)
+            .or_else(|| {
+                let name = Path::new(file?).file_name()?.to_str()?;
+                self.media.get(name).copied()
+            })
+            .filter(|frames| *frames > 0)
+    }
+}
+
 /// Parse and summarize `text` at `fps`.
 pub fn summarize(text: &str, fps: Seconds) -> Result<SwitcherSummary, CourseError> {
+    summarize_with(text, fps, &PartLengths::default())
+}
+
+/// Parse and summarize `text`, closing open parts from `lengths`.
+pub fn summarize_with(
+    text: &str,
+    fps: Seconds,
+    lengths: &PartLengths,
+) -> Result<SwitcherSummary, CourseError> {
     let log = nle_core::atem::parse_log(text, fps)?;
     let zero = Seconds::from_integer(0);
     let mut parts = Vec::new();
@@ -78,30 +113,44 @@ pub fn summarize(text: &str, fps: Seconds) -> Result<SwitcherSummary, CourseErro
     let mut duration = zero;
 
     for session in &log.sessions {
-        let part_start = seconds(session.start, fps)?;
+        // Parts concatenate on the show clock: a stopped recorder leaves a
+        // wall-clock hole in `masterTimecode`, not a hole in the programme.
+        let part_start = duration;
         let last_cut = session
             .cuts
             .last()
             .map(|cut| cut.frames)
             .unwrap_or(session.start);
-        let end_frames = session.end.unwrap_or(last_cut);
-        let part_end = (end_frames > session.start)
-            .then(|| seconds(end_frames, fps))
-            .transpose()?;
-        if let Some(end) = part_end {
-            duration += end - part_start;
-        }
+        let tail_length = session.end.is_none().then(|| {
+            let source = session.cuts.last()?.source;
+            let file = session
+                .files
+                .get(&source)
+                .map(String::as_str)
+                .or_else(|| log.sources.get(&source)?.file.as_deref());
+            lengths.frames(session.part, file, fps)
+        });
+        let fallback_end = tail_length
+            .flatten()
+            .and_then(|frames| session.start.checked_add(frames));
+        let tail = session
+            .end
+            .or(fallback_end)
+            .unwrap_or(last_cut)
+            .max(last_cut);
+        let closed = session.end.is_some() || fallback_end.is_some_and(|end| end > last_cut);
+        let part_length = seconds_between(tail, session.start, fps)?;
+        let part_end = (closed && part_length > zero).then(|| part_start + part_length);
         let mut cuts = Vec::with_capacity(session.cuts.len());
         for (index, cut) in session.cuts.iter().enumerate() {
             let next = session
                 .cuts
                 .get(index + 1)
                 .map(|next| next.frames)
-                .or(session.end)
-                .unwrap_or(cut.frames);
-            let at = seconds(cut.frames, fps)?;
+                .unwrap_or(tail);
+            let at = part_start + seconds_between(cut.frames, session.start, fps)?;
             let on_air = if next > cut.frames {
-                seconds(next - cut.frames, fps)?
+                seconds_between(next, cut.frames, fps)?
             } else {
                 zero
             };
@@ -129,6 +178,7 @@ pub fn summarize(text: &str, fps: Seconds) -> Result<SwitcherSummary, CourseErro
             end: part_end,
             cuts,
         });
+        duration += part_length;
     }
 
     let cameras = cameras
@@ -147,7 +197,10 @@ pub fn summarize(text: &str, fps: Seconds) -> Result<SwitcherSummary, CourseErro
     })
 }
 
-fn seconds(frames: i64, fps: Seconds) -> Result<Seconds, CourseError> {
+fn seconds_between(to: i64, from: i64, fps: Seconds) -> Result<Seconds, CourseError> {
+    let frames = to.checked_sub(from).ok_or_else(|| {
+        CourseError::Invalid(format!("frame {to} is before {from} on the log clock"))
+    })?;
     frames_to_seconds(frames, fps)
         .ok_or_else(|| CourseError::Invalid(format!("frame {frames} does not fit the log clock")))
 }
@@ -212,5 +265,94 @@ mod tests {
             .unwrap();
         assert_eq!(cam1.cuts, 2);
         assert_eq!(cam1.on_air, Seconds::from_integer(4));
+    }
+
+    #[test]
+    fn a_stopped_recorder_gap_is_not_a_show_gap() {
+        // Part 1 ends at 6 s; the recorder stopped and part 2 starts ten
+        // minutes later on the wall clock.
+        let text = [
+            header(
+                "00:00:00:00",
+                &[("Camera 1", "CAM 1 01.mp4", "00:00:00:00")],
+            ),
+            cut("00:00:06:00", 0, false),
+            header(
+                "00:10:00:00",
+                &[("Camera 1", "CAM 1 02.mp4", "00:10:00:00")],
+            ),
+            cut("00:10:04:00", 0, false),
+        ]
+        .join("\n");
+        let summary = summarize(&text, Seconds::from_integer(1)).unwrap();
+        assert_eq!(summary.parts.len(), 2, "{:?}", summary.parts);
+        assert_eq!(summary.parts[0].start, Seconds::from_integer(0));
+        assert_eq!(summary.parts[0].end, Some(Seconds::from_integer(6)));
+        assert_eq!(
+            summary.parts[1].start,
+            Seconds::from_integer(6),
+            "part 2 starts at part 1's length, not at masterTimecode 10:00"
+        );
+        assert_eq!(summary.parts[1].cuts[0].at, Seconds::from_integer(6));
+        assert_eq!(summary.parts[1].end, Some(Seconds::from_integer(10)));
+        assert_eq!(summary.duration, Seconds::from_integer(10));
+    }
+
+    #[test]
+    fn summary_closes_an_open_part_like_the_import() {
+        // The last cut never went off air. Import ends the tail at
+        // `session start + manifest part duration`; the summary must agree.
+        let text = [
+            header(
+                "00:00:00:00",
+                &[
+                    ("Camera 1", "CAM 1 01.mp4", "00:00:00:00"),
+                    ("Camera 2", "CAM 2 01.mp4", "00:00:00:00"),
+                ],
+            ),
+            cut("00:00:01:00", 1, true),
+        ]
+        .join("\n");
+        let lengths = PartLengths {
+            manifest: Some(serde_json::json!({
+                "isos": [{"cam": 1, "part": 1, "duration": 5}]
+            })),
+            media: BTreeMap::new(),
+        };
+        let summary = summarize_with(&text, Seconds::from_integer(1), &lengths).unwrap();
+        assert_eq!(summary.parts[0].end, Some(Seconds::from_integer(5)));
+        assert_eq!(summary.duration, Seconds::from_integer(5));
+        let cam2 = summary
+            .cameras
+            .iter()
+            .find(|camera| camera.camera == 2)
+            .unwrap();
+        assert_eq!(
+            cam2.on_air,
+            Seconds::from_integer(4),
+            "the last cut runs to the media tail"
+        );
+    }
+
+    #[test]
+    fn summary_uses_media_length_when_there_is_no_manifest() {
+        let text = [
+            header(
+                "00:00:00:00",
+                &[
+                    ("Camera 1", "CAM 1 01.mp4", "00:00:00:00"),
+                    ("Camera 2", "CAM 2 01.mp4", "00:00:00:00"),
+                ],
+            ),
+            cut("00:00:01:00", 1, true),
+        ]
+        .join("\n");
+        let lengths = PartLengths {
+            manifest: None,
+            media: BTreeMap::from([("CAM 2 01.mp4".to_string(), 3)]),
+        };
+        let summary = summarize_with(&text, Seconds::from_integer(1), &lengths).unwrap();
+        assert_eq!(summary.parts[0].end, Some(Seconds::from_integer(3)));
+        assert_eq!(summary.duration, Seconds::from_integer(3));
     }
 }
