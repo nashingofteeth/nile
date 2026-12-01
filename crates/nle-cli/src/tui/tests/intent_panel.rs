@@ -1,0 +1,95 @@
+//! The intent-review panel: list/brief rendering and the human
+//! approve/skip/reject keys writing only the store.
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+
+use nle_core::{Actor, Intent, IntentState, IntentStore};
+
+use super::super::keys::handle_key;
+use super::super::panels::intent::render_intents;
+use super::super::{App, Mode};
+use super::*;
+
+fn intent_app() -> App {
+    App::new(asset_project(), temp_project_path("intent-panel"))
+}
+
+fn add_intent(app: &App, title: &str) -> u64 {
+    let store = IntentStore::at(app.project.path());
+    let intent = Intent::proposed(
+        "course".into(),
+        "0.1".into(),
+        Actor::Agent("course/0.1".into()),
+        1,
+        title.into(),
+        7,
+        true,
+    );
+    store.create(intent).expect("intent").id
+}
+
+fn grid(app: &App, width: u16, height: u16) -> String {
+    let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+    term.draw(|f| render_intents(f, f.area(), app)).unwrap();
+    let buf = term.backend().buffer();
+    (0..height)
+        .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn the_panel_lists_a_brief_and_approves_skips_or_rejects() {
+    let mut app = intent_app();
+    let first = add_intent(&app, "Review the shoot");
+    let second = add_intent(&app, "Pick the opener");
+    let third = add_intent(&app, "Cut the ending");
+    let store = IntentStore::at(app.project.path());
+
+    let notice = cmd(&mut app, "intent");
+    assert!(matches!(app.mode, Mode::Intents(_)), "{notice}");
+    assert_eq!(notice, "intents: 3");
+
+    let text = grid(&app, 100, 10);
+    assert!(text.contains("intents"), "{text}");
+    assert!(text.contains("#1"), "{text}");
+    assert!(text.contains("course/0.1"), "{text}");
+    assert!(text.contains("Review the shoot"), "{text}");
+    assert!(text.contains("needs approval"), "{text}");
+    assert!(text.contains("action(s)"), "{text}");
+
+    let player = FakeMpv::new();
+    let press = |app: &mut App, c| {
+        handle_key(
+            app,
+            &player,
+            KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE),
+        )
+    };
+
+    press(&mut app, 'a');
+    assert_eq!(store.get(first).unwrap().state, IntentState::Approved);
+    assert!(
+        app.message.contains(&format!("intent #{first} approved")),
+        "{}",
+        app.message
+    );
+    assert!(matches!(app.mode, Mode::Intents(_)), "the panel stays open");
+
+    press(&mut app, 'j');
+    press(&mut app, 's');
+    assert_eq!(store.get(second).unwrap().state, IntentState::Approved);
+    assert!(store.get(second).unwrap().approval.skipped);
+    assert!(app.message.contains("skipped"), "{}", app.message);
+
+    press(&mut app, 'j');
+    press(&mut app, 'x');
+    assert_eq!(store.get(third).unwrap().state, IntentState::Rejected);
+    assert!(app.message.contains("rejected"), "{}", app.message);
+
+    // The list refreshed, so the state labels moved with the store.
+    let text = grid(&app, 100, 10);
+    assert!(text.contains("approved"), "{text}");
+    assert!(text.contains("rejected"), "{text}");
+}
