@@ -1,0 +1,165 @@
+//! The expert's full vertical loop on the checked-in 2-cam fixture.
+
+mod common;
+
+use std::time::Duration;
+
+use clip_expert::{SelectOptions, deliver, propose, report_path};
+use nle_core::timeline::Effect;
+use nle_core::{CheckResult, IntentSequence, IntentState, TrackKind};
+use serde_json::Value;
+
+#[test]
+fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
+    let show = common::Show::new();
+    // macOS reaches the temp dir through `/var -> /private/var`; the session
+    // canonicalizes the root, so the snapshot must use the same spelling.
+    let root = std::fs::canonicalize(show.root()).expect("canonical project root");
+    let mut context = show.open();
+    let base_project = context.show().expect("the imported project");
+    let base_sequence = base_project.active_sequence().clone();
+    let base_active = base_project.active_id();
+
+    let seeded = show.seed(&mut context);
+    assert!(seeded.hash.starts_with("t1-"), "{}", seeded.hash);
+
+    let proposal = propose(&mut context, &SelectOptions::default()).expect("propose");
+    let intent = &proposal.intent;
+    assert_eq!(intent.state, IntentState::Proposed);
+    assert_eq!(intent.expert, "clip");
+    assert_eq!(intent.expectations.len(), 1);
+    assert_eq!(intent.actions.len(), 3, "{:?}", intent.actions);
+    assert!(matches!(
+        intent.sequence_plan,
+        Some(IntentSequence::Derive { .. })
+    ));
+    assert_eq!(proposal.plan.candidate.label(), "second take is better");
+    assert_eq!(proposal.plan.candidate.asset, seeded.asset);
+    assert_eq!(
+        intent.payload["candidate"]["words"][0]["text"],
+        Value::String("second".into())
+    );
+    assert_eq!(intent.payload["schema"], "clip.plan/1");
+    let intent_id = intent.id;
+    drop(context);
+
+    // The human gate is a separate command in a separate process.
+    show.approve(intent_id);
+
+    let before = common::snapshot(&root);
+    let mut context = show.open();
+    let workspace = context.workspace().to_path_buf();
+    let escaped = deliver(
+        &mut context,
+        intent_id,
+        Some(std::path::PathBuf::from("../escape.mp4")),
+        Duration::from_secs(1),
+    )
+    .expect_err("an escaping output must be refused before apply");
+    assert!(
+        matches!(escaped, clip_expert::Error::OutsideWorkspace(_)),
+        "{escaped:?}"
+    );
+    assert_eq!(
+        context.intent(intent_id).expect("intent").state,
+        IntentState::Approved,
+        "the refused path did not apply the intent"
+    );
+
+    let delivery = deliver(&mut context, intent_id, None, Duration::from_secs(180))
+        .expect("deliver the approved intent");
+
+    assert_eq!(delivery.sequence, base_active + 1);
+    assert_eq!(delivery.checks.checks.len(), 1);
+    assert_eq!(delivery.checks.summary.fail, 0, "{:?}", delivery.checks);
+    assert!(delivery.checks.summary.pass >= 1, "{:?}", delivery.checks);
+    assert!(matches!(
+        delivery.checks.checks[0].result,
+        CheckResult::Pass
+    ));
+    assert_eq!(
+        delivery.artifact.path,
+        report_path(intent_id),
+        "the report lands under reports/"
+    );
+    assert!(
+        delivery.output.starts_with(&workspace),
+        "{:?}",
+        delivery.output
+    );
+    assert!(delivery.output.is_file(), "{:?}", delivery.output);
+    let report_file = workspace.join(&delivery.artifact.path);
+    let report: Value = serde_json::from_slice(&std::fs::read(&report_file).expect("read report"))
+        .expect("parse report");
+    assert_eq!(report["schema"], "clip.report/1");
+    assert_eq!(report["intent"], intent_id);
+    assert_eq!(report["candidate"]["words"][0]["text"], "second");
+    assert_eq!(
+        report["selection"],
+        "deterministic transcript run; no model call"
+    );
+    assert!(report["checks"]["report"]["frame_count"].as_i64().unwrap() > 0);
+
+    let project = context.show().expect("the applied project");
+    assert_ne!(project.active_id(), base_active, "the derive became active");
+    let target = project.active_sequence();
+    let video = target
+        .timeline
+        .tracks
+        .iter()
+        .find(|track| track.kind == TrackKind::Video)
+        .expect("a video track");
+    let clips: Vec<_> = video
+        .segments
+        .iter()
+        .filter_map(|segment| match segment {
+            nle_core::timeline::Segment::Clip(clip) => Some(clip),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(clips.len(), 1);
+    assert_eq!(clips[0].id, proposal.plan.clip_id);
+    assert_eq!(clips[0].asset, proposal.plan.candidate.asset);
+    assert!(matches!(clips[0].effects[0], Effect::Crop { .. }));
+    let expectations: Vec<_> = project
+        .annotations
+        .iter()
+        .filter(|annotation| annotation.sequence == target.id)
+        .collect();
+    assert_eq!(expectations.len(), 1);
+
+    // One undo reverses the whole apply batch: the base cut comes back and
+    // the expectation goes with it. Sequence creation itself is not undoable.
+    context.undo().expect("one undo");
+    let undone = context.show().expect("the undone project");
+    assert_eq!(undone.active_id(), target.id, "the derived sequence stays");
+    assert_eq!(
+        undone.active_sequence().timeline,
+        base_sequence.timeline,
+        "one undo restores the actions"
+    );
+    assert_eq!(
+        undone
+            .annotations
+            .iter()
+            .filter(|annotation| annotation.sequence == target.id)
+            .count(),
+        0,
+        "the expectation was part of the batch"
+    );
+    assert!(report_file.is_file(), "the report survives the undo");
+
+    // The expert's direct writes stay in its workspace. nile's own state
+    // (`nile.json`, `.nile/`) is the engine's, not the expert's.
+    let after = common::snapshot(&root);
+    let engine_state = root.join(".nile");
+    for path in after.keys().filter(|path| !before.contains_key(*path)) {
+        if path.starts_with(&workspace)
+            || path.starts_with(&engine_state)
+            || path == &root.join("nile.json")
+        {
+            continue;
+        }
+        panic!("the expert wrote outside its workspace: {}", path.display());
+    }
+}
