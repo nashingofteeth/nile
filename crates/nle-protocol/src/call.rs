@@ -16,12 +16,14 @@ use nle_core::analysis::{
 };
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
-    Action, Annotation, AudioSettings, CanvasPreset, CheckReport, Fit, HistoryEntry, Project,
-    ProjectDiff, Seconds, Sequence, VideoSettings,
+    Action, Actor, Annotation, ArtifactRef, AudioSettings, CanvasPreset, CheckReport, Fit,
+    HistoryEntry, Intent, IntentExpectation, IntentScope, IntentSequence, Project, ProjectDiff,
+    Seconds, Sequence, VideoSettings,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::intent_summary::IntentListReply;
 use crate::rpc::RpcError;
 
 /// The wire schema version, independent of the `nile.json` project version
@@ -378,6 +380,98 @@ wire_catalog! {
             #[serde(default, skip_serializing_if = "Option::is_none")]
             older_than_days: Option<u64>,
         } = "job.prune";
+        /// Proposed expert edits, newest id last. A read that changes
+        /// nothing; `sequence` filters to one target.
+        IntentList {
+            /// Restrict the list to intents targeting this sequence.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            sequence: Option<u32>,
+        } = "intent.list";
+        /// One stored intent by id. A read.
+        IntentGet {
+            /// The intent id, from `intent.list` (never an array index).
+            id: u64,
+        } = "intent.get";
+        /// Store an expert's proposal for human approval. Not a project
+        /// write: the revision, history and playhead are untouched.
+        IntentPropose {
+            /// Expert name (`clip`, `course`, …).
+            expert: String,
+            /// Expert version, recorded as `Agent("<name>/<version>")`.
+            expert_version: String,
+            /// Target sequence; zero is allowed only with a create plan.
+            sequence: u32,
+            /// Short human title.
+            title: String,
+            /// Why the intent exists; the human-facing brief.
+            #[serde(default)]
+            brief: String,
+            /// Source/timeline ranges the intent claims to touch.
+            #[serde(default)]
+            scope: IntentScope,
+            /// Optional sequence creation/derivation, applied before actions.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            sequence_plan: Option<IntentSequence>,
+            /// Opaque expert JSON, capped by the store.
+            #[serde(default, skip_serializing_if = "Value::is_null")]
+            payload: Value,
+            /// Compiled catalog actions, applied as one undo batch.
+            #[serde(default)]
+            actions: Vec<Action>,
+            /// Expectations to attach when applied.
+            #[serde(default)]
+            expectations: Vec<IntentExpectation>,
+            /// Files the expert produced, relative to its workspace.
+            #[serde(default)]
+            artifacts: Vec<ArtifactRef>,
+            /// The project revision the proposal was built against.
+            base_revision: u64,
+        } = "intent.propose";
+        /// Simulate an intent's sequence plan and actions against the live
+        /// project. A read: no save, revision bump, history entry or event.
+        IntentPreview {
+            /// The intent to simulate.
+            id: u64,
+        } = "intent.preview";
+        /// Approve an intent. Only a human actor may; agents are refused.
+        IntentApprove {
+            /// The intent to approve.
+            id: u64,
+            /// The trust-based actor claim; `Agent` is refused.
+            by: Actor,
+        } = "intent.approve";
+        /// Skip approval under the policy. A human may skip when the policy
+        /// allows it; a policy actor must name a configured, matching policy.
+        IntentSkip {
+            /// The intent to skip.
+            id: u64,
+            /// The trust-based actor claim; `Agent` is refused.
+            by: Actor,
+            /// Named policy id (required when `by` is `Policy`).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            policy: Option<String>,
+            /// Why approval was skipped.
+            #[serde(default)]
+            reason: String,
+        } = "intent.skip";
+        /// Reject an intent. Only a human actor may.
+        IntentReject {
+            /// The intent to reject.
+            id: u64,
+            /// The trust-based actor claim; `Agent` is refused.
+            by: Actor,
+            /// Why it was rejected.
+            #[serde(default)]
+            reason: String,
+        } = "intent.reject";
+        /// Apply an approved/skipped intent as one undo batch. The only
+        /// intent call that writes the project, guarded by CAS.
+        IntentApply {
+            /// The intent to apply.
+            id: u64,
+            /// The revision the caller applies against (the CAS token).
+            base_revision: u64,
+        } = "intent.apply";
     }
 }
 
@@ -502,6 +596,12 @@ pub enum Reply {
     Pruned(JobPruneReply),
     /// One sequence's read-only undo/redo log.
     History(HistoryList),
+    /// Stored intent summaries, newest id last.
+    Intents(IntentListReply),
+    /// One stored intent, after a read or lifecycle transition.
+    Intent(Intent),
+    /// The intent plus the outcome of applying it.
+    IntentApply(IntentApplied),
 }
 
 impl Reply {
@@ -527,6 +627,9 @@ impl Reply {
             Reply::Jobs(_) => "jobs",
             Reply::Pruned(_) => "pruned",
             Reply::History(_) => "history",
+            Reply::Intents(_) => "intents",
+            Reply::Intent(_) => "intent",
+            Reply::IntentApply(_) => "intent apply",
         }
     }
 
@@ -581,8 +684,10 @@ impl Reply {
                     RpcError::internal(format!("playhead reply is not serializable: {e}"))
                 })
             }
-            (Reply::Preview(preview), Call::ActionPreview { .. }) => serde_json::to_value(preview)
-                .map_err(|e| RpcError::internal(format!("preview is not serializable: {e}"))),
+            (Reply::Preview(preview), Call::ActionPreview { .. } | Call::IntentPreview { .. }) => {
+                serde_json::to_value(preview)
+                    .map_err(|e| RpcError::internal(format!("preview is not serializable: {e}")))
+            }
             (
                 Reply::Job(job),
                 Call::JobSubmit { .. }
@@ -597,6 +702,22 @@ impl Reply {
                 .map_err(|e| RpcError::internal(format!("prune reply is not serializable: {e}"))),
             (Reply::History(list), Call::HistoryList { .. }) => serde_json::to_value(list)
                 .map_err(|e| RpcError::internal(format!("history reply is not serializable: {e}"))),
+            (Reply::Intents(list), Call::IntentList { .. }) => serde_json::to_value(list)
+                .map_err(|e| RpcError::internal(format!("intent list is not serializable: {e}"))),
+            (
+                Reply::Intent(intent),
+                Call::IntentGet { .. }
+                | Call::IntentPropose { .. }
+                | Call::IntentApprove { .. }
+                | Call::IntentSkip { .. }
+                | Call::IntentReject { .. },
+            ) => serde_json::to_value(intent)
+                .map_err(|e| RpcError::internal(format!("intent is not serializable: {e}"))),
+            (Reply::IntentApply(applied), Call::IntentApply { .. }) => {
+                serde_json::to_value(applied).map_err(|e| {
+                    RpcError::internal(format!("intent apply reply is not serializable: {e}"))
+                })
+            }
             (
                 Reply::Outcome(outcome),
                 Call::ActionApply { .. } | Call::Undo { .. } | Call::Redo { .. },
@@ -636,7 +757,16 @@ impl Reply {
             Call::AnalysisList { .. } => serde_json::from_value(result).map(Reply::AnalysisList),
             Call::AnalysisGet { .. } => serde_json::from_value(result).map(Reply::AnalysisRecord),
             Call::PlayheadSet { .. } => serde_json::from_value(result).map(Reply::Playhead),
-            Call::ActionPreview { .. } => serde_json::from_value(result).map(Reply::Preview),
+            Call::ActionPreview { .. } | Call::IntentPreview { .. } => {
+                serde_json::from_value(result).map(Reply::Preview)
+            }
+            Call::IntentList { .. } => serde_json::from_value(result).map(Reply::Intents),
+            Call::IntentGet { .. }
+            | Call::IntentPropose { .. }
+            | Call::IntentApprove { .. }
+            | Call::IntentSkip { .. }
+            | Call::IntentReject { .. } => serde_json::from_value(result).map(Reply::Intent),
+            Call::IntentApply { .. } => serde_json::from_value(result).map(Reply::IntentApply),
             Call::JobSubmit { .. }
             | Call::JobGet { .. }
             | Call::JobCancel { .. }
@@ -1068,4 +1198,14 @@ pub struct JobPruneFailure {
     pub id: u64,
     /// Why its directory could not be deleted.
     pub error: String,
+}
+
+/// `intent.apply` result: the applied intent plus the edit's outcome.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IntentApplied {
+    /// The intent, now `applied`.
+    pub intent: Intent,
+    /// The project edit's outcome fields.
+    #[serde(flatten)]
+    pub outcome: Outcome,
 }

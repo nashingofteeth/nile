@@ -1,0 +1,228 @@
+//! `intent.*` over the wire: the store beside the project, with apply as the
+//! only project write.
+//!
+//! Propose constructs the provenance actor (`Agent("<expert>/<version>")`) and
+//! takes `default_required` from `.nile/<stem>/approval.json`. List/get/
+//! approve/skip/reject touch only the store; apply CAS-checks the live
+//! revision and both the request token and the proposal's own baseline, runs
+//! the sequence plan and the action+expectation batch, saves, emits events,
+//! and only then marks the intent applied.
+
+use nle_core::{Actor, ApprovalPolicy, Intent, IntentError, IntentState, IntentStore, secs_f64};
+use nle_protocol::{Event, IntentApplied, IntentListReply, IntentSummary, Reply, RpcError};
+
+use super::ServeHandler;
+
+impl ServeHandler {
+    fn intent_store(&self) -> IntentStore {
+        IntentStore::at(self.session.path())
+    }
+
+    pub(super) fn intent_list(&self, sequence: Option<u32>) -> Result<Reply, RpcError> {
+        let intents = self
+            .intent_store()
+            .list()
+            .map_err(intent_rpc)?
+            .iter()
+            .filter(|intent| sequence.is_none_or(|id| intent.sequence == id))
+            .map(IntentSummary::from)
+            .collect();
+        Ok(Reply::Intents(IntentListReply { intents }))
+    }
+
+    pub(super) fn intent_get(&self, id: u64) -> Result<Reply, RpcError> {
+        Ok(Reply::Intent(
+            self.intent_store().get(id).map_err(intent_rpc)?,
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn intent_propose(
+        &mut self,
+        expert: &str,
+        expert_version: &str,
+        sequence: u32,
+        title: &str,
+        brief: &str,
+        scope: nle_core::IntentScope,
+        sequence_plan: Option<nle_core::IntentSequence>,
+        payload: serde_json::Value,
+        actions: Vec<nle_core::Action>,
+        expectations: Vec<nle_core::IntentExpectation>,
+        artifacts: Vec<nle_core::ArtifactRef>,
+        base_revision: u64,
+    ) -> Result<Reply, RpcError> {
+        if sequence != 0 && self.session.project().sequence(sequence).is_none() {
+            return Err(RpcError::invalid_params(format!(
+                "sequence #{sequence} not found"
+            )));
+        }
+        let policy = ApprovalPolicy::load(self.session.path()).map_err(intent_rpc)?;
+        let actor = Actor::Agent(format!("{expert}/{expert_version}"));
+        let mut intent = Intent::proposed(
+            expert.to_string(),
+            expert_version.to_string(),
+            actor,
+            sequence,
+            title.to_string(),
+            base_revision,
+            policy.default_required,
+        );
+        intent.brief = brief.to_string();
+        intent.scope = scope;
+        intent.sequence_plan = sequence_plan;
+        intent.payload = payload;
+        intent.actions = actions;
+        intent.expectations = expectations;
+        intent.artifacts = artifacts;
+        let stored = self.intent_store().create(intent).map_err(intent_rpc)?;
+        Ok(Reply::Intent(stored))
+    }
+
+    pub(super) fn intent_preview(&mut self, id: u64) -> Result<Reply, RpcError> {
+        let preview = self.session.preview_intent(id).map_err(session_rpc)?;
+        let playhead = preview
+            .outcome
+            .playhead
+            .map(|frame| self.frame_seconds(frame))
+            .transpose()?;
+        let outcome = self.wire_outcome(preview.outcome, self.session.revision(), playhead);
+        Ok(Reply::Preview(nle_protocol::Preview {
+            outcome,
+            diff: preview.diff,
+            warnings: preview.warnings,
+        }))
+    }
+
+    pub(super) fn intent_approve(&mut self, id: u64, by: Actor) -> Result<Reply, RpcError> {
+        let store = self.intent_store();
+        let mut intent = store.get(id).map_err(intent_rpc)?;
+        intent.approve(&by).map_err(intent_rpc)?;
+        store.save(&intent).map_err(intent_rpc)?;
+        Ok(Reply::Intent(intent))
+    }
+
+    pub(super) fn intent_skip(
+        &mut self,
+        id: u64,
+        by: Actor,
+        policy: Option<String>,
+        reason: &str,
+    ) -> Result<Reply, RpcError> {
+        let store = self.intent_store();
+        let approval = ApprovalPolicy::load(self.session.path()).map_err(intent_rpc)?;
+        let mut intent = store.get(id).map_err(intent_rpc)?;
+        let policy_id = policy.as_deref().or(match &by {
+            Actor::Policy(id) => Some(id.as_str()),
+            _ => None,
+        });
+        intent
+            .skip(&by, &approval, policy_id, reason)
+            .map_err(intent_rpc)?;
+        store.save(&intent).map_err(intent_rpc)?;
+        Ok(Reply::Intent(intent))
+    }
+
+    pub(super) fn intent_reject(
+        &mut self,
+        id: u64,
+        by: Actor,
+        reason: &str,
+    ) -> Result<Reply, RpcError> {
+        let store = self.intent_store();
+        let mut intent = store.get(id).map_err(intent_rpc)?;
+        intent.reject(&by, reason).map_err(intent_rpc)?;
+        store.save(&intent).map_err(intent_rpc)?;
+        Ok(Reply::Intent(intent))
+    }
+
+    pub(super) fn intent_apply(&mut self, id: u64, base_revision: u64) -> Result<Reply, RpcError> {
+        self.ensure_writable()?;
+        self.check_revision(base_revision)?;
+        let store = self.intent_store();
+        let mut intent = store.get(id).map_err(intent_rpc)?;
+        if !matches!(intent.state, IntentState::Proposed | IntentState::Approved) {
+            return Err(RpcError::invalid_params(format!(
+                "cannot apply an intent in state {:?}",
+                intent.state
+            )));
+        }
+        if !intent.may_apply() {
+            return Err(RpcError::invalid_params(
+                "intent still requires approval or a policy skip",
+            ));
+        }
+        let live = self.session.revision();
+        if intent.base_revision != live {
+            return Err(RpcError::revision_conflict(intent.base_revision, live));
+        }
+
+        let before = self.session.project().playhead;
+        let current = secs_f64(&before);
+        let batch = self
+            .session
+            .apply_intent_plan(&intent, current)
+            .map_err(session_rpc)?;
+        let mut outcome = batch.outcome;
+        if !batch.warnings.is_empty() {
+            outcome.desc = format!("{} — {}", outcome.desc, batch.warnings.join("; "));
+        }
+        let explicit = outcome.playhead.is_some();
+        let target = if let Some(frame) = outcome.playhead {
+            Some(secs_f64(&self.frame_seconds_nearest(frame)))
+        } else if outcome.changed {
+            Some(current.clamp(0.0, secs_f64(&self.session.project().last_frame())))
+        } else {
+            None
+        };
+        let playhead = target.and_then(|at| {
+            self.session.set_playhead(at);
+            let now = self.session.project().playhead;
+            (explicit || now != before).then_some(now)
+        });
+        self.save_or_poison(outcome.changed, playhead.is_some())?;
+
+        intent.mark_applied().map_err(intent_rpc)?;
+        store.save(&intent).map_err(intent_rpc)?;
+
+        let revision = self.session.revision();
+        if outcome.changed {
+            self.events.push(Event::ProjectChanged { revision });
+        }
+        if intent.sequence_plan.is_some() {
+            self.events.push(Event::SequenceChanged {
+                active: self.session.project().active_id(),
+                revision,
+            });
+        }
+        if let Some(at) = playhead {
+            self.events.push(Event::Playhead { at });
+        }
+        let wire = self.wire_outcome(outcome, revision, playhead);
+        Ok(Reply::IntentApply(IntentApplied {
+            intent,
+            outcome: wire,
+        }))
+    }
+}
+
+/// Store/lifecycle refusals are the caller's; I/O and corrupt state are the
+/// server's. A role refusal (`Agent` approve/skip) is invalid params like any
+/// other rejected request, never a protocol failure.
+pub(super) fn intent_rpc(error: IntentError) -> RpcError {
+    let message = error.to_string();
+    match error {
+        IntentError::Io(_) | IntentError::Json(..) => RpcError::internal(message),
+        IntentError::Invalid(_) | IntentError::NotFound(_) | IntentError::Refused(..) => {
+            RpcError::invalid_params(message)
+        }
+    }
+}
+
+fn session_rpc(error: crate::session::SessionError) -> RpcError {
+    match error {
+        crate::session::SessionError::Intent(error) => intent_rpc(error),
+        crate::session::SessionError::Edit(error) => super::actions::edit_rpc(error),
+        other => RpcError::internal(other.to_string()),
+    }
+}

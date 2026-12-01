@@ -12,13 +12,15 @@ use nle_core::analysis::{AnalyzerInfo, ProductKind, Transcript, Word};
 use nle_core::expect::{CheckOutcome, CheckReport, CheckSummary, ReportRef};
 use nle_core::jobs::{ExportPreset, JobExport, JobProgress, JobRecord, JobState};
 use nle_core::{
-    Action, AnnotationStatus, AudioSettings, CheckResult, Project, ProjectDiff, Seconds,
+    Action, Actor, AnnotationStatus, ArtifactRef, AudioSettings, CheckResult, Intent,
+    IntentExpectation, IntentScope, IntentSequence, Project, ProjectDiff, Seconds,
 };
 use nle_protocol::{
     AnalysisHash, AnalysisKind, AnalysisListReply, AnalysisRecord, AnalysisSummary, AnnotationList,
-    Call, Client, ClientError, Event, Handler, HistoryList, Id, JobList, JobPruneReply, MediaAsset,
-    MediaList, MediaUsage, Outcome, PlayheadReply, Preview, Reply, Request, Response, RpcError,
-    SequenceList, SequenceOriginSummary, SequenceReply, SequenceSummary, Server,
+    Call, Client, ClientError, Event, Handler, HistoryList, Id, IntentApplied, IntentListReply,
+    IntentSummary, JobList, JobPruneReply, MediaAsset, MediaList, MediaUsage, Outcome,
+    PlayheadReply, Preview, Reply, Request, Response, RpcError, SequenceList,
+    SequenceOriginSummary, SequenceReply, SequenceSummary, Server,
 };
 
 pub struct Fake {
@@ -359,6 +361,80 @@ impl Handler for Fake {
                 removed: vec![*keep, *keep + 1],
                 failed: Vec::new(),
             })),
+            Call::IntentList { sequence } => {
+                let intents = [sample_intent(1)]
+                    .into_iter()
+                    .filter(|intent| sequence.is_none_or(|id| id == intent.sequence))
+                    .map(|intent| IntentSummary::from(&intent))
+                    .collect();
+                Ok(Reply::Intents(IntentListReply { intents }))
+            }
+            Call::IntentGet { id } => Ok(Reply::Intent(sample_intent(*id))),
+            Call::IntentPropose { base_revision, .. } => {
+                let mut intent = sample_intent(2);
+                intent.base_revision = *base_revision;
+                Ok(Reply::Intent(intent))
+            }
+            Call::IntentPreview { id } => Ok(Reply::Preview(Preview {
+                outcome: Outcome {
+                    revision: self.revision,
+                    depth: 0,
+                    desc: format!("preview intent #{id}"),
+                    changed: true,
+                    playhead: None,
+                },
+                diff: ProjectDiff::default(),
+                warnings: Vec::new(),
+            })),
+            Call::IntentApprove { id, by } => {
+                let mut intent = sample_intent(*id);
+                if matches!(by, Actor::Agent(_)) {
+                    return Err(RpcError::invalid_params("actor Agent(..) may not approve"));
+                }
+                intent
+                    .approve(by)
+                    .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                Ok(Reply::Intent(intent))
+            }
+            Call::IntentSkip { id, by, policy, .. } => {
+                let mut intent = sample_intent(*id);
+                intent
+                    .skip(
+                        by,
+                        &nle_core::ApprovalPolicy::default(),
+                        policy.as_deref(),
+                        "",
+                    )
+                    .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                Ok(Reply::Intent(intent))
+            }
+            Call::IntentReject { id, by, .. } => {
+                let mut intent = sample_intent(*id);
+                intent
+                    .reject(by, "")
+                    .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                Ok(Reply::Intent(intent))
+            }
+            Call::IntentApply { id, base_revision } => {
+                self.check(*base_revision)?;
+                self.revision += 1;
+                let mut intent = sample_intent(*id);
+                intent.approve(&Actor::Human).expect("approved");
+                intent.mark_applied().expect("applied");
+                self.events.push(Event::ProjectChanged {
+                    revision: self.revision,
+                });
+                Ok(Reply::IntentApply(IntentApplied {
+                    intent,
+                    outcome: Outcome {
+                        revision: self.revision,
+                        depth: 1,
+                        desc: "apply intent".to_string(),
+                        changed: true,
+                        playhead: Some(Seconds::new(1, 2)),
+                    },
+                }))
+            }
         }
     }
 
@@ -431,6 +507,33 @@ pub fn record(id: u64, state: JobState, output: &Path, sequence: u32) -> JobReco
         error: None,
         snapshot: PathBuf::from("project.json"),
     }
+}
+
+pub fn sample_intent(id: u64) -> Intent {
+    let mut intent = Intent::proposed(
+        "clip".to_string(),
+        "0.1".to_string(),
+        Actor::Agent("clip/0.1".to_string()),
+        1,
+        "Cut the opener".to_string(),
+        7,
+        true,
+    );
+    intent.id = id;
+    intent.brief = "keep the best take".to_string();
+    intent.scope = IntentScope::default();
+    intent.expectations = vec![IntentExpectation {
+        anchor: nle_core::Anchor::Source {
+            source: nle_core::SourceRef::Asset { id: 1 },
+            time: Seconds::from_integer(0),
+        },
+        expect: nle_core::Expectation::Cam {
+            asset: Some(1),
+            group: None,
+            tolerance_frames: 0,
+        },
+    }];
+    intent
 }
 
 pub fn summary(id: u32, name: &str) -> SequenceSummary {
@@ -600,6 +703,54 @@ pub fn all_calls() -> Vec<Call> {
         Call::JobPrune {
             keep: 2,
             older_than_days: Some(7),
+        },
+        Call::IntentList { sequence: Some(1) },
+        Call::IntentGet { id: 2 },
+        Call::IntentPropose {
+            expert: "clip".into(),
+            expert_version: "0.1".into(),
+            sequence: 1,
+            title: "Cut the opener".into(),
+            brief: "keep the best take".into(),
+            scope: IntentScope::default(),
+            sequence_plan: Some(IntentSequence::Create {
+                name: "Vertical".into(),
+                fps: Some(Seconds::from_integer(30)),
+                video: None,
+                canvas: None,
+                fit: None,
+                preset: None,
+            }),
+            payload: serde_json::json!({"candidate": 2}),
+            actions: vec![Action::Undo],
+            expectations: Vec::new(),
+            artifacts: vec![ArtifactRef {
+                name: "report".into(),
+                path: "reports/one.json".into(),
+                bytes: 12,
+                hash: "0000000000000000".into(),
+            }],
+            base_revision: 7,
+        },
+        Call::IntentPreview { id: 2 },
+        Call::IntentApprove {
+            id: 2,
+            by: Actor::Human,
+        },
+        Call::IntentSkip {
+            id: 3,
+            by: Actor::Human,
+            policy: None,
+            reason: "reviewed".into(),
+        },
+        Call::IntentReject {
+            id: 4,
+            by: Actor::Human,
+            reason: "not this take".into(),
+        },
+        Call::IntentApply {
+            id: 5,
+            base_revision: 7,
         },
     ]
 }
