@@ -371,6 +371,25 @@ fn clap_spellings_map_to_their_values() {
             saturation: 0.8,
         }
     );
+    match clap_action(&[
+        "effect",
+        "crop",
+        "--clip",
+        "1",
+        "--at",
+        "1",
+        "--x",
+        "10",
+        "--w",
+        "90",
+        "--ease",
+        "smoothstep",
+    ]) {
+        Action::CropKey { ease, .. } => {
+            assert_eq!(ease, nle_core::timeline::Ease::Smoothstep)
+        }
+        other => panic!("crop --ease parsed as {other:?}"),
+    }
 
     // The three addressing flags land on three different target shapes.
     let target = |argv: &[&str]| match clap_action(argv) {

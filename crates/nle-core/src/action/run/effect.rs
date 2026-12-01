@@ -47,6 +47,7 @@ pub(super) fn crop_key(
     y: f64,
     w: f64,
     h: f64,
+    ease: Ease,
     from: f64,
 ) -> Result<Outcome, EditError> {
     let ti = resolve_track(project, track, Target::Clip(clip))?;
@@ -88,7 +89,7 @@ pub(super) fn crop_key(
         y,
         w,
         h,
-        ease: Ease::Linear,
+        ease,
     };
     let key = CropKey {
         h: key.snapped_h().ok_or(EditError::CropKeyHeight)?,

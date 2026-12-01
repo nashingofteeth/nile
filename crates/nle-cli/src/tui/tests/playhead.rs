@@ -10,7 +10,7 @@ use nle_core::edit;
 use nle_core::frame_of;
 use nle_core::time::Seconds;
 use nle_core::time::frame_to_secs;
-use nle_core::timeline::Effect;
+use nle_core::timeline::{Ease, Effect};
 
 // Post-action playhead placement, one row per rule a fresh app can exercise.
 // Each case starts fresh, seeks with `l`, presses the keys, and asserts where
@@ -650,6 +650,7 @@ fn non_reanchoring_actions_leave_the_playhead_put() {
             y: 0.0,
             w: 50.0,
             h: 50.0,
+            ease: Ease::Linear,
         }
     }
 
