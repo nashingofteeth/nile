@@ -39,6 +39,7 @@ pub(crate) fn actor_label(actor: &Actor) -> String {
         Actor::Human => "human".to_string(),
         Actor::Agent(name) => name.clone(),
         Actor::Analysis(name) => format!("analysis:{name}"),
+        Actor::Policy(name) => format!("policy:{name}"),
     }
 }
 

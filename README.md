@@ -18,6 +18,8 @@ The project and command are **nile**; **`nle` remains as a symlink alias**.
   transitions, and mixed/overlaid spans are rendered once into a proxy cache.
 - **One action catalog** — TUI keys, the `:` line, and the CLI share one model,
   one undo history, one playhead, and one yank register.
+- **Expert proposals with a human gate** — an expert proposes an intent, a
+  person approves or skips it, and applying is one undoable edit.
 - **Interoperability** — CMX3600 EDL and OpenTimelineIO import, cut detection
   from a rendered file, frame-exact export.
 - **Small dependency set** — the Rust side is a single native binary; the heavy
@@ -264,6 +266,13 @@ snapshot, and `q`/Esc closes. `●` is an applied edit, `○` is a redo, and the
 `── now ──` divider marks where undo stops; each row shows its position, age,
 actor and description. The panel never replays an entry.
 
+`:intent` opens the expert-proposal review panel: a row per stored intent
+(id, state, expert/version, target sequence, title) and the selected brief,
+action/expectation counts and approval state. `a` approves, `s` skips, `x`
+rejects, `r` reloads, `j`/`k` (or ↑/↓) select, and `q`/Esc closes. The panel
+only touches the intent store; applying stays `nile intent apply ID` so a
+review cannot change the timeline by accident.
+
 ### Extend mode
 
 `e`/`E` arms the boundary under the playhead — a gap on the right is preferred.
@@ -287,6 +296,7 @@ The `:` line is the CLI grammar, flag for flag:
 :effect rm [--index N]        :effect clear
 :undo / :redo                 :purge
 :history / :hist              # read-only undo/redo log panel
+:intent / :intents            # expert-proposal review panel
 :track add video|audio        :track mute [N] / :track rm N
 :sequence [ls|N|use N]         :sequence add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]
 :sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]
@@ -635,6 +645,29 @@ mid-batch failure names the jobs already queued and exits nonzero. There is no
 new wire method: the loop is a client-side sequence of `job.submit`, which
 refuses an existing output or one a live job owns.
 
+### Expert intents (propose · approve · apply)
+
+An expert proposes through `intent.propose` (or the typed client); a person
+reviews and applies the proposal. Intents live beside the project under
+`.nile/<stem>/intents/`, never inside `nile.json`.
+
+```sh
+nile intent ls [--sequence N] [--json]  # id, state, expert, target, counts
+nile intent show 1 [--json]             # brief, actions, expectations, artifacts
+nile intent approve 1                   # human only
+nile intent skip 1 [--policy ID] [--reason TEXT]
+nile intent reject 1 [--reason TEXT]    # human only
+nile intent apply 1 [--base-revision R] # one undoable edit; CAS against the project
+```
+
+Propose, approve, skip and reject never bump the project revision. The
+approval policy is `.nile/<stem>/approval.json` (version 1): no file means
+approval is required, a human may skip with a reason, and an `Agent` may never
+approve or skip. A `Policy(id)` skip must name a configured policy whose
+`expert` matches. `nile intent apply` refuses a stale proposal and a moved
+project, applies the intent's sequence plan and action batch as one undo entry,
+attaches its expectations as ordinary annotations, saves, and marks it applied.
+
 ### One-shot tools and logging
 
 ```sh
@@ -662,7 +695,8 @@ block other clients). Call `hello` first,
 then `project.show`, `timeline.edl`,
 `sequence.list|use|add|derive|regenerate|preset|fit|audio`, `media.list|add`, `playhead.set`,
 `annotation.list|check`, `analysis.add|detect|audio|list|get`,
-`action.preview`, `action.apply`, `undo`, `redo`, `history.list`, or the
+`action.preview`, `action.apply`, `undo`, `redo`, `history.list`,
+`intent.list|get|propose|preview|approve|skip|reject|apply`, or the
 durable `job.submit|list|get|cancel|remove|prune`.
 Actions apply to the active sequence; add media and a second sequence first,
 then switch to it:

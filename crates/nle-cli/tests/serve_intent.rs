@@ -1,0 +1,396 @@
+//! `nile serve` intent lifecycle: propose, preview, approve/skip/reject,
+//! CAS, one undo, and the expectations an apply attaches.
+
+mod common;
+
+use common::rpc::{active, call};
+use common::{P, Sandbox};
+use serde_json::json;
+
+fn hello_revision(serve: &mut common::Serve) -> u64 {
+    call(serve, 1, "hello", None)["result"]["revision"]
+        .as_u64()
+        .expect("revision")
+}
+
+fn propose(serve: &mut common::Serve, id: u64, revision: u64) -> u64 {
+    let reply = call(
+        serve,
+        id,
+        "intent.propose",
+        Some(json!({
+            "expert": "clip",
+            "expert_version": "0.1",
+            "sequence": 0,
+            "title": "Cut the opener",
+            "brief": "keep the best take",
+            "sequence_plan": {"kind": "derive", "from": 1, "name": "Intent copy"},
+            "actions": [{"action": "split", "track": 0, "at": 1.0}],
+            "expectations": [{
+                "anchor": {
+                    "on": "timeline",
+                    "start": {"clip": 1, "source": "0/1"},
+                    "end": {"clip": 1, "source": "1/1"}
+                },
+                "expect": {"check": "cam", "asset": 1, "tolerance_frames": 0}
+            }],
+            "base_revision": revision
+        })),
+    );
+    assert_eq!(reply["result"]["state"], "proposed", "{reply}");
+    assert_eq!(reply["result"]["expert"], "clip");
+    assert_eq!(reply["result"]["base_revision"], revision);
+    reply["result"]["id"].as_u64().expect("intent id")
+}
+
+#[test]
+fn an_intent_is_proposed_previewed_approved_and_applied_once() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let id = propose(&mut serve, 2, revision);
+
+    // Store writes do not move the project revision.
+    let list = call(&mut serve, 3, "intent.list", None);
+    assert_eq!(list["result"]["intents"].as_array().unwrap().len(), 1);
+    assert_eq!(list["result"]["intents"][0]["id"], id);
+    assert_eq!(hello_revision(&mut serve), revision);
+    let shown = call(&mut serve, 4, "intent.get", Some(json!({"id": id})));
+    assert_eq!(shown["result"]["title"], "Cut the opener");
+    assert_eq!(shown["result"]["brief"], "keep the best take");
+
+    // Preview simulates the derive+split+expectation without writing.
+    let preview = call(&mut serve, 5, "intent.preview", Some(json!({"id": id})));
+    assert_eq!(preview["result"]["changed"], true);
+    assert_eq!(
+        preview["result"]["diff"]["sequences_added"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let show = call(&mut serve, 6, "project.show", None);
+    assert_eq!(show["result"]["revision"], revision, "preview did not save");
+    assert_eq!(show["result"]["sequences"].as_array().unwrap().len(), 1);
+
+    // Apply is gated on approval/skip.
+    let refused = call(
+        &mut serve,
+        7,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": revision})),
+    );
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+
+    // Agents may propose but never approve, skip or reject.
+    for (n, method) in [
+        (8, "intent.approve"),
+        (9, "intent.skip"),
+        (10, "intent.reject"),
+    ] {
+        let reply = call(
+            &mut serve,
+            n,
+            method,
+            Some(json!({"id": id, "by": {"Agent": "clip/0.1"}, "reason": "trust me"})),
+        );
+        assert_eq!(reply["error"]["code"], -32602, "{method}: {reply}");
+    }
+
+    let approved = call(
+        &mut serve,
+        11,
+        "intent.approve",
+        Some(json!({"id": id, "by": "Human"})),
+    );
+    assert_eq!(approved["result"]["state"], "approved");
+    assert_eq!(
+        hello_revision(&mut serve),
+        revision,
+        "approve is store-only"
+    );
+
+    // Request CAS is checked before the model is touched.
+    let stale = call(
+        &mut serve,
+        12,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": revision - 1})),
+    );
+    assert_eq!(stale["error"]["code"], -32001, "{stale}");
+
+    let applied = call(
+        &mut serve,
+        13,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": revision})),
+    );
+    assert_eq!(applied["result"]["intent"]["state"], "applied", "{applied}");
+    assert_eq!(applied["result"]["changed"], true);
+    assert_eq!(applied["result"]["depth"], 1);
+    let after = applied["result"]["revision"].as_u64().expect("revision");
+    assert!(after > revision);
+
+    assert_eq!(serve.read()["method"], "project.changed");
+    let event = serve.read();
+    assert_eq!(event["method"], "sequence.changed");
+    assert_eq!(event["params"]["active"], 2);
+
+    let show = call(&mut serve, 14, "project.show", None);
+    assert_eq!(show["result"]["active"], 2);
+    assert_eq!(show["result"]["sequences"].as_array().unwrap().len(), 2);
+    assert_eq!(active(&show["result"])["name"], "Intent copy");
+    let annotations = show["result"]["annotations"]
+        .as_array()
+        .expect("annotations");
+    assert_eq!(annotations.len(), 1);
+    assert_eq!(annotations[0]["sequence"], 2);
+    assert_eq!(annotations[0]["kind"]["kind"], "expectation");
+    assert_eq!(annotations[0]["kind"]["expect"]["check"], "cam");
+    let clips = active(&show["result"])["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|segment| segment.get("Clip").is_some())
+        .count();
+    assert_eq!(clips, 4, "the source's 3 clips plus the split");
+
+    // A second apply is refused before the model is touched.
+    let again = call(
+        &mut serve,
+        14,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": after})),
+    );
+    assert_eq!(again["error"]["code"], -32602, "{again}");
+
+    // One undo reverses the split and the expectation on the new sequence.
+    let undone = call(
+        &mut serve,
+        15,
+        "undo",
+        Some(json!({"base_revision": after})),
+    );
+    assert_eq!(undone["result"]["depth"], 0);
+    assert_eq!(serve.read()["method"], "project.changed");
+    assert_eq!(serve.read()["method"], "playhead");
+    let show = call(&mut serve, 16, "project.show", None);
+    assert_eq!(show["result"]["active"], 2);
+    assert_eq!(show["result"]["annotations"].as_array().unwrap().len(), 0);
+    assert_eq!(show["result"]["sequences"].as_array().unwrap().len(), 2);
+    let clips = active(&show["result"])["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|segment| segment.get("Clip").is_some())
+        .count();
+    assert_eq!(clips, 3, "undo restored the pre-apply timeline");
+
+    // The list still reports the applied record after the undo.
+    let list = call(&mut serve, 17, "intent.list", None);
+    assert_eq!(list["result"]["intents"][0]["state"], "applied");
+}
+
+#[test]
+fn a_moved_project_refuses_an_intent_built_on_an_older_revision() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let id = propose(&mut serve, 2, revision);
+    let approved = call(
+        &mut serve,
+        3,
+        "intent.approve",
+        Some(json!({"id": id, "by": "Human"})),
+    );
+    assert_eq!(approved["result"]["state"], "approved");
+
+    // A model write moves the live revision away from the proposal baseline.
+    let added = call(
+        &mut serve,
+        4,
+        "sequence.add",
+        Some(json!({"base_revision": revision, "name": "Elsewhere"})),
+    );
+    let moved = added["result"]["revision"].as_u64().expect("revision");
+    assert_ne!(moved, revision);
+    assert_eq!(serve.read()["method"], "project.changed");
+    assert_eq!(serve.read()["method"], "sequence.changed");
+
+    // The request token is current, but the intent's own baseline is stale.
+    let refused = call(
+        &mut serve,
+        5,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": moved})),
+    );
+    assert_eq!(refused["error"]["code"], -32001, "{refused}");
+    assert_eq!(refused["error"]["data"]["expected"], revision);
+    assert_eq!(refused["error"]["data"]["actual"], moved);
+
+    let show = call(&mut serve, 6, "project.show", None);
+    assert_eq!(show["result"]["sequences"].as_array().unwrap().len(), 2);
+    assert_eq!(show["result"]["annotations"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn a_human_skip_and_a_policy_skip_unlock_apply() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let first = propose(&mut serve, 2, revision);
+    let skipped = call(
+        &mut serve,
+        3,
+        "intent.skip",
+        Some(json!({"id": first, "by": "Human", "reason": "reviewed"})),
+    );
+    assert_eq!(skipped["result"]["state"], "approved");
+    assert_eq!(skipped["result"]["approval"]["skipped"], true);
+    assert_eq!(skipped["result"]["approval"]["reason"], "reviewed");
+
+    let applied = call(
+        &mut serve,
+        4,
+        "intent.apply",
+        Some(json!({"id": first, "base_revision": revision})),
+    );
+    assert_eq!(applied["result"]["intent"]["state"], "applied");
+    assert_eq!(serve.read()["method"], "project.changed");
+    assert_eq!(serve.read()["method"], "sequence.changed");
+
+    // A named policy actor needs a configured policy that names the expert.
+    let moved = hello_revision(&mut serve);
+    let second = propose(&mut serve, 5, moved);
+    let refused = call(
+        &mut serve,
+        6,
+        "intent.skip",
+        Some(json!({"id": second, "by": {"Policy": "nightly"}, "reason": "night"})),
+    );
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("nightly")
+    );
+}
+
+#[test]
+fn the_cli_lists_reviews_and_applies_one_intent() {
+    use nle_core::{Action, Actor, Intent, IntentSequence, Project};
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let project = Project::load(&sandbox.file(P)).expect("project");
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        Actor::Agent("clip/0.1".into()),
+        0,
+        "CLI apply".into(),
+        project.revision,
+        true,
+    );
+    intent.sequence_plan = Some(IntentSequence::Derive {
+        from: 1,
+        name: "CLI copy".into(),
+        video: None,
+        canvas: None,
+        fit: None,
+        fps: None,
+        preset: None,
+        force: false,
+    });
+    intent.actions = vec![Action::Split { track: 0, at: 1.0 }];
+    let store = nle_core::IntentStore::at(&sandbox.file(P));
+    let intent = store.create(intent).expect("store intent");
+
+    let listed = sandbox.ok(&["intent", "ls"]);
+    assert!(listed.contains("CLI apply"), "{listed}");
+    assert!(listed.contains("needs approval"), "{listed}");
+    let shown = sandbox.ok(&["intent", "show", &intent.id.to_string()]);
+    assert!(shown.contains("CLI copy"), "{shown}");
+
+    let approved = sandbox.ok(&["intent", "approve", &intent.id.to_string()]);
+    assert!(approved.contains("approved by human"), "{approved}");
+    assert_eq!(
+        store.get(intent.id).unwrap().state,
+        nle_core::IntentState::Approved
+    );
+
+    let applied = sandbox.ok(&["intent", "apply", &intent.id.to_string()]);
+    assert!(applied.contains("applied"), "{applied}");
+    let after = Project::load(&sandbox.file(P)).expect("project");
+    assert_eq!(after.sequences.len(), 2);
+    assert_eq!(after.annotations.len(), 0, "this intent has no expectation");
+    assert_eq!(after.active_id(), 2);
+
+    // The CLI path persisted the history, so a shell undo reverses it.
+    sandbox.ok(&["undo"]);
+    let undone = Project::load(&sandbox.file(P)).expect("project");
+    assert_eq!(undone.active_id(), 2);
+    assert_eq!(undone.sequences.len(), 2);
+    let clips = undone.sequence(2).unwrap().timeline.tracks[0]
+        .segments
+        .iter()
+        .filter(|segment| matches!(segment, nle_core::timeline::Segment::Clip(_)))
+        .count();
+    assert_eq!(clips, 3);
+}
+
+#[test]
+fn a_configured_policy_skip_unlocks_apply() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    std::fs::create_dir_all(sandbox.path().join(".nile/p")).unwrap();
+    sandbox.write(
+        ".nile/p/approval.json",
+        r#"{"version":1,"default_required":true,"skip_by":["human","policy"],
+            "policies":[{"id":"nightly","expert":"clip","reason":"read-only review",
+            "created_by":"Human","created_at":0}]}"#,
+    );
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let id = propose(&mut serve, 2, revision);
+    let skipped = call(
+        &mut serve,
+        3,
+        "intent.skip",
+        Some(json!({"id": id, "by": {"Policy": "nightly"}, "reason": "nightly review"})),
+    );
+    assert_eq!(skipped["result"]["state"], "approved", "{skipped}");
+    assert_eq!(skipped["result"]["approval"]["skipped"], true);
+    let applied = call(
+        &mut serve,
+        4,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": revision})),
+    );
+    assert_eq!(applied["result"]["changed"], true, "{applied}");
+}
+
+#[test]
+fn a_policy_free_proposal_applies_without_approval() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    std::fs::create_dir_all(sandbox.path().join(".nile/p")).unwrap();
+    sandbox.write(
+        ".nile/p/approval.json",
+        r#"{"version":1,"default_required":false,"skip_by":["human","policy"],"policies":[]}"#,
+    );
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let id = propose(&mut serve, 2, revision);
+    let applied = call(
+        &mut serve,
+        3,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": revision})),
+    );
+    assert_eq!(applied["result"]["changed"], true, "{applied}");
+}
