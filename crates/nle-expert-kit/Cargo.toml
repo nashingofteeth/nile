@@ -1,0 +1,12 @@
+[package]
+name = "nle-expert-kit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared manifest, capability and client conventions for nile experts"
+
+[dependencies]
+nle-protocol = { path = "../nle-protocol" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
