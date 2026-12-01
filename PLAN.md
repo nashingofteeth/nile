@@ -702,7 +702,7 @@ shared by the TUI and agents — with no clipgen code present.
   refused); `analysis.list|get` carry/return the schema and payload without
   interpreting it. Frame evidence landed: `nile frames --out DIR` writes
   cache-backed numbered PPM stills plus a JSON manifest (exact times, indices,
-  geometry, source signature), capped at 1000 frames / 2 GiB and refused
+  geometry, source signature), capped at 1000 frames / 256 MiB (the sampler ceiling) and refused
   before sampling; no wire method, no new image dependency.
   Project v24/history v28 (v24 adds optional crop-keyframe
   easing). ML stays out of process and out of the Rust dependency graph.

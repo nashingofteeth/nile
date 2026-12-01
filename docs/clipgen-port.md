@@ -137,7 +137,7 @@ returned on the terminal event / record.
 | Subject/CV mining | `analysis.detect` / CLI `nile analysis detect`; `a1-…` product | Ready over the protocol. A served client names an allowlisted analyzer key (`NILE_ANALYZER_ALLOW`, `bundled` default), never a path. |
 | Audio mining | `analysis.audio` / CLI `nile analysis analyze-audio`; `audio_levels` product | Ready over the protocol; the same allowlist applies. |
 | External expert analysis | Protocol `analysis.run`; `external` product (`schema` + opaque `data`) | Ready. An allowlisted analyzer advertises its own task, writes the product, and nile stores it uninterpreted; `analysis.list` carries the schema and `analysis.get` the payload. |
-| Frame evidence | CLI `nile frames --out DIR`; numbered PPM + JSON manifest | Ready (CLI only, deliberately no wire method). Cache-backed, capped at 1000 frames / 2 GiB. |
+| Frame evidence | CLI `nile frames --out DIR`; numbered PPM + JSON manifest | Ready (CLI only, deliberately no wire method). Cache-backed, capped at 1000 frames / 256 MiB (the sampler ceiling). |
 | Angle/crop planning | Sequences, `sequence derive`, `sequence regenerate`, `AddEffect` crop/scale/offset, keyed crop with optional easing, undo | Snapshot derive and regeneration exist; a 9x16/crop preset policy stays in the toolkit. |
 | Cases/expectations | Catalog actions `AnnotationAddAt` with an `AnnotationKind::Expectation`; `annotation.check` | Ready. `subject-in-frame` is source-product based; `words-complete` uses a transcript. |
 | Verification | `annotation.check` returns `CheckReport` (pass/fail/unverifiable); `nile report` | Ready. Check does not write. |

@@ -49,6 +49,7 @@ pub struct PlayheadReply {
     pub at: Seconds,
 }
 
+/// `job.list` result. Jobs are server state, not model state: `revision` is
 /// the live project revision purely so a client can correlate the two.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JobList {
@@ -81,6 +82,8 @@ pub struct AnalysisHash {
     pub hash: String,
 }
 
+/// `action.preview` result: the would-be outcome, a structural diff and the
+/// clamp warnings a real apply would have to repair. The outcome fields are
 /// flattened, so the JSON stays the same flat shape as before.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Preview {
