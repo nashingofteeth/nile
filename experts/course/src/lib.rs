@@ -1,0 +1,36 @@
+//! Read-only course expert: inventory, transcripts, coverage and pickups.
+//!
+//! The expert is a client of the nile protocol and the shared expert kit. It
+//! never edits the timeline and never writes the project; its artifacts live
+//! under `experts/course/`. Analysis writes (`analysis.add` and the audio
+//! sampler) are nile's analysis state, not project state.
+
+#![warn(missing_docs)]
+
+mod error;
+pub mod frames;
+pub mod inventory;
+pub mod model;
+pub mod nile;
+pub mod plan;
+pub mod switcher;
+pub mod transcript;
+
+pub use error::CourseError;
+pub use inventory::{BuildOptions, build_inventory};
+pub use model::{
+    AudioHealth, AudioStatus, CameraInventory, GroupKey, Inventory, Liveness, LivenessSummary,
+    MicInventory, PartInventory, Role, ShootInventory,
+};
+pub use nile::{CourseNile, ProtocolNile, resolve_project_root};
+pub use plan::{PlanArtifacts, coverage, outline, pickups, report, run_plan};
+pub use transcript::{add_transcript, resolve_mic_asset};
+
+/// The manifest embedded beside the crate; validated before the CLI starts.
+pub fn manifest() -> Result<nle_expert_kit::Manifest, CourseError> {
+    let manifest: nle_expert_kit::Manifest =
+        serde_json::from_str(include_str!("../expert.json"))
+            .map_err(|error| CourseError::json("expert.json", error))?;
+    manifest.validate()?;
+    Ok(manifest)
+}

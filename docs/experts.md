@@ -122,3 +122,27 @@ revision. It enforces the same two-token CAS and approval gate, and its
 `approve` method stands in for the human the expert API cannot impersonate.
 Clones share state, so a test can keep a handle to bump the revision or
 approve while the context owns another.
+
+## Course expert
+
+`experts/course` (`course-expert`, binary `course`) is the read-only
+production case. It uses the kit manifest, capability check and artifact
+store, but wraps the typed protocol client itself because the expert needs
+`project.show`, `media.list` and the `analysis.*` reads, not the intent
+lifecycle.
+
+- The project is **read-only**: no timeline edits, no `nile.json` save, no
+  revision bump. Only nile's analysis state changes (`analysis.add` and the
+  audio sampler), which the manifest declares `analysis: "read-write"`.
+- Inventory reads the pool, groups named `<shoot>/CAM n` and `<shoot>/MIC n`,
+  frame evidence from `nile frames` (a camera is dead when every sampled frame
+  is near-black), audio levels, and a switcher summary built from
+  `nle_core::atem`.
+- Transcripts are per mic part and go through `analysis.add`; the planner
+  reads them back through `analysis.list`/`get`.
+- `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
+  `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
+  The planner is deterministic: no clock, no unordered map iteration.
+- The two-shoot fixture (`experts/course/tests/`) pins a dead multi-part
+  camera, a clipped mic, a coverage hole and transcript gaps, and asserts the
+  project revision and `nile.json`/`.nile/` sentinels are unchanged.
