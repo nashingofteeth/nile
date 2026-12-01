@@ -13,14 +13,18 @@ audio levels (`analysis.add`/`analysis.audio`), which the manifest declares
 The shoot project is prepared before the expert runs:
 
 ```bash
-nile init show
-nile import --group 'S1/CAM 3=CAM3_01.mp4,CAM3_02.mp4' --group \
-  'S1/MIC 1=MIC1_01.wav' ...            # pool the shoot media
+mkdir -p show
+nile --project show/nile.json init
+nile --project show/nile.json import --group 'S1/CAM 3' \
+  CAM3_01.mp4 CAM3_02.mp4
+nile --project show/nile.json import --group 'S1/MIC 1' \
+  MIC1_01.wav MIC1_02.wav
 ```
 
-One course project may hold several shoots (`S1`, `S2`, ...). Group names are
-`<shoot>/CAM <n>` and `<shoot>/MIC <n>`; a plain `CAM 3` is read as `S1/CAM 3`.
-A multi-part camera is one group with several parts.
+`--group` takes the group name and then its ordered files; a group needs at
+least two parts. One course project may hold several shoots (`S1`, `S2`, ...).
+Group names are `<shoot>/CAM <n>` and `<shoot>/MIC <n>`; a plain `CAM 3` is
+read as `S1/CAM 3`. A multi-part camera is one group with several parts.
 
 ## Commands
 
@@ -33,8 +37,9 @@ course transcript get  --project show --hash t1-…
 ```
 
 `--frames` names a `nile frames` output directory (repeatable). A camera is
-dead when every sampled frame is near-black. `inventory` prints JSON without
-writing; `plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
+dead when every sampled frame is near-black. `inventory` prints JSON and may
+write nile's analysis state/cache when it samples audio; it writes no expert
+artifacts. `plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
 `outline.md`, `report.md` and an `artifacts.json` manifest under
 `experts/course/`.
 
@@ -49,9 +54,9 @@ writing; `plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
 ]}
 ```
 
-Use `--part N` (1-based) when a mic group has more than one part, or
-`--asset N` to name an already-pooled asset directly. Transcripts go through
-`analysis.add`, nile's analysis state; the project revision does not move.
+Use `--part N` (1-based) when a mic group has more than one part. Transcripts
+go through `analysis.add`, nile's analysis state; the project revision does
+not move.
 
 ## Boundaries
 
