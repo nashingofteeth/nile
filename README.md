@@ -648,7 +648,9 @@ nile serve --stdio                        # pipe mode for scripts/tests
 `nile serve` exposes the loaded project over JSON-RPC 2.0, one object per
 line, on the project's Unix socket (or stdin/stdout with `--stdio`). One
 server per project owns the socket; a second `nile serve` refuses. Multiple
-connections serialize their calls through one handler. Call `hello` first,
+connections serialize their calls through one handler, except the analysis
+runs (they resolve under it and sample outside it, so a slow detector does not
+block other clients). Call `hello` first,
 then `project.show`, `timeline.edl`,
 `sequence.list|use|add|derive|audio`, `media.list|add`, `playhead.set`,
 `annotation.list|check`, `analysis.add|detect|audio|list|get`,

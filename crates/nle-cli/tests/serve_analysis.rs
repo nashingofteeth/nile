@@ -685,7 +685,12 @@ fn a_slow_detector_does_not_block_a_second_connection() {
 
     let sandbox = Sandbox::new();
     sandbox.base();
-    let script = analyzer_script(&sandbox, "slow-analyzer.sh", "sleep 2");
+    let marker = sandbox.file("detector-started");
+    let script = analyzer_script(
+        &sandbox,
+        "slow-analyzer.sh",
+        &format!("touch \"{}\"\nsleep 2", marker.display()),
+    );
     let allow = json!({"slow": script}).to_string();
     let socket = nle_core::state::session_socket_path(&sandbox.file(common::P));
     let _server = Guard(Some(common::spawn_socket_server(
@@ -715,8 +720,13 @@ fn a_slow_detector_does_not_block_a_second_connection() {
         result
     });
 
-    // Let the detection request get past the allowlist and into the child.
-    std::thread::sleep(Duration::from_millis(300));
+    // Wait for the detector child to start, so `show` races a run that is
+    // definitely in flight rather than one that may not have been dispatched.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !marker.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(marker.exists(), "the detector never started");
     let start = Instant::now();
     let project = watcher.show().expect("project.show during detection");
     let elapsed = start.elapsed();
@@ -732,4 +742,25 @@ fn a_slow_detector_does_not_block_a_second_connection() {
 
     let hash = worker.join().expect("join the detector").expect("detect");
     assert!(hash.hash.starts_with("a1-"), "{hash:?}");
+}
+
+#[test]
+fn analysis_get_reports_a_corrupt_record_as_internal() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let dir = nle_core::state::state_dir(&sandbox.file(common::P)).join("analysis/transcripts");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("t1-0000000000000000"),
+        r#"{"version":99,"asset":1,"words":[]}"#,
+    )
+    .unwrap();
+    let mut serve = sandbox.serve();
+    let reply = call(
+        &mut serve,
+        1,
+        "analysis.get",
+        Some(json!({"hash": "t1-0000000000000000"})),
+    );
+    assert_eq!(reply["error"]["code"], -32603, "{reply}");
 }
