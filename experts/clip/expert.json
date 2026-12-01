@@ -1,0 +1,32 @@
+{
+  "schema": "nile.expert/1",
+  "name": "clip",
+  "version": "0.1.0",
+  "description": "Social clip selection, angle/crop, feedback and delivery",
+  "entrypoints": { "cli": "clipgen", "skill": "skill/SKILL.md" },
+  "protocol": {
+    "min": 5,
+    "requires": [
+      "project.show",
+      "sequence.list",
+      "intent.*",
+      "analysis.*",
+      "annotation.*",
+      "job.*",
+      "undo"
+    ]
+  },
+  "permissions": {
+    "project": "read-write",
+    "analysis": "read-write",
+    "render": true,
+    "network": [],
+    "state": "experts/clip"
+  },
+  "inputs": ["brief", "project", "constraints", "taste"],
+  "outputs": ["intents", "artifacts", "cases", "reports", "deliverables"],
+  "models": { "miner": "deterministic", "judge": "none" },
+  "approval": { "default": "required", "skippable": true, "skip_by": ["human", "policy"] },
+  "acceptance": ["fixtures/show.edl", "experts/clip/fixtures/transcript.json"],
+  "tests": ["cargo test -p clip-expert"]
+}

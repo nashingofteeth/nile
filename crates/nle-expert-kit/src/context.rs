@@ -12,9 +12,12 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
-use nle_core::{Actor, Intent};
+use nle_core::analysis::Transcript;
+use nle_core::jobs::{JobExport, JobRecord};
+use nle_core::{Actor, CheckReport, Intent, Project, Word};
 use nle_protocol::{
-    Call, Client, ClientError, Handler, Hello, IntentApplied, IntentListReply, Preview, Reply,
+    AnalysisKind, AnalysisListReply, AnalysisRecord, Call, Client, ClientError, Handler, Hello,
+    IntentApplied, IntentListReply, MediaList, Outcome, Preview, Reply, SequenceList,
 };
 
 use crate::artifact::ArtifactStore;
@@ -106,13 +109,27 @@ impl ExpertContext {
         manifest: Manifest,
         project_root: impl AsRef<Path>,
     ) -> Result<Self, ContextError> {
+        let program = std::env::var_os("NILE_BIN").unwrap_or_else(|| OsString::from("nile"));
+        Self::spawn_stdio_with(manifest, project_root, program)
+    }
+
+    /// [`ExpertContext::spawn_stdio`] with an explicit `nile` program path.
+    ///
+    /// Tests use this instead of mutating the process environment: two
+    /// parallel test binaries cannot race on `NILE_BIN`, and the caller can
+    /// point at the workspace's built binary.
+    pub fn spawn_stdio_with(
+        manifest: Manifest,
+        project_root: impl AsRef<Path>,
+        program: impl AsRef<std::ffi::OsStr>,
+    ) -> Result<Self, ContextError> {
         manifest.validate()?;
         let root =
             fs::canonicalize(project_root.as_ref()).map_err(|error| ContextError::Workspace {
                 path: project_root.as_ref().to_path_buf(),
                 detail: error.to_string(),
             })?;
-        let program = std::env::var_os("NILE_BIN").unwrap_or_else(|| OsString::from("nile"));
+        let program = program.as_ref().to_os_string();
         let mut child = Command::new(&program)
             .arg("serve")
             .arg("--stdio")
@@ -247,6 +264,144 @@ impl ExpertContext {
     pub fn intent(&mut self, id: u64) -> Result<Intent, ContextError> {
         match self.transport.call(Call::IntentGet { id })? {
             Reply::Intent(intent) => Ok(intent),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Read the whole project (`project.show`).
+    ///
+    /// This is the read side of the connection: planning needs the timeline,
+    /// pool and annotations, while mutations still go through typed methods.
+    pub fn show(&mut self) -> Result<Project, ContextError> {
+        match self.transport.call(Call::ProjectShow)? {
+            Reply::Project(project) => Ok(project),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// List the project's sequences and the active id (`sequence.list`).
+    pub fn sequences(&mut self) -> Result<SequenceList, ContextError> {
+        match self.transport.call(Call::SequenceList)? {
+            Reply::Sequences(list) => Ok(list),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Summarize the shared media pool (`media.list`).
+    pub fn media(&mut self) -> Result<MediaList, ContextError> {
+        match self.transport.call(Call::MediaList)? {
+            Reply::Media(list) => Ok(list),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Store a transcript for `asset` (`analysis.add`) and return its
+    /// content address. Analysis state, not a project write.
+    pub fn add_transcript(&mut self, asset: u32, words: Vec<Word>) -> Result<String, ContextError> {
+        match self.transport.call(Call::AnalysisAdd { asset, words })? {
+            Reply::Analysis(hash) => Ok(hash.hash),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// List stored transcripts and/or analyzer products (`analysis.list`).
+    pub fn analysis(
+        &mut self,
+        kind: Option<AnalysisKind>,
+    ) -> Result<AnalysisListReply, ContextError> {
+        match self.transport.call(Call::AnalysisList { kind })? {
+            Reply::AnalysisList(list) => Ok(list),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Read one stored transcript or product by content address.
+    pub fn analysis_record(
+        &mut self,
+        hash: impl Into<String>,
+    ) -> Result<AnalysisRecord, ContextError> {
+        match self
+            .transport
+            .call(Call::AnalysisGet { hash: hash.into() })?
+        {
+            Reply::AnalysisRecord(record) => Ok(record),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Load every stored transcript (`analysis.list` + `analysis.get`).
+    pub fn transcripts(&mut self) -> Result<Vec<Transcript>, ContextError> {
+        let list = self.analysis(Some(AnalysisKind::Transcript))?;
+        let mut transcripts = Vec::new();
+        for item in list.items {
+            let hash = match item {
+                nle_protocol::AnalysisSummary::Transcript { hash, .. } => hash,
+                nle_protocol::AnalysisSummary::Product { .. } => continue,
+            };
+            if let AnalysisRecord::Transcript { transcript, .. } = self.analysis_record(hash)? {
+                transcripts.push(transcript);
+            }
+        }
+        Ok(transcripts)
+    }
+
+    /// Check a render report against a sequence's expectations
+    /// (`annotation.check`). A read: the report must be an absolute path.
+    pub fn annotation_check(
+        &mut self,
+        report: impl Into<PathBuf>,
+        sequence: Option<u32>,
+        ids: Vec<u32>,
+    ) -> Result<CheckReport, ContextError> {
+        match self.transport.call(Call::AnnotationCheck {
+            report: report.into(),
+            sequence,
+            id: ids,
+        })? {
+            Reply::Checks(checks) => Ok(checks),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Queue a durable export (`job.submit`) of `sequence` at the current
+    /// revision. The server snapshots the project, so later edits do not
+    /// change the render.
+    pub fn submit_job(
+        &mut self,
+        output: impl Into<PathBuf>,
+        sequence: u32,
+        export: JobExport,
+    ) -> Result<JobRecord, ContextError> {
+        match self.transport.call(Call::JobSubmit {
+            base_revision: self.revision,
+            output: output.into(),
+            sequence,
+            export,
+        })? {
+            Reply::Job(job) => Ok(job),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Fetch one durable job by id (`job.get`).
+    pub fn job(&mut self, id: u64) -> Result<JobRecord, ContextError> {
+        match self.transport.call(Call::JobGet { id })? {
+            Reply::Job(job) => Ok(job),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Undo the active sequence's last recorded change (`undo`), updating the
+    /// tracked revision from the reply.
+    pub fn undo(&mut self) -> Result<Outcome, ContextError> {
+        match self.transport.call(Call::Undo {
+            base_revision: self.revision,
+        })? {
+            Reply::Outcome(outcome) => {
+                self.revision = outcome.revision;
+                self.hello.revision = self.revision;
+                Ok(outcome)
+            }
             other => Err(ContextError::UnexpectedReply(other.kind())),
         }
     }
