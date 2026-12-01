@@ -23,6 +23,7 @@ impl Document {
     pub fn apply_intent(
         &mut self,
         plan: Option<&IntentSequence>,
+        sequence: u32,
         actions: &[Action],
         expectations: &[IntentExpectation],
         from: f64,
@@ -31,7 +32,7 @@ impl Document {
         let project = self.project.clone();
         let histories = self.histories.clone();
         let saved_register = register.clone();
-        match self.apply_intent_inner(plan, actions, expectations, from, register) {
+        match self.apply_intent_inner(plan, sequence, actions, expectations, from, register) {
             Ok(outcome) => Ok(outcome),
             Err(error) => {
                 self.project = project;
@@ -48,6 +49,7 @@ impl Document {
     pub fn preview_intent(
         &mut self,
         plan: Option<&IntentSequence>,
+        sequence: u32,
         actions: &[Action],
         expectations: &[IntentExpectation],
         from: f64,
@@ -56,8 +58,14 @@ impl Document {
         let before = self.project.clone();
         let mut document = Document::with_histories(before.clone(), self.histories.clone());
         let mut preview_register = register.clone();
-        let batch =
-            document.apply_intent(plan, actions, expectations, from, &mut preview_register)?;
+        let batch = document.apply_intent(
+            plan,
+            sequence,
+            actions,
+            expectations,
+            from,
+            &mut preview_register,
+        )?;
         Ok(PreviewOutcome {
             outcome: batch.outcome,
             diff: before.diff(document.project()),
@@ -68,6 +76,7 @@ impl Document {
     fn apply_intent_inner(
         &mut self,
         plan: Option<&IntentSequence>,
+        sequence: u32,
         actions: &[Action],
         expectations: &[IntentExpectation],
         from: f64,
@@ -87,6 +96,12 @@ impl Document {
             self.select_sequence(id)?;
             changed = true;
             descs.push(format!("sequence #{id}"));
+        } else if self.project.active_id() != sequence {
+            // A no-plan intent still names its target; otherwise it would
+            // silently edit whichever sequence happened to be active.
+            self.select_sequence(sequence)?;
+            changed = true;
+            descs.push(format!("sequence #{sequence}"));
         }
         if actions.is_empty() && expectations.is_empty() {
             return Ok(BatchOutcome {

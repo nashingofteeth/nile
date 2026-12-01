@@ -402,6 +402,13 @@ impl Intent {
         for artifact in &self.artifacts {
             validate_relative(&artifact.path)?;
         }
+        for expectation in &self.expectations {
+            if !matches!(expectation.anchor, Anchor::Timeline { .. }) {
+                return Err(IntentError::Invalid(
+                    "expectations must be anchored to a timeline range".into(),
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -852,6 +859,22 @@ mod tests {
             .skip(&Actor::Human, &policy, None, "reviewed")
             .unwrap();
         assert!(human.may_apply());
+    }
+
+    #[test]
+    fn expectations_must_be_timeline_anchored() {
+        let mut intent = proposed();
+        intent.expectations = vec![IntentExpectation {
+            anchor: Anchor::Source {
+                source: crate::annotation::SourceRef::Asset { id: 1 },
+                time: Seconds::from_integer(0),
+            },
+            expect: Expectation::NoSliver {
+                min_frames: 1,
+                asset: None,
+            },
+        }];
+        assert!(intent.validate().is_err());
     }
 
     #[test]
