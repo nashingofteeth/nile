@@ -10,6 +10,7 @@
 pub mod action;
 pub mod analysis;
 pub mod annotation;
+pub mod atem;
 pub mod detect;
 pub mod document;
 pub mod edit;
