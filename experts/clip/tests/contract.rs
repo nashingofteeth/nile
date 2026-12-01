@@ -3,11 +3,17 @@
 mod common;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use clip_expert::{Error, apply_approved};
+use clip_expert::{Error, apply_approved, deliver, wait_for_job};
+use nle_core::IntentState;
+use nle_core::jobs::{JOB_VERSION, JobProgress, JobRecord, JobState};
 use nle_expert_kit::{ContextError, ExpertContext, FakeNile};
-use nle_protocol::{ClientError, INVALID_PARAMS, REVISION_CONFLICT, RevisionConflict, RpcError};
+use nle_protocol::{
+    Call, ClientError, Handler, Hello, INVALID_PARAMS, REVISION_CONFLICT, Reply, RevisionConflict,
+    RpcError,
+};
 use serde_json::json;
 
 #[test]
@@ -111,4 +117,77 @@ fn the_manifest_is_valid_and_requires_the_slice_methods() {
             .any(|method| method == "intent.*")
     );
     assert!(manifest.permissions.render);
+}
+
+#[test]
+fn an_existing_deliverable_refuses_before_the_intent_applies() {
+    let dir = tempfile::tempdir().expect("a temp workspace");
+    let fake = FakeNile::new(3);
+    let mut context = ExpertContext::from_handler(common::manifest(), dir.path(), fake.clone())
+        .expect("an in-process context");
+    let draft = context
+        .draft(1, "existing output")
+        .payload(json!({"candidate": "fixture"}));
+    let intent = context.propose(draft).expect("propose");
+    fake.approve(intent.id).expect("the human gate");
+
+    let output = context
+        .workspace()
+        .join("deliverables")
+        .join(format!("intent-{}.mp4", intent.id));
+    fs::create_dir_all(output.parent().expect("a parent")).expect("deliverables dir");
+    fs::write(&output, b"an earlier render").expect("pre-existing deliverable");
+
+    let error = deliver(&mut context, intent.id, None, Duration::from_secs(1))
+        .expect_err("an existing deliverable must be refused");
+    assert!(
+        matches!(&error, Error::OutputExists(path) if path == &output),
+        "{error:?}"
+    );
+    assert_eq!(
+        fake.stored(intent.id).expect("the stored intent").state,
+        IntentState::Approved,
+        "the refusal happened before apply left the intent applied"
+    );
+}
+
+#[test]
+fn a_job_that_never_finishes_times_out() {
+    /// A server that reports one permanently running job.
+    struct StuckJob;
+
+    impl Handler for StuckJob {
+        fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
+            match call {
+                Call::Hello => Ok(Reply::Hello(Hello::new(0, 0, 1))),
+                Call::JobGet { id } => Ok(Reply::Job(JobRecord {
+                    version: JOB_VERSION,
+                    id: *id,
+                    state: JobState::Running,
+                    revision: 0,
+                    sequence: 1,
+                    output: PathBuf::from("/dev/null"),
+                    export: Default::default(),
+                    created_at: 0,
+                    started_at: None,
+                    finished_at: None,
+                    progress: JobProgress::default(),
+                    report: None,
+                    error: None,
+                    snapshot: PathBuf::from("/dev/null"),
+                })),
+                other => Err(RpcError::method_not_found(other.method())),
+            }
+        }
+    }
+
+    let dir = tempfile::tempdir().expect("a temp workspace");
+    let mut context =
+        ExpertContext::from_handler(common::manifest(), dir.path(), StuckJob).expect("a context");
+    let error = wait_for_job(&mut context, 7, Duration::from_millis(1))
+        .expect_err("a running job must time out");
+    assert!(
+        matches!(error, Error::JobTimeout { id: 7, .. }),
+        "{error:?}"
+    );
 }

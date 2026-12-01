@@ -5,20 +5,42 @@ mod common;
 use std::time::Duration;
 
 use clip_expert::{SelectOptions, deliver, propose, report_path};
-use nle_core::timeline::Effect;
-use nle_core::{CheckResult, IntentSequence, IntentState, TrackKind};
+use nle_core::timeline::{Effect, Segment};
+use nle_core::{Action, CanvasPreset, CheckResult, Fit, IntentSequence, IntentState, TrackKind};
 use serde_json::Value;
 
 #[test]
 fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     let show = common::Show::new();
+    show.add_overlay();
     // macOS reaches the temp dir through `/var -> /private/var`; the session
     // canonicalizes the root, so the snapshot must use the same spelling.
     let root = std::fs::canonicalize(show.root()).expect("canonical project root");
     let mut context = show.open();
+    let media = context.media().expect("media.list");
+    assert_eq!(media.assets.len(), 2, "the imported pool");
+    let cam_a = media
+        .assets
+        .iter()
+        .find(|asset| {
+            asset
+                .path
+                .file_name()
+                .is_some_and(|name| name == "cam_a.mp4")
+        })
+        .expect("cam_a in the pool");
+    assert_eq!((cam_a.width, cam_a.height), (Some(320), Some(240)));
     let base_project = context.show().expect("the imported project");
     let base_sequence = base_project.active_sequence().clone();
     let base_active = base_project.active_id();
+    let base_overlay = &base_sequence.timeline.tracks[1];
+    assert!(
+        base_overlay
+            .segments
+            .iter()
+            .any(|segment| matches!(segment, Segment::Clip(_))),
+        "the fixture's second video track starts with a clip"
+    );
 
     let seeded = show.seed(&mut context);
     assert!(seeded.hash.starts_with("t1-"), "{}", seeded.hash);
@@ -29,6 +51,11 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     assert_eq!(intent.expert, "clip");
     assert_eq!(intent.expectations.len(), 1);
     assert_eq!(intent.actions.len(), 3, "{:?}", intent.actions);
+    assert_eq!(
+        intent.scope.ranges.len(),
+        2,
+        "source read plus base-track timeline delete"
+    );
     assert!(matches!(
         intent.sequence_plan,
         Some(IntentSequence::Derive { .. })
@@ -69,6 +96,7 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     let delivery = deliver(&mut context, intent_id, None, Duration::from_secs(180))
         .expect("deliver the approved intent");
 
+    assert_eq!(delivery.applied.intent.expert, "clip");
     assert_eq!(delivery.sequence, base_active + 1);
     assert_eq!(delivery.checks.checks.len(), 1);
     assert_eq!(delivery.checks.summary.fail, 0, "{:?}", delivery.checks);
@@ -103,6 +131,8 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     let project = context.show().expect("the applied project");
     assert_ne!(project.active_id(), base_active, "the derive became active");
     let target = project.active_sequence();
+    assert_eq!(target.video, Some(CanvasPreset::Portrait9x16.size()));
+    assert_eq!(target.fit, Fit::Cover);
     let video = target
         .timeline
         .tracks
@@ -113,14 +143,38 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         .segments
         .iter()
         .filter_map(|segment| match segment {
-            nle_core::timeline::Segment::Clip(clip) => Some(clip),
+            Segment::Clip(clip) => Some(clip),
             _ => None,
         })
         .collect();
     assert_eq!(clips.len(), 1);
     assert_eq!(clips[0].id, proposal.plan.clip_id);
     assert_eq!(clips[0].asset, proposal.plan.candidate.asset);
+    assert_eq!(clips[0].asset_in, proposal.plan.candidate.start);
+    assert_eq!(clips[0].asset_out, proposal.plan.candidate.end);
+    let planned_crop = match &proposal.plan.actions[2] {
+        Action::AddEffect { effect, .. } => effect.clone(),
+        other => panic!("expected the crop action, got {other:?}"),
+    };
+    assert_eq!(clips[0].effects, vec![planned_crop]);
     assert!(matches!(clips[0].effects[0], Effect::Crop { .. }));
+
+    // The base track is the master sequence: deleting its old material must
+    // ripple the same span out of the overlay track added by the fixture.
+    let overlay = target
+        .timeline
+        .tracks
+        .get(1)
+        .expect("the derived copy keeps both video tracks");
+    assert!(
+        overlay
+            .segments
+            .iter()
+            .all(|segment| !matches!(segment, Segment::Clip(_))),
+        "the overlay clip survived the master ripple: {:?}",
+        overlay.segments
+    );
+
     let expectations: Vec<_> = project
         .annotations
         .iter()
