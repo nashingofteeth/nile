@@ -1,4 +1,9 @@
 //! ATEM switcher-log parsing: source table, recording parts and program cuts.
+//!
+//! The log is JSON lines and records what a switcher put on air. Import and
+//! analysis share this parser so a summary cannot disagree with the timeline
+//! an import builds. It is pure data: no media is read and no project is
+//! touched.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -6,8 +11,8 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::Value;
 
-use nle_core::Seconds;
-use nle_core::time::{parse_timecode, timecode_to_frames};
+use crate::Seconds;
+use crate::time::{nominal_fps, parse_timecode, timecode_to_frames};
 
 /// One record of the switcher log.
 #[derive(Debug, Deserialize)]
@@ -23,14 +28,19 @@ struct Record {
     version: Option<Value>,
 }
 
+/// One declared input in the switcher's source table.
 #[derive(Debug, Clone, Deserialize)]
-pub(super) struct Source {
+pub struct Source {
+    /// The input index (`_index_`).
     #[serde(rename = "_index_")]
-    pub(super) index: Option<u32>,
-    pub(super) name: Option<String>,
-    pub(super) file: Option<String>,
+    pub index: Option<u32>,
+    /// Display name, e.g. `Camera 3`.
+    pub name: Option<String>,
+    /// Declared media file, relative to the log or absolute.
+    pub file: Option<String>,
+    /// The input's media start timecode.
     #[serde(rename = "startTimecode")]
-    pub(super) start: Option<String>,
+    pub start: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -42,44 +52,58 @@ struct MixEffect {
 
 /// One program cut, in frames from the log's session clock.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Cut {
-    pub(super) frames: i64,
-    pub(super) source: u32,
+pub struct Cut {
+    /// Cut time in frames from the log's session clock.
+    pub frames: i64,
+    /// The source index on air from this cut.
+    pub source: u32,
 }
 
 /// One recording part.
+/// One recording part: a session between two media headers.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Session {
-    pub(super) start: i64,
-    pub(super) part: u32,
-    pub(super) end: Option<i64>,
-    pub(super) cuts: Vec<Cut>,
+pub struct Session {
+    /// The part's start timecode in frames.
+    pub start: i64,
+    /// The part number named by the media files.
+    pub part: u32,
+    /// The part's off-air time in frames, when the log records one.
+    pub end: Option<i64>,
+    /// Program cuts in show order, starting at `start`.
+    pub cuts: Vec<Cut>,
     /// The source file this part's header declared for each input. The
     /// global table merges every header, so it would name the last part's
     /// file; each session keeps its own.
-    pub(super) files: BTreeMap<u32, String>,
+    pub files: BTreeMap<u32, String>,
 }
 
-pub(super) struct Header {
-    pub(super) at: usize,
-    pub(super) start: i64,
-    pub(super) media_start: Option<i64>,
-    pub(super) part: u32,
-    pub(super) files: BTreeMap<u32, String>,
+struct Header {
+    at: usize,
+    start: i64,
+    media_start: Option<i64>,
+    part: u32,
+    files: BTreeMap<u32, String>,
 }
 
+/// A parsed switcher log.
 #[derive(Debug, Default)]
-pub(super) struct Log {
-    pub(super) sources: BTreeMap<u32, Source>,
-    pub(super) sessions: Vec<Session>,
+pub struct Log {
+    /// The merged source table by input index.
+    pub sources: BTreeMap<u32, Source>,
+    /// The recording parts in log order.
+    pub sessions: Vec<Session>,
 }
 
+/// Why a switcher log could not be parsed.
 #[derive(Debug, thiserror::Error)]
-pub(super) enum AtemError {
+pub enum AtemError {
+    /// The file held no JSON records.
     #[error("empty switcher log: no JSON lines")]
     Empty,
+    /// No header line declared camera media.
     #[error("switcher log has no media header (a `sources[]` line naming Camera N files)")]
     NoHeader,
+    /// No part produced a program cut.
     #[error("switcher log has no program cuts")]
     NoCuts,
 }
@@ -104,7 +128,7 @@ fn records(text: &str) -> Result<Vec<Record>, AtemError> {
 }
 
 /// Camera number from a source name: `CAM 3`, `Camera 3`, `camera 03`.
-pub(super) fn parse_cam(name: &str) -> Option<u32> {
+pub fn parse_cam(name: &str) -> Option<u32> {
     let upper = name.to_ascii_uppercase();
     let rest = &upper[upper.find("CAM")? + 3..];
     let rest = rest.strip_prefix("ERA").unwrap_or(rest);
@@ -117,7 +141,7 @@ pub(super) fn parse_cam(name: &str) -> Option<u32> {
 }
 
 /// Part number from an ISO filename: `<prefix> CAM 3 04.mp4` → 4.
-pub(super) fn parse_part(file: &str) -> Option<u32> {
+pub fn parse_part(file: &str) -> Option<u32> {
     let name = Path::new(file).file_name()?.to_string_lossy();
     let upper = name.to_ascii_uppercase();
     let rest = &upper[upper.find("CAM")? + 3..];
@@ -133,15 +157,14 @@ fn frames(tc: Option<&str>, fps: Seconds) -> Option<i64> {
     let text = tc?;
     // `;` is the drop-frame marker only at a drop-frame rate (30/1.001 or
     // 60/1.001). A 25 fps log that happens to use `;` is still non-drop.
-    let drop_frame = text.contains(';')
-        && *fps.denom() == 1001
-        && matches!(nle_core::time::nominal_fps(fps), 30 | 60);
+    let drop_frame =
+        text.contains(';') && *fps.denom() == 1001 && matches!(nominal_fps(fps), 30 | 60);
     let tc = parse_timecode(text).ok()?;
     timecode_to_frames(tc, fps, drop_frame)
 }
 
 /// Parse the log with `fps`; unresolved part tails stay `None`.
-pub(super) fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
+pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
     let records = records(text)?;
     let mut sources: BTreeMap<u32, Source> = BTreeMap::new();
     for rec in &records {

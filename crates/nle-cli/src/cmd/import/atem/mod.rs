@@ -26,8 +26,7 @@ use super::super::project::save_and_reset_history;
 use super::{CommandReport, append_timeline, settle_video_size};
 use crate::parse_fps_arg;
 
-mod log;
-use log::{Log, Session, parse_cam, parse_log};
+use nle_core::atem::{Log, Session, parse_cam, parse_log};
 // ------------------------------------------------------------ build
 
 /// A resolved source file.
