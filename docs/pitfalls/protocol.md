@@ -11,7 +11,8 @@ client/server, no async runtime. `nile serve` implements `Handler` on a
 `sequence.derive`, `sequence.regenerate`, `sequence.audio`, `sequence.preset`,
 `sequence.fit`,
 `media.list`, `media.add`, `playhead.set`,
-`annotation.list`, `annotation.check`, `analysis.add`, `job.submit`,
+`annotation.list`, `annotation.check`, `analysis.add`, `analysis.detect`,
+`analysis.audio`, `analysis.list`, `analysis.get`, `job.submit`,
 `job.list`, `job.get`, `job.cancel`, `job.remove`, `job.prune`. The internal
 `wire_catalog!` macro
 (`crates/nle-protocol/src/catalog.rs`) is the single source: it generates the
@@ -207,6 +208,45 @@ are source seconds; the server checks the asset and its probed duration. It
 writes analysis state only: no project save, revision bump, history entry or
 event. Malformed words are `-32602`; a read-only, corrupt or otherwise failing
 store is `-32603` (internal). Additive, so `PROTOCOL_VERSION` stays at 5.
+
+`analysis.detect {asset, start?, duration?, fps?, width?, height?, labels,
+min_confidence?, analyzer?}` and `analysis.audio {asset, start?, duration?,
+window?, sample_rate?, channels?, analyzer?}` sample one pooled asset window
+(windows are exact rational seconds, like every other time) and return the
+stored `a1-…` `{hash}`. They share the CLI's reusable run path, so a wire
+request and `nile analysis detect`/`analyze-audio` store the same product for
+the same window. Analysis is beside the project, not in it: no save, revision
+bump, history entry or event. A missing asset/stream or a bad window is
+`-32602`; sampling and product-store failures are `-32603`. Additive, so
+`PROTOCOL_VERSION` stays 5.
+
+`analysis.list {kind?}` returns `{items}` with one summary per stored record,
+ordered by address within family: transcripts carry `hash`, `asset`, `words`;
+products carry `hash`, `analyzer`, `version`, `sample_version`, `result`
+(`mean_luma`/`subject_boxes`/`audio_levels`) and `frames` or `windows`.
+`kind` is `transcript` or `product`; absent lists both, an unknown spelling is
+`-32602`. `analysis.get {hash}` returns `{kind, transcript}` or `{kind,
+product}` after re-validating the stored bytes. A malformed prefix/address or
+an absent address is `-32602`; a corrupt file is `-32603`. A record whose JSON exceeds 48 MiB is
+also `-32603`: one record must fit a single wire line (the client abandons a
+line over 64 MiB). Pagination/streaming is the follow-up; an over-large
+`analysis.add` can be stored but not read back until then. Both are **reads**:
+no save, revision bump, history entry or event.
+
+**The allowlist gates external analyzers.** A request's `analyzer` names a key
+in the server's startup `NILE_ANALYZER_ALLOW` JSON map (`{"face":
+"/abs/path/detector"}`); absent or `bundled` runs the child compiled into
+`nile`. The server never resolves a path from a request: a path-like value, an
+empty/unknown key or a malformed map at startup is refused. The local CLI keeps
+`--analyzer /abs/path` and `NILE_ANALYZER`, and now accepts it for audio too.
+
+**The detector runs outside the handler lock.** `ServeHandler` is shared by
+every socket connection behind one mutex. `ConnectionHandler::handle` resolves
+only the asset/probe/allowlist/request into an owned job under the lock, drops
+it, and then samples and runs the child; a slow detector cannot stall a second
+connection's `project.show`. A poisoned handler still serves analysis reads
+and runs (they touch `analysis/`, never the project model); it stays read-only
+for project writes.
 
 ## Jobs
 
@@ -420,7 +460,10 @@ protocol-only; the reader thread keeps the partial-frame deadline and
 then listens on `.nile/<stem>/session.sock` (or one stdin/stdout connection
 with `--stdio`). It is a **single-writer** interface: a `serve.lock` beside
 the socket serializes startup, one server owns the socket, a second server
-refuses, and multiple client connections are serialized through one handler.
+refuses, and multiple client connections are serialized through one handler
+except `analysis.detect`/`analysis.audio`: those resolve their asset and
+request under the handler and run the sampler/detector outside the lock (see
+the analysis section below).
 A standalone local TUI (`nile edit` with no live socket) takes the same lock
 through `session/lock.rs`; a TUI attached to a server does not take a second.
 Socket mode binds and takes the lock **before** the handler is built, so a

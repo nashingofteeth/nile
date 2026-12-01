@@ -152,3 +152,49 @@ fn a_bad_product_address_is_refused_before_it_touches_a_path() {
         "a valid but absent address"
     );
 }
+
+#[test]
+fn listing_summarizes_each_result_family_without_loading_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProductStore::at(&dir.path().join("nile.json"));
+    assert!(store.list().unwrap().is_empty(), "a missing store is empty");
+
+    let luma = product_in(dir.path());
+    let luma_hash = store.import(&luma).unwrap();
+    let mut audio = product_in(dir.path());
+    audio.result = ProductResult::AudioLevels {
+        start: s(0),
+        sample_rate: 8000,
+        channels: 1,
+        window_samples: 2,
+        windows: vec![AudioWindowLevel {
+            start: 0,
+            samples: 1,
+            rms_millionths: 1,
+            peak_millionths: 1,
+        }],
+    };
+    let audio_hash = store.import(&audio).unwrap();
+
+    let listed = store.list().unwrap();
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    let summary = listed
+        .iter()
+        .find(|summary| summary.hash == luma_hash)
+        .expect("the luma product");
+    assert_eq!(summary.result, ProductKind::MeanLuma);
+    assert_eq!(summary.frames, Some(2));
+    assert_eq!(summary.windows, None);
+    assert_eq!(summary.version, PRODUCT_VERSION);
+    assert_eq!(summary.sample_version, luma.sample.version);
+    assert_eq!(summary.analyzer.name, "mean-luma");
+
+    let audio_summary = listed
+        .iter()
+        .find(|summary| summary.hash == audio_hash)
+        .expect("the audio product");
+    assert_eq!(audio_summary.result, ProductKind::AudioLevels);
+    assert_eq!(audio_summary.frames, None);
+    assert_eq!(audio_summary.windows, Some(1));
+    assert_eq!(store.get(&audio_hash).unwrap(), audio);
+}

@@ -37,14 +37,14 @@ mod validation;
 
 pub use product::{
     AnalysisProduct, AnalyzerInfo, AudioWindowLevel, BOX_MIN_SIDE, BoxRect, DetectedBox,
-    FrameBoxes, Freshness, PRODUCT_VERSION, ProductResult, ProductSample, SAMPLE_VERSION,
-    SampleGrid, SourceSignature, SubjectKey, sort_detected_boxes,
+    FrameBoxes, Freshness, PRODUCT_VERSION, ProductKind, ProductResult, ProductSample,
+    ProductSummary, SAMPLE_VERSION, SampleGrid, SourceSignature, SubjectKey, sort_detected_boxes,
 };
 pub use sidecar::{
     AnalysisError, AnalysisStores, ProductError, ProductStore, TranscriptStore, is_product_hash,
     is_transcript_hash,
 };
-pub use transcript::{TRANSCRIPT_VERSION, Transcript, TranscriptInput, Word};
+pub use transcript::{TRANSCRIPT_VERSION, Transcript, TranscriptInput, TranscriptSummary, Word};
 
 /// FNV-1a 64. Stable spelling matters more than collision resistance here:
 /// the address is a name for local content, not a security boundary.

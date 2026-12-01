@@ -133,3 +133,26 @@ pub struct TranscriptInput {
     /// The words, in the order the front-end supplied them.
     pub words: Vec<Word>,
 }
+
+/// One transcript as a listing reports it: its address and the facts a client
+/// needs to choose one without loading the words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranscriptSummary {
+    /// Content address (`t1-` plus 16 hex digits).
+    pub hash: String,
+    /// The asset the source times belong to.
+    pub asset: u32,
+    /// How many words the transcript holds.
+    pub words: u64,
+}
+
+impl TranscriptSummary {
+    /// Summarize `transcript`, whose stored address is `hash`.
+    pub fn of(hash: impl Into<String>, transcript: &Transcript) -> Self {
+        Self {
+            hash: hash.into(),
+            asset: transcript.asset,
+            words: transcript.words.len() as u64,
+        }
+    }
+}

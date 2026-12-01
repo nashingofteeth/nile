@@ -102,6 +102,44 @@ impl TranscriptStore {
         Ok(hash)
     }
 
+    /// Every transcript in the store, newest address order not implied: the
+    /// list is sorted by hash so a client sees a stable order.
+    ///
+    /// A best-effort read: a missing directory is an empty store, and an entry
+    /// whose name is not a `t1-` address or whose file no longer validates is
+    /// skipped rather than failing the listing. Listing is a view, not a
+    /// repair: it never rewrites a file or bumps the project revision.
+    pub fn list(&self) -> Result<Vec<super::TranscriptSummary>, AnalysisError> {
+        let Some(root) = self.root.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let entries = match std::fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        let mut summaries = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(hash) = name.to_str() else { continue };
+            if !is_transcript_hash(hash) {
+                continue;
+            }
+            if let Ok(transcript) = self.load(hash) {
+                summaries.push(super::TranscriptSummary::of(hash, &transcript));
+            }
+        }
+        summaries.sort_by(|a, b| a.hash.cmp(&b.hash));
+        Ok(summaries)
+    }
+
+    /// Read one transcript by address. The read-side spelling of [`Self::load`],
+    /// kept for symmetry with [`Self::list`].
+    pub fn get(&self, hash: &str) -> Result<Transcript, AnalysisError> {
+        self.load(hash)
+    }
+
     /// Read the transcript at `hash`, verifying the address still describes
     /// the content it names.
     ///
@@ -309,6 +347,42 @@ impl ProductStore {
         }
         std::fs::rename(staged, &target)?;
         Ok(expected)
+    }
+
+    /// Every product in the store, sorted by address.
+    ///
+    /// Best-effort like [`TranscriptStore::list`]: a missing store is empty,
+    /// and a non-`a1-` name or a file that does not validate is skipped. A
+    /// listing never rewrites a product or touches the project revision.
+    pub fn list(&self) -> Result<Vec<super::ProductSummary>, ProductError> {
+        let Some(root) = self.root.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let entries = match std::fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        let mut summaries = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(hash) = name.to_str() else { continue };
+            if !is_product_hash(hash) {
+                continue;
+            }
+            if let Ok(product) = self.load(hash) {
+                summaries.push(super::ProductSummary::of(hash, &product));
+            }
+        }
+        summaries.sort_by(|a, b| a.hash.cmp(&b.hash));
+        Ok(summaries)
+    }
+
+    /// Read one product by address. The read-side spelling of [`Self::load`],
+    /// kept for symmetry with [`Self::list`].
+    pub fn get(&self, address: &str) -> Result<AnalysisProduct, ProductError> {
+        self.load(address)
     }
 
     /// Read the product at `address`, verifying that the address still
