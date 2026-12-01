@@ -27,7 +27,7 @@ use super::{CommandReport, append_timeline, settle_video_size};
 use crate::parse_fps_arg;
 
 mod log;
-use log::{Log, Session, parse_cam, parse_log, parse_part};
+use log::{Log, Session, parse_cam, parse_log};
 // ------------------------------------------------------------ build
 
 /// A resolved source file.
@@ -153,7 +153,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                     });
                 let fallback = part_frames
                     .filter(|f| *f > 0)
-                    .map(|f| start + f)
+                    .map(|f| session.start + f)
                     .unwrap_or(start);
                 if fallback <= start {
                     notes.push(format!(
@@ -249,19 +249,12 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
     // instead of refusing an otherwise good import.
     for (cam, mut parts) in groups {
         parts.sort_by_key(|p| p.group_start);
-        let unique: std::collections::BTreeSet<u32> = parts.iter().map(|p| p.asset).collect();
-        if unique.len() != parts.len() {
-            notes.push(format!(
-                "warning: CAM {cam} reuses one file across parts; no media group was created"
-            ));
-            continue;
-        }
         for part in &mut parts {
             part.group_start = append_offset + part.group_start;
         }
-        project
-            .add_group(format!("CAM {cam}"), parts)
-            .with_context(|| format!("grouping CAM {cam}"))?;
+        if let Err(error) = project.add_group(format!("CAM {cam}"), parts) {
+            notes.push(format!("warning: CAM {cam} media group skipped: {error}"));
+        }
     }
 
     for n in nle_core::edit::clamp_project(&mut project) {
@@ -436,7 +429,6 @@ fn resolve_source(
         .get(&index)
         .or(source.file.as_ref())
         .with_context(|| format!("{name:?} has no file declared"))?;
-    let part = parse_part(declared);
     let mut candidates = Vec::new();
     if let Some(path) = maps.get(&name) {
         candidates.push(path.clone());
@@ -453,8 +445,15 @@ fn resolve_source(
             }
         }
     }
-    if let Some(iso) = manifest_file(manifest, cam, part.unwrap_or(1)) {
-        candidates.push(iso);
+    if let Some(iso) = manifest_file(manifest, cam, session.part) {
+        if iso.is_absolute() {
+            candidates.push(iso);
+        } else {
+            candidates.push(show_dir.join(&iso));
+            if let Some(dir) = media {
+                candidates.push(dir.join(&iso));
+            }
+        }
     }
     let path = candidates
         .into_iter()
