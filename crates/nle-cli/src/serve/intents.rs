@@ -11,6 +11,8 @@
 use nle_core::{Actor, ApprovalPolicy, Intent, IntentError, IntentState, IntentStore, secs_f64};
 use nle_protocol::{Event, IntentApplied, IntentListReply, IntentSummary, Reply, RpcError};
 
+use crate::session::playhead;
+
 use super::ServeHandler;
 
 impl ServeHandler {
@@ -159,6 +161,8 @@ impl ServeHandler {
 
         let before = self.session.project().playhead;
         let current = secs_f64(&before);
+        let track = self.active_track();
+        let anchor = playhead::edit_anchor(self.session.project(), current, track);
         let batch = self
             .session
             .apply_intent_plan(&intent, current)
@@ -168,13 +172,14 @@ impl ServeHandler {
             outcome.desc = format!("{} — {}", outcome.desc, batch.warnings.join("; "));
         }
         let explicit = outcome.playhead.is_some();
-        let target = if let Some(frame) = outcome.playhead {
-            Some(secs_f64(&self.frame_seconds_nearest(frame)))
-        } else if outcome.changed {
-            Some(current.clamp(0.0, secs_f64(&self.session.project().last_frame())))
-        } else {
-            None
-        };
+        let target = playhead::land_batch(
+            self.session.project(),
+            current,
+            track,
+            anchor,
+            &intent.actions,
+            &outcome,
+        );
         let playhead = target.and_then(|at| {
             self.session.set_playhead(at);
             let now = self.session.project().playhead;
