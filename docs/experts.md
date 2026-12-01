@@ -108,6 +108,10 @@ writes through one temp-file rename and returns an `ArtifactRef` with the
 relative path, byte count, and a stable FNV-1a 64 fingerprint (16 hex digits).
 `read` and `verify` use the same checks. Paths must stay relative, may not
 contain `..`, and may not escape through a symlinked directory or final file.
+`ensure_dir_inside(root, dir)` is the shared parent-creation rule: it proves
+the nearest existing ancestor is inside `root` before `create_dir_all`, so a
+symlinked parent cannot create directories outside. The clip expert uses it
+for its deliverable path.
 
 ### Cases
 

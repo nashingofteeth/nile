@@ -63,6 +63,9 @@ pub enum Error {
     /// An output path would leave the expert workspace.
     #[error("output {0} must stay inside the expert workspace")]
     OutsideWorkspace(PathBuf),
+    /// The deliverable path is already taken.
+    #[error("deliverable {0:?} already exists; remove it before delivering")]
+    OutputExists(PathBuf),
     /// Job submission or rendering failed.
     #[error("job #{id} ended {state:?}{detail}")]
     JobFailed {

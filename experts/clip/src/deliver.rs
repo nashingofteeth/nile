@@ -93,6 +93,12 @@ pub fn deliver(
     let path =
         output.unwrap_or_else(|| PathBuf::from(format!("deliverables/intent-{intent_id}.mp4")));
     let output = confine(&workspace, path)?;
+    // Preflight the destination before the intent applies: a render that
+    // would replace an existing (or dangling) deliverable must not leave an
+    // applied edit behind.
+    if std::fs::symlink_metadata(&output).is_ok() {
+        return Err(Error::OutputExists(output));
+    }
 
     let applied = apply_approved(context, intent_id)?;
     let sequences = context.sequences()?;
@@ -203,18 +209,22 @@ fn confine(workspace: &Path, path: PathBuf) -> Result<PathBuf, Error> {
     };
     let target = workspace.join(&clean);
     let parent = target.parent().unwrap_or(workspace);
-    std::fs::create_dir_all(parent).map_err(|error| Error::Io {
-        path: parent.to_path_buf(),
-        detail: error.to_string(),
-    })?;
-    let parent = std::fs::canonicalize(parent).map_err(|error| Error::Io {
-        path: parent.to_path_buf(),
-        detail: error.to_string(),
-    })?;
-    if !parent.starts_with(workspace) {
-        return Err(Error::OutsideWorkspace(target));
-    }
+    let parent = ensure_parent_inside(workspace, parent, &target)?;
     Ok(parent.join(file_name))
+}
+
+/// Create the deliverable's parent directory, proving the nearest existing
+/// ancestor is inside `workspace` first. A `create_dir_all` before that proof
+/// would already have made the escaping directories.
+fn ensure_parent_inside(workspace: &Path, parent: &Path, target: &Path) -> Result<PathBuf, Error> {
+    match nle_expert_kit::ensure_dir_inside(workspace, parent) {
+        Ok(directory) => Ok(directory),
+        Err(nle_expert_kit::StoreError::Invalid(_)) => {
+            Err(Error::OutsideWorkspace(target.to_path_buf()))
+        }
+        Err(nle_expert_kit::StoreError::Io { path, detail }) => Err(Error::Io { path, detail }),
+        Err(error) => Err(Error::Store(error)),
+    }
 }
 
 fn now_ms() -> u64 {
@@ -242,5 +252,26 @@ mod tests {
                 "{bad} escaped"
             );
         }
+    }
+
+    #[test]
+    fn a_symlinked_output_parent_is_refused_before_creating_directories() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        let workspace = std::fs::canonicalize(dir.path()).expect("canonical workspace");
+        let outside = tempfile::tempdir().expect("temp outside");
+        let outside = std::fs::canonicalize(outside.path()).expect("canonical outside");
+        std::os::unix::fs::symlink(&outside, workspace.join("escape")).expect("directory symlink");
+
+        let error = confine(&workspace, PathBuf::from("escape/new/dir/out.mp4"))
+            .expect_err("a symlinked parent must be refused");
+        assert!(
+            matches!(error, Error::OutsideWorkspace(_)),
+            "unexpected error: {error:?}"
+        );
+        assert!(
+            !outside.join("new").exists(),
+            "confine created {} outside the workspace",
+            outside.join("new").display()
+        );
     }
 }
