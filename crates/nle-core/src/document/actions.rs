@@ -28,7 +28,7 @@ impl Document {
         outcome
     }
 
-    fn edit_action(
+    pub(super) fn edit_action(
         &mut self,
         action: &Action,
         from: f64,
@@ -44,7 +44,7 @@ impl Document {
         self.histories.get_mut(active).clear_warnings();
     }
 
-    fn drain_warnings(&mut self) -> Vec<String> {
+    pub(super) fn drain_warnings(&mut self) -> Vec<String> {
         let active = self.project.active_id();
         self.histories.get_mut(active).drain_warnings()
     }
