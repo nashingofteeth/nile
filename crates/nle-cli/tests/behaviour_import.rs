@@ -661,3 +661,140 @@ fn import_append_refuses_a_conflicting_size() {
     );
     assert_eq!(s.read(P), before, "the refusal wrote the project");
 }
+
+const ATEM_LOG: &str = include_str!("../../../fixtures/atem.jsonl");
+
+fn atem_media(s: &Sandbox) {
+    for (from, to) in [
+        ("red.mp4", "cam_a.mp4"),
+        ("green.mp4", "cam_b.mp4"),
+        ("red.mp4", "cam_a_02.mp4"),
+        ("green.mp4", "cam_b_02.mp4"),
+    ] {
+        fs::copy(s.file(from), s.file(to)).expect("copy ATEM media");
+    }
+}
+
+#[test]
+fn import_atem_builds_parts_groups_and_cuts() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let sequence = &project["sequences"][0];
+    assert_eq!(sequence["fps"], "30/1");
+    let clips: Vec<&serde_json::Value> = sequence["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .expect("segments")
+        .iter()
+        .collect();
+    assert_eq!(clips.len(), 4, "two parts, two cuts each");
+    // The part-local source in-points: 0–2, 2–4, then 0–2, 2–3.
+    let spans: Vec<(&str, &str)> = clips
+        .iter()
+        .map(|s| {
+            let clip = &s["Clip"];
+            (
+                clip["asset_in"].as_str().expect("in"),
+                clip["asset_out"].as_str().expect("out"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        spans,
+        vec![
+            ("0/1", "2/1"),
+            ("2/1", "4/1"),
+            ("0/1", "2/1"),
+            ("2/1", "3/1")
+        ]
+    );
+
+    let groups = project["groups"].as_array().expect("groups");
+    assert_eq!(groups.len(), 2, "one group per camera");
+    let names: Vec<&str> = groups.iter().map(|g| g["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["CAM 1", "CAM 2"]);
+    assert_eq!(groups[0]["parts"].as_array().unwrap().len(), 2);
+    assert_eq!(groups[1]["parts"].as_array().unwrap().len(), 2);
+
+    s.ok(&["export", "-o", "atem.mp4"]);
+    assert_eq!(s.frame_count("atem.mp4"), 210, "7 s at 30 fps");
+}
+
+#[test]
+fn import_atem_appends_and_refuses_a_bad_log() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--append"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let clips = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(
+        clips, 8,
+        "append adds the same four cuts after the first pass"
+    );
+
+    let s = Sandbox::new();
+    s.write("bad.jsonl", "not a log\n");
+    let out = s.run(&["import-atem", "bad.jsonl", "--media", ".", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(!s.file(P).exists(), "no project was written");
+}
+
+#[test]
+fn import_atem_places_audio_and_reads_a_manifest() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    s.ok(&[
+        "import-atem",
+        "show.jsonl",
+        "--media",
+        ".",
+        "--fps",
+        "30",
+        "--audio",
+        "audio_only.m4a",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .expect("tracks");
+    assert_eq!(tracks.len(), 2, "audio lands on a new track");
+    assert_eq!(tracks[1]["kind"], "Audio");
+    let audio = &tracks[1]["segments"][0]["Clip"];
+    assert_eq!(audio["asset_in"], "0/1");
+    assert_eq!(
+        audio["asset_out"], "2/1",
+        "the 2 s mic is clamped to its length"
+    );
+
+    // No --fps: the manifest supplies the grid. The log names a missing file;
+    // the manifest's ISO supplies the real one.
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"missing_a.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"missing_b.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n\
+         {\"masterTimecode\":\"00:00:04:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":false}]}\n",
+    );
+    fs::create_dir_all(s.path().join(".clipgen")).unwrap();
+    s.write(
+        ".clipgen/manifest.json",
+        r#"{"timelineFps":30,"isos":[{"cam":1,"part":1,"file":"cam_a.mp4","duration":4}]}"#,
+    );
+    s.ok(&["import-atem", "show.jsonl", "--media", "."]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(project["sequences"][0]["fps"], "30/1");
+}

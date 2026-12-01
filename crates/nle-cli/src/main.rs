@@ -88,7 +88,9 @@ use cmd::check::cmd_annotation_check;
 use cmd::detect::{DetectArgs, cmd_detect_edits};
 use cmd::export::{ExportOptions, cmd_export};
 use cmd::history::cmd_history;
-use cmd::import::{EdlImport, OtioImport, cmd_import, cmd_import_edl, cmd_import_otio};
+use cmd::import::{
+    AtemImport, EdlImport, OtioImport, cmd_import, cmd_import_atem, cmd_import_edl, cmd_import_otio,
+};
 use cmd::media::{cmd_probe, cmd_trim};
 #[cfg(feature = "tui")]
 use cmd::project::cmd_edit;
@@ -303,6 +305,32 @@ fn main() -> Result<()> {
                 src_offset,
                 maps: map,
                 groups: group,
+                append: *append,
+                track: *track,
+                size: size.as_deref(),
+                force: *force,
+            });
+        }
+        Cmd::ImportAtem {
+            file,
+            media,
+            manifest,
+            map,
+            fps,
+            audio,
+            append,
+            track,
+            size,
+            force,
+        } => {
+            return cmd_import_atem(AtemImport {
+                project: &project,
+                file,
+                media: media.as_deref(),
+                manifest: manifest.as_deref(),
+                maps: map,
+                fps: fps.as_deref(),
+                audio: audio.as_deref(),
                 append: *append,
                 track: *track,
                 size: size.as_deref(),

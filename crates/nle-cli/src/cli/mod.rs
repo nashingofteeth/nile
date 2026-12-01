@@ -431,6 +431,38 @@ pub(crate) enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Import an ATEM switcher-state log (JSON lines)
+    ImportAtem {
+        /// The switcher log (.jsonl)
+        file: PathBuf,
+        /// Directory of media to match source file names against
+        #[arg(long, value_name = "DIR")]
+        media: Option<PathBuf>,
+        /// clipgen manifest.json (ISOs and part lengths)
+        #[arg(long, value_name = "FILE")]
+        manifest: Option<PathBuf>,
+        /// Override a source: NAME=PATH (repeatable)
+        #[arg(long = "map", value_name = "NAME=PATH")]
+        map: Vec<String>,
+        /// Frame rate (default: the manifest's timelineFps)
+        #[arg(long, value_name = "RATE")]
+        fps: Option<String>,
+        /// Programme audio for a new audio track
+        #[arg(long, value_name = "FILE")]
+        audio: Option<PathBuf>,
+        /// Append to the existing project instead of replacing it
+        #[arg(long, conflicts_with = "force")]
+        append: bool,
+        /// Video track to append to (1-based; default: first video track)
+        #[arg(long, value_name = "N", requires = "append")]
+        track: Option<usize>,
+        /// Output size override: WxH (e.g. 1280x720)
+        #[arg(long, value_name = "WxH")]
+        size: Option<String>,
+        /// Overwrite an existing project file
+        #[arg(long)]
+        force: bool,
+    },
     /// Import an OpenTimelineIO (.otio) timeline — e.g. a Kdenlive export
     ImportOtio {
         /// The .otio file

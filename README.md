@@ -519,6 +519,12 @@ nile import-otio sequence.otio
 # --media/--remap/--fps/--size. Kdenlive timewarps import as clip speed.
 nile import-otio extra.otio --append
 # --append is shared by both importers; --force conflicts with it (replace).
+nile import-atem show.jsonl --media ~/footage
+# An ATEM switcher-state log (JSON lines). Camera cuts become one video track,
+# long recordings become numbered parts on one show timeline, and each camera
+# gets one media group. --manifest (or <log dir>/.clipgen/manifest.json)
+# supplies ISOs/part lengths; --map NAME=PATH overrides a source; --audio FILE
+# puts programme sound on a new track. --append/--track/--size work as above.
 # Appending keeps the project's --size and frame rate; a conflicting one is
 # refused. Without a video asset, --size supplies the export canvas.
 nile detect-edits edit.mov [--list]
