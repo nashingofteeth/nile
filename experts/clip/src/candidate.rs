@@ -1,0 +1,397 @@
+//! Deterministic transcript-run selection.
+//!
+//! This slice deliberately has no model. A candidate is a contiguous run of
+//! transcript words that stays close together in time; longer runs win, then
+//! earlier runs, then lower asset ids. A padded window must span at least one
+//! whole frame on the target sequence's grid, so the paste/delete plan always
+//! applies — even when the asset's own rate is higher than the sequence's.
+//! The ordering is total, so the same project and transcript always produce
+//! the same clip plan.
+
+use nle_core::analysis::Transcript;
+use nle_core::time::rational_ser;
+use nle_core::{Asset, Project, Seconds, Word, format_seconds};
+use serde::{Deserialize, Serialize};
+
+use crate::error::Error;
+
+/// One chosen source window and the words that justify it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Candidate {
+    /// Pooled asset the window reads.
+    pub asset: u32,
+    /// The asset's file name, for a human reading the intent.
+    pub asset_name: String,
+    /// Inclusive source start, after padding and clamping.
+    #[serde(with = "rational_ser")]
+    pub start: Seconds,
+    /// Exclusive source end, after padding and clamping.
+    #[serde(with = "rational_ser")]
+    pub end: Seconds,
+    /// Words that form the run, in source order.
+    pub words: Vec<Word>,
+    /// Deterministic rank: the run's word count. `start` then `asset` break
+    /// ties, so a score alone never decides between equal runs.
+    pub score: u64,
+    /// A short one-line explanation for the intent payload.
+    pub rationale: String,
+}
+
+impl Candidate {
+    /// The run's text, joined for a label or title.
+    pub fn label(&self) -> String {
+        self.words
+            .iter()
+            .map(|word| word.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// Whether the padded window floors to at least one whole frame at `fps`.
+    /// A sub-frame window would make `insert` floor the paste to zero frames,
+    /// leaving the following delete to remove material the plan did not mean.
+    pub(crate) fn spans_a_frame(&self, fps: Seconds) -> bool {
+        let Some(frame) = nle_core::frames_to_seconds(1, fps) else {
+            return false;
+        };
+        self.end - self.start >= frame
+    }
+}
+
+/// The rate the plan's paste lands on: the target sequence's, not the asset's.
+///
+/// The plan derives from the source sequence with `fps: None`, so the derived
+/// copy inherits its rate; a project with no sequence is created at the asset's
+/// rate, and a sequence with no rate yet falls back to the asset's. Guarding on
+/// the asset's rate instead would accept a window one high-rate source frame
+/// long that the timeline then floors to zero frames.
+pub(crate) fn timeline_fps(project: &Project, asset: &Asset) -> Option<Seconds> {
+    if project.sequences.is_empty() {
+        return asset.fps();
+    }
+    project.fps.or_else(|| asset.fps())
+}
+
+/// How runs are grouped and padded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelectOptions {
+    /// A gap larger than this starts a new run.
+    pub max_gap: Seconds,
+    /// A run longer than this is split, so a candidate stays a short clip.
+    pub max_span: Seconds,
+    /// Silent head/tail added around the chosen words.
+    pub padding: Seconds,
+}
+
+impl Default for SelectOptions {
+    fn default() -> Self {
+        Self {
+            max_gap: Seconds::new(2, 5),
+            max_span: Seconds::from_integer(4),
+            padding: Seconds::new(1, 4),
+        }
+    }
+}
+
+/// Rank every usable transcript run, best first.
+///
+/// A transcript whose asset is missing, has no picture, has no frame rate, or
+/// has no duration contributes nothing; an empty transcript is skipped. A
+/// padded window shorter than one whole frame on the target sequence's grid is
+/// skipped: its paste would floor to zero frames. The result is deterministic
+/// for a given project, transcript set and options.
+pub fn rank_candidates(
+    project: &Project,
+    transcripts: &[Transcript],
+    options: &SelectOptions,
+) -> Vec<Candidate> {
+    let mut candidates = Vec::new();
+    for transcript in transcripts {
+        let Some(asset) = project
+            .media
+            .iter()
+            .find(|asset| asset.id == transcript.asset)
+        else {
+            continue;
+        };
+        let Some(size) = asset.video_size() else {
+            continue;
+        };
+        if size.0 == 0 || size.1 == 0 {
+            continue;
+        }
+        let Some(duration) = asset.duration() else {
+            continue;
+        };
+        if duration <= Seconds::from_integer(0) {
+            continue;
+        }
+        // A window must floor to at least one whole frame of the *target*
+        // sequence's grid; without a rate there is no grid to prove that on.
+        let Some(fps) = timeline_fps(project, asset) else {
+            continue;
+        };
+        let asset_name = asset
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| asset.path.to_string_lossy().into_owned());
+        for run in runs(&transcript.words, options) {
+            let Some(first) = run.first() else {
+                continue;
+            };
+            let Some(last) = run.last() else {
+                continue;
+            };
+            let mut start = first.start - options.padding;
+            if start < Seconds::from_integer(0) {
+                start = Seconds::from_integer(0);
+            }
+            let mut end = last.end + options.padding;
+            if end > duration {
+                end = duration;
+            }
+            if end <= start {
+                continue;
+            }
+            let span = end - start;
+            let score = run.len() as u64;
+            let rationale = format!(
+                "{} word(s), {}–{} s ({} s)",
+                run.len(),
+                format_seconds(&start),
+                format_seconds(&end),
+                format_seconds(&span)
+            );
+            let candidate = Candidate {
+                asset: asset.id,
+                asset_name: asset_name.clone(),
+                start,
+                end,
+                words: run,
+                score,
+                rationale,
+            };
+            if !candidate.spans_a_frame(fps) {
+                continue;
+            }
+            candidates.push(candidate);
+        }
+    }
+    candidates.sort_by(|a, b| {
+        b.score
+            .cmp(&a.score)
+            .then_with(|| a.start.cmp(&b.start))
+            .then_with(|| a.asset.cmp(&b.asset))
+    });
+    candidates
+}
+
+/// Pick the best candidate, refusing an empty project or transcript set.
+pub fn select_candidate(
+    project: &Project,
+    transcripts: &[Transcript],
+    options: &SelectOptions,
+) -> Result<Candidate, Error> {
+    if transcripts.is_empty() {
+        return Err(Error::NoTranscript);
+    }
+    rank_candidates(project, transcripts, options)
+        .into_iter()
+        .next()
+        .ok_or(Error::NoCandidate)
+}
+
+/// Group sorted words into runs bounded by `max_gap` and `max_span`.
+fn runs(words: &[Word], options: &SelectOptions) -> Vec<Vec<Word>> {
+    let mut sorted: Vec<Word> = words.to_vec();
+    sorted.sort_by(|a, b| {
+        a.start
+            .cmp(&b.start)
+            .then_with(|| a.end.cmp(&b.end))
+            .then_with(|| a.text.cmp(&b.text))
+    });
+    let mut runs: Vec<Vec<Word>> = Vec::new();
+    for word in sorted {
+        if word.end <= word.start || word.text.trim().is_empty() {
+            continue;
+        }
+        let joins = runs.last().and_then(|run| {
+            let first = run.first()?;
+            let last = run.last()?;
+            let gap = if word.start > last.end {
+                word.start - last.end
+            } else {
+                Seconds::from_integer(0)
+            };
+            let span = word.end - first.start;
+            (gap <= options.max_gap && span <= options.max_span).then_some(())
+        });
+        if joins.is_some() {
+            runs.last_mut().expect("the run just matched").push(word);
+        } else {
+            runs.push(vec![word]);
+        }
+    }
+    runs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::media::{RawFormat, RawProbe, RawStream};
+    use nle_core::{Asset, Project};
+
+    fn word(text: &str, start: (i64, i64), end: (i64, i64)) -> Word {
+        Word {
+            text: text.into(),
+            start: Seconds::new(start.0, start.1),
+            end: Seconds::new(end.0, end.1),
+        }
+    }
+
+    fn project() -> Project {
+        let mut project = Project::new();
+        project.media.push(Asset {
+            id: 1,
+            path: "cam_a.mp4".into(),
+            probe: RawProbe {
+                streams: vec![RawStream {
+                    index: 0,
+                    codec_type: Some("video".into()),
+                    width: Some(320),
+                    height: Some(240),
+                    r_frame_rate: Some("30/1".into()),
+                    ..RawStream::default()
+                }],
+                format: RawFormat {
+                    duration: Some("6".into()),
+                    ..RawFormat::default()
+                },
+            },
+        });
+        project
+    }
+
+    #[test]
+    fn the_longest_run_wins_and_the_order_is_stable() {
+        let transcript = Transcript::new(
+            1,
+            vec![
+                word("first", (1, 5), (1, 2)),
+                word("take", (1, 2), (4, 5)),
+                word("second", (11, 5), (5, 2)),
+                word("take", (5, 2), (3, 1)),
+                word("is", (3, 1), (16, 5)),
+                word("better", (16, 5), (4, 1)),
+                word("third", (9, 2), (5, 1)),
+            ],
+        );
+        let ranked = rank_candidates(
+            &project(),
+            std::slice::from_ref(&transcript),
+            &SelectOptions::default(),
+        );
+        assert_eq!(ranked.len(), 3, "{ranked:?}");
+        assert_eq!(ranked[0].label(), "second take is better");
+        assert_eq!(ranked[0].start, Seconds::new(39, 20));
+        assert_eq!(ranked[0].end, Seconds::new(17, 4));
+        assert_eq!(
+            ranked,
+            rank_candidates(&project(), &[transcript], &SelectOptions::default()),
+            "the same inputs rank the same way"
+        );
+        assert_eq!(
+            select_candidate(&project(), &[], &SelectOptions::default())
+                .unwrap_err()
+                .to_string(),
+            "no transcript is stored in the project's analysis state"
+        );
+    }
+
+    #[test]
+    fn equal_word_counts_prefer_the_earlier_run() {
+        // The earlier run covers less than a whole second even after padding;
+        // the later one covers two. Under the old "span first" rank the later
+        // run won, which contradicted SKILL.md's "ties: earlier start".
+        let transcript = Transcript::new(
+            1,
+            vec![
+                word("early", (1, 2), (3, 5)),
+                word("one", (3, 5), (9, 10)),
+                word("late", (3, 1), (7, 2)),
+                word("run", (7, 2), (23, 5)),
+            ],
+        );
+        let ranked = rank_candidates(
+            &project(),
+            std::slice::from_ref(&transcript),
+            &SelectOptions::default(),
+        );
+        assert_eq!(ranked.len(), 2, "{ranked:?}");
+        assert_eq!(ranked[0].label(), "early one");
+        assert_eq!(ranked[1].label(), "late run");
+        assert_eq!(ranked[0].score, ranked[1].score, "the same word count");
+        assert_eq!(
+            select_candidate(&project(), &[transcript], &SelectOptions::default())
+                .expect("a candidate")
+                .label(),
+            "early one"
+        );
+    }
+
+    #[test]
+    fn a_window_shorter_than_one_frame_is_skipped() {
+        let options = SelectOptions {
+            padding: Seconds::from_integer(0),
+            ..SelectOptions::default()
+        };
+        let tiny = Transcript::new(1, vec![word("blink", (0, 1), (1, 1000))]);
+        assert_eq!(
+            select_candidate(&project(), std::slice::from_ref(&tiny), &options)
+                .unwrap_err()
+                .to_string(),
+            "no transcript run covers a pooled video asset"
+        );
+
+        let mixed = Transcript::new(
+            1,
+            vec![
+                word("blink", (0, 1), (1, 1000)),
+                word("spoken", (3, 1), (7, 2)),
+            ],
+        );
+        let ranked = rank_candidates(&project(), std::slice::from_ref(&mixed), &options);
+        assert_eq!(ranked.len(), 1, "{ranked:?}");
+        assert_eq!(ranked[0].label(), "spoken");
+    }
+
+    #[test]
+    fn a_window_shorter_than_one_timeline_frame_is_skipped_at_a_higher_asset_rate() {
+        // One 60 fps source frame is 0.4 of a 24 fps timeline frame. The paste
+        // lands on the sequence's grid, so `insert` would floor it to zero.
+        let options = SelectOptions {
+            padding: Seconds::from_integer(0),
+            ..SelectOptions::default()
+        };
+        let blink = Transcript::new(1, vec![word("blink", (0, 1), (1, 60))]);
+        let slow = mixed_rate_project();
+        assert!(
+            rank_candidates(&slow, std::slice::from_ref(&blink), &options).is_empty(),
+            "a 60 fps asset frame is not a 24 fps timeline frame"
+        );
+
+        // The same window is exactly one frame of a 60 fps timeline.
+        let mut fast = mixed_rate_project();
+        fast.active_sequence_mut().fps = Some(Seconds::new(60, 1));
+        assert_eq!(rank_candidates(&fast, &[blink], &options).len(), 1);
+    }
+
+    /// The transcript's asset runs at 60 fps, but the source sequence is 24.
+    fn mixed_rate_project() -> Project {
+        let mut project = project();
+        project.media[0].probe.streams[0].r_frame_rate = Some("60/1".into());
+        project.active_sequence_mut().fps = Some(Seconds::new(24, 1));
+        project
+    }
+}

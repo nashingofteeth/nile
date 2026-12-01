@@ -748,6 +748,13 @@ shared by the TUI and agents — with no clipgen code present.
   mute state preserved, ids renumbered) and audio-only EDL (empty video track
   plus audio; `--size WxH` supplies the export canvas). Multi-part grouping
   landed in step 3.
+- The clip expert's first vertical slice landed in `experts/clip`: a
+  deterministic transcript-run picker compiles a kit intent (derived 9:16
+  sequence, one pasted clip, crop and a `cam` expectation), a separate human
+  approval runs `nile intent approve`, then the expert applies through the
+  kit, exports a preview job, runs `annotation.check`, and writes
+  `reports/intent-<id>.json` under its workspace. No LLM, CV, select/crop port
+  or ingest yet; the kit gained the read/analysis/job/undo wrappers it needed.
 
 ### Non-goals before the merge
 

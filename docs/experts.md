@@ -77,7 +77,15 @@ the project.
 The context records `Actor::Agent("<name>/<version>")` as the only provenance
 nile sees, tracks the model revision, and exposes `refresh()`/`hello()` to
 re-read `hello` after a conflict. `apply_intent` advances the tracked revision
-from the reply.
+from the reply; `undo` does the same.
+
+Reads the expert needs beside the intents: `show` (`project.show`), `sequences`
+(`sequence.list`) and `media` (`media.list`). Analysis state is
+`add_transcript`, `analysis`, `analysis_record` and `transcripts`. Delivery is
+`annotation_check`, `submit_job` and `job`. All are typed wrappers over the
+same client; none add an approval verb. `spawn_stdio_with` takes an explicit
+`nile` program so a test can point at the workspace binary without mutating
+`NILE_BIN`.
 
 ### Intents
 
@@ -100,6 +108,10 @@ writes through one temp-file rename and returns an `ArtifactRef` with the
 relative path, byte count, and a stable FNV-1a 64 fingerprint (16 hex digits).
 `read` and `verify` use the same checks. Paths must stay relative, may not
 contain `..`, and may not escape through a symlinked directory or final file.
+`ensure_dir_inside(root, dir)` is the shared parent-creation rule: it proves
+the nearest existing ancestor is inside `root` before `create_dir_all`, so a
+symlinked parent cannot create directories outside. The clip expert uses it
+for its deliverable path.
 
 ### Cases
 
