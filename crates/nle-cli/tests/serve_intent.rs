@@ -342,3 +342,55 @@ fn the_cli_lists_reviews_and_applies_one_intent() {
         .count();
     assert_eq!(clips, 3);
 }
+
+#[test]
+fn a_configured_policy_skip_unlocks_apply() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    std::fs::create_dir_all(sandbox.path().join(".nile/p")).unwrap();
+    sandbox.write(
+        ".nile/p/approval.json",
+        r#"{"version":1,"default_required":true,"skip_by":["human","policy"],
+            "policies":[{"id":"nightly","expert":"clip","reason":"read-only review",
+            "created_by":"Human","created_at":0}]}"#,
+    );
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let id = propose(&mut serve, 2, revision);
+    let skipped = call(
+        &mut serve,
+        3,
+        "intent.skip",
+        Some(json!({"id": id, "by": {"Policy": "nightly"}, "reason": "nightly review"})),
+    );
+    assert_eq!(skipped["result"]["state"], "approved", "{skipped}");
+    assert_eq!(skipped["result"]["approval"]["skipped"], true);
+    let applied = call(
+        &mut serve,
+        4,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": revision})),
+    );
+    assert_eq!(applied["result"]["changed"], true, "{applied}");
+}
+
+#[test]
+fn a_policy_free_proposal_applies_without_approval() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    std::fs::create_dir_all(sandbox.path().join(".nile/p")).unwrap();
+    sandbox.write(
+        ".nile/p/approval.json",
+        r#"{"version":1,"default_required":false,"skip_by":["human","policy"],"policies":[]}"#,
+    );
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let id = propose(&mut serve, 2, revision);
+    let applied = call(
+        &mut serve,
+        3,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": revision})),
+    );
+    assert_eq!(applied["result"]["changed"], true, "{applied}");
+}
