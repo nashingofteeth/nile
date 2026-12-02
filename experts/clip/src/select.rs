@@ -170,6 +170,7 @@ pub fn select_words(
         asset_name: source.asset_name.clone(),
         asset_duration: source.asset_duration,
         asset_bytes: source.asset_bytes,
+        asset_modified_ms: source.asset_modified_ms,
         transcript_hash: source.transcript_hash.clone(),
         models: Models {
             miner: if model.is_empty() {
@@ -376,6 +377,7 @@ mod tests {
             asset_name: "cam_a.mp4".into(),
             asset_duration: None,
             asset_bytes: None,
+            asset_modified_ms: None,
             transcript_hash: "t1-0000000000000000".into(),
         }
     }

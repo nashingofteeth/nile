@@ -303,13 +303,16 @@ fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> 
     } else {
         context.project_root().join(&asset.path)
     };
+    let metadata = std::fs::metadata(&asset_path).ok();
     let source = SelectionSource {
         asset: asset.id,
         asset_name,
         asset_duration: asset.duration(),
-        asset_bytes: std::fs::metadata(&asset_path)
-            .ok()
-            .map(|metadata| metadata.len()),
+        asset_bytes: metadata.as_ref().map(|metadata| metadata.len()),
+        asset_modified_ms: metadata
+            .and_then(|metadata| metadata.modified().ok())
+            .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|elapsed| elapsed.as_millis() as u64),
         transcript_hash: transcript.hash(),
     };
     let artifacts = context.artifacts().clone();

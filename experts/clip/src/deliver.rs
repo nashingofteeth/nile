@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::candidate::{Candidate, CandidateSource};
 use crate::error::Error;
-use crate::plan::{ClipPlan, preflight_sequence};
+use crate::plan::{ClipPlan, PLAN_SCHEMA, preflight_sequence};
 
 /// The report artifact's schema.
 pub const REPORT_SCHEMA: &str = "clip.report/1";
@@ -150,10 +150,12 @@ pub fn deliver(
     let checks = context.annotation_check(render_report, Some(sequence), Vec::new())?;
     let candidate = serde_json::from_value::<ClipPlan>(applied.intent.payload.clone())
         .ok()
+        .filter(|plan| plan.schema == PLAN_SCHEMA)
         .map(|plan| plan.candidate);
     let method = match candidate.as_ref().map(|candidate| candidate.source) {
         Some(CandidateSource::Selection) => "mined selection; model-assisted",
-        _ => "deterministic transcript run; no model call",
+        Some(CandidateSource::Deterministic) => "deterministic transcript run; no model call",
+        None => "unknown; intent plan did not parse",
     };
     let report = DeliveryReport {
         schema: REPORT_SCHEMA.into(),

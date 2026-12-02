@@ -319,6 +319,98 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
         String::from_utf8_lossy(&old.stderr)
     );
 
+    // An explicit selection path that does not exist is an error, not a
+    // silent fallback to the deterministic picker.
+    let missing = clipgen(
+        &[
+            "plan",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--selection",
+            "selections/typo.json",
+        ],
+        root,
+    );
+    assert!(!missing.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("no such file"),
+        "{}",
+        String::from_utf8_lossy(&missing.stderr)
+    );
+
+    // A real pre-/2 selection is rejected by schema before deserialization.
+    std::fs::write(
+        root.join("experts/clip/selections/old-minimal.json"),
+        br#"{"schema":"clip.selection/1"}"#,
+    )
+    .expect("write minimal old selection");
+    let old_minimal = clipgen(
+        &[
+            "plan",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--selection",
+            "selections/old-minimal.json",
+        ],
+        root,
+    );
+    assert!(!old_minimal.status.success());
+    assert!(
+        String::from_utf8_lossy(&old_minimal.stderr).contains("unsupported"),
+        "{}",
+        String::from_utf8_lossy(&old_minimal.stderr)
+    );
+
+    // The selection travels through propose/deliver and names itself in the
+    // durable report.
+    let proposed = clipgen(
+        &[
+            "propose",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+        ],
+        root,
+    );
+    assert!(
+        proposed.status.success(),
+        "propose: {}",
+        String::from_utf8_lossy(&proposed.stderr)
+    );
+    let proposed: Value = serde_json::from_slice(&proposed.stdout).expect("proposal json");
+    let intent = proposed["intent"]["id"].as_u64().expect("intent id");
+    show.approve(intent);
+    let delivered = clipgen(
+        &[
+            "deliver",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--intent",
+            &intent.to_string(),
+            "--timeout",
+            "180",
+        ],
+        root,
+    );
+    assert!(
+        delivered.status.success(),
+        "deliver: {}",
+        String::from_utf8_lossy(&delivered.stderr)
+    );
+    let report: Value = serde_json::from_slice(
+        &std::fs::read(root.join(format!("experts/clip/reports/intent-{intent}.json")))
+            .expect("the delivery report"),
+    )
+    .expect("report json");
+    assert_eq!(report["selection"], "mined selection; model-assisted");
+
     // Plan-only tuning flags must not appear (and be silently ignored) on
     // commands that do not use the deterministic picker.
     let rejected = clipgen(
