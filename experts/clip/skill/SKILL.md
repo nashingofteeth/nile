@@ -12,15 +12,16 @@ the kit/protocol loop end to end.
   media; a window shorter than one whole frame on the target sequence is
   skipped.
 - **Preflight**: the sequence the intent reads must already have a frame rate
-  for export, from a base clip added with `nile add` (or an import) or an
-  explicit sequence fps (`nile sequence add NAME --fps RATE`, then
-  `nile sequence use ID`). A pool paste does not set the rate, so a pasted base
-  clip alone is not enough. `plan`/`propose` check the active sequence because
-  they derive from it; `deliver` checks the approved intent's own source
-  sequence, which may not be active. All refuse with `NoBaseRate` ("the
-  sequence has no frame rate; set its fps explicitly (a pasted base clip does
-  not set it)") before the intent is proposed or applied. Without a rate the
-  export fails with the engine's "add a clip first".
+  for export, from a base clip added with `nile add` (or an import), a pool
+  paste of a video clip (the engine adopts the inserted clip's asset rate), or
+  an explicit sequence fps (`nile sequence add NAME --fps RATE`, then
+  `nile sequence use ID`). An audio-only insert still leaves it unset.
+  `plan`/`propose` check the active sequence because they derive from it;
+  `deliver` checks the approved intent's own source sequence, which may not be
+  active. All refuse with `NoBaseRate` ("the sequence has no frame rate; paste
+  a video clip or set its fps explicitly") before the intent is proposed or
+  applied. Without a rate the export fails with the engine's "add a clip
+  first".
 - **Compilation**: derive a 9:16 `cover` sequence from the active sequence,
   delete the base video track (the master sequence ripples the other tracks),
   paste one clip, add a centre 9:16 crop, and attach one `cam` expectation.
