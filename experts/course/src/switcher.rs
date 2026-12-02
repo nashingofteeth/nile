@@ -287,6 +287,34 @@ mod tests {
     }
 
     #[test]
+    fn a_graphic_tail_uses_the_program_length_not_an_iso() {
+        let text = [
+            header(
+                "00:00:00:00",
+                &[
+                    ("Camera 1", "CAM 1 01.mp4", "00:00:00:00"),
+                    ("Camera 2", "CAM 2 01.mp4", "00:00:00:00"),
+                ],
+            ),
+            // Replace the source table with one that also has a graphic.
+            "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"CAM 1 01.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"CAM 2 01.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":2,\"name\":\"Media Player 1\"}]}".to_string(),
+            cut("00:00:01:00", 2, true),
+        ]
+        .join("\n");
+        let manifest = serde_json::json!({
+            "isos": [{"cam": 1, "part": 1, "duration": 5}],
+            "program": {"parts": [{"part": 1, "duration": 6}]}
+        });
+        let lengths = PartLengths {
+            manifest: Some(manifest),
+            ..PartLengths::default()
+        };
+        let summary = summarize_with(&text, Seconds::from_integer(30), &lengths).unwrap();
+        assert_eq!(summary.parts[0].end, Some(Seconds::from_integer(6)));
+        assert_eq!(summary.duration, Seconds::from_integer(6));
+    }
+
+    #[test]
     fn summary_matches_the_import_part_and_cut_rules() {
         let text = [
             header(
