@@ -11,6 +11,7 @@ use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
+use crate::miner::ModelTime;
 
 /// A transcript fixture: one asset file name plus timed words.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,6 +42,86 @@ impl TranscriptFixture {
         serde_json::from_str(&text).map_err(|error| Error::Json {
             path: path.to_path_buf(),
             detail: error.to_string(),
+        })
+    }
+
+    /// Read a clipgen `transcript.jsonl` for one pooled asset.
+    ///
+    /// Each line carries a segment's `start`/`end`/`text` and usually a
+    /// `words` list with `w`/`start`/`end`. The word list is preferred: it is
+    /// the timing selection needs. A line without word timings still seeds as
+    /// one word spanning the segment, so a transcript that only has segments
+    /// is usable rather than silently dropped.
+    pub fn from_jsonl(asset: impl Into<String>, path: &Path) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        struct JsonlLine {
+            #[serde(default)]
+            start: Option<ModelTime>,
+            #[serde(default)]
+            end: Option<ModelTime>,
+            #[serde(default)]
+            text: String,
+            #[serde(default)]
+            words: Vec<JsonlWord>,
+        }
+
+        #[derive(Deserialize)]
+        struct JsonlWord {
+            #[serde(alias = "text")]
+            w: String,
+            #[serde(default)]
+            start: Option<ModelTime>,
+            #[serde(default)]
+            end: Option<ModelTime>,
+        }
+
+        let text = std::fs::read_to_string(path).map_err(|error| Error::Io {
+            path: path.to_path_buf(),
+            detail: error.to_string(),
+        })?;
+        let mut words = Vec::new();
+        let mut skipped = 0_usize;
+        for (index, line) in text.lines().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let parsed: JsonlLine = serde_json::from_str(line).map_err(|error| Error::Json {
+                path: path.to_path_buf(),
+                detail: format!("line {}: {error}", index + 1),
+            })?;
+            if !parsed.words.is_empty() {
+                for word in parsed.words {
+                    match (word.start, word.end) {
+                        (Some(start), Some(end)) if !word.w.trim().is_empty() => {
+                            words.push(Word {
+                                text: word.w.trim().to_string(),
+                                start: start.0,
+                                end: end.0,
+                            });
+                        }
+                        _ => skipped += 1,
+                    }
+                }
+            } else if let (Some(start), Some(end)) = (parsed.start, parsed.end) {
+                if parsed.text.trim().is_empty() {
+                    skipped += 1;
+                } else {
+                    words.push(Word {
+                        text: parsed.text.trim().to_string(),
+                        start: start.0,
+                        end: end.0,
+                    });
+                }
+            } else {
+                skipped += 1;
+            }
+        }
+        if skipped > 0 {
+            eprintln!("warning: skipped {skipped} transcript line(s)/word(s) without usable times");
+        }
+        Ok(Self {
+            asset: asset.into(),
+            words,
         })
     }
 }
@@ -83,4 +164,36 @@ pub fn seed_transcript(
     }
     let hash = context.add_transcript(id, words)?;
     Ok(SeedResult { hash, asset: id })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::Seconds;
+
+    #[test]
+    fn jsonl_prefers_word_times_and_falls_back_to_segment_times() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("transcript.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                r#"{"start":0.9,"end":4.0,"text":"one two","words":[{"w":" one","start":0.9,"end":1.5},{"w":" two","start":1.5,"end":2.0}]}"#,
+                "\n",
+                r#"{"start":10.0,"end":12.0,"text":"segment only"}"#,
+                "\n",
+                r#"{"start":20.0,"text":"no end"}"#,
+                "\n",
+            ),
+        )
+        .expect("write jsonl");
+        let fixture = TranscriptFixture::from_jsonl("cam_a.mp4", &path).expect("parse jsonl");
+        assert_eq!(fixture.asset, "cam_a.mp4");
+        assert_eq!(fixture.words.len(), 3);
+        assert_eq!(fixture.words[0].text, "one");
+        assert_eq!(fixture.words[0].start, Seconds::new(9, 10));
+        assert_eq!(fixture.words[1].text, "two");
+        assert_eq!(fixture.words[2].text, "segment only");
+        assert_eq!(fixture.words[2].start, Seconds::from_integer(10));
+    }
 }

@@ -15,18 +15,32 @@
 mod candidate;
 mod deliver;
 mod error;
+mod miner;
 mod plan;
 mod seed;
+mod select;
+mod transcript;
 
 pub use candidate::{Candidate, SelectOptions, rank_candidates, select_candidate};
 pub use deliver::{
     Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, report_path, wait_for_job,
 };
 pub use error::Error;
+pub use miner::{
+    FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
+};
 pub use plan::{
     ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, plan, preflight, preflight_sequence, propose,
 };
 pub use seed::{SeedResult, TranscriptFixture, seed_transcript};
+pub use select::{
+    Constraints, DEFAULT_PROMPT, SELECTION_SCHEMA, SelectRequest, SelectedClip, SelectedMoment,
+    Selection, finalize, normalize_candidate, pick_transcript, select_words,
+};
+pub use transcript::{
+    Line, Silence, annotate_transcript, annotated, chunk_text, full_quote, silence_inside,
+    transcript_lines,
+};
 
 /// Provenance name nile records: `Agent("clip/<version>")`.
 pub const EXPERT_NAME: &str = "clip";
