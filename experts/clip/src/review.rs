@@ -233,12 +233,13 @@ pub fn review_candidates(
     label: &str,
 ) -> Result<Reviewed, Error> {
     if clips.len() <= options.max_clips || options.max_clips == 0 {
+        let before = clips.len();
         let mut clips = clips;
         if options.max_clips == 0 {
             clips.clear();
         }
         return Ok(Reviewed {
-            before: clips.len(),
+            before,
             clips,
             model: "off".into(),
             note: String::new(),
