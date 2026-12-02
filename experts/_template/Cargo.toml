@@ -1,0 +1,19 @@
+# Standalone on purpose: copy this directory, rename the package/binary,
+# remove the empty [workspace], add it to the root members, then switch
+# `version`/`edition`/deps to workspace inheritance if desired.
+[package]
+name = "template-expert"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "template"
+path = "src/main.rs"
+
+[dependencies]
+nle-core = { path = "../../crates/nle-core" }
+nle-protocol = { path = "../../crates/nle-protocol" }
+nle-expert-kit = { path = "../../crates/nle-expert-kit" }
+
+[workspace]
