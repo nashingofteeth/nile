@@ -63,8 +63,8 @@ pub struct PlanProposal {
 /// A derive inherits the source sequence's rate, and an in-place intent edits
 /// its target's grid, so the sequence an intent addresses must already have a
 /// rate or the eventual export fails with the engine's opaque "add a clip
-/// first". A pool paste does not define the sequence rate (only `nile add` or
-/// an explicit `sequence add --fps` does), so a base clip alone is not proof.
+/// first". A video-clip paste or `nile add` fills it; an audio-only insert
+/// does not, so a rate-less source is still refused.
 pub fn preflight_sequence(project: &Project, sequence: u32) -> Result<(), Error> {
     if project
         .sequence(sequence)
@@ -316,8 +316,8 @@ mod tests {
     use nle_core::media::{RawFormat, RawProbe, RawStream};
     use nle_core::{Asset, Project};
 
-    /// An empty project with one video track and a pasted base clip, but no
-    /// sequence rate: the engine's paste path does not fill it.
+    /// An empty project with one video track and a base clip pasted into it.
+    /// The engine adopts the inserted clip's probed rate.
     fn project_with_pasted_clip() -> Project {
         let mut project = Project::new();
         project.media.push(Asset {
@@ -343,23 +343,25 @@ mod tests {
             .timeline
             .add_track(TrackKind::Video);
         let clip = Clip::new(1, 1, Seconds::new(1, 2), Seconds::new(5, 2));
-        let paste = nle_core::edit::insert_segments_on(&project, 0, 0.0, &[Segment::Clip(clip)])
-            .expect("a paste batch");
-        project = {
-            let mut document = nle_core::Document::new(project);
-            document.apply(paste, 0).expect("apply the base clip");
-            document.project().clone()
-        };
-        project
+        let mut document = nle_core::Document::new(project);
+        let mut register = None;
+        document
+            .edit(
+                &Action::Paste {
+                    track: 0,
+                    at: 0.0,
+                    ripple: true,
+                    segment: Some(Segment::Clip(clip)),
+                },
+                0.0,
+                &mut register,
+            )
+            .expect("paste the base clip");
+        document.project().clone()
     }
 
     fn project_with_video() -> Project {
-        let mut project = project_with_pasted_clip();
-        // `nile add` (not the raw paste above) sets the sequence rate from the
-        // first clip via `Document::set_sequence`. Pin it so this helper models
-        // an imported base clip, not a pasted one.
-        project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
-        project
+        project_with_pasted_clip()
     }
 
     fn project_with_pool_only() -> Project {
@@ -467,21 +469,16 @@ mod tests {
     }
 
     #[test]
-    fn a_pool_pasted_clip_does_not_set_the_sequence_rate() {
-        // The engine's paste path inserts segments only; the rate comes from
-        // `nile add`/an explicit sequence fps. Pin that choice: a pasted base
-        // clip still needs the human to set the rate, so the refusal names it.
+    fn a_pool_pasted_video_clip_sets_the_sequence_rate() {
+        // The engine's paste path adopts the inserted video clip's asset rate,
+        // so a pasted base clip now clears the preflight.
         let project = project_with_pasted_clip();
-        assert!(
-            project.active_sequence().fps.is_none(),
-            "a raw paste must not define the rate"
+        assert_eq!(
+            project.active_sequence().fps,
+            Some(Seconds::from_integer(30)),
+            "a video-clip paste defines the rate"
         );
-        let error = build_plan(&project, candidate()).expect_err("no base rate");
-        assert!(matches!(error, Error::NoBaseRate), "{error:?}");
-        assert!(
-            error.to_string().contains("set its fps explicitly"),
-            "the refusal says the pasted clip is not enough: {error}"
-        );
+        build_plan(&project, candidate()).expect("the rate is set");
     }
 
     #[test]
