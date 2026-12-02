@@ -313,6 +313,56 @@ fn a_range_paste_fills_a_rate_less_sequence() {
 }
 
 #[test]
+fn a_refused_paste_restores_the_rate_it_adopted() {
+    let (mut p, asset) = rate_less_project(Some("30000/1001"));
+    let mut h = History::default();
+    let mut reg = None;
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: f64::NAN,
+            ripple: false,
+            segment: Some(pool_clip(asset)),
+        },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::TooLong(_)), "{err}");
+    assert!(
+        p.fps.is_none(),
+        "the adoption belongs to the refused edit, not the sequence"
+    );
+    assert!(p.timeline.video_track().unwrap().segments.is_empty());
+}
+
+#[test]
+fn a_refused_range_paste_restores_the_rate_it_adopted() {
+    let (mut p, asset) = rate_less_project(Some("30000/1001"));
+    let mut h = History::default();
+    let mut reg = Some(Register::of(&p, pool_clip(asset)));
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::PasteRange {
+            track: 0,
+            at: f64::NAN,
+        },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::TooLong(_)), "{err}");
+    assert!(
+        p.fps.is_none(),
+        "the adoption belongs to the refused edit, not the sequence"
+    );
+    assert!(p.timeline.video_track().unwrap().segments.is_empty());
+}
+
+#[test]
 fn range_delete_and_paste_are_catalog_actions() {
     let mut p = fixture(); // [clip #1][gap][clip #2]
     let mut reg = None;
