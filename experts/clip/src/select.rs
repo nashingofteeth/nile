@@ -72,6 +72,8 @@ impl Default for SelectRequest {
 /// every chunk fails, the error names each failure instead of returning an
 /// empty selection that looks like "nothing good in this show".
 pub fn select_words(
+    asset: u32,
+    asset_name: &str,
     words: &[Word],
     request: &SelectRequest,
     miner: &mut dyn Miner,
@@ -167,6 +169,8 @@ pub fn select_words(
         schema: SELECTION_SCHEMA.into(),
         prompt: request.prompt.clone(),
         prompt_hash: fingerprint(request.prompt.as_bytes()),
+        asset,
+        asset_name: asset_name.to_string(),
         models: Models {
             miner: if model.is_empty() {
                 request.miner_label.clone()
@@ -383,15 +387,18 @@ mod tests {
             }],
         );
         let words = spoken_words();
-        let first = select_words(&words, &request, &mut miner, Some(&store)).expect("a selection");
+        let first = select_words(7, "cam_a.mp4", &words, &request, &mut miner, Some(&store))
+            .expect("a selection");
         assert_eq!(first.clips.len(), 1);
         assert_eq!(miner.calls(), 1);
-        let second = select_words(&words, &request, &mut miner, Some(&store)).expect("a selection");
+        let second = select_words(7, "cam_a.mp4", &words, &request, &mut miner, Some(&store))
+            .expect("a selection");
         assert_eq!(second.clips, first.clips);
         assert_eq!(miner.calls(), 1, "the cached chunk was not mined again");
         let mut fresh = request.clone();
         fresh.use_cache = false;
-        select_words(&words, &fresh, &mut miner, Some(&store)).expect("a fresh selection");
+        select_words(7, "cam_a.mp4", &words, &fresh, &mut miner, Some(&store))
+            .expect("a fresh selection");
         assert_eq!(miner.calls(), 2, "--no-cache forces a model call");
     }
 
@@ -411,8 +418,8 @@ mod tests {
         );
         request.chunk_size = 60;
         request.chunk_overlap = 0;
-        let selection =
-            select_words(&spoken_words(), &request, &mut miner, None).expect("a partial selection");
+        let selection = select_words(7, "cam_a.mp4", &spoken_words(), &request, &mut miner, None)
+            .expect("a partial selection");
         assert!(!selection.failed_chunks.is_empty());
         assert_eq!(selection.clips.len(), 1);
     }
@@ -422,7 +429,7 @@ mod tests {
         let (mut request, mut miner) = scripted(spoken_words(), Vec::new());
         request.chunk_size = 60;
         request.chunk_overlap = 0;
-        let error = select_words(&spoken_words(), &request, &mut miner, None)
+        let error = select_words(7, "cam_a.mp4", &spoken_words(), &request, &mut miner, None)
             .expect_err("all chunks failed");
         assert!(error.to_string().contains("all"), "{error}");
     }

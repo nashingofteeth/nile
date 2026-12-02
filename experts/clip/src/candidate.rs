@@ -81,6 +81,8 @@ pub struct SelectOptions {
     pub max_span: Seconds,
     /// Silent head/tail added around the chosen words.
     pub padding: Seconds,
+    /// Prefer `selections/selection.json` over the deterministic run picker.
+    pub use_selection: bool,
 }
 
 impl Default for SelectOptions {
@@ -89,6 +91,7 @@ impl Default for SelectOptions {
             max_gap: Seconds::new(2, 5),
             max_span: Seconds::from_integer(4),
             padding: Seconds::new(1, 4),
+            use_selection: true,
         }
     }
 }

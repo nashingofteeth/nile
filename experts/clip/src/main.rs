@@ -140,6 +140,9 @@ struct Common {
     /// Silent head/tail around the chosen words
     #[arg(long, value_name = "TIME")]
     padding: Option<String>,
+    /// Ignore `selections/selection.json` and use the deterministic picker
+    #[arg(long)]
+    no_selection: bool,
 }
 
 fn main() {
@@ -235,6 +238,7 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     if let Some(value) = &common.padding {
         options.padding = time(value)?;
     }
+    options.use_selection = !common.no_selection;
     Ok(options)
 }
 
@@ -287,9 +291,23 @@ fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> 
         asset_duration: duration,
     };
 
+    let asset_name = project
+        .media
+        .iter()
+        .find(|asset| asset.id == transcript.asset)
+        .and_then(|asset| asset.path.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| clip_expert::Error::MissingAsset(format!("#{}", transcript.asset)))?;
     let artifacts = context.artifacts().clone();
     let mut miner = build_miner(&command)?;
-    let selection = select_words(&transcript.words, &request, &mut *miner, Some(&artifacts))?;
+    let selection = select_words(
+        transcript.asset,
+        &asset_name,
+        &transcript.words,
+        &request,
+        &mut *miner,
+        Some(&artifacts),
+    )?;
     let path = command
         .output
         .clone()

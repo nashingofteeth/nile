@@ -5,16 +5,18 @@
 //! which owns the model writes and the undo batch.
 
 use nle_core::Expectation;
+use nle_core::analysis::Transcript;
 use nle_core::timeline::{Effect, Segment};
 use nle_core::{
     Action, Anchor, CanvasPreset, Clip, ClipPoint, ExportPreset, Fit, Intent, IntentExpectation,
-    IntentRange, IntentScope, IntentSequence, Project, Seconds, TrackKind,
+    IntentRange, IntentScope, IntentSequence, Project, Seconds, TrackKind, Word,
 };
 use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
 use crate::candidate::{Candidate, SelectOptions, select_candidate, timeline_fps};
 use crate::error::Error;
+use crate::selection::{SelectedClip, Selection};
 
 /// The opaque payload schema carried by an intent.
 pub const PLAN_SCHEMA: &str = "clip.plan/1";
@@ -85,12 +87,111 @@ pub fn preflight(project: &Project) -> Result<(), Error> {
 }
 
 /// Read the project and its transcripts, pick a candidate, and build a plan.
+///
+/// A mined `selections/selection.json` wins over the deterministic picker: it
+/// is the expert's editorial output, while the picker is the no-model fallback.
+/// `SelectOptions::use_selection` (CLI `--no-selection`) forces the fallback.
 pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<ClipPlan, Error> {
     let project = context.show()?;
     preflight(&project)?;
     let transcripts = context.transcripts()?;
-    let candidate = select_candidate(&project, &transcripts, options)?;
+    let selection = if options.use_selection {
+        read_selection(context)?
+    } else {
+        None
+    };
+    let candidate = match selection {
+        Some(selection) => candidate_from_selection(&selection, &project, &transcripts)?,
+        None => select_candidate(&project, &transcripts, options)?,
+    };
     build_plan(&project, candidate)
+}
+
+/// Read the expert's selection, treating an absent file as "no selection".
+fn read_selection(context: &ExpertContext) -> Result<Option<Selection>, Error> {
+    const PATH: &str = "selections/selection.json";
+    let store = context.artifacts();
+    match store.read(PATH) {
+        Ok(bytes) => {
+            let selection = serde_json::from_slice(&bytes).map_err(|error| Error::Json {
+                path: store.root().join(PATH),
+                detail: error.to_string(),
+            })?;
+            Ok(Some(selection))
+        }
+        Err(error) => {
+            let full = store.root().join(PATH);
+            match std::fs::metadata(&full) {
+                Ok(_) => Err(error.into()),
+                Err(meta) if meta.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(meta) => Err(Error::Io {
+                    path: full,
+                    detail: meta.to_string(),
+                }),
+            }
+        }
+    }
+}
+
+/// Turn the first single-span selected clip into a planner candidate.
+///
+/// The planner pastes one source window; a composite needs several edits and
+/// is a later slice, so it is skipped rather than silently truncated. The
+/// asset name is checked against the pooled file so a selection copied from
+/// another project is refused instead of mining the wrong media.
+pub fn candidate_from_selection(
+    selection: &Selection,
+    project: &Project,
+    transcripts: &[Transcript],
+) -> Result<Candidate, Error> {
+    let wanted = std::path::Path::new(&selection.asset_name)
+        .file_name()
+        .ok_or_else(|| Error::MissingAsset(selection.asset_name.clone()))?;
+    let asset = project
+        .media
+        .iter()
+        .find(|asset| asset.id == selection.asset && asset.path.file_name() == Some(wanted))
+        .ok_or_else(|| Error::StaleSelection {
+            name: selection.asset_name.clone(),
+        })?;
+    let transcript = transcripts
+        .iter()
+        .find(|transcript| transcript.asset == asset.id)
+        .ok_or(Error::NoTranscript)?;
+    let clip: &SelectedClip = selection
+        .clips
+        .iter()
+        .find(|clip| !clip.is_composite())
+        .ok_or(Error::NoSelectionCandidate)?;
+    let words: Vec<Word> = transcript
+        .words
+        .iter()
+        .filter(|word| word.end > clip.start && word.start < clip.end)
+        .cloned()
+        .collect();
+    let rationale = if clip.reason.trim().is_empty() {
+        format!("selected: {}", clip.quote)
+    } else {
+        clip.reason.clone()
+    };
+    let rank = selection
+        .clips
+        .iter()
+        .position(|candidate| candidate.id == clip.id)
+        .unwrap_or(0);
+    Ok(Candidate {
+        asset: asset.id,
+        asset_name: asset
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| asset.path.to_string_lossy().into_owned()),
+        start: clip.start,
+        end: clip.end,
+        words,
+        score: (selection.clips.len() - rank) as u64,
+        rationale,
+    })
 }
 
 /// Propose the plan through the kit. The expert may propose, never approve.
@@ -385,6 +486,107 @@ mod tests {
             },
         });
         project
+    }
+
+    fn word(text: &str, start: i64, end: i64) -> Word {
+        Word {
+            text: text.into(),
+            start: Seconds::from_integer(start),
+            end: Seconds::from_integer(end),
+        }
+    }
+
+    fn selected(id: &str, start: i64, end: i64) -> SelectedClip {
+        SelectedClip {
+            id: id.into(),
+            start: Seconds::from_integer(start),
+            end: Seconds::from_integer(end),
+            quote: "quote".into(),
+            reason: "kept".into(),
+            moments: Vec::new(),
+            score: 1.0,
+            approved: false,
+        }
+    }
+
+    fn selection_with(asset_name: &str, clips: Vec<SelectedClip>) -> Selection {
+        Selection {
+            schema: crate::selection::SELECTION_SCHEMA.into(),
+            prompt: "p".into(),
+            prompt_hash: "0".repeat(16),
+            asset: 1,
+            asset_name: asset_name.into(),
+            models: crate::selection::Models {
+                miner: "fixture".into(),
+                reviewer: "off".into(),
+            },
+            cost: None,
+            tokens: None,
+            constraints: crate::selection::Constraints::default(),
+            chunks: 1,
+            failed_chunks: Vec::new(),
+            clips,
+        }
+    }
+
+    #[test]
+    fn a_selection_supplies_the_candidate_and_its_words() {
+        let project = project_with_pool_only();
+        let transcript = Transcript::new(
+            1,
+            vec![
+                word("before", 0, 1),
+                word("inside", 1, 2),
+                word("after", 5, 6),
+            ],
+        );
+        let selection = selection_with("cam_a.mp4", vec![selected("clip_01", 1, 5)]);
+        let candidate =
+            candidate_from_selection(&selection, &project, &[transcript]).expect("a candidate");
+        assert_eq!(candidate.asset, 1);
+        assert_eq!(candidate.start, Seconds::from_integer(1));
+        assert_eq!(candidate.end, Seconds::from_integer(5));
+        assert_eq!(
+            candidate
+                .words
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>(),
+            vec!["inside"],
+            "only words that overlap the window are kept"
+        );
+        assert_eq!(candidate.rationale, "kept");
+    }
+
+    #[test]
+    fn a_composite_or_stale_selection_is_refused_instead_of_truncated() {
+        let project = project_with_pool_only();
+        let transcript = Transcript::new(1, vec![word("inside", 1, 5)]);
+        let mut composite = selected("clip_01", 1, 5);
+        composite.moments = vec![
+            crate::selection::SelectedMoment {
+                start: Seconds::from_integer(1),
+                end: Seconds::from_integer(2),
+                quote: "a".into(),
+            },
+            crate::selection::SelectedMoment {
+                start: Seconds::from_integer(4),
+                end: Seconds::from_integer(5),
+                quote: "b".into(),
+            },
+        ];
+        let error = candidate_from_selection(
+            &selection_with("cam_a.mp4", vec![composite]),
+            &project,
+            std::slice::from_ref(&transcript),
+        )
+        .expect_err("a composite needs several edits");
+        assert!(matches!(error, Error::NoSelectionCandidate), "{error:?}");
+
+        let stale = selection_with("other.mp4", vec![selected("clip_01", 1, 5)]);
+        let error = candidate_from_selection(&stale, &project, &[transcript])
+            .expect_err("a selection copied from another project is stale");
+        assert!(matches!(error, Error::StaleSelection { .. }), "{error:?}");
     }
 
     fn candidate() -> Candidate {

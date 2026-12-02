@@ -141,8 +141,9 @@ approve while the context owns another.
 
 ## Clip selection
 
-`clipgen select` is the model-driven miner; `plan`/`propose` still use the
-deterministic run picker until the review pass lands.
+`clipgen select` is the model-driven miner; `plan`/`propose` read its
+`selections/selection.json` when present and fall back to the deterministic run
+picker only when no selection exists or `--no-selection` is passed.
 
 - The transcript is grouped into whisper-style lines at a 0.8 s pause, then
   annotated with total-second timestamps and `[silence Ns]` marks. Chunks are
@@ -169,9 +170,14 @@ deterministic run picker until the review pass lands.
 - `clipgen seed --jsonl FILE --asset NAME` accepts a clipgen
   `transcript.jsonl`; word timings are preferred, and a segment without words
   seeds as one word spanning the segment.
+- The selection records the pooled asset id and file name. `plan`/`propose`
+  take the first single-span `clip_01`-style candidate, check the asset name
+  against the pool (a copied/stale selection is refused), and reuse its source
+  window and words. A composite is refused with `NoSelectionCandidate` rather
+  than truncated. `--no-selection` forces the deterministic picker.
 
 The reviewer, crop/angle planners, CV and case feedback are the next clip
-slices; `plan`/`propose` do not read `selection.json` yet.
+slices.
 
 ## Clip preflight
 
