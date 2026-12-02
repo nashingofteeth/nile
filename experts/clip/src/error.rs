@@ -64,6 +64,13 @@ pub enum Error {
     /// The project has no sequence to derive from or create a clip in.
     #[error("the project has no sequence")]
     NoSequence,
+    /// The sequence has no frame rate yet, so a derive inherits `None` and the
+    /// intent's export has no grid to render on. A pasted clip does not fill
+    /// the rate (only `nile add` or an explicit sequence fps does).
+    #[error(
+        "the sequence has no frame rate; set its fps explicitly (a pasted base clip does not set it)"
+    )]
+    NoBaseRate,
     /// An output path would leave the expert workspace.
     #[error("output {0} must stay inside the expert workspace")]
     OutsideWorkspace(PathBuf),

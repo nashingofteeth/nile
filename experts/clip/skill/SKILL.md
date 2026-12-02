@@ -11,6 +11,16 @@ the kit/protocol loop end to end.
   (ties: earlier start, lower asset id). Pad the run and clamp it to the pooled
   media; a window shorter than one whole frame on the target sequence is
   skipped.
+- **Preflight**: the sequence the intent reads must already have a frame rate
+  for export, from a base clip added with `nile add` (or an import) or an
+  explicit sequence fps (`nile sequence add NAME --fps RATE`, then
+  `nile sequence use ID`). A pool paste does not set the rate, so a pasted base
+  clip alone is not enough. `plan`/`propose` check the active sequence because
+  they derive from it; `deliver` checks the approved intent's own source
+  sequence, which may not be active. All refuse with `NoBaseRate` ("the
+  sequence has no frame rate; set its fps explicitly (a pasted base clip does
+  not set it)") before the intent is proposed or applied. Without a rate the
+  export fails with the engine's "add a clip first".
 - **Compilation**: derive a 9:16 `cover` sequence from the active sequence,
   delete the base video track (the master sequence ripples the other tracks),
   paste one clip, add a centre 9:16 crop, and attach one `cam` expectation.
@@ -50,11 +60,13 @@ clipgen deliver --project . --intent 1
 nile --project nile.json undo
 ```
 
-Transcript words with `end <= start` or outside the asset are dropped with a
-warning before `analysis.add` (real ASR output often contains a few).
+Invalid transcript words (`end <= start` or outside the asset) are filtered
+with a warning before `analysis.add` (real ASR output often contains a few).
 
 `NILE_BIN` selects the server binary; without it the caller's `nile` on `PATH`
-is used. `clipgen deliver` puts its output and report under
+is used. If the server's `hello` lacks a required expert method, the kit names
+the method and says the binary is probably old — install the current nile or
+set `NILE_BIN` to it. `clipgen deliver` puts its output and report under
 `<project>/experts/clip/`; a path that would escape is refused.
 
 ## Reading the report
