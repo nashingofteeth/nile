@@ -1,21 +1,31 @@
 //! `clipgen`: plan, propose, seed and deliver the clip expert's slice.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use clip_expert::{SelectOptions, TranscriptFixture};
+use clip_expert::{
+    Constraints, DEFAULT_PROMPT, FixtureMiner, Miner, OpencodeMiner, SelectOptions, SelectRequest,
+    Selection, TranscriptFixture, pick_transcript, select_words,
+};
+use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
-use nle_expert_kit::{ExpertContext, Manifest};
+use nle_expert_kit::{ArtifactStore, ExpertContext, Manifest};
+use serde::Deserialize;
 
 #[derive(Parser)]
-#[command(name = "clipgen", version, about = "deterministic social-clip expert")]
+#[command(
+    name = "clipgen",
+    version,
+    about = "social-clip selection and delivery expert"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)] // parsed once at startup; one fat subcommand is fine
 enum Command {
     /// Select a candidate and print the plan without proposing it
     Plan(Common),
@@ -24,15 +34,23 @@ enum Command {
     /// Store a checked-in transcript fixture through analysis.add
     Seed {
         #[command(flatten)]
-        common: Common,
+        session: Session,
         /// Transcript fixture JSON (asset file name + timed words)
+        #[arg(long, value_name = "FILE", conflicts_with = "jsonl")]
+        transcript: Option<PathBuf>,
+        /// clipgen `transcript.jsonl` (show-level lines with words)
         #[arg(long, value_name = "FILE")]
-        transcript: PathBuf,
+        jsonl: Option<PathBuf>,
+        /// Pooled asset the JSONL times belong to (required with --jsonl)
+        #[arg(long, value_name = "NAME", requires = "jsonl")]
+        asset: Option<String>,
     },
+    /// Mine candidates from a stored transcript with a model or a fixture
+    Select(SelectCommand),
     /// Apply an approved intent, export it, check it, and write the report
     Deliver {
         #[command(flatten)]
-        common: Common,
+        session: Session,
         /// The intent id from `clipgen propose`
         #[arg(long)]
         intent: u64,
@@ -46,13 +64,73 @@ enum Command {
 }
 
 #[derive(clap::Args)]
-struct Common {
+struct SelectCommand {
+    #[command(flatten)]
+    session: Session,
+    /// Editorial goal for the miner
+    #[arg(long, value_name = "TEXT")]
+    prompt: Option<String>,
+    /// Keep at most this many candidates
+    #[arg(long, default_value_t = 5)]
+    max_clips: usize,
+    /// Shortest complete clip to aim for
+    #[arg(long, value_name = "TIME")]
+    min_dur: Option<String>,
+    /// Longest single clip before padding
+    #[arg(long, value_name = "TIME")]
+    max_dur: Option<String>,
+    /// Silent head/tail added to each clip
+    #[arg(long, value_name = "TIME")]
+    pad: Option<String>,
+    /// Characters per transcript chunk
+    #[arg(long, default_value_t = 10_000)]
+    chunk_size: usize,
+    /// Characters shared by adjacent chunks
+    #[arg(long, default_value_t = 600)]
+    chunk_overlap: usize,
+    /// `directives.json` distilled from feedback
+    #[arg(long, value_name = "FILE")]
+    directives: Option<PathBuf>,
+    /// `opencode` or `fixture`
+    #[arg(long, default_value = "opencode")]
+    miner: String,
+    /// Recorded replies for `--miner fixture`
+    #[arg(long, value_name = "FILE")]
+    miner_fixture: Option<PathBuf>,
+    /// Provider/model passed to `opencode run`
+    #[arg(long, value_name = "MODEL")]
+    model: Option<String>,
+    /// Deadline for one chunk
+    #[arg(long, default_value_t = 240)]
+    miner_timeout: u64,
+    /// Do not join non-contiguous moments
+    #[arg(long)]
+    no_composite: bool,
+    /// Ignore cached chunk replies
+    #[arg(long)]
+    no_cache: bool,
+    /// Pooled asset whose transcript to mine (file name)
+    #[arg(long, value_name = "NAME")]
+    asset: Option<String>,
+    /// Selection path relative to the expert workspace
+    #[arg(long, value_name = "PATH")]
+    output: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct Session {
     /// Project directory (it must contain nile.json or .nile/config.json)
     #[arg(long, value_name = "DIR")]
     project: PathBuf,
     /// Expert manifest
     #[arg(long, value_name = "FILE", default_value = "experts/clip/expert.json")]
     manifest: PathBuf,
+}
+
+#[derive(clap::Args)]
+struct Common {
+    #[command(flatten)]
+    session: Session,
     /// Longest gap inside one transcript run
     #[arg(long, value_name = "TIME")]
     max_gap: Option<String>,
@@ -78,13 +156,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     match cli.command {
         Command::Plan(common) => {
             let options = options(&common)?;
-            let mut context = open(&common)?;
+            let mut context = open(&common.session)?;
             let plan = clip_expert::plan(&mut context, &options)?;
             println!("{}", serde_json::to_string_pretty(&plan)?);
         }
         Command::Propose(common) => {
             let options = options(&common)?;
-            let mut context = open(&common)?;
+            let mut context = open(&common.session)?;
             let proposal = clip_expert::propose(&mut context, &options)?;
             println!(
                 "{}",
@@ -94,19 +172,39 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }))?
             );
         }
-        Command::Seed { common, transcript } => {
-            let fixture = TranscriptFixture::load(&transcript)?;
-            let mut context = open(&common)?;
+        Command::Seed {
+            session,
+            transcript,
+            jsonl,
+            asset,
+        } => {
+            let fixture = match (transcript, jsonl) {
+                (Some(path), None) => TranscriptFixture::load(&path)?,
+                (None, Some(path)) => {
+                    let asset = asset.ok_or_else(|| {
+                        clip_expert::Error::Invalid("--jsonl needs --asset NAME".into())
+                    })?;
+                    TranscriptFixture::from_jsonl(asset, &path)?
+                }
+                _ => {
+                    return Err(clip_expert::Error::Invalid(
+                        "pass exactly one of --transcript or --jsonl".into(),
+                    )
+                    .into());
+                }
+            };
+            let mut context = open(&session)?;
             let result = clip_expert::seed_transcript(&mut context, &fixture)?;
             println!("{}", serde_json::to_string_pretty(&result)?);
         }
+        Command::Select(command) => run_select(command)?,
         Command::Deliver {
-            common,
+            session,
             intent,
             output,
             timeout,
         } => {
-            let mut context = open(&common)?;
+            let mut context = open(&session)?;
             let delivery =
                 clip_expert::deliver(&mut context, intent, output, Duration::from_secs(timeout))?;
             println!(
@@ -121,9 +219,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn open(common: &Common) -> Result<ExpertContext, Box<dyn std::error::Error>> {
-    let manifest = Manifest::load(&common.manifest)?;
-    Ok(ExpertContext::spawn_stdio(manifest, &common.project)?)
+fn open(session: &Session) -> Result<ExpertContext, Box<dyn std::error::Error>> {
+    let manifest = Manifest::load(&session.manifest)?;
+    Ok(ExpertContext::spawn_stdio(manifest, &session.project)?)
 }
 
 fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>> {
@@ -142,4 +240,193 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
 
 fn time(value: &str) -> Result<Seconds, clip_expert::Error> {
     parse_time(value).map_err(|error| clip_expert::Error::Invalid(error.to_string()))
+}
+
+fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> {
+    if command.chunk_size == 0 || command.chunk_overlap >= command.chunk_size {
+        return Err(clip_expert::Error::Invalid(
+            "--chunk-overlap must be smaller than the non-zero --chunk-size".into(),
+        )
+        .into());
+    }
+    let mut context = open(&command.session)?;
+    let project = context.show()?;
+    let transcripts = context.transcripts()?;
+    let transcript = resolve_transcript(&project, &transcripts, command.asset.as_deref())?;
+    let duration = project
+        .media
+        .iter()
+        .find(|asset| asset.id == transcript.asset)
+        .and_then(|asset| asset.duration());
+
+    let mut constraints = Constraints {
+        max_clips: command.max_clips,
+        composite: !command.no_composite,
+        ..Constraints::default()
+    };
+    if let Some(value) = &command.min_dur {
+        constraints.min_dur = time(value)?;
+    }
+    if let Some(value) = &command.max_dur {
+        constraints.max_dur = time(value)?;
+    }
+    if let Some(value) = &command.pad {
+        constraints.pad = time(value)?;
+    }
+    let request = SelectRequest {
+        prompt: command
+            .prompt
+            .clone()
+            .unwrap_or_else(|| DEFAULT_PROMPT.into()),
+        constraints,
+        directives: load_directives(command.directives.as_deref())?,
+        chunk_size: command.chunk_size,
+        chunk_overlap: command.chunk_overlap,
+        miner_label: miner_label(&command),
+        use_cache: !command.no_cache,
+        asset_duration: duration,
+    };
+
+    let artifacts = context.artifacts().clone();
+    let mut miner = build_miner(&command)?;
+    let selection = select_words(&transcript.words, &request, &mut *miner, Some(&artifacts))?;
+    let path = command
+        .output
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("selections/selection.json"));
+    write_selection(&artifacts, &path, &selection)?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "path": artifacts.root().join(&path).display().to_string(),
+            "selection": selection,
+        }))?
+    );
+    Ok(())
+}
+
+fn build_miner(command: &SelectCommand) -> Result<Box<dyn Miner>, Box<dyn std::error::Error>> {
+    match command.miner.as_str() {
+        "opencode" => Ok(Box::new(OpencodeMiner::new(
+            command.model.clone(),
+            Duration::from_secs(command.miner_timeout),
+        ))),
+        "fixture" => {
+            let path = command.miner_fixture.as_ref().ok_or_else(|| {
+                clip_expert::Error::Invalid("--miner fixture needs --miner-fixture FILE".into())
+            })?;
+            Ok(Box::new(FixtureMiner::load(path)?))
+        }
+        other => Err(clip_expert::Error::Invalid(format!(
+            "--miner must be opencode or fixture (got {other:?})"
+        ))
+        .into()),
+    }
+}
+
+fn miner_label(command: &SelectCommand) -> String {
+    match command.miner.as_str() {
+        "fixture" => format!(
+            "fixture:{}",
+            command
+                .miner_fixture
+                .as_deref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_default()
+        ),
+        _ => format!(
+            "opencode:{}",
+            command.model.as_deref().unwrap_or("configured")
+        ),
+    }
+}
+
+fn resolve_transcript<'a>(
+    project: &nle_core::Project,
+    transcripts: &'a [Transcript],
+    wanted: Option<&str>,
+) -> Result<&'a Transcript, clip_expert::Error> {
+    if let Some(name) = wanted {
+        let wanted = Path::new(name).file_name();
+        let asset = project
+            .media
+            .iter()
+            .find(|asset| asset.path.file_name() == wanted)
+            .ok_or_else(|| clip_expert::Error::MissingAsset(name.to_string()))?;
+        return transcripts
+            .iter()
+            .find(|transcript| transcript.asset == asset.id)
+            .ok_or(clip_expert::Error::NoTranscript);
+    }
+    pick_transcript(transcripts).ok_or(clip_expert::Error::NoTranscript)
+}
+
+#[derive(Deserialize)]
+struct DirectivesFile {
+    #[serde(default)]
+    rules: Vec<Directive>,
+}
+
+#[derive(Deserialize)]
+struct Directive {
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    rule: String,
+}
+
+fn load_directives(path: Option<&Path>) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let Some(path) = path else {
+        return Ok(Vec::new());
+    };
+    let text = std::fs::read_to_string(path).map_err(|error| clip_expert::Error::Io {
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    })?;
+    let file: DirectivesFile =
+        serde_json::from_str(&text).map_err(|error| clip_expert::Error::Json {
+            path: path.to_path_buf(),
+            detail: error.to_string(),
+        })?;
+    Ok(file
+        .rules
+        .into_iter()
+        .filter(|directive| directive.status == "active" && !directive.rule.trim().is_empty())
+        .map(|directive| directive.rule)
+        .collect())
+}
+
+fn write_selection(
+    artifacts: &ArtifactStore,
+    path: &Path,
+    selection: &Selection,
+) -> Result<(), clip_expert::Error> {
+    // Preserve the previous file, like the reference: a fresh mining run must
+    // not silently erase human review state from the last selection.
+    match artifacts.read(path) {
+        Ok(previous) => {
+            let backup = path.with_file_name("selection.previous.json");
+            artifacts.put("previous selection", &backup, &previous)?;
+        }
+        Err(error) => {
+            // Only "absent" means there is nothing to back up; a permission or
+            // symlink failure must surface, not be retried by the later put.
+            let full = artifacts.root().join(path);
+            match std::fs::metadata(&full) {
+                Ok(_) => return Err(error.into()),
+                Err(meta) if meta.kind() == std::io::ErrorKind::NotFound => {}
+                Err(meta) => {
+                    return Err(clip_expert::Error::Io {
+                        path: full,
+                        detail: meta.to_string(),
+                    });
+                }
+            }
+        }
+    }
+    let bytes = serde_json::to_vec_pretty(selection).map_err(|error| {
+        clip_expert::Error::Invalid(format!("serializing the selection: {error}"))
+    })?;
+    artifacts.put("selection", path, &bytes)?;
+    Ok(())
 }

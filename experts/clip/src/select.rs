@@ -1,0 +1,445 @@
+//! Model-driven selection: prompt, chunks, normalization, gates and rank.
+//!
+//! The reference `select.js` is two roles: a **miner** extracts candidates from
+//! transcript chunks, and a **reviewer** ranks/vetoes the pool. This slice
+//! ports the miner half plus every deterministic gate; the reviewer is a later
+//! slice. A deterministic candidate picker remains as the no-model fallback in
+//! [`crate::candidate`].
+//!
+//! Why mine chunks rather than the whole transcript? A long show overflows a
+//! context window; overlapping chunks keep a sentence that straddles a
+//! boundary visible to at least one call. The overlap is why the same moment
+//! can be mined twice, and why [`finalize`] still removes overlap by start
+//! order instead of trusting the model to be unique.
+//!
+//! Model output is untrusted data. Every candidate is snapped to sentence
+//! edges, length-gated, deduped and checked against its own quote. A model
+//! that read `11:44` as `11.44` produces a window whose quote matches nothing;
+//! dropping it is the difference between a clip and a random 11-second shot.
+
+use nle_core::analysis::Transcript;
+use nle_core::{Seconds, Word, format_seconds};
+use nle_expert_kit::{ArtifactStore, fingerprint};
+
+use crate::error::Error;
+use crate::miner::{MineReply, MineRequest, Miner};
+use crate::selection::{
+    Constraints, Models, SELECTION_SCHEMA, SelectedClip, Selection, finalize, normalize_candidate,
+};
+use crate::transcript::{annotate_transcript, chunk_text, transcript_lines};
+
+/// The built-in prompt when the caller does not pass `--prompt`.
+pub const DEFAULT_PROMPT: &str = "Best self-contained highlights: complete tips, stories, and standout moments that make sense on their own";
+
+/// One mining run's inputs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelectRequest {
+    /// Editorial goal (default [`DEFAULT_PROMPT`]).
+    pub prompt: String,
+    /// Duration/cap gates.
+    pub constraints: Constraints,
+    /// Active directives distilled from feedback; authoritative for the miner.
+    pub directives: Vec<String>,
+    /// Characters per prompt chunk.
+    pub chunk_size: usize,
+    /// Characters shared by adjacent chunks.
+    pub chunk_overlap: usize,
+    /// Miner configuration folded into the cache key.
+    pub miner_label: String,
+    /// Whether to reuse a cached chunk reply.
+    pub use_cache: bool,
+    /// Clamp a padded window to the asset's duration.
+    pub asset_duration: Option<Seconds>,
+}
+
+impl Default for SelectRequest {
+    fn default() -> Self {
+        Self {
+            prompt: DEFAULT_PROMPT.into(),
+            constraints: Constraints::default(),
+            directives: Vec::new(),
+            chunk_size: 10_000,
+            chunk_overlap: 600,
+            miner_label: "opencode".into(),
+            use_cache: true,
+            asset_duration: None,
+        }
+    }
+}
+
+/// Mine one transcript, normalize and gate the candidates, and return the
+/// selection. A chunk that fails is recorded and does not sink the others; if
+/// every chunk fails, the error names each failure instead of returning an
+/// empty selection that looks like "nothing good in this show".
+pub fn select_words(
+    words: &[Word],
+    request: &SelectRequest,
+    miner: &mut dyn Miner,
+    cache: Option<&ArtifactStore>,
+) -> Result<Selection, Error> {
+    if request.prompt.trim().is_empty() {
+        return Err(Error::Invalid("--prompt must not be empty".into()));
+    }
+    let lines = transcript_lines(words);
+    if lines.is_empty() {
+        return Err(Error::EmptyTranscript);
+    }
+    let text = annotate_transcript(&lines, Seconds::new(3, 2));
+    let chunks = chunk_text(&text, request.chunk_size, request.chunk_overlap);
+    if chunks.is_empty() {
+        return Err(Error::EmptyTranscript);
+    }
+
+    let mut normalized: Vec<SelectedClip> = Vec::new();
+    let mut failures: Vec<(usize, String)> = Vec::new();
+    let mut model = String::new();
+    let mut cost = 0.0_f64;
+    let mut cost_seen = false;
+    let mut tokens = 0_u64;
+    let mut token_seen = false;
+
+    for (index, chunk) in chunks.iter().enumerate() {
+        let ask = build_ask(request, chunk, index, chunks.len());
+        let key = cache_key(request, &ask);
+        let hit = if request.use_cache {
+            cached(cache, &key)?
+        } else {
+            None
+        };
+        let reply = match hit {
+            Some(reply) => reply,
+            None => match miner.mine(&MineRequest {
+                ask,
+                index,
+                total: chunks.len(),
+            }) {
+                Ok(reply) => {
+                    if let Some(store) = cache
+                        && request.use_cache
+                    {
+                        store_reply(store, &key, &reply)?;
+                    }
+                    reply
+                }
+                Err(error) => {
+                    failures.push((index + 1, error.to_string()));
+                    continue;
+                }
+            },
+        };
+        if model.is_empty() && !reply.model.is_empty() {
+            model = reply.model;
+        }
+        if let Some(value) = reply.cost {
+            cost += value;
+            cost_seen = true;
+        }
+        if let Some(value) = reply.tokens {
+            tokens += value;
+            token_seen = true;
+        }
+        for raw in reply.clips {
+            if let Some(candidate) = normalize_candidate(
+                &raw,
+                &lines,
+                words,
+                request.constraints.min_dur,
+                request.constraints.composite,
+            ) {
+                normalized.push(candidate);
+            }
+        }
+    }
+
+    if failures.len() == chunks.len() {
+        let detail = failures
+            .iter()
+            .map(|(index, detail)| format!("chunk {index}: {detail}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(Error::Mining(format!(
+            "all {} chunk(s) failed: {detail}",
+            chunks.len()
+        )));
+    }
+
+    let mut selection = Selection {
+        schema: SELECTION_SCHEMA.into(),
+        prompt: request.prompt.clone(),
+        prompt_hash: fingerprint(request.prompt.as_bytes()),
+        models: Models {
+            miner: if model.is_empty() {
+                request.miner_label.clone()
+            } else {
+                model
+            },
+            reviewer: "off".into(),
+        },
+        cost: cost_seen.then_some(cost),
+        tokens: token_seen.then_some(tokens),
+        constraints: request.constraints.clone(),
+        chunks: chunks.len(),
+        failed_chunks: failures.iter().map(|(index, _)| *index).collect(),
+        clips: Vec::new(),
+    };
+    selection.clips = finalize(normalized, &request.constraints, request.asset_duration);
+    Ok(selection)
+}
+
+fn build_ask(request: &SelectRequest, chunk: &str, index: usize, total: usize) -> String {
+    let constraints = &request.constraints;
+    let mut parts = vec![
+        "Do not use any tools. Do not read, list, or search any files. Base your answer ONLY on the transcript chunk pasted below.".to_string(),
+        "You select short shareable clips from a live craft-show transcript.".to_string(),
+        format!("SHOW GOAL: {}", request.prompt),
+        format!(
+            "RULES: each clip must OPEN with a clear instruction or complete thought — reject openings like \"And ...\", \"So this is ...\", or a pronoun without antecedent. Each clip must be self-contained (understandable without the rest of the show). Cohesion beats length: a complete 30s idea beats 50s with filler — but use the full {}-{}s when the material sustains it. Silences are marked [silence Ns]: never span one inside a moment — end the moment before it or start the next after it. END each clip at the last ON-TOPIC sentence: cut trailing previews (\"next we'll...\"), fumbling, and off-topic remarks. Keep each quote under 200 characters. Transcript timestamps are TOTAL SECONDS in square brackets (e.g. [704.2]); return start/end in those same seconds — never MM:SS and never decimal minutes.",
+            format_seconds(&constraints.min_dur),
+            format_seconds(&constraints.max_dur)
+        ),
+    ];
+    if !request.directives.is_empty() {
+        parts.push(format!(
+            "SHOW DIRECTIVES (authoritative, distilled from the presenter's feedback):\n{}",
+            request
+                .directives
+                .iter()
+                .map(|rule| format!("- {rule}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
+    if constraints.composite {
+        parts.push(format!(
+            "COMPOSITES: when no single contiguous stretch makes a strong {}-{}s clip, you MAY join 2-4 separate moments into ONE narrative (e.g. the setup of a technique + its payoff, or a question + the answer given later). Each moment must be a complete sentence span of at least 6s, in chronological order, and the joined story must read naturally with no missing context. Express it as one candidate inside `clips`: {{\"moments\":[{{\"start\":number,\"end\":number}},...],\"quote\":string,\"reason\":string}}; the TOTAL of the moments is what must hit {}-{}s. End the LAST moment at its last on-topic sentence; no moment may span a marked [silence] — boundaries sit on either side of it.",
+            format_seconds(&constraints.min_dur),
+            format_seconds(&constraints.max_dur),
+            format_seconds(&constraints.min_dur),
+            format_seconds(&constraints.max_dur)
+        ));
+    }
+    parts.push(
+        "Return ONLY the JSON object, no explanation: {\"clips\":[{\"start\":number,\"end\":number,\"quote\":string,\"reason\":string}]}"
+            .to_string(),
+    );
+    format!(
+        "{}\nTRANSCRIPT CHUNK {}/{}:\n{}",
+        parts.join("\n\n"),
+        index + 1,
+        total,
+        chunk
+    )
+}
+
+fn cache_key(request: &SelectRequest, ask: &str) -> String {
+    let key = format!("{}\n{ask}", request.miner_label);
+    format!("cache/select/{}.json", fingerprint(key.as_bytes()))
+}
+
+fn cached(store: Option<&ArtifactStore>, path: &str) -> Result<Option<MineReply>, Error> {
+    let Some(store) = store else {
+        return Ok(None);
+    };
+    match store.read(path) {
+        Ok(bytes) => {
+            let reply = serde_json::from_slice(&bytes).map_err(|error| Error::Json {
+                path: store.root().join(path),
+                detail: error.to_string(),
+            })?;
+            Ok(Some(reply))
+        }
+        Err(error) => {
+            // A missing file is a cache miss; any other read failure is real
+            // and must not be hidden behind a fresh (paid) model call. Check
+            // metadata (not `Path::exists`, which reports a permission error
+            // as "absent").
+            let full = store.root().join(path);
+            match std::fs::metadata(&full) {
+                Ok(_) => Err(error.into()),
+                Err(meta) if meta.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(meta) => Err(Error::Io {
+                    path: full,
+                    detail: meta.to_string(),
+                }),
+            }
+        }
+    }
+}
+
+fn store_reply(store: &ArtifactStore, path: &str, reply: &MineReply) -> Result<(), Error> {
+    let bytes = serde_json::to_vec(reply)
+        .map_err(|error| Error::Invalid(format!("serializing a cached reply: {error}")))?;
+    store.put("select cache", path, &bytes)?;
+    Ok(())
+}
+
+/// The transcript whose words a selection should mine: the longest one, with
+/// the lowest asset id breaking a tie. A show can pool several transcripts;
+/// the programme/mic take usually has the most words.
+pub fn pick_transcript(transcripts: &[Transcript]) -> Option<&Transcript> {
+    transcripts.iter().max_by(|a, b| {
+        a.words
+            .len()
+            .cmp(&b.words.len())
+            .then_with(|| b.asset.cmp(&a.asset))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::miner::{FixtureMiner, MineReply, RawClip};
+    use crate::selection::SelectedMoment;
+    use nle_expert_kit::ArtifactStore;
+
+    fn word(text: &str, start: i64, end: i64) -> Word {
+        Word {
+            text: text.into(),
+            start: Seconds::from_integer(start),
+            end: Seconds::from_integer(end),
+        }
+    }
+
+    #[test]
+    fn finalize_pads_only_the_outer_composite_edges() {
+        let constraints = Constraints {
+            min_dur: Seconds::from_integer(4),
+            max_dur: Seconds::from_integer(60),
+            pad: Seconds::from_integer(1),
+            ..Constraints::default()
+        };
+        let clip = SelectedClip {
+            id: String::new(),
+            start: Seconds::from_integer(10),
+            end: Seconds::from_integer(40),
+            quote: "q".into(),
+            reason: "r".into(),
+            moments: vec![
+                SelectedMoment {
+                    start: Seconds::from_integer(10),
+                    end: Seconds::from_integer(20),
+                    quote: "a".into(),
+                },
+                SelectedMoment {
+                    start: Seconds::from_integer(30),
+                    end: Seconds::from_integer(40),
+                    quote: "b".into(),
+                },
+            ],
+            score: 0.0,
+            approved: false,
+        };
+        let kept = finalize(vec![clip], &constraints, None);
+        assert_eq!(kept[0].moments[0].start, Seconds::from_integer(9));
+        assert_eq!(kept[0].moments[0].end, Seconds::from_integer(20));
+        assert_eq!(kept[0].moments[1].start, Seconds::from_integer(30));
+        assert_eq!(kept[0].moments[1].end, Seconds::from_integer(41));
+    }
+
+    fn scripted(words: Vec<Word>, chunks: Vec<MineReply>) -> (SelectRequest, FixtureMiner) {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("fixture.json");
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({ "chunks": chunks })).expect("json"),
+        )
+        .expect("write fixture");
+        let request = SelectRequest {
+            constraints: Constraints {
+                max_clips: 2,
+                min_dur: Seconds::from_integer(4),
+                max_dur: Seconds::from_integer(60),
+                pad: Seconds::from_integer(0),
+                composite: false,
+            },
+            chunk_size: 10_000,
+            chunk_overlap: 0,
+            ..SelectRequest::default()
+        };
+        let _ = words;
+        (request, FixtureMiner::load(&path).expect("fixture miner"))
+    }
+
+    fn spoken_words() -> Vec<Word> {
+        (0..20)
+            .map(|i| word(&format!("word{i}"), i * 2, i * 2 + 2))
+            .collect()
+    }
+
+    #[test]
+    fn a_cached_rerun_makes_no_model_call() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let store = ArtifactStore::open(dir.path()).expect("a store");
+        let (request, mut miner) = scripted(
+            spoken_words(),
+            vec![MineReply {
+                clips: vec![RawClip {
+                    start: Some(crate::miner::ModelTime(Seconds::from_integer(0))),
+                    end: Some(crate::miner::ModelTime(Seconds::from_integer(10))),
+                    ..RawClip::default()
+                }],
+                model: "fixture".into(),
+                ..MineReply::default()
+            }],
+        );
+        let words = spoken_words();
+        let first = select_words(&words, &request, &mut miner, Some(&store)).expect("a selection");
+        assert_eq!(first.clips.len(), 1);
+        assert_eq!(miner.calls(), 1);
+        let second = select_words(&words, &request, &mut miner, Some(&store)).expect("a selection");
+        assert_eq!(second.clips, first.clips);
+        assert_eq!(miner.calls(), 1, "the cached chunk was not mined again");
+        let mut fresh = request.clone();
+        fresh.use_cache = false;
+        select_words(&words, &fresh, &mut miner, Some(&store)).expect("a fresh selection");
+        assert_eq!(miner.calls(), 2, "--no-cache forces a model call");
+    }
+
+    #[test]
+    fn a_failed_chunk_is_reported_and_the_others_survive() {
+        let (mut request, mut miner) = scripted(
+            spoken_words(),
+            vec![MineReply {
+                clips: vec![RawClip {
+                    start: Some(crate::miner::ModelTime(Seconds::from_integer(0))),
+                    end: Some(crate::miner::ModelTime(Seconds::from_integer(10))),
+                    ..RawClip::default()
+                }],
+                model: "fixture".into(),
+                ..MineReply::default()
+            }],
+        );
+        request.chunk_size = 60;
+        request.chunk_overlap = 0;
+        let selection =
+            select_words(&spoken_words(), &request, &mut miner, None).expect("a partial selection");
+        assert!(!selection.failed_chunks.is_empty());
+        assert_eq!(selection.clips.len(), 1);
+    }
+
+    #[test]
+    fn every_chunk_failing_is_an_error_not_an_empty_selection() {
+        let (mut request, mut miner) = scripted(spoken_words(), Vec::new());
+        request.chunk_size = 60;
+        request.chunk_overlap = 0;
+        let error = select_words(&spoken_words(), &request, &mut miner, None)
+            .expect_err("all chunks failed");
+        assert!(error.to_string().contains("all"), "{error}");
+    }
+
+    #[test]
+    fn the_longest_transcript_wins_with_the_lowest_asset_breaking_a_tie() {
+        let a = Transcript::new(1, vec![word("one", 0, 1)]);
+        let b = Transcript::new(2, vec![word("one", 0, 1), word("two", 1, 2)]);
+        let c = Transcript::new(3, vec![word("red", 0, 1), word("herring", 1, 2)]);
+        let longest = [a.clone(), b.clone(), c.clone()];
+        assert_eq!(
+            pick_transcript(&longest).map(|t| t.asset),
+            Some(2),
+            "longest wins"
+        );
+        // Two words each: the lower asset id breaks the tie.
+        let tie = [c, b];
+        assert_eq!(pick_transcript(&tie).map(|t| t.asset), Some(2));
+    }
+}

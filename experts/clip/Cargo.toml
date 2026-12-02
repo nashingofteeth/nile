@@ -3,7 +3,7 @@ name = "clip-expert"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The clip expert: deterministic social-clip selection over nile's protocol"
+description = "The clip expert: social-clip selection, mining and delivery over nile's protocol"
 
 [[bin]]
 name = "clipgen"
