@@ -84,7 +84,9 @@ Packed is one read, exact bytes.
   `MAX_INDEX_FRAMES` (96), and any request over `MAX_SAMPLE_FRAMES`
   (100 000) or `MAX_SAMPLE_BYTES` (256 MiB) — **before** the source is
   stat'ed or ffmpeg spawns. `nile analysis analyze` keeps its own budget check
-  for a CLI-level message; it uses the same byte limit.
+  for a CLI-level message; it uses the same byte limit. The constants live in
+  `nle_core::analysis` (re-exported by `nle-ffmpeg::sampling`), so a client
+  that chunks a long source without linking the sampler reads the same cap.
 
 ## Cache
 
