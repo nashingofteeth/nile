@@ -170,11 +170,11 @@ picker only when no selection exists or `--no-selection` is passed.
 - `clipgen seed --jsonl FILE --asset NAME` accepts a clipgen
   `transcript.jsonl`; word timings are preferred, and a segment without words
   seeds as one word spanning the segment.
-- The selection records the pooled asset id/name, its duration and byte
-  length, and the transcript's content address. `plan`/`propose` take the
-  first single-span clip, refuse a selection whose media or transcript changed
-  (`StaleSelection`/`MissingTranscript`), clamp the window to the asset, and
-  reuse its words. A composite is skipped; a selection with only composites
+- The selection records the pooled asset id/name, its duration, byte length
+  and file mtime, and the transcript's content address. `plan`/`propose` take
+  the first single-span clip and refuse a selection whose media metadata or
+  transcript changed (`StaleSelection`/`MissingTranscript`), clamp the window
+  to the asset, and reuse its words. A composite is skipped; a selection with only composites
   fails `NoSelectionCandidate`. `--selection PATH` reads a non-default
   selection; `--no-selection` forces the deterministic picker, whose
   `--max-gap`/`--max-span`/`--padding` flags say "fallback only".

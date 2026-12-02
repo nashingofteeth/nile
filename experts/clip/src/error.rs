@@ -54,6 +54,12 @@ pub enum Error {
         /// The schema found in the file.
         found: String,
     },
+    /// An explicit `--selection` path does not exist.
+    #[error("selection {path}: no such file (use --no-selection for the picker)")]
+    MissingSelection {
+        /// The path the caller asked for.
+        path: std::path::PathBuf,
+    },
     /// A selection names an asset that is not the pooled file it claims.
     #[error("selection asset {name:?} is not pooled, or changed since mining (re-run select)")]
     StaleSelection {

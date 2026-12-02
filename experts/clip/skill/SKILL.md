@@ -13,8 +13,8 @@ for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
   drop overlaps, cap, and write `selections/selection.json`. Chunk replies are
   cached under `cache/select/`; a failed chunk is reported in `failed_chunks`.
   The selection is never pre-approved; `plan`/`propose` read its first
-  single-span clip, refuse changed media/transcript or a composite-only
-  selection, and clamp the window to the asset.
+  single-span clip, refuse changed media metadata/transcript or a
+  composite-only selection, and clamp the window to the asset.
 - **Deterministic fallback** (`clipgen plan`/`propose --no-selection`): read the stored
   transcripts, group words into contiguous runs, and pick the longest run
   (ties: earlier start, lower asset id). Pad the run and clamp it to the pooled

@@ -79,7 +79,7 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         intent.payload["candidate"]["words"][0]["text"],
         Value::String("second".into())
     );
-    assert_eq!(intent.payload["schema"], "clip.plan/1");
+    assert_eq!(intent.payload["schema"], "clip.plan/2");
     let intent_id = intent.id;
     drop(context);
 

@@ -47,7 +47,6 @@ pub struct Candidate {
     /// A short one-line explanation for the intent payload.
     pub rationale: String,
     /// Whether the picker or a mined selection produced this candidate.
-    #[serde(default)]
     pub source: CandidateSource,
 }
 

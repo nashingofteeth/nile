@@ -144,6 +144,9 @@ pub struct Selection {
     /// The asset's byte length when it was mined.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_bytes: Option<u64>,
+    /// The asset file's modification time (unix milliseconds) when mined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_modified_ms: Option<u64>,
     /// Content address of the transcript the words came from.
     pub transcript_hash: String,
     /// Roles/models that produced the clips.
@@ -175,6 +178,8 @@ pub struct SelectionSource {
     pub asset_duration: Option<Seconds>,
     /// The asset's byte length, when it was readable.
     pub asset_bytes: Option<u64>,
+    /// The asset file's modification time (unix milliseconds).
+    pub asset_modified_ms: Option<u64>,
     /// The transcript's content address.
     pub transcript_hash: String,
 }
@@ -652,6 +657,7 @@ mod tests {
             asset_name: "cam_a.mp4".into(),
             asset_duration: None,
             asset_bytes: None,
+            asset_modified_ms: None,
             transcript_hash: "t1-0000000000000000".into(),
             models: Models {
                 miner: "fixture".into(),
