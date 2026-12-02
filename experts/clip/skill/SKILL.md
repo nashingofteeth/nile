@@ -50,6 +50,9 @@ clipgen deliver --project . --intent 1
 nile --project nile.json undo
 ```
 
+Transcript words with `end <= start` or outside the asset are dropped with a
+warning before `analysis.add` (real ASR output often contains a few).
+
 `NILE_BIN` selects the server binary; without it the caller's `nile` on `PATH`
 is used. `clipgen deliver` puts its output and report under
 `<project>/experts/clip/`; a path that would escape is refused.
