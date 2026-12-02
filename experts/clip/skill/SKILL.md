@@ -11,6 +11,12 @@ the kit/protocol loop end to end.
   (ties: earlier start, lower asset id). Pad the run and clamp it to the pooled
   media; a window shorter than one whole frame on the target sequence is
   skipped.
+- **Preflight**: the active sequence must already have a frame rate, from a
+  base clip or an explicit sequence fps. With pooled media on an empty
+  sequence, `plan`, `propose` and `deliver` refuse with `NoBaseRate` ("the
+  project sequence has no frame rate/base clip; add a base clip or set the
+  sequence fps first") before an unapplicable intent is proposed or applied.
+  Add a base clip (or set the sequence fps) first.
 - **Compilation**: derive a 9:16 `cover` sequence from the active sequence,
   delete the base video track (the master sequence ripples the other tracks),
   paste one clip, add a centre 9:16 crop, and attach one `cam` expectation.
@@ -50,11 +56,13 @@ clipgen deliver --project . --intent 1
 nile --project nile.json undo
 ```
 
-Transcript words with `end <= start` or outside the asset are dropped with a
-warning before `analysis.add` (real ASR output often contains a few).
+Invalid transcript words (`end <= start` or outside the asset) are filtered
+with a warning before `analysis.add` (real ASR output often contains a few).
 
 `NILE_BIN` selects the server binary; without it the caller's `nile` on `PATH`
-is used. `clipgen deliver` puts its output and report under
+is used. If the server's `hello` lacks a required expert method, the kit names
+the method and says the binary is probably old — install the current nile or
+set `NILE_BIN` to it. `clipgen deliver` puts its output and report under
 `<project>/experts/clip/`; a path that would escape is refused.
 
 ## Reading the report
