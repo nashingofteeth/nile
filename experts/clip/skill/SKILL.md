@@ -13,7 +13,8 @@ for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
   drop overlaps, cap, and write `selections/selection.json`. Chunk replies are
   cached under `cache/select/`; a failed chunk is reported in `failed_chunks`.
   The selection is never pre-approved; `plan`/`propose` read its first
-  single-span clip and refuse a composite or a stale asset.
+  single-span clip, refuse changed media/transcript or a composite-only
+  selection, and clamp the window to the asset.
 - **Deterministic fallback** (`clipgen plan`/`propose --no-selection`): read the stored
   transcripts, group words into contiguous runs, and pick the longest run
   (ties: earlier start, lower asset id). Pad the run and clamp it to the pooled
@@ -69,7 +70,8 @@ clipgen select --project . --asset cam_a.mp4 --prompt "best self-contained tips"
 
 # 4. Propose; the expert only proposes. It plans from the selection above.
 clipgen propose --project .
-#    Add --no-selection to use the deterministic run picker instead.
+#    Add --selection PATH for a non-default selection, or --no-selection to
+#    use the deterministic run picker instead.
 
 # 5. Human gate (separate command, separate process).
 nile --project nile.json intent approve 1
@@ -99,7 +101,6 @@ the report is evidence, not a gate that hides bad renders.
 
 ## Next slices
 
-Add the cloud review pass, make `propose` plan from `selection.json`, port the
-crop/angle planners and CV evidence, and carry case state (`open`/`addressed`/
-`unresolved`/`dismissed`) over the same kit stores. Keep approval outside the
-expert.
+Add the cloud review pass, port the crop/angle planners and CV evidence, and
+carry case state (`open`/`addressed`/`unresolved`/`dismissed`) over the same kit
+stores. Keep approval outside the expert.
