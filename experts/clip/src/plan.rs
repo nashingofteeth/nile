@@ -553,6 +553,18 @@ mod tests {
         .expect_err("a size change is stale");
         assert!(matches!(error, Error::StaleSelection { .. }), "{error:?}");
 
+        let mut changed_mtime = selection_with("cam_a.mp4", vec![selected("clip_01", 1, 5)]);
+        changed_mtime.transcript_hash = transcript.hash();
+        changed_mtime.asset_modified_ms = Some(1);
+        let error = candidate_from_selection(
+            &changed_mtime,
+            &project,
+            std::path::Path::new("."),
+            std::slice::from_ref(&transcript),
+        )
+        .expect_err("an mtime change is stale");
+        assert!(matches!(error, Error::StaleSelection { .. }), "{error:?}");
+
         let mut changed_transcript = selection_with("cam_a.mp4", vec![selected("clip_01", 1, 5)]);
         changed_transcript.transcript_hash = "t1-0000000000000001".into();
         let error = candidate_from_selection(

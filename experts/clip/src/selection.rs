@@ -16,7 +16,7 @@ use crate::transcript::{
 };
 
 /// The payload schema of a selection file.
-pub const SELECTION_SCHEMA: &str = "clip.selection/2";
+pub const SELECTION_SCHEMA: &str = "clip.selection/3";
 
 /// Selection constraints, mirroring clipgen's `--max-clips`/duration flags.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -136,9 +136,9 @@ pub struct Selection {
     pub prompt_hash: String,
     /// Pooled asset the source times belong to.
     pub asset: u32,
-    /// The asset's file name; a selection copied to another project is stale.
+    /// The asset's file name; checked with the metadata below.
     pub asset_name: String,
-    /// The asset's duration when it was mined; a same-name replacement is stale.
+    /// The asset's duration when it was mined.
     #[serde(default, with = "rational_ser::opt")]
     pub asset_duration: Option<Seconds>,
     /// The asset's byte length when it was mined.

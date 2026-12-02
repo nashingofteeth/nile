@@ -20,7 +20,7 @@ use crate::error::Error;
 use crate::plan::{ClipPlan, PLAN_SCHEMA, preflight_sequence};
 
 /// The report artifact's schema.
-pub const REPORT_SCHEMA: &str = "clip.report/1";
+pub const REPORT_SCHEMA: &str = "clip.report/2";
 
 /// One completed delivery, from applied intent to retained report.
 #[derive(Debug, Clone)]
@@ -152,11 +152,7 @@ pub fn deliver(
         .ok()
         .filter(|plan| plan.schema == PLAN_SCHEMA)
         .map(|plan| plan.candidate);
-    let method = match candidate.as_ref().map(|candidate| candidate.source) {
-        Some(CandidateSource::Selection) => "mined selection; model-assisted",
-        Some(CandidateSource::Deterministic) => "deterministic transcript run; no model call",
-        None => "unknown; intent plan did not parse",
-    };
+    let method = selection_label(candidate.as_ref());
     let report = DeliveryReport {
         schema: REPORT_SCHEMA.into(),
         expert: crate::EXPERT_NAME.into(),
@@ -260,9 +256,37 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Human-facing provenance for the report; `None` means the payload did not
+/// parse (an old or malformed plan), not "deterministic".
+fn selection_label(candidate: Option<&Candidate>) -> &'static str {
+    match candidate.map(|candidate| candidate.source) {
+        Some(CandidateSource::Selection) => "mined selection; model-assisted",
+        Some(CandidateSource::Deterministic) => "deterministic transcript run; no model call",
+        None => "unknown; intent plan did not parse",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unparseable_plan_is_labelled_unknown_not_deterministic() {
+        assert_eq!(selection_label(None), "unknown; intent plan did not parse");
+        assert_eq!(
+            selection_label(Some(&Candidate {
+                asset: 1,
+                asset_name: "cam_a.mp4".into(),
+                start: nle_core::Seconds::from_integer(0),
+                end: nle_core::Seconds::from_integer(1),
+                words: Vec::new(),
+                score: 0,
+                rationale: "r".into(),
+                source: CandidateSource::Deterministic,
+            })),
+            "deterministic transcript run; no model call"
+        );
+    }
 
     #[test]
     fn output_paths_cannot_escape_the_workspace() {
