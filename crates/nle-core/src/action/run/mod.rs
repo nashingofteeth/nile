@@ -124,31 +124,47 @@ pub fn run_action(
                     .ok_or(EditError::RegisterEmpty)?
                     .resolve(project)?,
             };
-            let batch = if *ripple {
-                let mut batch = edit::paste_ripple_on(project, *track, &seg, *at)?;
-                // The base video track is the master sequence: inserting
-                // there shifts the other tracks by the inserted span, so a
-                // separate audio/overlay track does not fall out of sync.
-                // Inserts on an overlay/audio track stay local (layering a
-                // clip at 0 must not push the base right).
-                if is_base_video_track(project, *track) && !matches!(seg, Segment::Transition(_)) {
-                    // The base batch already took ids from the project
-                    // counter; start the sync above them so no two tracks
-                    // share a split-half id.
-                    let mut next = next_id_after(project, &batch)?;
-                    batch.ops.extend(edit::ripple_other_tracks(
-                        project,
-                        *track,
-                        *at,
-                        seg.duration(),
-                        &mut next,
-                    )?);
-                }
-                batch
-            } else {
-                edit::paste_on(project, *track, &seg, *at)?
-            };
-            apply(project, history, batch, from)
+            // A pool/register paste is the TUI's insert path: when the target
+            // sequence has no grid, the inserted video clip supplies it (an
+            // audio-track insert or a gap does not). Adopt it *before* the
+            // edit so the batch, the clamp and the history snapshot all use the
+            // same grid; a refused paste restores the old rate.
+            let out = apply_adopting_fps(
+                project,
+                history,
+                *track,
+                std::slice::from_ref(&seg),
+                from,
+                |project| {
+                    if *ripple {
+                        let mut batch = edit::paste_ripple_on(project, *track, &seg, *at)?;
+                        // The base video track is the master sequence: inserting
+                        // there shifts the other tracks by the inserted span, so a
+                        // separate audio/overlay track does not fall out of sync.
+                        // Inserts on an overlay/audio track stay local (layering a
+                        // clip at 0 must not push the base right).
+                        if is_base_video_track(project, *track)
+                            && !matches!(seg, Segment::Transition(_))
+                        {
+                            // The base batch already took ids from the project
+                            // counter; start the sync above them so no two tracks
+                            // share a split-half id.
+                            let mut next = next_id_after(project, &batch)?;
+                            batch.ops.extend(edit::ripple_other_tracks(
+                                project,
+                                *track,
+                                *at,
+                                seg.duration(),
+                                &mut next,
+                            )?);
+                        }
+                        Ok(batch)
+                    } else {
+                        edit::paste_on(project, *track, &seg, *at)
+                    }
+                },
+            )?;
+            Ok(out)
         }
         Action::DeleteRange { track, start, end } => {
             let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
@@ -181,19 +197,25 @@ pub fn run_action(
                 return Err(EditError::RegisterEmpty);
             }
             let segments = register.resolve_range(project)?;
-            let mut batch = edit::insert_segments_on(project, *track, *at, &segments)?;
-            if is_base_video_track(project, *track) {
-                let dur = segments
-                    .iter()
-                    .fold(Seconds::from_integer(0), |acc, s| acc + s.duration());
-                // The range insert already took ids from the project counter;
-                // start the sync above them (see the Paste branch).
-                let mut next = next_id_after(project, &batch)?;
-                batch.ops.extend(edit::ripple_other_tracks(
-                    project, *track, *at, dur, &mut next,
-                )?);
-            }
-            let mut out = apply(project, history, batch, from)?;
+            // Range pastes share the paste rule: the first inserted video clip
+            // fills a rate-less sequence before the landing frame is read and
+            // before the batch is clamped/recorded.
+            let mut out =
+                apply_adopting_fps(project, history, *track, &segments, from, |project| {
+                    let mut batch = edit::insert_segments_on(project, *track, *at, &segments)?;
+                    if is_base_video_track(project, *track) {
+                        let dur = segments
+                            .iter()
+                            .fold(Seconds::from_integer(0), |acc, s| acc + s.duration());
+                        // The range insert already took ids from the project counter;
+                        // start the sync above them (see the Paste branch).
+                        let mut next = next_id_after(project, &batch)?;
+                        batch.ops.extend(edit::ripple_other_tracks(
+                            project, *track, *at, dur, &mut next,
+                        )?);
+                    }
+                    Ok(batch)
+                })?;
             out.playhead = Some(frame_of(project.fps.as_ref(), *at));
             Ok(out)
         }
@@ -321,4 +343,29 @@ pub(super) fn apply(
         changed: true,
         playhead: None,
     })
+}
+
+/// Adopt the inserted material's rate first, then build and apply the paste.
+///
+/// The adoption must precede the edit: `History::apply` clamps and snapshots
+/// the track, so a clip recorded against a rate-less grid would be clamped
+/// again by the next `Document::save`, changing the live timeline outside the
+/// undo stack and making undo refuse. `build` takes `&Project` so the caller's
+/// batch planner sees the adopted grid too. A refused edit (or batch) restores
+/// the previous rate, so a failed paste leaves the sequence unchanged.
+fn apply_adopting_fps(
+    project: &mut Project,
+    history: &mut History,
+    track: usize,
+    segments: &[Segment],
+    from: f64,
+    build: impl FnOnce(&Project) -> Result<edit::Batch, EditError>,
+) -> Result<Outcome, EditError> {
+    let previous = project.fps;
+    project.adopt_inserted_fps(track, segments);
+    let result = build(project).and_then(|batch| apply(project, history, batch, from));
+    if result.is_err() {
+        project.fps = previous;
+    }
+    result
 }

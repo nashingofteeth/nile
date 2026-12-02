@@ -127,6 +127,241 @@ fn a_clip_addressed_action_finds_its_own_track() {
         "the audio-track clip was retimed"
     );
 }
+/// A rate-less project with one pooled video asset. `rate` is the probe's
+/// `r_frame_rate`; `None` models a video stream with no reported rate.
+fn rate_less_project(rate: Option<&str>) -> (Project, u32) {
+    let mut p = Project::new();
+    let mut probe = probe_report("10");
+    probe.streams[0].r_frame_rate = rate.map(str::to_string);
+    let (asset, _) = p
+        .add_asset("/media/pooled.mp4".into(), probe)
+        .expect("asset");
+    (p, asset)
+}
+
+/// A one-second clipboard/pool clip for `asset`.
+fn pool_clip(asset: u32) -> Segment {
+    Segment::Clip(Clip {
+        id: 0,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })
+}
+
+/// A pooled audio-only file (no video stream, so no probed rate).
+fn add_audio_only(p: &mut Project) -> u32 {
+    let mut probe = probe_report("10");
+    probe
+        .streams
+        .retain(|stream| stream.codec_type.as_deref() == Some("audio"));
+    let (asset, _) = p
+        .add_asset("/media/voice.m4a".into(), probe)
+        .expect("asset");
+    asset
+}
+
+#[test]
+fn pasting_a_video_clip_fills_a_rate_less_sequence_exactly() {
+    let (mut p, asset) = rate_less_project(Some("30000/1001"));
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: Some(pool_clip(asset)),
+        },
+        0.0,
+    )
+    .unwrap();
+    assert_eq!(
+        p.fps,
+        Some(Seconds::new(30000, 1001)),
+        "the inserted clip's probed rational, not an f64 approximation"
+    );
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 1);
+}
+
+#[test]
+fn pasting_a_video_clip_keeps_an_existing_sequence_rate() {
+    let (mut p, asset) = rate_less_project(Some("30000/1001"));
+    p.fps = Some(Seconds::from_integer(24));
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: false,
+            segment: Some(pool_clip(asset)),
+        },
+        0.0,
+    )
+    .unwrap();
+    assert_eq!(p.fps, Some(Seconds::from_integer(24)));
+}
+
+#[test]
+fn pasting_a_clip_without_a_probed_rate_leaves_the_sequence_rate_less() {
+    let (mut p, asset) = rate_less_project(None);
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: Some(pool_clip(asset)),
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(p.fps.is_none(), "no rate is guessed for a rate-less asset");
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 1);
+}
+
+#[test]
+fn pasting_a_gap_leaves_the_sequence_rate_less() {
+    let mut p = Project::new();
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: Some(Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            })),
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(p.fps.is_none(), "empty space defines no grid");
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 1);
+}
+
+#[test]
+fn pasting_audio_only_material_leaves_the_sequence_rate_less() {
+    let mut p = Project::new();
+    let asset = add_audio_only(&mut p);
+    let audio = p.timeline.add_track(TrackKind::Audio);
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: audio,
+            at: 0.0,
+            ripple: true,
+            segment: Some(pool_clip(asset)),
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(
+        p.fps.is_none(),
+        "an audio-track insert does not define the video grid"
+    );
+    assert_eq!(p.timeline.track(audio).unwrap().segments.len(), 1);
+}
+
+#[test]
+fn a_range_paste_fills_a_rate_less_sequence() {
+    let mut p = fixture();
+    let mut reg = None;
+    run(
+        &mut p,
+        &mut reg,
+        &Action::YankRange {
+            track: 0,
+            start: 1,
+            end: 1,
+        },
+    )
+    .unwrap();
+    let id = p.add_sequence("Rate-less", None, None).unwrap();
+    p.select_sequence(id).unwrap();
+    let mut h = History::default();
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::PasteRange { track: 0, at: 0.0 },
+        0.0,
+    )
+    .unwrap();
+    assert_eq!(p.fps, Some(Seconds::from_integer(30)));
+}
+
+#[test]
+fn a_refused_paste_restores_the_rate_it_adopted() {
+    let (mut p, asset) = rate_less_project(Some("30000/1001"));
+    let mut h = History::default();
+    let mut reg = None;
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: f64::NAN,
+            ripple: false,
+            segment: Some(pool_clip(asset)),
+        },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::TooLong(_)), "{err}");
+    assert!(
+        p.fps.is_none(),
+        "the adoption belongs to the refused edit, not the sequence"
+    );
+    assert!(p.timeline.video_track().unwrap().segments.is_empty());
+}
+
+#[test]
+fn a_refused_range_paste_restores_the_rate_it_adopted() {
+    let (mut p, asset) = rate_less_project(Some("30000/1001"));
+    let mut h = History::default();
+    let mut reg = Some(Register::of(&p, pool_clip(asset)));
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::PasteRange {
+            track: 0,
+            at: f64::NAN,
+        },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::TooLong(_)), "{err}");
+    assert!(
+        p.fps.is_none(),
+        "the adoption belongs to the refused edit, not the sequence"
+    );
+    assert!(p.timeline.video_track().unwrap().segments.is_empty());
+}
+
 #[test]
 fn range_delete_and_paste_are_catalog_actions() {
     let mut p = fixture(); // [clip #1][gap][clip #2]

@@ -244,3 +244,97 @@ fn a_rebuild_bumps_the_revision_once() {
     let (doc, _) = Document::rebuild(Project::new());
     assert_eq!(doc.revision(), 1);
 }
+
+/// A rate-less document with one pooled 30000/1001 video asset.
+fn rate_less_document() -> (Document, u32) {
+    let mut p = Project::new();
+    let mut probe = probe("10");
+    probe.streams[0].r_frame_rate = Some("30000/1001".into());
+    let (asset, _) = p
+        .add_asset("/media/pooled.mp4".into(), probe)
+        .expect("asset");
+    (Document::new(p), asset)
+}
+
+/// A one-second clipboard/pool clip for `asset`.
+fn one_second_clip(asset: u32) -> Segment {
+    Segment::Clip(Clip {
+        id: 0,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })
+}
+
+/// `1 s` at `30000/1001` is 30 frames (1.001 s), so the adopted grid changes
+/// the clip. The paste must record that clamped clip in history; if the rate
+/// is adopted only afterwards, `save` re-clamps outside the stack and undo
+/// refuses. Covers the pool-insert shape (an explicit segment).
+#[test]
+fn a_pasted_clip_undoes_after_save_on_an_adopted_grid() {
+    let (mut doc, asset) = rate_less_document();
+    let mut register = None;
+    doc.edit(
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: Some(one_second_clip(asset)),
+        },
+        0.0,
+        &mut register,
+    )
+    .unwrap();
+    assert_eq!(doc.fps, Some(Seconds::new(30000, 1001)));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.undo().unwrap();
+    assert!(doc.timeline.video_track().unwrap().segments.is_empty());
+}
+
+/// The same invariant through the yank register (`segment: None`), the path
+/// `:paste` and the TUI take.
+#[test]
+fn a_register_paste_undoes_after_save_on_an_adopted_grid() {
+    let (mut doc, asset) = rate_less_document();
+    let mut register = Some(Register::of(&doc.project, one_second_clip(asset)));
+    doc.edit(
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: None,
+        },
+        0.0,
+        &mut register,
+    )
+    .unwrap();
+    assert_eq!(doc.fps, Some(Seconds::new(30000, 1001)));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.undo().unwrap();
+    assert!(doc.timeline.video_track().unwrap().segments.is_empty());
+}
+
+/// And through the visual range paste, which plans with `insert_segments_on`.
+#[test]
+fn a_range_paste_undoes_after_save_on_an_adopted_grid() {
+    let (mut doc, asset) = rate_less_document();
+    let mut register = Some(Register::of_range(&doc.project, &[one_second_clip(asset)]));
+    doc.edit(
+        &Action::PasteRange { track: 0, at: 0.0 },
+        0.0,
+        &mut register,
+    )
+    .unwrap();
+    assert_eq!(doc.fps, Some(Seconds::new(30000, 1001)));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.undo().unwrap();
+    assert!(doc.timeline.video_track().unwrap().segments.is_empty());
+}

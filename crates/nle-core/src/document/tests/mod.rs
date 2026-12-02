@@ -1,5 +1,5 @@
 use super::*;
-use crate::action::Action;
+use crate::action::{Action, Register};
 use crate::edit::EditError;
 use crate::media::{RawFormat, RawProbe, RawStream};
 use crate::time::Seconds;
