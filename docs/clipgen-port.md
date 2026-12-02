@@ -1,14 +1,30 @@
 # Clipgen port handoff
 
-Status: **tabled for now**. The engine is ready; this note is for the agent
-working on the other device (`muta`) when the `clip-generator` port resumes.
-It records the surface to build against, the gaps, and the decisions that
-should be made before writing a second engine.
+Status: **active in the monorepo**. The foundation is merged; the clip and
+course experts live in `experts/` and use `crates/nle-expert-kit`. This note
+starts with the current architecture, then keeps the historical protocol
+handoff for the surface the port builds against.
 
-Baseline: `main` after the pre-port slices (ATEM import, analysis wire, crop
-easing) — project **24** / history **28**. The clipgen side is `e590b41`; the
-local checkout is `e1c02d0`, but `clipgen/edl.js` is unchanged between them.
-Check the current tree and `git log` before relying on a hash.
+Current architecture:
+
+- `nile` is tool-only: project, sequences, exact time, media, analysis,
+  actions, history, intents/approval, jobs/reports, protocol, TUI/CLI/MCP.
+- `nle-expert-kit` owns the manifest/capability check, connected context,
+  intent drafts, artifact/case stores and the fake server; experts are clients.
+- `experts/clip` (binary `clipgen`) and `experts/course` (binary `course`) own
+  taste/workflow and write only `experts/<name>/` plus nile analysis state via
+  the protocol.
+- Intents live in `.nile/<stem>/intents/`; approval policy in
+  `.nile/<stem>/approval.json`; approve/skip stay human/local and out of MCP.
+- The real-show material is `~/261014_Carnation` (46 min, 8 cams,
+  `.clipgen` manifest/transcript/selection). Course ingest is ISO/group based;
+  the `.drp` switcher edit is optional.
+
+Baseline: `main` at `48d3901` (expert foundation + follow-ups) — project
+**24** / history **28**, protocol **5**, render report **2**, analysis sidecar
+**4**, product **2**, job **1**. Clipgen reference is `e590b41`; the local
+checkout is `e1c02d0`, and `clipgen/edl.js` is unchanged between them. Check
+`git log`/`scripts/version-check.sh` before relying on a hash.
 
 ## 1. Ground rules
 
