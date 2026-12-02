@@ -21,6 +21,7 @@ mod deliver;
 mod error;
 mod miner;
 mod plan;
+mod preflight;
 mod review;
 mod seed;
 mod select;
@@ -30,6 +31,7 @@ mod transcript;
 
 pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
 pub use crop::{CropChoice, CropWindow, Face, crop_keys, pick_crop_x};
+pub use crop_plan::CropProvenance;
 pub use deliver::{
     Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, report_path, wait_for_job,
 };
