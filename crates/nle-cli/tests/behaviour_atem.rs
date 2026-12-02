@@ -379,3 +379,129 @@ fn import_atem_refuses_an_overflowing_manifest_tail_without_panicking() {
     );
     assert!(!s.file(P).exists(), "no project was written");
 }
+
+#[test]
+fn import_atem_turns_program_graphics_into_timed_gaps() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"cam_b.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":2,\"name\":\"Media Player 1\",\"startTimecode\":\"00:00:00:00\"}]}\n\
+         {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":2,\"onAir\":true}]}\n\
+         {\"masterTimecode\":\"00:00:02:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}]}\n\
+         {\"masterTimecode\":\"00:00:03:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":false}]}\n",
+    );
+    let out = s.run(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("imported as a gap"), "{text}");
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(segments.len(), 3, "clip, gap, clip: {segments:?}");
+    assert!(segments[1].get("Gap").is_some(), "{segments:?}");
+    assert_eq!(project["groups"].as_array().unwrap().len(), 1);
+    s.ok(&["export", "-o", "gaps.mp4"]);
+    assert_eq!(s.frame_count("gaps.mp4"), 90, "the graphic keeps its 1 s");
+}
+
+#[test]
+fn import_atem_closes_an_open_graphic_tail_from_the_manifest() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"cam_b.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":2,\"name\":\"Media Player 1\"}]}\n\
+         {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":2,\"onAir\":true}]}\n",
+    );
+    s.write(
+        "manifest.json",
+        r#"{"timelineFps":30,"program":{"parts":[{"part":1,"duration":6}]}}"#,
+    );
+    let out = s.run(&[
+        "import-atem",
+        "show.jsonl",
+        "--manifest",
+        "manifest.json",
+        "--media",
+        ".",
+        "--fps",
+        "30",
+    ]);
+    let text = merged(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("imported as a gap"), "{text}");
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(segments.len(), 2, "{segments:?}");
+    assert!(segments[1].get("Gap").is_some(), "{segments:?}");
+    s.ok(&["export", "-o", "open-graphic.mp4"]);
+    assert_eq!(
+        s.frame_count("open-graphic.mp4"),
+        180,
+        "the open graphic closes at 6 s"
+    );
+}
+
+#[test]
+fn import_atem_prefers_the_program_part_length_for_an_open_graphic() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"cam_b.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":2,\"name\":\"Media Player 1\"}]}\n\
+         {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":2,\"onAir\":true}]}\n",
+    );
+    s.write(
+        "manifest.json",
+        r#"{"timelineFps":30,"isos":[{"cam":1,"part":1,"duration":5}],"program":{"parts":[{"part":1,"duration":6}]}}"#,
+    );
+    s.ok(&[
+        "import-atem",
+        "show.jsonl",
+        "--manifest",
+        "manifest.json",
+        "--media",
+        ".",
+        "--fps",
+        "30",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(segments.len(), 2);
+    s.ok(&["export", "-o", "program-length.mp4"]);
+    assert_eq!(
+        s.frame_count("program-length.mp4"),
+        180,
+        "the program part, not the 5 s ISO"
+    );
+}
+
+#[test]
+fn import_atem_skips_an_open_graphic_without_a_length() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"cam_b.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":2,\"name\":\"Media Player 1\"}]}\n\
+         {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":2,\"onAir\":true}]}\n",
+    );
+    let out = s.run(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("no off-air marker or part length"), "{text}");
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(segments.len(), 1, "{segments:?}");
+}

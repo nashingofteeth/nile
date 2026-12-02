@@ -33,6 +33,7 @@ mod actions;
 mod analysis;
 mod events;
 mod history;
+mod intents;
 mod jobs;
 mod media;
 mod sequences;
@@ -251,10 +252,10 @@ impl Handler for ServeHandler {
             // running the job under its own lock is the whole session. Socket
             // mode intercepts these two calls in `ConnectionHandler` and drops
             // the shared lock before `run`.
-            Call::AnalysisDetect { .. } | Call::AnalysisAudio { .. } => {
+            Call::AnalysisDetect { .. } | Call::AnalysisAudio { .. } | Call::AnalysisRun { .. } => {
                 match self.prepare_analysis(call)? {
                     Some(job) => job.run(),
-                    None => unreachable!("only detect/audio prepare an analysis job"),
+                    None => unreachable!("only detect/audio/run prepare an analysis job"),
                 }
             }
             Call::AnalysisList { kind } => self.analysis_list(*kind),
@@ -273,6 +274,45 @@ impl Handler for ServeHandler {
                 keep,
                 older_than_days,
             } => self.job_prune(*keep, *older_than_days),
+            Call::IntentList { sequence } => self.intent_list(*sequence),
+            Call::IntentGet { id } => self.intent_get(*id),
+            Call::IntentPropose {
+                expert,
+                expert_version,
+                sequence,
+                title,
+                brief,
+                scope,
+                sequence_plan,
+                payload,
+                actions,
+                expectations,
+                artifacts,
+                base_revision,
+            } => self.intent_propose(
+                expert,
+                expert_version,
+                *sequence,
+                title,
+                brief,
+                scope.clone(),
+                sequence_plan.clone(),
+                payload.clone(),
+                actions.clone(),
+                expectations.clone(),
+                artifacts.clone(),
+                *base_revision,
+            ),
+            Call::IntentPreview { id } => self.intent_preview(*id),
+            Call::IntentApprove { id, by } => self.intent_approve(*id, by.clone()),
+            Call::IntentSkip {
+                id,
+                by,
+                policy,
+                reason,
+            } => self.intent_skip(*id, by.clone(), policy.clone(), reason),
+            Call::IntentReject { id, by, reason } => self.intent_reject(*id, by.clone(), reason),
+            Call::IntentApply { id, base_revision } => self.intent_apply(*id, *base_revision),
         }
     }
 

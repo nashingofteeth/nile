@@ -18,6 +18,8 @@ The project and command are **nile**; **`nle` remains as a symlink alias**.
   transitions, and mixed/overlaid spans are rendered once into a proxy cache.
 - **One action catalog** — TUI keys, the `:` line, and the CLI share one model,
   one undo history, one playhead, and one yank register.
+- **Expert proposals with a human gate** — an expert proposes an intent, a
+  person approves or skips it, and applying is one undoable edit.
 - **Interoperability** — CMX3600 EDL and OpenTimelineIO import, cut detection
   from a rendered file, frame-exact export.
 - **Small dependency set** — the Rust side is a single native binary; the heavy
@@ -264,6 +266,13 @@ snapshot, and `q`/Esc closes. `●` is an applied edit, `○` is a redo, and the
 `── now ──` divider marks where undo stops; each row shows its position, age,
 actor and description. The panel never replays an entry.
 
+`:intent` opens the expert-proposal review panel: a row per stored intent
+(id, state, expert/version, target sequence, title) and the selected brief,
+action/expectation counts and approval state. `a` approves, `s` skips, `x`
+rejects, `r` reloads, `j`/`k` (or ↑/↓) select, and `q`/Esc closes. The panel
+only touches the intent store; applying stays `nile intent apply ID` so a
+review cannot change the timeline by accident.
+
 ### Extend mode
 
 `e`/`E` arms the boundary under the playhead — a gap on the right is preferred.
@@ -287,6 +296,7 @@ The `:` line is the CLI grammar, flag for flag:
 :effect rm [--index N]        :effect clear
 :undo / :redo                 :purge
 :history / :hist              # read-only undo/redo log panel
+:intent / :intents            # expert-proposal review panel
 :track add video|audio        :track mute [N] / :track rm N
 :sequence [ls|N|use N]         :sequence add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]
 :sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]
@@ -446,6 +456,10 @@ nile analysis analyze-audio --asset 1 --duration 1 --window 0.1
 # per-window RMS/peak from the asset's audio (millionths of full scale);
 # defaults to the probed rate/channels, else 48 kHz mono. For a real level
 # analyzer: --analyzer /abs/analyzer (or NILE_ANALYZER), same as detect.
+nile frames --asset 1 --duration 2 --fps 5 --width 64 --height 36 --out stills
+# numbered PPM (P6) stills from the shared sample cache + stills/manifest.json
+# (exact times, per-frame position, geometry, source signature); capped at 1000 frames
+# and 256 MiB (the sampler ceiling; ~43 stills at 1080p), and refused before sampling. --manifest FILE writes it elsewhere.
 nile annotation add --expect words-complete --timeline --at 2 --to 5 --transcript t1-…
 nile annotation ls                        # id, status, anchor and text
 nile annotation resolve 1                 # undoable; rm deletes instead
@@ -635,6 +649,52 @@ mid-batch failure names the jobs already queued and exits nonzero. There is no
 new wire method: the loop is a client-side sequence of `job.submit`, which
 refuses an existing output or one a live job owns.
 
+### Expert intents (propose · approve · apply)
+
+An expert proposes through `intent.propose` (or the typed client); a person
+reviews and applies the proposal. Intents live beside the project under
+`.nile/<stem>/intents/`, never inside `nile.json`.
+
+```sh
+nile intent ls [--sequence N] [--json]  # id, state, expert, target, counts
+nile intent show 1 [--json]             # brief, actions, expectations, artifacts
+nile intent approve 1                   # human only
+nile intent skip 1 [--policy ID] [--reason TEXT]
+nile intent reject 1 [--reason TEXT]    # human only
+nile intent apply 1 [--base-revision R] # one undoable edit; CAS against the project
+```
+
+Propose, approve, skip and reject never bump the project revision. The
+approval policy is `.nile/<stem>/approval.json` (version 1): no file means
+approval is required, a human may skip with a reason, and an `Agent` may never
+approve or skip. A `Policy(id)` skip must name a configured policy whose
+`expert` matches. `nile intent apply` refuses a stale proposal and a moved
+project, applies the intent's sequence plan and action batch as one undo entry,
+attaches its expectations as ordinary annotations, saves, and marks it applied.
+
+### Expert kit (`nle-expert-kit`)
+
+The client-side toolbox for an expert program lives in `crates/nle-expert-kit`.
+It validates `expert.json` against `hello`, wraps the typed client in
+`ExpertContext`, builds `intent.propose` drafts with the expert's identity, and
+owns the expert state directory under `experts/<name>/`.
+
+```rust
+let manifest = Manifest::load("experts/clip/expert.json".as_ref())?;
+let mut context = ExpertContext::spawn_stdio(manifest, "/show")?;
+let draft = context.draft(1, "Cut the opener").brief("keep the best take");
+let intent = context.propose(draft)?;
+let preview = context.preview_intent(intent.id)?;
+```
+
+The context's intent surface is propose, list/get, preview and apply only.
+There is no approve/skip/reject method: a person still approves in nile, and
+the server refuses apply otherwise. Typed project/analysis/check/job/undo
+wrappers are separate and never apply an intent. `ArtifactStore` writes content-fingerprinted files
+atomically under the workspace; `CaseStore` keeps one JSON case per id under
+`cases/`; `FakeNile` is the in-process test seam. Details:
+[docs/experts.md](docs/experts.md).
+
 ### One-shot tools and logging
 
 ```sh
@@ -661,8 +721,9 @@ runs (they resolve under it and sample outside it, so a slow detector does not
 block other clients). Call `hello` first,
 then `project.show`, `timeline.edl`,
 `sequence.list|use|add|derive|regenerate|preset|fit|audio`, `media.list|add`, `playhead.set`,
-`annotation.list|check`, `analysis.add|detect|audio|list|get`,
-`action.preview`, `action.apply`, `undo`, `redo`, `history.list`, or the
+`annotation.list|check`, `analysis.add|detect|audio|run|list|get`,
+`action.preview`, `action.apply`, `undo`, `redo`, `history.list`,
+`intent.list|get|propose|preview|approve|skip|reject|apply`, or the
 durable `job.submit|list|get|cancel|remove|prune`.
 Actions apply to the active sequence; add media and a second sequence first,
 then switch to it:
@@ -682,12 +743,17 @@ then switch to it:
 path) and return an `a1-…` product hash; `start`/`duration`/`window`/`fps` are
 exact rational seconds. A remote request may name only a key in the server's
 startup `NILE_ANALYZER_ALLOW` JSON map (`{"face": "/abs/detector"}`), or
-`bundled`; a path in the request is refused. `analysis.list {kind?}` and
-`analysis.get {hash}` re-validate and read the `.nile/<stem>/analysis/`
-stores without changing the project. `analysis.get` refuses a stored record
-over 48 MiB with `-32603` (one record must fit a wire line; pagination is the
-follow-up). A slow detector runs outside the shared
-handler lock, so another connection's `project.show` keeps answering.
+`bundled`; a path in the request is refused. `analysis.run` does the same for
+an allowlisted analyzer's **own** task: `{asset, input: "frames"|"audio", …,
+task, params?, analyzer}` stores the `external` product it writes (schema +
+opaque payload) without nile interpreting it; `analyzer` is required and may
+not be `bundled`, and the child must advertise `task`. `analysis.list {kind?}`
+and `analysis.get {hash}` re-validate and read the `.nile/<stem>/analysis/`
+stores without changing the project; a product summary carries the external
+`schema`. `analysis.get` refuses a stored record over 48 MiB with `-32603`
+(one record must fit a wire line; external payloads are capped at 16 MiB).
+A slow detector runs outside the shared handler lock, so another connection's
+`project.show` keeps answering.
 
 The wire is pre-1.0 and may change. In socket mode one server is the single writer for the project;
 one-shot CLI edits are still file-based and should not run alongside it (a

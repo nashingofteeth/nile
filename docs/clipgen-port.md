@@ -38,9 +38,9 @@ Check the current tree and `git log` before relying on a hash.
 | `nile.json` / project | **24** |
 | Undo sidecar | **28** |
 | JSON-RPC protocol (`nle-protocol`) | **5** |
-| Analysis sidecar (NDJSON, host↔analyzer) | **3** |
+| Analysis sidecar (NDJSON, host↔analyzer) | **4** |
 | Packed sample format | **2** |
-| Analyzer product (`a1-…`) | **1** |
+| Analyzer product (`a1-…`) | **2** |
 | Job record | **1** |
 | Render report | **2** |
 
@@ -96,7 +96,7 @@ Reads do not need CAS.
 | Media | `media.list`, `media.add` (removal is the `AssetRm` action) |
 | Annotations/checks | `annotation.list`, `annotation.check` |
 | History | `history.list` (per-sequence undo/redo, actor + timestamp) |
-| Analysis | `analysis.add`, `analysis.detect`, `analysis.audio`, `analysis.list`, `analysis.get` |
+| Analysis | `analysis.add`, `analysis.detect`, `analysis.audio`, `analysis.run`, `analysis.list`, `analysis.get` |
 | Jobs | `job.submit|list|get|cancel|remove|prune` (no batch wire call; `nile job batch` loops submits) |
 
 `action.apply` takes a list of catalog actions and is one undo step. The
@@ -136,6 +136,8 @@ returned on the terminal event / record.
 | Transcript mining | Protocol `analysis.add {asset, words}`; `t1-…` store | Ready. Words are exact source seconds; server validates asset/duration. |
 | Subject/CV mining | `analysis.detect` / CLI `nile analysis detect`; `a1-…` product | Ready over the protocol. A served client names an allowlisted analyzer key (`NILE_ANALYZER_ALLOW`, `bundled` default), never a path. |
 | Audio mining | `analysis.audio` / CLI `nile analysis analyze-audio`; `audio_levels` product | Ready over the protocol; the same allowlist applies. |
+| External expert analysis | Protocol `analysis.run`; `external` product (`schema` + opaque `data`) | Ready. An allowlisted analyzer advertises its own task, writes the product, and nile stores it uninterpreted; `analysis.list` carries the schema and `analysis.get` the payload. |
+| Frame evidence | CLI `nile frames --out DIR`; numbered PPM + JSON manifest | Ready (CLI only, deliberately no wire method). Cache-backed, capped at 1000 frames / 256 MiB (the sampler ceiling). |
 | Angle/crop planning | Sequences, `sequence derive`, `sequence regenerate`, `AddEffect` crop/scale/offset, keyed crop with optional easing, undo | Snapshot derive and regeneration exist; a 9x16/crop preset policy stays in the toolkit. |
 | Cases/expectations | Catalog actions `AnnotationAddAt` with an `AnnotationKind::Expectation`; `annotation.check` | Ready. `subject-in-frame` is source-product based; `words-complete` uses a transcript. |
 | Verification | `annotation.check` returns `CheckReport` (pass/fail/unverifiable); `nile report` | Ready. Check does not write. |
@@ -150,10 +152,11 @@ returned on the terminal event / record.
    compile it to effects/actions in the toolkit. Do not build a parallel
    timeline.
 2. **Analysis is over the wire; the consumer set is not.** `analysis.detect` /
-   `analysis.audio` run under a startup allowlist, and `analysis.list|get`
-   expose stored records. The existing checks (`subject-in-frame`,
-   `work-in-frame`, `words-complete`) consume products/transcripts; new
-   consumers (review, selection) belong in the toolkit.
+   `analysis.audio` / `analysis.run` run under a startup allowlist, and
+   `analysis.list|get` expose stored records. The existing checks
+   (`subject-in-frame`, `work-in-frame`, `words-complete`) consume
+   products/transcripts; new consumers (review, selection) belong in the
+   toolkit.
 3. **Resolve conversion stays toolkit-side.** Native ingest is ATEM only;
    convert `.drp`/`.drt` to OTIO or EDL plus `--group`, then use nile's
    importer. Do not add Resolve parsing to nile in this port.

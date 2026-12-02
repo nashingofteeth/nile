@@ -279,7 +279,11 @@ fn converse(
             "analyzer hello has no identity".to_string(),
         ));
     }
-    if !hello.tasks.iter().any(|name| name == task.wire_name()) {
+    if !hello
+        .tasks
+        .iter()
+        .any(|name| name.as_str() == task.wire_name())
+    {
         return Err(SidecarError::Unsupported(format!(
             "analyzer does not advertise {} (tasks: {})",
             task.wire_name(),
@@ -516,6 +520,10 @@ fn require_frame_result(
                 }
             }
         }
+        // An external payload is opaque: the host checks only that the child
+        // answered the task it was asked (never that a typed result arrived),
+        // and the product schema/payload bounds do the rest.
+        (Task::External { .. }, ProductResult::External { .. }) => {}
         (_, other) => {
             return Err(SidecarError::Product(format!(
                 "the analyzer returned {} for {}",
@@ -546,6 +554,17 @@ pub(super) fn require_audio_result(
             "the analyzer needs an audio sample".to_string(),
         ));
     };
+    // An external payload is opaque: only the task family is checked.
+    if matches!(task, Task::External { .. }) {
+        return match &product.result {
+            ProductResult::External { .. } => Ok(()),
+            other => Err(SidecarError::Product(format!(
+                "the analyzer returned {} for {}",
+                product_kind(other),
+                task.wire_name()
+            ))),
+        };
+    }
     let (
         Task::AudioLevels {
             window_samples: requested_window,
@@ -621,6 +640,7 @@ fn product_kind(result: &ProductResult) -> &'static str {
         ProductResult::MeanLuma { .. } => "mean_luma",
         ProductResult::SubjectBoxes { .. } => "subject_boxes",
         ProductResult::AudioLevels { .. } => "audio_levels",
+        ProductResult::External { .. } => "external",
     }
 }
 

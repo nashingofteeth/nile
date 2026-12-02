@@ -15,6 +15,8 @@ pub enum Actor {
     Agent(String),
     /// An automated analysis pass, named by the payload (e.g. a detector).
     Analysis(String),
+    /// A named approval policy acting for the project owner.
+    Policy(String),
 }
 
 /// When and by whom a change was recorded.

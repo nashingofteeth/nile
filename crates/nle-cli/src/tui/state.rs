@@ -16,6 +16,15 @@ pub(crate) struct JobsState {
     pub sel: usize,
 }
 
+/// Intent-review panel state: the stored summaries and the selected row.
+/// Approve/skip/reject write the store; the panel refreshes after each
+/// transition so the state label cannot go stale.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct IntentsState {
+    pub items: Vec<nle_protocol::IntentSummary>,
+    pub sel: usize,
+}
+
 /// History-review panel state: a snapshot of one sequence's log and the
 /// selected row. The snapshot is taken on open and on `r`; the panel never
 /// writes, so there is no live coupling to the stacks.

@@ -1,0 +1,345 @@
+//! The expert kit's public contract: context, drafts, stores and the fake.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use nle_core::{
+    Action, Actor, Anchor, ClipPoint, Expectation, IntentExpectation, IntentState, Seconds,
+};
+use nle_expert_kit::{
+    ArtifactStore, CapabilityError, Case, CaseState, CaseStore, ContextError, ExpertContext,
+    FakeNile, Manifest, StoreError,
+};
+use nle_protocol::{ClientError, INVALID_PARAMS, REVISION_CONFLICT, RevisionConflict, RpcError};
+use serde_json::json;
+
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "nile-expert-kit-{}-{}",
+            std::process::id(),
+            TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&path).expect("temp dir");
+        Self { path }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn manifest(requires: &[&str]) -> Manifest {
+    serde_json::from_value(json!({
+        "schema": "nile.expert/1",
+        "name": "clip",
+        "version": "0.1.0",
+        "entrypoints": {"cli": "clipgen", "skill": "skill/SKILL.md"},
+        "protocol": {"min": 5, "requires": requires},
+        "permissions": {"state": "experts/clip"}
+    }))
+    .expect("manifest")
+}
+
+fn conflict(error: &ContextError) -> RevisionConflict {
+    match error {
+        ContextError::Client(ClientError::Server(RpcError { code, data, .. })) => {
+            assert_eq!(*code, REVISION_CONFLICT, "{error:?}");
+            serde_json::from_value(data.clone().expect("conflict data")).expect("conflict shape")
+        }
+        other => panic!("expected a revision conflict, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_context_refuses_a_manifest_the_server_cannot_satisfy() {
+    let dir = TempDir::new();
+    let error = ExpertContext::from_handler(
+        manifest(&["intent.*", "not.real.*"]),
+        dir.path(),
+        FakeNile::new(1),
+    )
+    .expect_err("a missing capability must refuse the session");
+    assert!(
+        matches!(
+            error,
+            ContextError::Capability(CapabilityError::Missing { .. })
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_context_records_identity_and_refreshes_the_revision() {
+    let dir = TempDir::new();
+    let fake = FakeNile::new(7);
+    let mut context =
+        ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake.clone())
+            .expect("context");
+    let root = fs::canonicalize(dir.path()).expect("canonical root");
+
+    assert_eq!(context.manifest().name, "clip");
+    assert_eq!(context.actor(), &Actor::Agent("clip/0.1.0".into()));
+    assert_eq!(context.revision(), 7);
+    assert_eq!(context.project_root(), root);
+    assert_eq!(context.workspace(), root.join("experts/clip"));
+
+    assert_eq!(fake.bump(), 8);
+    assert_eq!(context.refresh().expect("refresh").revision, 8);
+    assert_eq!(context.revision(), 8);
+    assert_eq!(context.hello().expect("hello alias").revision, 8);
+}
+
+#[test]
+fn a_draft_proposes_previews_and_applies_only_after_approval() {
+    let dir = TempDir::new();
+    let fake = FakeNile::new(7);
+    let mut context =
+        ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake.clone())
+            .expect("context");
+    let artifact = context
+        .artifacts()
+        .put("frame", "artifacts/frame.ppm", b"hello")
+        .expect("artifact");
+    let expectation = IntentExpectation {
+        anchor: Anchor::Timeline {
+            start: ClipPoint {
+                clip: 1,
+                source: Seconds::from_integer(0),
+            },
+            end: ClipPoint {
+                clip: 1,
+                source: Seconds::from_integer(1),
+            },
+        },
+        expect: Expectation::Cam {
+            asset: Some(1),
+            group: None,
+            tolerance_frames: 0,
+        },
+    };
+    let draft = context
+        .draft(1, "Cut the opener")
+        .brief("keep the best take")
+        .payload(json!({"candidate": 2}))
+        .action(Action::Split { track: 0, at: 1.0 })
+        .expectation(expectation.clone())
+        .artifact(artifact.clone());
+    assert_eq!(draft.built_at(), 7);
+
+    let intent = context.propose(draft).expect("propose");
+    assert_eq!(intent.id, 1);
+    assert_eq!(intent.expert, "clip");
+    assert_eq!(intent.expert_version, "0.1.0");
+    assert_eq!(intent.actor, Actor::Agent("clip/0.1.0".into()));
+    assert_eq!(intent.base_revision, 7);
+    assert_eq!(intent.brief, "keep the best take");
+    assert_eq!(intent.payload, json!({"candidate": 2}));
+    assert_eq!(intent.actions.len(), 1);
+    assert_eq!(intent.expectations, vec![expectation]);
+    assert_eq!(intent.artifacts, vec![artifact]);
+    assert_eq!(intent.state, IntentState::Proposed);
+
+    let list = context.intents(Some(1)).expect("list");
+    assert_eq!(list.intents.len(), 1);
+    assert_eq!(list.intents[0].id, 1);
+    assert_eq!(list.intents[0].actions, 1);
+    assert_eq!(context.intent(1).expect("get"), intent);
+    assert!(context.preview_intent(1).expect("preview").outcome.changed);
+
+    let error = context
+        .apply_intent(1)
+        .expect_err("an unapproved intent must not apply");
+    match error {
+        ContextError::Client(ClientError::Server(RpcError { code, .. })) => {
+            assert_eq!(code, INVALID_PARAMS)
+        }
+        other => panic!("expected the server's refusal, got {other:?}"),
+    }
+
+    fake.approve(1).expect("human approval");
+    let applied = context.apply_intent(1).expect("apply");
+    assert_eq!(applied.intent.state, IntentState::Applied);
+    assert_eq!(applied.outcome.revision, 8);
+    assert_eq!(context.revision(), 8);
+    assert_eq!(
+        context.intent(1).expect("get applied").state,
+        IntentState::Applied
+    );
+}
+
+#[test]
+fn a_stale_revision_refuses_apply_until_a_fresh_proposal() {
+    let dir = TempDir::new();
+    let fake = FakeNile::new(7);
+    let mut context =
+        ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake.clone())
+            .expect("context");
+
+    let draft = context.draft(1, "First");
+    let intent = context.propose(draft).expect("propose");
+    fake.approve(intent.id).expect("approval");
+    fake.bump();
+
+    let stale = conflict(&context.apply_intent(intent.id).expect_err("stale request"));
+    assert_eq!(stale.expected, 7);
+    assert_eq!(stale.actual, 8);
+
+    assert_eq!(context.refresh().expect("refresh").revision, 8);
+    let stale_intent = conflict(
+        &context
+            .apply_intent(intent.id)
+            .expect_err("the intent's own baseline is stale"),
+    );
+    assert_eq!(stale_intent.expected, 7);
+    assert_eq!(stale_intent.actual, 8);
+
+    let draft = context.draft(1, "Second");
+    let fresh = context.propose(draft).expect("fresh proposal");
+    assert_eq!(fresh.base_revision, 8);
+    fake.approve(fresh.id).expect("approval");
+    let applied = context.apply_intent(fresh.id).expect("apply");
+    assert_eq!(applied.outcome.revision, 9);
+    assert_eq!(context.revision(), 9);
+}
+
+#[test]
+fn artifacts_are_written_atomically_and_fingerprinted() {
+    let dir = TempDir::new();
+    let store = ArtifactStore::open(dir.path()).expect("artifact store");
+
+    let first = store
+        .put("frame", "artifacts/frame.ppm", b"hello")
+        .expect("put");
+    assert_eq!(first.name, "frame");
+    assert_eq!(first.path, "artifacts/frame.ppm");
+    assert_eq!(first.bytes, 5);
+    assert_eq!(first.hash, "a430d84680aabd0b");
+    assert_eq!(
+        store.read("artifacts/frame.ppm").expect("read"),
+        b"hello".to_vec()
+    );
+    assert!(store.verify(&first).expect("verify"));
+
+    let second = store
+        .put("frame", "artifacts/frame.ppm", b"world")
+        .expect("overwrite");
+    assert_ne!(second.hash, first.hash);
+    assert!(!store.verify(&first).expect("old ref is stale"));
+    assert!(store.verify(&second).expect("new ref matches"));
+    let leftovers = fs::read_dir(dir.path().join("artifacts"))
+        .expect("dir")
+        .filter_map(Result::ok)
+        .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"));
+    assert!(!leftovers, "a temporary file was left behind");
+}
+
+#[test]
+fn artifact_paths_cannot_escape_the_workspace() {
+    let dir = TempDir::new();
+    let store = ArtifactStore::open(dir.path()).expect("artifact store");
+    for path in ["../outside.txt", "/tmp/outside.txt", "a/../../outside.txt"] {
+        assert!(store.put("bad", path, b"x").is_err(), "{path} was accepted");
+    }
+
+    #[cfg(unix)]
+    {
+        let outside = TempDir::new();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("escape")).expect("dir link");
+        assert!(store.put("bad", "escape/x.txt", b"x").is_err());
+
+        let target = outside.path().join("secret.txt");
+        fs::write(&target, b"secret").expect("outside file");
+        std::os::unix::fs::symlink(&target, dir.path().join("link.txt")).expect("file link");
+        assert!(store.read("link.txt").is_err());
+        assert!(store.put("bad", "link.txt", b"x").is_err());
+    }
+}
+
+#[test]
+fn the_case_registry_round_trips() {
+    let dir = TempDir::new();
+    let store = CaseStore::open(dir.path()).expect("case store");
+
+    let first = store
+        .add(Case::new("b1", "First", CaseState::Open).with_data(json!({"note": "x"})))
+        .expect("add first");
+    assert!(first.created > 0);
+    assert_eq!(first.created, first.updated);
+    store
+        .add(Case::new("a1", "Second", CaseState::Unresolved))
+        .expect("add second");
+
+    let loaded = store.get("b1").expect("get");
+    assert_eq!(loaded.data, json!({"note": "x"}));
+    let ids: Vec<String> = store
+        .list()
+        .expect("list")
+        .into_iter()
+        .map(|case| case.id)
+        .collect();
+    assert_eq!(ids, ["a1", "b1"]);
+
+    let mut changed = loaded.clone();
+    changed.title = "First, addressed".into();
+    changed.state = CaseState::Addressed;
+    let updated = store.update(changed).expect("update");
+    assert_eq!(updated.created, first.created);
+    assert_eq!(updated.state, CaseState::Addressed);
+    assert_eq!(
+        store.get("b1").expect("get updated").title,
+        "First, addressed"
+    );
+
+    assert!(matches!(
+        store.add(Case::new("b1", "duplicate", CaseState::Open)),
+        Err(StoreError::Exists(_))
+    ));
+    assert!(matches!(
+        store.update(Case::new("missing", "x", CaseState::Open)),
+        Err(StoreError::NotFound(_))
+    ));
+    assert!(
+        store
+            .add(Case::new("../evil", "x", CaseState::Open))
+            .is_err()
+    );
+    assert!(store.add(Case::new("a/b", "x", CaseState::Open)).is_err());
+
+    fs::write(
+        dir.path().join("cases/alias.json"),
+        serde_json::to_vec(&json!({"id": "other", "title": "mismatch"})).expect("json"),
+    )
+    .expect("write alias");
+    assert!(store.list().is_err(), "a file must not lie about its id");
+}
+
+#[test]
+fn the_expert_api_has_no_approval_surface() {
+    let context = include_str!("../src/context.rs");
+    let intent = include_str!("../src/intent.rs");
+    for needle in [
+        "approve_intent",
+        "skip_intent",
+        "reject_intent",
+        "IntentApprove",
+        "IntentSkip",
+        "IntentReject",
+    ] {
+        assert!(!context.contains(needle), "context.rs exposes {needle}");
+        assert!(!intent.contains(needle), "intent.rs exposes {needle}");
+    }
+}

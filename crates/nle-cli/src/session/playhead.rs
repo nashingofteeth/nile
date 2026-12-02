@@ -173,6 +173,29 @@ pub fn land(
     }
 }
 
+/// Landing for an intent/action batch. One action keeps the media-frame
+/// reanchor rule; a batch lands on its last explicit frame or clamps.
+pub fn land_batch(
+    project: &Project,
+    current: f64,
+    ti: usize,
+    anchor: Option<Anchor>,
+    actions: &[Action],
+    outcome: &Outcome,
+) -> Option<f64> {
+    if let [action] = actions {
+        return land(project, current, ti, anchor, action, outcome);
+    }
+    if let Some(frame) = outcome.playhead {
+        return Some(
+            frame_to_secs(project.fps.as_ref(), frame).clamp(0.0, secs_f64(&project.last_frame())),
+        );
+    }
+    outcome
+        .changed
+        .then(|| current.clamp(0.0, secs_f64(&project.last_frame())))
+}
+
 /// Does this action move the active track's media? If not, the playhead stays
 /// where it is — an anchor taken against the old active track would otherwise
 /// resolve against the wrong one (`track rm` re-indexes).

@@ -1,0 +1,193 @@
+//! The expert's safety contracts: the human gate, stale CAS, and no approvals.
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use clip_expert::{Error, apply_approved, deliver, wait_for_job};
+use nle_core::IntentState;
+use nle_core::jobs::{JOB_VERSION, JobProgress, JobRecord, JobState};
+use nle_expert_kit::{ContextError, ExpertContext, FakeNile};
+use nle_protocol::{
+    Call, ClientError, Handler, Hello, INVALID_PARAMS, REVISION_CONFLICT, Reply, RevisionConflict,
+    RpcError,
+};
+use serde_json::json;
+
+#[test]
+fn applying_before_the_human_gate_is_refused() {
+    let dir = tempfile::tempdir().expect("a temp workspace");
+    let fake = FakeNile::new(3);
+    let mut context = ExpertContext::from_handler(common::manifest(), dir.path(), fake)
+        .expect("an in-process context");
+    let draft = context.draft(1, "needs approval");
+    let intent = context.propose(draft).expect("propose");
+
+    let error = apply_approved(&mut context, intent.id).expect_err("unapproved apply");
+    match error {
+        Error::Context(ContextError::Client(ClientError::Server(RpcError { code, .. }))) => {
+            assert_eq!(code, INVALID_PARAMS);
+        }
+        other => panic!("expected the server's approval refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_stale_revision_refuses_apply_until_the_expert_refreshes() {
+    let dir = tempfile::tempdir().expect("a temp workspace");
+    let fake = FakeNile::new(7);
+    let mut context = ExpertContext::from_handler(common::manifest(), dir.path(), fake.clone())
+        .expect("an in-process context");
+    let draft = context
+        .draft(1, "stale proposal")
+        .payload(json!({"candidate": "fixture"}));
+    let intent = context.propose(draft).expect("propose");
+    fake.approve(intent.id).expect("the human gate");
+    assert_eq!(fake.bump(), 8, "another writer moved the project");
+
+    let error = apply_approved(&mut context, intent.id).expect_err("stale apply");
+    match error {
+        Error::Context(ContextError::Client(ClientError::Server(RpcError {
+            code,
+            data,
+            message,
+        }))) => {
+            assert_eq!(code, REVISION_CONFLICT, "{message}");
+            let conflict: RevisionConflict =
+                serde_json::from_value(data.expect("conflict data")).expect("conflict shape");
+            assert_eq!(conflict.expected, 7);
+            assert_eq!(conflict.actual, 8);
+        }
+        other => panic!("expected a revision conflict, got {other:?}"),
+    }
+
+    // Recovery is a fresh proposal at the refreshed revision, never a guessed
+    // token.
+    assert_eq!(context.refresh().expect("refresh").revision, 8);
+    let draft = context.draft(1, "fresh proposal");
+    let fresh = context.propose(draft).expect("fresh proposal");
+    assert_eq!(fresh.base_revision, 8);
+}
+
+#[test]
+fn the_expert_crate_exposes_no_approval_surface() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut checked = 0;
+    for entry in fs::read_dir(&src).expect("src dir").flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("read source");
+        for needle in [
+            "approve_intent",
+            "skip_intent",
+            "reject_intent",
+            "IntentApprove",
+            "IntentSkip",
+            "IntentReject",
+            "fn approve",
+            "fn skip",
+            "fn reject",
+        ] {
+            assert!(
+                !text.contains(needle),
+                "{} exposes {needle}",
+                path.display()
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked >= 6, "scanned every module ({checked})");
+}
+
+#[test]
+fn the_manifest_is_valid_and_requires_the_slice_methods() {
+    let manifest = common::manifest();
+    assert_eq!(manifest.name, "clip");
+    assert_eq!(manifest.entrypoints.cli, "clipgen");
+    assert_eq!(manifest.permissions.state.as_deref(), Some("experts/clip"));
+    assert!(
+        manifest
+            .protocol
+            .requires
+            .iter()
+            .any(|method| method == "intent.*")
+    );
+    assert!(manifest.permissions.render);
+}
+
+#[test]
+fn an_existing_deliverable_refuses_before_the_intent_applies() {
+    let dir = tempfile::tempdir().expect("a temp workspace");
+    let fake = FakeNile::new(3);
+    let mut context = ExpertContext::from_handler(common::manifest(), dir.path(), fake.clone())
+        .expect("an in-process context");
+    let draft = context
+        .draft(1, "existing output")
+        .payload(json!({"candidate": "fixture"}));
+    let intent = context.propose(draft).expect("propose");
+    fake.approve(intent.id).expect("the human gate");
+
+    let output = context
+        .workspace()
+        .join("deliverables")
+        .join(format!("intent-{}.mp4", intent.id));
+    fs::create_dir_all(output.parent().expect("a parent")).expect("deliverables dir");
+    fs::write(&output, b"an earlier render").expect("pre-existing deliverable");
+
+    let error = deliver(&mut context, intent.id, None, Duration::from_secs(1))
+        .expect_err("an existing deliverable must be refused");
+    assert!(
+        matches!(&error, Error::OutputExists(path) if path == &output),
+        "{error:?}"
+    );
+    assert_eq!(
+        fake.stored(intent.id).expect("the stored intent").state,
+        IntentState::Approved,
+        "the refusal happened before apply left the intent applied"
+    );
+}
+
+#[test]
+fn a_job_that_never_finishes_times_out() {
+    /// A server that reports one permanently running job.
+    struct StuckJob;
+
+    impl Handler for StuckJob {
+        fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
+            match call {
+                Call::Hello => Ok(Reply::Hello(Hello::new(0, 0, 1))),
+                Call::JobGet { id } => Ok(Reply::Job(JobRecord {
+                    version: JOB_VERSION,
+                    id: *id,
+                    state: JobState::Running,
+                    revision: 0,
+                    sequence: 1,
+                    output: PathBuf::from("/dev/null"),
+                    export: Default::default(),
+                    created_at: 0,
+                    started_at: None,
+                    finished_at: None,
+                    progress: JobProgress::default(),
+                    report: None,
+                    error: None,
+                    snapshot: PathBuf::from("/dev/null"),
+                })),
+                other => Err(RpcError::method_not_found(other.method())),
+            }
+        }
+    }
+
+    let dir = tempfile::tempdir().expect("a temp workspace");
+    let mut context =
+        ExpertContext::from_handler(common::manifest(), dir.path(), StuckJob).expect("a context");
+    let error = wait_for_job(&mut context, 7, Duration::from_millis(1))
+        .expect_err("a running job must time out");
+    assert!(
+        matches!(error, Error::JobTimeout { id: 7, .. }),
+        "{error:?}"
+    );
+}

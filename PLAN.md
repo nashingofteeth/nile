@@ -7,7 +7,10 @@ complete; structural pass complete** (module trees, docs lint, line budget,
 per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
 (project v24 / history v28), keyed-crop fit (report v2), the history log,
 derived-sequence regeneration, ATEM switcher-log import, protocol analysis
-methods and optional crop-keyframe easing shipped.** **Clipgen port is tabled** for the other-device
+methods, external analysis products, `nile frames` evidence and optional
+crop-keyframe easing shipped.** **Expert foundation: manifests/capability
+checks, intents/approval, the expert-kit client, a clip vertical and a
+read-only course review are on the integration branch.** **Clipgen port is tabled** for the other-device
 handoff; see `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
 how-to. Keep it in sync as milestones land.
@@ -663,7 +666,7 @@ shared by the TUI and agents — with no clipgen code present.
   moved note to the right frame; a cancelled job leaves no deliverable and its
   report records the snapshot revision.
 
-### 6. Analysis sampling + sidecar contract (sampling, sidecar, subject boxes and audio levels landed)
+### 6. Analysis sampling + sidecar contract (external products and frame evidence landed)
 
 - Landed: `nle-ffmpeg/src/sampling/` — `FrameSpec`/`AudioSpec`, packed
   RGB24/PCM, and a `SampleCache` keyed by version + params + canonical source
@@ -691,8 +694,19 @@ shared by the TUI and agents — with no clipgen code present.
   landed: `nile analysis analyze-audio` samples through
   `cache/analysis` and the bundled analyzer writes per-window RMS/peak
   (millionths of full scale, all channels aggregated) as an `audio_levels`
-  product under `analysis/products/`; sidecar protocol 3 and a 250 000-window
-  sampling cap. Project v24/history v28 (v24 adds optional crop-keyframe
+  product under `analysis/products/`; sidecar protocol 4 and a 250 000-window
+  sampling cap. External products landed: `PRODUCT_VERSION` 2 adds
+  `ProductResult::External {schema, data}` (plain schema, 16 MiB canonical
+  payload, hashed like every product; a v1 product is rejected cleanly) and
+  protocol 4 adds the `external` task. `analysis.run {asset, input, task,
+  params?, analyzer}` samples frames or audio and stores the allowlisted
+  analyzer's own payload (the child must advertise the task; `bundled` is
+  refused); `analysis.list|get` carry/return the schema and payload without
+  interpreting it. Frame evidence landed: `nile frames --out DIR` writes
+  cache-backed numbered PPM stills plus a JSON manifest (exact times, indices,
+  geometry, source signature), capped at 1000 frames / 256 MiB (the sampler ceiling) and refused
+  before sampling; no wire method, no new image dependency.
+  Project v24/history v28 (v24 adds optional crop-keyframe
   easing). ML stays out of process and out of the Rust dependency graph.
 
 ### 7. Toolkit hooks (after the core)
@@ -736,6 +750,13 @@ shared by the TUI and agents — with no clipgen code present.
   mute state preserved, ids renumbered) and audio-only EDL (empty video track
   plus audio; `--size WxH` supplies the export canvas). Multi-part grouping
   landed in step 3.
+- The clip expert's first vertical slice landed in `experts/clip`: a
+  deterministic transcript-run picker compiles a kit intent (derived 9:16
+  sequence, one pasted clip, crop and a `cam` expectation), a separate human
+  approval runs `nile intent approve`, then the expert applies through the
+  kit, exports a preview job, runs `annotation.check`, and writes
+  `reports/intent-<id>.json` under its workspace. No LLM, CV, select/crop port
+  or ingest yet; the kit gained the read/analysis/job/undo wrappers it needed.
 
 ### Non-goals before the merge
 

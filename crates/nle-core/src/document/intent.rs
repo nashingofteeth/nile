@@ -1,0 +1,199 @@
+//! Applying an intent's typed work: the sequence plan first, then the action
+//! batch and its expectations as **one** undo entry.
+//!
+//! Sequence creation is not an undoable model write anywhere else in nile, so
+//! the plan is applied like `sequence.add`/`derive` (revision bumped, no undo
+//! entry). The actions and expectations that follow are grouped on the new
+//! sequence's stack, so one undo reverses everything the intent changed that
+//! *can* be reversed while leaving the created sequence in place.
+
+use super::{BatchOutcome, Document, PreviewOutcome};
+use crate::action::{Action, Outcome, Register};
+use crate::annotation::AnnotationKind;
+use crate::edit::EditError;
+use crate::intent::{IntentExpectation, IntentSequence};
+use crate::time::frame_of;
+
+impl Document {
+    /// Apply an intent's plan, actions and expectations as one batch.
+    ///
+    /// The sequence plan (if any) runs first and its new sequence becomes
+    /// active, so every action addresses the intent's target. Any failure
+    /// restores the project, every history stack and the register.
+    pub fn apply_intent(
+        &mut self,
+        plan: Option<&IntentSequence>,
+        sequence: u32,
+        actions: &[Action],
+        expectations: &[IntentExpectation],
+        from: f64,
+        register: &mut Option<Register>,
+    ) -> Result<BatchOutcome, EditError> {
+        let project = self.project.clone();
+        let histories = self.histories.clone();
+        let saved_register = register.clone();
+        match self.apply_intent_inner(plan, sequence, actions, expectations, from, register) {
+            Ok(outcome) => Ok(outcome),
+            Err(error) => {
+                self.project = project;
+                self.histories = histories;
+                *register = saved_register;
+                Err(error)
+            }
+        }
+    }
+
+    /// Preview an intent against a copy. Nothing is saved; the cloned history
+    /// keeps an undo/redo preview real and the cloned register keeps a
+    /// preview paste away from the live clipboard.
+    pub fn preview_intent(
+        &mut self,
+        plan: Option<&IntentSequence>,
+        sequence: u32,
+        actions: &[Action],
+        expectations: &[IntentExpectation],
+        from: f64,
+        register: &mut Option<Register>,
+    ) -> Result<PreviewOutcome, EditError> {
+        let before = self.project.clone();
+        let mut document = Document::with_histories(before.clone(), self.histories.clone());
+        let mut preview_register = register.clone();
+        let batch = document.apply_intent(
+            plan,
+            sequence,
+            actions,
+            expectations,
+            from,
+            &mut preview_register,
+        )?;
+        Ok(PreviewOutcome {
+            outcome: batch.outcome,
+            diff: before.diff(document.project()),
+            warnings: batch.warnings,
+        })
+    }
+
+    fn apply_intent_inner(
+        &mut self,
+        plan: Option<&IntentSequence>,
+        sequence: u32,
+        actions: &[Action],
+        expectations: &[IntentExpectation],
+        from: f64,
+        register: &mut Option<Register>,
+    ) -> Result<BatchOutcome, EditError> {
+        if actions
+            .iter()
+            .any(|action| matches!(action, Action::Undo | Action::Redo))
+        {
+            return Err(EditError::BatchUndoRedo);
+        }
+        let mut descs = Vec::new();
+        let mut changed = false;
+        let mut playhead = None;
+        if let Some(plan) = plan {
+            let id = self.apply_plan(plan)?;
+            self.select_sequence(id)?;
+            changed = true;
+            descs.push(format!("sequence #{id}"));
+        } else if self.project.active_id() != sequence {
+            // A no-plan intent still names its target; otherwise it would
+            // silently edit whichever sequence happened to be active.
+            self.select_sequence(sequence)?;
+            changed = true;
+            descs.push(format!("sequence #{sequence}"));
+        }
+        if actions.is_empty() && expectations.is_empty() {
+            return Ok(BatchOutcome {
+                outcome: Outcome {
+                    desc: descs.join(" · "),
+                    changed,
+                    playhead: None,
+                },
+                warnings: Vec::new(),
+            });
+        }
+
+        let active = self.project.active_id();
+        let anchor = frame_of(self.project.fps.as_ref(), from);
+        let depth = self.depth();
+        self.histories.get_mut(active).begin_batch();
+        for action in actions {
+            let outcome = self.edit_action(action, from, register)?;
+            changed |= outcome.changed;
+            if let Some(frame) = outcome.playhead {
+                playhead = Some(frame);
+            }
+            descs.push(outcome.desc);
+        }
+        for expectation in expectations {
+            self.histories.get_mut(active).add_annotation(
+                &mut self.project,
+                active,
+                AnnotationKind::Expectation {
+                    expect: expectation.expect.clone(),
+                },
+                expectation.anchor.clone(),
+                anchor,
+            )?;
+            changed = true;
+            descs.push("add expectation".to_string());
+        }
+        let added = self.depth().saturating_sub(depth);
+        if added > 1 {
+            let desc = format!("intent: {}", descs.join(" · "));
+            self.histories
+                .get_mut(active)
+                .group_newest(added, desc.clone(), anchor)?;
+            descs = vec![desc];
+        }
+        self.histories.get_mut(active).end_batch();
+        let warnings = self.drain_warnings();
+        Ok(BatchOutcome {
+            outcome: Outcome {
+                desc: descs.join(" · "),
+                changed,
+                playhead,
+            },
+            warnings,
+        })
+    }
+
+    /// Run the intent's sequence step. A derive always creates a fresh copy,
+    /// so its `force` flag (regeneration's gate) does not apply here.
+    fn apply_plan(&mut self, plan: &IntentSequence) -> Result<u32, EditError> {
+        match plan {
+            IntentSequence::Create {
+                name,
+                fps,
+                video,
+                canvas,
+                fit,
+                preset,
+            } => {
+                let video = canvas.map(|canvas| canvas.size()).or_else(|| video.clone());
+                Ok(self.add_sequence_with_fit(name.clone(), *fps, video, *preset, *fit)?)
+            }
+            IntentSequence::Derive {
+                from,
+                name,
+                video,
+                canvas,
+                fit,
+                fps,
+                preset,
+                ..
+            } => {
+                let video = canvas.map(|canvas| canvas.size()).or_else(|| video.clone());
+                Ok(self.derive_sequence_with_fit(
+                    *from,
+                    name.clone(),
+                    *fps,
+                    video,
+                    *preset,
+                    *fit,
+                )?)
+            }
+        }
+    }
+}

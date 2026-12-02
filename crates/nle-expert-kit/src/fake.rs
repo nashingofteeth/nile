@@ -1,0 +1,195 @@
+//! An in-process `Handler` fake for the kit tests.
+//!
+//! This is a seam, not a second server: it keeps only the intent store and a
+//! revision, and it enforces the same two-token CAS and human-approval gate
+//! the real handler does. Tests can approve through [`FakeNile::approve`],
+//! standing in for the human who is deliberately absent from the expert API.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use nle_core::{Actor, Intent, IntentError, ProjectDiff, Seconds};
+use nle_protocol::{
+    Call, Event, Handler, Hello, IntentApplied, IntentListReply, IntentSummary, Outcome, Preview,
+    Reply, RpcError,
+};
+
+/// A fake nile server over a small in-memory intent store.
+///
+/// Clones share the same state, so a test can keep one handle to advance the
+/// revision or approve while another is moved into [`ExpertContext`].
+///
+/// [`ExpertContext`]: crate::ExpertContext
+#[derive(Debug, Clone)]
+pub struct FakeNile {
+    state: Arc<Mutex<State>>,
+}
+
+#[derive(Debug, Clone)]
+struct State {
+    revision: u64,
+    next_id: u64,
+    intents: BTreeMap<u64, Intent>,
+    events: Vec<Event>,
+}
+
+impl FakeNile {
+    /// Start at `revision` with no stored intents.
+    pub fn new(revision: u64) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(State {
+                revision,
+                next_id: 1,
+                intents: BTreeMap::new(),
+                events: Vec::new(),
+            })),
+        }
+    }
+
+    /// The live revision a client CASes against.
+    pub fn revision(&self) -> u64 {
+        self.lock().revision
+    }
+
+    /// Simulate another writer advancing the project.
+    pub fn bump(&self) -> u64 {
+        let mut state = self.lock();
+        state.revision += 1;
+        state.revision
+    }
+
+    /// The human gate, for tests only. The expert-facing context deliberately
+    /// has no equivalent method.
+    pub fn approve(&self, id: u64) -> Result<(), IntentError> {
+        let mut state = self.lock();
+        let intent = state
+            .intents
+            .get_mut(&id)
+            .ok_or(IntentError::NotFound(id))?;
+        intent.approve(&Actor::Human)
+    }
+
+    /// Read a stored intent, including its state.
+    pub fn stored(&self, id: u64) -> Option<Intent> {
+        self.lock().intents.get(&id).cloned()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn find(state: &State, id: u64) -> Result<&Intent, RpcError> {
+        state
+            .intents
+            .get(&id)
+            .ok_or_else(|| RpcError::invalid_params(format!("intent #{id} not found")))
+    }
+}
+
+impl Handler for FakeNile {
+    fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
+        let mut state = self.lock();
+        match call {
+            Call::Hello => Ok(Reply::Hello(Hello::new(state.revision, 0, 1))),
+            Call::IntentPropose {
+                expert,
+                expert_version,
+                sequence,
+                title,
+                brief,
+                scope,
+                sequence_plan,
+                payload,
+                actions,
+                expectations,
+                artifacts,
+                base_revision,
+            } => {
+                let id = state.next_id;
+                state.next_id += 1;
+                let mut intent = Intent::proposed(
+                    expert.clone(),
+                    expert_version.clone(),
+                    Actor::Agent(format!("{expert}/{expert_version}")),
+                    *sequence,
+                    title.clone(),
+                    *base_revision,
+                    true,
+                );
+                intent.id = id;
+                intent.brief = brief.clone();
+                intent.scope = scope.clone();
+                intent.sequence_plan = sequence_plan.clone();
+                intent.payload = payload.clone();
+                intent.actions = actions.clone();
+                intent.expectations = expectations.clone();
+                intent.artifacts = artifacts.clone();
+                intent
+                    .validate()
+                    .map_err(|error| RpcError::invalid_params(error.to_string()))?;
+                state.intents.insert(id, intent.clone());
+                Ok(Reply::Intent(intent))
+            }
+            Call::IntentList { sequence } => {
+                let intents = state
+                    .intents
+                    .values()
+                    .filter(|intent| sequence.is_none_or(|id| id == intent.sequence))
+                    .map(IntentSummary::from)
+                    .collect();
+                Ok(Reply::Intents(IntentListReply { intents }))
+            }
+            Call::IntentGet { id } => Ok(Reply::Intent(Self::find(&state, *id)?.clone())),
+            Call::IntentPreview { id } => {
+                Self::find(&state, *id)?;
+                Ok(Reply::Preview(Preview {
+                    outcome: Outcome {
+                        revision: state.revision,
+                        depth: 0,
+                        desc: format!("preview intent #{id}"),
+                        changed: true,
+                        playhead: None,
+                    },
+                    diff: ProjectDiff::default(),
+                    warnings: Vec::new(),
+                }))
+            }
+            Call::IntentApply { id, base_revision } => {
+                if *base_revision != state.revision {
+                    return Err(RpcError::revision_conflict(*base_revision, state.revision));
+                }
+                let mut intent = Self::find(&state, *id)?.clone();
+                if intent.base_revision != state.revision {
+                    return Err(RpcError::revision_conflict(
+                        intent.base_revision,
+                        state.revision,
+                    ));
+                }
+                intent
+                    .mark_applied()
+                    .map_err(|error| RpcError::invalid_params(error.to_string()))?;
+                state.revision += 1;
+                state.intents.insert(*id, intent.clone());
+                let revision = state.revision;
+                state.events.push(Event::ProjectChanged { revision });
+                Ok(Reply::IntentApply(IntentApplied {
+                    intent,
+                    outcome: Outcome {
+                        revision: state.revision,
+                        depth: 1,
+                        desc: "apply intent".into(),
+                        changed: true,
+                        playhead: Some(Seconds::new(1, 2)),
+                    },
+                }))
+            }
+            _ => Err(RpcError::method_not_found(call.method())),
+        }
+    }
+
+    fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.lock().events)
+    }
+}

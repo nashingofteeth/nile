@@ -20,6 +20,7 @@ mod filmstrip;
 mod fx;
 mod history_panel;
 mod import;
+mod intent_panel;
 mod jobs_panel;
 mod keys;
 mod lock;

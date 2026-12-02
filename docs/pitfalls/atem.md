@@ -1,7 +1,12 @@
 # ATEM switcher-log import
 
-Read before touching `crates/nle-cli/src/cmd/import/atem/mod.rs` or `import-atem`.
+Read before touching `crates/nle-core/src/atem.rs`, `crates/nle-cli/src/cmd/import/atem/mod.rs` or `import-atem`.
 
+- **One parser, two consumers.** `nle-core::atem::parse_log` is the single
+  parser; `nile import-atem` builds a timeline from it and the course expert's
+  switcher summary reuses it, so a summary cannot disagree with the import.
+  Both close an open tail from `manifest_part_frames` (ISO, program part, then
+  program) and the summary places parts on the concatenated show clock.
 - **The log is JSON lines, not an EDL.** The header holds `sources[]` with
   `name`/`file`/`startTimecode`; each later record carries `masterTimecode`
   and `mixEffectBlocks[0].source`/`onAir`. Junk lines are skipped, but a log
@@ -19,6 +24,7 @@ Read before touching `crates/nle-cli/src/cmd/import/atem/mod.rs` or `import-atem
   a different `source` is a cut; `onAir: false` ends the part. A part with no
   off-air marker falls back to its media/manifest length. The run-in before
   the first logged change is backfilled with the first observed source.
+- **Open tails.** Camera tails close from `manifest_part_frames` (ISO → program part → program) or the probed media length; a program graphic has no camera file, so it closes from the program table only (`manifest_program_frames`). The course summary uses the same split.
 - **Parts concatenate on one show timeline.** Clip source times are
   part-local (`master − part start`), so a later part starts at 0 in its own
   file. The wall-clock gap while the recorder was stopped is not a timeline
@@ -26,8 +32,10 @@ Read before touching `crates/nle-cli/src/cmd/import/atem/mod.rs` or `import-atem
 - **Resolve in this order:** `--map NAME=PATH`, the log's file (absolute or
   beside the log), `--media` (path then basename), the clipgen manifest ISO
   for `(cam, part)`. A missing camera file is fatal and names the source.
-  Program graphics/stills have no timeline model here; they are refused, not
-  silently dropped.
+  Program graphics/stills have no timeline model here: a closed span becomes a
+  timed gap with a warning, and an open tail closes from the program part
+  length in the manifest (or is skipped with a warning when unknown). The
+  media-length fallback applies to camera tails only.
 - **`--manifest` is optional** (`<log dir>/.clipgen/manifest.json` is picked
   up too): it supplies `timelineFps`, ISOs, and part durations for the
   no-off-air fallback. Without it, `--fps` is required and a probed media

@@ -12,7 +12,9 @@ client/server, no async runtime. `nile serve` implements `Handler` on a
 `sequence.fit`,
 `media.list`, `media.add`, `playhead.set`,
 `annotation.list`, `annotation.check`, `analysis.add`, `analysis.detect`,
-`analysis.audio`, `analysis.list`, `analysis.get`, `job.submit`,
+`analysis.audio`, `analysis.run`, `analysis.list`, `analysis.get`,
+`intent.list`, `intent.get`, `intent.propose`, `intent.preview`,
+`intent.approve`, `intent.skip`, `intent.reject`, `intent.apply`, `job.submit`,
 `job.list`, `job.get`, `job.cancel`, `job.remove`, `job.prune`. The internal
 `wire_catalog!` macro
 (`crates/nle-protocol/src/catalog.rs`) is the single source: it generates the
@@ -220,18 +222,35 @@ bump, history entry or event. A missing asset/stream or a bad window is
 `-32602`; sampling and product-store failures are `-32603`. Additive, so
 `PROTOCOL_VERSION` stays 5.
 
+`analysis.run {asset, input, start?, duration?, fps?, width?, height?,
+sample_rate?, channels?, window?, task, params?, analyzer}` runs an
+allowlisted analyzer's **own** task and stores the `external` product it
+writes; nile never interprets the payload. `input` is `frames` or `audio` and
+selects which sampler fields are legal (a frame-only field on an audio run, or
+the reverse, is `-32602`). `analyzer` is required and must be a
+startup-allowlisted external key — `bundled` is refused, because the compiled
+child has no expert tasks — and the child must advertise `task` in its
+handshake; an unknown key, a path-like value or an unadvertised task is
+`-32602`. `params` is opaque JSON (absent means `{}`). For an audio input,
+`window` is forwarded to the child as the host-normalized per-channel
+`window_samples`; absent sends none. The product summary carries `schema`
+(`clip.frame_stats/1`) and no frame/window count. Additive, so
+`PROTOCOL_VERSION` stays 5.
+
 `analysis.list {kind?}` returns `{items}` with one summary per stored record,
 ordered by address within family: transcripts carry `hash`, `asset`, `words`;
 products carry `hash`, `analyzer`, `version`, `sample_version`, `result`
-(`mean_luma`/`subject_boxes`/`audio_levels`) and `frames` or `windows`.
-`kind` is `transcript` or `product`; absent lists both, an unknown spelling is
-`-32602`. `analysis.get {hash}` returns `{kind, transcript}` or `{kind,
-product}` after re-validating the stored bytes. A malformed prefix/address or
-an absent address is `-32602`; a corrupt file is `-32603`. A record whose JSON exceeds 48 MiB is
-also `-32603`: one record must fit a single wire line (the client abandons a
-line over 64 MiB). Pagination/streaming is the follow-up; an over-large
-`analysis.add` can be stored but not read back until then. Both are **reads**:
-no save, revision bump, history entry or event.
+(`mean_luma`/`subject_boxes`/`audio_levels`/`external`), `schema` for an
+external result, and `frames` or `windows`. `kind` is `transcript` or
+`product`; absent lists both, an unknown spelling is `-32602`. `analysis.get
+{hash}` returns `{kind, transcript}` or `{kind, product}` after re-validating
+the stored bytes. A malformed prefix/address or an absent address is `-32602`;
+a corrupt file is `-32603`. A record whose JSON exceeds 48 MiB is also
+`-32603`: one record must fit a single wire line (the client abandons a
+line over 64 MiB). An external payload is capped at 16 MiB by the product
+schema, so it always fits. Pagination/streaming is the follow-up; an
+over-large `analysis.add` can be stored but not read back until then. All of
+these are **reads**: no save, revision bump, history entry or event.
 
 **The allowlist gates external analyzers.** A request's `analyzer` names a key
 in the server's startup `NILE_ANALYZER_ALLOW` JSON map (`{"face":
@@ -247,6 +266,47 @@ it, and then samples and runs the child; a slow detector cannot stall a second
 connection's `project.show`. A poisoned handler still serves analysis reads
 and runs (they touch `analysis/`, never the project model); it stays read-only
 for project writes.
+
+## Intents
+
+`intent.list {sequence?}` and `intent.get {id}` read the store beside the
+project; `intent.list` filters on the recorded target sequence and both are
+plain reads (no revision bump, save, history entry or event).
+`intent.propose {expert, expert_version, sequence, title, brief?, scope?,
+sequence_plan?, payload?, actions?, expectations?, artifacts?, base_revision}`
+stores a `Proposed` intent. The server constructs
+`Actor::Agent("<expert>/<version>")` from the request — never from a client
+string — and takes `default_required` from `.nile/<stem>/approval.json`.
+Propose, approve, skip and reject never move the project revision.
+
+`intent.approve {id, by}`, `intent.skip {id, by, policy?, reason?}` and
+`intent.reject {id, by, reason?}` carry a **trust-based** `by` claim. This is a
+single-user workflow gate, not authentication: `Agent` is refused for all
+three, a human may approve/reject (and skip when the policy's `skip_by` allows
+it), and a `Policy(id)` skip needs a configured policy whose `expert` matches.
+The refusal is invalid params (`-32602`), like any rejected request.
+
+`intent.preview {id}` simulates the sequence plan, action batch and
+expectations on a clone and returns the same `preview` shape as
+`action.preview` (outcome + `diff` + `warnings`); it writes nothing. A plan
+whose action batch cannot simulate refuses with its typed error.
+
+`intent.apply {id, base_revision}` is the only project write. Both the request
+token and the intent's own `base_revision` must equal the live revision; either
+mismatch is `-32001` with `{expected, actual}`. The intent must be approved or
+skipped (`may_apply`), then the sequence plan (`create`/`derive`) runs first,
+its new sequence becomes the target, and the actions plus expectations form
+one undo entry on that sequence's stack. Sequence creation itself is not
+undoable anywhere in nile, so one undo reverses the actions and expectations
+while leaving the created sequence. Apply bumps the revision, saves project
+and history, emits `project.changed` (and `sequence.changed` when a plan ran,
+plus `playhead` when the cursor moved), and only then marks the intent
+`applied` in the store. If that final store write fails, the project is
+already saved: the project revision moved, so a retry conflicts instead of
+duplicating the edit; the intent is left for a person to inspect.
+
+Additive, so `PROTOCOL_VERSION` stays 5. MCP deliberately exposes no
+approve/skip/reject/apply intent tool.
 
 ## Jobs
 
@@ -461,9 +521,9 @@ then listens on `.nile/<stem>/session.sock` (or one stdin/stdout connection
 with `--stdio`). It is a **single-writer** interface: a `serve.lock` beside
 the socket serializes startup, one server owns the socket, a second server
 refuses, and multiple client connections are serialized through one handler
-except `analysis.detect`/`analysis.audio`: those resolve their asset and
-request under the handler and run the sampler/detector outside the lock (see
-the analysis section below).
+except `analysis.detect`/`analysis.audio`/`analysis.run`: those resolve their
+asset and request under the handler and run the sampler/detector outside the
+lock (see the analysis section below).
 A standalone local TUI (`nile edit` with no live socket) takes the same lock
 through `session/lock.rs`; a TUI attached to a server does not take a second.
 Socket mode binds and takes the lock **before** the handler is built, so a
@@ -540,6 +600,10 @@ render or flip a crashed `running` record. Submit/cancel/remove/prune and live
 job events are deferred.
 
 ## Tests
+
+`crates/nle-cli/tests/serve_intent.rs` pins the intent lifecycle over stdio:
+propose/preview/approve/skip/reject/apply, agent refusals, both CAS tokens,
+the one-undo batch, the expectation annotation and the CLI's apply path.
 
 `crates/nle-cli/tests/mcp.rs` scripts `nile mcp` on a synthetic two-sequence
 project: initialize, tools/list, every tool, a sequence switch whose following

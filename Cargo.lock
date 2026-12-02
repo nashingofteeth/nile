@@ -219,6 +219,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
+name = "clip-expert"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "nle-core",
+ "nle-expert-kit",
+ "nle-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "colorchoice"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -245,6 +259,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "633458d4ef8c78b72454de2d54fd6ab2e60f9e02be22f3c6104cdc8a4e0fceb9"
 dependencies = [
  "unicode-segmentation",
+]
+
+[[package]]
+name = "course-expert"
+version = "0.1.0"
+dependencies = [
+ "nle-core",
+ "nle-expert-kit",
+ "nle-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -808,6 +835,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nle-expert-kit"
+version = "0.1.0"
+dependencies = [
+ "nle-core",
+ "nle-protocol",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

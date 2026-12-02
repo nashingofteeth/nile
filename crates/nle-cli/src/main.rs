@@ -68,8 +68,8 @@ pub(crate) use say_err;
 #[cfg(test)]
 pub(crate) use cli::ExpectCheck;
 pub(crate) use cli::{
-    AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, GroupCmd, JobCmd, MediaCmd, SequenceCmd,
-    TrackCmd, TrackKindArg,
+    AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, GroupCmd, IntentCmd, JobCmd, MediaCmd,
+    SequenceCmd, TrackCmd, TrackKindArg,
 };
 
 #[cfg(test)]
@@ -131,11 +131,11 @@ fn main() -> Result<()> {
     }
     // The analyzer child has no project: it reads the packed sample paths the
     // parent put on its stdin, so dispatch before project resolution.
-    if let Cmd::AnalysisAnalyzer = &cli.command {
+    if let Cmd::AnalysisAnalyzer { external_task } = &cli.command {
         if cli.project.is_some() {
             anyhow::bail!("analysis-analyzer is an internal child command; --project is not used");
         }
-        return analysis::run_analyzer().map_err(Into::into);
+        return analysis::run_analyzer(external_task).map_err(Into::into);
     }
     let project = match cli.project.clone() {
         Some(project) => project,
@@ -284,8 +284,33 @@ fn main() -> Result<()> {
                 },
             );
         }
+        Cmd::Intent { action } => return cmd::intent::cmd_intent(&project, action),
+        Cmd::Frames {
+            asset,
+            start,
+            duration,
+            fps,
+            width,
+            height,
+            out,
+            manifest,
+        } => {
+            return cmd::frames::cmd_frames(
+                &project,
+                cmd::frames::FramesArgs {
+                    asset: *asset,
+                    start: start.as_deref(),
+                    duration: duration.as_deref(),
+                    fps: fps.as_deref(),
+                    width: *width,
+                    height: *height,
+                    out,
+                    manifest: manifest.as_deref(),
+                },
+            );
+        }
         Cmd::Report { .. } => unreachable!("handled before project resolution"),
-        Cmd::AnalysisAnalyzer => unreachable!("handled before project resolution"),
+        Cmd::AnalysisAnalyzer { .. } => unreachable!("handled before project resolution"),
         Cmd::Job { action } => return cmd::job::cmd_job(&project, action),
         Cmd::ImportEdl {
             file,

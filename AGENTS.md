@@ -12,6 +12,7 @@ see "Learning Rust along the way".
 | `crates/nle-core` | Pure timeline logic — time math, media metadata, EDL model, edit ops + undo history. No processes. |
 | `crates/nle-ffmpeg` | ffprobe/ffmpeg wrappers, filter-graph compiler. |
 | `crates/nle-protocol` | JSON-RPC 2.0 wire types + blocking client/server. Envelopes and typed calls only; no project I/O, process, or socket. |
+| `crates/nle-expert-kit` | Shared expert manifest/capability check, protocol context, intent drafts, artifact/case stores. Experts are clients, never engines. |
 | `crates/nle-cli` | The `nile` binary (plus an `nle` symlink alias) + TUI + mpv IPC client. |
 
 | Before touching | Read |
@@ -28,6 +29,7 @@ see "Learning Rust along the way".
 | analysis sampling, cache/analysis | `docs/pitfalls/analysis.md` |
 | render reports, `nile report`, export | `docs/pitfalls/render-report.md` |
 | crop keyframes, keyed crop | `docs/pitfalls/crop-keyframes.md` |
+| experts, `expert.json`, kit, intents | `docs/experts.md`, `docs/pitfalls/intents.md` |
 | worktrees, parallel agents | `docs/worktrees.md` |
 | the borrow checker or clippy | `docs/rust-notes.md` |
 | long audits, `/audit` | `docs/review-loop.md` |
@@ -64,14 +66,8 @@ body. Prune at each milestone: delete what the code enforces first.
 **Every implementation step should teach, not just ship** — in plans,
 explainers and commit-adjacent notes:
 
-- Name the Rust concept and why (ownership/borrow, `Result`/`?`, enums +
-  exhaustive `match`, `let-else`, modes-as-enums, iterator combinators,
-  `Option`/`then`).
-- Prefer the idiomatic construction and say what it replaces: illegal states
-  unrepresentable, `match` over stringly dispatch, decide/apply split by types.
-- Call out the **gotcha** when the compiler or clippy pushes back and what it
-  means; the running list is `docs/rust-notes.md`.
-- Keep it short, tied to a real file/line — an explainer beats a tutorial.
+- Name the Rust concept and why; prefer the idiomatic construction and say what it replaces (illegal states unrepresentable, exhaustive `match`, decide/apply split).
+- Call out the compiler/clippy gotcha; the running list is `docs/rust-notes.md`. Keep it tied to a real file/line.
 
 ## Working loop
 
@@ -100,9 +96,12 @@ user to say so.
    queue/runner failures infrastructure. "review" or "proceed" is not "merge".
 6. **Plan next after merge.** Propose the next slice; keep `PLAN.md` current.
 
-**Report each slice** with branch and commit range, exact test counts, what was
-not done and the next decision; report flaky tests or rerun gates plainly, and
-never claim a pass you did not observe.
+**Report each slice** with branch, commit range, exact totals, what was not done and the next decision; never claim an unobserved pass.
+
+## Experts
+
+- Experts are protocol clients: write only `experts/<name>/`, never `nile.json`/`.nile/` directly (nile-owned analysis state is written through the protocol), never spawn ffmpeg; nile never reads `expert.json` or runs them.
+- Approval is a human gate: experts propose; approve/skip/reject stay local and never in MCP. `nile-expert-kit` owns the manifest/capability check, intent drafts and expert stores.
 
 ## Model invariants
 

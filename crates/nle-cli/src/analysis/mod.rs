@@ -39,7 +39,9 @@ use nle_ffmpeg::sampling::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
-const PROTOCOL: u32 = 3;
+/// The host/child sidecar protocol. v4 added the external task (an analyzer's
+/// own opaque payload); v3 added audio levels.
+const PROTOCOL: u32 = 4;
 
 /// One control line may not exceed this many bytes. A longer line is fatal —
 /// never truncated, because half a JSON object is not a smaller request.
@@ -76,7 +78,7 @@ const AUDIO_VERSION: u32 = 1;
 
 /// What one analyze call asks the child to compute. The wire tag is the same
 /// name the hello advertises in `tasks`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Task {
     MeanLuma,
     SubjectBoxes {
@@ -87,14 +89,24 @@ pub(crate) enum Task {
     AudioLevels {
         window_samples: u64,
     },
+    /// An analyzer-defined task. `name` is the capability the child advertises
+    /// in `hello.tasks`; `params` is opaque JSON (nile never interprets it).
+    /// `window_samples` is the host-normalized audio window for an audio
+    /// input, so a child does not have to convert a rational time itself.
+    External {
+        name: String,
+        params: serde_json::Value,
+        window_samples: Option<u64>,
+    },
 }
 
 impl Task {
-    pub(crate) fn wire_name(&self) -> &'static str {
+    pub(crate) fn wire_name(&self) -> &str {
         match self {
             Task::MeanLuma => "mean_luma",
             Task::SubjectBoxes { .. } => "subject_boxes",
             Task::AudioLevels { .. } => "audio_levels",
+            Task::External { name, .. } => name,
         }
     }
 
@@ -112,6 +124,12 @@ impl Task {
             Task::AudioLevels { .. } => AnalyzerInfo {
                 name: AUDIO_NAME.to_string(),
                 version: AUDIO_VERSION,
+            },
+            // Only the hidden child's external test double reaches this: a
+            // real task is an external executable with its own identity.
+            Task::External { .. } => AnalyzerInfo {
+                name: BUILTIN_NAME.to_string(),
+                version: BUILTIN_VERSION,
             },
         }
     }
@@ -224,8 +242,8 @@ mod wire;
 
 pub(crate) use host::{StageDir, check_sample_budget, prune, run_sidecar, sample_cache_dir};
 pub(crate) use run::{
-    AnalysisSource, audio_spec, confidence_floor, frame_spec, is_request_error, normalize_labels,
-    run_audio, run_frames,
+    AnalysisSource, ExternalInput, audio_spec, confidence_floor, frame_spec, is_request_error,
+    normalize_labels, run_audio, run_external, run_frames,
 };
 pub(crate) use sidecar::run_analyzer;
 
