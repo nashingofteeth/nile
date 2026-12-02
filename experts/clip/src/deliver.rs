@@ -101,14 +101,24 @@ pub fn deliver(
     }
 
     // An intent's export needs its source sequence's rate: a derive inherits
-    // `fps` from `sequence`, and a no-plan intent edits that sequence in
-    // place. `sequence` may not be the active one, so preflight the intent's
-    // sequence, not the session's. Without a rate the apply would land and the
-    // export would fail with the engine's "add a clip first"; refuse before
-    // the intent touches the project.
+    // `fps` from `Derive.from`, and a no-plan intent edits `sequence` in
+    // place. Neither is necessarily the active sequence. Without a rate the
+    // apply would land and the export would fail with "add a clip first";
+    // refuse before the intent touches the project. A derive with an explicit
+    // fps override does not need the source rate.
     let intent = context.intent(intent_id)?;
     let project = context.show()?;
-    preflight_sequence(&project, intent.sequence)?;
+    match &intent.sequence_plan {
+        Some(nle_core::IntentSequence::Derive {
+            from: _,
+            fps: Some(_),
+            ..
+        }) => {}
+        Some(nle_core::IntentSequence::Derive { from, .. }) => {
+            preflight_sequence(&project, *from)?;
+        }
+        _ => preflight_sequence(&project, intent.sequence)?,
+    }
 
     let applied = apply_approved(context, intent_id)?;
     let sequences = context.sequences()?;
