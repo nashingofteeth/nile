@@ -113,8 +113,9 @@ impl Project {
     /// and a gap, an audio-track insert, or an asset without a probed rate
     /// leaves it `None`. The rate stays the exact rational from the probe.
     ///
-    /// Called by the action write path after the insert applies, so the
-    /// revision has already moved with the edit.
+    /// Called by the paste action **before** planning the insert, so the
+    /// batch, `History::apply`'s clamp and the recorded snapshot all share the
+    /// adopted grid; a failed edit restores the old rate.
     pub(crate) fn adopt_inserted_fps(&mut self, track: usize, segments: &[Segment]) -> bool {
         if self.fps.is_some() {
             return false;
