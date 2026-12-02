@@ -443,7 +443,7 @@ fn analysis_detect_audio_list_and_get_over_the_protocol() {
     );
     assert_eq!(got["result"]["kind"], "product");
     assert_eq!(got["result"]["product"]["result"]["kind"], "subject_boxes");
-    assert_eq!(got["result"]["product"]["version"], 1);
+    assert_eq!(got["result"]["product"]["version"], 2);
     assert_eq!(got["result"]["product"]["analyzer"]["name"], "color-boxes");
 
     let added = call(

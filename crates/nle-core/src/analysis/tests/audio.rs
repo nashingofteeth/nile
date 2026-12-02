@@ -1,5 +1,18 @@
 use super::*;
 
+#[test]
+fn samples_in_floors_exactly_and_the_cap_is_shared() {
+    // 1001/30000 s × 48 kHz = 1601.6 samples, floored to 1601.
+    assert_eq!(samples_in(Seconds::new(1001, 30000), 48_000), 1601);
+    assert_eq!(samples_in(Seconds::from_integer(0), 48_000), 0);
+    assert_eq!(samples_in(Seconds::new(-1, 1), 48_000), 0);
+    assert_eq!(
+        MAX_SAMPLE_BYTES,
+        256 * 1024 * 1024,
+        "the sampler cap is one 256 MiB payload"
+    );
+}
+
 fn audio_product(dir: &Path) -> AnalysisProduct {
     let mut product = product_in(dir);
     product.analyzer = AnalyzerInfo {

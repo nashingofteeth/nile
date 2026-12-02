@@ -1,0 +1,166 @@
+# Experts
+
+An expert is a toolkit over the nile protocol, not a second engine. nile owns
+projects, sequences, actions, analysis, jobs and reports; an expert owns taste,
+workflow and its own state under `experts/<name>/`.
+
+The shared crate is `crates/nle-expert-kit`: it owns the manifest, the
+connected context, intent drafts, and the artifact/case stores. This note
+pins the manifest contract and the kit API.
+
+## `expert.json`
+
+Schema `nile.expert/1`. `nile` never reads it; the kit validates it before the
+expert starts and refuses a capability mismatch.
+
+```json
+{
+  "schema": "nile.expert/1",
+  "name": "clip",
+  "version": "0.1.0",
+  "description": "Social clip selection, angle/crop, feedback and delivery",
+  "entrypoints": { "cli": "clipgen", "skill": "skill/SKILL.md" },
+  "protocol": { "min": 5, "requires": ["intent.*", "action.*", "analysis.*", "job.*"] },
+  "permissions": {
+    "project": "read-write",
+    "analysis": "read-write",
+    "render": true,
+    "network": [],
+    "state": "experts/clip"
+  },
+  "inputs": ["brief", "project", "constraints", "taste"],
+  "outputs": ["intents", "artifacts", "cases", "reports", "deliverables"],
+  "models": { "miner": "configured", "judge": "configured" },
+  "approval": { "default": "required", "skippable": true, "skip_by": ["human", "policy"] },
+  "acceptance": ["fixtures/…", "cases/…"],
+  "tests": ["cargo test -p clip-expert"]
+}
+```
+
+`requires` accepts exact methods or a `<prefix>.*` wildcard. `state` must be `experts/<name>` or a
+subdirectory of it, and stay relative; `entrypoints.skill` must be a
+relative path without `..`. `approval.skip_by` accepts only `human`/`policy`.
+`protocol.min` is checked against the server's `hello.protocol`, and every
+`requires` entry against `hello.methods`.
+
+## Kit API
+
+`nle-expert-kit` is the client side of the contract. It owns no engine and
+adds no concepts to `nle-core`; it wraps the typed protocol client and the
+expert's own state directory.
+
+```rust
+use nle_expert_kit::{ExpertContext, Manifest};
+
+let manifest = Manifest::load("experts/clip/expert.json".as_ref())?;
+let mut context = ExpertContext::spawn_stdio(manifest, "/show")?;
+
+let draft = context
+    .draft(1, "Cut the opener")
+    .brief("keep the best take")
+    .action(action)
+    .artifact(artifact);
+let intent = context.propose(draft)?;   // intent.propose
+let preview = context.preview_intent(intent.id)?;
+```
+
+### Context
+
+`ExpertContext::connect(manifest, project_root, reader, writer)` wraps an
+existing connection; `spawn_stdio` starts `nile serve --stdio` in the project
+root (`NILE_BIN` overrides the binary) and kills it on drop;
+`from_handler` is the in-process test seam. Construction validates the
+manifest, canonicalizes the project root, creates the workspace, performs
+`hello`, and refuses a protocol or method mismatch before the expert touches
+the project.
+
+The context records `Actor::Agent("<name>/<version>")` as the only provenance
+nile sees, tracks the model revision, and exposes `refresh()`/`hello()` to
+re-read `hello` after a conflict. `apply_intent` advances the tracked revision
+from the reply; `undo` does the same.
+
+Reads the expert needs beside the intents: `show` (`project.show`), `sequences`
+(`sequence.list`) and `media` (`media.list`). Analysis state is
+`add_transcript`, `analysis`, `analysis_record` and `transcripts`. Delivery is
+`annotation_check`, `submit_job` and `job`. All are typed wrappers over the
+same client; none add an approval verb. `spawn_stdio_with` takes an explicit
+`nile` program so a test can point at the workspace binary without mutating
+`NILE_BIN`.
+
+### Intents
+
+`draft(sequence, title)` starts an `IntentDraft` at the current revision;
+`brief`, `scope`, `sequence_plan`, `payload`, `actions`/`action`,
+`expectations`/`expectation`, `artifacts`/`artifact`, and `base_revision` fill
+it in. `propose` adds the manifest identity and calls `intent.propose`.
+`intents`, `intent`, `preview_intent`, and `apply_intent` are the rest of the
+expert-facing surface.
+
+There is deliberately no approve, skip or reject method. `apply_intent` calls
+the server, which refuses an unapproved intent and a stale proposal; a
+conflict is typed (`-32001`) and recovery is `refresh` plus a fresh proposal,
+never a guessed token. See `docs/pitfalls/intents.md`.
+
+### Artifacts
+
+`ArtifactStore` is rooted at the expert workspace. `put(name, path, bytes)`
+writes through one temp-file rename and returns an `ArtifactRef` with the
+relative path, byte count, and a stable FNV-1a 64 fingerprint (16 hex digits).
+`read` and `verify` use the same checks. Paths must stay relative, may not
+contain `..`, and may not escape through a symlinked directory or final file.
+`ensure_dir_inside(root, dir)` is the shared parent-creation rule: it proves
+the nearest existing ancestor is inside `root` before `create_dir_all`, so a
+symlinked parent cannot create directories outside. The clip expert uses it
+for its deliverable path.
+
+### Cases
+
+`CaseStore` keeps one JSON file per case under `<workspace>/cases/`:
+
+```text
+{id, title, state, data, created, updated}
+```
+
+`state` is `open`, `addressed`, `unresolved` or `dismissed`; `data` is opaque
+expert JSON. `list` is sorted by id; `add` refuses an existing id and assigns
+timestamps; `update` preserves the creation time. Case ids are letters,
+digits, `-` and `_`, so the registry uses the same path and atomic-write
+rules as artifacts.
+
+### FakeNile
+
+`FakeNile` is an in-process `Handler` with a small intent store and a
+revision. It enforces the same two-token CAS and approval gate, and its
+`approve` method stands in for the human the expert API cannot impersonate.
+Clones share state, so a test can keep a handle to bump the revision or
+approve while the context owns another.
+
+## Course expert
+
+`experts/course` (`course-expert`, binary `course`) is the read-only
+production case. It uses the kit manifest, capability check and artifact
+store, but wraps the typed protocol client itself because the expert needs
+`project.show`, `media.list` and the `analysis.*` reads, not the intent
+lifecycle.
+
+- The project is **read-only**: no timeline edits, no `nile.json` save, no
+  revision bump. Only nile's analysis state changes (`analysis.add` and the
+  audio sampler), which the manifest declares `analysis: "read-write"`.
+- Inventory reads the pool, groups named `<shoot>/CAM n` and `<shoot>/MIC n`,
+  frame evidence from `nile frames` (a camera is dead when every sampled frame
+  is near-black), audio levels, and a switcher summary built from
+  `nle_core::atem`.
+- Mic health covers the whole asset. A source too large for one packed
+  `analysis.audio` request is split into contiguous windows sized from
+  `nle_core::analysis::MAX_SAMPLE_BYTES` and the asset's own rate/channels, and
+  the per-window levels are folded into one health answer.
+- Transcripts are per mic part and go through `analysis.add`; the planner
+  reads them back through `analysis.list`/`get`.
+- `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
+  `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
+  The planner is deterministic: no clock, no unordered map iteration.
+- The two-shoot fixture (`experts/course/tests/`) pins a mixed multi-part
+  camera, a dead camera, a clipped mic, a coverage hole and transcript gaps,
+  and asserts the project revision and `nile.json`/`.nile/` sentinels are
+  unchanged. A real-project test compares `nile.json` bytes, `hello.revision`
+  and `.nile` outside `analysis/`; a symlinked workspace root is refused.

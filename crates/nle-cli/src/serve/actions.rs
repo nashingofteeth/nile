@@ -93,34 +93,17 @@ impl ServeHandler {
             outcome.desc = format!("{} — {}", outcome.desc, batch.warnings.join("; "));
         }
 
-        // A single action keeps the media-frame reanchor policy. A batch has
-        // no one edge to follow, so it lands on its last explicit playhead or
-        // clamps the cursor into the new length.
-        let single = (actions.len() == 1).then(|| &actions[0]);
-        // An explicit frame is always reported; a re-anchored or clamped
-        // cursor only when it actually moved (a split reports no playhead).
+        // One landing rule for every front-end: a single action follows the
+        // media frame; a batch lands on its last explicit frame or clamps.
         let explicit = outcome.playhead.is_some();
-        let target = if let Some(action) = single {
-            // One policy for every front-end: the TUI, this server and the CLI.
-            playhead::land(
-                self.session.project(),
-                current,
-                track,
-                anchor,
-                action,
-                &outcome,
-            )
-        } else if let Some(frame) = outcome.playhead {
-            // A batch has no one edge to follow: its last explicit playhead.
-            // An extreme rate can make that frame unrepresentable; land on the
-            // nearest expressible bound instead of failing after the session
-            // was mutated (its revision is bumped and saved by then).
-            Some(secs_f64(&self.frame_seconds_nearest(frame)))
-        } else if outcome.changed {
-            Some(current.clamp(0.0, secs_f64(&self.session.project().last_frame())))
-        } else {
-            None
-        };
+        let target = playhead::land_batch(
+            self.session.project(),
+            current,
+            track,
+            anchor,
+            actions,
+            &outcome,
+        );
         let playhead = target.and_then(|at| {
             self.session.set_playhead(at);
             let now = self.session.project().playhead;

@@ -64,6 +64,8 @@ fn the_analyzer_cross_checks_times_and_indices() {
             labels: None,
             floor_milli: None,
             window_samples: None,
+            task: None,
+            params: None,
         },
         stage: stage.display().to_string(),
         limits: LimitsIn {
@@ -165,6 +167,8 @@ fn the_analyzer_computes_audio_levels_from_packed_pcm() {
             labels: None,
             floor_milli: None,
             window_samples: Some(2),
+            task: None,
+            params: None,
         },
         stage: stage.display().to_string(),
         limits: LimitsIn {
@@ -208,4 +212,96 @@ fn the_analyzer_computes_audio_levels_from_packed_pcm() {
     std::fs::write(&data, &pcm[..pcm.len() - 2]).unwrap();
     let error = analyze_request(&request).unwrap_err();
     assert!(matches!(error, SidecarError::CorruptInput(_)), "{error:?}");
+}
+
+/// The deterministic external double: the one boundary test that proves an
+/// analyzer-defined task can answer with an `external` product. A real task is
+/// an external executable; this child is the test double for the contract.
+#[test]
+fn the_analyzer_answers_an_external_task_with_an_echo_payload() {
+    let dir = tempfile::tempdir().unwrap();
+    let stage = dir.path().join("stage");
+    std::fs::create_dir(&stage).unwrap();
+    let data = dir.path().join("sample.raw");
+    // Two 2×1 frames.
+    std::fs::write(&data, [0; 12]).unwrap();
+    let meta_path = dir.path().join("sample.json");
+    let meta = SampleMeta {
+        version: SAMPLE_VERSION,
+        params: "fedcba9876543210".to_string(),
+        source: "/media/x.mp4".to_string(),
+        source_arg: "/media/x.mp4".to_string(),
+        source_size: 1,
+        source_mtime_secs: 2,
+        source_mtime_nanos: 3,
+        key: "0123456789abcdef".to_string(),
+        bytes: 12,
+        data: SampleData::Frames {
+            width: 2,
+            height: 1,
+            frames: 2,
+            times: vec![Seconds::from_integer(0), Seconds::new(1, 2)],
+            indices: None,
+        },
+    };
+    std::fs::write(&meta_path, serde_json::to_vec(&meta).unwrap()).unwrap();
+    let request = |window_samples| AnalyzeRequest {
+        id: 2,
+        method: "analyze".to_string(),
+        input: InputRefOwned {
+            kind: "frames".to_string(),
+            sample: "0123456789abcdef".to_string(),
+            data: data.display().to_string(),
+            meta: meta_path.display().to_string(),
+        },
+        request: RequestIn {
+            mode: "grid".to_string(),
+            start: Some("0/1".to_string()),
+            duration: Some("1/1".to_string()),
+            fps: Some("2/1".to_string()),
+            rate: None,
+            indices: None,
+            width: Some(2),
+            height: Some(1),
+            sample_rate: None,
+            channels: None,
+        },
+        task: TaskIn {
+            kind: "external".to_string(),
+            labels: None,
+            floor_milli: None,
+            window_samples,
+            task: Some("clip.frame_stats".to_string()),
+            params: Some(serde_json::json!({"min": 1})),
+        },
+        stage: stage.display().to_string(),
+        limits: LimitsIn {
+            max_product_bytes: DEFAULT_MAX_PRODUCT_BYTES,
+        },
+    };
+
+    let product = analyze_request(&request(None)).expect("external product");
+    let ProductResult::External { schema, data } = &product.result else {
+        panic!("an external result");
+    };
+    assert_eq!(schema, "clip.frame_stats");
+    assert_eq!(
+        data,
+        &serde_json::json!({
+            "frames": 2,
+            "width": 2,
+            "height": 1,
+            "params": {"min": 1}
+        })
+    );
+    // The product landed in the staging directory and re-validates.
+    let staged = stage.join(PRODUCT_FILE);
+    let written: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&staged).unwrap()).unwrap();
+    assert_eq!(written["result"]["kind"], "external");
+    assert_eq!(written["result"]["schema"], "clip.frame_stats");
+
+    // A frame task cannot carry an audio window.
+    let error = analyze_request(&request(Some(4_800))).unwrap_err();
+    assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
 }

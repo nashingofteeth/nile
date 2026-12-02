@@ -51,8 +51,9 @@ mod packed;
 mod spec;
 pub use cache::{SampleCache, SampleEntry};
 pub use meta::{SampleData, SampleMeta};
+pub use nle_core::analysis::{MAX_SAMPLE_BYTES, samples_in};
 pub use packed::{AudioSample, FrameSample};
-pub use spec::{AudioSpec, FrameMode, FrameSpec, samples_in};
+pub use spec::{AudioSpec, FrameMode, FrameSpec};
 
 #[cfg(test)]
 use cache::tmp_name;
@@ -60,9 +61,6 @@ use cache::tmp_name;
 use ffmpeg::{audio_args, frame_args, rate_arg};
 #[cfg(test)]
 use spec::product_floor;
-
-/// The largest packed payload one request may buffer (256 MiB).
-pub const MAX_SAMPLE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// The largest number of frames one frame request may name, independent of
 /// their size. A grid of a thousand 8×8 frames is harmless; a million of them

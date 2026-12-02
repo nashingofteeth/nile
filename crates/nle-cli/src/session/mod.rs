@@ -11,6 +11,7 @@
 pub mod playhead;
 
 mod edit;
+mod intent;
 mod jobs;
 #[cfg(unix)]
 pub(crate) mod lock;
@@ -37,6 +38,8 @@ pub enum SessionError {
     Project(#[from] ProjectError),
     #[error(transparent)]
     Edit(#[from] EditError),
+    #[error(transparent)]
+    Intent(#[from] nle_core::IntentError),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("protocol: {0}")]

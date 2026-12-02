@@ -30,6 +30,9 @@
 #[macro_use]
 mod catalog;
 mod analysis_client;
+mod intent_client;
+mod intent_summary;
+mod replies;
 
 pub mod call;
 pub mod error;
@@ -38,13 +41,17 @@ pub mod rpc;
 pub mod transport;
 
 pub use call::{
-    AnalysisHash, AnalysisKind, AnalysisListReply, AnalysisRecord, AnalysisSummary, AnnotationList,
-    Call, Hello, HistoryList, JobList, JobPruneFailure, JobPruneReply, METHODS, MediaAsset,
-    MediaList, MediaUsage, Outcome, PROTOCOL_VERSION, PlayheadReply, Preview, Reply, SequenceList,
+    AnalysisKind, AnalysisListReply, AnalysisRecord, AnalysisSummary, AnnotationList, Call, Hello,
+    HistoryList, METHODS, MediaAsset, MediaList, Outcome, PROTOCOL_VERSION, Reply, SequenceList,
     SequenceOriginSummary, SequenceReply, SequenceSummary,
 };
 pub use error::{ClientError, ServerError};
 pub use event::{EVENTS, Event};
+pub use intent_summary::{IntentListReply, IntentSummary};
+pub use replies::{
+    AnalysisHash, IntentApplied, JobList, JobPruneFailure, JobPruneReply, MediaUsage,
+    PlayheadReply, Preview,
+};
 pub use rpc::{
     INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, Id, METHOD_NOT_FOUND, Notification,
     PARSE_ERROR, REVISION_CONFLICT, Request, Response, RevisionConflict, RpcError, Version,

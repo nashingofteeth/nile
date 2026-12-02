@@ -1,0 +1,22 @@
+[package]
+name = "clip-expert"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The clip expert: deterministic social-clip selection over nile's protocol"
+
+[[bin]]
+name = "clipgen"
+path = "src/main.rs"
+
+[dependencies]
+nle-core = { path = "../../crates/nle-core" }
+nle-protocol = { path = "../../crates/nle-protocol" }
+nle-expert-kit = { path = "../../crates/nle-expert-kit" }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

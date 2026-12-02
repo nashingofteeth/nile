@@ -18,7 +18,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 use nle_core::time::frames_to_seconds;
-use nle_core::timeline::{Clip, Segment, Timeline, TrackKind};
+use nle_core::timeline::{Clip, Gap, Segment, Timeline, TrackKind};
 use nle_core::{MediaPart, Project, Seconds};
 use nle_ffmpeg::probe;
 
@@ -26,8 +26,10 @@ use super::super::project::save_and_reset_history;
 use super::{CommandReport, append_timeline, settle_video_size};
 use crate::parse_fps_arg;
 
-mod log;
-use log::{Log, Session, parse_cam, parse_log};
+use nle_core::atem::{
+    Cut, Log, Session, manifest_iso_file, manifest_part_frames, manifest_program_frames,
+    manifest_timeline_fps, parse_cam, parse_log,
+};
 // ------------------------------------------------------------ build
 
 /// A resolved source file.
@@ -134,6 +136,25 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
             let start = cut.frames;
             let end = cuts.get(i + 1).map_or(session.end, |c| Some(c.frames));
             let Some(end) = end else {
+                if !cut_is_camera(&log, cut) {
+                    let end = manifest_program_frames(manifest.as_ref(), session.part, fps)
+                        .and_then(|frames| session.start.checked_add(frames))
+                        .unwrap_or(start);
+                    if end > start {
+                        push_gap(&mut timeline, seconds_between(start, end, fps)?);
+                        notes.push(format!(
+                            "warning: {} imported as a gap (program graphics/stills are not clips)",
+                            cut_name(&log, cut)
+                        ));
+                        offset += seconds_between(start, end, fps)?;
+                    } else {
+                        notes.push(format!(
+                            "warning: {} has no off-air marker or part length; skipped",
+                            cut_name(&log, cut)
+                        ));
+                    }
+                    continue;
+                }
                 // The part never went off air and has no next cut: use the
                 // camera file's own length as the tail fallback.
                 let resolved = resolve_source(
@@ -179,6 +200,15 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                 continue;
             };
             if end <= start {
+                continue;
+            }
+            if !cut_is_camera(&log, cut) {
+                push_gap(&mut timeline, seconds_between(start, end, fps)?);
+                notes.push(format!(
+                    "warning: {} imported as a gap (program graphics/stills are not clips)",
+                    cut_name(&log, cut)
+                ));
+                offset += seconds_between(start, end, fps)?;
                 continue;
             }
             let resolved = resolve_source(
@@ -289,6 +319,31 @@ fn push_clip(timeline: &mut Timeline, clip: Clip) {
     timeline.tracks[0].segments.push(Segment::Clip(clip));
 }
 
+fn push_gap(timeline: &mut Timeline, duration: Seconds) {
+    if let Some(Segment::Gap(gap)) = timeline.tracks[0].segments.last_mut() {
+        gap.duration += duration;
+    } else {
+        timeline.tracks[0]
+            .segments
+            .push(Segment::Gap(Gap { duration }));
+    }
+}
+
+fn cut_is_camera(log: &Log, cut: &Cut) -> bool {
+    log.sources
+        .get(&cut.source)
+        .and_then(|source| source.name.as_deref())
+        .and_then(parse_cam)
+        .is_some()
+}
+
+fn cut_name(log: &Log, cut: &Cut) -> String {
+    log.sources
+        .get(&cut.source)
+        .and_then(|source| source.name.clone())
+        .unwrap_or_else(|| format!("source {}", cut.source))
+}
+
 fn clip_for(
     next: &mut u32,
     asset: u32,
@@ -350,61 +405,7 @@ fn parse_maps(raw: &[String]) -> Result<BTreeMap<String, PathBuf>> {
 }
 
 fn manifest_fps(manifest: &Value) -> Result<Seconds> {
-    let raw = manifest
-        .get("timelineFps")
-        .with_context(|| "manifest has no timelineFps — pass --fps")?;
-    let text = match raw {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
-        _ => bail!("manifest timelineFps is not a number"),
-    };
-    parse_fps_arg(&text)
-}
-
-fn manifest_part_frames(manifest: Option<&Value>, part: u32, fps: Seconds) -> Option<i64> {
-    let manifest = manifest?;
-    let seconds = manifest
-        .get("isos")?
-        .as_array()?
-        .iter()
-        .find(|iso| iso.get("part").and_then(Value::as_u64) == Some(part as u64))
-        .and_then(|iso| iso.get("duration"))
-        .or_else(|| {
-            manifest
-                .get("program")?
-                .get("parts")?
-                .as_array()?
-                .iter()
-                .find(|p| p.get("part").and_then(Value::as_u64) == Some(part as u64))
-                .and_then(|p| p.get("duration"))
-        })
-        .or_else(|| {
-            (part == 1)
-                .then(|| manifest.get("program")?.get("duration"))
-                .flatten()
-        })?;
-    let text = match seconds {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
-        _ => return None,
-    };
-    let seconds: f64 = text.parse().ok()?;
-    Some((seconds * nle_core::secs_f64(&fps)).round() as i64)
-}
-
-fn manifest_file(manifest: Option<&Value>, cam: u32, part: u32) -> Option<PathBuf> {
-    let isos = manifest?.get("isos")?.as_array()?;
-    isos.iter()
-        .find(|iso| {
-            iso.get("cam").and_then(Value::as_u64) == Some(cam as u64)
-                && iso
-                    .get("part")
-                    .and_then(Value::as_u64)
-                    .map_or(part == 1, |p| p == part as u64)
-        })
-        .and_then(|iso| iso.get("file"))
-        .and_then(Value::as_str)
-        .map(PathBuf::from)
+    manifest_timeline_fps(manifest).with_context(|| "manifest has no timelineFps — pass --fps")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -450,7 +451,7 @@ fn resolve_source(
             }
         }
     }
-    if let Some(iso) = manifest_file(manifest, cam, session.part) {
+    if let Some(iso) = manifest_iso_file(manifest, cam, session.part) {
         if iso.is_absolute() {
             candidates.push(iso);
         } else {

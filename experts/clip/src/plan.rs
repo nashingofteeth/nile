@@ -1,0 +1,461 @@
+//! Compile a candidate into a kit intent: sequence, actions, expectation.
+//!
+//! The plan is data, not a second timeline. Every edit is a catalog `Action`
+//! and the sequence step is an `IntentSequence`; the kit sends both to nile,
+//! which owns the model writes and the undo batch.
+
+use nle_core::Expectation;
+use nle_core::timeline::{Effect, Segment};
+use nle_core::{
+    Action, Anchor, CanvasPreset, Clip, ClipPoint, ExportPreset, Fit, Intent, IntentExpectation,
+    IntentRange, IntentScope, IntentSequence, Project, Seconds, TrackKind,
+};
+use nle_expert_kit::ExpertContext;
+use serde::{Deserialize, Serialize};
+
+use crate::candidate::{Candidate, SelectOptions, select_candidate, timeline_fps};
+use crate::error::Error;
+
+/// The opaque payload schema carried by an intent.
+pub const PLAN_SCHEMA: &str = "clip.plan/1";
+
+/// A complete, reviewable proposal before it becomes an intent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClipPlan {
+    /// Payload schema, [`PLAN_SCHEMA`].
+    pub schema: String,
+    /// Human-facing intent title.
+    pub title: String,
+    /// Why this candidate won.
+    pub brief: String,
+    /// The chosen transcript run.
+    pub candidate: Candidate,
+    /// Source sequence the derive reads, when the project has one.
+    pub source_sequence: Option<u32>,
+    /// The sequence create/derive step applied before the actions.
+    pub sequence_plan: IntentSequence,
+    /// Target sequence for `intent.propose`; zero only for a create plan.
+    pub target_sequence: u32,
+    /// The predicted id of the pasted clip, used by the expectation anchor.
+    pub clip_id: u32,
+    /// The 0-based video track the actions address.
+    pub track: usize,
+    /// Claimed ranges: the source window read and the base-track timeline
+    /// range the derive replaces.
+    pub scope: IntentScope,
+    /// Ordered catalog actions (delete base material, add the clip, crop).
+    pub actions: Vec<Action>,
+    /// One expectation attached when the intent applies.
+    pub expectation: IntentExpectation,
+}
+
+/// An intent plus the plan that produced it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanProposal {
+    /// The stored proposal.
+    pub intent: Intent,
+    /// The exact plan carried in the intent payload.
+    pub plan: ClipPlan,
+}
+
+/// Read the project and its transcripts, pick a candidate, and build a plan.
+pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<ClipPlan, Error> {
+    let project = context.show()?;
+    let transcripts = context.transcripts()?;
+    let candidate = select_candidate(&project, &transcripts, options)?;
+    build_plan(&project, candidate)
+}
+
+/// Propose the plan through the kit. The expert may propose, never approve.
+pub fn propose(
+    context: &mut ExpertContext,
+    options: &SelectOptions,
+) -> Result<PlanProposal, Error> {
+    let plan = plan(context, options)?;
+    let payload = serde_json::to_value(&plan)
+        .map_err(|error| Error::Invalid(format!("serializing the plan payload: {error}")))?;
+    let draft = context
+        .draft(plan.target_sequence, plan.title.clone())
+        .brief(plan.brief.clone())
+        .scope(plan.scope.clone())
+        .sequence_plan(plan.sequence_plan.clone())
+        .payload(payload)
+        .actions(plan.actions.clone())
+        .expectation(plan.expectation.clone());
+    let intent = context.propose(draft)?;
+    Ok(PlanProposal { intent, plan })
+}
+
+/// Build a 9:16 clip plan from an already-selected candidate.
+///
+/// The base video track is the master sequence, so deleting its segments
+/// also removes the same span from every other track; pasting the candidate
+/// leaves a short, self-contained deliverable.
+pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, Error> {
+    let asset = project
+        .media
+        .iter()
+        .find(|asset| asset.id == candidate.asset)
+        .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
+    let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
+        asset: candidate.asset,
+    })?;
+    // A direct `build_plan` call can carry a hand-built candidate; the same
+    // whole-frame rule `rank_candidates` applies must hold here, or the paste
+    // floors to zero frames and the delete removes the wrong material. The
+    // paste lands on the *target* sequence's grid — a derive inherits the
+    // source sequence's rate — so guard on that, not on the asset's rate.
+    if let Some(fps) = timeline_fps(project, asset)
+        && !candidate.spans_a_frame(fps)
+    {
+        return Err(Error::ShortCandidate);
+    }
+    let source_sequence = if project.sequences.is_empty() {
+        None
+    } else {
+        Some(project.active_id())
+    };
+    let source =
+        source_sequence.and_then(|id| project.sequences.iter().find(|sequence| sequence.id == id));
+    let mut actions = Vec::new();
+    let (track, existing, base_end) = match source.and_then(|sequence| {
+        sequence
+            .timeline
+            .tracks
+            .iter()
+            .enumerate()
+            .find(|(_, track)| track.kind == TrackKind::Video)
+    }) {
+        Some((index, track)) => (index, track.segments.len(), track.end()),
+        None => {
+            actions.push(Action::TrackAdd {
+                kind: TrackKind::Video,
+            });
+            (
+                source.map_or(0, |sequence| sequence.timeline.tracks.len()),
+                0,
+                Seconds::from_integer(0),
+            )
+        }
+    };
+    // Paste first so the fresh id is the project's current next id; the
+    // delete then removes the old material now sitting after it. Predicting
+    // the id after a delete would depend on the engine's id cursor, while the
+    // expectation anchor needs the real pasted id.
+    // `next_clip_id` reads the active sequence; a project with no sequences
+    // has no stored ids at all, so the new track starts at one.
+    let clip_id = if project.sequences.is_empty() {
+        1
+    } else {
+        project.next_clip_id()?
+    };
+    let clip = Clip::new(clip_id, candidate.asset, candidate.start, candidate.end);
+    actions.push(Action::Paste {
+        track,
+        at: 0.0,
+        ripple: true,
+        segment: Some(Segment::Clip(clip)),
+    });
+    if existing > 0 {
+        actions.push(Action::DeleteRange {
+            track,
+            start: 1,
+            end: existing,
+        });
+    }
+    let crop = crop_9x16(width, height);
+    actions.push(Action::AddEffect {
+        track,
+        clip: clip_id,
+        effect: crop,
+        index: None,
+    });
+
+    let label = truncate(&candidate.label(), 48);
+    let name = format!("clip: {label}");
+    let sequence_plan = match source_sequence {
+        Some(from) => IntentSequence::Derive {
+            from,
+            name,
+            video: None,
+            canvas: Some(CanvasPreset::Portrait9x16),
+            fit: Some(Fit::Cover),
+            fps: None,
+            preset: Some(ExportPreset::Preview),
+            force: false,
+        },
+        None => IntentSequence::Create {
+            name,
+            fps: asset.fps(),
+            video: None,
+            canvas: Some(CanvasPreset::Portrait9x16),
+            fit: Some(Fit::Cover),
+            preset: Some(ExportPreset::Preview),
+        },
+    };
+    let target_sequence = source_sequence.unwrap_or(0);
+    let mut ranges = vec![IntentRange::Source {
+        asset: candidate.asset,
+        start: candidate.start,
+        end: candidate.end,
+    }];
+    // The base track is the master sequence: the delete removes its whole
+    // original range (the paste at 0 shifts it later, and the sync drops the
+    // same span on every other track). The derived sequence has no id yet, so
+    // the range names the source sequence it copies.
+    if existing > 0
+        && base_end > Seconds::from_integer(0)
+        && let Some(sequence) = source_sequence
+    {
+        ranges.push(IntentRange::Timeline {
+            sequence,
+            start: Seconds::from_integer(0),
+            end: base_end,
+        });
+    }
+    let scope = IntentScope { ranges };
+    let expectation = IntentExpectation {
+        anchor: Anchor::Timeline {
+            start: ClipPoint {
+                clip: clip_id,
+                source: candidate.start,
+            },
+            end: ClipPoint {
+                clip: clip_id,
+                source: candidate.end,
+            },
+        },
+        expect: Expectation::Cam {
+            asset: Some(candidate.asset),
+            group: None,
+            tolerance_frames: 0,
+        },
+    };
+    let title = format!("Pick {label}");
+    let brief = format!(
+        "{} — deterministic transcript run, no model call; 9:16 crop and a cam check.",
+        candidate.rationale
+    );
+    Ok(ClipPlan {
+        schema: PLAN_SCHEMA.into(),
+        title,
+        brief,
+        candidate,
+        source_sequence,
+        sequence_plan,
+        target_sequence,
+        clip_id,
+        track,
+        scope,
+        actions,
+        expectation,
+    })
+}
+
+/// A centre crop to the 9:16 canvas, as percentages of the source picture.
+fn crop_9x16(width: u32, height: u32) -> Effect {
+    let source = width as f64 / height as f64;
+    let target = 9.0 / 16.0;
+    let (x, y, w, h) = if source > target {
+        let kept = target / source * 100.0;
+        ((100.0 - kept) / 2.0, 0.0, kept, 100.0)
+    } else {
+        let kept = source / target * 100.0;
+        (0.0, (100.0 - kept) / 2.0, 100.0, kept)
+    };
+    Effect::Crop {
+        x,
+        y,
+        w,
+        h,
+        keys: Vec::new(),
+        origin: Seconds::from_integer(0),
+    }
+}
+
+fn truncate(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::media::{RawFormat, RawProbe, RawStream};
+    use nle_core::{Asset, Project};
+
+    fn project_with_video() -> Project {
+        let mut project = Project::new();
+        project.media.push(Asset {
+            id: 1,
+            path: "cam_a.mp4".into(),
+            probe: RawProbe {
+                streams: vec![RawStream {
+                    index: 0,
+                    codec_type: Some("video".into()),
+                    width: Some(320),
+                    height: Some(240),
+                    r_frame_rate: Some("30/1".into()),
+                    ..RawStream::default()
+                }],
+                format: RawFormat {
+                    duration: Some("6".into()),
+                    ..RawFormat::default()
+                },
+            },
+        });
+        project
+            .active_sequence_mut()
+            .timeline
+            .add_track(TrackKind::Video);
+        let clip = Clip::new(1, 1, Seconds::new(1, 2), Seconds::new(5, 2));
+        let paste = nle_core::edit::insert_segments_on(&project, 0, 0.0, &[Segment::Clip(clip)])
+            .expect("a paste batch");
+        project = {
+            let mut document = nle_core::Document::new(project);
+            document.apply(paste, 0).expect("apply the base clip");
+            document.project().clone()
+        };
+        project
+    }
+
+    fn candidate() -> Candidate {
+        Candidate {
+            asset: 1,
+            asset_name: "cam_a.mp4".into(),
+            start: Seconds::new(1, 2),
+            end: Seconds::new(5, 2),
+            words: Vec::new(),
+            score: 1,
+            rationale: "2 word(s), 0.5–2.5 s (2 s)".into(),
+        }
+    }
+
+    #[test]
+    fn the_plan_deletes_the_base_sequence_and_pastes_one_cropped_clip() {
+        let project = project_with_video();
+        let plan = build_plan(&project, candidate()).expect("plan");
+        assert_eq!(plan.target_sequence, 1);
+        assert_eq!(plan.clip_id, project.next_clip_id().expect("next id"));
+        assert!(matches!(
+            plan.sequence_plan,
+            IntentSequence::Derive {
+                canvas: Some(CanvasPreset::Portrait9x16),
+                fit: Some(Fit::Cover),
+                ..
+            }
+        ));
+        assert!(matches!(
+            plan.actions[0],
+            Action::Paste {
+                segment: Some(Segment::Clip(_)),
+                ripple: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            plan.actions[1],
+            Action::DeleteRange { start: 1, .. }
+        ));
+        assert!(matches!(
+            plan.actions[2],
+            Action::AddEffect {
+                effect: Effect::Crop { .. },
+                ..
+            }
+        ));
+        assert!(matches!(
+            plan.expectation.expect,
+            Expectation::Cam { asset: Some(1), .. }
+        ));
+    }
+
+    #[test]
+    fn a_plan_with_no_source_sequence_creates_one_and_adds_a_track() {
+        let mut project = project_with_video();
+        project.sequences.clear();
+        let plan = build_plan(&project, candidate()).expect("plan");
+        assert_eq!(plan.target_sequence, 0);
+        assert!(matches!(plan.sequence_plan, IntentSequence::Create { .. }));
+        assert!(matches!(
+            plan.actions[0],
+            Action::TrackAdd {
+                kind: TrackKind::Video
+            }
+        ));
+    }
+
+    #[test]
+    fn the_scope_covers_the_source_and_the_deleted_base_range() {
+        let project = project_with_video();
+        let base = project.active_sequence();
+        let base_end = base.timeline.tracks[0].end();
+        assert_eq!(base_end, Seconds::from_integer(2));
+        let plan = build_plan(&project, candidate()).expect("plan");
+        assert_eq!(
+            plan.scope.ranges,
+            vec![
+                IntentRange::Source {
+                    asset: 1,
+                    start: Seconds::new(1, 2),
+                    end: Seconds::new(5, 2),
+                },
+                IntentRange::Timeline {
+                    sequence: base.id,
+                    start: Seconds::from_integer(0),
+                    end: base_end,
+                },
+            ],
+            "the base-track delete is a timeline range, not only a source read"
+        );
+    }
+
+    #[test]
+    fn a_sub_frame_candidate_is_refused_before_it_becomes_actions() {
+        let mut short = candidate();
+        short.start = Seconds::from_integer(0);
+        short.end = Seconds::new(1, 1000);
+        let error = build_plan(&project_with_video(), short).expect_err("sub-frame window");
+        assert!(matches!(error, Error::ShortCandidate), "{error:?}");
+    }
+
+    #[test]
+    fn a_window_under_one_sequence_frame_is_refused_at_a_higher_asset_rate() {
+        // 1/60 s is a whole frame of this asset, but the derive inherits the
+        // source sequence's 24 fps grid, where it floors to zero frames.
+        let mut project = project_with_video();
+        project.media[0].probe.streams[0].r_frame_rate = Some("60/1".into());
+        project.active_sequence_mut().fps = Some(Seconds::new(24, 1));
+        let mut short = candidate();
+        short.start = Seconds::from_integer(0);
+        short.end = Seconds::new(1, 60);
+        let error = build_plan(&project, short).expect_err("sub-frame window");
+        assert!(matches!(error, Error::ShortCandidate), "{error:?}");
+    }
+
+    #[test]
+    fn crop_9x16_centres_a_4x3_source() {
+        let Effect::Crop { x, y, w, h, .. } = crop_9x16(320, 240) else {
+            panic!("a crop effect");
+        };
+        assert!((x - 28.906_25).abs() < 1e-9, "x was {x}");
+        assert_eq!(y, 0.0);
+        assert!((w - 42.187_5).abs() < 1e-9, "w was {w}");
+        assert_eq!(h, 100.0);
+    }
+
+    #[test]
+    fn crop_9x16_centres_a_1080p_source() {
+        let Effect::Crop { x, y, w, h, .. } = crop_9x16(1920, 1080) else {
+            panic!("a crop effect");
+        };
+        assert!((x - 34.179_687_5).abs() < 1e-9, "x was {x}");
+        assert_eq!(y, 0.0);
+        assert!((w - 31.640_625).abs() < 1e-9, "w was {w}");
+        assert_eq!(h, 100.0);
+    }
+}

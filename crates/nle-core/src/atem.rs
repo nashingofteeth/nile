@@ -1,13 +1,18 @@
 //! ATEM switcher-log parsing: source table, recording parts and program cuts.
+//!
+//! The log is JSON lines and records what a switcher put on air. Import and
+//! analysis share this parser so a summary cannot disagree with the timeline
+//! an import builds. It is pure data: no media is read and no project is
+//! touched.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
 
-use nle_core::Seconds;
-use nle_core::time::{parse_timecode, timecode_to_frames};
+use crate::Seconds;
+use crate::time::{nominal_fps, parse_rate, parse_timecode, timecode_to_frames};
 
 /// One record of the switcher log.
 #[derive(Debug, Deserialize)]
@@ -23,14 +28,19 @@ struct Record {
     version: Option<Value>,
 }
 
+/// One declared input in the switcher's source table.
 #[derive(Debug, Clone, Deserialize)]
-pub(super) struct Source {
+pub struct Source {
+    /// The input index (`_index_`).
     #[serde(rename = "_index_")]
-    pub(super) index: Option<u32>,
-    pub(super) name: Option<String>,
-    pub(super) file: Option<String>,
+    pub index: Option<u32>,
+    /// Display name, e.g. `Camera 3`.
+    pub name: Option<String>,
+    /// Declared media file, relative to the log or absolute.
+    pub file: Option<String>,
+    /// The input's media start timecode.
     #[serde(rename = "startTimecode")]
-    pub(super) start: Option<String>,
+    pub start: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -42,44 +52,57 @@ struct MixEffect {
 
 /// One program cut, in frames from the log's session clock.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Cut {
-    pub(super) frames: i64,
-    pub(super) source: u32,
+pub struct Cut {
+    /// Cut time in frames from the log's session clock.
+    pub frames: i64,
+    /// The source index on air from this cut.
+    pub source: u32,
 }
 
-/// One recording part.
+/// One recording part: a session between two media headers.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Session {
-    pub(super) start: i64,
-    pub(super) part: u32,
-    pub(super) end: Option<i64>,
-    pub(super) cuts: Vec<Cut>,
+pub struct Session {
+    /// The part's start timecode in frames.
+    pub start: i64,
+    /// The part number named by the media files.
+    pub part: u32,
+    /// The part's off-air time in frames, when the log records one.
+    pub end: Option<i64>,
+    /// Program cuts in show order, starting at `start`.
+    pub cuts: Vec<Cut>,
     /// The source file this part's header declared for each input. The
     /// global table merges every header, so it would name the last part's
     /// file; each session keeps its own.
-    pub(super) files: BTreeMap<u32, String>,
+    pub files: BTreeMap<u32, String>,
 }
 
-pub(super) struct Header {
-    pub(super) at: usize,
-    pub(super) start: i64,
-    pub(super) media_start: Option<i64>,
-    pub(super) part: u32,
-    pub(super) files: BTreeMap<u32, String>,
+struct Header {
+    at: usize,
+    start: i64,
+    media_start: Option<i64>,
+    part: u32,
+    files: BTreeMap<u32, String>,
 }
 
+/// A parsed switcher log.
 #[derive(Debug, Default)]
-pub(super) struct Log {
-    pub(super) sources: BTreeMap<u32, Source>,
-    pub(super) sessions: Vec<Session>,
+pub struct Log {
+    /// The merged source table by input index.
+    pub sources: BTreeMap<u32, Source>,
+    /// The recording parts in log order.
+    pub sessions: Vec<Session>,
 }
 
+/// Why a switcher log could not be parsed.
 #[derive(Debug, thiserror::Error)]
-pub(super) enum AtemError {
+pub enum AtemError {
+    /// The file held no JSON records.
     #[error("empty switcher log: no JSON lines")]
     Empty,
+    /// No header line declared camera media.
     #[error("switcher log has no media header (a `sources[]` line naming Camera N files)")]
     NoHeader,
+    /// No part produced a program cut.
     #[error("switcher log has no program cuts")]
     NoCuts,
 }
@@ -104,7 +127,7 @@ fn records(text: &str) -> Result<Vec<Record>, AtemError> {
 }
 
 /// Camera number from a source name: `CAM 3`, `Camera 3`, `camera 03`.
-pub(super) fn parse_cam(name: &str) -> Option<u32> {
+pub fn parse_cam(name: &str) -> Option<u32> {
     let upper = name.to_ascii_uppercase();
     let rest = &upper[upper.find("CAM")? + 3..];
     let rest = rest.strip_prefix("ERA").unwrap_or(rest);
@@ -117,7 +140,7 @@ pub(super) fn parse_cam(name: &str) -> Option<u32> {
 }
 
 /// Part number from an ISO filename: `<prefix> CAM 3 04.mp4` → 4.
-pub(super) fn parse_part(file: &str) -> Option<u32> {
+pub fn parse_part(file: &str) -> Option<u32> {
     let name = Path::new(file).file_name()?.to_string_lossy();
     let upper = name.to_ascii_uppercase();
     let rest = &upper[upper.find("CAM")? + 3..];
@@ -129,19 +152,123 @@ pub(super) fn parse_part(file: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// Frames of a part from the program table only (no ISO). Used for a
+/// program-graphic tail, where no camera file exists.
+pub fn manifest_program_frames(manifest: Option<&Value>, part: u32, fps: Seconds) -> Option<i64> {
+    let manifest = manifest?;
+    let program = manifest.get("program")?;
+    let seconds = program
+        .get("parts")
+        .and_then(Value::as_array)
+        .and_then(|parts| {
+            parts
+                .iter()
+                .find(|p| p.get("part").and_then(Value::as_u64) == Some(part as u64))
+                .and_then(|p| p.get("duration"))
+        })
+        .or_else(|| (part == 1).then(|| program.get("duration")).flatten())?;
+    let text = match seconds {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    Some((text.parse::<f64>().ok()? * crate::secs_f64(&fps)).round() as i64)
+}
+
+/// A clipgen manifest's length for `part`, in frames.
+///
+/// Import and analysis share this lookup: an ISO wins, then the program's
+/// part, then the whole program for part 1. A manifest without a matching
+/// entry leaves the part open.
+pub fn manifest_part_frames(manifest: Option<&Value>, part: u32, fps: Seconds) -> Option<i64> {
+    let manifest = manifest?;
+    let iso = manifest
+        .get("isos")
+        .and_then(Value::as_array)
+        .and_then(|isos| {
+            isos.iter()
+                .find(|iso| iso.get("part").and_then(Value::as_u64) == Some(part as u64))
+                .and_then(|iso| iso.get("duration"))
+        });
+    let seconds = iso
+        .or_else(|| {
+            manifest
+                .get("program")?
+                .get("parts")?
+                .as_array()?
+                .iter()
+                .find(|p| p.get("part").and_then(Value::as_u64) == Some(part as u64))
+                .and_then(|p| p.get("duration"))
+        })
+        .or_else(|| {
+            (part == 1)
+                .then(|| manifest.get("program")?.get("duration"))
+                .flatten()
+        })?;
+    let text = match seconds {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    let seconds: f64 = text.parse().ok()?;
+    Some((seconds * crate::secs_f64(&fps)).round() as i64)
+}
+
+/// The file a clipgen manifest names for camera `cam`, part `part`.
+///
+/// An entry without `part` belongs to part 1, like [`manifest_part_frames`].
+/// Import resolves the ISO beside the manifest when the log's declared file
+/// is missing; analysis uses the same lookup for an open part's media length.
+pub fn manifest_iso_file(manifest: Option<&Value>, cam: u32, part: u32) -> Option<PathBuf> {
+    let isos = manifest?.get("isos")?.as_array()?;
+    isos.iter()
+        .find(|iso| {
+            iso.get("cam").and_then(Value::as_u64) == Some(cam as u64)
+                && iso
+                    .get("part")
+                    .and_then(Value::as_u64)
+                    .map_or(part == 1, |p| p == part as u64)
+        })
+        .and_then(|iso| iso.get("file"))
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+}
+
+/// A clipgen manifest's show frame rate (`timelineFps`), when parseable.
+///
+/// Import and analysis derive a missing project rate from this one field, so
+/// both read the same exact rational (`30000/1001`, `29.97`, `24`).
+pub fn manifest_timeline_fps(manifest: &Value) -> Option<Seconds> {
+    let text = match manifest.get("timelineFps")? {
+        Value::String(text) => text.trim().to_string(),
+        Value::Number(number) => number.to_string(),
+        _ => return None,
+    };
+    let rate = match text.as_str() {
+        "23.976" => Seconds::new(24000, 1001),
+        "29.97" => Seconds::new(30000, 1001),
+        "59.94" => Seconds::new(60000, 1001),
+        _ => parse_rate(&text).or_else(|| {
+            text.parse::<f64>()
+                .ok()
+                .and_then(Seconds::approximate_float)
+        })?,
+    };
+    (rate > Seconds::from_integer(0)).then_some(rate)
+}
+
 fn frames(tc: Option<&str>, fps: Seconds) -> Option<i64> {
     let text = tc?;
     // `;` is the drop-frame marker only at a drop-frame rate (30/1.001 or
     // 60/1.001). A 25 fps log that happens to use `;` is still non-drop.
-    let drop_frame = text.contains(';')
-        && *fps.denom() == 1001
-        && matches!(nle_core::time::nominal_fps(fps), 30 | 60);
+    let drop_frame =
+        text.contains(';') && *fps.denom() == 1001 && matches!(nominal_fps(fps), 30 | 60);
     let tc = parse_timecode(text).ok()?;
     timecode_to_frames(tc, fps, drop_frame)
 }
 
 /// Parse the log with `fps`; unresolved part tails stay `None`.
-pub(super) fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
+pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
     let records = records(text)?;
     let mut sources: BTreeMap<u32, Source> = BTreeMap::new();
     for rec in &records {
@@ -406,6 +533,89 @@ mod tests {
     }
 
     #[test]
+    fn a_manifest_length_falls_back_from_iso_to_part_to_program() {
+        let manifest = serde_json::json!({
+            "isos": [{"cam": 1, "part": 1, "duration": "2.5"}],
+            "program": {
+                "duration": 9,
+                "parts": [{"part": 2, "duration": 4}]
+            }
+        });
+        assert_eq!(
+            manifest_part_frames(Some(&manifest), 1, fps()),
+            Some(75),
+            "the ISO wins for part 1"
+        );
+        assert_eq!(
+            manifest_part_frames(Some(&manifest), 2, fps()),
+            Some(120),
+            "program.parts closes a part with no ISO"
+        );
+        assert_eq!(
+            manifest_part_frames(
+                Some(&serde_json::json!({"program": {"duration": 3}})),
+                1,
+                fps()
+            ),
+            Some(90),
+            "part 1 falls back to the whole program"
+        );
+        assert_eq!(manifest_part_frames(Some(&manifest), 3, fps()), None);
+        assert_eq!(manifest_part_frames(None, 1, fps()), None);
+    }
+
+    #[test]
+    fn a_manifest_iso_file_matches_its_camera_and_part() {
+        let manifest = serde_json::json!({
+            "isos": [
+                {"cam": 1, "part": 1, "file": "renamed one.mp4"},
+                {"cam": 1, "part": 2, "file": "later.mp4"},
+                {"cam": 2, "file": "cam2 part1.mp4"}
+            ]
+        });
+        assert_eq!(
+            manifest_iso_file(Some(&manifest), 1, 1),
+            Some(PathBuf::from("renamed one.mp4"))
+        );
+        assert_eq!(
+            manifest_iso_file(Some(&manifest), 1, 2),
+            Some(PathBuf::from("later.mp4"))
+        );
+        assert_eq!(
+            manifest_iso_file(Some(&manifest), 2, 1),
+            Some(PathBuf::from("cam2 part1.mp4")),
+            "an ISO without a part names part 1"
+        );
+        assert_eq!(manifest_iso_file(Some(&manifest), 2, 2), None);
+        assert_eq!(manifest_iso_file(None, 1, 1), None);
+    }
+
+    #[test]
+    fn a_manifest_timeline_fps_parses_like_the_import() {
+        assert_eq!(
+            manifest_timeline_fps(&serde_json::json!({"timelineFps": 24})),
+            Some(Seconds::from_integer(24))
+        );
+        assert_eq!(
+            manifest_timeline_fps(&serde_json::json!({"timelineFps": "30000/1001"})),
+            Some(Seconds::new(30_000, 1001))
+        );
+        assert_eq!(
+            manifest_timeline_fps(&serde_json::json!({"timelineFps": "29.97"})),
+            Some(Seconds::new(30_000, 1001))
+        );
+        assert_eq!(
+            manifest_timeline_fps(&serde_json::json!({"timelineFps": "2"})),
+            Some(Seconds::from_integer(2))
+        );
+        assert_eq!(manifest_timeline_fps(&serde_json::json!({})), None);
+        assert_eq!(
+            manifest_timeline_fps(&serde_json::json!({"timelineFps": "pal"})),
+            None
+        );
+    }
+
+    #[test]
     fn cam_and_part_names() {
         assert_eq!(parse_cam("Camera 03"), Some(3));
         assert_eq!(parse_cam("CAM 2"), Some(2));
@@ -475,4 +685,12 @@ mod tests {
         let log = parse_log(&text, rate).unwrap();
         assert_eq!(log.sessions[0].end, Some(1500));
     }
+}
+
+#[test]
+fn a_program_table_falls_back_to_the_whole_program() {
+    let fps = Seconds::from_integer(30);
+    let manifest = serde_json::json!({"program": {"duration": 3}});
+    assert_eq!(manifest_program_frames(Some(&manifest), 1, fps), Some(90));
+    assert_eq!(manifest_program_frames(Some(&manifest), 2, fps), None);
 }

@@ -323,6 +323,7 @@ fn reply_revision(reply: &Reply) -> Option<u64> {
         Reply::Media(media) => Some(media.revision),
         Reply::Playhead(playhead) => Some(playhead.revision),
         Reply::Jobs(jobs) => Some(jobs.revision),
+        Reply::IntentApply(applied) => Some(applied.outcome.revision),
         Reply::Edl(_)
         | Reply::Annotations(_)
         | Reply::Checks(_)
@@ -331,7 +332,9 @@ fn reply_revision(reply: &Reply) -> Option<u64> {
         | Reply::AnalysisRecord(_)
         | Reply::Job(_)
         | Reply::Pruned(_)
-        | Reply::History(_) => None,
+        | Reply::History(_)
+        | Reply::Intents(_)
+        | Reply::Intent(_) => None,
     }
 }
 
