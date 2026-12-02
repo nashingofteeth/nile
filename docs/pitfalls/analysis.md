@@ -84,9 +84,12 @@ Packed is one read, exact bytes.
   `MAX_INDEX_FRAMES` (96), and any request over `MAX_SAMPLE_FRAMES`
   (100 000) or `MAX_SAMPLE_BYTES` (256 MiB) — **before** the source is
   stat'ed or ffmpeg spawns. `nile analysis analyze` keeps its own budget check
-  for a CLI-level message; it uses the same byte limit. The constants live in
+  for a CLI-level message; it uses the same byte limit. The byte cap and the
+  sample-count helper — `MAX_SAMPLE_BYTES`/`samples_in` — live in
   `nle_core::analysis` (re-exported by `nle-ffmpeg::sampling`), so a client
-  that chunks a long source without linking the sampler reads the same cap.
+  that chunks a long source without linking the sampler reads the same cap;
+  the frame caps (`MAX_SAMPLE_FRAMES`, `MAX_INDEX_FRAMES`) stay in
+  `nle-ffmpeg::sampling`.
 
 ## Cache
 
@@ -396,8 +399,10 @@ uses empty stores, so it stays pure.
   `MAX_SAMPLE_FRAMES` (100 000) are checked in `FrameSpec::validate` /
   `AudioSpec::validate` before the source is stat'ed or ffmpeg spawns; the
   refusal (`SampleError::TooLarge` / `TooManyFrames`) names the count and the
-  limit. The sidecar host keeps its own budget line for a CLI message, using
-  the same byte constant.
+  limit. Equality is legal: a payload exactly `MAX_SAMPLE_BYTES` is accepted.
+  The sidecar host keeps its own budget line for a CLI message, using the same
+  byte constant. `MAX_SAMPLE_BYTES`/`samples_in` are shared from
+  `nle_core::analysis`; the frame caps live in `nle-ffmpeg::sampling`.
 - Missing source: `SampleError::MissingFile` (or the offline cache lookup) —
   ffmpeg is not spawned to discover it.
 - ffmpeg failure: `SampleError::Ffmpeg { status, message }` with the tail from
