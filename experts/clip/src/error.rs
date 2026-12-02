@@ -39,6 +39,15 @@ pub enum Error {
     /// The project holds no transcript to mine.
     #[error("no transcript is stored in the project's analysis state")]
     NoTranscript,
+    /// The selection exists but holds no single-span clip the planner can paste.
+    #[error("the selection has no single-span clip; mine again or pass --no-selection")]
+    NoSelectionCandidate,
+    /// A selection names an asset that is not the pooled file it claims.
+    #[error("selection asset {name:?} is not pooled (the selection is stale; run select again)")]
+    StaleSelection {
+        /// The asset file name recorded by the selection.
+        name: String,
+    },
     /// A stored transcript has no words the selection helpers can use.
     #[error("the transcript has no usable words to mine")]
     EmptyTranscript,

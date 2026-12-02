@@ -33,7 +33,8 @@ pub use miner::{
     FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
 };
 pub use plan::{
-    ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, plan, preflight, preflight_sequence, propose,
+    ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, candidate_from_selection, plan, preflight,
+    preflight_sequence, propose,
 };
 pub use seed::{SeedResult, TranscriptFixture, seed_transcript};
 pub use select::{DEFAULT_PROMPT, SelectRequest, pick_transcript, select_words};

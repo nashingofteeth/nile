@@ -134,6 +134,10 @@ pub struct Selection {
     pub prompt: String,
     /// Stable fingerprint of the prompt (FNV-1a 64, 16 hex digits).
     pub prompt_hash: String,
+    /// Pooled asset the source times belong to.
+    pub asset: u32,
+    /// The asset's file name; a selection copied to another project is stale.
+    pub asset_name: String,
     /// Roles/models that produced the clips.
     pub models: Models,
     /// Provider-reported cost, when any was reported.
@@ -621,6 +625,8 @@ mod tests {
             schema: SELECTION_SCHEMA.into(),
             prompt: "p".into(),
             prompt_hash: "0123456789abcdef".into(),
+            asset: 7,
+            asset_name: "cam_a.mp4".into(),
             models: Models {
                 miner: "fixture".into(),
                 reviewer: "off".into(),

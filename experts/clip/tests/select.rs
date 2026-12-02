@@ -167,6 +167,50 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
         "the chunk reply was cached"
     );
 
+    // `plan` prefers the mined selection over the deterministic picker.
+    let plan = clipgen(
+        &[
+            "plan",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+        ],
+        root,
+    );
+    assert!(
+        plan.status.success(),
+        "plan from selection: {}",
+        String::from_utf8_lossy(&plan.stderr)
+    );
+    let plan: Value = serde_json::from_slice(&plan.stdout).expect("plan json");
+    assert_eq!(plan["candidate"]["start"], "0/1");
+    assert_eq!(plan["candidate"]["end"], "5/1");
+    assert_eq!(plan["candidate"]["rationale"], "the whole take");
+
+    // `--no-selection` restores the deterministic run picker.
+    let fallback = clipgen(
+        &[
+            "plan",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--no-selection",
+        ],
+        root,
+    );
+    assert!(
+        fallback.status.success(),
+        "fallback plan: {}",
+        String::from_utf8_lossy(&fallback.stderr)
+    );
+    let fallback: Value = serde_json::from_slice(&fallback.stdout).expect("fallback json");
+    assert_ne!(
+        fallback["candidate"]["rationale"], "the whole take",
+        "the deterministic picker ran instead of the selection"
+    );
+
     // Plan-only tuning flags must not appear (and be silently ignored) on
     // commands that do not use the deterministic picker.
     let rejected = clipgen(
