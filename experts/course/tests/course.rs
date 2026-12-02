@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use course::fixture::{fixture, renamed_iso_fixture, same_name_fixture, words};
+use course::fixture::{fixture, long_mic_fixture, renamed_iso_fixture, same_name_fixture, words};
 
 use course_expert::plan::PickupKind;
 use course_expert::{
@@ -16,6 +16,7 @@ use course_expert::{
     add_transcript, build_inventory, run_plan,
 };
 use nle_core::Seconds;
+use nle_core::analysis::MAX_SAMPLE_BYTES;
 
 #[test]
 fn manifest_is_valid_and_declares_a_read_only_project() {
@@ -82,11 +83,51 @@ fn inventory_finds_the_mixed_and_dead_cameras_and_the_clipped_mic() {
     let mic1 = &s1.mics[0];
     assert_eq!(mic1.health.status, AudioStatus::Clipped);
     assert_eq!(mic1.health.peak_milli, 1_000_000);
+    assert_eq!(
+        fixture.fake.audio_calls.len(),
+        2,
+        "a short mic stays one whole-file request per part"
+    );
     assert!(s1.sync.aligned);
     assert_eq!(inventory.ungrouped.len(), 1);
     let switcher = inventory.switcher.as_ref().expect("switcher summary");
     assert_eq!(switcher.cut_count, 3);
     assert_eq!(switcher.duration, Seconds::from_integer(6));
+}
+
+#[test]
+fn a_long_mic_is_split_into_sampler_sized_windows_and_aggregated() {
+    let mut fixture = long_mic_fixture();
+    let inventory = build_inventory(&mut fixture.fake, &fixture.options).unwrap();
+    let mic = &inventory.shoots[0].mics[0];
+
+    let calls = &fixture.fake.audio_calls;
+    assert!(
+        calls.len() > 1,
+        "a 46-minute stereo mic needs more than one request: {calls:?}"
+    );
+    let total = Seconds::from_integer(2760);
+    let mut cursor = Seconds::from_integer(0);
+    for call in calls {
+        assert_eq!(call.asset, mic.parts[0].asset);
+        assert_eq!(call.start, cursor, "windows are contiguous");
+        let samples = (call.duration * Seconds::from_integer(48_000)).to_integer();
+        let bytes = (samples as u64) * 2 * 2;
+        assert!(
+            bytes <= MAX_SAMPLE_BYTES,
+            "{} bytes exceeds the sampler cap for {:?}",
+            bytes,
+            call
+        );
+        cursor += call.duration;
+    }
+    assert_eq!(cursor, total, "the windows cover the whole file");
+
+    // Each reply counts 10 healthy windows except the one covering 1500 s.
+    assert_eq!(mic.health.windows, calls.len() as u64 * 10 + 1);
+    assert_eq!(mic.health.peak_milli, 1_000_000);
+    assert_eq!(mic.health.clipped_windows, 1);
+    assert_eq!(mic.health.status, AudioStatus::Clipped);
 }
 
 #[test]

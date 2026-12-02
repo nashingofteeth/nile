@@ -11,12 +11,30 @@ use nle_core::{
 };
 use nle_protocol::{MediaAsset, MediaList};
 
+/// A scripted answer for one `analysis.audio` window.
+pub type AudioWindowFn = fn(u32, Seconds, Seconds) -> Option<AudioHealth>;
+
 pub struct FakeCourse {
     pub revision: u64,
     pub project: Project,
     pub media: MediaList,
     pub transcripts: Vec<Transcript>,
     pub audio: BTreeMap<u32, AudioHealth>,
+    /// A scripted per-window reply; when absent, `audio` answers every window.
+    pub audio_window: Option<AudioWindowFn>,
+    /// Every `analysis.audio` window the inventory asked for, in call order.
+    pub audio_calls: Vec<AudioCall>,
+}
+
+/// One `analysis.audio` request the fake saw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioCall {
+    /// Pool asset id.
+    pub asset: u32,
+    /// Source start.
+    pub start: Seconds,
+    /// Source window length.
+    pub duration: Seconds,
 }
 
 impl FakeCourse {
@@ -44,6 +62,8 @@ impl FakeCourse {
             media,
             transcripts: Vec::new(),
             audio,
+            audio_window: None,
+            audio_calls: Vec::new(),
         }
     }
 }
@@ -88,7 +108,20 @@ impl CourseNile for FakeCourse {
             .ok_or_else(|| CourseError::Invalid(format!("no transcript {hash}")))
     }
 
-    fn audio_health(&mut self, asset: u32) -> Result<Option<AudioHealth>, CourseError> {
+    fn audio_health(
+        &mut self,
+        asset: u32,
+        start: Seconds,
+        duration: Seconds,
+    ) -> Result<Option<AudioHealth>, CourseError> {
+        self.audio_calls.push(AudioCall {
+            asset,
+            start,
+            duration,
+        });
+        if let Some(window) = self.audio_window {
+            return Ok(window(asset, start, duration));
+        }
         Ok(self.audio.get(&asset).copied())
     }
 }
@@ -202,6 +235,47 @@ pub fn same_name_fixture() -> Fixture {
         nile_json,
         state_json,
     }
+}
+
+/// A 46-minute mic at 48 kHz stereo. No media bytes exist: the nile fake only
+/// records the `analysis.audio` windows the inventory asks for, so the test can
+/// prove the long source is split without a huge fixture file.
+pub fn long_mic_fixture() -> Fixture {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    let nile_json = b"{\"fixture\":\"not a real project\"}\n".to_vec();
+    let state_json = b"{\"keep\":true}\n".to_vec();
+    std::fs::write(root.join("nile.json"), &nile_json).unwrap();
+    std::fs::create_dir_all(root.join(".nile")).unwrap();
+    std::fs::write(root.join(".nile/state.json"), &state_json).unwrap();
+
+    let mut project = Project::new();
+    project.revision = 3;
+    let (mic, _) = add(&mut project, root, "long_mic.wav", false, true, "2760");
+    group(&mut project, "S1/MIC 1", vec![part(mic, 0, 2760)]);
+    let mut fake = FakeCourse::new(project, BTreeMap::new());
+    fake.audio_window = Some(long_mic_window);
+
+    Fixture {
+        dir,
+        fake,
+        options: BuildOptions::new(),
+        nile_json,
+        state_json,
+    }
+}
+
+/// Scripted levels: the window containing 1500 s is clipped, every other
+/// window is healthy. Two disjoint requests prove the aggregation crosses
+/// window boundaries rather than trusting one reply.
+fn long_mic_window(_asset: u32, start: Seconds, duration: Seconds) -> Option<AudioHealth> {
+    let loud = Seconds::from_integer(1500);
+    let clipped = start <= loud && loud < start + duration;
+    Some(if clipped {
+        AudioHealth::classify(11, 1_000_000, 620_000, 1)
+    } else {
+        AudioHealth::classify(10, 400_000, 210_000, 0)
+    })
 }
 
 /// A log whose declared ISO name is missing; the clipgen manifest renames it.
