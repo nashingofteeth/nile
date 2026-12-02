@@ -1,12 +1,19 @@
 # Clip expert
 
-The clip expert turns one transcript run into a reviewable social clip. This
-slice is deterministic: no LLM, no CV, no `select.js` port. It exists to prove
-the kit/protocol loop end to end.
+The clip expert turns a show transcript into reviewable social clips. Selection
+is model-driven (`clipgen select`) and falls back to a deterministic run picker
+for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
 
 ## What it owns
 
-- **Selection** (`clipgen plan`/`propose`): read the project's stored
+- **Mining** (`clipgen select`): derive whisper-style lines from stored words,
+  annotate silence, split into overlapping chunks, and ask a miner
+  (`opencode run`, or a recorded fixture) for candidates. Normalize each one to
+  sentence edges and a phrase-boundary end, gate by duration and its own quote,
+  drop overlaps, cap, and write `selections/selection.json`. Chunk replies are
+  cached under `cache/select/`; a failed chunk is reported in `failed_chunks`.
+  The selection is never pre-approved and `plan`/`propose` do not read it yet.
+- **Deterministic fallback** (`clipgen plan`/`propose`): read the stored
   transcripts, group words into contiguous runs, and pick the longest run
   (ties: earlier start, lower asset id). Pad the run and clamp it to the pooled
   media; a window shorter than one whole frame on the target sequence is
@@ -38,8 +45,10 @@ the kit/protocol loop end to end.
 
 - No approve, skip or reject. The kit has no such API. A human runs
   `nile intent approve ID` (or a policy skip) between `propose` and `deliver`.
-- No speech-to-text, subject detection, crop policy search or model call.
+- No speech-to-text, subject detection or crop policy search. `select` calls a
+  text model through `opencode run`; the miner does not see frames.
 - No ingest. Use nile's importer for the checked-in 2-cam fixture.
+- No reviewer pass yet: the miner's time-sorted, capped pool is the result.
 
 ## Loop on the fixture
 
@@ -50,19 +59,28 @@ nile --project nile.json import-edl fixtures/show.edl --media .
 # 2. Store the checked-in transcript for cam_a.
 clipgen seed --project . --transcript experts/clip/fixtures/transcript.json
 
-# 3. Propose; the expert only proposes.
+# 2b. Or ingest a real clipgen transcript for the asset its times belong to.
+clipgen seed --project . --jsonl /show/.clipgen/transcript.jsonl --asset cam_a.mp4
+
+# 3. Mine a reviewable selection (model call; records nothing in the project).
+clipgen select --project . --asset cam_a.mp4 --prompt "best self-contained tips"
+
+# 4. Propose; the expert only proposes. (Deterministic fallback until the
+#    planner reads selection.json.)
 clipgen propose --project .
 
-# 4. Human gate (separate command, separate process).
+# 5. Human gate (separate command, separate process).
 nile --project nile.json intent approve 1
 
-# 5. Apply through the kit, export, check, report, undo.
+# 6. Apply through the kit, export, check, report, undo.
 clipgen deliver --project . --intent 1
 nile --project nile.json undo
 ```
 
 Invalid transcript words (`end <= start` or outside the asset) are filtered
 with a warning before `analysis.add` (real ASR output often contains a few).
+`clipgen select --miner fixture --miner-fixture FILE` replays a recorded reply
+set; `--no-cache` forces a fresh model call.
 
 `NILE_BIN` selects the server binary; without it the caller's `nile` on `PATH`
 is used. If the server's `hello` lacks a required expert method, the kit names
@@ -79,6 +97,7 @@ the report is evidence, not a gate that hides bad renders.
 
 ## Next slices
 
-Replace the deterministic run picker with the real select/crop planners, add
-transcript ingestion, and carry case state (`open`/`addressed`/`unresolved`/
-`dismissed`) over the same kit stores. Keep approval outside the expert.
+Add the cloud review pass, make `propose` plan from `selection.json`, port the
+crop/angle planners and CV evidence, and carry case state (`open`/`addressed`/
+`unresolved`/`dismissed`) over the same kit stores. Keep approval outside the
+expert.
