@@ -13,7 +13,8 @@ Current architecture:
   intent drafts, artifact/case stores and the fake server; experts are clients.
 - `experts/clip` (binary `clipgen`) and `experts/course` (binary `course`) own
   taste/workflow and write only `experts/<name>/` plus nile analysis state via
-  the protocol.
+  the protocol. Clip mining (`select`), JSONL transcript ingest and the chunk
+  cache are ported; the deterministic run picker still backs `plan`/`propose`.
 - Intents live in `.nile/<stem>/intents/`; approval policy in
   `.nile/<stem>/approval.json`; approve/skip stay human/local and out of MCP.
 - The real-show material is `~/261014_Carnation` (46 min, 8 cams,

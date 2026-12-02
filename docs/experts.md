@@ -139,6 +139,37 @@ revision. It enforces the same two-token CAS and approval gate, and its
 Clones share state, so a test can keep a handle to bump the revision or
 approve while the context owns another.
 
+## Clip selection
+
+`clipgen select` is the model-driven miner; `plan`/`propose` still use the
+deterministic run picker until the review pass lands.
+
+- The transcript is grouped into whisper-style lines at a 0.8 s pause, then
+  annotated with total-second timestamps and `[silence Ns]` marks. Chunks are
+  overlapped (10 000/600 by default) so a sentence on a boundary is visible to
+  at least one call.
+- The miner is `opencode run --archived --format json`; the prompt tells it not
+  to use tools and to answer with `{"clips":[...]}`. A chunk's reply is cached
+  in the expert workspace under `cache/select/`, keyed by the miner label and
+  the exact ask, so a repeated run makes no model call. `--no-cache` bypasses
+  it.
+- Every raw candidate is snapped to line edges, its end moved to a phrase
+  boundary, its moments sorted/deduped and length-gated, then checked against
+  its own quote (a decimal-minutes misread scores near zero). `finalize` pads
+  only outer edges, drops overlapping candidates, caps the list, sorts by time
+  and assigns `clip_01` ids. A selection is never pre-approved.
+- A failed chunk is recorded in `failed_chunks` and the others survive; if every
+  chunk fails the command errors with each chunk's failure. A partial run is
+  still written, so the failure stays visible.
+- `--miner fixture --miner-fixture FILE` replays a recorded
+  `{"chunks":[{"clips":[...]}]}` reply set for parity runs and tests.
+- `clipgen seed --jsonl FILE --asset NAME` accepts a clipgen
+  `transcript.jsonl`; word timings are preferred, and a segment without words
+  seeds as one word spanning the segment.
+
+The reviewer, crop/angle planners, CV and case feedback are the next clip
+slices; `plan`/`propose` do not read `selection.json` yet.
+
 ## Clip preflight
 
 `clip` derives a 9:16 sequence from a source sequence, so that source needs a
@@ -159,7 +190,8 @@ proposed or applied.
 
 `clipgen seed` filters transcript words whose `end <= start` or that fall
 outside the asset (reporting the count), so a real ASR transcript's few invalid
-tokens do not sink an otherwise usable transcript.
+tokens do not sink an otherwise usable transcript. It accepts the expert
+fixture shape or a clipgen `transcript.jsonl` (`--jsonl` + `--asset`).
 
 ## Course expert
 
