@@ -37,9 +37,9 @@ mod validation;
 
 pub use product::{
     AnalysisProduct, AnalyzerInfo, AudioWindowLevel, BOX_MIN_SIDE, BoxRect, DetectedBox,
-    FrameBoxes, Freshness, MAX_EXTERNAL_PAYLOAD_BYTES, MAX_EXTERNAL_SCHEMA_LEN, PRODUCT_VERSION,
-    ProductKind, ProductResult, ProductSample, ProductSummary, SAMPLE_VERSION, SampleGrid,
-    SourceSignature, SubjectKey, sort_detected_boxes,
+    FrameBoxes, Freshness, MAX_EXTERNAL_PAYLOAD_BYTES, MAX_EXTERNAL_SCHEMA_LEN, MAX_SAMPLE_BYTES,
+    PRODUCT_VERSION, ProductKind, ProductResult, ProductSample, ProductSummary, SAMPLE_VERSION,
+    SampleGrid, SourceSignature, SubjectKey, samples_in, sort_detected_boxes,
 };
 pub use sidecar::{
     AnalysisError, AnalysisStores, ProductError, ProductStore, TranscriptStore, is_product_hash,

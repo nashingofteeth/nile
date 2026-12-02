@@ -19,6 +19,29 @@ use super::{ProductError, fnv1a64};
 /// the sampler and the consumers cannot drift.
 pub const SAMPLE_VERSION: u32 = 2;
 
+/// The largest packed payload one sampling request may buffer (256 MiB).
+///
+/// The sampler (`nle-ffmpeg`) and its clients share this exact cap: a client
+/// that splits a long audio source into windows must derive the window size
+/// from this constant, not a second guess. It lives here, beside
+/// [`SAMPLE_VERSION`], because the cap is part of the sampled-product contract
+/// and `nle-ffmpeg` re-exports it for callers that already depend on the
+/// sampler.
+pub const MAX_SAMPLE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// `floor(duration × sample_rate)` in exact integers, the one definition of an
+/// audio sample count. The sampler, the CLI's `--window` conversion and the
+/// sidecar request all cross-check counts against it, so they cannot disagree
+/// by a rounding rule.
+pub fn samples_in(duration: Seconds, sample_rate: u32) -> u64 {
+    let numerator = i128::from(*duration.numer()) * i128::from(sample_rate);
+    let denominator = i128::from(*duration.denom());
+    if numerator <= 0 || denominator <= 0 {
+        return 0;
+    }
+    (numerator / denominator).min(u64::MAX as i128) as u64
+}
+
 /// Version of the on-disk analyzer-product shape. A product from another
 /// schema is refused with a clear error; there is no migration code.
 ///

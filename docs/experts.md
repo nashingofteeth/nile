@@ -150,6 +150,10 @@ lifecycle.
   frame evidence from `nile frames` (a camera is dead when every sampled frame
   is near-black), audio levels, and a switcher summary built from
   `nle_core::atem`.
+- Mic health covers the whole asset. A source too large for one packed
+  `analysis.audio` request is split into contiguous windows sized from
+  `nle_core::analysis::MAX_SAMPLE_BYTES` and the asset's own rate/channels, and
+  the per-window levels are folded into one health answer.
 - Transcripts are per mic part and go through `analysis.add`; the planner
   reads them back through `analysis.list`/`get`.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
