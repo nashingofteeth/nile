@@ -148,7 +148,12 @@ pub fn run_action(
             } else {
                 edit::paste_on(project, *track, &seg, *at)?
             };
-            apply(project, history, batch, from)
+            let out = apply(project, history, batch, from)?;
+            // A pool/register paste is the TUI's insert path: when the target
+            // sequence has no grid, the inserted video clip supplies it (an
+            // audio-track insert or a gap does not).
+            project.adopt_inserted_fps(*track, std::slice::from_ref(&seg));
+            Ok(out)
         }
         Action::DeleteRange { track, start, end } => {
             let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
@@ -194,6 +199,9 @@ pub fn run_action(
                 )?);
             }
             let mut out = apply(project, history, batch, from)?;
+            // Range pastes share the paste rule: the first inserted video clip
+            // fills a rate-less sequence before the landing frame is read.
+            project.adopt_inserted_fps(*track, &segments);
             out.playhead = Some(frame_of(project.fps.as_ref(), *at));
             Ok(out)
         }
