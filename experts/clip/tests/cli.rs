@@ -1,0 +1,52 @@
+//! `clipgen` prints the human-facing error, not the `Debug` enum.
+
+mod common;
+
+use std::path::Path;
+use std::process::Command;
+
+#[test]
+fn a_rate_less_project_prints_display_not_debug() {
+    let dir = tempfile::tempdir().expect("a temp project");
+    let init = Command::new(common::nile_bin())
+        .current_dir(dir.path())
+        .args(["--project", "nile.json", "init"])
+        .output()
+        .expect("spawn nile init");
+    assert!(
+        init.status.success(),
+        "nile init: {}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json");
+    let out = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .args([
+            "plan",
+            "--project",
+            dir.path().to_str().expect("a utf-8 temp path"),
+            "--manifest",
+            manifest.to_str().expect("a utf-8 manifest path"),
+        ])
+        .output()
+        .expect("spawn clipgen plan");
+
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "a refusal exits non-zero: {stderr}"
+    );
+    assert!(
+        stderr.contains("Error: the sequence has no frame rate"),
+        "the human-facing Display message is printed: {stderr}"
+    );
+    assert!(
+        stderr.contains("set its fps explicitly"),
+        "the message names the fix: {stderr}"
+    );
+    assert!(
+        !stderr.contains("NoBaseRate"),
+        "the Debug enum must not leak to stderr: {stderr}"
+    );
+}

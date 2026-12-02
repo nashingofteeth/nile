@@ -23,7 +23,9 @@ pub use deliver::{
     Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, report_path, wait_for_job,
 };
 pub use error::Error;
-pub use plan::{ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, plan, preflight, propose};
+pub use plan::{
+    ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, plan, preflight, preflight_sequence, propose,
+};
 pub use seed::{SeedResult, TranscriptFixture, seed_transcript};
 
 /// Provenance name nile records: `Agent("clip/<version>")`.
