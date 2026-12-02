@@ -68,8 +68,8 @@ pub(crate) fn read_selection(
 /// The planner pastes one source window; a composite needs several edits and
 /// is a later slice, so it is skipped rather than silently truncated. The
 /// asset metadata (name, duration, size, mtime) and transcript hash are checked
-/// so a selection copied from another project is refused instead of mining the
-/// wrong media.
+/// so a selection whose media metadata changed is refused instead of mining
+/// the wrong media.
 pub fn candidate_from_selection(
     selection: &Selection,
     project: &Project,

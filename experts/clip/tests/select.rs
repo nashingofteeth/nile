@@ -108,7 +108,7 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
     let path = root.join("experts/clip/selections/selection.json");
     let selection: Value =
         serde_json::from_slice(&std::fs::read(&path).expect("the selection file")).expect("json");
-    assert_eq!(selection["schema"], "clip.selection/2");
+    assert_eq!(selection["schema"], "clip.selection/3");
     assert_eq!(selection["models"]["miner"], "fixture");
     assert_eq!(selection["models"]["reviewer"], "off");
     assert_eq!(selection["failed_chunks"], serde_json::json!([]));
@@ -297,7 +297,7 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
     let text = String::from_utf8(bytes).expect("utf-8 selection");
     std::fs::write(
         &schema_path,
-        text.replace("clip.selection/2", "clip.selection/1"),
+        text.replace("clip.selection/3", "clip.selection/1"),
     )
     .expect("write old schema");
     let old = clipgen(
