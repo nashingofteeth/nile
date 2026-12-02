@@ -1,0 +1,516 @@
+//! Transcript helpers for selection: lines, silence, quotes and chunking.
+//!
+//! The reference pipeline (clipgen) works on whisper *segments*: a line has a
+//! start, an end and text. nile stores words (`analysis.add`), so this module
+//! derives lines from words by splitting at a real pause. Everything here is
+//! pure: the miner controls the ordering, these helpers only describe what the
+//! transcript says and where its sentence edges are.
+//!
+//! Times stay in **source seconds**, exactly as the transcript stores them;
+//! floats appear only when formatting a prompt or comparing a model's decimal
+//! answer with a tolerance.
+
+use std::collections::BTreeSet;
+
+use nle_core::time::rational_ser;
+use nle_core::{Seconds, Word, secs_f64};
+use serde::{Deserialize, Serialize};
+
+/// One transcript line: a whisper-style segment derived from words.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Line {
+    /// First word start.
+    #[serde(with = "rational_ser")]
+    pub start: Seconds,
+    /// Last word end (exclusive).
+    #[serde(with = "rational_ser")]
+    pub end: Seconds,
+    /// Joined text.
+    pub text: String,
+}
+
+impl Line {
+    /// The line's duration in source seconds.
+    pub fn duration(&self) -> Seconds {
+        self.end - self.start
+    }
+}
+
+/// A silence measurement inside a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Silence {
+    /// Sum of every measurable gap.
+    pub total: Seconds,
+    /// The longest single gap.
+    pub longest: Seconds,
+}
+
+/// Group words into lines, splitting whenever the gap reaches `line_gap`.
+///
+/// Words are sorted first (a transcript may arrive out of order) and invalid
+/// or empty words are skipped, mirroring what `analysis.add` accepts. The
+/// default gap is 0.8 s: whisper usually breaks a segment at a breath, and a
+/// shorter threshold would shred continuous narration into word pairs.
+pub fn lines_from_words(words: &[Word], line_gap: Seconds) -> Vec<Line> {
+    let mut sorted: Vec<&Word> = words.iter().collect();
+    sorted.sort_by(|a, b| (&a.start, &a.end, &a.text).cmp(&(&b.start, &b.end, &b.text)));
+    let zero = Seconds::from_integer(0);
+    let mut lines: Vec<Line> = Vec::new();
+    for word in sorted {
+        if word.text.trim().is_empty() || word.end <= word.start || word.start < zero {
+            continue;
+        }
+        let text = word.text.trim();
+        match lines.last_mut() {
+            Some(line) if word.start - line.end <= line_gap => {
+                line.end = word.end;
+                if !line.text.is_empty() {
+                    line.text.push(' ');
+                }
+                line.text.push_str(text);
+            }
+            _ => lines.push(Line {
+                start: word.start,
+                end: word.end,
+                text: text.to_string(),
+            }),
+        }
+    }
+    lines
+}
+
+/// Lines split at the default pause (0.8 s).
+pub fn transcript_lines(words: &[Word]) -> Vec<Line> {
+    lines_from_words(words, Seconds::new(4, 5))
+}
+
+/// Miner context: `[12.3] text` lines with `[silence 2.0s]` marks between them.
+///
+/// Total seconds, never `MM:SS`: on a show over an hour the clock form made the
+/// model answer in decimal minutes and every candidate landed near 11 s. A
+/// seconds value can only be copied as-is. Silence marks are the miner's only
+/// way to route around dead air; no downstream heuristic can recover cohesion
+/// once a moment spans one.
+pub fn annotate_transcript(lines: &[Line], gap_min: Seconds) -> String {
+    let mut out = String::new();
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 {
+            let gap = line.start - lines[index - 1].end;
+            if gap >= gap_min {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(&format!("[silence {}s]", one_decimal(&gap)));
+            }
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&format!("[{}] {}", one_decimal(&line.start), line.text));
+    }
+    out
+}
+
+/// Vanilla annotated transcript (`[silence 1.5s]` threshold).
+pub fn annotated(lines: &[Line]) -> String {
+    annotate_transcript(lines, Seconds::new(3, 2))
+}
+
+/// Split `text` into chunks of at most `size` characters with `overlap`
+/// characters of shared context; the reference uses 4000/400 locally and
+/// 10000/600 for a cloud model with a larger context.
+///
+/// The step is clamped to at least one character so a caller cannot loop
+/// forever with `overlap >= size`.
+pub fn chunk_text(text: &str, size: usize, overlap: usize) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.is_empty() || size == 0 {
+        return Vec::new();
+    }
+    let overlap = overlap.min(size - 1);
+    let step = size - overlap;
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < chars.len() {
+        let end = (start + size).min(chars.len());
+        out.push(chars[start..end].iter().collect());
+        if end == chars.len() {
+            break;
+        }
+        start += step;
+    }
+    out
+}
+
+/// Spoken text spanning `[start,end)`: every line that overlaps the window,
+/// whitespace-normalised.
+pub fn full_quote(lines: &[Line], start: Seconds, end: Seconds) -> String {
+    let mut text = String::new();
+    for line in lines {
+        if line.end > start && line.start < end {
+            let trimmed = line.text.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(trimmed);
+        }
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Nearest line boundary to `t`: a cut lands on a sentence edge, not mid-word.
+pub fn snap(lines: &[Line], t: Seconds) -> Seconds {
+    let mut best = t;
+    let mut best_distance: Option<Seconds> = None;
+    for line in lines {
+        for boundary in [line.start, line.end] {
+            let distance = if boundary >= t {
+                boundary - t
+            } else {
+                t - boundary
+            };
+            if best_distance.is_none_or(|current| distance < current) {
+                best_distance = Some(distance);
+                best = boundary;
+            }
+        }
+    }
+    best
+}
+
+/// Move a mined end onto a real phrase boundary near it.
+///
+/// The reference behaviour: keep an end already sitting on terminal
+/// punctuation or a `pause`-long gap; otherwise look at most `max_extend`
+/// ahead for the next such boundary and `max_trim` behind for the nearest one.
+/// If neither exists (continuous narration), keep the model's end. `pad` is
+/// the tiny breath added after a word so the cut does not clip the consonant.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PhraseOptions {
+    /// Minimum gap after a word that counts as a phrase boundary.
+    pub pause: Seconds,
+    /// How far forward to look for a boundary.
+    pub max_extend: Seconds,
+    /// How far back to look for a boundary.
+    pub max_trim: Seconds,
+    /// Breath added past the chosen word.
+    pub pad: Seconds,
+}
+
+impl Default for PhraseOptions {
+    fn default() -> Self {
+        Self {
+            pause: Seconds::new(9, 10),
+            max_extend: Seconds::new(5, 2),
+            max_trim: Seconds::new(5, 2),
+            pad: Seconds::new(1, 5),
+        }
+    }
+}
+
+/// Snap `end` to a phrase boundary using word text/gaps.
+pub fn phrase_end_near(end: Seconds, words: &[Word], options: PhraseOptions) -> Seconds {
+    let mut sorted: Vec<&Word> = words.iter().filter(|word| word.end > word.start).collect();
+    sorted.sort_by_key(|word| word.start);
+    if sorted.is_empty() {
+        return end;
+    }
+    let ends_here = sorted.iter().position(|word| {
+        word.end >= end - Seconds::new(7, 20) && word.end <= end + Seconds::new(7, 20)
+    });
+    if let Some(index) = ends_here {
+        let word = sorted[index];
+        let next_gap = sorted
+            .get(index + 1)
+            .map(|next| next.start - word.end)
+            .unwrap_or(Seconds::from_integer(0));
+        if is_terminal(&word.text) || next_gap >= options.pause {
+            return end;
+        }
+    }
+    let gap_after = |index: usize| {
+        sorted
+            .get(index + 1)
+            .map(|next| next.start - sorted[index].end)
+            .unwrap_or(Seconds::from_integer(0))
+    };
+    for (index, word) in sorted.iter().enumerate() {
+        if word.end <= end - Seconds::new(1, 10) {
+            continue;
+        }
+        if word.end > end + options.max_extend {
+            break;
+        }
+        if is_terminal(&word.text) || gap_after(index) >= options.pause {
+            return word.end + options.pad;
+        }
+    }
+    for index in (0..sorted.len()).rev() {
+        let word = sorted[index];
+        if word.end >= end - Seconds::new(1, 10) {
+            continue;
+        }
+        if word.end < end - options.max_trim {
+            break;
+        }
+        if is_terminal(&word.text) || gap_after(index) >= options.pause {
+            return word.end + options.pad;
+        }
+    }
+    end
+}
+
+/// Fraction of the quote's distinctive words that occur in `[start,end]`.
+///
+/// The miner sees total-second timestamps and copies the quote, so a real
+/// candidate matches; a window in the wrong place (a decimal-minutes answer on
+/// a long show) matches almost nothing. A quote with fewer than five
+/// distinctive words is not judged: too little signal.
+pub fn quote_coverage(lines: &[Line], quote: &str, start: Seconds, end: Seconds) -> f64 {
+    let wanted: BTreeSet<String> = distinctive_words(quote).into_iter().collect();
+    if wanted.len() < 5 {
+        return 1.0;
+    }
+    let mut in_window = BTreeSet::new();
+    for line in lines {
+        if line.end <= start - Seconds::from_integer(2)
+            || line.start >= end + Seconds::from_integer(2)
+        {
+            continue;
+        }
+        in_window.extend(distinctive_words(&line.text));
+    }
+    let hits = wanted.intersection(&in_window).count();
+    hits as f64 / wanted.len() as f64
+}
+
+/// Total and longest silence inside `[start,end)`.
+pub fn silence_inside(lines: &[Line], start: Seconds, end: Seconds, gap_min: Seconds) -> Silence {
+    let mut out = Silence::default();
+    for pair in lines.windows(2) {
+        let a = pair[0].end;
+        let b = pair[1].start;
+        if b <= start || a >= end {
+            continue;
+        }
+        let lo = if a > start { a } else { start };
+        let hi = if b < end { b } else { end };
+        let gap = hi - lo;
+        if gap >= gap_min {
+            out.total += gap;
+            if gap > out.longest {
+                out.longest = gap;
+            }
+        }
+    }
+    out
+}
+
+/// Seconds formatted with one decimal (`704.2`), used in prompts.
+pub fn one_decimal(t: &Seconds) -> String {
+    format!("{:.1}", secs_f64(t))
+}
+
+fn is_terminal(text: &str) -> bool {
+    let trimmed = text.trim().trim_end_matches(['"', '\'', ')', ']']);
+    matches!(trimmed.chars().last(), Some('.' | '?' | '!'))
+}
+
+fn distinctive_words(text: &str) -> Vec<String> {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|word| word.len() >= 4)
+        .map(|word| word.to_lowercase())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(text: &str, start: (i64, i64), end: (i64, i64)) -> Word {
+        Word {
+            text: text.into(),
+            start: Seconds::new(start.0, start.1),
+            end: Seconds::new(end.0, end.1),
+        }
+    }
+
+    fn lines() -> Vec<Line> {
+        vec![
+            Line {
+                start: Seconds::from_integer(0),
+                end: Seconds::from_integer(2),
+                text: "So this is the".into(),
+            },
+            Line {
+                start: Seconds::from_integer(2),
+                end: Seconds::from_integer(4),
+                text: "first step.".into(),
+            },
+            Line {
+                start: Seconds::from_integer(4),
+                end: Seconds::from_integer(6),
+                text: "Then you fold it.".into(),
+            },
+        ]
+    }
+
+    #[test]
+    fn full_quote_joins_every_overlapping_line_and_normalises_space() {
+        assert_eq!(
+            full_quote(&lines(), Seconds::from_integer(0), Seconds::from_integer(4)),
+            "So this is the first step."
+        );
+        assert_eq!(
+            full_quote(&lines(), Seconds::from_integer(3), Seconds::from_integer(6)),
+            "first step. Then you fold it."
+        );
+        assert_eq!(
+            full_quote(
+                &lines(),
+                Seconds::from_integer(10),
+                Seconds::from_integer(12)
+            ),
+            ""
+        );
+        assert_eq!(
+            full_quote(
+                &[Line {
+                    start: Seconds::from_integer(0),
+                    end: Seconds::from_integer(1),
+                    text: "  hi   there  ".into()
+                }],
+                Seconds::from_integer(0),
+                Seconds::from_integer(1)
+            ),
+            "hi there"
+        );
+    }
+
+    #[test]
+    fn words_group_at_a_pause_not_at_every_word() {
+        let words = vec![
+            word("one", (0, 1), (1, 2)),
+            word("two", (1, 2), (2, 3)),
+            // 0.9 s pause: a new line.
+            word("three", (3, 1), (4, 1)),
+        ];
+        let lines = transcript_lines(&words);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].text, "one two");
+        assert_eq!(lines[1].text, "three");
+        assert_eq!(lines[1].start, Seconds::from_integer(3));
+    }
+
+    #[test]
+    fn annotation_marks_silence_with_total_seconds() {
+        let text = annotated(&lines());
+        assert!(text.contains("[0.0] So this is the"), "{text}");
+        assert!(!text.contains("[silence"), "no gap in this fixture");
+    }
+
+    #[test]
+    fn chunks_cover_the_text_and_overlap() {
+        let text = "abcdefghij";
+        assert_eq!(
+            chunk_text(text, 5, 0),
+            vec!["abcde", "fghij"].into_iter().collect::<Vec<_>>()
+        );
+        assert_eq!(chunk_text(text, 5, 2), vec!["abcde", "defgh", "ghij"]);
+        assert!(chunk_text("", 10, 1).is_empty());
+        // An overlap at or past the chunk size would make the step zero; the
+        // helper clamps it so the loop still terminates.
+        assert_eq!(chunk_text("abc", 2, 99), vec!["ab", "bc"]);
+    }
+
+    #[test]
+    fn quote_coverage_locates_its_own_window_and_rejects_decimal_minutes() {
+        let lines = vec![
+            Line {
+                start: Seconds::from_integer(700),
+                end: Seconds::from_integer(710),
+                text: "Take two sheets of ruby crepe paper and fuse them with your iron.".into(),
+            },
+            Line {
+                start: Seconds::from_integer(710),
+                end: Seconds::from_integer(720),
+                text: "Then you have a double sided sheet to cut your petals from.".into(),
+            },
+            Line {
+                start: Seconds::from_integer(10),
+                end: Seconds::from_integer(20),
+                text: "I just need like, ugly ends cut off.".into(),
+            },
+        ];
+        let quote = "Take two sheets of ruby crepe paper and fuse them with your iron";
+        assert!(
+            quote_coverage(
+                &lines,
+                quote,
+                Seconds::from_integer(700),
+                Seconds::from_integer(720)
+            ) > 0.9
+        );
+        assert_eq!(
+            quote_coverage(
+                &lines,
+                quote,
+                Seconds::from_integer(11),
+                Seconds::from_integer(71)
+            ),
+            0.0
+        );
+    }
+
+    #[test]
+    fn silence_inside_counts_dead_air_not_the_edges() {
+        let lines = vec![
+            Line {
+                start: Seconds::from_integer(0),
+                end: Seconds::from_integer(2),
+                text: "a".into(),
+            },
+            Line {
+                start: Seconds::from_integer(6),
+                end: Seconds::from_integer(8),
+                text: "b".into(),
+            },
+        ];
+        let silence = silence_inside(
+            &lines,
+            Seconds::from_integer(1),
+            Seconds::from_integer(7),
+            Seconds::new(3, 2),
+        );
+        assert_eq!(silence.total, Seconds::from_integer(4));
+        assert_eq!(silence.longest, Seconds::from_integer(4));
+    }
+
+    #[test]
+    fn phrase_end_prefers_punctuation_then_a_pause_then_the_original() {
+        let words = vec![
+            word("alpha", (0, 1), (1, 1)),
+            word("beta.", (1, 1), (2, 1)),
+            word("gamma", (5, 2), (3, 1)),
+        ];
+        let options = PhraseOptions::default();
+        // Already on the terminal word's end: keep it.
+        assert_eq!(
+            phrase_end_near(Seconds::new(2, 1), &words, options),
+            Seconds::new(2, 1)
+        );
+        // Two-tenths into the next word (`gamma` starts at 2.5): the next
+        // terminal boundary is too far, so trim back to beta's end plus the
+        // breath pad.
+        assert_eq!(
+            phrase_end_near(Seconds::new(25, 10), &words, options),
+            Seconds::new(11, 5)
+        );
+        // Past the next pause is beyond `max_extend`, so it stays put.
+        let far = Seconds::from_integer(9);
+        assert_eq!(phrase_end_near(far, &words, options), far);
+    }
+}
