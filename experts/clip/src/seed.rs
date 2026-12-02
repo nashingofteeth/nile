@@ -67,7 +67,7 @@ impl TranscriptFixture {
 
         #[derive(Deserialize)]
         struct JsonlWord {
-            #[serde(alias = "text")]
+            #[serde(default, alias = "text")]
             w: String,
             #[serde(default, deserialize_with = "lenient_time")]
             start: Option<ModelTime>,
@@ -90,6 +90,7 @@ impl TranscriptFixture {
                 detail: format!("line {}: {error}", index + 1),
             })?;
             let mut added = 0;
+            let mut unusable = 0;
             for word in parsed.words {
                 match (word.start, word.end) {
                     (Some(start), Some(end)) if !word.w.trim().is_empty() => {
@@ -100,11 +101,12 @@ impl TranscriptFixture {
                         });
                         added += 1;
                     }
-                    _ => skipped += 1,
+                    _ => unusable += 1,
                 }
             }
             // A line whose words lack times still has the segment's own span;
-            // seed it as one word rather than dropping the text entirely.
+            // seed it as one word rather than dropping the text entirely, and
+            // do not count the replaced words as skipped.
             if added == 0 {
                 if let (Some(start), Some(end)) = (parsed.start, parsed.end)
                     && !parsed.text.trim().is_empty()
@@ -115,8 +117,10 @@ impl TranscriptFixture {
                         end: end.0,
                     });
                 } else {
-                    skipped += 1;
+                    skipped += unusable.max(1);
                 }
+            } else {
+                skipped += unusable;
             }
         }
         if skipped > 0 {
@@ -187,16 +191,20 @@ mod tests {
                 "\n",
                 r#"{"start":20.0,"text":"no end"}"#,
                 "\n",
+                r#"{"start":30.0,"end":32.0,"text":"untimed words","words":[{"w":"untimed"}]}"#,
+                "\n",
             ),
         )
         .expect("write jsonl");
         let fixture = TranscriptFixture::from_jsonl("cam_a.mp4", &path).expect("parse jsonl");
         assert_eq!(fixture.asset, "cam_a.mp4");
-        assert_eq!(fixture.words.len(), 3);
+        assert_eq!(fixture.words.len(), 4);
         assert_eq!(fixture.words[0].text, "one");
         assert_eq!(fixture.words[0].start, Seconds::new(9, 10));
         assert_eq!(fixture.words[1].text, "two");
         assert_eq!(fixture.words[2].text, "segment only");
         assert_eq!(fixture.words[2].start, Seconds::from_integer(10));
+        assert_eq!(fixture.words[3].text, "untimed words");
+        assert_eq!(fixture.words[3].start, Seconds::from_integer(30));
     }
 }

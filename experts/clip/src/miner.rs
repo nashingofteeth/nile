@@ -12,6 +12,7 @@
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -34,8 +35,8 @@ pub struct MineRequest {
 /// What a miner returned for one chunk.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MineReply {
-    /// Raw candidates, before normalization or gating.
-    #[serde(default)]
+    /// Raw candidates, before normalization or gating. Required: a fixture
+    /// or cache entry with the wrong key must not look like an empty answer.
     pub clips: Vec<RawClip>,
     /// Model id the miner recorded, when it knows one.
     #[serde(default)]
@@ -249,15 +250,17 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Vec<u8>, 
         .stderr
         .take()
         .ok_or_else(|| Error::Mining("opencode stderr was not piped".into()))?;
-    let out_reader = thread::spawn(move || {
+    let (out_tx, out_rx) = mpsc::channel();
+    thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = stdout.read_to_end(&mut bytes);
-        bytes
+        let _ = out_tx.send(bytes);
     });
-    let err_reader = thread::spawn(move || {
+    let (err_tx, err_rx) = mpsc::channel();
+    thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = stderr.read_to_end(&mut bytes);
-        bytes
+        let _ = err_tx.send(bytes);
     });
     // `checked_add` keeps an absurd `--miner-timeout` from panicking; an
     // unrepresentable deadline means "effectively no deadline".
@@ -275,21 +278,35 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Vec<u8>, 
             // Do not join the readers: a grandchild can inherit the pipes and
             // keep them open past the child's death, which would make the
             // "deadline" block forever. The detached threads end with EOF.
-            drop(out_reader);
-            drop(err_reader);
             return Err(Error::MinerTimeout(timeout));
         }
         thread::sleep(Duration::from_millis(50));
     };
-    let out = out_reader.join().unwrap_or_default();
-    let err = err_reader.join().unwrap_or_default();
     if !status.success() {
+        let err = receive(&err_rx, deadline, timeout).unwrap_or_default();
         return Err(Error::Mining(format!(
             "opencode exited {status}: {}",
             tail(&String::from_utf8_lossy(&err))
         )));
     }
-    Ok(out)
+    // A successful child can still leave a grandchild holding stdout; waiting
+    // for the reader must honour the same deadline as the child itself.
+    receive(&out_rx, deadline, timeout)
+}
+
+fn receive<T>(
+    rx: &mpsc::Receiver<T>,
+    deadline: Option<Instant>,
+    timeout: Duration,
+) -> Result<T, Error> {
+    match deadline {
+        Some(deadline) => rx
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| Error::MinerTimeout(timeout)),
+        None => rx
+            .recv()
+            .map_err(|_| Error::Mining("the output reader stopped early".into())),
+    }
 }
 
 /// Concatenate the assistant text parts of an `opencode run --format json`
@@ -405,6 +422,32 @@ mod tests {
                 .expect("a reply");
         assert_eq!(reply.clips.len(), 1);
         assert!(parse_clips("no JSON here").is_err());
+    }
+
+    #[test]
+    fn a_fixture_chunk_without_a_clips_key_is_an_error() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("fixture.json");
+        std::fs::write(&path, r#"{"chunks":[{"candidates":[]}]}"#).expect("write");
+        assert!(
+            FixtureMiner::load(&path).is_err(),
+            "a wrong fixture key must not replay as zero clips"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_successful_child_with_a_grandchild_pipe_honours_the_deadline() {
+        let mut command = Command::new("sh");
+        command.arg("-c").arg("sleep 5 & exit 0");
+        let start = Instant::now();
+        let error = run_with_timeout(command, Duration::from_millis(100))
+            .expect_err("the pipe is still held after the child exits");
+        assert!(matches!(error, Error::MinerTimeout(_)), "{error:?}");
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "a successful child's grandchild must not extend the deadline"
+        );
     }
 
     #[test]

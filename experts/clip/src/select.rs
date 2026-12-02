@@ -211,7 +211,7 @@ fn build_ask(request: &SelectRequest, chunk: &str, index: usize, total: usize) -
     }
     if constraints.composite {
         parts.push(format!(
-            "COMPOSITES: when no single contiguous stretch makes a strong {}-{}s clip, you MAY join 2-4 separate moments into ONE narrative (e.g. the setup of a technique + its payoff, or a question + the answer given later). Each moment must be a complete sentence span of at least 6s, in chronological order, and the joined story must read naturally with no missing context. Express it as {{\"moments\":[{{\"start\":number,\"end\":number}},...],\"quote\":string,\"reason\":string}}; the TOTAL of the moments is what must hit {}-{}s. End the LAST moment at its last on-topic sentence; no moment may span a marked [silence] — boundaries sit on either side of it.",
+            "COMPOSITES: when no single contiguous stretch makes a strong {}-{}s clip, you MAY join 2-4 separate moments into ONE narrative (e.g. the setup of a technique + its payoff, or a question + the answer given later). Each moment must be a complete sentence span of at least 6s, in chronological order, and the joined story must read naturally with no missing context. Express it as one candidate inside `clips`: {{\"moments\":[{{\"start\":number,\"end\":number}},...],\"quote\":string,\"reason\":string}}; the TOTAL of the moments is what must hit {}-{}s. End the LAST moment at its last on-topic sentence; no moment may span a marked [silence] — boundaries sit on either side of it.",
             format_seconds(&constraints.min_dur),
             format_seconds(&constraints.max_dur),
             format_seconds(&constraints.min_dur),
