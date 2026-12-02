@@ -150,6 +150,10 @@ pub fn candidate_from_selection(
     } else {
         clip.reason.clone()
     };
+    let rationale = match &selection.review_error {
+        Some(error) => format!("{rationale} [review failed: {error}]"),
+        None => rationale,
+    };
     let rank = selection
         .clips
         .iter()

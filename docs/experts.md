@@ -168,9 +168,11 @@ picker only when no selection exists or `--no-selection` is passed.
 - When the normalized pool is larger than `--max-clips`, a reviewer ranks and
   vetoes it (`opencode run` or `--reviewer fixture`), rewrites reasons, keeps
   unranked candidates last and falls back to the first two if a review vetoes
-  everything. The review is cached under `cache/review/`. A review failure is
-  recorded in `review_error` and the unreviewed pool is kept; `--reviewer off`
-  skips the pass.
+  everything. The review is cached under `cache/review/` (`--no-cache`
+  bypasses both caches). A review failure is recorded in `review_error` and the
+  unreviewed pool is kept; the plan brief says `review failed: …`.
+  `--reviewer off` skips the pass; the default `auto` reviews an `opencode`
+  mine and stays off for a fixture replay.
 - `--miner fixture --miner-fixture FILE` replays a recorded
   `{"chunks":[{"clips":[...]}]}` reply set for parity runs and tests;
   `--reviewer fixture --reviewer-fixture FILE` replays `{"ranking":[...]}`.

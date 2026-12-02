@@ -411,6 +411,32 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
     .expect("report json");
     assert_eq!(report["selection"], "mined selection; model-assisted");
 
+    // A fixture reviewer without its fixture is a visible CLI error.
+    let no_review_fixture = clipgen(
+        &[
+            "select",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--asset",
+            "cam_a.mp4",
+            "--miner",
+            "fixture",
+            "--miner-fixture",
+            mined.to_str().expect("utf-8"),
+            "--reviewer",
+            "fixture",
+        ],
+        root,
+    );
+    assert!(!no_review_fixture.status.success());
+    assert!(
+        String::from_utf8_lossy(&no_review_fixture.stderr).contains("--reviewer-fixture"),
+        "{}",
+        String::from_utf8_lossy(&no_review_fixture.stderr)
+    );
+
     // Plan-only tuning flags must not appear (and be silently ignored) on
     // commands that do not use the deterministic picker.
     let rejected = clipgen(

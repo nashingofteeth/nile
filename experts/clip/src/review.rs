@@ -1,8 +1,11 @@
 //! The reviewer pass: rank, veto and sharpen a mined candidate pool.
 //!
 //! Mining is mechanical and local to a chunk, so it can keep the earliest
-//! clips on a long show. The reviewer sees the whole (capped) pool and either
+//! clips on a long show. The reviewer sees the first 30 candidates and either
 //! keeps the best `max_clips` or vetoes candidates that do not stand alone.
+//! Candidates past 30 are not eligible for this pass (a chunked review can
+//! lift that limit later); keeping them unreviewed would let an unseen clip
+//! fill the cap.
 //! It never invents a clip: every kept candidate is one the miner produced.
 //!
 //! A reviewer failure is reported, not fatal. The caller keeps the unreviewed
@@ -33,8 +36,9 @@ pub struct ReviewRequest {
 /// One ranked candidate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Verdict {
-    /// Candidate index, as a string or JSON number.
-    #[serde(deserialize_with = "id_string")]
+    /// Candidate index, as a string or JSON number. A missing id is skipped
+    /// rather than discarding the rest of the ranking.
+    #[serde(default, deserialize_with = "id_string")]
     pub id: String,
     /// `false` vetoes the candidate; a missing value keeps it.
     #[serde(default = "default_true")]
@@ -120,7 +124,15 @@ impl Reviewer for OpencodeReviewer {
         command.arg(&request.ask);
         let stdout = run_with_timeout(command, self.timeout)?;
         let stream = parse_stream(&stdout);
-        let mut reply = parse_ranking(&stream.text).map_err(Error::Review)?;
+        let mut reply = parse_ranking(&stream.text).map_err(|detail| {
+            Error::Review(format!(
+                "{detail} (cost {}, tokens {})",
+                stream.cost.map_or("?".into(), |cost| cost.to_string()),
+                stream
+                    .tokens
+                    .map_or("?".into(), |tokens| tokens.to_string())
+            ))
+        })?;
         reply.cost = stream.cost;
         reply.tokens = stream.tokens;
         if reply.model.is_empty() {
@@ -189,6 +201,8 @@ pub struct ReviewOptions<'a> {
 pub struct Reviewed {
     /// The kept candidates, reviewer order preserved.
     pub clips: Vec<SelectedClip>,
+    /// The total pool before the first-30 cut.
+    pub before: usize,
     /// Model id, or `off` when the review was skipped.
     pub model: String,
     /// A short human note (`ranked 12 -> 5`).
@@ -215,8 +229,9 @@ pub fn review_candidates(
     use_cache: bool,
     label: &str,
 ) -> Result<Reviewed, Error> {
-    if clips.len() <= options.max_clips {
+    if clips.len() <= options.max_clips || options.max_clips == 0 {
         return Ok(Reviewed {
+            before: clips.len(),
             clips,
             model: "off".into(),
             note: String::new(),
@@ -226,11 +241,8 @@ pub fn review_candidates(
         });
     }
     let mut clips = clips;
-    let rest = if clips.len() > 30 {
-        clips.split_off(30)
-    } else {
-        Vec::new()
-    };
+    let before = clips.len();
+    clips.truncate(30);
     let pool = clips;
     let ask = build_ask(&pool, lines, options);
     let key = cache_key(label, &ask);
@@ -246,10 +258,10 @@ pub fn review_candidates(
             reply
         }
     };
-    let before = pool.len();
     let fallback: Vec<SelectedClip> = pool.iter().take(2).cloned().collect();
     let mut remaining: BTreeMap<usize, SelectedClip> = pool.into_iter().enumerate().collect();
     let mut kept = Vec::new();
+    let mut decided = 0;
     for verdict in &reply.ranking {
         let Ok(index) = verdict.id.trim().parse::<usize>() else {
             continue;
@@ -257,6 +269,7 @@ pub fn review_candidates(
         let Some(mut clip) = remaining.remove(&index) else {
             continue;
         };
+        decided += 1;
         if !verdict.keep {
             continue;
         }
@@ -265,13 +278,19 @@ pub fn review_candidates(
         }
         kept.push(clip);
     }
+    if decided == 0 {
+        return Err(Error::Review(
+            "the ranking named no candidate in the pool".into(),
+        ));
+    }
     kept.extend(remaining.into_values());
     // A review that vetoes everything is a malfunction, not a verdict.
     if kept.is_empty() {
         kept = fallback;
     }
-    kept.extend(rest);
+    kept.truncate(options.max_clips);
     Ok(Reviewed {
+        before,
         note: format!("ranked {before} -> {}", kept.len()),
         clips: kept,
         model: if reply.model.is_empty() {
@@ -370,6 +389,9 @@ fn parse_ranking(text: &str) -> Result<ReviewReply, String> {
     }
     let envelope: Envelope = serde_json::from_str(&text[start..=end])
         .map_err(|error| format!("ranking JSON did not parse: {error}"))?;
+    if envelope.ranking.is_empty() {
+        return Err("the ranking is empty".into());
+    }
     Ok(ReviewReply {
         ranking: envelope.ranking,
         ..ReviewReply::default()
@@ -535,9 +557,12 @@ mod tests {
             "fixture",
         )
         .expect("a review");
-        assert_eq!(reviewed.clips.len(), 2);
+        assert_eq!(
+            reviewed.clips.len(),
+            1,
+            "the cap applies even to unranked clips"
+        );
         assert_eq!(reviewed.clips[0].start, Seconds::from_integer(10));
-        assert_eq!(reviewed.clips[1].start, Seconds::from_integer(0));
     }
 
     #[test]
@@ -567,9 +592,8 @@ mod tests {
             "fixture",
         )
         .expect("a review");
-        assert_eq!(reviewed.clips.len(), 2);
+        assert_eq!(reviewed.clips.len(), 1, "the fallback is capped too");
         assert_eq!(reviewed.clips[0].start, Seconds::from_integer(0));
-        assert_eq!(reviewed.clips[1].start, Seconds::from_integer(10));
     }
 
     #[test]
@@ -617,7 +641,99 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_without_a_ranking_is_an_error() {
+    fn a_missing_id_skips_only_that_verdict() {
+        let reply =
+            parse_ranking(r#"{"ranking":[{"keep":true},{"id":1,"keep":false,"reason":"no"}]}"#)
+                .expect("the valid verdict still parses");
+        assert_eq!(reply.ranking[0].id, "");
+        assert_eq!(reply.ranking[1].id, "1");
+    }
+
+    #[test]
+    fn an_empty_or_invalid_ranking_is_an_error() {
         assert!(parse_ranking(r#"{"clips":[]}"#).is_err());
+        assert!(parse_ranking(r#"{"ranking":[]}"#).is_err());
+    }
+
+    #[test]
+    fn a_ranking_that_names_no_pool_candidate_is_an_error() {
+        let mut reviewer = FixtureReviewer {
+            reply: reply(vec![Verdict {
+                id: "99".into(),
+                keep: true,
+                reason: "wrong pool".into(),
+            }]),
+            calls: 0,
+        };
+        let error = review_candidates(
+            vec![clip(0, 5, "a"), clip(10, 15, "b")],
+            &[],
+            &options("p", 1),
+            &mut reviewer,
+            None,
+            false,
+            "fixture",
+        )
+        .expect_err("an out-of-range ranking must not be a no-op");
+        assert!(error.to_string().contains("named no candidate"), "{error}");
+    }
+
+    #[test]
+    fn a_pool_over_thirty_drops_the_unseen_tail_and_reports_the_total() {
+        let clips = (0..31)
+            .map(|index| clip(index * 10, index * 10 + 5, "x"))
+            .collect::<Vec<_>>();
+        let mut reviewer = FixtureReviewer {
+            reply: reply(vec![Verdict {
+                id: "0".into(),
+                keep: true,
+                reason: "ok".into(),
+            }]),
+            calls: 0,
+        };
+        let reviewed = review_candidates(
+            clips,
+            &[],
+            &options("p", 2),
+            &mut reviewer,
+            None,
+            false,
+            "fixture",
+        )
+        .expect("a review");
+        assert_eq!(reviewed.clips.len(), 2);
+        assert!(
+            reviewed
+                .clips
+                .iter()
+                .all(|clip| clip.start < Seconds::from_integer(300)),
+            "the unseen 31st candidate must not fill the cap: {:?}",
+            reviewed.clips
+        );
+        assert_eq!(reviewed.note, "ranked 31 -> 2");
+    }
+
+    #[test]
+    fn a_zero_cap_does_not_call_the_reviewer() {
+        let mut reviewer = FixtureReviewer {
+            reply: reply(vec![Verdict {
+                id: "0".into(),
+                keep: true,
+                reason: "ok".into(),
+            }]),
+            calls: 0,
+        };
+        let reviewed = review_candidates(
+            vec![clip(0, 5, "a")],
+            &[],
+            &options("p", 0),
+            &mut reviewer,
+            None,
+            false,
+            "fixture",
+        )
+        .expect("a selection");
+        assert!(!reviewed.reviewed);
+        assert_eq!(reviewer.calls, 0);
     }
 }
