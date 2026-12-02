@@ -1,0 +1,623 @@
+//! The reviewer pass: rank, veto and sharpen a mined candidate pool.
+//!
+//! Mining is mechanical and local to a chunk, so it can keep the earliest
+//! clips on a long show. The reviewer sees the whole (capped) pool and either
+//! keeps the best `max_clips` or vetoes candidates that do not stand alone.
+//! It never invents a clip: every kept candidate is one the miner produced.
+//!
+//! A reviewer failure is reported, not fatal. The caller keeps the unreviewed
+//! pool and records `review_error`, which is better than losing a show to one
+//! stalled model call. A review that vetoes everything is treated as a
+//! malfunction and falls back to the first two local picks, matching clipgen.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use nle_expert_kit::{ArtifactStore, fingerprint};
+use serde::{Deserialize, Serialize, de};
+
+use crate::error::Error;
+use crate::miner::{parse_stream, run_with_timeout};
+use crate::selection::SelectedClip;
+use crate::transcript::{Line, one_decimal, silence_inside};
+
+/// One review request: a ready-to-send ask over the candidate pool.
+#[derive(Debug, Clone)]
+pub struct ReviewRequest {
+    /// Prompt plus every candidate.
+    pub ask: String,
+}
+
+/// One ranked candidate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Verdict {
+    /// Candidate index, as a string or JSON number.
+    #[serde(deserialize_with = "id_string")]
+    pub id: String,
+    /// `false` vetoes the candidate; a missing value keeps it.
+    #[serde(default = "default_true")]
+    pub keep: bool,
+    /// The reviewer's rewritten reason.
+    #[serde(default)]
+    pub reason: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn id_string<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    match value {
+        serde_json::Value::String(text) => Ok(text),
+        serde_json::Value::Number(number) => Ok(number.to_string()),
+        other => Err(de::Error::custom(format!(
+            "candidate id must be a string or number, got {other}"
+        ))),
+    }
+}
+
+/// What a reviewer returned.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReviewReply {
+    /// The ranking; a missing array is an error at parse time.
+    #[serde(default)]
+    pub ranking: Vec<Verdict>,
+    /// Model id, when known.
+    #[serde(default)]
+    pub model: String,
+    /// Provider-reported cost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<f64>,
+    /// Provider-reported token count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+}
+
+/// The review model boundary.
+pub trait Reviewer {
+    /// Review one candidate pool.
+    fn review(&mut self, request: &ReviewRequest) -> Result<ReviewReply, Error>;
+}
+
+/// The real backend: `opencode run --format json`.
+#[derive(Debug, Clone)]
+pub struct OpencodeReviewer {
+    /// Binary to run.
+    pub bin: std::path::PathBuf,
+    /// Optional `provider/model`.
+    pub model: Option<String>,
+    /// Deadline for the call.
+    pub timeout: Duration,
+}
+
+impl OpencodeReviewer {
+    /// A reviewer using `opencode` from `PATH`.
+    pub fn new(model: Option<String>, timeout: Duration) -> Self {
+        Self {
+            bin: std::path::PathBuf::from("opencode"),
+            model,
+            timeout,
+        }
+    }
+}
+
+impl Reviewer for OpencodeReviewer {
+    fn review(&mut self, request: &ReviewRequest) -> Result<ReviewReply, Error> {
+        let mut command = Command::new(&self.bin);
+        command
+            .arg("run")
+            .arg("--archived")
+            .arg("--format")
+            .arg("json")
+            .arg("--title")
+            .arg("clipgen review");
+        if let Some(model) = &self.model {
+            command.arg("--model").arg(model);
+        }
+        command.arg(&request.ask);
+        let stdout = run_with_timeout(command, self.timeout)?;
+        let stream = parse_stream(&stdout);
+        let mut reply = parse_ranking(&stream.text).map_err(Error::Review)?;
+        reply.cost = stream.cost;
+        reply.tokens = stream.tokens;
+        if reply.model.is_empty() {
+            reply.model = self
+                .model
+                .clone()
+                .unwrap_or_else(|| "configured".to_string());
+        }
+        Ok(reply)
+    }
+}
+
+/// Replay one recorded review (`{"ranking":[...]}`).
+#[derive(Debug, Clone, Default)]
+pub struct FixtureReviewer {
+    reply: ReviewReply,
+    calls: usize,
+}
+
+impl FixtureReviewer {
+    /// Load a recorded ranking.
+    pub fn load(path: &Path) -> Result<Self, Error> {
+        let text = std::fs::read_to_string(path).map_err(|error| Error::Io {
+            path: path.to_path_buf(),
+            detail: error.to_string(),
+        })?;
+        let reply: ReviewReply = serde_json::from_str(&text).map_err(|error| Error::Json {
+            path: path.to_path_buf(),
+            detail: error.to_string(),
+        })?;
+        if reply.ranking.is_empty() {
+            return Err(Error::Review(format!(
+                "{} has an empty ranking",
+                path.display()
+            )));
+        }
+        Ok(Self { reply, calls: 0 })
+    }
+
+    /// How many times the fixture was consulted.
+    pub fn calls(&self) -> usize {
+        self.calls
+    }
+}
+
+impl Reviewer for FixtureReviewer {
+    fn review(&mut self, _request: &ReviewRequest) -> Result<ReviewReply, Error> {
+        self.calls += 1;
+        Ok(self.reply.clone())
+    }
+}
+
+/// Candidate-gate options for a review.
+#[derive(Debug, Clone, Copy)]
+pub struct ReviewOptions<'a> {
+    /// The editorial goal.
+    pub prompt: &'a str,
+    /// Active feedback directives.
+    pub directives: &'a [String],
+    /// Keep at most this many.
+    pub max_clips: usize,
+}
+
+/// A reviewed pool.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reviewed {
+    /// The kept candidates, reviewer order preserved.
+    pub clips: Vec<SelectedClip>,
+    /// Model id, or `off` when the review was skipped.
+    pub model: String,
+    /// A short human note (`ranked 12 -> 5`).
+    pub note: String,
+    /// Whether a model was actually consulted.
+    pub reviewed: bool,
+    /// Provider-reported cost.
+    pub cost: Option<f64>,
+    /// Provider-reported tokens.
+    pub tokens: Option<u64>,
+}
+
+/// Rank and veto a normalized pool, or skip a pool already at the cap.
+///
+/// A cache hit still counts as reviewed (the answer is the recorded one). The
+/// first 30 candidates are shown, matching clipgen; candidates past that are
+/// appended untouched rather than silently dropped.
+pub fn review_candidates(
+    clips: Vec<SelectedClip>,
+    lines: &[Line],
+    options: &ReviewOptions<'_>,
+    reviewer: &mut dyn Reviewer,
+    cache: Option<&ArtifactStore>,
+    use_cache: bool,
+    label: &str,
+) -> Result<Reviewed, Error> {
+    if clips.len() <= options.max_clips {
+        return Ok(Reviewed {
+            clips,
+            model: "off".into(),
+            note: String::new(),
+            reviewed: false,
+            cost: None,
+            tokens: None,
+        });
+    }
+    let mut clips = clips;
+    let rest = if clips.len() > 30 {
+        clips.split_off(30)
+    } else {
+        Vec::new()
+    };
+    let pool = clips;
+    let ask = build_ask(&pool, lines, options);
+    let key = cache_key(label, &ask);
+    let reply = match cached(cache, &key, use_cache)? {
+        Some(reply) => reply,
+        None => {
+            let reply = reviewer.review(&ReviewRequest { ask })?;
+            if let Some(store) = cache
+                && use_cache
+            {
+                store_reply(store, &key, &reply)?;
+            }
+            reply
+        }
+    };
+    let before = pool.len();
+    let fallback: Vec<SelectedClip> = pool.iter().take(2).cloned().collect();
+    let mut remaining: BTreeMap<usize, SelectedClip> = pool.into_iter().enumerate().collect();
+    let mut kept = Vec::new();
+    for verdict in &reply.ranking {
+        let Ok(index) = verdict.id.trim().parse::<usize>() else {
+            continue;
+        };
+        let Some(mut clip) = remaining.remove(&index) else {
+            continue;
+        };
+        if !verdict.keep {
+            continue;
+        }
+        if !verdict.reason.trim().is_empty() {
+            clip.reason = verdict.reason.trim().to_string();
+        }
+        kept.push(clip);
+    }
+    kept.extend(remaining.into_values());
+    // A review that vetoes everything is a malfunction, not a verdict.
+    if kept.is_empty() {
+        kept = fallback;
+    }
+    kept.extend(rest);
+    Ok(Reviewed {
+        note: format!("ranked {before} -> {}", kept.len()),
+        clips: kept,
+        model: if reply.model.is_empty() {
+            label.to_string()
+        } else {
+            reply.model
+        },
+        reviewed: true,
+        cost: reply.cost,
+        tokens: reply.tokens,
+    })
+}
+
+fn build_ask(pool: &[SelectedClip], lines: &[Line], options: &ReviewOptions<'_>) -> String {
+    let mut parts = vec![
+        "Do not use any tools. Do not read, list, or search any files. Base your answer ONLY on the candidate list pasted below.".to_string(),
+        "You are reviewing candidate clips from a live craft-show transcript.".to_string(),
+        format!("SHOW GOAL: {}", options.prompt),
+        format!(
+            "Keep at most {}. Rank best-first — cohesion first: a complete shorter clip outranks a longer one with filler. VETO (keep:false) any clip that cannot stand alone without the rest of the show, any COMPOSITE whose joined moments don't read as one natural story, and any single-span clip whose marked dead air separates unrelated thoughts (the pieces on either side don't belong together). Rewrite each kept reason to name the SPECIFIC technique or moment (<=140 chars).",
+            options.max_clips
+        ),
+    ];
+    if !options.directives.is_empty() {
+        parts.push(format!(
+            "SHOW DIRECTIVES (authoritative, from the presenter's feedback):\n{}",
+            options
+                .directives
+                .iter()
+                .map(|rule| format!("- {rule}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
+    parts.push("Return ONLY JSON, no explanation: {\"ranking\":[{\"id\":\"<candidate id>\",\"keep\":true,\"reason\":\"...\"}]}".to_string());
+    let candidates = pool
+        .iter()
+        .enumerate()
+        .map(|(index, clip)| {
+            let range = if clip.is_composite() {
+                format!(
+                    "COMPOSITE of {} moments: {} ({}s total)",
+                    clip.moments.len(),
+                    clip.moments
+                        .iter()
+                        .map(|moment| format!(
+                            "{}->{}",
+                            one_decimal(&moment.start),
+                            one_decimal(&moment.end)
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(" + "),
+                    one_decimal(&clip.duration())
+                )
+            } else {
+                let silence =
+                    silence_inside(lines, clip.start, clip.end, nle_core::Seconds::new(3, 2));
+                let air = if silence.longest >= nle_core::Seconds::new(5, 2) {
+                    format!(
+                        " [dead air inside: ~{}s, longest {}s]",
+                        one_decimal(&silence.total),
+                        one_decimal(&silence.longest)
+                    )
+                } else {
+                    String::new()
+                };
+                format!(
+                    "{} -> {} ({}s){}",
+                    one_decimal(&clip.start),
+                    one_decimal(&clip.end),
+                    one_decimal(&clip.duration()),
+                    air
+                )
+            };
+            format!(
+                "--- candidate {index} {range} ---\nquote: {}\nmining reason: {}",
+                clip.quote.chars().take(400).collect::<String>(),
+                clip.reason.chars().take(200).collect::<String>()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    parts.push(format!("CANDIDATES (id, range, quote):\n{candidates}"));
+    parts.join("\n\n")
+}
+
+fn parse_ranking(text: &str) -> Result<ReviewReply, String> {
+    let start = text.find('{').ok_or("no JSON object in the response")?;
+    let end = text.rfind('}').ok_or("no JSON object in the response")?;
+    if end < start {
+        return Err("the JSON object is unterminated".into());
+    }
+    #[derive(Deserialize)]
+    struct Envelope {
+        ranking: Vec<Verdict>,
+    }
+    let envelope: Envelope = serde_json::from_str(&text[start..=end])
+        .map_err(|error| format!("ranking JSON did not parse: {error}"))?;
+    Ok(ReviewReply {
+        ranking: envelope.ranking,
+        ..ReviewReply::default()
+    })
+}
+
+fn cache_key(label: &str, ask: &str) -> String {
+    let key = format!("{label}\n{ask}");
+    format!("cache/review/{}.json", fingerprint(key.as_bytes()))
+}
+
+fn cached(
+    store: Option<&ArtifactStore>,
+    path: &str,
+    use_cache: bool,
+) -> Result<Option<ReviewReply>, Error> {
+    if !use_cache {
+        return Ok(None);
+    }
+    let Some(store) = store else {
+        return Ok(None);
+    };
+    match store.read(path) {
+        Ok(bytes) => {
+            let reply = serde_json::from_slice(&bytes).map_err(|error| Error::Json {
+                path: store.root().join(path),
+                detail: error.to_string(),
+            })?;
+            Ok(Some(reply))
+        }
+        Err(error) => {
+            let full = store.root().join(path);
+            match std::fs::metadata(&full) {
+                Ok(_) => Err(error.into()),
+                Err(meta) if meta.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(meta) => Err(Error::Io {
+                    path: full,
+                    detail: meta.to_string(),
+                }),
+            }
+        }
+    }
+}
+
+fn store_reply(store: &ArtifactStore, path: &str, reply: &ReviewReply) -> Result<(), Error> {
+    let bytes = serde_json::to_vec(reply)
+        .map_err(|error| Error::Invalid(format!("serializing a review reply: {error}")))?;
+    store.put("review cache", path, &bytes)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::Seconds;
+
+    fn clip(start: i64, end: i64, reason: &str) -> SelectedClip {
+        SelectedClip {
+            id: String::new(),
+            start: Seconds::from_integer(start),
+            end: Seconds::from_integer(end),
+            quote: format!("quote {start}"),
+            reason: reason.into(),
+            moments: Vec::new(),
+            score: 0.0,
+            approved: false,
+        }
+    }
+
+    fn options<'a>(prompt: &'a str, max_clips: usize) -> ReviewOptions<'a> {
+        ReviewOptions {
+            prompt,
+            directives: &[],
+            max_clips,
+        }
+    }
+
+    fn reply(ranking: Vec<Verdict>) -> ReviewReply {
+        ReviewReply {
+            ranking,
+            model: "fixture".into(),
+            ..ReviewReply::default()
+        }
+    }
+
+    #[test]
+    fn a_pool_at_the_cap_is_not_reviewed() {
+        let mut reviewer = FixtureReviewer {
+            reply: reply(vec![Verdict {
+                id: "0".into(),
+                keep: false,
+                reason: "no".into(),
+            }]),
+            calls: 0,
+        };
+        let reviewed = review_candidates(
+            vec![clip(0, 5, "a")],
+            &[],
+            &options("p", 1),
+            &mut reviewer,
+            None,
+            false,
+            "fixture",
+        )
+        .expect("a selection");
+        assert!(!reviewed.reviewed);
+        assert_eq!(reviewed.model, "off");
+        assert_eq!(reviewed.clips.len(), 1);
+        assert_eq!(reviewer.calls, 0);
+    }
+
+    #[test]
+    fn ranking_keeps_vetoes_and_rewrites_reasons() {
+        let mut reviewer = FixtureReviewer {
+            reply: reply(vec![
+                Verdict {
+                    id: "1".into(),
+                    keep: true,
+                    reason: "the payoff".into(),
+                },
+                Verdict {
+                    id: "0".into(),
+                    keep: false,
+                    reason: "filler".into(),
+                },
+            ]),
+            calls: 0,
+        };
+        let reviewed = review_candidates(
+            vec![clip(0, 5, "first"), clip(10, 15, "second")],
+            &[],
+            &options("p", 1),
+            &mut reviewer,
+            None,
+            false,
+            "fixture",
+        )
+        .expect("a review");
+        assert!(reviewed.reviewed);
+        assert_eq!(reviewed.clips.len(), 1);
+        assert_eq!(reviewed.clips[0].start, Seconds::from_integer(10));
+        assert_eq!(reviewed.clips[0].reason, "the payoff");
+        assert_eq!(reviewed.note, "ranked 2 -> 1");
+    }
+
+    #[test]
+    fn unranked_candidates_are_kept_after_the_ranked_ones() {
+        let mut reviewer = FixtureReviewer {
+            reply: reply(vec![Verdict {
+                id: "1".into(),
+                keep: true,
+                reason: "ok".into(),
+            }]),
+            calls: 0,
+        };
+        let reviewed = review_candidates(
+            vec![clip(0, 5, "first"), clip(10, 15, "second")],
+            &[],
+            &options("p", 1),
+            &mut reviewer,
+            None,
+            false,
+            "fixture",
+        )
+        .expect("a review");
+        assert_eq!(reviewed.clips.len(), 2);
+        assert_eq!(reviewed.clips[0].start, Seconds::from_integer(10));
+        assert_eq!(reviewed.clips[1].start, Seconds::from_integer(0));
+    }
+
+    #[test]
+    fn vetoing_everything_falls_back_to_the_first_two() {
+        let mut reviewer = FixtureReviewer {
+            reply: reply(vec![
+                Verdict {
+                    id: "0".into(),
+                    keep: false,
+                    reason: "no".into(),
+                },
+                Verdict {
+                    id: "1".into(),
+                    keep: false,
+                    reason: "no".into(),
+                },
+            ]),
+            calls: 0,
+        };
+        let reviewed = review_candidates(
+            vec![clip(0, 5, "a"), clip(10, 15, "b")],
+            &[],
+            &options("p", 1),
+            &mut reviewer,
+            None,
+            false,
+            "fixture",
+        )
+        .expect("a review");
+        assert_eq!(reviewed.clips.len(), 2);
+        assert_eq!(reviewed.clips[0].start, Seconds::from_integer(0));
+        assert_eq!(reviewed.clips[1].start, Seconds::from_integer(10));
+    }
+
+    #[test]
+    fn a_cached_review_makes_no_second_call() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = ArtifactStore::open(dir.path()).expect("a store");
+        let mut reviewer = FixtureReviewer {
+            reply: reply(vec![Verdict {
+                id: "0".into(),
+                keep: true,
+                reason: "ok".into(),
+            }]),
+            calls: 0,
+        };
+        let clips = vec![clip(0, 5, "a"), clip(10, 15, "b")];
+        let first = review_candidates(
+            clips.clone(),
+            &[],
+            &options("p", 1),
+            &mut reviewer,
+            Some(&store),
+            true,
+            "fixture",
+        )
+        .expect("a review");
+        let second = review_candidates(
+            clips,
+            &[],
+            &options("p", 1),
+            &mut reviewer,
+            Some(&store),
+            true,
+            "fixture",
+        )
+        .expect("a cached review");
+        assert_eq!(first.clips, second.clips);
+        assert_eq!(reviewer.calls, 1);
+    }
+
+    #[test]
+    fn a_numeric_id_and_missing_keep_are_accepted() {
+        let reply = parse_ranking(r#"{"ranking":[{"id":0,"reason":"ok"}]}"#).expect("a reply");
+        assert_eq!(reply.ranking[0].id, "0");
+        assert!(reply.ranking[0].keep);
+    }
+
+    #[test]
+    fn a_reply_without_a_ranking_is_an_error() {
+        assert!(parse_ranking(r#"{"clips":[]}"#).is_err());
+    }
+}

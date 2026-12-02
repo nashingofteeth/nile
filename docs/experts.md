@@ -165,8 +165,15 @@ picker only when no selection exists or `--no-selection` is passed.
 - A failed chunk is recorded in `failed_chunks` and the others survive; if every
   chunk fails the command errors with each chunk's failure. A partial run is
   still written, so the failure stays visible.
+- When the normalized pool is larger than `--max-clips`, a reviewer ranks and
+  vetoes it (`opencode run` or `--reviewer fixture`), rewrites reasons, keeps
+  unranked candidates last and falls back to the first two if a review vetoes
+  everything. The review is cached under `cache/review/`. A review failure is
+  recorded in `review_error` and the unreviewed pool is kept; `--reviewer off`
+  skips the pass.
 - `--miner fixture --miner-fixture FILE` replays a recorded
-  `{"chunks":[{"clips":[...]}]}` reply set for parity runs and tests.
+  `{"chunks":[{"clips":[...]}]}` reply set for parity runs and tests;
+  `--reviewer fixture --reviewer-fixture FILE` replays `{"ranking":[...]}`.
 - `clipgen seed --jsonl FILE --asset NAME` accepts a clipgen
   `transcript.jsonl`; word timings are preferred, and a segment without words
   seeds as one word spanning the segment.
@@ -174,13 +181,12 @@ picker only when no selection exists or `--no-selection` is passed.
   and file mtime, and the transcript's content address. `plan`/`propose` take
   the first single-span clip and refuse a selection whose media metadata or
   transcript changed (`StaleSelection`/`MissingTranscript`), clamp the window
-  to the asset, and reuse its words. A composite is skipped; a selection with only composites
-  fails `NoSelectionCandidate`. `--selection PATH` reads a non-default
+  to the asset, and reuse its words. A composite is skipped; a selection
+  with only composites fails `NoSelectionCandidate`. `--selection PATH` reads a non-default
   selection; `--no-selection` forces the deterministic picker, whose
   `--max-gap`/`--max-span`/`--padding` flags say "fallback only".
 
-The reviewer, crop/angle planners, CV and case feedback are the next clip
-slices.
+The crop/angle planners, CV and case feedback are the next clip slices.
 
 ## Clip preflight
 

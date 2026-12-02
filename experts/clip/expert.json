@@ -25,7 +25,7 @@
   },
   "inputs": ["brief", "project", "constraints", "taste"],
   "outputs": ["intents", "artifacts", "cases", "reports", "deliverables"],
-  "models": { "miner": "configured", "judge": "none" },
+  "models": { "miner": "configured", "judge": "configured" },
   "approval": { "default": "required", "skippable": true, "skip_by": ["human", "policy"] },
   "acceptance": ["fixtures/show.edl", "experts/clip/fixtures/transcript.json"],
   "tests": ["cargo test -p clip-expert"]

@@ -157,6 +157,12 @@ pub struct Selection {
     /// Provider-reported token count, when any was reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<u64>,
+    /// A short review note (`ranked 12 -> 5`), when a review ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_note: Option<String>,
+    /// Why the review was skipped or failed, when it did not produce a pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_error: Option<String>,
     /// The gates applied after mining.
     pub constraints: Constraints,
     /// How many chunks were mined.
@@ -665,6 +671,8 @@ mod tests {
             },
             cost: None,
             tokens: None,
+            review_note: None,
+            review_error: None,
             constraints: Constraints::default(),
             chunks: 1,
             failed_chunks: Vec::new(),

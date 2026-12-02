@@ -448,6 +448,8 @@ mod tests {
             },
             cost: None,
             tokens: None,
+            review_note: None,
+            review_error: None,
             constraints: crate::selection::Constraints::default(),
             chunks: 1,
             failed_chunks: Vec::new(),

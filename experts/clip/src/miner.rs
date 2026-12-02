@@ -235,7 +235,7 @@ impl Miner for FixtureMiner {
 /// `wait_with_output` alone can deadlock: a child that fills its stdout pipe
 /// blocks before it can exit, and polling `try_wait` then never sees it exit.
 /// Two reader threads keep draining, and `kill` at the deadline still works.
-fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Error> {
+pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Error> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -311,7 +311,18 @@ fn receive<T>(
 
 /// Concatenate the assistant text parts of an `opencode run --format json`
 /// stream and parse the JSON object the prompt asked for.
-fn parse_opencode(stdout: &[u8]) -> Result<MineReply, String> {
+/// The assistant text and usage from an `opencode run --format json` stream.
+pub(crate) struct ModelText {
+    /// Concatenated assistant text parts.
+    pub text: String,
+    /// Provider-reported cost.
+    pub cost: Option<f64>,
+    /// Provider-reported input+output+reasoning tokens.
+    pub tokens: Option<u64>,
+}
+
+/// Decode the NDJSON event stream; non-JSON log lines are ignored.
+pub(crate) fn parse_stream(stdout: &[u8]) -> ModelText {
     let text = String::from_utf8_lossy(stdout);
     let mut answer = String::new();
     let mut cost = None;
@@ -338,9 +349,18 @@ fn parse_opencode(stdout: &[u8]) -> Result<MineReply, String> {
             _ => {}
         }
     }
-    let mut reply = parse_clips(&answer)?;
-    reply.cost = cost;
-    reply.tokens = tokens;
+    ModelText {
+        text: answer,
+        cost,
+        tokens,
+    }
+}
+
+fn parse_opencode(stdout: &[u8]) -> Result<MineReply, String> {
+    let stream = parse_stream(stdout);
+    let mut reply = parse_clips(&stream.text)?;
+    reply.cost = stream.cost;
+    reply.tokens = stream.tokens;
     Ok(reply)
 }
 

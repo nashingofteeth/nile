@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use clip_expert::{
-    Constraints, DEFAULT_PROMPT, FixtureMiner, Miner, OpencodeMiner, SelectOptions, SelectRequest,
-    Selection, SelectionSource, TranscriptFixture, pick_transcript, select_words,
+    Constraints, DEFAULT_PROMPT, FixtureMiner, FixtureReviewer, Miner, OpencodeMiner,
+    OpencodeReviewer, Reviewer, SelectOptions, SelectRequest, Selection, SelectionSource,
+    TranscriptFixture, pick_transcript, select_words,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -103,6 +104,18 @@ struct SelectCommand {
     /// Deadline for one chunk
     #[arg(long, default_value_t = 240)]
     miner_timeout: u64,
+    /// `opencode`, `fixture` or `off`
+    #[arg(long, default_value = "opencode")]
+    reviewer: String,
+    /// Recorded ranking for `--reviewer fixture`
+    #[arg(long, value_name = "FILE")]
+    reviewer_fixture: Option<PathBuf>,
+    /// Provider/model for the reviewer (defaults to `--model`)
+    #[arg(long, value_name = "MODEL")]
+    reviewer_model: Option<String>,
+    /// Deadline for the review
+    #[arg(long, default_value_t = 240)]
+    reviewer_timeout: u64,
     /// Do not join non-contiguous moments
     #[arg(long)]
     no_composite: bool,
@@ -285,6 +298,7 @@ fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> 
         chunk_size: command.chunk_size,
         chunk_overlap: command.chunk_overlap,
         miner_label: miner_label(&command),
+        reviewer_label: reviewer_label(&command),
         use_cache: !command.no_cache,
     };
 
@@ -317,13 +331,20 @@ fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> 
     };
     let artifacts = context.artifacts().clone();
     let mut miner = build_miner(&command)?;
-    let selection = select_words(
-        &source,
-        &transcript.words,
-        &request,
-        &mut *miner,
-        Some(&artifacts),
-    )?;
+    let mut reviewer = build_reviewer(&command)?;
+    let selection = {
+        let reviewer = reviewer
+            .as_mut()
+            .map(|reviewer| reviewer as &mut dyn Reviewer);
+        select_words(
+            &source,
+            &transcript.words,
+            &request,
+            &mut *miner,
+            reviewer,
+            Some(&artifacts),
+        )?
+    };
     let path = command
         .output
         .clone()
@@ -355,6 +376,72 @@ fn build_miner(command: &SelectCommand) -> Result<Box<dyn Miner>, Box<dyn std::e
             "--miner must be opencode or fixture (got {other:?})"
         ))
         .into()),
+    }
+}
+
+enum ReviewerChoice {
+    Opencode(OpencodeReviewer),
+    Fixture(FixtureReviewer),
+}
+
+impl Reviewer for ReviewerChoice {
+    fn review(
+        &mut self,
+        request: &clip_expert::ReviewRequest,
+    ) -> Result<clip_expert::ReviewReply, clip_expert::Error> {
+        match self {
+            Self::Opencode(reviewer) => reviewer.review(request),
+            Self::Fixture(reviewer) => reviewer.review(request),
+        }
+    }
+}
+
+fn build_reviewer(
+    command: &SelectCommand,
+) -> Result<Option<ReviewerChoice>, Box<dyn std::error::Error>> {
+    match command.reviewer.as_str() {
+        "off" => Ok(None),
+        "opencode" => Ok(Some(ReviewerChoice::Opencode(OpencodeReviewer::new(
+            command
+                .reviewer_model
+                .clone()
+                .or_else(|| command.model.clone()),
+            Duration::from_secs(command.reviewer_timeout),
+        )))),
+        "fixture" => {
+            let path = command.reviewer_fixture.as_ref().ok_or_else(|| {
+                clip_expert::Error::Invalid(
+                    "--reviewer fixture needs --reviewer-fixture FILE".into(),
+                )
+            })?;
+            Ok(Some(ReviewerChoice::Fixture(FixtureReviewer::load(path)?)))
+        }
+        other => Err(clip_expert::Error::Invalid(format!(
+            "--reviewer must be opencode, fixture or off (got {other:?})"
+        ))
+        .into()),
+    }
+}
+
+fn reviewer_label(command: &SelectCommand) -> String {
+    match command.reviewer.as_str() {
+        "off" => "off".into(),
+        "fixture" => format!(
+            "fixture:{}",
+            command
+                .reviewer_fixture
+                .as_deref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_default()
+        ),
+        _ => format!(
+            "opencode:{}",
+            command
+                .reviewer_model
+                .as_deref()
+                .or(command.model.as_deref())
+                .unwrap_or("configured")
+        ),
     }
 }
 
