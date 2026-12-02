@@ -22,6 +22,10 @@ for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
   (ties: earlier start, lower asset id). Pad the run and clamp it to the pooled
   media; a window shorter than one whole frame on the target sequence is
   skipped.
+- **Crop**: the default is a centre 9:16 crop. `--crop-analysis HASH` reads a
+  fresh `subject_boxes` product for this asset, votes per half second and
+  emits smoothstep keyed pans clamped to the window and frame grid; no faces
+  keep the centre. Wrong-kind/asset/stale products are refused.
 - **Preflight**: the sequence the intent reads must already have a frame rate
   for export, from a base clip added with `nile add` (or an import), a pool
   paste of a video clip (the engine adopts the inserted clip's asset rate), or

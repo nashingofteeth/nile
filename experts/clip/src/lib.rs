@@ -15,10 +15,13 @@
 #![warn(missing_docs)]
 
 mod candidate;
+mod crop;
+mod crop_plan;
 mod deliver;
 mod error;
 mod miner;
 mod plan;
+mod preflight;
 mod review;
 mod seed;
 mod select;
@@ -26,7 +29,9 @@ mod selection;
 mod source;
 mod transcript;
 
-pub use candidate::{Candidate, SelectOptions, rank_candidates, select_candidate};
+pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
+pub use crop::{CropChoice, CropWindow, Face, crop_keys, pick_crop_x};
+pub use crop_plan::CropProvenance;
 pub use deliver::{
     Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, report_path, wait_for_job,
 };
@@ -35,7 +40,8 @@ pub use miner::{
     FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
 };
 pub use plan::{
-    ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, plan, preflight, preflight_sequence, propose,
+    ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, build_plan_with_crop, plan, preflight,
+    preflight_sequence, propose,
 };
 pub use review::{
     FixtureReviewer, OpencodeReviewer, ReviewOptions, ReviewReply, ReviewRequest, Reviewed,

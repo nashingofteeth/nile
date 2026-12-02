@@ -159,6 +159,9 @@ struct Common {
     /// Selection path relative to the expert workspace
     #[arg(long, value_name = "PATH")]
     selection: Option<PathBuf>,
+    /// Subject-box product (`a1-...`) for a keyed crop
+    #[arg(long, value_name = "HASH")]
+    crop_analysis: Option<String>,
 }
 
 fn main() {
@@ -256,6 +259,7 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     }
     options.use_selection = !common.no_selection;
     options.selection_path = common.selection.clone();
+    options.crop_analysis = common.crop_analysis.clone();
     Ok(options)
 }
 
