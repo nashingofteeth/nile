@@ -12,6 +12,9 @@ use nle_expert_kit::ExpertContext;
 use crate::candidate::Candidate;
 use crate::crop::{CropWindow, crop_keys};
 use crate::error::Error;
+use crate::plan::ClipPlan;
+use nle_core::Action;
+use serde::{Deserialize, Serialize};
 
 /// Refuse a product that is not fresh subject boxes for this asset.
 pub(crate) fn check_crop_product(
@@ -38,22 +41,32 @@ pub(crate) fn check_crop_product(
             ));
         }
     }
-    let wanted = asset.path.file_name();
-    let recorded = std::path::Path::new(&product.sample.source.source)
-        .file_name()
-        .or_else(|| std::path::Path::new(&product.sample.source.source_arg).file_name());
-    if recorded != wanted {
-        return Err(Error::Invalid(format!(
-            "the crop product is for {:?}, not {}",
-            recorded.map(|name| name.to_string_lossy().into_owned()),
-            asset.path.display()
-        )));
-    }
     let path = if asset.path.is_absolute() {
         asset.path.clone()
     } else {
         project_root.join(&asset.path)
     };
+    let canonical = std::fs::canonicalize(&path).map_err(|error| Error::Io {
+        path: path.clone(),
+        detail: error.to_string(),
+    })?;
+    let recorded = std::path::Path::new(&product.sample.source.source);
+    let recorded = if recorded.is_absolute() {
+        recorded
+    } else {
+        std::path::Path::new(&product.sample.source.source_arg)
+    };
+    let recorded = std::fs::canonicalize(recorded).map_err(|error| Error::Io {
+        path: recorded.to_path_buf(),
+        detail: error.to_string(),
+    })?;
+    if recorded != canonical {
+        return Err(Error::Invalid(format!(
+            "the crop product is for {}, not {}",
+            recorded.display(),
+            canonical.display()
+        )));
+    }
     let metadata = std::fs::metadata(&path).map_err(|error| Error::Io {
         path: path.clone(),
         detail: error.to_string(),
@@ -74,6 +87,74 @@ pub(crate) fn check_crop_product(
         ));
     }
     Ok(())
+}
+
+/// Provenance for a keyed crop.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CropProvenance {
+    /// The `a1-...` subject-box product.
+    pub analysis: String,
+    /// Keys the aligned plan actually carries.
+    pub keys: usize,
+    /// Human-facing summary.
+    pub basis: String,
+}
+
+/// Build provenance from the keys `build_plan_with_crop` actually emitted.
+pub(crate) fn crop_provenance(hash: &str, plan: &ClipPlan) -> CropProvenance {
+    let keys = plan.actions.iter().find_map(|action| match action {
+        Action::AddEffect {
+            effect: nle_core::timeline::Effect::Crop { keys, .. },
+            ..
+        } => Some(keys),
+        _ => None,
+    });
+    let (count, basis) = match keys {
+        Some(keys) if !keys.is_empty() => {
+            let min = keys.iter().map(|key| key.x).fold(f64::INFINITY, f64::min);
+            let max = keys
+                .iter()
+                .map(|key| key.x)
+                .fold(f64::NEG_INFINITY, f64::max);
+            (
+                keys.len(),
+                format!("{} keyed window(s), x {min:.1}..{max:.1}", keys.len()),
+            )
+        }
+        _ => (0, "no usable face; centre crop".to_string()),
+    };
+    CropProvenance {
+        analysis: hash.to_string(),
+        keys: count,
+        basis,
+    }
+}
+
+/// Align and validate the crop effect for a plan.
+pub(crate) fn crop_effect_for(
+    width: u32,
+    height: u32,
+    keys: Vec<CropKey>,
+    fps: Option<Seconds>,
+) -> Result<Effect, Error> {
+    let effect = crop_effect(width, height, align_crop_keys(keys, fps));
+    if let Some(error) = effect.validation_error() {
+        return Err(Error::Invalid(error.to_string()));
+    }
+    Ok(effect)
+}
+
+/// Load the requested crop product, or an empty key list.
+pub(crate) fn plan_crop_keys(
+    context: &mut ExpertContext,
+    analysis: Option<&String>,
+    candidate: &Candidate,
+    project: &Project,
+) -> Result<Vec<CropKey>, Error> {
+    match analysis {
+        Some(hash) => crop_keys_for(context, hash, candidate, project),
+        None => Ok(Vec::new()),
+    }
 }
 
 /// Read and validate a subject-box product and turn it into clip keys.
@@ -189,12 +270,23 @@ mod tests {
         product.sample.source.source_mtime_nanos = elapsed.subsec_nanos();
         assert!(check_crop_product(&product, &asset, dir.path()).is_ok());
 
+        std::fs::create_dir(dir.path().join("other")).expect("other dir");
+        std::fs::write(dir.path().join("other/cam_a.mp4"), b"media").expect("other media");
+        let mut other_asset = asset.clone();
+        other_asset.path = "other/cam_a.mp4".into();
+        assert!(
+            check_crop_product(&product, &other_asset, dir.path()).is_err(),
+            "the same basename in another directory is not the same asset"
+        );
+
         product.sample.source.source_size += 1;
         assert!(check_crop_product(&product, &asset, dir.path()).is_err());
         product.sample.source.source_size = metadata.len();
         product.sample.source.source = "other.mp4".into();
+        product.sample.source.source_arg = "other.mp4".into();
         assert!(check_crop_product(&product, &asset, dir.path()).is_err());
         product.sample.source.source = media.to_string_lossy().into_owned();
+        product.sample.source.source_arg = media.to_string_lossy().into_owned();
         product.result = ProductResult::MeanLuma {
             luma_milli: vec![1],
         };

@@ -200,7 +200,9 @@ pub fn crop_keys(
             let rect = detected.rect;
             let x = (f64::from(rect.x) + f64::from(rect.w) / 2.0) / 1_000_000.0;
             let w = f64::from(rect.w) / 1_000_000.0;
-            faces.push(Face { x, w });
+            if w >= MIN_FACE_W {
+                faces.push(Face { x, w });
+            }
         }
         if !faces.is_empty() {
             let entry = buckets.entry(bucket).or_insert((0, Vec::new()));
@@ -492,6 +494,33 @@ mod tests {
             )
             .is_empty(),
             "an invalid product must not panic or produce keys"
+        );
+    }
+
+    #[test]
+    fn sliver_frames_do_not_satisfy_the_sample_floor() {
+        let mut product = product(&[(0.5, 0.01)]);
+        assert!(
+            crop_keys(
+                &product,
+                Seconds::from_integer(0),
+                Seconds::from_integer(5),
+                CropWindow::portrait_9x16(1920, 1080)
+            )
+            .is_empty(),
+            "three 1%-wide boxes are not usable face samples"
+        );
+        product.result = ProductResult::MeanLuma {
+            luma_milli: vec![1],
+        };
+        assert!(
+            crop_keys(
+                &product,
+                Seconds::from_integer(0),
+                Seconds::from_integer(5),
+                CropWindow::portrait_9x16(1920, 1080)
+            )
+            .is_empty()
         );
     }
 

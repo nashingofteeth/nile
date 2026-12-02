@@ -14,7 +14,7 @@ use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
 use crate::candidate::{Candidate, CandidateSource, SelectOptions, select_candidate, timeline_fps};
-use crate::crop_plan::{align_crop_keys, crop_effect, crop_keys_for};
+use crate::crop_plan::{CropProvenance, crop_effect_for, crop_provenance, plan_crop_keys};
 use crate::error::Error;
 use crate::source::{candidate_from_selection, read_selection};
 
@@ -54,17 +54,6 @@ pub struct ClipPlan {
     pub expectation: IntentExpectation,
 }
 
-/// Provenance for a keyed crop.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CropProvenance {
-    /// The `a1-...` subject-box product.
-    pub analysis: String,
-    /// Keys the planner emitted.
-    pub keys: usize,
-    /// Human-facing summary.
-    pub basis: String,
-}
-
 /// An intent plus the plan that produced it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlanProposal {
@@ -74,31 +63,7 @@ pub struct PlanProposal {
     pub plan: ClipPlan,
 }
 
-/// Refuse `sequence` when it has no frame rate.
-///
-/// A derive inherits the source sequence's rate, and an in-place intent edits
-/// its target's grid, so the sequence an intent addresses must already have a
-/// rate or the eventual export fails with the engine's opaque "add a clip
-/// first". A video-clip paste or `nile add` fills it; an audio-only insert
-/// does not, so a rate-less source is still refused.
-pub fn preflight_sequence(project: &Project, sequence: u32) -> Result<(), Error> {
-    if project
-        .sequence(sequence)
-        .is_some_and(|sequence| sequence.fps.is_none())
-    {
-        return Err(Error::NoBaseRate);
-    }
-    Ok(())
-}
-
-/// Refuse a project whose active sequence has no frame rate.
-///
-/// `plan` and `propose` derive from the active sequence, so that is the one
-/// they must check. `deliver` instead checks the approved intent's own
-/// `sequence`: it may name a non-active source sequence.
-pub fn preflight(project: &Project) -> Result<(), Error> {
-    preflight_sequence(project, project.active_id())
-}
+pub use crate::preflight::{preflight, preflight_sequence};
 
 /// Read the project and its transcripts, pick a candidate, and build a plan.
 ///
@@ -120,24 +85,18 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         }
         None => select_candidate(&project, &transcripts, options)?,
     };
-    let keys = match options.crop_analysis.as_deref() {
-        Some(hash) => crop_keys_for(context, hash, &candidate, &project)?,
-        None => Vec::new(),
-    };
-    let crop_provenance = options.crop_analysis.as_ref().map(|hash| CropProvenance {
-        analysis: hash.clone(),
-        keys: keys.len(),
-        basis: if keys.is_empty() {
-            "no usable face; centre crop".into()
-        } else {
-            format!("{} keyed window(s)", keys.len())
-        },
-    });
+    let keys = plan_crop_keys(
+        context,
+        options.crop_analysis.as_ref(),
+        &candidate,
+        &project,
+    )?;
     let mut plan = build_plan_with_crop(&project, candidate, keys)?;
-    if let Some(crop) = &crop_provenance {
+    if let Some(hash) = options.crop_analysis.as_ref() {
+        let crop = crop_provenance(hash, &plan);
         plan.brief = format!("{} Crop: {}.", plan.brief, crop.basis);
+        plan.crop = Some(crop);
     }
-    plan.crop = crop_provenance;
     Ok(plan)
 }
 
@@ -249,16 +208,7 @@ pub fn build_plan_with_crop(
             end: existing,
         });
     }
-    let fps = if project.sequences.is_empty() {
-        None
-    } else {
-        project.fps
-    };
-    let crop_keys = align_crop_keys(crop_keys, fps);
-    let crop = crop_effect(width, height, crop_keys);
-    if let Some(error) = crop.validation_error() {
-        return Err(Error::Invalid(error.to_string()));
-    }
+    let crop = crop_effect_for(width, height, crop_keys, timeline_fps(project, asset))?;
     actions.push(Action::AddEffect {
         track,
         clip: clip_id,
@@ -713,6 +663,39 @@ mod tests {
             score: 1,
             rationale: "2 word(s), 0.5–2.5 s (2 s)".into(),
         }
+    }
+
+    #[test]
+    fn a_create_plan_aligns_crop_keys_to_the_asset_rate() {
+        let mut project = project_with_video();
+        project.sequences.clear();
+        project.media[0].probe.streams[0].r_frame_rate = Some("30000/1001".into());
+        let fps = project.media[0].fps().expect("asset fps");
+        let key = nle_core::timeline::CropKey {
+            at: Seconds::new(1, 2),
+            x: 30.0,
+            y: 0.0,
+            w: 31.640_625,
+            h: 100.0,
+            ease: nle_core::timeline::Ease::Smoothstep,
+        };
+        let plan = build_plan_with_crop(&project, candidate(), vec![key]).expect("a create plan");
+        assert!(matches!(plan.sequence_plan, IntentSequence::Create { .. }));
+        let keys = plan
+            .actions
+            .iter()
+            .find_map(|action| match action {
+                Action::AddEffect {
+                    effect: Effect::Crop { keys, .. },
+                    ..
+                } => Some(keys),
+                _ => None,
+            })
+            .expect("a crop action");
+        assert_eq!(
+            keys[0].at,
+            nle_core::frames_to_seconds(15, fps).expect("15 frames")
+        );
     }
 
     #[test]
