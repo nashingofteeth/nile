@@ -34,7 +34,7 @@ enum Command {
     /// Store a checked-in transcript fixture through analysis.add
     Seed {
         #[command(flatten)]
-        common: Common,
+        session: Session,
         /// Transcript fixture JSON (asset file name + timed words)
         #[arg(long, value_name = "FILE", conflicts_with = "jsonl")]
         transcript: Option<PathBuf>,
@@ -50,7 +50,7 @@ enum Command {
     /// Apply an approved intent, export it, check it, and write the report
     Deliver {
         #[command(flatten)]
-        common: Common,
+        session: Session,
         /// The intent id from `clipgen propose`
         #[arg(long)]
         intent: u64,
@@ -173,7 +173,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         Command::Seed {
-            common,
+            session,
             transcript,
             jsonl,
             asset,
@@ -193,18 +193,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .into());
                 }
             };
-            let mut context = open(&common.session)?;
+            let mut context = open(&session)?;
             let result = clip_expert::seed_transcript(&mut context, &fixture)?;
             println!("{}", serde_json::to_string_pretty(&result)?);
         }
         Command::Select(command) => run_select(command)?,
         Command::Deliver {
-            common,
+            session,
             intent,
             output,
             timeout,
         } => {
-            let mut context = open(&common.session)?;
+            let mut context = open(&session)?;
             let delivery =
                 clip_expert::deliver(&mut context, intent, output, Duration::from_secs(timeout))?;
             println!(
@@ -403,12 +403,26 @@ fn write_selection(
 ) -> Result<(), clip_expert::Error> {
     // Preserve the previous file, like the reference: a fresh mining run must
     // not silently erase human review state from the last selection.
-    if let Ok(previous) = artifacts.read(path) {
-        let backup = path.with_file_name("selection.previous.json");
-        artifacts.put("previous selection", &backup, &previous)?;
-    } else if artifacts.root().join(path).exists() {
-        // An unreadable selection is a real failure, not "nothing to back up".
-        artifacts.read(path)?;
+    match artifacts.read(path) {
+        Ok(previous) => {
+            let backup = path.with_file_name("selection.previous.json");
+            artifacts.put("previous selection", &backup, &previous)?;
+        }
+        Err(error) => {
+            // Only "absent" means there is nothing to back up; a permission or
+            // symlink failure must surface, not be retried by the later put.
+            let full = artifacts.root().join(path);
+            match std::fs::metadata(&full) {
+                Ok(_) => return Err(error.into()),
+                Err(meta) if meta.kind() == std::io::ErrorKind::NotFound => {}
+                Err(meta) => {
+                    return Err(clip_expert::Error::Io {
+                        path: full,
+                        detail: meta.to_string(),
+                    });
+                }
+            }
+        }
     }
     let bytes = serde_json::to_vec_pretty(selection).map_err(|error| {
         clip_expert::Error::Invalid(format!("serializing the selection: {error}"))

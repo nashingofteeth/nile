@@ -166,4 +166,25 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
             .is_some(),
         "the chunk reply was cached"
     );
+
+    // Plan-only tuning flags must not appear (and be silently ignored) on
+    // commands that do not use the deterministic picker.
+    let rejected = clipgen(
+        &[
+            "seed",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--padding",
+            "2",
+        ],
+        root,
+    );
+    assert!(!rejected.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("--padding"),
+        "{}",
+        String::from_utf8_lossy(&rejected.stderr)
+    );
 }

@@ -162,15 +162,21 @@ pub fn full_quote(lines: &[Line], start: Seconds, end: Seconds) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Nearest **line start** to `t`: a clip begins at a sentence edge, never at
-/// a line's end (which would skip into the following line).
+/// The **containing line's start** (else the nearest start): a clip begins at
+/// the sentence the model pointed into, not at a neighbouring line's edge.
 pub fn snap_start(lines: &[Line], t: Seconds) -> Seconds {
+    if let Some(line) = lines.iter().find(|line| line.start <= t && t < line.end) {
+        return line.start;
+    }
     nearest(lines.iter().map(|line| line.start), t)
 }
 
-/// Nearest **line end** to `t`: a clip ends at a sentence edge, never at a
-/// line's start (which would truncate the sentence the model chose).
+/// The **containing line's end** (else the nearest end): a clip ends at the
+/// sentence the model pointed into, never at a neighbour's start.
 pub fn snap_end(lines: &[Line], t: Seconds) -> Seconds {
+    if let Some(line) = lines.iter().find(|line| line.start < t && t <= line.end) {
+        return line.end;
+    }
     nearest(lines.iter().map(|line| line.end), t)
 }
 
@@ -453,19 +459,34 @@ mod tests {
     }
 
     #[test]
-    fn start_and_end_snap_to_their_own_edges() {
-        let lines = [Line {
-            start: Seconds::from_integer(700),
-            end: Seconds::from_integer(720),
-            text: "one long segment".into(),
-        }];
+    fn start_and_end_snap_within_their_own_line() {
+        let lines = [
+            Line {
+                start: Seconds::from_integer(0),
+                end: Seconds::from_integer(10),
+                text: "first sentence".into(),
+            },
+            Line {
+                start: Seconds::from_integer(10),
+                end: Seconds::from_integer(20),
+                text: "second sentence".into(),
+            },
+        ];
         assert_eq!(
-            snap_start(&lines, Seconds::from_integer(710)),
-            Seconds::from_integer(700)
+            snap_start(&lines, Seconds::from_integer(8)),
+            Seconds::from_integer(0)
         );
         assert_eq!(
-            snap_end(&lines, Seconds::from_integer(710)),
-            Seconds::from_integer(720)
+            snap_end(&lines, Seconds::from_integer(8)),
+            Seconds::from_integer(10)
+        );
+        assert_eq!(
+            snap_start(&lines, Seconds::from_integer(13)),
+            Seconds::from_integer(10)
+        );
+        assert_eq!(
+            snap_end(&lines, Seconds::from_integer(13)),
+            Seconds::from_integer(20)
         );
     }
 
