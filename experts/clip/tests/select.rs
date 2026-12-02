@@ -457,4 +457,111 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
         "{}",
         String::from_utf8_lossy(&rejected.stderr)
     );
+
+    // A fixture reviewer ranks an over-cap pool end to end on longer media.
+    let long = common::Show::new_long();
+    let root = long.root();
+    let transcript = root.join("transcript.jsonl");
+    std::fs::write(
+        &transcript,
+        concat!(
+            r#"{"start":0.0,"end":9.0,"text":"the first story"}"#,
+            "\n",
+            r#"{"start":10.0,"end":19.0,"text":"the second story"}"#,
+            "\n",
+        ),
+    )
+    .expect("write long transcript");
+    let seed = clipgen(
+        &[
+            "seed",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--jsonl",
+            transcript.to_str().expect("utf-8"),
+            "--asset",
+            "cam_a.mp4",
+        ],
+        root,
+    );
+    assert!(
+        seed.status.success(),
+        "long seed: {}",
+        String::from_utf8_lossy(&seed.stderr)
+    );
+    let mined_two = root.join("mined-two.json");
+    std::fs::write(
+        &mined_two,
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "chunks": [{
+                "clips": [
+                    {"start": 0, "end": 9, "reason": "first"},
+                    {"start": 10, "end": 19, "reason": "second"}
+                ],
+                "model": "fixture"
+            }]
+        }))
+        .expect("json"),
+    )
+    .expect("write two-candidate fixture");
+    let review = root.join("review.json");
+    std::fs::write(
+        &review,
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "ranking": [
+                {"id": "1", "keep": true, "reason": "the payoff"},
+                {"id": "0", "keep": false, "reason": "filler"}
+            ],
+            "model": "fixture-reviewer"
+        }))
+        .expect("json"),
+    )
+    .expect("write review fixture");
+    let reviewed = clipgen(
+        &[
+            "select",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--asset",
+            "cam_a.mp4",
+            "--miner",
+            "fixture",
+            "--miner-fixture",
+            mined_two.to_str().expect("utf-8"),
+            "--reviewer",
+            "fixture",
+            "--reviewer-fixture",
+            review.to_str().expect("utf-8"),
+            "--max-clips",
+            "1",
+            "--min-dur",
+            "2",
+            "--max-dur",
+            "12",
+            "--pad",
+            "0",
+            "--output",
+            "selections/reviewed.json",
+        ],
+        root,
+    );
+    assert!(
+        reviewed.status.success(),
+        "reviewed select: {}",
+        String::from_utf8_lossy(&reviewed.stderr)
+    );
+    let selection: Value = serde_json::from_slice(
+        &std::fs::read(root.join("experts/clip/selections/reviewed.json"))
+            .expect("reviewed selection"),
+    )
+    .expect("reviewed json");
+    assert_eq!(selection["clips"].as_array().expect("clips").len(), 1);
+    assert_eq!(selection["clips"][0]["start"], "10/1");
+    assert_eq!(selection["clips"][0]["reason"], "the payoff");
+    assert_eq!(selection["models"]["reviewer"], "fixture-reviewer");
+    assert_eq!(selection["review_note"], "ranked 2 -> 1");
 }

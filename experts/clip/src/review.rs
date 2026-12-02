@@ -2,7 +2,8 @@
 //!
 //! Mining is mechanical and local to a chunk, so it can keep the earliest
 //! clips on a long show. The reviewer sees the first 30 candidates and either
-//! keeps the best `max_clips` or vetoes candidates that do not stand alone.
+//! ranks/vetoes the pool; the caller's `finalize` still applies the cap, so a
+//! later drop can be backfilled from the reviewed overflow.
 //! Candidates past 30 are not eligible for this pass (a chunked review can
 //! lift that limit later); keeping them unreviewed would let an unseen clip
 //! fill the cap.
@@ -57,6 +58,7 @@ fn id_string<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String
     match value {
         serde_json::Value::String(text) => Ok(text),
         serde_json::Value::Number(number) => Ok(number.to_string()),
+        serde_json::Value::Null => Ok(String::new()),
         other => Err(de::Error::custom(format!(
             "candidate id must be a string or number, got {other}"
         ))),
@@ -218,8 +220,9 @@ pub struct Reviewed {
 /// Rank and veto a normalized pool, or skip a pool already at the cap.
 ///
 /// A cache hit still counts as reviewed (the answer is the recorded one). The
-/// first 30 candidates are shown, matching clipgen; candidates past that are
-/// appended untouched rather than silently dropped.
+/// first 30 candidates are eligible, matching clipgen; the rest are dropped
+/// and reported in the note. The returned pool may exceed `max_clips` so the
+/// caller's `finalize` can backfill a candidate it drops.
 pub fn review_candidates(
     clips: Vec<SelectedClip>,
     lines: &[Line],
@@ -230,6 +233,10 @@ pub fn review_candidates(
     label: &str,
 ) -> Result<Reviewed, Error> {
     if clips.len() <= options.max_clips || options.max_clips == 0 {
+        let mut clips = clips;
+        if options.max_clips == 0 {
+            clips.clear();
+        }
         return Ok(Reviewed {
             before: clips.len(),
             clips,
@@ -246,17 +253,9 @@ pub fn review_candidates(
     let pool = clips;
     let ask = build_ask(&pool, lines, options);
     let key = cache_key(label, &ask);
-    let reply = match cached(cache, &key, use_cache)? {
-        Some(reply) => reply,
-        None => {
-            let reply = reviewer.review(&ReviewRequest { ask })?;
-            if let Some(store) = cache
-                && use_cache
-            {
-                store_reply(store, &key, &reply)?;
-            }
-            reply
-        }
+    let (reply, from_cache) = match cached(cache, &key, use_cache)? {
+        Some(reply) => (reply, true),
+        None => (reviewer.review(&ReviewRequest { ask })?, false),
     };
     let fallback: Vec<SelectedClip> = pool.iter().take(2).cloned().collect();
     let mut remaining: BTreeMap<usize, SelectedClip> = pool.into_iter().enumerate().collect();
@@ -279,16 +278,26 @@ pub fn review_candidates(
         kept.push(clip);
     }
     if decided == 0 {
-        return Err(Error::Review(
-            "the ranking named no candidate in the pool".into(),
-        ));
+        return Err(Error::Review(format!(
+            "the ranking named no candidate in the pool (cost {}, tokens {})",
+            reply.cost.map_or("?".into(), |cost| cost.to_string()),
+            reply.tokens.map_or("?".into(), |tokens| tokens.to_string())
+        )));
     }
     kept.extend(remaining.into_values());
     // A review that vetoes everything is a malfunction, not a verdict.
     if kept.is_empty() {
         kept = fallback;
     }
-    kept.truncate(options.max_clips);
+    // Cache only after the ranking is semantically valid; a bad reply must
+    // not poison every later run until --no-cache.
+    if !from_cache
+        && use_cache
+        && let Some(store) = cache
+        && let Err(error) = store_reply(store, &key, &reply)
+    {
+        eprintln!("warning: could not cache the review: {error}");
+    }
     Ok(Reviewed {
         before,
         note: format!("ranked {before} -> {}", kept.len()),
@@ -559,10 +568,11 @@ mod tests {
         .expect("a review");
         assert_eq!(
             reviewed.clips.len(),
-            1,
-            "the cap applies even to unranked clips"
+            2,
+            "unranked clips are kept for backfill"
         );
         assert_eq!(reviewed.clips[0].start, Seconds::from_integer(10));
+        assert_eq!(reviewed.clips[1].start, Seconds::from_integer(0));
     }
 
     #[test]
@@ -592,8 +602,13 @@ mod tests {
             "fixture",
         )
         .expect("a review");
-        assert_eq!(reviewed.clips.len(), 1, "the fallback is capped too");
+        assert_eq!(
+            reviewed.clips.len(),
+            2,
+            "the fallback keeps both local picks"
+        );
         assert_eq!(reviewed.clips[0].start, Seconds::from_integer(0));
+        assert_eq!(reviewed.clips[1].start, Seconds::from_integer(10));
     }
 
     #[test]
@@ -656,6 +671,47 @@ mod tests {
     }
 
     #[test]
+    fn a_null_id_skips_only_that_verdict() {
+        let reply = parse_ranking(
+            r#"{"ranking":[{"id":null,"keep":true},{"id":1,"keep":false,"reason":"no"}]}"#,
+        )
+        .expect("the valid verdict still parses");
+        assert_eq!(reply.ranking[0].id, "");
+        assert_eq!(reply.ranking[1].id, "1");
+    }
+
+    #[test]
+    fn an_invalid_ranking_is_not_cached() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = ArtifactStore::open(dir.path()).expect("a store");
+        let mut reviewer = FixtureReviewer {
+            reply: reply(vec![Verdict {
+                id: "99".into(),
+                keep: true,
+                reason: "wrong pool".into(),
+            }]),
+            calls: 0,
+        };
+        for _ in 0..2 {
+            let error = review_candidates(
+                vec![clip(0, 5, "a"), clip(10, 15, "b")],
+                &[],
+                &options("p", 1),
+                &mut reviewer,
+                Some(&store),
+                true,
+                "fixture",
+            )
+            .expect_err("an out-of-range ranking must not be a no-op");
+            assert!(error.to_string().contains("named no candidate"), "{error}");
+        }
+        assert_eq!(
+            reviewer.calls, 2,
+            "a semantically bad reply must not poison the cache"
+        );
+    }
+
+    #[test]
     fn a_ranking_that_names_no_pool_candidate_is_an_error() {
         let mut reviewer = FixtureReviewer {
             reply: reply(vec![Verdict {
@@ -701,7 +757,11 @@ mod tests {
             "fixture",
         )
         .expect("a review");
-        assert_eq!(reviewed.clips.len(), 2);
+        assert_eq!(
+            reviewed.clips.len(),
+            30,
+            "only the reviewed 30 are eligible"
+        );
         assert!(
             reviewed
                 .clips
@@ -710,7 +770,7 @@ mod tests {
             "the unseen 31st candidate must not fill the cap: {:?}",
             reviewed.clips
         );
-        assert_eq!(reviewed.note, "ranked 31 -> 2");
+        assert_eq!(reviewed.note, "ranked 31 -> 30");
     }
 
     #[test]
@@ -734,6 +794,7 @@ mod tests {
         )
         .expect("a selection");
         assert!(!reviewed.reviewed);
+        assert!(reviewed.clips.is_empty(), "a zero cap yields no clips");
         assert_eq!(reviewer.calls, 0);
     }
 }

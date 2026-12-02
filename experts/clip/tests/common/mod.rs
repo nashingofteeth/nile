@@ -56,8 +56,17 @@ pub struct Show {
 impl Show {
     /// Generate `cam_a.mp4`/`cam_b.mp4` and import `fixtures/show.edl`.
     pub fn new() -> Self {
+        Self::with_seconds(6)
+    }
+
+    /// The same show with 20 s pool media, for a selection/review loop.
+    pub fn new_long() -> Self {
+        Self::with_seconds(20)
+    }
+
+    fn with_seconds(seconds: u32) -> Self {
         let dir = tempfile::tempdir().expect("a temp project");
-        generate_media(dir.path());
+        generate_media(dir.path(), seconds);
         let edl = show_edl();
         let edl = edl.to_string_lossy();
         let out = Command::new(nile_bin())
@@ -161,14 +170,14 @@ impl Show {
     }
 }
 
-fn generate_media(dir: &Path) {
-    gen_av(dir, "cam_a.mp4", "red", "440");
-    gen_av(dir, "cam_b.mp4", "green", "660");
+fn generate_media(dir: &Path, seconds: u32) {
+    gen_av(dir, "cam_a.mp4", "red", "440", seconds);
+    gen_av(dir, "cam_b.mp4", "green", "660", seconds);
 }
 
-fn gen_av(dir: &Path, name: &str, color: &str, freq: &str) {
-    let picture = format!("color=c={color}:s=320x240:d=6:r=30");
-    let tone = format!("sine=frequency={freq}:duration=6");
+fn gen_av(dir: &Path, name: &str, color: &str, freq: &str, seconds: u32) {
+    let picture = format!("color=c={color}:s=320x240:d={seconds}:r=30");
+    let tone = format!("sine=frequency={freq}:duration={seconds}");
     let path = dir.join(name);
     let out = Command::new("ffmpeg")
         .args([
