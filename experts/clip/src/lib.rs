@@ -16,6 +16,7 @@
 
 mod candidate;
 mod crop;
+mod crop_plan;
 mod deliver;
 mod error;
 mod miner;

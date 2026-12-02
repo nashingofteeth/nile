@@ -1,0 +1,240 @@
+//! Crop-plan helpers: product checks, frame alignment and the effect.
+//!
+//! The crop window/keys are planned in [`crate::crop`]; this module owns the
+//! trust boundary around the analysis product and the plan-time validation
+//! that keeps an approved intent from failing when it is applied.
+
+use nle_core::analysis::{AnalysisProduct, ProductResult, SAMPLE_VERSION};
+use nle_core::timeline::{CropKey, Effect};
+use nle_core::{Project, Seconds, secs_f64};
+use nle_expert_kit::ExpertContext;
+
+use crate::candidate::Candidate;
+use crate::crop::{CropWindow, crop_keys};
+use crate::error::Error;
+
+/// Refuse a product that is not fresh subject boxes for this asset.
+pub(crate) fn check_crop_product(
+    product: &AnalysisProduct,
+    asset: &nle_core::Asset,
+    project_root: &std::path::Path,
+) -> Result<(), Error> {
+    if !product.is_compatible(SAMPLE_VERSION) {
+        return Err(Error::Invalid(
+            "the crop product was sampled by an incompatible version; re-run analysis".into(),
+        ));
+    }
+    match &product.result {
+        ProductResult::SubjectBoxes { labels, .. }
+            if labels.iter().any(|label| label == "face") => {}
+        ProductResult::SubjectBoxes { .. } => {
+            return Err(Error::Invalid(
+                "the crop product has no `face` label".into(),
+            ));
+        }
+        _ => {
+            return Err(Error::Invalid(
+                "the crop product is not subject boxes".into(),
+            ));
+        }
+    }
+    let wanted = asset.path.file_name();
+    let recorded = std::path::Path::new(&product.sample.source.source)
+        .file_name()
+        .or_else(|| std::path::Path::new(&product.sample.source.source_arg).file_name());
+    if recorded != wanted {
+        return Err(Error::Invalid(format!(
+            "the crop product is for {:?}, not {}",
+            recorded.map(|name| name.to_string_lossy().into_owned()),
+            asset.path.display()
+        )));
+    }
+    let path = if asset.path.is_absolute() {
+        asset.path.clone()
+    } else {
+        project_root.join(&asset.path)
+    };
+    let metadata = std::fs::metadata(&path).map_err(|error| Error::Io {
+        path: path.clone(),
+        detail: error.to_string(),
+    })?;
+    let (secs, nanos) = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|elapsed| (elapsed.as_secs(), elapsed.subsec_nanos()))
+        .unwrap_or((0, 0));
+    let source = &product.sample.source;
+    if metadata.len() != source.source_size
+        || secs != source.source_mtime_secs
+        || nanos != source.source_mtime_nanos
+    {
+        return Err(Error::Invalid(
+            "the crop product is stale; re-run analysis on the current media".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Read and validate a subject-box product and turn it into clip keys.
+pub(crate) fn crop_keys_for(
+    context: &mut ExpertContext,
+    hash: &str,
+    candidate: &Candidate,
+    project: &Project,
+) -> Result<Vec<CropKey>, Error> {
+    let asset = project
+        .media
+        .iter()
+        .find(|asset| asset.id == candidate.asset)
+        .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
+    let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
+        asset: candidate.asset,
+    })?;
+    let record = context.analysis_record(hash)?;
+    let nle_protocol::AnalysisRecord::Product { product, .. } = record else {
+        return Err(Error::Invalid(format!(
+            "{hash:?} is a transcript, not a subject-box product"
+        )));
+    };
+    check_crop_product(&product, asset, context.project_root())?;
+    Ok(crop_keys(
+        &product,
+        candidate.start,
+        candidate.end,
+        CropWindow::portrait_9x16(width, height),
+    ))
+}
+
+/// A centre crop to the 9:16 canvas, as percentages of the source picture.
+#[cfg(test)]
+fn crop_9x16(width: u32, height: u32) -> Effect {
+    crop_effect(width, height, Vec::new())
+}
+
+/// Put authored key times on the target sequence's frame grid.
+pub(crate) fn align_crop_keys(
+    keys: Vec<nle_core::timeline::CropKey>,
+    fps: Option<Seconds>,
+) -> Vec<nle_core::timeline::CropKey> {
+    let Some(fps) = fps else {
+        return keys;
+    };
+    let mut out: Vec<nle_core::timeline::CropKey> = Vec::new();
+    for mut key in keys {
+        key.at = nle_core::grid_time(Some(&fps), secs_f64(&key.at));
+        if out.last().is_some_and(|previous| previous.at >= key.at) {
+            continue;
+        }
+        out.push(key);
+    }
+    out
+}
+
+pub(crate) fn crop_effect(
+    width: u32,
+    height: u32,
+    keys: Vec<nle_core::timeline::CropKey>,
+) -> Effect {
+    let base = CropWindow::portrait_9x16(width, height);
+    Effect::Crop {
+        x: base.x,
+        y: base.y,
+        w: base.w,
+        h: base.h,
+        keys,
+        origin: Seconds::from_integer(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::Asset;
+    use nle_core::media::{RawFormat, RawProbe, RawStream};
+
+    #[test]
+    fn a_crop_product_must_be_fresh_and_for_this_asset() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let media = dir.path().join("cam_a.mp4");
+        std::fs::write(&media, b"media").expect("write media");
+        let metadata = std::fs::metadata(&media).expect("metadata");
+        let modified = metadata.modified().expect("mtime");
+        let elapsed = modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("post-epoch");
+        let asset = Asset {
+            id: 1,
+            path: "cam_a.mp4".into(),
+            probe: RawProbe {
+                streams: vec![RawStream {
+                    index: 0,
+                    codec_type: Some("video".into()),
+                    width: Some(320),
+                    height: Some(240),
+                    r_frame_rate: Some("30/1".into()),
+                    ..RawStream::default()
+                }],
+                format: RawFormat {
+                    duration: Some("6".into()),
+                    ..RawFormat::default()
+                },
+            },
+        };
+        let mut product = crate::crop::test_product(&[(0.2, 0.1)]);
+        product.sample.source.source = media.to_string_lossy().into_owned();
+        product.sample.source.source_arg = media.to_string_lossy().into_owned();
+        product.sample.source.source_size = metadata.len();
+        product.sample.source.source_mtime_secs = elapsed.as_secs();
+        product.sample.source.source_mtime_nanos = elapsed.subsec_nanos();
+        assert!(check_crop_product(&product, &asset, dir.path()).is_ok());
+
+        product.sample.source.source_size += 1;
+        assert!(check_crop_product(&product, &asset, dir.path()).is_err());
+        product.sample.source.source_size = metadata.len();
+        product.sample.source.source = "other.mp4".into();
+        assert!(check_crop_product(&product, &asset, dir.path()).is_err());
+        product.sample.source.source = media.to_string_lossy().into_owned();
+        product.result = ProductResult::MeanLuma {
+            luma_milli: vec![1],
+        };
+        assert!(check_crop_product(&product, &asset, dir.path()).is_err());
+        product.result = ProductResult::SubjectBoxes {
+            grid: nle_core::analysis::SampleGrid {
+                start: Seconds::from_integer(0),
+                fps: Seconds::from_integer(10),
+                width: 640,
+                height: 360,
+            },
+            labels: vec!["person".into()],
+            floor_milli: 500,
+            frames: vec![nle_core::analysis::FrameBoxes {
+                index: 0,
+                boxes: Vec::new(),
+            }],
+        };
+        assert!(check_crop_product(&product, &asset, dir.path()).is_err());
+    }
+
+    #[test]
+    fn crop_9x16_centres_a_4x3_source() {
+        let Effect::Crop { x, y, w, h, .. } = crop_9x16(320, 240) else {
+            panic!("a crop effect");
+        };
+        assert!((x - 28.906_25).abs() < 1e-9, "x was {x}");
+        assert_eq!(y, 0.0);
+        assert!((w - 42.187_5).abs() < 1e-9, "w was {w}");
+        assert_eq!(h, 100.0);
+    }
+
+    #[test]
+    fn crop_9x16_centres_a_1080p_source() {
+        let Effect::Crop { x, y, w, h, .. } = crop_9x16(1920, 1080) else {
+            panic!("a crop effect");
+        };
+        assert!((x - 34.179_687_5).abs() < 1e-9, "x was {x}");
+        assert_eq!(y, 0.0);
+        assert!((w - 31.640_625).abs() < 1e-9, "w was {w}");
+        assert_eq!(h, 100.0);
+    }
+}

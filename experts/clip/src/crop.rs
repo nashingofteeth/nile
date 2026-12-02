@@ -15,9 +15,14 @@
 
 use std::collections::BTreeMap;
 
+use nle_core::Seconds;
 use nle_core::analysis::{AnalysisProduct, ProductResult};
+#[cfg(test)]
+use nle_core::analysis::{
+    AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes, PRODUCT_VERSION, ProductSample, SampleGrid,
+    SourceSignature, SubjectKey,
+};
 use nle_core::timeline::{CropKey, Ease};
-use nle_core::{Seconds, secs_f64};
 
 /// A face smaller than this fraction of the frame width is a sliver.
 pub const MIN_FACE_W: f64 = 0.04;
@@ -88,6 +93,15 @@ pub struct CropChoice {
 
 /// Choose the window's left edge from face samples, clamped in-frame.
 pub fn pick_crop_x(faces: &[Face], side: Option<&str>, window_w: f64) -> CropChoice {
+    choose_crop_x(faces, side, window_w, MIN_SAMPLES)
+}
+
+fn choose_crop_x(
+    faces: &[Face],
+    side: Option<&str>,
+    window_w: f64,
+    min_samples: usize,
+) -> CropChoice {
     let centre = (100.0 - window_w) / 2.0;
     let faces: Vec<Face> = faces
         .iter()
@@ -96,15 +110,15 @@ pub fn pick_crop_x(faces: &[Face], side: Option<&str>, window_w: f64) -> CropCho
         .collect();
     if faces.is_empty() {
         return CropChoice {
-            x: round_tenth(centre),
+            x: window_x(centre, window_w),
             basis: "no faces detected -> center".into(),
         };
     }
-    if faces.len() < MIN_SAMPLES {
+    if faces.len() < min_samples {
         return CropChoice {
-            x: round_tenth(centre),
+            x: window_x(centre, window_w),
             basis: format!(
-                "only {} valid face sample(s) (need {MIN_SAMPLES}) -> center",
+                "only {} valid face sample(s) (need {min_samples}) -> center",
                 faces.len()
             ),
         };
@@ -133,7 +147,7 @@ pub fn pick_crop_x(faces: &[Face], side: Option<&str>, window_w: f64) -> CropCho
     let mean = chosen.iter().sum::<f64>() / chosen.len() as f64;
     let x = (mean * 100.0 - window_w / 2.0).clamp(0.0, 100.0 - window_w);
     CropChoice {
-        x: round_tenth(x),
+        x: window_x(x, window_w),
         basis: format!(
             "face x={mean:.2} (side: {})",
             side.as_deref().unwrap_or("n/a")
@@ -151,22 +165,34 @@ pub fn crop_keys(
     end: Seconds,
     base: CropWindow,
 ) -> Vec<CropKey> {
+    if product.validate().is_err() {
+        return Vec::new();
+    }
     let ProductResult::SubjectBoxes { grid, frames, .. } = &product.result else {
         return Vec::new();
     };
-    if end <= start || base.w <= 0.0 {
+    if end <= start || base.w <= 0.0 || grid.fps <= Seconds::from_integer(0) {
         return Vec::new();
     }
-    let mut buckets: BTreeMap<i64, Vec<Face>> = BTreeMap::new();
+    let duration = end - start;
+    let mut buckets: BTreeMap<i64, (usize, Vec<Face>)> = BTreeMap::new();
     for frame in frames {
         let Ok(index) = i64::try_from(frame.index) else {
             continue;
         };
-        let at = grid.start + Seconds::new(index, 1) / grid.fps;
+        let Some(offset) = nle_core::time::checked_div(&Seconds::new(index, 1), &grid.fps) else {
+            continue;
+        };
+        let Some(at) = checked_add(grid.start, offset) else {
+            continue;
+        };
         if at < start || at >= end {
             continue;
         }
-        let bucket = ((secs_f64(&(at - start)) / secs_f64(&key_step())).floor()) as i64;
+        let Some(bucket) = bucket_of(at - start) else {
+            continue;
+        };
+        let mut faces = Vec::new();
         for detected in &frame.boxes {
             if detected.subject.label != "face" {
                 continue;
@@ -174,17 +200,27 @@ pub fn crop_keys(
             let rect = detected.rect;
             let x = (f64::from(rect.x) + f64::from(rect.w) / 2.0) / 1_000_000.0;
             let w = f64::from(rect.w) / 1_000_000.0;
-            buckets.entry(bucket).or_default().push(Face { x, w });
+            faces.push(Face { x, w });
+        }
+        if !faces.is_empty() {
+            let entry = buckets.entry(bucket).or_insert((0, Vec::new()));
+            entry.0 += 1;
+            entry.1.extend(faces);
         }
     }
-    let duration = end - start;
+    // The sample floor is frames, not boxes: one frame with three detections
+    // is not three samples, and a low-rate product must not silently centre.
+    let frames_with_faces: usize = buckets.values().map(|(frames, _)| *frames).sum();
+    if frames_with_faces < MIN_SAMPLES {
+        return Vec::new();
+    }
     let mut keys: Vec<CropKey> = Vec::new();
-    for (bucket, faces) in buckets {
+    for (bucket, (_, faces)) in buckets {
         let at = key_step() * Seconds::from_integer(bucket);
-        if at >= duration {
-            break;
+        if at < Seconds::from_integer(0) || at >= duration {
+            continue;
         }
-        let choice = pick_crop_x(&faces, None, base.w);
+        let choice = choose_crop_x(&faces, None, base.w, 1);
         keys.push(CropKey {
             at,
             x: choice.x,
@@ -219,13 +255,104 @@ fn round_tenth(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }
 
+fn window_x(value: f64, window_w: f64) -> f64 {
+    round_tenth(value).clamp(0.0, (100.0 - window_w).max(0.0))
+}
+
+fn checked_add(a: Seconds, b: Seconds) -> Option<Seconds> {
+    let n = i128::from(*a.numer()) * i128::from(*b.denom())
+        + i128::from(*b.numer()) * i128::from(*a.denom());
+    let d = i128::from(*a.denom()) * i128::from(*b.denom());
+    if d == 0 {
+        return None;
+    }
+    let g = gcd(n.abs(), d.abs());
+    let n = i64::try_from(n / g).ok()?;
+    let d = i64::try_from(d / g).ok()?;
+    Some(Seconds::new(n, d))
+}
+
+fn gcd(mut a: i128, mut b: i128) -> i128 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a.max(1)
+}
+
+/// Floor `t / step` in exact rationals; `None` when the ratio overflows.
+fn bucket_of(t: Seconds) -> Option<i64> {
+    let num = i128::from(*t.numer()) * i128::from(*key_step().denom());
+    let den = i128::from(*t.denom()) * i128::from(*key_step().numer());
+    if den == 0 {
+        return None;
+    }
+    i64::try_from(num.div_euclid(den)).ok()
+}
+
+#[cfg(test)]
+pub(crate) fn test_product(faces: &[(f64, f64)]) -> AnalysisProduct {
+    product(faces)
+}
+
+#[cfg(test)]
+fn product(faces: &[(f64, f64)]) -> AnalysisProduct {
+    let grid = SampleGrid {
+        start: Seconds::from_integer(0),
+        fps: Seconds::from_integer(10),
+        width: 640,
+        height: 360,
+    };
+    let frames = (0..10)
+        .map(|index| FrameBoxes {
+            index,
+            boxes: faces
+                .iter()
+                .map(|(x, w)| DetectedBox {
+                    subject: SubjectKey {
+                        label: "face".into(),
+                        id: None,
+                    },
+                    rect: BoxRect {
+                        x: ((x - w / 2.0) * 1_000_000.0) as u32,
+                        y: 100_000,
+                        w: (w * 1_000_000.0) as u32,
+                        h: 100_000,
+                    },
+                    confidence_milli: 900,
+                })
+                .collect(),
+        })
+        .collect();
+    AnalysisProduct {
+        version: PRODUCT_VERSION,
+        analyzer: AnalyzerInfo {
+            name: "fixture".into(),
+            version: 1,
+        },
+        sample: ProductSample {
+            version: nle_core::analysis::SAMPLE_VERSION,
+            key: "0".repeat(16),
+            params: "0".repeat(16),
+            source: SourceSignature {
+                source: "/tmp/cam_a.mp4".into(),
+                source_arg: "/tmp/cam_a.mp4".into(),
+                source_size: 1,
+                source_mtime_secs: 0,
+                source_mtime_nanos: 0,
+            },
+        },
+        result: ProductResult::SubjectBoxes {
+            grid,
+            labels: vec!["face".into()],
+            floor_milli: 500,
+            frames,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nle_core::analysis::{
-        AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes, PRODUCT_VERSION, ProductSample, SampleGrid,
-        SourceSignature, SubjectKey,
-    };
 
     fn face(x: f64, w: f64) -> Face {
         Face { x, w }
@@ -257,10 +384,7 @@ mod tests {
         assert_eq!(left.x, 0.0);
         assert!(left.basis.contains("face x=0.02"));
         let faces = [face(0.98, 0.1), face(0.98, 0.1), face(0.98, 0.1)];
-        assert_eq!(
-            pick_crop_x(&faces, None, window.w).x,
-            round_tenth(100.0 - window.w)
-        );
+        assert_eq!(pick_crop_x(&faces, None, window.w).x, 100.0 - window.w);
     }
 
     #[test]
@@ -280,61 +404,6 @@ mod tests {
         assert!(right.x > center.x, "{right:?} vs {center:?}");
     }
 
-    fn product(faces: &[(f64, f64)]) -> AnalysisProduct {
-        let grid = SampleGrid {
-            start: Seconds::from_integer(0),
-            fps: Seconds::from_integer(10),
-            width: 640,
-            height: 360,
-        };
-        let frames = (0..10)
-            .map(|index| FrameBoxes {
-                index,
-                boxes: faces
-                    .iter()
-                    .map(|(x, w)| DetectedBox {
-                        subject: SubjectKey {
-                            label: "face".into(),
-                            id: None,
-                        },
-                        rect: BoxRect {
-                            x: ((x - w / 2.0) * 1_000_000.0) as u32,
-                            y: 100_000,
-                            w: (w * 1_000_000.0) as u32,
-                            h: 100_000,
-                        },
-                        confidence_milli: 900,
-                    })
-                    .collect(),
-            })
-            .collect();
-        AnalysisProduct {
-            version: PRODUCT_VERSION,
-            analyzer: AnalyzerInfo {
-                name: "fixture".into(),
-                version: 1,
-            },
-            sample: ProductSample {
-                version: nle_core::analysis::SAMPLE_VERSION,
-                key: "0".repeat(16),
-                params: "0".repeat(16),
-                source: SourceSignature {
-                    source: "cam_a.mp4".into(),
-                    source_arg: "cam_a.mp4".into(),
-                    source_size: 1,
-                    source_mtime_secs: 0,
-                    source_mtime_nanos: 0,
-                },
-            },
-            result: ProductResult::SubjectBoxes {
-                grid,
-                labels: vec!["face".into()],
-                floor_milli: 500,
-                frames,
-            },
-        }
-    }
-
     #[test]
     fn subject_boxes_become_half_second_keys() {
         let keys = crop_keys(
@@ -348,6 +417,82 @@ mod tests {
         assert!(keys.windows(2).all(|pair| pair[0].at < pair[1].at));
         assert!(keys.iter().all(|key| key.at < Seconds::from_integer(5)));
         assert!(keys[0].x < 34.2, "a left face moves the window left");
+    }
+
+    #[test]
+    fn a_right_edge_face_stays_inside_the_window() {
+        let window = CropWindow::portrait_9x16(1920, 1080);
+        let keys = crop_keys(
+            &product(&[(0.94, 0.08)]),
+            Seconds::from_integer(0),
+            Seconds::from_integer(5),
+            window,
+        );
+        assert!(!keys.is_empty());
+        for key in &keys {
+            assert!(
+                key.x + key.w <= 100.0 + f64::EPSILON,
+                "key leaves the frame: {key:?}"
+            );
+            let effect = nle_core::timeline::Effect::Crop {
+                x: key.x,
+                y: key.y,
+                w: key.w,
+                h: key.h,
+                keys: Vec::new(),
+                origin: Seconds::from_integer(0),
+            };
+            assert_eq!(effect.validation_error(), None, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn a_low_rate_product_still_pans_but_one_frame_is_not_enough() {
+        let mut slow = product(&[(0.2, 0.1)]);
+        if let ProductResult::SubjectBoxes { grid, .. } = &mut slow.result {
+            grid.fps = Seconds::from_integer(2);
+        }
+        assert!(
+            !crop_keys(
+                &slow,
+                Seconds::from_integer(0),
+                Seconds::from_integer(5),
+                CropWindow::portrait_9x16(1920, 1080)
+            )
+            .is_empty(),
+            "ten 2 fps frames cover the floor even with one per half-second"
+        );
+
+        let mut one_frame = product(&[(0.2, 0.1)]);
+        if let ProductResult::SubjectBoxes { frames, .. } = &mut one_frame.result {
+            frames.truncate(1);
+            frames[0].boxes = vec![frames[0].boxes[0].clone(); 3];
+        }
+        assert!(
+            crop_keys(
+                &one_frame,
+                Seconds::from_integer(0),
+                Seconds::from_integer(5),
+                CropWindow::portrait_9x16(1920, 1080)
+            )
+            .is_empty(),
+            "three boxes in one frame are one sample"
+        );
+
+        let mut invalid = product(&[(0.2, 0.1)]);
+        if let ProductResult::SubjectBoxes { grid, .. } = &mut invalid.result {
+            grid.fps = Seconds::from_integer(0);
+        }
+        assert!(
+            crop_keys(
+                &invalid,
+                Seconds::from_integer(0),
+                Seconds::from_integer(5),
+                CropWindow::portrait_9x16(1920, 1080)
+            )
+            .is_empty(),
+            "an invalid product must not panic or produce keys"
+        );
     }
 
     #[test]
