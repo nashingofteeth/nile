@@ -181,7 +181,9 @@ pub enum CapabilityError {
         found: u32,
     },
     /// A required method/pattern is absent.
-    #[error("expert {name} needs {method}, which the server does not serve")]
+    #[error(
+        "expert {name} needs {method}, which the server does not serve; the nile binary is probably old — install the current nile or set NILE_BIN to it"
+    )]
     Missing {
         /// Expert name.
         name: String,
@@ -394,6 +396,26 @@ mod tests {
         assert!(
             matches!(error, CapabilityError::Missing { .. }),
             "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_missing_method_names_the_binary_guidance() {
+        let mut manifest = manifest();
+        manifest.protocol.requires = vec!["projects.ls".into()];
+        let error = manifest.check(&hello(5, &["job.submit"])).unwrap_err();
+        let text = error.to_string();
+        assert!(
+            text.contains("projects.ls"),
+            "names the missing method: {text}"
+        );
+        assert!(
+            text.contains("old") && text.contains("NILE_BIN"),
+            "points at an old binary and the override: {text}"
+        );
+        assert!(
+            text.contains("install the current nile"),
+            "says how to fix it: {text}"
         );
     }
 
