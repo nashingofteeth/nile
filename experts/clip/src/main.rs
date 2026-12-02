@@ -14,7 +14,11 @@ use nle_expert_kit::{ArtifactStore, ExpertContext, Manifest};
 use serde::Deserialize;
 
 #[derive(Parser)]
-#[command(name = "clipgen", version, about = "deterministic social-clip expert")]
+#[command(
+    name = "clipgen",
+    version,
+    about = "social-clip selection and delivery expert"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -62,7 +66,7 @@ enum Command {
 #[derive(clap::Args)]
 struct SelectCommand {
     #[command(flatten)]
-    common: Common,
+    session: Session,
     /// Editorial goal for the miner
     #[arg(long, value_name = "TEXT")]
     prompt: Option<String>,
@@ -114,13 +118,19 @@ struct SelectCommand {
 }
 
 #[derive(clap::Args)]
-struct Common {
+struct Session {
     /// Project directory (it must contain nile.json or .nile/config.json)
     #[arg(long, value_name = "DIR")]
     project: PathBuf,
     /// Expert manifest
     #[arg(long, value_name = "FILE", default_value = "experts/clip/expert.json")]
     manifest: PathBuf,
+}
+
+#[derive(clap::Args)]
+struct Common {
+    #[command(flatten)]
+    session: Session,
     /// Longest gap inside one transcript run
     #[arg(long, value_name = "TIME")]
     max_gap: Option<String>,
@@ -146,13 +156,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     match cli.command {
         Command::Plan(common) => {
             let options = options(&common)?;
-            let mut context = open(&common)?;
+            let mut context = open(&common.session)?;
             let plan = clip_expert::plan(&mut context, &options)?;
             println!("{}", serde_json::to_string_pretty(&plan)?);
         }
         Command::Propose(common) => {
             let options = options(&common)?;
-            let mut context = open(&common)?;
+            let mut context = open(&common.session)?;
             let proposal = clip_expert::propose(&mut context, &options)?;
             println!(
                 "{}",
@@ -183,7 +193,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .into());
                 }
             };
-            let mut context = open(&common)?;
+            let mut context = open(&common.session)?;
             let result = clip_expert::seed_transcript(&mut context, &fixture)?;
             println!("{}", serde_json::to_string_pretty(&result)?);
         }
@@ -194,7 +204,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             output,
             timeout,
         } => {
-            let mut context = open(&common)?;
+            let mut context = open(&common.session)?;
             let delivery =
                 clip_expert::deliver(&mut context, intent, output, Duration::from_secs(timeout))?;
             println!(
@@ -209,9 +219,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn open(common: &Common) -> Result<ExpertContext, Box<dyn std::error::Error>> {
-    let manifest = Manifest::load(&common.manifest)?;
-    Ok(ExpertContext::spawn_stdio(manifest, &common.project)?)
+fn open(session: &Session) -> Result<ExpertContext, Box<dyn std::error::Error>> {
+    let manifest = Manifest::load(&session.manifest)?;
+    Ok(ExpertContext::spawn_stdio(manifest, &session.project)?)
 }
 
 fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>> {
@@ -233,7 +243,13 @@ fn time(value: &str) -> Result<Seconds, clip_expert::Error> {
 }
 
 fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> {
-    let mut context = open(&command.common)?;
+    if command.chunk_size == 0 || command.chunk_overlap >= command.chunk_size {
+        return Err(clip_expert::Error::Invalid(
+            "--chunk-overlap must be smaller than the non-zero --chunk-size".into(),
+        )
+        .into());
+    }
+    let mut context = open(&command.session)?;
     let project = context.show()?;
     let transcripts = context.transcripts()?;
     let transcript = resolve_transcript(&project, &transcripts, command.asset.as_deref())?;

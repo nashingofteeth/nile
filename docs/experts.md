@@ -146,18 +146,21 @@ deterministic run picker until the review pass lands.
 
 - The transcript is grouped into whisper-style lines at a 0.8 s pause, then
   annotated with total-second timestamps and `[silence Ns]` marks. Chunks are
-  overlapped (10 000/600 by default) so a sentence on a boundary is visible to
-  at least one call.
+  overlapped (10 000/600 by default, overlap capped at half a chunk) so a
+  sentence on a boundary is visible to at least one call.
 - The miner is `opencode run --archived --format json`; the prompt tells it not
   to use tools and to answer with `{"clips":[...]}`. A chunk's reply is cached
   in the expert workspace under `cache/select/`, keyed by the miner label and
   the exact ask, so a repeated run makes no model call. `--no-cache` bypasses
   it.
-- Every raw candidate is snapped to line edges, its end moved to a phrase
-  boundary, its moments sorted/deduped and length-gated, then checked against
-  its own quote (a decimal-minutes misread scores near zero). `finalize` pads
-  only outer edges, drops overlapping candidates, caps the list, sorts by time
-  and assigns `clip_01` ids. A selection is never pre-approved.
+- Every raw candidate is snapped to its own line start/end, its end moved to a
+  phrase boundary, its moments sorted/deduped and length-gated, then checked
+  against its own quote (a decimal-minutes misread scores near zero; a
+  composite is checked against its kept moments, not the gap between them).
+  `--no-composite` refuses multi-moment output. `finalize` pads only outer
+  edges, rechecks the minimum after an asset clamp, drops overlapping
+  candidates, caps the list, sorts by time and assigns `clip_01` ids. A
+  selection is never pre-approved.
 - A failed chunk is recorded in `failed_chunks` and the others survive; if every
   chunk fails the command errors with each chunk's failure. A partial run is
   still written, so the failure stays visible.
