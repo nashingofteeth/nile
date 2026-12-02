@@ -28,6 +28,7 @@ fn a_rate_less_project_prints_display_not_debug() {
             "--manifest",
             manifest.to_str().expect("a utf-8 manifest path"),
         ])
+        .env("NILE_BIN", common::nile_bin())
         .output()
         .expect("spawn clipgen plan");
 
