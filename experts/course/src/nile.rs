@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use nle_core::ProductResult;
-use nle_core::analysis::{AudioWindowLevel, TranscriptSummary};
-use nle_core::{Project, Transcript, Word};
+use nle_core::analysis::{AudioWindowLevel, MAX_SAMPLE_BYTES, TranscriptSummary, samples_in};
+use nle_core::{Project, Seconds, Transcript, Word};
 use nle_expert_kit::Manifest;
 use nle_protocol::{
     AnalysisKind, AnalysisRecord, AnalysisSummary, Client, Hello, MediaList, Reply,
@@ -37,8 +37,14 @@ pub trait CourseNile {
     fn transcripts(&mut self) -> Result<Vec<TranscriptSummary>, CourseError>;
     /// Read one transcript (`analysis.get`).
     fn transcript(&mut self, hash: &str) -> Result<Transcript, CourseError>;
-    /// Measure and classify one asset's audio (`analysis.audio` + get).
-    fn audio_health(&mut self, asset: u32) -> Result<Option<AudioHealth>, CourseError>;
+    /// Measure and classify one asset's audio over `[start, start + duration)`
+    /// (`analysis.audio` + get).
+    fn audio_health(
+        &mut self,
+        asset: u32,
+        start: Seconds,
+        duration: Seconds,
+    ) -> Result<Option<AudioHealth>, CourseError>;
 }
 
 /// A live session over `nile serve --stdio`.
@@ -169,11 +175,16 @@ impl CourseNile for ProtocolNile {
         }
     }
 
-    fn audio_health(&mut self, asset: u32) -> Result<Option<AudioHealth>, CourseError> {
+    fn audio_health(
+        &mut self,
+        asset: u32,
+        start: Seconds,
+        duration: Seconds,
+    ) -> Result<Option<AudioHealth>, CourseError> {
         let hash = match self.client.call(nle_protocol::Call::AnalysisAudio {
             asset,
-            start: None,
-            duration: None,
+            start: Some(start),
+            duration: Some(duration),
             window: None,
             sample_rate: None,
             channels: None,
@@ -192,6 +203,39 @@ impl CourseNile for ProtocolNile {
         };
         Ok(Some(aggregate(windows)))
     }
+}
+
+/// Split a whole source range into requests whose packed s16le payload stays
+/// within the sampler's byte cap.
+///
+/// The cap is in **bytes**, so the window length depends on the source's rate
+/// and channel count; the split is computed in the sample domain with one
+/// exact integer division, not from a fixed number of seconds. Each returned
+/// pair is contiguous, the last ends at `total`'s whole samples, and a source
+/// that already fits is one request covering it. An empty or malformed shape
+/// yields no requests rather than a zero-length one.
+pub fn audio_windows(total: Seconds, sample_rate: u32, channels: u16) -> Vec<(Seconds, Seconds)> {
+    if total <= Seconds::from_integer(0) || sample_rate == 0 || channels == 0 {
+        return Vec::new();
+    }
+    let bytes_per_sample = u64::from(channels) * 2;
+    let max_samples = MAX_SAMPLE_BYTES / bytes_per_sample;
+    let total_samples = samples_in(total, sample_rate);
+    if max_samples == 0 || total_samples == 0 {
+        return Vec::new();
+    }
+    let rate = i64::from(sample_rate);
+    let mut windows = Vec::new();
+    let mut start = 0u64;
+    while start < total_samples {
+        let samples = max_samples.min(total_samples - start);
+        windows.push((
+            Seconds::new(i64::try_from(start).unwrap_or(i64::MAX), rate),
+            Seconds::new(i64::try_from(samples).unwrap_or(i64::MAX), rate),
+        ));
+        start += samples;
+    }
+    windows
 }
 
 /// Fold a product's per-window levels into one health answer.
@@ -239,4 +283,47 @@ pub fn resolve_project_root(path: &Path) -> Result<PathBuf, CourseError> {
         )));
     }
     Ok(root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_windows_cover_a_long_stereo_mic_without_exceeding_the_cap() {
+        let total = Seconds::from_integer(2760);
+        let windows = audio_windows(total, 48_000, 2);
+        assert_eq!(windows.len(), 2, "{windows:?}");
+        assert_eq!(windows[0].0, Seconds::from_integer(0));
+        assert_eq!(windows[1].0, windows[0].0 + windows[0].1);
+        assert_eq!(windows[1].0 + windows[1].1, total);
+        for (_, duration) in &windows {
+            let samples = samples_in(*duration, 48_000);
+            assert!(
+                samples * 2 * 2 <= MAX_SAMPLE_BYTES,
+                "window does not fit the sampler cap"
+            );
+        }
+    }
+
+    #[test]
+    fn audio_windows_leave_a_short_mic_in_one_request() {
+        let total = Seconds::from_integer(6);
+        assert_eq!(
+            audio_windows(total, 48_000, 2),
+            vec![(Seconds::from_integer(0), total)]
+        );
+        assert!(audio_windows(Seconds::from_integer(0), 48_000, 2).is_empty());
+        assert!(audio_windows(total, 0, 2).is_empty());
+        assert!(audio_windows(total, 48_000, 0).is_empty());
+    }
+
+    #[test]
+    fn audio_windows_shrink_when_channels_or_rate_grow() {
+        let total = Seconds::from_integer(3600);
+        let stereo = audio_windows(total, 48_000, 2);
+        let wide = audio_windows(total, 192_000, 8);
+        assert!(wide[0].1 < stereo[0].1);
+        assert!(wide.len() > stereo.len());
+    }
 }
