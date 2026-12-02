@@ -166,9 +166,11 @@ picker only when no selection exists or `--no-selection` is passed.
   chunk fails the command errors with each chunk's failure. A partial run is
   still written, so the failure stays visible.
 - When the normalized pool is larger than `--max-clips`, a reviewer ranks and
-  vetoes it (`opencode run` or `--reviewer fixture`), rewrites reasons, keeps
-  unranked candidates last and falls back to the first two if a review vetoes
-  everything. The review is cached under `cache/review/` (`--no-cache`
+  vetoes the first 30 (`opencode run` or `--reviewer fixture`), rewrites
+  reasons, keeps unranked candidates last and falls back to the first two if a
+  review vetoes everything; `finalize` still applies the cap, so reviewed
+  overflow can backfill a clip it drops. The review is cached under
+  `cache/review/` (`--no-cache`
   bypasses both caches). A review failure is recorded in `review_error` and the
   unreviewed pool is kept; the plan brief says `review failed: …`.
   `--reviewer off` skips the pass; the default `auto` reviews an `opencode`
