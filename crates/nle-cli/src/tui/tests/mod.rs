@@ -27,6 +27,7 @@ mod lock;
 mod motion;
 mod playhead;
 mod pool;
+mod pool_insert;
 mod render;
 mod status;
 mod sync;

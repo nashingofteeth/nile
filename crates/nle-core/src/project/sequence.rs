@@ -10,7 +10,7 @@ use super::{Fit, PROJECT_VERSION, Project, ProjectError, Sequence, SequenceOrigi
 use crate::annotation::{Annotation, AnnotationKind};
 use crate::jobs::ExportPreset;
 use crate::time::{Seconds, grid_time, parse_rate, secs_f64};
-use crate::timeline::Timeline;
+use crate::timeline::{Segment, Timeline, TrackKind};
 
 impl Sequence {
     /// The last representable playhead position on this sequence: a timeline
@@ -105,6 +105,32 @@ impl Project {
         }
         self.active = id;
         Ok(())
+    }
+
+    /// Adopt the rate of material inserted into the active sequence when it
+    /// has none. Only a clip on a video track whose pooled asset reports a
+    /// video rate can define the grid; an existing rate is never overwritten,
+    /// and a gap, an audio-track insert, or an asset without a probed rate
+    /// leaves it `None`. The rate stays the exact rational from the probe.
+    ///
+    /// Called by the action write path after the insert applies, so the
+    /// revision has already moved with the edit.
+    pub(crate) fn adopt_inserted_fps(&mut self, track: usize, segments: &[Segment]) -> bool {
+        if self.fps.is_some() {
+            return false;
+        }
+        if self.timeline.track(track).map(|track| track.kind) != Some(TrackKind::Video) {
+            return false;
+        }
+        let fps = segments.iter().find_map(|segment| match segment {
+            Segment::Clip(clip) => self.asset(clip.asset).and_then(|asset| asset.fps()),
+            Segment::Gap(_) | Segment::Transition(_) => None,
+        });
+        let Some(fps) = fps else {
+            return false;
+        };
+        self.fps = Some(fps);
+        true
     }
 
     /// Add an empty sequence and return its id. It does not become active.
