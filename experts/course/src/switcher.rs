@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use nle_core::Seconds;
-use nle_core::atem::{manifest_iso_file, manifest_part_frames, parse_cam};
+use nle_core::atem::{manifest_iso_file, manifest_part_frames, manifest_program_frames, parse_cam};
 use nle_core::time::{frames_to_seconds, rational_ser};
 use serde::{Deserialize, Serialize};
 
@@ -100,6 +100,12 @@ impl PartLengths {
         file: Option<&str>,
         fps: Seconds,
     ) -> Option<i64> {
+        if cam.is_none() {
+            // A program graphic has no camera file: close it from the program
+            // table, never from an ISO camera duration.
+            return manifest_program_frames(self.manifest.as_ref(), part, fps)
+                .filter(|frames| *frames > 0);
+        }
         manifest_part_frames(self.manifest.as_ref(), part, fps)
             .or_else(|| file.and_then(|file| self.declared_frames(file)))
             .or_else(|| cam.and_then(|cam| self.iso_frames(cam, part)))
