@@ -14,6 +14,7 @@ use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
 use crate::candidate::{Candidate, CandidateSource, SelectOptions, select_candidate, timeline_fps};
+use crate::crop::{CropWindow, crop_keys};
 use crate::error::Error;
 use crate::source::{candidate_from_selection, read_selection};
 
@@ -105,7 +106,32 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         }
         None => select_candidate(&project, &transcripts, options)?,
     };
-    build_plan(&project, candidate)
+    let keys = match options.crop_analysis.as_deref() {
+        Some(hash) => {
+            let asset = project
+                .media
+                .iter()
+                .find(|asset| asset.id == candidate.asset)
+                .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
+            let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
+                asset: candidate.asset,
+            })?;
+            let record = context.analysis_record(hash)?;
+            let nle_protocol::AnalysisRecord::Product { product, .. } = record else {
+                return Err(Error::Invalid(format!(
+                    "{hash:?} is a transcript, not a subject-box product"
+                )));
+            };
+            crop_keys(
+                &product,
+                candidate.start,
+                candidate.end,
+                CropWindow::portrait_9x16(width, height),
+            )
+        }
+        None => Vec::new(),
+    };
+    build_plan_with_crop(&project, candidate, keys)
 }
 
 /// Read the expert's selection, treating an absent file as "no selection".
@@ -135,6 +161,15 @@ pub fn propose(
 /// also removes the same span from every other track; pasting the candidate
 /// leaves a short, self-contained deliverable.
 pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, Error> {
+    build_plan_with_crop(project, candidate, Vec::new())
+}
+
+/// Build a plan with an optional keyed crop.
+pub fn build_plan_with_crop(
+    project: &Project,
+    candidate: Candidate,
+    crop_keys: Vec<nle_core::timeline::CropKey>,
+) -> Result<ClipPlan, Error> {
     preflight(project)?;
     let asset = project
         .media
@@ -207,7 +242,7 @@ pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, E
             end: existing,
         });
     }
-    let crop = crop_9x16(width, height);
+    let crop = crop_effect(width, height, crop_keys);
     actions.push(Action::AddEffect {
         track,
         clip: clip_id,
@@ -301,22 +336,19 @@ pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, E
 }
 
 /// A centre crop to the 9:16 canvas, as percentages of the source picture.
+#[cfg(test)]
 fn crop_9x16(width: u32, height: u32) -> Effect {
-    let source = width as f64 / height as f64;
-    let target = 9.0 / 16.0;
-    let (x, y, w, h) = if source > target {
-        let kept = target / source * 100.0;
-        ((100.0 - kept) / 2.0, 0.0, kept, 100.0)
-    } else {
-        let kept = source / target * 100.0;
-        (0.0, (100.0 - kept) / 2.0, 100.0, kept)
-    };
+    crop_effect(width, height, Vec::new())
+}
+
+fn crop_effect(width: u32, height: u32, keys: Vec<nle_core::timeline::CropKey>) -> Effect {
+    let base = CropWindow::portrait_9x16(width, height);
     Effect::Crop {
-        x,
-        y,
-        w,
-        h,
-        keys: Vec::new(),
+        x: base.x,
+        y: base.y,
+        w: base.w,
+        h: base.h,
+        keys,
         origin: Seconds::from_integer(0),
     }
 }
@@ -681,6 +713,30 @@ mod tests {
             score: 1,
             rationale: "2 word(s), 0.5–2.5 s (2 s)".into(),
         }
+    }
+
+    #[test]
+    fn a_keyed_crop_reaches_the_plan_action() {
+        let key = nle_core::timeline::CropKey {
+            at: Seconds::from_integer(0),
+            x: 30.0,
+            y: 0.0,
+            w: 31.640_625,
+            h: 100.0,
+            ease: nle_core::timeline::Ease::Smoothstep,
+        };
+        let plan = build_plan_with_crop(&project_with_video(), candidate(), vec![key])
+            .expect("a keyed plan");
+        let Action::AddEffect {
+            effect: Effect::Crop { keys, .. },
+            ..
+        } = &plan.actions[2]
+        else {
+            panic!("the third action is a crop: {:?}", plan.actions[2]);
+        };
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].x, 30.0);
+        assert_eq!(keys[0].ease, nle_core::timeline::Ease::Smoothstep);
     }
 
     #[test]
