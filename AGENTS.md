@@ -100,7 +100,7 @@ user to say so.
 
 ## Experts
 
-- Experts are protocol clients: write only `experts/<name>/`, never `nile.json`/`.nile/`, never spawn ffmpeg; nile never reads `expert.json` or runs them.
+- Experts are protocol clients: write only `experts/<name>/`, never `nile.json`/`.nile/` directly (nile-owned analysis state is written through the protocol), never spawn ffmpeg; nile never reads `expert.json` or runs them.
 - Approval is a human gate: experts propose; approve/skip/reject stay local and never in MCP. `nile-expert-kit` owns the manifest/capability check, intent drafts and expert stores.
 
 ## Model invariants

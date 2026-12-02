@@ -137,7 +137,9 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
             let end = cuts.get(i + 1).map_or(session.end, |c| Some(c.frames));
             let Some(end) = end else {
                 if !cut_is_camera(&log, cut) {
-                    let end = session.end.unwrap_or(start);
+                    let end = manifest_part_frames(manifest.as_ref(), session.part, fps)
+                        .and_then(|frames| session.start.checked_add(frames))
+                        .unwrap_or(start);
                     if end > start {
                         push_gap(&mut timeline, seconds_between(start, end, fps)?);
                         notes.push(format!(
@@ -145,6 +147,11 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                             cut_name(&log, cut)
                         ));
                         offset += seconds_between(start, end, fps)?;
+                    } else {
+                        notes.push(format!(
+                            "warning: {} has no off-air marker or part length; skipped",
+                            cut_name(&log, cut)
+                        ));
                     }
                     continue;
                 }
