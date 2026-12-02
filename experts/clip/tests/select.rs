@@ -5,6 +5,10 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use nle_core::analysis::{
+    AnalysisProduct, AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes, PRODUCT_VERSION,
+    ProductSample, ProductStore, SAMPLE_VERSION, SampleGrid, SourceSignature, SubjectKey,
+};
 use serde_json::Value;
 
 fn clipgen(args: &[&str], cwd: &Path) -> std::process::Output {
@@ -14,6 +18,67 @@ fn clipgen(args: &[&str], cwd: &Path) -> std::process::Output {
         .env("NILE_BIN", common::nile_bin())
         .output()
         .expect("spawn clipgen")
+}
+
+fn face_product(root: &Path) -> String {
+    let media = std::fs::canonicalize(root.join("cam_a.mp4")).expect("cam_a");
+    let metadata = std::fs::metadata(&media).expect("metadata");
+    let elapsed = metadata
+        .modified()
+        .expect("mtime")
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("post-epoch");
+    let frames = (0..60)
+        .map(|index| FrameBoxes {
+            index,
+            boxes: vec![DetectedBox {
+                subject: SubjectKey {
+                    label: "face".into(),
+                    id: None,
+                },
+                rect: BoxRect {
+                    x: 150_000,
+                    y: 100_000,
+                    w: 100_000,
+                    h: 100_000,
+                },
+                confidence_milli: 900,
+            }],
+        })
+        .collect();
+    let product = AnalysisProduct {
+        version: PRODUCT_VERSION,
+        analyzer: AnalyzerInfo {
+            name: "fixture".into(),
+            version: 1,
+        },
+        sample: ProductSample {
+            version: SAMPLE_VERSION,
+            key: "0".repeat(16),
+            params: "0".repeat(16),
+            source: SourceSignature {
+                source: media.to_string_lossy().into_owned(),
+                source_arg: media.to_string_lossy().into_owned(),
+                source_size: metadata.len(),
+                source_mtime_secs: elapsed.as_secs(),
+                source_mtime_nanos: elapsed.subsec_nanos(),
+            },
+        },
+        result: nle_core::analysis::ProductResult::SubjectBoxes {
+            grid: SampleGrid {
+                start: nle_core::Seconds::from_integer(0),
+                fps: nle_core::Seconds::from_integer(10),
+                width: 640,
+                height: 360,
+            },
+            labels: vec!["face".into()],
+            floor_milli: 500,
+            frames,
+        },
+    };
+    ProductStore::at(&root.join("nile.json"))
+        .import(&product)
+        .expect("import the product")
 }
 
 fn manifest() -> PathBuf {
@@ -56,6 +121,27 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
         seed.status.success(),
         "seed: {}",
         String::from_utf8_lossy(&seed.stderr)
+    );
+
+    let seeded: Value = serde_json::from_slice(&seed.stdout).expect("seed json");
+    let transcript_hash = seeded["hash"].as_str().expect("transcript hash");
+    let wrong_product = clipgen(
+        &[
+            "plan",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--crop-analysis",
+            transcript_hash,
+        ],
+        root,
+    );
+    assert!(!wrong_product.status.success());
+    assert!(
+        String::from_utf8_lossy(&wrong_product.stderr).contains("not a subject-box product"),
+        "{}",
+        String::from_utf8_lossy(&wrong_product.stderr)
     );
 
     let mined = root.join("mined.json");
@@ -317,6 +403,43 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
         String::from_utf8_lossy(&old.stderr).contains("unsupported"),
         "{}",
         String::from_utf8_lossy(&old.stderr)
+    );
+
+    // A valid subject product drives the keyed crop through the real plan.
+    let hash = face_product(root);
+    let crop_plan = clipgen(
+        &[
+            "plan",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--crop-analysis",
+            &hash,
+        ],
+        root,
+    );
+    assert!(
+        crop_plan.status.success(),
+        "crop plan: {}",
+        String::from_utf8_lossy(&crop_plan.stderr)
+    );
+    let crop_plan: Value = serde_json::from_slice(&crop_plan.stdout).expect("crop plan json");
+    assert_eq!(crop_plan["crop"]["analysis"], hash);
+    assert!(crop_plan["crop"]["keys"].as_u64().expect("keys") > 0);
+    assert!(
+        crop_plan["brief"]
+            .as_str()
+            .expect("brief")
+            .contains("Crop:"),
+        "{}",
+        crop_plan["brief"]
+    );
+    assert!(
+        serde_json::to_string(&crop_plan["actions"])
+            .expect("actions json")
+            .contains("\"keys\""),
+        "the crop action carries keys"
     );
 
     // An explicit selection path that does not exist is an error, not a

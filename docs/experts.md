@@ -181,6 +181,15 @@ picker only when no selection exists or `--no-selection` is passed.
 - `clipgen seed --jsonl FILE --asset NAME` accepts a clipgen
   `transcript.jsonl`; word timings are preferred, and a segment without words
   seeds as one word spanning the segment.
+- With `--crop-analysis HASH` (a fresh `subject_boxes` product for this asset
+  from `analysis.run`), `plan`/`propose` turn face centres into half-second
+  keyed crop pans inside the fixed 9:16 window. The product is checked for
+  schema/sampler compatibility, a `face` label, the asset name and its
+  size/mtime; a wrong kind, another asset or a stale/offline product is a
+  typed error, not a silent centre crop. Too few face frames or a wide
+  multi-person spread keeps the centre. Keys use smoothstep, stay in frame and
+  are aligned to the sequence frame grid; the plan records the product hash
+  and key count in `crop`. Vertical reframing is not ported yet.
 - The selection records the pooled asset id/name, its duration, byte length
   and file mtime, and the transcript's content address. `plan`/`propose` take
   the first single-span clip and refuse a selection whose media metadata or
