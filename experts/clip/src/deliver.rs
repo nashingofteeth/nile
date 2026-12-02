@@ -15,7 +15,7 @@ use nle_expert_kit::ExpertContext;
 use nle_protocol::IntentApplied;
 use serde::{Deserialize, Serialize};
 
-use crate::candidate::Candidate;
+use crate::candidate::{Candidate, CandidateSource};
 use crate::error::Error;
 use crate::plan::{ClipPlan, preflight_sequence};
 
@@ -59,7 +59,7 @@ pub struct DeliveryReport {
     /// The candidate carried in the intent payload, when it parses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate: Option<Candidate>,
-    /// How the candidate was chosen. This slice is always deterministic.
+    /// How the candidate was chosen.
     pub selection: String,
     /// The durable render record (snapshot revision, report path, output).
     pub job: JobRecord,
@@ -151,6 +151,10 @@ pub fn deliver(
     let candidate = serde_json::from_value::<ClipPlan>(applied.intent.payload.clone())
         .ok()
         .map(|plan| plan.candidate);
+    let method = match candidate.as_ref().map(|candidate| candidate.source) {
+        Some(CandidateSource::Selection) => "mined selection; model-assisted",
+        _ => "deterministic transcript run; no model call",
+    };
     let report = DeliveryReport {
         schema: REPORT_SCHEMA.into(),
         expert: crate::EXPERT_NAME.into(),
@@ -159,7 +163,7 @@ pub fn deliver(
         sequence,
         base_revision: applied.intent.base_revision,
         candidate,
-        selection: "deterministic transcript run; no model call".into(),
+        selection: method.into(),
         job: job.clone(),
         checks: checks.clone(),
         output: job.output.to_string_lossy().into_owned(),

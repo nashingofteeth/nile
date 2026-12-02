@@ -16,7 +16,7 @@ use crate::transcript::{
 };
 
 /// The payload schema of a selection file.
-pub const SELECTION_SCHEMA: &str = "clip.selection/1";
+pub const SELECTION_SCHEMA: &str = "clip.selection/2";
 
 /// Selection constraints, mirroring clipgen's `--max-clips`/duration flags.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -138,6 +138,14 @@ pub struct Selection {
     pub asset: u32,
     /// The asset's file name; a selection copied to another project is stale.
     pub asset_name: String,
+    /// The asset's duration when it was mined; a same-name replacement is stale.
+    #[serde(default, with = "rational_ser::opt")]
+    pub asset_duration: Option<Seconds>,
+    /// The asset's byte length when it was mined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_bytes: Option<u64>,
+    /// Content address of the transcript the words came from.
+    pub transcript_hash: String,
     /// Roles/models that produced the clips.
     pub models: Models,
     /// Provider-reported cost, when any was reported.
@@ -154,6 +162,21 @@ pub struct Selection {
     pub failed_chunks: Vec<usize>,
     /// Kept candidates, in time order.
     pub clips: Vec<SelectedClip>,
+}
+
+/// The media/transcript identity a selection is tied to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectionSource {
+    /// Pooled asset id.
+    pub asset: u32,
+    /// The pooled file's name.
+    pub asset_name: String,
+    /// The asset's duration, when the project knew it.
+    pub asset_duration: Option<Seconds>,
+    /// The asset's byte length, when it was readable.
+    pub asset_bytes: Option<u64>,
+    /// The transcript's content address.
+    pub transcript_hash: String,
 }
 
 /// Normalize one raw candidate. Returns `None` when it is unusable:
@@ -627,6 +650,9 @@ mod tests {
             prompt_hash: "0123456789abcdef".into(),
             asset: 7,
             asset_name: "cam_a.mp4".into(),
+            asset_duration: None,
+            asset_bytes: None,
+            transcript_hash: "t1-0000000000000000".into(),
             models: Models {
                 miner: "fixture".into(),
                 reviewer: "off".into(),

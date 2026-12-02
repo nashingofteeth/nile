@@ -108,7 +108,7 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
     let path = root.join("experts/clip/selections/selection.json");
     let selection: Value =
         serde_json::from_slice(&std::fs::read(&path).expect("the selection file")).expect("json");
-    assert_eq!(selection["schema"], "clip.selection/1");
+    assert_eq!(selection["schema"], "clip.selection/2");
     assert_eq!(selection["models"]["miner"], "fixture");
     assert_eq!(selection["models"]["reviewer"], "off");
     assert_eq!(selection["failed_chunks"], serde_json::json!([]));
@@ -187,6 +187,14 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
     assert_eq!(plan["candidate"]["start"], "0/1");
     assert_eq!(plan["candidate"]["end"], "5/1");
     assert_eq!(plan["candidate"]["rationale"], "the whole take");
+    assert!(
+        plan["brief"]
+            .as_str()
+            .expect("a brief")
+            .contains("mined selection"),
+        "the brief names the real provenance: {}",
+        plan["brief"]
+    );
 
     // `--no-selection` restores the deterministic run picker.
     let fallback = clipgen(
@@ -209,6 +217,106 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
     assert_ne!(
         fallback["candidate"]["rationale"], "the whole take",
         "the deterministic picker ran instead of the selection"
+    );
+
+    // A custom selection path is read when asked for, not silently ignored.
+    let custom = clipgen(
+        &[
+            "select",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--asset",
+            "cam_a.mp4",
+            "--miner",
+            "fixture",
+            "--miner-fixture",
+            mined.to_str().expect("utf-8"),
+            "--min-dur",
+            "2",
+            "--max-dur",
+            "6",
+            "--pad",
+            "0",
+            "--prompt",
+            "the best tip",
+            "--output",
+            "selections/custom.json",
+        ],
+        root,
+    );
+    assert!(
+        custom.status.success(),
+        "custom select: {}",
+        String::from_utf8_lossy(&custom.stderr)
+    );
+    let custom_plan = clipgen(
+        &[
+            "plan",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--selection",
+            "selections/custom.json",
+        ],
+        root,
+    );
+    assert!(
+        custom_plan.status.success(),
+        "custom plan: {}",
+        String::from_utf8_lossy(&custom_plan.stderr)
+    );
+
+    // A broken selection is a visible error, not a silent fallback.
+    std::fs::write(root.join("experts/clip/selections/bad.json"), b"{ not json")
+        .expect("write bad selection");
+    let bad = clipgen(
+        &[
+            "plan",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--selection",
+            "selections/bad.json",
+        ],
+        root,
+    );
+    assert!(!bad.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("parsing"),
+        "{}",
+        String::from_utf8_lossy(&bad.stderr)
+    );
+
+    // A selection from an older schema is refused instead of half-read.
+    let schema_path = root.join("experts/clip/selections/old-schema.json");
+    let bytes = std::fs::read(&path).expect("the selection file");
+    let text = String::from_utf8(bytes).expect("utf-8 selection");
+    std::fs::write(
+        &schema_path,
+        text.replace("clip.selection/2", "clip.selection/1"),
+    )
+    .expect("write old schema");
+    let old = clipgen(
+        &[
+            "plan",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--selection",
+            "selections/old-schema.json",
+        ],
+        root,
+    );
+    assert!(!old.status.success());
+    assert!(
+        String::from_utf8_lossy(&old.stderr).contains("unsupported"),
+        "{}",
+        String::from_utf8_lossy(&old.stderr)
     );
 
     // Plan-only tuning flags must not appear (and be silently ignored) on

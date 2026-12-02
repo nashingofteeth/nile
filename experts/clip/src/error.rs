@@ -42,8 +42,20 @@ pub enum Error {
     /// The selection exists but holds no single-span clip the planner can paste.
     #[error("the selection has no single-span clip; mine again or pass --no-selection")]
     NoSelectionCandidate,
+    /// The selection's window has no transcript words left after clamping.
+    #[error("the selected window has no transcript words; mine again or pass --no-selection")]
+    NoSelectionWords,
+    /// The selection names a transcript the project no longer stores.
+    #[error("the selection's transcript is not stored (re-run select)")]
+    MissingTranscript,
+    /// The selection file declares a schema this build does not read.
+    #[error("selection schema {found:?} is unsupported; re-run select")]
+    SelectionSchema {
+        /// The schema found in the file.
+        found: String,
+    },
     /// A selection names an asset that is not the pooled file it claims.
-    #[error("selection asset {name:?} is not pooled (the selection is stale; run select again)")]
+    #[error("selection asset {name:?} is not pooled, or changed since mining (re-run select)")]
     StaleSelection {
         /// The asset file name recorded by the selection.
         name: String,

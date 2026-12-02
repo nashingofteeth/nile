@@ -15,6 +15,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 
+/// How a candidate was chosen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CandidateSource {
+    /// The deterministic transcript-run picker (no model call).
+    #[default]
+    Deterministic,
+    /// A mined, human-reviewable selection.
+    Selection,
+}
+
 /// One chosen source window and the words that justify it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Candidate {
@@ -30,11 +41,14 @@ pub struct Candidate {
     pub end: Seconds,
     /// Words that form the run, in source order.
     pub words: Vec<Word>,
-    /// Deterministic rank: the run's word count. `start` then `asset` break
-    /// ties, so a score alone never decides between equal runs.
+    /// Rank metadata: the run's word count for the picker, the inverse rank
+    /// for a selection. `start` then `asset` break ties in the picker.
     pub score: u64,
     /// A short one-line explanation for the intent payload.
     pub rationale: String,
+    /// Whether the picker or a mined selection produced this candidate.
+    #[serde(default)]
+    pub source: CandidateSource,
 }
 
 impl Candidate {
@@ -81,8 +95,10 @@ pub struct SelectOptions {
     pub max_span: Seconds,
     /// Silent head/tail added around the chosen words.
     pub padding: Seconds,
-    /// Prefer `selections/selection.json` over the deterministic run picker.
+    /// Prefer a mined selection over the deterministic run picker.
     pub use_selection: bool,
+    /// Selection path relative to the workspace; `None` uses the default.
+    pub selection_path: Option<std::path::PathBuf>,
 }
 
 impl Default for SelectOptions {
@@ -92,6 +108,7 @@ impl Default for SelectOptions {
             max_span: Seconds::from_integer(4),
             padding: Seconds::new(1, 4),
             use_selection: true,
+            selection_path: None,
         }
     }
 }
@@ -167,6 +184,7 @@ pub fn rank_candidates(
                 format_seconds(&span)
             );
             let candidate = Candidate {
+                source: CandidateSource::Deterministic,
                 asset: asset.id,
                 asset_name: asset_name.clone(),
                 start,

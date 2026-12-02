@@ -39,8 +39,8 @@ pub use plan::{
 pub use seed::{SeedResult, TranscriptFixture, seed_transcript};
 pub use select::{DEFAULT_PROMPT, SelectRequest, pick_transcript, select_words};
 pub use selection::{
-    Constraints, SELECTION_SCHEMA, SelectedClip, SelectedMoment, Selection, finalize,
-    normalize_candidate,
+    Constraints, SELECTION_SCHEMA, SelectedClip, SelectedMoment, Selection, SelectionSource,
+    finalize, normalize_candidate,
 };
 pub use transcript::{
     Line, Silence, annotate_transcript, annotated, chunk_text, full_quote, quote_coverage,

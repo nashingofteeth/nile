@@ -6,7 +6,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use clip_expert::{
     Constraints, DEFAULT_PROMPT, FixtureMiner, Miner, OpencodeMiner, SelectOptions, SelectRequest,
-    Selection, TranscriptFixture, pick_transcript, select_words,
+    Selection, SelectionSource, TranscriptFixture, pick_transcript, select_words,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -131,18 +131,21 @@ struct Session {
 struct Common {
     #[command(flatten)]
     session: Session,
-    /// Longest gap inside one transcript run
+    /// Longest gap inside one transcript run (fallback only)
     #[arg(long, value_name = "TIME")]
     max_gap: Option<String>,
-    /// Longest candidate window before padding
+    /// Longest candidate window before padding (fallback only)
     #[arg(long, value_name = "TIME")]
     max_span: Option<String>,
-    /// Silent head/tail around the chosen words
+    /// Silent head/tail around the chosen words (fallback only)
     #[arg(long, value_name = "TIME")]
     padding: Option<String>,
-    /// Ignore `selections/selection.json` and use the deterministic picker
-    #[arg(long)]
+    /// Ignore a mined selection and use the deterministic picker
+    #[arg(long, conflicts_with = "selection")]
     no_selection: bool,
+    /// Selection path relative to the expert workspace
+    #[arg(long, value_name = "PATH")]
+    selection: Option<PathBuf>,
 }
 
 fn main() {
@@ -239,6 +242,7 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
         options.padding = time(value)?;
     }
     options.use_selection = !common.no_selection;
+    options.selection_path = common.selection.clone();
     Ok(options)
 }
 
@@ -257,12 +261,6 @@ fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> 
     let project = context.show()?;
     let transcripts = context.transcripts()?;
     let transcript = resolve_transcript(&project, &transcripts, command.asset.as_deref())?;
-    let duration = project
-        .media
-        .iter()
-        .find(|asset| asset.id == transcript.asset)
-        .and_then(|asset| asset.duration());
-
     let mut constraints = Constraints {
         max_clips: command.max_clips,
         composite: !command.no_composite,
@@ -288,21 +286,36 @@ fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> 
         chunk_overlap: command.chunk_overlap,
         miner_label: miner_label(&command),
         use_cache: !command.no_cache,
-        asset_duration: duration,
     };
 
-    let asset_name = project
+    let asset = project
         .media
         .iter()
         .find(|asset| asset.id == transcript.asset)
-        .and_then(|asset| asset.path.file_name())
-        .map(|name| name.to_string_lossy().into_owned())
         .ok_or_else(|| clip_expert::Error::MissingAsset(format!("#{}", transcript.asset)))?;
+    let asset_name = asset
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| clip_expert::Error::MissingAsset(asset.path.display().to_string()))?;
+    let asset_path = if asset.path.is_absolute() {
+        asset.path.clone()
+    } else {
+        context.project_root().join(&asset.path)
+    };
+    let source = SelectionSource {
+        asset: asset.id,
+        asset_name,
+        asset_duration: asset.duration(),
+        asset_bytes: std::fs::metadata(&asset_path)
+            .ok()
+            .map(|metadata| metadata.len()),
+        transcript_hash: transcript.hash(),
+    };
     let artifacts = context.artifacts().clone();
     let mut miner = build_miner(&command)?;
     let selection = select_words(
-        transcript.asset,
-        &asset_name,
+        &source,
         &transcript.words,
         &request,
         &mut *miner,
