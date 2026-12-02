@@ -43,6 +43,10 @@ relative path without `..`. `approval.skip_by` accepts only `human`/`policy`.
 `protocol.min` is checked against the server's `hello.protocol`, and every
 `requires` entry against `hello.methods`.
 
+A missing method is almost always an old `nile` binary. The refusal names the
+missing method and says to install the current nile or set `NILE_BIN` to it,
+so a stale `PATH` entry does not read as an expert bug.
+
 ## Kit API
 
 `nle-expert-kit` is the client side of the contract. It owns no engine and
@@ -134,6 +138,20 @@ revision. It enforces the same two-token CAS and approval gate, and its
 `approve` method stands in for the human the expert API cannot impersonate.
 Clones share state, so a test can keep a handle to bump the revision or
 approve while the context owns another.
+
+## Clip preflight
+
+`clip` derives a 9:16 sequence from the active sequence, so that sequence must
+already have a frame rate: a base clip or an explicit sequence fps. A project
+with pooled media but an empty, rate-less sequence is refused with
+`Error::NoBaseRate` ("the project sequence has no frame rate/base clip; add a
+base clip or set the sequence fps first"). `clip_expert::preflight` runs in
+`plan`/`propose` and again in `deliver`, before an intent can apply and fail
+inside the engine with "add a clip first".
+
+`clipgen seed` filters transcript words whose `end <= start` or that fall
+outside the asset (reporting the count), so a real ASR transcript's few invalid
+tokens do not sink an otherwise usable transcript.
 
 ## Course expert
 
