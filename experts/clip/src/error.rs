@@ -39,6 +39,15 @@ pub enum Error {
     /// The project holds no transcript to mine.
     #[error("no transcript is stored in the project's analysis state")]
     NoTranscript,
+    /// A stored transcript has no words the selection helpers can use.
+    #[error("the transcript has no usable words to mine")]
+    EmptyTranscript,
+    /// A model call or its answer failed.
+    #[error("{0}")]
+    Mining(String),
+    /// A model call did not finish before the deadline.
+    #[error("the miner did not finish within {0:?}")]
+    MinerTimeout(Duration),
     /// No transcript run produced a usable candidate.
     #[error("no transcript run covers a pooled video asset")]
     NoCandidate,

@@ -1,0 +1,190 @@
+//! `clipgen select` and the JSONL ingest path, on the checked-in fixture.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::Value;
+
+fn clipgen(args: &[&str], cwd: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .args(args)
+        .current_dir(cwd)
+        .env("NILE_BIN", common::nile_bin())
+        .output()
+        .expect("spawn clipgen")
+}
+
+fn manifest() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json")
+}
+
+#[test]
+fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
+    let show = common::Show::new();
+    let root = show.root();
+    let transcript = root.join("transcript.jsonl");
+    std::fs::write(
+        &transcript,
+        concat!(
+            r#"{"start":0.0,"end":1.0,"text":"This one","words":[{"w":" This","start":0.0,"end":0.5},{"w":" one","start":0.5,"end":1.0}]}"#,
+            "\n",
+            r#"{"start":1.0,"end":2.0,"text":"is the take.","words":[{"w":" is","start":1.0,"end":1.4},{"w":" the","start":1.4,"end":1.7},{"w":" take.","start":1.7,"end":2.0}]}"#,
+            "\n",
+            r#"{"start":2.0,"end":5.0,"text":"And this is the rest of the story.","words":[{"w":" And","start":2.0,"end":2.3},{"w":" this","start":2.3,"end":2.6},{"w":" is","start":2.6,"end":2.9},{"w":" the","start":2.9,"end":3.2},{"w":" rest","start":3.2,"end":3.6},{"w":" of","start":3.6,"end":3.8},{"w":" the","start":3.8,"end":4.1},{"w":" story.","start":4.1,"end":5.0}]}"#,
+            "\n",
+        ),
+    )
+    .expect("write transcript.jsonl");
+
+    let seed = clipgen(
+        &[
+            "seed",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--jsonl",
+            transcript.to_str().expect("utf-8"),
+            "--asset",
+            "cam_a.mp4",
+        ],
+        root,
+    );
+    assert!(
+        seed.status.success(),
+        "seed: {}",
+        String::from_utf8_lossy(&seed.stderr)
+    );
+
+    let mined = root.join("mined.json");
+    std::fs::write(
+        &mined,
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "chunks": [{
+                "clips": [{
+                    "start": 0,
+                    "end": 5,
+                    "reason": "the whole take"
+                }],
+                "model": "fixture"
+            }]
+        }))
+        .expect("json"),
+    )
+    .expect("write mined.json");
+
+    let select = clipgen(
+        &[
+            "select",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--asset",
+            "cam_a.mp4",
+            "--miner",
+            "fixture",
+            "--miner-fixture",
+            mined.to_str().expect("utf-8"),
+            "--min-dur",
+            "2",
+            "--max-dur",
+            "6",
+            "--pad",
+            "0",
+            "--prompt",
+            "the best tip",
+        ],
+        root,
+    );
+    assert!(
+        select.status.success(),
+        "select: {}",
+        String::from_utf8_lossy(&select.stderr)
+    );
+
+    let path = root.join("experts/clip/selections/selection.json");
+    let selection: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("the selection file")).expect("json");
+    assert_eq!(selection["schema"], "clip.selection/1");
+    assert_eq!(selection["models"]["miner"], "fixture");
+    assert_eq!(selection["models"]["reviewer"], "off");
+    assert_eq!(selection["failed_chunks"], serde_json::json!([]));
+    assert_eq!(selection["clips"].as_array().expect("clips").len(), 1);
+    assert_eq!(selection["clips"][0]["start"], "0/1");
+    assert_eq!(selection["clips"][0]["end"], "5/1");
+    assert_eq!(selection["clips"][0]["id"], "clip_01");
+    assert_eq!(
+        selection["clips"][0]["approved"],
+        Value::Bool(false),
+        "a selection is never pre-approved"
+    );
+
+    // A second run reuses the cached chunk reply; the fixture would still
+    // answer, so the visible proof is that the prior selection was preserved
+    // and a cache file exists.
+    let again = clipgen(
+        &[
+            "select",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--asset",
+            "cam_a.mp4",
+            "--miner",
+            "fixture",
+            "--miner-fixture",
+            mined.to_str().expect("utf-8"),
+            "--min-dur",
+            "2",
+            "--max-dur",
+            "6",
+            "--pad",
+            "0",
+            "--prompt",
+            "the best tip",
+        ],
+        root,
+    );
+    assert!(
+        again.status.success(),
+        "second select: {}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    assert!(
+        root.join("experts/clip/selections/selection.previous.json")
+            .is_file(),
+        "the previous selection was preserved"
+    );
+    assert!(
+        std::fs::read_dir(root.join("experts/clip/cache/select"))
+            .expect("cache dir")
+            .next()
+            .is_some(),
+        "the chunk reply was cached"
+    );
+
+    // Plan-only tuning flags must not appear (and be silently ignored) on
+    // commands that do not use the deterministic picker.
+    let rejected = clipgen(
+        &[
+            "seed",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--padding",
+            "2",
+        ],
+        root,
+    );
+    assert!(!rejected.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("--padding"),
+        "{}",
+        String::from_utf8_lossy(&rejected.stderr)
+    );
+}
