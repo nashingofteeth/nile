@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clip_expert::{Error, apply_approved, deliver, wait_for_job};
-use nle_core::IntentState;
 use nle_core::jobs::{JOB_VERSION, JobProgress, JobRecord, JobState};
+use nle_core::{Actor, Intent, IntentSequence, IntentState, Project, Seconds};
 use nle_expert_kit::{ContextError, ExpertContext, FakeNile};
 use nle_protocol::{
     Call, ClientError, Handler, Hello, INVALID_PARAMS, REVISION_CONFLICT, Reply, RevisionConflict,
@@ -148,6 +148,94 @@ fn an_existing_deliverable_refuses_before_the_intent_applies() {
         fake.stored(intent.id).expect("the stored intent").state,
         IntentState::Approved,
         "the refusal happened before apply left the intent applied"
+    );
+}
+
+/// A server whose project has two sequences: the active one and a separate
+/// derive source. `deliver` must preflight the intent's source, not the active
+/// sequence the session happens to show.
+struct TwoSequences {
+    project: Project,
+    intent: Intent,
+}
+
+impl TwoSequences {
+    fn new(active_fps: Option<Seconds>, source_fps: Option<Seconds>) -> Self {
+        let mut project = Project::new();
+        project.active_sequence_mut().fps = active_fps;
+        let source = project
+            .add_sequence("source", source_fps, None)
+            .expect("the source sequence");
+        let mut intent = Intent::proposed(
+            "clip".into(),
+            "0.1.0".into(),
+            Actor::Agent("clip/0.1.0".into()),
+            source,
+            "clip source".into(),
+            0,
+            true,
+        );
+        intent.id = 1;
+        intent.sequence_plan = Some(IntentSequence::Derive {
+            from: source,
+            name: "clip".into(),
+            video: None,
+            canvas: None,
+            fit: None,
+            fps: None,
+            preset: None,
+            force: false,
+        });
+        Self { project, intent }
+    }
+}
+
+impl Handler for TwoSequences {
+    fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
+        match call {
+            Call::Hello => Ok(Reply::Hello(Hello::new(0, 0, 1))),
+            Call::IntentGet { id } if *id == self.intent.id => {
+                Ok(Reply::Intent(self.intent.clone()))
+            }
+            Call::ProjectShow => Ok(Reply::Project(self.project.clone())),
+            // Reaching apply proves the preflight let this intent through.
+            Call::IntentApply { .. } => Err(RpcError::invalid_params("reached apply")),
+            other => Err(RpcError::method_not_found(other.method())),
+        }
+    }
+}
+
+#[test]
+fn deliver_refuses_a_rate_less_source_even_when_the_active_sequence_has_a_rate() {
+    let dir = tempfile::tempdir().expect("a temp workspace");
+    let handler = TwoSequences::new(Some(Seconds::from_integer(30)), None);
+    let mut context = ExpertContext::from_handler(common::manifest(), dir.path(), handler)
+        .expect("an in-process context");
+
+    let error = deliver(&mut context, 1, None, Duration::from_secs(1))
+        .expect_err("the intent's rate-less source must be refused");
+    assert!(
+        matches!(error, Error::NoBaseRate),
+        "the refusal happens before apply: {error:?}"
+    );
+}
+
+#[test]
+fn deliver_allows_a_rate_having_source_when_the_active_sequence_has_no_rate() {
+    let dir = tempfile::tempdir().expect("a temp workspace");
+    let handler = TwoSequences::new(None, Some(Seconds::from_integer(30)));
+    let mut context = ExpertContext::from_handler(common::manifest(), dir.path(), handler)
+        .expect("an in-process context");
+
+    let error = deliver(&mut context, 1, None, Duration::from_secs(1))
+        .expect_err("the fake applies no edit");
+    assert!(
+        !matches!(error, Error::NoBaseRate),
+        "the active sequence's rate is irrelevant to this intent: {error:?}"
+    );
+    assert!(
+        error.to_string().contains("reached apply"),
+        "the intent cleared preflight and reached apply: {error}"
     );
 }
 

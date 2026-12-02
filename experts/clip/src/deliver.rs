@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::candidate::Candidate;
 use crate::error::Error;
-use crate::plan::ClipPlan;
+use crate::plan::{ClipPlan, preflight_sequence};
 
 /// The report artifact's schema.
 pub const REPORT_SCHEMA: &str = "clip.report/1";
@@ -99,6 +99,16 @@ pub fn deliver(
     if std::fs::symlink_metadata(&output).is_ok() {
         return Err(Error::OutputExists(output));
     }
+
+    // An intent's export needs its source sequence's rate: a derive inherits
+    // `fps` from `sequence`, and a no-plan intent edits that sequence in
+    // place. `sequence` may not be the active one, so preflight the intent's
+    // sequence, not the session's. Without a rate the apply would land and the
+    // export would fail with the engine's "add a clip first"; refuse before
+    // the intent touches the project.
+    let intent = context.intent(intent_id)?;
+    let project = context.show()?;
+    preflight_sequence(&project, intent.sequence)?;
 
     let applied = apply_approved(context, intent_id)?;
     let sequences = context.sequences()?;

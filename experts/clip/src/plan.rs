@@ -58,9 +58,36 @@ pub struct PlanProposal {
     pub plan: ClipPlan,
 }
 
+/// Refuse `sequence` when it has no frame rate.
+///
+/// A derive inherits the source sequence's rate, and an in-place intent edits
+/// its target's grid, so the sequence an intent addresses must already have a
+/// rate or the eventual export fails with the engine's opaque "add a clip
+/// first". A pool paste does not define the sequence rate (only `nile add` or
+/// an explicit `sequence add --fps` does), so a base clip alone is not proof.
+pub fn preflight_sequence(project: &Project, sequence: u32) -> Result<(), Error> {
+    if project
+        .sequence(sequence)
+        .is_some_and(|sequence| sequence.fps.is_none())
+    {
+        return Err(Error::NoBaseRate);
+    }
+    Ok(())
+}
+
+/// Refuse a project whose active sequence has no frame rate.
+///
+/// `plan` and `propose` derive from the active sequence, so that is the one
+/// they must check. `deliver` instead checks the approved intent's own
+/// `sequence`: it may name a non-active source sequence.
+pub fn preflight(project: &Project) -> Result<(), Error> {
+    preflight_sequence(project, project.active_id())
+}
+
 /// Read the project and its transcripts, pick a candidate, and build a plan.
 pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<ClipPlan, Error> {
     let project = context.show()?;
+    preflight(&project)?;
     let transcripts = context.transcripts()?;
     let candidate = select_candidate(&project, &transcripts, options)?;
     build_plan(&project, candidate)
@@ -92,6 +119,7 @@ pub fn propose(
 /// also removes the same span from every other track; pasting the candidate
 /// leaves a short, self-contained deliverable.
 pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, Error> {
+    preflight(project)?;
     let asset = project
         .media
         .iter()
@@ -288,7 +316,9 @@ mod tests {
     use nle_core::media::{RawFormat, RawProbe, RawStream};
     use nle_core::{Asset, Project};
 
-    fn project_with_video() -> Project {
+    /// An empty project with one video track and a pasted base clip, but no
+    /// sequence rate: the engine's paste path does not fill it.
+    fn project_with_pasted_clip() -> Project {
         let mut project = Project::new();
         project.media.push(Asset {
             id: 1,
@@ -320,6 +350,38 @@ mod tests {
             document.apply(paste, 0).expect("apply the base clip");
             document.project().clone()
         };
+        project
+    }
+
+    fn project_with_video() -> Project {
+        let mut project = project_with_pasted_clip();
+        // `nile add` (not the raw paste above) sets the sequence rate from the
+        // first clip via `Document::set_sequence`. Pin it so this helper models
+        // an imported base clip, not a pasted one.
+        project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
+        project
+    }
+
+    fn project_with_pool_only() -> Project {
+        let mut project = Project::new();
+        project.media.push(Asset {
+            id: 1,
+            path: "cam_a.mp4".into(),
+            probe: RawProbe {
+                streams: vec![RawStream {
+                    index: 0,
+                    codec_type: Some("video".into()),
+                    width: Some(320),
+                    height: Some(240),
+                    r_frame_rate: Some("30/1".into()),
+                    ..RawStream::default()
+                }],
+                format: RawFormat {
+                    duration: Some("6".into()),
+                    ..RawFormat::default()
+                },
+            },
+        });
         project
     }
 
@@ -387,6 +449,48 @@ mod tests {
                 kind: TrackKind::Video
             }
         ));
+    }
+
+    #[test]
+    fn a_pooled_asset_on_an_empty_sequence_is_refused_before_planning() {
+        // The Carnation failure: media is pooled, but the active sequence has
+        // no base clip and no explicit fps. Its rate is `None`, so a derive
+        // inherits `None` and the export dies with "add a clip first".
+        let project = project_with_pool_only();
+        assert!(project.fps.is_none(), "the fixture starts without a rate");
+        let error = build_plan(&project, candidate()).expect_err("no base rate");
+        assert!(matches!(error, Error::NoBaseRate), "{error:?}");
+        assert!(
+            error.to_string().contains("set its fps explicitly"),
+            "the refusal tells the human how to fix it: {error}"
+        );
+    }
+
+    #[test]
+    fn a_pool_pasted_clip_does_not_set_the_sequence_rate() {
+        // The engine's paste path inserts segments only; the rate comes from
+        // `nile add`/an explicit sequence fps. Pin that choice: a pasted base
+        // clip still needs the human to set the rate, so the refusal names it.
+        let project = project_with_pasted_clip();
+        assert!(
+            project.active_sequence().fps.is_none(),
+            "a raw paste must not define the rate"
+        );
+        let error = build_plan(&project, candidate()).expect_err("no base rate");
+        assert!(matches!(error, Error::NoBaseRate), "{error:?}");
+        assert!(
+            error.to_string().contains("set its fps explicitly"),
+            "the refusal says the pasted clip is not enough: {error}"
+        );
+    }
+
+    #[test]
+    fn a_base_clip_supplies_the_rate_the_plan_derives_from() {
+        let project = project_with_video();
+        assert_eq!(project.fps, Some(Seconds::from_integer(30)));
+        let plan = build_plan(&project, candidate()).expect("a base clip is plan-able");
+        assert_eq!(plan.target_sequence, project.active_id());
+        assert!(matches!(plan.sequence_plan, IntentSequence::Derive { .. }));
     }
 
     #[test]
