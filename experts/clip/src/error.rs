@@ -39,6 +39,33 @@ pub enum Error {
     /// The project holds no transcript to mine.
     #[error("no transcript is stored in the project's analysis state")]
     NoTranscript,
+    /// The selection exists but holds no single-span clip the planner can paste.
+    #[error("the selection has no single-span clip; mine again or pass --no-selection")]
+    NoSelectionCandidate,
+    /// The selection's window has no transcript words left after clamping.
+    #[error("the selected window has no transcript words; mine again or pass --no-selection")]
+    NoSelectionWords,
+    /// The selection names a transcript the project no longer stores.
+    #[error("the selection's transcript is not stored (re-run select)")]
+    MissingTranscript,
+    /// The selection file declares a schema this build does not read.
+    #[error("selection schema {found:?} is unsupported; re-run select")]
+    SelectionSchema {
+        /// The schema found in the file.
+        found: String,
+    },
+    /// An explicit `--selection` path does not exist.
+    #[error("selection {path}: no such file (use --no-selection for the picker)")]
+    MissingSelection {
+        /// The path the caller asked for.
+        path: std::path::PathBuf,
+    },
+    /// A selection names an asset that is not the pooled file it claims.
+    #[error("selection asset {name:?} is not pooled, or changed since mining (re-run select)")]
+    StaleSelection {
+        /// The asset file name recorded by the selection.
+        name: String,
+    },
     /// A stored transcript has no words the selection helpers can use.
     #[error("the transcript has no usable words to mine")]
     EmptyTranscript,

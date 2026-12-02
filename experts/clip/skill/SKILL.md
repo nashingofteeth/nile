@@ -12,8 +12,10 @@ for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
   sentence edges and a phrase-boundary end, gate by duration and its own quote,
   drop overlaps, cap, and write `selections/selection.json`. Chunk replies are
   cached under `cache/select/`; a failed chunk is reported in `failed_chunks`.
-  The selection is never pre-approved and `plan`/`propose` do not read it yet.
-- **Deterministic fallback** (`clipgen plan`/`propose`): read the stored
+  The selection is never pre-approved; `plan`/`propose` read its first
+  single-span clip, refuse changed media metadata/transcript or a
+  composite-only selection, and clamp the window to the asset.
+- **Deterministic fallback** (`clipgen plan`/`propose --no-selection`): read the stored
   transcripts, group words into contiguous runs, and pick the longest run
   (ties: earlier start, lower asset id). Pad the run and clamp it to the pooled
   media; a window shorter than one whole frame on the target sequence is
@@ -66,9 +68,10 @@ clipgen seed --project . --jsonl /show/.clipgen/transcript.jsonl --asset cam_a.m
 # 3. Mine a reviewable selection (model call; records nothing in the project).
 clipgen select --project . --asset cam_a.mp4 --prompt "best self-contained tips"
 
-# 4. Propose; the expert only proposes. (Deterministic fallback until the
-#    planner reads selection.json.)
+# 4. Propose; the expert only proposes. It plans from the selection above.
 clipgen propose --project .
+#    Add --selection PATH for a non-default selection, or --no-selection to
+#    use the deterministic run picker instead.
 
 # 5. Human gate (separate command, separate process).
 nile --project nile.json intent approve 1
@@ -91,14 +94,13 @@ set `NILE_BIN` to it. `clipgen deliver` puts its output and report under
 
 ## Reading the report
 
-`reports/intent-<id>.json` (`clip.report/1`) carries the candidate, the
+`reports/intent-<id>.json` (`clip.report/2`) carries the candidate, the
 intent's base revision, the durable job record (snapshot revision, output and
 report paths), and the full `CheckReport`. A failed check is still written:
 the report is evidence, not a gate that hides bad renders.
 
 ## Next slices
 
-Add the cloud review pass, make `propose` plan from `selection.json`, port the
-crop/angle planners and CV evidence, and carry case state (`open`/`addressed`/
-`unresolved`/`dismissed`) over the same kit stores. Keep approval outside the
-expert.
+Add the cloud review pass, port the crop/angle planners and CV evidence, and
+carry case state (`open`/`addressed`/`unresolved`/`dismissed`) over the same kit
+stores. Keep approval outside the expert.
