@@ -687,9 +687,10 @@ let intent = context.propose(draft)?;
 let preview = context.preview_intent(intent.id)?;
 ```
 
-The context exposes propose, list/get, preview and apply only. There is no
-approve/skip/reject method: a person still approves in nile, and the server
-refuses apply otherwise. `ArtifactStore` writes content-fingerprinted files
+The context's intent surface is propose, list/get, preview and apply only.
+There is no approve/skip/reject method: a person still approves in nile, and
+the server refuses apply otherwise. Typed project/analysis/check/job/undo
+wrappers are separate and never apply an intent. `ArtifactStore` writes content-fingerprinted files
 atomically under the workspace; `CaseStore` keeps one JSON case per id under
 `cases/`; `FakeNile` is the in-process test seam. Details:
 [docs/experts.md](docs/experts.md).

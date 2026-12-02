@@ -32,8 +32,9 @@ Read before touching `crates/nle-core/src/atem.rs`, `crates/nle-cli/src/cmd/impo
   beside the log), `--media` (path then basename), the clipgen manifest ISO
   for `(cam, part)`. A missing camera file is fatal and names the source.
   Program graphics/stills have no timeline model here: a closed span becomes a
-  timed gap with a warning, and an open tail closes from the manifest/media part
-  length (or is skipped with a warning when no length is known).
+  timed gap with a warning, and an open tail closes from the program part
+  length in the manifest (or is skipped with a warning when unknown). The
+  media-length fallback applies to camera tails only.
 - **`--manifest` is optional** (`<log dir>/.clipgen/manifest.json` is picked
   up too): it supplies `timelineFps`, ISOs, and part durations for the
   no-off-air fallback. Without it, `--fps` is required and a probed media
