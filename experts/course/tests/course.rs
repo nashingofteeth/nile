@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use course::fixture::{fixture, long_mic_fixture, renamed_iso_fixture, same_name_fixture, words};
+use course::fixture::{
+    fixture, long_mic_fixture, long_mic_without_shape_fixture, renamed_iso_fixture,
+    same_name_fixture, words,
+};
 
 use course_expert::plan::PickupKind;
 use course_expert::{
@@ -16,7 +19,7 @@ use course_expert::{
     add_transcript, build_inventory, run_plan,
 };
 use nle_core::Seconds;
-use nle_core::analysis::MAX_SAMPLE_BYTES;
+use nle_core::analysis::{MAX_SAMPLE_BYTES, samples_in};
 
 #[test]
 fn manifest_is_valid_and_declares_a_read_only_project() {
@@ -102,17 +105,32 @@ fn a_long_mic_is_split_into_sampler_sized_windows_and_aggregated() {
     let mic = &inventory.shoots[0].mics[0];
 
     let calls = &fixture.fake.audio_calls;
-    assert!(
-        calls.len() > 1,
-        "a 46-minute stereo mic needs more than one request: {calls:?}"
-    );
+    let rate = 96_000;
+    let channels = 2;
     let total = Seconds::from_integer(2760);
+    let max_samples = MAX_SAMPLE_BYTES / (channels * 2);
+    let total_samples = samples_in(total, rate);
+    let mut remaining = total_samples;
+    let mut expected = Vec::new();
+    while remaining > 0 {
+        let samples = max_samples.min(remaining);
+        expected.push(Seconds::new(samples as i64, i64::from(rate)));
+        remaining -= samples;
+    }
+    assert_eq!(
+        expected.len(),
+        4,
+        "96 kHz stereo must split differently from the 48 kHz mono fallback"
+    );
+    assert_eq!(calls.len(), expected.len(), "{calls:?}");
+
     let mut cursor = Seconds::from_integer(0);
-    for call in calls {
+    for (call, duration) in calls.iter().zip(&expected) {
         assert_eq!(call.asset, mic.parts[0].asset);
         assert_eq!(call.start, cursor, "windows are contiguous");
-        let samples = (call.duration * Seconds::from_integer(48_000)).to_integer();
-        let bytes = (samples as u64) * 2 * 2;
+        assert_eq!(call.duration, *duration, "sampler-sized window");
+        let samples = samples_in(call.duration, rate);
+        let bytes = samples * channels * 2;
         assert!(
             bytes <= MAX_SAMPLE_BYTES,
             "{} bytes exceeds the sampler cap for {:?}",
@@ -126,8 +144,34 @@ fn a_long_mic_is_split_into_sampler_sized_windows_and_aggregated() {
     // Each reply counts 10 healthy windows except the one covering 1500 s.
     assert_eq!(mic.health.windows, calls.len() as u64 * 10 + 1);
     assert_eq!(mic.health.peak_milli, 1_000_000);
+    assert_eq!(mic.health.rms_milli, 620_000);
     assert_eq!(mic.health.clipped_windows, 1);
     assert_eq!(mic.health.status, AudioStatus::Clipped);
+}
+
+#[test]
+fn a_long_mic_without_a_probed_shape_uses_the_sampler_fallback() {
+    let mut fixture = long_mic_without_shape_fixture();
+    let inventory = build_inventory(&mut fixture.fake, &fixture.options).unwrap();
+    let calls = &fixture.fake.audio_calls;
+    let total = Seconds::from_integer(2760);
+
+    assert_eq!(calls.len(), 1, "48 kHz mono fits one request: {calls:?}");
+    assert_eq!(calls[0].start, Seconds::from_integer(0));
+    assert_eq!(calls[0].duration, total);
+    assert!(
+        samples_in(total, 48_000) * 2 <= MAX_SAMPLE_BYTES,
+        "the 48 kHz mono fallback fits"
+    );
+    assert!(
+        samples_in(total, 48_000) * 2 * 2 > MAX_SAMPLE_BYTES,
+        "a stereo read would have split, so the fallback is mono"
+    );
+    assert!(
+        samples_in(total, 96_000) * 2 > MAX_SAMPLE_BYTES,
+        "the probed rate would have split, so the fallback is 48 kHz"
+    );
+    assert_eq!(inventory.shoots[0].mics[0].health.peak_milli, 1_000_000);
 }
 
 #[test]
