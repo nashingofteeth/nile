@@ -1,0 +1,21 @@
+{
+  "schema": "nile.expert/1",
+  "name": "template",
+  "version": "0.1.0",
+  "description": "Copyable expert skeleton",
+  "entrypoints": { "cli": "template", "skill": "skill/SKILL.md" },
+  "protocol": { "min": 5, "requires": ["action.*", "analysis.*", "job.*"] },
+  "permissions": {
+    "project": "read-write",
+    "analysis": "read-write",
+    "render": true,
+    "network": [],
+    "state": "experts/template"
+  },
+  "inputs": ["brief", "project"],
+  "outputs": ["intents", "artifacts", "reports"],
+  "models": {},
+  "approval": { "default": "required", "skippable": true, "skip_by": ["human", "policy"] },
+  "acceptance": ["tests/"],
+  "tests": ["cargo test -p template-expert"]
+}

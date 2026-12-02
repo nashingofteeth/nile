@@ -10,7 +10,9 @@ derived-sequence regeneration, ATEM switcher-log import, protocol analysis
 methods, external analysis products, `nile frames` evidence and optional
 crop-keyframe easing shipped.** **Expert foundation: manifests/capability
 checks, intents/approval, the expert-kit client, a clip vertical and a
-read-only course review are on the integration branch.** **Clipgen port is tabled** for the other-device
+read-only course review are merged.** Follow-ups merged too: ATEM graphics
+tails, long-mic chunking, invalid-ASR filtering, clip preflight and
+fps-on-paste. Full clip/course ports remain. **Clipgen port is tabled** for the other-device
 handoff; see `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
 how-to. Keep it in sync as milestones land.
