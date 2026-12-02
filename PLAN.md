@@ -13,8 +13,8 @@ checks, intents/approval, the expert-kit client, a clip vertical and a
 read-only course review are merged.** Follow-ups merged too: ATEM graphics
 tails, long-mic chunking, invalid-ASR filtering, clip preflight and
 fps-on-paste; clip mining/selection with the `opencode run` miner, chunk cache,
-JSONL transcript ingest and selection-driven `plan`/`propose`/`deliver` are in;
-the reviewer pass, crop/angle planners and feedback cases remain. Full clip/course ports remain.
+JSONL transcript ingest, selection-driven `plan`/`propose`/`deliver` and the
+reviewer pass are in; crop/angle planners and feedback cases remain. Full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
