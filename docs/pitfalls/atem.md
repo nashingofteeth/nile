@@ -24,6 +24,7 @@ Read before touching `crates/nle-core/src/atem.rs`, `crates/nle-cli/src/cmd/impo
   a different `source` is a cut; `onAir: false` ends the part. A part with no
   off-air marker falls back to its media/manifest length. The run-in before
   the first logged change is backfilled with the first observed source.
+- **Open tails.** Camera tails close from `manifest_part_frames` (ISO → program part → program) or the probed media length; a program graphic has no camera file, so it closes from the program table only (`manifest_program_frames`). The course summary uses the same split.
 - **Parts concatenate on one show timeline.** Clip source times are
   part-local (`master − part start`), so a later part starts at 0 in its own
   file. The wall-clock gap while the recorder was stopped is not a timeline

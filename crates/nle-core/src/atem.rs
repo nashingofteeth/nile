@@ -156,18 +156,17 @@ pub fn parse_part(file: &str) -> Option<u32> {
 /// program-graphic tail, where no camera file exists.
 pub fn manifest_program_frames(manifest: Option<&Value>, part: u32, fps: Seconds) -> Option<i64> {
     let manifest = manifest?;
-    let seconds = manifest
-        .get("program")?
-        .get("parts")?
-        .as_array()?
-        .iter()
-        .find(|p| p.get("part").and_then(Value::as_u64) == Some(part as u64))
-        .and_then(|p| p.get("duration"))
-        .or_else(|| {
-            (part == 1)
-                .then(|| manifest.get("program")?.get("duration"))
-                .flatten()
-        })?;
+    let program = manifest.get("program")?;
+    let seconds = program
+        .get("parts")
+        .and_then(Value::as_array)
+        .and_then(|parts| {
+            parts
+                .iter()
+                .find(|p| p.get("part").and_then(Value::as_u64) == Some(part as u64))
+                .and_then(|p| p.get("duration"))
+        })
+        .or_else(|| (part == 1).then(|| program.get("duration")).flatten())?;
     let text = match seconds {
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
@@ -686,4 +685,12 @@ mod tests {
         let log = parse_log(&text, rate).unwrap();
         assert_eq!(log.sessions[0].end, Some(1500));
     }
+}
+
+#[test]
+fn a_program_table_falls_back_to_the_whole_program() {
+    let fps = Seconds::from_integer(30);
+    let manifest = serde_json::json!({"program": {"duration": 3}});
+    assert_eq!(manifest_program_frames(Some(&manifest), 1, fps), Some(90));
+    assert_eq!(manifest_program_frames(Some(&manifest), 2, fps), None);
 }
