@@ -79,7 +79,7 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         intent.payload["candidate"]["words"][0]["text"],
         Value::String("second".into())
     );
-    assert_eq!(intent.payload["schema"], "clip.plan/1");
+    assert_eq!(intent.payload["schema"], "clip.plan/2");
     let intent_id = intent.id;
     drop(context);
 
@@ -132,7 +132,7 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     let report_file = workspace.join(&delivery.artifact.path);
     let report: Value = serde_json::from_slice(&std::fs::read(&report_file).expect("read report"))
         .expect("parse report");
-    assert_eq!(report["schema"], "clip.report/1");
+    assert_eq!(report["schema"], "clip.report/2");
     assert_eq!(report["intent"], intent_id);
     assert_eq!(report["candidate"]["words"][0]["text"], "second");
     assert_eq!(
