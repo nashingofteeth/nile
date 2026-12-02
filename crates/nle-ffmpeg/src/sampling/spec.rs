@@ -9,9 +9,10 @@ use std::hash::Hash;
 use std::path::PathBuf;
 
 use nle_core::Seconds;
+use nle_core::analysis::{MAX_SAMPLE_BYTES, samples_in};
 use nle_core::frames_to_seconds;
 
-use super::{MAX_INDEX_FRAMES, MAX_SAMPLE_BYTES, MAX_SAMPLE_FRAMES, SampleError};
+use super::{MAX_INDEX_FRAMES, MAX_SAMPLE_FRAMES, SampleError};
 
 /// How a frame request picks frames. A grid is a fresh sampling clock; index
 /// requests name the source's own frames so a caller can ask "frame 137" and
@@ -238,19 +239,6 @@ pub struct AudioSpec {
     pub sample_rate: u32,
     /// Output channel count; the payload is interleaved.
     pub channels: u16,
-}
-
-/// `floor(duration × sample_rate)` in exact integers, the one definition of an
-/// audio sample count. The sampler, the CLI's `--window` conversion and the
-/// sidecar request all cross-check counts against it, so they cannot disagree
-/// by a rounding rule.
-pub fn samples_in(duration: Seconds, sample_rate: u32) -> u64 {
-    let numerator = i128::from(*duration.numer()) * i128::from(sample_rate);
-    let denominator = i128::from(*duration.denom());
-    if numerator <= 0 || denominator <= 0 {
-        return 0;
-    }
-    (numerator / denominator).min(u64::MAX as i128) as u64
 }
 
 impl AudioSpec {

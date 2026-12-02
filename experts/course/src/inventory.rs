@@ -13,7 +13,7 @@ use crate::model::{
     MicInventory, PartInventory, Role, ShootInventory, Span, SyncNote, TranscriptCoverage,
     transcript_gap,
 };
-use crate::nile::CourseNile;
+use crate::nile::{CourseNile, audio_windows};
 use crate::switcher;
 use crate::transcript::best_transcript;
 
@@ -165,12 +165,14 @@ fn probe_map(project: &Project, media: &MediaList) -> BTreeMap<u32, AssetInvento
                     height: asset.height,
                     fps: asset.fps,
                     audio: asset.audio,
+                    sample_rate: None,
+                    channels: None,
                 },
             )
         })
         .collect();
     for asset in &project.media {
-        probes.entry(asset.id).or_insert_with(|| AssetInventory {
+        let info = probes.entry(asset.id).or_insert_with(|| AssetInventory {
             id: asset.id,
             path: asset.path.display().to_string(),
             duration: asset.probe.duration(),
@@ -178,7 +180,24 @@ fn probe_map(project: &Project, media: &MediaList) -> BTreeMap<u32, AssetInvento
             height: asset.probe.size().map(|size| size.1),
             fps: asset.probe.fps(),
             audio: asset.probe.has_audio(),
+            sample_rate: None,
+            channels: None,
         });
+        // `media.list` reports the pool but not the audio stream's shape; the
+        // project's embedded probe does. The server falls back the same way
+        // (48 kHz mono) when a field is absent, so the expert's window math
+        // and the sampler's request agree.
+        if let Some(audio) = asset.probe.audio() {
+            info.sample_rate = audio
+                .sample_rate
+                .as_deref()
+                .and_then(|rate| rate.parse::<u32>().ok())
+                .filter(|rate| *rate > 0);
+            info.channels = audio
+                .channels
+                .and_then(|channels| u16::try_from(channels).ok())
+                .filter(|channels| *channels > 0);
+        }
     }
     probes
 }
@@ -291,8 +310,16 @@ fn mic_health(
         if !part.asset_info.audio {
             continue;
         }
-        if let Some(health) = nile.audio_health(part.asset)? {
-            healths.push(health);
+        // A real mic can be far longer than one packed sample: ask for
+        // sampler-sized windows and fold their per-window levels. The fallback
+        // rate/channels match the server's own (48 kHz mono).
+        let total = part.asset_info.duration.unwrap_or(part.duration);
+        let sample_rate = part.asset_info.sample_rate.unwrap_or(48_000);
+        let channels = part.asset_info.channels.unwrap_or(1);
+        for (start, duration) in audio_windows(total, sample_rate, channels) {
+            if let Some(health) = nile.audio_health(part.asset, start, duration)? {
+                healths.push(health);
+            }
         }
     }
     if healths.is_empty() {

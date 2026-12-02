@@ -141,6 +141,10 @@ pub struct AssetInventory {
     pub fps: Option<Seconds>,
     /// Whether an audio stream exists.
     pub audio: bool,
+    /// Probed audio sample rate, when the file has audio.
+    pub sample_rate: Option<u32>,
+    /// Probed audio channel count, when the file has audio.
+    pub channels: Option<u16>,
 }
 
 /// One part of a logical group.
