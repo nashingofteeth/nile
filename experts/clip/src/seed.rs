@@ -59,9 +59,28 @@ pub fn seed_transcript(
         .iter()
         .find(|asset| asset.path.file_name() == Some(wanted))
         .ok_or_else(|| Error::MissingAsset(fixture.asset.clone()))?;
-    let hash = context.add_transcript(asset.id, fixture.words.clone())?;
-    Ok(SeedResult {
-        hash,
-        asset: asset.id,
-    })
+    let id = asset.id;
+    let duration = asset.probe.duration();
+    // Real ASR output contains a few inverted or out-of-range words; nile
+    // rightly refuses them. Drop them here with a count so one bad token does
+    // not sink an otherwise usable transcript.
+    let before = fixture.words.len();
+    let words: Vec<Word> = fixture
+        .words
+        .iter()
+        .filter(|word| {
+            word.end > word.start
+                && word.start >= nle_core::Seconds::from_integer(0)
+                && duration.is_none_or(|end| word.end <= end)
+        })
+        .cloned()
+        .collect();
+    let dropped = before - words.len();
+    if dropped > 0 {
+        eprintln!(
+            "warning: dropped {dropped} transcript word(s) outside their asset or with end <= start"
+        );
+    }
+    let hash = context.add_transcript(id, words)?;
+    Ok(SeedResult { hash, asset: id })
 }
