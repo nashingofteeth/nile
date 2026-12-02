@@ -20,6 +20,29 @@ fn an_audio_request_over_the_cap_is_refused_before_ffmpeg_runs() {
     assert!(!cache.root().exists());
 }
 
+/// The cap is a ceiling, not a strict bound: a request whose packed payload
+/// lands exactly on `MAX_SAMPLE_BYTES` stays legal; one sample more is refused.
+#[test]
+fn audio_request_at_exactly_the_cap_is_not_too_large() {
+    let samples = MAX_SAMPLE_BYTES / 4; // interleaved s16 stereo
+    let spec = AudioSpec {
+        source: PathBuf::from("exact.wav"),
+        start: Seconds::from_integer(0),
+        duration: Seconds::new(samples as i64, 48_000),
+        sample_rate: 48_000,
+        channels: 2,
+    };
+    assert_eq!(spec.sample_count() * 4, MAX_SAMPLE_BYTES);
+    assert!(spec.validate().is_ok(), "the cap itself is legal");
+
+    let over = AudioSpec {
+        duration: Seconds::new(samples as i64 + 1, 48_000),
+        ..spec
+    };
+    let error = over.validate().unwrap_err();
+    assert!(matches!(error, SampleError::TooLarge { .. }), "{error:?}");
+}
+
 #[test]
 fn audio_is_sampled_and_cached_without_the_source() {
     let dir = tempfile::tempdir().unwrap();

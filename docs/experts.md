@@ -150,10 +150,14 @@ lifecycle.
   frame evidence from `nile frames` (a camera is dead when every sampled frame
   is near-black), audio levels, and a switcher summary built from
   `nle_core::atem`.
-- Mic health covers the whole asset. A source too large for one packed
-  `analysis.audio` request is split into contiguous windows sized from
-  `nle_core::analysis::MAX_SAMPLE_BYTES` and the asset's own rate/channels, and
-  the per-window levels are folded into one health answer.
+- Mic health covers each part's whole known range: the probed asset duration,
+  or the group part's duration when the probe omits one. A source too large
+  for one packed `analysis.audio` request is split into contiguous windows
+  sized from `nle_core::analysis::MAX_SAMPLE_BYTES` and the asset's own
+  rate/channels — the sampler's 48 kHz mono fallback when the probe omits
+  either — and the per-window levels are folded into one health answer. The
+  long-mic fixtures pin 96 kHz stereo (four windows) and the no-shape fallback
+  (one).
 - Transcripts are per mic part and go through `analysis.add`; the planner
   reads them back through `analysis.list`/`get`.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,

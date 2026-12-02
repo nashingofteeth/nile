@@ -237,10 +237,22 @@ pub fn same_name_fixture() -> Fixture {
     }
 }
 
-/// A 46-minute mic at 48 kHz stereo. No media bytes exist: the nile fake only
-/// records the `analysis.audio` windows the inventory asks for, so the test can
-/// prove the long source is split without a huge fixture file.
+/// A 46-minute mic at 96 kHz stereo, deliberately *not* the 48 kHz mono
+/// fallback: the window count proves the expert reads the probed shape. No
+/// media bytes exist: the nile fake only records the `analysis.audio` windows
+/// the inventory asks for, so the test can prove the long source is split
+/// without a huge fixture file.
 pub fn long_mic_fixture() -> Fixture {
+    long_mic_with_shape(Some(("96000", 2)))
+}
+
+/// The same 46-minute mic with a probe that omits rate and channels, so the
+/// inventory must fall back to the sampler's 48 kHz mono shape (one window).
+pub fn long_mic_without_shape_fixture() -> Fixture {
+    long_mic_with_shape(None)
+}
+
+fn long_mic_with_shape(shape: Option<(&str, u32)>) -> Fixture {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path();
     let nile_json = b"{\"fixture\":\"not a real project\"}\n".to_vec();
@@ -251,7 +263,7 @@ pub fn long_mic_fixture() -> Fixture {
 
     let mut project = Project::new();
     project.revision = 3;
-    let (mic, _) = add(&mut project, root, "long_mic.wav", false, true, "2760");
+    let (mic, _) = add_audio(&mut project, root, "long_mic.wav", "2760", shape);
     group(&mut project, "S1/MIC 1", vec![part(mic, 0, 2760)]);
     let mut fake = FakeCourse::new(project, BTreeMap::new());
     fake.audio_window = Some(long_mic_window);
@@ -348,6 +360,38 @@ fn add(
         .add_asset(path.clone(), probe(video, audio, duration))
         .unwrap()
         .0;
+    (id, path)
+}
+
+/// Add an audio-only asset with an explicit probed stream shape; `None` leaves
+/// the stream field absent, as a probe that could not read it would.
+fn add_audio(
+    project: &mut Project,
+    root: &Path,
+    name: &str,
+    duration: &str,
+    shape: Option<(&str, u32)>,
+) -> (u32, PathBuf) {
+    let path = root.join(name);
+    std::fs::write(&path, b"fixture").unwrap();
+    let (sample_rate, channels) = shape.map_or((None, None), |(rate, channels)| {
+        (Some(rate.to_string()), Some(channels))
+    });
+    let probe = RawProbe {
+        streams: vec![RawStream {
+            index: 0,
+            codec_type: Some("audio".into()),
+            codec_name: Some("pcm_s16le".into()),
+            sample_rate,
+            channels,
+            ..Default::default()
+        }],
+        format: RawFormat {
+            duration: Some(duration.into()),
+            ..Default::default()
+        },
+    };
+    let id = project.add_asset(path.clone(), probe).unwrap().0;
     (id, path)
 }
 
