@@ -23,6 +23,7 @@ use nle_expert_kit::{ArtifactStore, fingerprint};
 
 use crate::error::Error;
 use crate::miner::{MineReply, MineRequest, Miner};
+use crate::review::{ReviewOptions, Reviewer, review_candidates};
 use crate::selection::{
     Constraints, Models, SELECTION_SCHEMA, SelectedClip, Selection, SelectionSource, finalize,
     normalize_candidate,
@@ -47,7 +48,9 @@ pub struct SelectRequest {
     pub chunk_overlap: usize,
     /// Miner configuration folded into the cache key.
     pub miner_label: String,
-    /// Whether to reuse a cached chunk reply.
+    /// Reviewer configuration folded into the review cache key.
+    pub reviewer_label: String,
+    /// Whether to reuse a cached chunk or review reply.
     pub use_cache: bool,
 }
 
@@ -60,6 +63,7 @@ impl Default for SelectRequest {
             chunk_size: 10_000,
             chunk_overlap: 600,
             miner_label: "opencode".into(),
+            reviewer_label: "opencode".into(),
             use_cache: true,
         }
     }
@@ -74,6 +78,7 @@ pub fn select_words(
     words: &[Word],
     request: &SelectRequest,
     miner: &mut dyn Miner,
+    reviewer: Option<&mut dyn Reviewer>,
     cache: Option<&ArtifactStore>,
 ) -> Result<Selection, Error> {
     if request.prompt.trim().is_empty() {
@@ -162,6 +167,49 @@ pub fn select_words(
         )));
     }
 
+    let mut review_model = "off".to_string();
+    let mut review_note = None;
+    let mut review_error = None;
+    if let Some(reviewer) = reviewer {
+        let options = ReviewOptions {
+            prompt: &request.prompt,
+            directives: &request.directives,
+            max_clips: request.constraints.max_clips,
+        };
+        match review_candidates(
+            normalized.clone(),
+            &lines,
+            &options,
+            reviewer,
+            cache,
+            request.use_cache,
+            &request.reviewer_label,
+        ) {
+            Ok(reviewed) => {
+                normalized = reviewed.clips;
+                if reviewed.reviewed {
+                    review_model = reviewed.model;
+                    review_note = Some(reviewed.note);
+                    if let Some(value) = reviewed.cost {
+                        cost += value;
+                        cost_seen = true;
+                    }
+                    if let Some(value) = reviewed.tokens {
+                        tokens += value;
+                        token_seen = true;
+                    }
+                } else {
+                    review_model = "off".into();
+                }
+            }
+            Err(error) => {
+                // Keep the unreviewed pool; the failure is visible in the file.
+                review_error = Some(error.to_string());
+                review_model = "error".into();
+            }
+        }
+    }
+
     let mut selection = Selection {
         schema: SELECTION_SCHEMA.into(),
         prompt: request.prompt.clone(),
@@ -178,10 +226,12 @@ pub fn select_words(
             } else {
                 model
             },
-            reviewer: "off".into(),
+            reviewer: review_model,
         },
         cost: cost_seen.then_some(cost),
         tokens: token_seen.then_some(tokens),
+        review_note,
+        review_error,
         constraints: request.constraints.clone(),
         chunks: chunks.len(),
         failed_chunks: failures.iter().map(|(index, _)| *index).collect(),
@@ -294,8 +344,10 @@ pub fn pick_transcript(transcripts: &[Transcript]) -> Option<&Transcript> {
 mod tests {
     use super::*;
     use crate::miner::{FixtureMiner, MineReply, RawClip};
+    use crate::review::{FixtureReviewer, ReviewReply, Reviewer, Verdict};
     use crate::selection::SelectedMoment;
     use nle_expert_kit::ArtifactStore;
+    use std::path::Path;
 
     fn word(text: &str, start: i64, end: i64) -> Word {
         Word {
@@ -371,6 +423,44 @@ mod tests {
             .collect()
     }
 
+    fn reviewer(path: &Path, ranking: Vec<Verdict>) -> FixtureReviewer {
+        let reply = ReviewReply {
+            ranking,
+            model: "fixture".into(),
+            ..ReviewReply::default()
+        };
+        std::fs::write(
+            path,
+            serde_json::to_vec(&reply).expect("review fixture json"),
+        )
+        .expect("write review fixture");
+        FixtureReviewer::load(path).expect("fixture reviewer")
+    }
+
+    struct FailingReviewer;
+
+    impl Reviewer for FailingReviewer {
+        fn review(
+            &mut self,
+            _request: &crate::review::ReviewRequest,
+        ) -> Result<ReviewReply, Error> {
+            Err(Error::Review("model down".into()))
+        }
+    }
+
+    fn split_spoken_words() -> Vec<Word> {
+        spoken_words()
+            .into_iter()
+            .map(|mut word| {
+                if word.start >= Seconds::from_integer(10) {
+                    word.start += Seconds::from_integer(2);
+                    word.end += Seconds::from_integer(2);
+                }
+                word
+            })
+            .collect()
+    }
+
     fn source() -> SelectionSource {
         SelectionSource {
             asset: 7,
@@ -399,17 +489,17 @@ mod tests {
             }],
         );
         let words = spoken_words();
-        let first = select_words(&source(), &words, &request, &mut miner, Some(&store))
+        let first = select_words(&source(), &words, &request, &mut miner, None, Some(&store))
             .expect("a selection");
         assert_eq!(first.clips.len(), 1);
         assert_eq!(miner.calls(), 1);
-        let second = select_words(&source(), &words, &request, &mut miner, Some(&store))
+        let second = select_words(&source(), &words, &request, &mut miner, None, Some(&store))
             .expect("a selection");
         assert_eq!(second.clips, first.clips);
         assert_eq!(miner.calls(), 1, "the cached chunk was not mined again");
         let mut fresh = request.clone();
         fresh.use_cache = false;
-        select_words(&source(), &words, &fresh, &mut miner, Some(&store))
+        select_words(&source(), &words, &fresh, &mut miner, None, Some(&store))
             .expect("a fresh selection");
         assert_eq!(miner.calls(), 2, "--no-cache forces a model call");
     }
@@ -430,7 +520,7 @@ mod tests {
         );
         request.chunk_size = 60;
         request.chunk_overlap = 0;
-        let selection = select_words(&source(), &spoken_words(), &request, &mut miner, None)
+        let selection = select_words(&source(), &spoken_words(), &request, &mut miner, None, None)
             .expect("a partial selection");
         assert!(!selection.failed_chunks.is_empty());
         assert_eq!(selection.clips.len(), 1);
@@ -441,9 +531,108 @@ mod tests {
         let (mut request, mut miner) = scripted(spoken_words(), Vec::new());
         request.chunk_size = 60;
         request.chunk_overlap = 0;
-        let error = select_words(&source(), &spoken_words(), &request, &mut miner, None)
+        let error = select_words(&source(), &spoken_words(), &request, &mut miner, None, None)
             .expect_err("all chunks failed");
         assert!(error.to_string().contains("all"), "{error}");
+    }
+
+    #[test]
+    fn a_reviewer_keeps_the_ranked_candidate_and_records_provenance() {
+        let (mut request, mut miner) = scripted(
+            spoken_words(),
+            vec![MineReply {
+                clips: vec![
+                    RawClip {
+                        start: Some(crate::miner::ModelTime(Seconds::from_integer(0))),
+                        end: Some(crate::miner::ModelTime(Seconds::from_integer(10))),
+                        ..RawClip::default()
+                    },
+                    RawClip {
+                        start: Some(crate::miner::ModelTime(Seconds::from_integer(10))),
+                        end: Some(crate::miner::ModelTime(Seconds::from_integer(20))),
+                        ..RawClip::default()
+                    },
+                ],
+                model: "fixture".into(),
+                ..MineReply::default()
+            }],
+        );
+        request.constraints.max_clips = 1;
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut reviewer = reviewer(
+            &dir.path().join("review.json"),
+            vec![
+                Verdict {
+                    id: "1".into(),
+                    keep: true,
+                    reason: "the payoff".into(),
+                },
+                Verdict {
+                    id: "0".into(),
+                    keep: false,
+                    reason: "filler".into(),
+                },
+            ],
+        );
+        let selection = select_words(
+            &source(),
+            &split_spoken_words(),
+            &request,
+            &mut miner,
+            Some(&mut reviewer),
+            None,
+        )
+        .expect("a reviewed selection");
+        assert_eq!(selection.clips.len(), 1);
+        assert_eq!(selection.clips[0].start, Seconds::from_integer(12));
+        assert_eq!(selection.clips[0].reason, "the payoff");
+        assert_eq!(selection.models.reviewer, "fixture");
+        assert_eq!(selection.review_note.as_deref(), Some("ranked 2 -> 1"));
+        assert!(selection.review_error.is_none());
+    }
+
+    #[test]
+    fn a_review_failure_keeps_the_pool_and_is_visible() {
+        let (mut request, mut miner) = scripted(
+            spoken_words(),
+            vec![MineReply {
+                clips: vec![
+                    RawClip {
+                        start: Some(crate::miner::ModelTime(Seconds::from_integer(0))),
+                        end: Some(crate::miner::ModelTime(Seconds::from_integer(10))),
+                        ..RawClip::default()
+                    },
+                    RawClip {
+                        start: Some(crate::miner::ModelTime(Seconds::from_integer(10))),
+                        end: Some(crate::miner::ModelTime(Seconds::from_integer(20))),
+                        ..RawClip::default()
+                    },
+                ],
+                model: "fixture".into(),
+                ..MineReply::default()
+            }],
+        );
+        request.constraints.max_clips = 1;
+        let selection = select_words(
+            &source(),
+            &split_spoken_words(),
+            &request,
+            &mut miner,
+            Some(&mut FailingReviewer),
+            None,
+        )
+        .expect("the unreviewed pool survives");
+        assert_eq!(selection.clips.len(), 1, "finalize still applies the cap");
+        assert_eq!(selection.models.reviewer, "error");
+        assert!(selection.review_note.is_none());
+        assert!(
+            selection
+                .review_error
+                .as_deref()
+                .is_some_and(|error| error.contains("model down")),
+            "{:?}",
+            selection.review_error
+        );
     }
 
     #[test]

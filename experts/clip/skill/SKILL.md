@@ -10,8 +10,10 @@ for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
   annotate silence, split into overlapping chunks, and ask a miner
   (`opencode run`, or a recorded fixture) for candidates. Normalize each one to
   sentence edges and a phrase-boundary end, gate by duration and its own quote,
-  drop overlaps, cap, and write `selections/selection.json`. Chunk replies are
-  cached under `cache/select/`; a failed chunk is reported in `failed_chunks`.
+  gate by duration/quote, and ask a reviewer to rank/veto a pool larger than
+  `--max-clips` (cached under `cache/review/`; a failure is reported in
+  `review_error` and the pool is kept). Then cap and write
+  `selections/selection.json`; a failed chunk is reported in `failed_chunks`.
   The selection is never pre-approved; `plan`/`propose` read its first
   single-span clip, refuse changed media metadata/transcript or a
   composite-only selection, and clamp the window to the asset.
@@ -101,6 +103,6 @@ the report is evidence, not a gate that hides bad renders.
 
 ## Next slices
 
-Add the cloud review pass, port the crop/angle planners and CV evidence, and
-carry case state (`open`/`addressed`/`unresolved`/`dismissed`) over the same kit
-stores. Keep approval outside the expert.
+Port the crop/angle planners and CV evidence, and carry case state
+(`open`/`addressed`/`unresolved`/`dismissed`) over the same kit stores. Keep
+approval outside the expert.

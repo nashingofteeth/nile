@@ -19,6 +19,7 @@ mod deliver;
 mod error;
 mod miner;
 mod plan;
+mod review;
 mod seed;
 mod select;
 mod selection;
@@ -35,6 +36,10 @@ pub use miner::{
 };
 pub use plan::{
     ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, plan, preflight, preflight_sequence, propose,
+};
+pub use review::{
+    FixtureReviewer, OpencodeReviewer, ReviewOptions, ReviewReply, ReviewRequest, Reviewed,
+    Reviewer, Verdict, review_candidates,
 };
 pub use seed::{SeedResult, TranscriptFixture, seed_transcript};
 pub use select::{DEFAULT_PROMPT, SelectRequest, pick_transcript, select_words};
