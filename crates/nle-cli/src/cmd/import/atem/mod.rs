@@ -27,8 +27,8 @@ use super::{CommandReport, append_timeline, settle_video_size};
 use crate::parse_fps_arg;
 
 use nle_core::atem::{
-    Cut, Log, Session, manifest_iso_file, manifest_part_frames, manifest_timeline_fps, parse_cam,
-    parse_log,
+    Cut, Log, Session, manifest_iso_file, manifest_part_frames, manifest_program_frames,
+    manifest_timeline_fps, parse_cam, parse_log,
 };
 // ------------------------------------------------------------ build
 
@@ -137,7 +137,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
             let end = cuts.get(i + 1).map_or(session.end, |c| Some(c.frames));
             let Some(end) = end else {
                 if !cut_is_camera(&log, cut) {
-                    let end = manifest_part_frames(manifest.as_ref(), session.part, fps)
+                    let end = manifest_program_frames(manifest.as_ref(), session.part, fps)
                         .and_then(|frames| session.start.checked_add(frames))
                         .unwrap_or(start);
                     if end > start {

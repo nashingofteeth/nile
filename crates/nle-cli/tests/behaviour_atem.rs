@@ -447,3 +447,61 @@ fn import_atem_closes_an_open_graphic_tail_from_the_manifest() {
         "the open graphic closes at 6 s"
     );
 }
+
+#[test]
+fn import_atem_prefers_the_program_part_length_for_an_open_graphic() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"cam_b.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":2,\"name\":\"Media Player 1\"}]}\n\
+         {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":2,\"onAir\":true}]}\n",
+    );
+    s.write(
+        "manifest.json",
+        r#"{"timelineFps":30,"isos":[{"cam":1,"part":1,"duration":5}],"program":{"parts":[{"part":1,"duration":6}]}}"#,
+    );
+    s.ok(&[
+        "import-atem",
+        "show.jsonl",
+        "--manifest",
+        "manifest.json",
+        "--media",
+        ".",
+        "--fps",
+        "30",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(segments.len(), 2);
+    s.ok(&["export", "-o", "program-length.mp4"]);
+    assert_eq!(
+        s.frame_count("program-length.mp4"),
+        180,
+        "the program part, not the 5 s ISO"
+    );
+}
+
+#[test]
+fn import_atem_skips_an_open_graphic_without_a_length() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"cam_b.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":2,\"name\":\"Media Player 1\"}]}\n\
+         {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":2,\"onAir\":true}]}\n",
+    );
+    let out = s.run(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("no off-air marker or part length"), "{text}");
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(segments.len(), 1, "{segments:?}");
+}

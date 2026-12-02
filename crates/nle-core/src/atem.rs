@@ -152,6 +152,30 @@ pub fn parse_part(file: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// Frames of a part from the program table only (no ISO). Used for a
+/// program-graphic tail, where no camera file exists.
+pub fn manifest_program_frames(manifest: Option<&Value>, part: u32, fps: Seconds) -> Option<i64> {
+    let manifest = manifest?;
+    let seconds = manifest
+        .get("program")?
+        .get("parts")?
+        .as_array()?
+        .iter()
+        .find(|p| p.get("part").and_then(Value::as_u64) == Some(part as u64))
+        .and_then(|p| p.get("duration"))
+        .or_else(|| {
+            (part == 1)
+                .then(|| manifest.get("program")?.get("duration"))
+                .flatten()
+        })?;
+    let text = match seconds {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    Some((text.parse::<f64>().ok()? * crate::secs_f64(&fps)).round() as i64)
+}
+
 /// A clipgen manifest's length for `part`, in frames.
 ///
 /// Import and analysis share this lookup: an ISO wins, then the program's
