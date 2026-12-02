@@ -64,6 +64,12 @@ pub enum Error {
     /// The project has no sequence to derive from or create a clip in.
     #[error("the project has no sequence")]
     NoSequence,
+    /// The source sequence has no frame rate yet, so a derive would inherit
+    /// `None` and the pasted clip would be refused by the engine.
+    #[error(
+        "the project sequence has no frame rate/base clip; add a base clip or set the sequence fps first"
+    )]
+    NoBaseRate,
     /// An output path would leave the expert workspace.
     #[error("output {0} must stay inside the expert workspace")]
     OutsideWorkspace(PathBuf),

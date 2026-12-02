@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::candidate::Candidate;
 use crate::error::Error;
-use crate::plan::ClipPlan;
+use crate::plan::{ClipPlan, preflight};
 
 /// The report artifact's schema.
 pub const REPORT_SCHEMA: &str = "clip.report/1";
@@ -99,6 +99,12 @@ pub fn deliver(
     if std::fs::symlink_metadata(&output).is_ok() {
         return Err(Error::OutputExists(output));
     }
+
+    // A source sequence with no rate cannot receive the plan's paste; the
+    // applied intent would fail inside the engine with "add a clip first".
+    // Refuse before the intent touches the project.
+    let project = context.show()?;
+    preflight(&project)?;
 
     let applied = apply_approved(context, intent_id)?;
     let sequences = context.sequences()?;
