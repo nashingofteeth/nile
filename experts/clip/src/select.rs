@@ -1,10 +1,9 @@
 //! Model-driven selection: prompt, chunks, normalization, gates and rank.
 //!
 //! The reference `select.js` is two roles: a **miner** extracts candidates from
-//! transcript chunks, and a **reviewer** ranks/vetoes the pool. This slice
-//! ports the miner half plus every deterministic gate; the reviewer is a later
-//! slice. A deterministic candidate picker remains as the no-model fallback in
-//! [`crate::candidate`].
+//! transcript chunks, and a **reviewer** ranks/vetoes the pool. Both are
+//! ported here; a deterministic candidate picker remains as the no-model
+//! fallback in [`crate::candidate`].
 //!
 //! Why mine chunks rather than the whole transcript? A long show overflows a
 //! context window; overlapping chunks keep a sentence that straddles a
@@ -168,7 +167,7 @@ pub fn select_words(
     }
 
     let mut review_model = "off".to_string();
-    let mut review_note = None;
+    let mut review_before = None;
     let mut review_error = None;
     if let Some(reviewer) = reviewer {
         let options = ReviewOptions {
@@ -189,7 +188,7 @@ pub fn select_words(
                 normalized = reviewed.clips;
                 if reviewed.reviewed {
                     review_model = reviewed.model;
-                    review_note = Some(reviewed.note);
+                    review_before = Some(reviewed.before);
                     if let Some(value) = reviewed.cost {
                         cost += value;
                         cost_seen = true;
@@ -230,7 +229,7 @@ pub fn select_words(
         },
         cost: cost_seen.then_some(cost),
         tokens: token_seen.then_some(tokens),
-        review_note,
+        review_note: None,
         review_error,
         constraints: request.constraints.clone(),
         chunks: chunks.len(),
@@ -238,6 +237,9 @@ pub fn select_words(
         clips: Vec::new(),
     };
     selection.clips = finalize(normalized, &request.constraints, source.asset_duration);
+    if let Some(before) = review_before {
+        selection.review_note = Some(format!("ranked {before} -> {}", selection.clips.len()));
+    }
     Ok(selection)
 }
 

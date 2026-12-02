@@ -104,8 +104,8 @@ struct SelectCommand {
     /// Deadline for one chunk
     #[arg(long, default_value_t = 240)]
     miner_timeout: u64,
-    /// `opencode`, `fixture` or `off`
-    #[arg(long, default_value = "opencode")]
+    /// `auto`, `opencode`, `fixture` or `off` (auto = off for a fixture miner)
+    #[arg(long, default_value = "auto")]
     reviewer: String,
     /// Recorded ranking for `--reviewer fixture`
     #[arg(long, value_name = "FILE")]
@@ -401,7 +401,8 @@ fn build_reviewer(
 ) -> Result<Option<ReviewerChoice>, Box<dyn std::error::Error>> {
     match command.reviewer.as_str() {
         "off" => Ok(None),
-        "opencode" => Ok(Some(ReviewerChoice::Opencode(OpencodeReviewer::new(
+        "auto" if command.miner == "fixture" => Ok(None),
+        "auto" | "opencode" => Ok(Some(ReviewerChoice::Opencode(OpencodeReviewer::new(
             command
                 .reviewer_model
                 .clone()
@@ -426,6 +427,7 @@ fn build_reviewer(
 fn reviewer_label(command: &SelectCommand) -> String {
     match command.reviewer.as_str() {
         "off" => "off".into(),
+        "auto" if command.miner == "fixture" => "off".into(),
         "fixture" => format!(
             "fixture:{}",
             command

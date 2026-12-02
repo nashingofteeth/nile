@@ -528,6 +528,27 @@ mod tests {
     }
 
     #[test]
+    fn a_review_failure_is_visible_in_the_candidate_rationale() {
+        let project = project_with_pool_only();
+        let transcript = Transcript::new(1, vec![word("inside", 1, 5)]);
+        let mut selection = selection_with("cam_a.mp4", vec![selected("clip_01", 1, 5)]);
+        selection.transcript_hash = transcript.hash();
+        selection.review_error = Some("model down".into());
+        let candidate = candidate_from_selection(
+            &selection,
+            &project,
+            std::path::Path::new("."),
+            &[transcript],
+        )
+        .expect("the unreviewed pool still plans");
+        assert!(
+            candidate.rationale.contains("review failed: model down"),
+            "{}",
+            candidate.rationale
+        );
+    }
+
+    #[test]
     fn a_selection_with_changed_media_or_transcript_is_refused() {
         let project = project_with_pool_only();
         let transcript = Transcript::new(1, vec![word("inside", 1, 5)]);

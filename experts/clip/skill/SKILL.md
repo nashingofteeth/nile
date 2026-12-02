@@ -53,7 +53,8 @@ for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
   text model through `opencode run`; the miner does not see frames.
 - No media ingest. Use nile's importer for the checked-in 2-cam fixture; a
   transcript can be ingested with `seed --jsonl`.
-- No reviewer pass yet: the miner's time-sorted, capped pool is the result.
+- The reviewer does not invent clips: it only ranks/vetoes the miner's pool,
+  and only the first 30 candidates are eligible.
 
 ## Loop on the fixture
 
