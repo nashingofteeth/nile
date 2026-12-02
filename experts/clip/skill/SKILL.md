@@ -47,7 +47,8 @@ for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
   `nile intent approve ID` (or a policy skip) between `propose` and `deliver`.
 - No speech-to-text, subject detection or crop policy search. `select` calls a
   text model through `opencode run`; the miner does not see frames.
-- No ingest. Use nile's importer for the checked-in 2-cam fixture.
+- No media ingest. Use nile's importer for the checked-in 2-cam fixture; a
+  transcript can be ingested with `seed --jsonl`.
 - No reviewer pass yet: the miner's time-sorted, capped pool is the result.
 
 ## Loop on the fixture

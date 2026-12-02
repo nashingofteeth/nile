@@ -1,11 +1,13 @@
-//! The clip expert: deterministic social-clip selection over nile's protocol.
+//! The clip expert: social-clip selection and delivery over nile's protocol.
 //!
-//! This is the §10 4a vertical slice, not the clipgen port yet. It reads a
-//! stored transcript, picks one contiguous word run deterministically,
-//! compiles it into a kit intent (a derived 9:16 sequence, one clip with a
-//! crop, and a `cam` expectation), and — only after a human approves the
-//! intent through nile's separate gate — applies it, exports the sequence,
-//! runs `annotation.check`, and writes a report under `experts/clip/reports/`.
+//! Selection has two halves. [`select_words`] mines a stored transcript with a model
+//! (or a recorded fixture), normalizes and gates the candidates, and writes an
+//! unapproved `selection.json`. The deterministic picker still backs
+//! `plan`/`propose`: it reads the words, picks one contiguous run, and
+//! compiles a kit intent (a derived 9:16 sequence, one clip with a crop, and a
+//! `cam` expectation). Only after a human approves the intent through nile's
+//! separate gate does delivery apply it, export the sequence, run
+//! `annotation.check`, and write a report under `experts/clip/reports/`.
 //!
 //! There is deliberately **no** approve, skip or reject function here. The
 //! kit exposes `apply_intent`, and the server refuses an unapproved intent.
@@ -19,6 +21,7 @@ mod miner;
 mod plan;
 mod seed;
 mod select;
+mod selection;
 mod transcript;
 
 pub use candidate::{Candidate, SelectOptions, rank_candidates, select_candidate};
@@ -33,13 +36,14 @@ pub use plan::{
     ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, plan, preflight, preflight_sequence, propose,
 };
 pub use seed::{SeedResult, TranscriptFixture, seed_transcript};
-pub use select::{
-    Constraints, DEFAULT_PROMPT, SELECTION_SCHEMA, SelectRequest, SelectedClip, SelectedMoment,
-    Selection, finalize, normalize_candidate, pick_transcript, select_words,
+pub use select::{DEFAULT_PROMPT, SelectRequest, pick_transcript, select_words};
+pub use selection::{
+    Constraints, SELECTION_SCHEMA, SelectedClip, SelectedMoment, Selection, finalize,
+    normalize_candidate,
 };
 pub use transcript::{
-    Line, Silence, annotate_transcript, annotated, chunk_text, full_quote, silence_inside,
-    transcript_lines,
+    Line, Silence, annotate_transcript, annotated, chunk_text, full_quote, quote_coverage,
+    quote_coverage_windows, silence_inside, snap_end, snap_start, transcript_lines,
 };
 
 /// Provenance name nile records: `Agent("clip/<version>")`.

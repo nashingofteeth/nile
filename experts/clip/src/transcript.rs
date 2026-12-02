@@ -120,14 +120,15 @@ pub fn annotated(lines: &[Line]) -> String {
 /// characters of shared context; the reference uses 4000/400 locally and
 /// 10000/600 for a cloud model with a larger context.
 ///
-/// The step is clamped to at least one character so a caller cannot loop
-/// forever with `overlap >= size`.
+/// The overlap is capped at half the chunk so a caller passing
+/// `--chunk-size 500 --chunk-overlap 600` advances by 250 characters instead
+/// of one: a one-character step would make one model call per character.
 pub fn chunk_text(text: &str, size: usize, overlap: usize) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     if chars.is_empty() || size == 0 {
         return Vec::new();
     }
-    let overlap = overlap.min(size - 1);
+    let overlap = overlap.min(size / 2);
     let step = size - overlap;
     let mut out = Vec::new();
     let mut start = 0;
@@ -161,21 +162,30 @@ pub fn full_quote(lines: &[Line], start: Seconds, end: Seconds) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Nearest line boundary to `t`: a cut lands on a sentence edge, not mid-word.
-pub fn snap(lines: &[Line], t: Seconds) -> Seconds {
+/// Nearest **line start** to `t`: a clip begins at a sentence edge, never at
+/// a line's end (which would skip into the following line).
+pub fn snap_start(lines: &[Line], t: Seconds) -> Seconds {
+    nearest(lines.iter().map(|line| line.start), t)
+}
+
+/// Nearest **line end** to `t`: a clip ends at a sentence edge, never at a
+/// line's start (which would truncate the sentence the model chose).
+pub fn snap_end(lines: &[Line], t: Seconds) -> Seconds {
+    nearest(lines.iter().map(|line| line.end), t)
+}
+
+fn nearest(boundaries: impl Iterator<Item = Seconds>, t: Seconds) -> Seconds {
     let mut best = t;
     let mut best_distance: Option<Seconds> = None;
-    for line in lines {
-        for boundary in [line.start, line.end] {
-            let distance = if boundary >= t {
-                boundary - t
-            } else {
-                t - boundary
-            };
-            if best_distance.is_none_or(|current| distance < current) {
-                best_distance = Some(distance);
-                best = boundary;
-            }
+    for boundary in boundaries {
+        let distance = if boundary >= t {
+            boundary - t
+        } else {
+            t - boundary
+        };
+        if best_distance.is_none_or(|current| distance < current) {
+            best_distance = Some(distance);
+            best = boundary;
         }
     }
     best
@@ -270,18 +280,25 @@ pub fn phrase_end_near(end: Seconds, words: &[Word], options: PhraseOptions) -> 
 /// a long show) matches almost nothing. A quote with fewer than five
 /// distinctive words is not judged: too little signal.
 pub fn quote_coverage(lines: &[Line], quote: &str, start: Seconds, end: Seconds) -> f64 {
+    quote_coverage_windows(lines, quote, &[(start, end)])
+}
+
+/// [`quote_coverage`] over several windows: a composite must match its kept
+/// moments, not every line between its first and last moment.
+pub fn quote_coverage_windows(lines: &[Line], quote: &str, windows: &[(Seconds, Seconds)]) -> f64 {
     let wanted: BTreeSet<String> = distinctive_words(quote).into_iter().collect();
     if wanted.len() < 5 {
         return 1.0;
     }
+    let two = Seconds::from_integer(2);
     let mut in_window = BTreeSet::new();
-    for line in lines {
-        if line.end <= start - Seconds::from_integer(2)
-            || line.start >= end + Seconds::from_integer(2)
-        {
-            continue;
+    for (start, end) in windows {
+        for line in lines {
+            if line.end <= *start - two || line.start >= *end + two {
+                continue;
+            }
+            in_window.extend(distinctive_words(&line.text));
         }
-        in_window.extend(distinctive_words(&line.text));
     }
     let hits = wanted.intersection(&in_window).count();
     hits as f64 / wanted.len() as f64
@@ -422,8 +439,34 @@ mod tests {
         assert_eq!(chunk_text(text, 5, 2), vec!["abcde", "defgh", "ghij"]);
         assert!(chunk_text("", 10, 1).is_empty());
         // An overlap at or past the chunk size would make the step zero; the
-        // helper clamps it so the loop still terminates.
+        // helper caps it at half the chunk so the loop advances.
         assert_eq!(chunk_text("abc", 2, 99), vec!["ab", "bc"]);
+        let long = "x".repeat(2000);
+        let chunks = chunk_text(&long, 500, 600);
+        assert!(
+            chunks.len() <= 8,
+            "a too-large overlap must not make one chunk per character (got {})",
+            chunks.len()
+        );
+        assert_eq!(chunks[0].len(), 500);
+        assert_eq!(chunks.last().map(String::len), Some(500));
+    }
+
+    #[test]
+    fn start_and_end_snap_to_their_own_edges() {
+        let lines = [Line {
+            start: Seconds::from_integer(700),
+            end: Seconds::from_integer(720),
+            text: "one long segment".into(),
+        }];
+        assert_eq!(
+            snap_start(&lines, Seconds::from_integer(710)),
+            Seconds::from_integer(700)
+        );
+        assert_eq!(
+            snap_end(&lines, Seconds::from_integer(710)),
+            Seconds::from_integer(720)
+        );
     }
 
     #[test]

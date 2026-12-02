@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nle_core::{Seconds, parse_rate, parse_time};
-use serde::{Deserialize, Serialize, de};
+use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 
@@ -83,56 +83,32 @@ impl Serialize for ModelTime {
     }
 }
 
-impl<'de> Deserialize<'de> for ModelTime {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct TimeVisitor;
-
-        impl de::Visitor<'_> for TimeVisitor {
-            type Value = ModelTime;
-
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-                formatter.write_str("seconds as a number or a rational string")
-            }
-
-            fn visit_i64<E: de::Error>(self, value: i64) -> Result<Self::Value, E> {
-                ModelTime::from_f64(value as f64).ok_or_else(|| E::custom("time is out of range"))
-            }
-
-            fn visit_u64<E: de::Error>(self, value: u64) -> Result<Self::Value, E> {
-                ModelTime::from_f64(value as f64).ok_or_else(|| E::custom("time is out of range"))
-            }
-
-            fn visit_f64<E: de::Error>(self, value: f64) -> Result<Self::Value, E> {
-                ModelTime::from_f64(value).ok_or_else(|| E::custom("time is not finite"))
-            }
-
-            fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
-                if let Ok(time) = parse_time(value) {
-                    return Ok(ModelTime(time));
-                }
-                if let Some(time) = parse_rate(value) {
-                    return Ok(ModelTime(time));
-                }
-                value
-                    .parse::<f64>()
-                    .ok()
-                    .and_then(ModelTime::from_f64)
-                    .ok_or_else(|| E::custom(format!("invalid time {value:?}")))
-            }
-        }
-
-        deserializer.deserialize_any(TimeVisitor)
-    }
+/// Read a model time leniently: a bad value becomes `None`, so one malformed
+/// candidate does not discard its siblings from the same chunk.
+pub(crate) fn lenient_time<'de, D>(deserializer: D) -> Result<Option<ModelTime>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| match value {
+        serde_json::Value::Number(number) => number.as_f64().and_then(ModelTime::from_f64),
+        serde_json::Value::String(text) => parse_time(&text)
+            .ok()
+            .map(ModelTime)
+            .or_else(|| parse_rate(&text).map(ModelTime))
+            .or_else(|| text.parse::<f64>().ok().and_then(ModelTime::from_f64)),
+        _ => None,
+    }))
 }
 
 /// One moment of a composite candidate.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct RawMoment {
     /// Moment start, source seconds.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_time")]
     pub start: Option<ModelTime>,
     /// Moment end, source seconds.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_time")]
     pub end: Option<ModelTime>,
 }
 
@@ -144,10 +120,10 @@ pub struct RawMoment {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawClip {
     /// Single-span start.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_time")]
     pub start: Option<ModelTime>,
     /// Single-span end.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_time")]
     pub end: Option<ModelTime>,
     /// Spoken text the model quoted.
     #[serde(default)]
@@ -283,7 +259,9 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Vec<u8>, 
         let _ = stderr.read_to_end(&mut bytes);
         bytes
     });
-    let deadline = Instant::now() + timeout;
+    // `checked_add` keeps an absurd `--miner-timeout` from panicking; an
+    // unrepresentable deadline means "effectively no deadline".
+    let deadline = Instant::now().checked_add(timeout);
     let status = loop {
         if let Some(status) = child
             .try_wait()
@@ -291,11 +269,14 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Vec<u8>, 
         {
             break status;
         }
-        if Instant::now() >= deadline {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = out_reader.join();
-            let _ = err_reader.join();
+            // Do not join the readers: a grandchild can inherit the pipes and
+            // keep them open past the child's death, which would make the
+            // "deadline" block forever. The detached threads end with EOF.
+            drop(out_reader);
+            drop(err_reader);
             return Err(Error::MinerTimeout(timeout));
         }
         thread::sleep(Duration::from_millis(50));
@@ -355,7 +336,8 @@ fn parse_clips(text: &str) -> Result<MineReply, String> {
     }
     #[derive(Deserialize)]
     struct Envelope {
-        #[serde(default)]
+        // Required: a wrong key (`candidates`) must be an error, not an empty
+        // successful mine that looks like "nothing good in this show".
         clips: Vec<RawClip>,
     }
     let envelope: Envelope = serde_json::from_str(&text[start..=end])
@@ -398,12 +380,46 @@ mod tests {
     }
 
     #[test]
+    fn one_bad_time_does_not_drop_its_siblings() {
+        let reply = parse_clips(r#"{"clips":[{"start":"oops","end":5},{"start":1,"end":2}]}"#)
+            .expect("the chunk still parses");
+        assert_eq!(reply.clips.len(), 2);
+        assert!(reply.clips[0].start.is_none());
+        assert_eq!(
+            reply.clips[1].start.expect("start").0,
+            Seconds::from_integer(1)
+        );
+    }
+
+    #[test]
+    fn a_reply_without_a_clips_key_is_an_error() {
+        let error = parse_clips(r#"{"candidates":[{"start":1,"end":2}]}"#)
+            .expect_err("a wrong key must not mine zero clips");
+        assert!(error.contains("clips"), "{error}");
+    }
+
+    #[test]
     fn a_fenced_or_chatty_answer_still_parses() {
         let reply =
             parse_clips("Here you go:\n```json\n{\"clips\":[{\"start\":1,\"end\":2}]}\n```\nDone.")
                 .expect("a reply");
         assert_eq!(reply.clips.len(), 1);
         assert!(parse_clips("no JSON here").is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_grandchild_holding_the_pipe_does_not_block_the_deadline() {
+        let mut command = Command::new("sh");
+        command.arg("-c").arg("sleep 5 & sleep 5");
+        let start = Instant::now();
+        let error = run_with_timeout(command, Duration::from_millis(100))
+            .expect_err("the deadline kills the child");
+        assert!(matches!(error, Error::MinerTimeout(_)), "{error:?}");
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "a grandchild holding the pipe must not extend the deadline"
+        );
     }
 
     #[test]

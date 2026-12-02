@@ -11,7 +11,7 @@ use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::miner::ModelTime;
+use crate::miner::{ModelTime, lenient_time};
 
 /// A transcript fixture: one asset file name plus timed words.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -55,9 +55,9 @@ impl TranscriptFixture {
     pub fn from_jsonl(asset: impl Into<String>, path: &Path) -> Result<Self, Error> {
         #[derive(Deserialize)]
         struct JsonlLine {
-            #[serde(default)]
+            #[serde(default, deserialize_with = "lenient_time")]
             start: Option<ModelTime>,
-            #[serde(default)]
+            #[serde(default, deserialize_with = "lenient_time")]
             end: Option<ModelTime>,
             #[serde(default)]
             text: String,
@@ -69,9 +69,9 @@ impl TranscriptFixture {
         struct JsonlWord {
             #[serde(alias = "text")]
             w: String,
-            #[serde(default)]
+            #[serde(default, deserialize_with = "lenient_time")]
             start: Option<ModelTime>,
-            #[serde(default)]
+            #[serde(default, deserialize_with = "lenient_time")]
             end: Option<ModelTime>,
         }
 
@@ -89,31 +89,34 @@ impl TranscriptFixture {
                 path: path.to_path_buf(),
                 detail: format!("line {}: {error}", index + 1),
             })?;
-            if !parsed.words.is_empty() {
-                for word in parsed.words {
-                    match (word.start, word.end) {
-                        (Some(start), Some(end)) if !word.w.trim().is_empty() => {
-                            words.push(Word {
-                                text: word.w.trim().to_string(),
-                                start: start.0,
-                                end: end.0,
-                            });
-                        }
-                        _ => skipped += 1,
+            let mut added = 0;
+            for word in parsed.words {
+                match (word.start, word.end) {
+                    (Some(start), Some(end)) if !word.w.trim().is_empty() => {
+                        words.push(Word {
+                            text: word.w.trim().to_string(),
+                            start: start.0,
+                            end: end.0,
+                        });
+                        added += 1;
                     }
+                    _ => skipped += 1,
                 }
-            } else if let (Some(start), Some(end)) = (parsed.start, parsed.end) {
-                if parsed.text.trim().is_empty() {
-                    skipped += 1;
-                } else {
+            }
+            // A line whose words lack times still has the segment's own span;
+            // seed it as one word rather than dropping the text entirely.
+            if added == 0 {
+                if let (Some(start), Some(end)) = (parsed.start, parsed.end)
+                    && !parsed.text.trim().is_empty()
+                {
                     words.push(Word {
                         text: parsed.text.trim().to_string(),
                         start: start.0,
                         end: end.0,
                     });
+                } else {
+                    skipped += 1;
                 }
-            } else {
-                skipped += 1;
             }
         }
         if skipped > 0 {
