@@ -66,6 +66,22 @@ older files are rejected, never migrated.
 - `asset_usage` spans every sequence: removing a pool asset must stay refused
   while any timeline uses it.
 
+## Inserting into a rate-less sequence
+
+A sequence starts with `fps: None`. `nile add` fills it from the first clip via
+`Document::set_sequence`, and the catalog paste path applies the same rule:
+`Action::Paste`/`PasteRange` call `Project::adopt_inserted_fps` after a
+successful insert and take the exact probed rational from the inserted clip's
+pooled asset. One helper covers the TUI pool insert, `:paste` and `nile paste`
+because they all run `Action::Paste`.
+
+- It fires only when the target sequence has no rate and the insert lands on a
+  video track; an existing rate is never overwritten.
+- A gap, an audio-track insert, or an asset with no probed video rate leaves
+  `fps` `None` — no guessing from duration or a neighbouring clip.
+- Like the first-clip setting it is a model write with no undo entry, so
+  undoing the paste leaves the adopted rate in place.
+
 ## Fit
 
 `Sequence.fit` is `stretch` (the historical default: scale each clip to the
