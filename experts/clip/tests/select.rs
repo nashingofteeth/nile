@@ -58,6 +58,27 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
         String::from_utf8_lossy(&seed.stderr)
     );
 
+    let seeded: Value = serde_json::from_slice(&seed.stdout).expect("seed json");
+    let transcript_hash = seeded["hash"].as_str().expect("transcript hash");
+    let wrong_product = clipgen(
+        &[
+            "plan",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--crop-analysis",
+            transcript_hash,
+        ],
+        root,
+    );
+    assert!(!wrong_product.status.success());
+    assert!(
+        String::from_utf8_lossy(&wrong_product.stderr).contains("not a subject-box product"),
+        "{}",
+        String::from_utf8_lossy(&wrong_product.stderr)
+    );
+
     let mined = root.join("mined.json");
     std::fs::write(
         &mined,

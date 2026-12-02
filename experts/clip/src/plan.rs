@@ -5,7 +5,7 @@
 //! which owns the model writes and the undo batch.
 
 use nle_core::Expectation;
-use nle_core::timeline::{Effect, Segment};
+use nle_core::timeline::Segment;
 use nle_core::{
     Action, Anchor, CanvasPreset, Clip, ClipPoint, ExportPreset, Fit, Intent, IntentExpectation,
     IntentRange, IntentScope, IntentSequence, Project, Seconds, TrackKind,
@@ -14,12 +14,12 @@ use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
 use crate::candidate::{Candidate, CandidateSource, SelectOptions, select_candidate, timeline_fps};
-use crate::crop::{CropWindow, crop_keys};
+use crate::crop_plan::{align_crop_keys, crop_effect, crop_keys_for};
 use crate::error::Error;
 use crate::source::{candidate_from_selection, read_selection};
 
 /// The opaque payload schema carried by an intent.
-pub const PLAN_SCHEMA: &str = "clip.plan/2";
+pub const PLAN_SCHEMA: &str = "clip.plan/3";
 
 /// A complete, reviewable proposal before it becomes an intent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +32,9 @@ pub struct ClipPlan {
     pub brief: String,
     /// The chosen transcript run.
     pub candidate: Candidate,
+    /// The crop product and why the pan was shaped this way, when requested.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<CropProvenance>,
     /// Source sequence the derive reads, when the project has one.
     pub source_sequence: Option<u32>,
     /// The sequence create/derive step applied before the actions.
@@ -49,6 +52,17 @@ pub struct ClipPlan {
     pub actions: Vec<Action>,
     /// One expectation attached when the intent applies.
     pub expectation: IntentExpectation,
+}
+
+/// Provenance for a keyed crop.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CropProvenance {
+    /// The `a1-...` subject-box product.
+    pub analysis: String,
+    /// Keys the planner emitted.
+    pub keys: usize,
+    /// Human-facing summary.
+    pub basis: String,
 }
 
 /// An intent plus the plan that produced it.
@@ -107,31 +121,24 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         None => select_candidate(&project, &transcripts, options)?,
     };
     let keys = match options.crop_analysis.as_deref() {
-        Some(hash) => {
-            let asset = project
-                .media
-                .iter()
-                .find(|asset| asset.id == candidate.asset)
-                .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
-            let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
-                asset: candidate.asset,
-            })?;
-            let record = context.analysis_record(hash)?;
-            let nle_protocol::AnalysisRecord::Product { product, .. } = record else {
-                return Err(Error::Invalid(format!(
-                    "{hash:?} is a transcript, not a subject-box product"
-                )));
-            };
-            crop_keys(
-                &product,
-                candidate.start,
-                candidate.end,
-                CropWindow::portrait_9x16(width, height),
-            )
-        }
+        Some(hash) => crop_keys_for(context, hash, &candidate, &project)?,
         None => Vec::new(),
     };
-    build_plan_with_crop(&project, candidate, keys)
+    let crop_provenance = options.crop_analysis.as_ref().map(|hash| CropProvenance {
+        analysis: hash.clone(),
+        keys: keys.len(),
+        basis: if keys.is_empty() {
+            "no usable face; centre crop".into()
+        } else {
+            format!("{} keyed window(s)", keys.len())
+        },
+    });
+    let mut plan = build_plan_with_crop(&project, candidate, keys)?;
+    if let Some(crop) = &crop_provenance {
+        plan.brief = format!("{} Crop: {}.", plan.brief, crop.basis);
+    }
+    plan.crop = crop_provenance;
+    Ok(plan)
 }
 
 /// Read the expert's selection, treating an absent file as "no selection".
@@ -242,7 +249,16 @@ pub fn build_plan_with_crop(
             end: existing,
         });
     }
+    let fps = if project.sequences.is_empty() {
+        None
+    } else {
+        project.fps
+    };
+    let crop_keys = align_crop_keys(crop_keys, fps);
     let crop = crop_effect(width, height, crop_keys);
+    if let Some(error) = crop.validation_error() {
+        return Err(Error::Invalid(error.to_string()));
+    }
     actions.push(Action::AddEffect {
         track,
         clip: clip_id,
@@ -324,6 +340,7 @@ pub fn build_plan_with_crop(
         title,
         brief,
         candidate,
+        crop: None,
         source_sequence,
         sequence_plan,
         target_sequence,
@@ -333,24 +350,6 @@ pub fn build_plan_with_crop(
         actions,
         expectation,
     })
-}
-
-/// A centre crop to the 9:16 canvas, as percentages of the source picture.
-#[cfg(test)]
-fn crop_9x16(width: u32, height: u32) -> Effect {
-    crop_effect(width, height, Vec::new())
-}
-
-fn crop_effect(width: u32, height: u32, keys: Vec<nle_core::timeline::CropKey>) -> Effect {
-    let base = CropWindow::portrait_9x16(width, height);
-    Effect::Crop {
-        x: base.x,
-        y: base.y,
-        w: base.w,
-        h: base.h,
-        keys,
-        origin: Seconds::from_integer(0),
-    }
 }
 
 fn truncate(text: &str, max_chars: usize) -> String {
@@ -369,6 +368,7 @@ mod tests {
     use nle_core::Word;
     use nle_core::analysis::Transcript;
     use nle_core::media::{RawFormat, RawProbe, RawStream};
+    use nle_core::timeline::Effect;
     use nle_core::{Asset, Project};
 
     /// An empty project with one video track and a base clip pasted into it.
@@ -716,6 +716,48 @@ mod tests {
     }
 
     #[test]
+    fn keyed_crop_times_land_on_the_frame_grid() {
+        let fps = Seconds::new(30000, 1001);
+        let mut project = project_with_video();
+        project.active_sequence_mut().fps = Some(fps);
+        let key = nle_core::timeline::CropKey {
+            at: Seconds::new(1, 2),
+            x: 30.0,
+            y: 0.0,
+            w: 31.640_625,
+            h: 100.0,
+            ease: nle_core::timeline::Ease::Smoothstep,
+        };
+        let plan = build_plan_with_crop(&project, candidate(), vec![key]).expect("a keyed plan");
+        let Action::AddEffect {
+            effect: Effect::Crop { keys, .. },
+            ..
+        } = &plan.actions[2]
+        else {
+            panic!("the third action is a crop");
+        };
+        assert_eq!(
+            keys[0].at,
+            nle_core::frames_to_seconds(15, fps).expect("15 frames")
+        );
+    }
+
+    #[test]
+    fn an_out_of_frame_keyed_crop_is_refused_before_proposing() {
+        let key = nle_core::timeline::CropKey {
+            at: Seconds::from_integer(0),
+            x: 68.4,
+            y: 0.0,
+            w: 31.640_625,
+            h: 100.0,
+            ease: nle_core::timeline::Ease::Smoothstep,
+        };
+        let error = build_plan_with_crop(&project_with_video(), candidate(), vec![key])
+            .expect_err("x+w exceeds 100");
+        assert!(error.to_string().contains("out of range"), "{error}");
+    }
+
+    #[test]
     fn a_keyed_crop_reaches_the_plan_action() {
         let key = nle_core::timeline::CropKey {
             at: Seconds::from_integer(0),
@@ -876,27 +918,5 @@ mod tests {
         short.end = Seconds::new(1, 60);
         let error = build_plan(&project, short).expect_err("sub-frame window");
         assert!(matches!(error, Error::ShortCandidate), "{error:?}");
-    }
-
-    #[test]
-    fn crop_9x16_centres_a_4x3_source() {
-        let Effect::Crop { x, y, w, h, .. } = crop_9x16(320, 240) else {
-            panic!("a crop effect");
-        };
-        assert!((x - 28.906_25).abs() < 1e-9, "x was {x}");
-        assert_eq!(y, 0.0);
-        assert!((w - 42.187_5).abs() < 1e-9, "w was {w}");
-        assert_eq!(h, 100.0);
-    }
-
-    #[test]
-    fn crop_9x16_centres_a_1080p_source() {
-        let Effect::Crop { x, y, w, h, .. } = crop_9x16(1920, 1080) else {
-            panic!("a crop effect");
-        };
-        assert!((x - 34.179_687_5).abs() < 1e-9, "x was {x}");
-        assert_eq!(y, 0.0);
-        assert!((w - 31.640_625).abs() < 1e-9, "w was {w}");
-        assert_eq!(h, 100.0);
     }
 }
