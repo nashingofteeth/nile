@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clip_expert::{Error, apply_approved, deliver, wait_for_job};
-use nle_core::IntentState;
 use nle_core::jobs::{JOB_VERSION, JobProgress, JobRecord, JobState};
+use nle_core::{IntentState, Project};
 use nle_expert_kit::{ContextError, ExpertContext, FakeNile};
 use nle_protocol::{
     Call, ClientError, Handler, Hello, INVALID_PARAMS, REVISION_CONFLICT, Reply, RevisionConflict,
@@ -148,6 +148,33 @@ fn an_existing_deliverable_refuses_before_the_intent_applies() {
         fake.stored(intent.id).expect("the stored intent").state,
         IntentState::Approved,
         "the refusal happened before apply left the intent applied"
+    );
+}
+
+#[test]
+fn deliver_refuses_a_rate_less_source_before_apply() {
+    /// A server whose project has pooled media but an empty, rate-less
+    /// sequence — the Carnation shape.
+    struct RateLessProject;
+
+    impl Handler for RateLessProject {
+        fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
+            match call {
+                Call::Hello => Ok(Reply::Hello(Hello::new(0, 0, 1))),
+                Call::ProjectShow => Ok(Reply::Project(Project::new())),
+                other => Err(RpcError::method_not_found(other.method())),
+            }
+        }
+    }
+
+    let dir = tempfile::tempdir().expect("a temp workspace");
+    let mut context = ExpertContext::from_handler(common::manifest(), dir.path(), RateLessProject)
+        .expect("an in-process context");
+    let error = deliver(&mut context, 1, None, Duration::from_secs(1))
+        .expect_err("a rate-less source must be refused");
+    assert!(
+        matches!(error, Error::NoBaseRate),
+        "the refusal happens before apply: {error:?}"
     );
 }
 
