@@ -141,13 +141,20 @@ approve while the context owns another.
 
 ## Clip preflight
 
-`clip` derives a 9:16 sequence from the active sequence, so that sequence must
-already have a frame rate: a base clip or an explicit sequence fps. A project
-with pooled media but an empty, rate-less sequence is refused with
-`Error::NoBaseRate` ("the project sequence has no frame rate/base clip; add a
-base clip or set the sequence fps first"). `clip_expert::preflight` runs in
-`plan`/`propose` and again in `deliver`, before an intent can apply and fail
-inside the engine with "add a clip first".
+`clip` derives a 9:16 sequence from a source sequence, so that source needs a
+frame rate at export: a base clip added with `nile add` (or an import) fills it,
+or set it explicitly (`nile sequence add NAME --fps RATE`, then
+`nile sequence use ID`). A pool paste does not fill the rate, so a pasted base
+clip alone is not enough. Without a rate the intent applies but its export fails
+inside the engine with "no frame rate set — add a clip first".
+
+`clip_expert::preflight` checks the **active** sequence in `plan`/`propose`
+(they derive from it). `deliver` checks the approved intent's own `sequence`
+with `preflight_sequence`: that is the derive source and may not be the active
+sequence, so a session pointed at a rate-having sequence must not mask a
+rate-less source. Both refuse with `Error::NoBaseRate` ("the sequence has no
+frame rate; set its fps explicitly (a pasted base clip does not set it)") before
+the intent is proposed or applied.
 
 `clipgen seed` filters transcript words whose `end <= start` or that fall
 outside the asset (reporting the count), so a real ASR transcript's few invalid

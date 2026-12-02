@@ -64,7 +64,16 @@ struct Common {
     padding: Option<String>,
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
+    // `Termination` for `Result` prints the error with `Debug` (`NoBaseRate`).
+    // A CLI failure must show the human-facing `Display` message instead.
+    if let Err(error) = run() {
+        eprintln!("Error: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     match cli.command {
         Command::Plan(common) => {
