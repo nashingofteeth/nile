@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::excerpts::{to_fixed, utf16_len};
+use crate::classify::{Evidence, Signal};
+use crate::excerpts::{Hit, to_fixed, utf16_len};
 use crate::map::Chunk;
 use crate::outline::{OutlineItem, has_strong_keyword, strong_keywords};
 
@@ -334,6 +335,93 @@ pub fn merge_signals(signals: &[MappedSignal], cap: usize) -> Vec<MappedSignal> 
     }
     out.truncate(cap);
     out
+}
+
+/// Assemble one item's classification evidence from the merged map output.
+///
+/// Hits are per item. Signals are global, so only those overlapping one of the
+/// item's hits (same shoot, within 5 s) are attached; a missing-step note near
+/// a take can then make that item partial.
+pub fn build_evidence(
+    items: &[OutlineItem],
+    hits_by_item: &BTreeMap<String, Vec<MappedHit>>,
+    signals: &[MappedSignal],
+) -> BTreeMap<String, Evidence> {
+    let mut out = BTreeMap::new();
+    for item in items {
+        let hits = hits_by_item.get(&item.id).cloned().unwrap_or_default();
+        let near: Vec<Signal> = near_signals(&hits, signals)
+            .iter()
+            .map(evidence_signal)
+            .collect();
+        let notes = hits
+            .iter()
+            .filter(|hit| !hit.note.is_empty())
+            .map(|hit| hit.note.clone())
+            .collect();
+        out.insert(
+            item.id.clone(),
+            Evidence {
+                hits: hits.iter().map(evidence_hit).collect(),
+                signals: near,
+                notes,
+            },
+        );
+    }
+    out
+}
+
+/// Signals that overlap one of an item's hits (same shoot, within 5 s).
+pub fn near_signals(hits: &[MappedHit], signals: &[MappedSignal]) -> Vec<MappedSignal> {
+    signals
+        .iter()
+        .filter(|signal| {
+            hits.iter().any(|hit| {
+                hit.shoot == signal.shoot
+                    && signal.start <= hit.end + 5.0
+                    && hit.start <= signal.end + 5.0
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+fn evidence_hit(hit: &MappedHit) -> Hit {
+    let mut extra = BTreeMap::new();
+    if let Some(chunk) = hit.chunk {
+        extra.insert("chunk".into(), Value::from(chunk));
+    }
+    if hit.time_shifted {
+        extra.insert("timeShifted".into(), Value::Bool(true));
+    }
+    Hit {
+        shoot: hit.shoot.clone(),
+        start: hit.start,
+        end: Some(hit.end),
+        kind: Some(hit.kind.clone()),
+        confidence: Some(hit.confidence),
+        item: Some(hit.item.clone()),
+        clarity: hit.clarity.clone(),
+        quote: Some(hit.quote.clone()),
+        note: (!hit.note.is_empty()).then(|| hit.note.clone()),
+        extra,
+    }
+}
+
+fn evidence_signal(signal: &MappedSignal) -> Signal {
+    let mut extra = BTreeMap::new();
+    if let Some(chunk) = signal.chunk {
+        extra.insert("chunk".into(), Value::from(chunk));
+    }
+    Signal {
+        kind: signal.kind.clone(),
+        shoot: Some(signal.shoot.clone()),
+        start: Some(signal.start),
+        end: Some(signal.end),
+        quote: Some(signal.quote.clone()),
+        confidence: None,
+        extra,
+    }
 }
 
 /// The hit that best represents an item.
