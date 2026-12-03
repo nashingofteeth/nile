@@ -203,6 +203,44 @@ fn the_no_shown_window_matches_the_reference() {
 }
 
 #[test]
+fn visual_omits_absent_optionals() {
+    let base = classify_transcript(&item("skills.template"), &evidence(vec![hit("demo")]));
+    let value = serde_json::to_value(apply_visual(
+        base,
+        Some(Visual {
+            verdict: Some("unusable".into()),
+            ..Visual::default()
+        }),
+    ))
+    .expect("classification");
+    assert_eq!(value["visual"]["verdict"], "unusable");
+    assert!(value["visual"].get("liveShare").is_none(), "{value}");
+    assert!(value["visual"].get("motionShare").is_none(), "{value}");
+    assert!(value["visual"].get("blackShare").is_none(), "{value}");
+}
+
+#[test]
+fn the_no_shown_window_counts_utf16_units_and_stops_at_newlines() {
+    let emoji = format!("no {}shown", "😀".repeat(50));
+    assert_eq!(
+        classify_transcript(
+            &item("skills.template"),
+            &evidence(vec![with_note(hit("demo"), &emoji)]),
+        )
+        .status,
+        ItemStatus::Covered
+    );
+    assert_eq!(
+        classify_transcript(
+            &item("skills.template"),
+            &evidence(vec![with_note(hit("demo"), "no \nfoo shown")]),
+        )
+        .status,
+        ItemStatus::Covered
+    );
+}
+
+#[test]
 fn classification_hits_keep_the_evidence_shape() {
     let value = serde_json::json!({
         "hits": [{
