@@ -2,8 +2,9 @@
 
 The clip expert turns a show transcript into reviewable social clips. Selection
 is model-driven (`clipgen select`) and falls back to a deterministic run picker
-for `plan`/`propose`; subject crops and deterministic angle cuts are ported,
-while feedback/cases and parity remain.
+for `plan`/`propose`; subject crops, deterministic angle cuts and
+annotation-driven feedback cases are ported, while CV, correction loops and
+parity remain.
 
 ## What it owns
 
@@ -23,6 +24,9 @@ while feedback/cases and parity remain.
   (ties: earlier start, lower asset id). Pad the run and clamp it to the pooled
   media; a window shorter than one whole frame on the target sequence is
   skipped.
+- **Feedback** (`clipgen feedback`): convert note/marker annotations to cases,
+  categorise the text, reopen a case within 250 ms, and mark annotation-owned
+  cases addressed when the note is resolved; never overwrite a human dismissal.
 - **Crop**: the default is a centre 9:16 crop. `--crop-analysis HASH` reads a
   fresh `subject_boxes` product for this asset, votes per half second and
   emits smoothstep keyed pans clamped to the window and frame grid; no faces
