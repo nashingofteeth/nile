@@ -2,8 +2,9 @@
 
 The clip expert turns a show transcript into reviewable social clips. Selection
 is model-driven (`clipgen select`) and falls back to a deterministic run picker
-for `plan`/`propose`; subject crops and deterministic angle cuts are ported,
-while feedback/cases and parity remain.
+for `plan`/`propose`; subject crops, deterministic angle cuts and
+annotation-driven feedback cases are ported, while CV, correction loops and
+parity remain.
 
 ## What it owns
 

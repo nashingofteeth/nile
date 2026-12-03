@@ -40,7 +40,10 @@ pub use deliver::{
     Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, report_path, wait_for_job,
 };
 pub use error::Error;
-pub use feedback::{Category, FeedbackSummary, Note, collect_notes, infer_category, sync_cases};
+pub use feedback::{
+    Category, FeedbackSummary, Note, collect_notes, infer_category, live_annotation_keys,
+    retire_removed_cases, sync_cases,
+};
 pub use miner::{
     FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
 };
