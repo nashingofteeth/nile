@@ -206,13 +206,24 @@ fn read_step_verdicts(
     path: &std::path::Path,
 ) -> Result<std::collections::BTreeMap<String, Vec<course_expert::RawVerdict>>, CourseError> {
     let value = read_json(path)?;
-    let map = value
-        .get("items")
-        .and_then(serde_json::Value::as_object)
-        .or_else(|| value.as_object())
-        .ok_or_else(|| {
-            CourseError::Invalid("verdicts must be a map of item id to step answers".into())
-        })?;
+    let map = match value.get("items") {
+        Some(serde_json::Value::Object(map)) => map,
+        Some(_) => {
+            return Err(CourseError::Invalid(
+                "verdicts items must be a map of item id to step answers".into(),
+            ));
+        }
+        None => {
+            if value.get("steps").is_some() {
+                return Err(CourseError::Invalid(
+                    "verdicts must be a map of item id to step answers".into(),
+                ));
+            }
+            value.as_object().ok_or_else(|| {
+                CourseError::Invalid("verdicts must be a map of item id to step answers".into())
+            })?
+        }
+    };
     let mut out = std::collections::BTreeMap::new();
     for (item, entry) in map {
         let list = if entry.is_array() {
@@ -340,7 +351,18 @@ pub(crate) fn run_classify_map(args: &ClassifyMapArgs) -> Result<(), CourseError
         _ => None,
     };
     let step_verdicts = match &args.verdicts {
-        Some(path) => Some(read_step_verdicts(path)?),
+        Some(path) => {
+            let verdicts = read_step_verdicts(path)?;
+            if let Some(unknown) = verdicts
+                .keys()
+                .find(|id| !note.items.iter().any(|item| &item.id == *id))
+            {
+                return Err(CourseError::Invalid(format!(
+                    "verdicts item {unknown:?} not found"
+                )));
+            }
+            Some(verdicts)
+        }
         None => None,
     };
     let mut items = serde_json::Map::new();

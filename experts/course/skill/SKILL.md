@@ -52,7 +52,8 @@ Without `--note` it prints the catalog. It needs no project.
 Verdicts are the model's `{"steps":[...]}` answer; `course verdicts` keeps the
 strongest claim per step, normalises excerpt headers, downgrades an ungrounded
 claim to absent, and derives covered/partial/missing/decision plus inserts and
-reasons.
+reasons. `classify-map --verdicts` takes a map of item id to that answer, e.g.
+`{"skills.template":{"steps":[...]}}`.
 
 `course classify` runs the first-pass transcript classification from one item's
 evidence (spoken? demonstrated? clear delivery?), applies the step verdicts,
