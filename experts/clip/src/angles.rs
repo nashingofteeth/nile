@@ -39,11 +39,12 @@ pub struct AngleSpan {
 
 /// Plan alternating camera spans for `candidate`, or none when unavailable.
 ///
-/// The candidate must sit inside one base-track clip at 1×; that clip and its
-/// media-group part give the session origin. Only cameras with a part in the
-/// same session are eligible, so a later recording part cannot leak in. Span
-/// boundaries are snapped to the sequence frame grid, which keeps every paste
-/// on a frame and prevents split fragments.
+/// The candidate must sit inside one base-track clip at 1×. When a media
+/// group part contains its source window, that part pins the session origin
+/// and only cameras from the same session are eligible; a group-less project
+/// falls back to the base clip's origin and every pooled camera that covers
+/// the window. Span boundaries are snapped to the sequence frame grid, which
+/// keeps every paste on a frame and prevents split fragments.
 pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> Vec<AngleSpan> {
     if hold <= Seconds::from_integer(0) {
         return Vec::new();
@@ -116,6 +117,14 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
             }
         }
     }
+    parts.retain(|part| {
+        project
+            .media
+            .iter()
+            .find(|media| media.id == part.asset)
+            .and_then(|media| media.video_size())
+            .is_some_and(|size| size.0 > 0 && size.1 > 0)
+    });
     if parts.is_empty() {
         for media in &project.media {
             let Some(size) = media.video_size() else {
@@ -279,6 +288,24 @@ mod tests {
         }
     }
 
+    fn audio_asset(id: u32, name: &str, seconds: u32) -> Asset {
+        Asset {
+            id,
+            path: name.into(),
+            probe: RawProbe {
+                streams: vec![RawStream {
+                    index: 0,
+                    codec_type: Some("audio".into()),
+                    ..RawStream::default()
+                }],
+                format: RawFormat {
+                    duration: Some(seconds.to_string()),
+                    ..RawFormat::default()
+                },
+            },
+        }
+    }
+
     fn part(asset: u32, group: i64, file: i64, duration: i64) -> MediaPart {
         MediaPart {
             asset,
@@ -397,6 +424,19 @@ mod tests {
             spans.iter().all(|span| span.asset != 3),
             "a short stray asset is not an angle: {spans:?}"
         );
+    }
+
+    #[test]
+    fn an_audio_group_does_not_suppress_the_pool_fallback() {
+        let mut project = fixture();
+        project.groups.clear();
+        project.media.push(audio_asset(3, "mic.m4a", 60));
+        project
+            .groups
+            .push(MediaGroup::new(3, "MIC", vec![part(3, 0, 0, 60)]));
+        let spans = plan_angles(&project, &candidate(), Seconds::from_integer(4));
+        assert_eq!(spans.len(), 3, "{spans:?}");
+        assert!(spans.iter().all(|span| span.asset == 1 || span.asset == 2));
     }
 
     #[test]

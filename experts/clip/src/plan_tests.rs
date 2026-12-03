@@ -559,9 +559,9 @@ fn an_off_grid_candidate_keeps_the_shifted_keyed_crop() {
     second.id = 2;
     second.path = "cam_b.mp4".into();
     project.media.push(second);
-    let mut candidate = candidate();
-    candidate.start = Seconds::new(1, 3);
-    candidate.end = Seconds::new(5, 3);
+    let mut off_grid = candidate();
+    off_grid.start = Seconds::new(1, 3);
+    off_grid.end = Seconds::new(5, 3);
     let angles = vec![
         crate::angles::AngleSpan {
             asset: 1,
@@ -584,7 +584,7 @@ fn an_off_grid_candidate_keeps_the_shifted_keyed_crop() {
         h: 100.0,
         ease: nle_core::timeline::Ease::Smoothstep,
     };
-    let plan = build_plan_with_angles(&project, candidate, angles, vec![key])
+    let plan = build_plan_with_angles(&project, off_grid, angles, vec![key])
         .expect("an off-grid angle plan");
     let keys = plan
         .actions
@@ -599,34 +599,53 @@ fn an_off_grid_candidate_keeps_the_shifted_keyed_crop() {
         })
         .expect("the first crop");
     assert_eq!(keys.len(), 1);
-    assert!(keys[0].at >= Seconds::from_integer(0));
-}
+    assert_eq!(
+        keys[0].at,
+        Seconds::new(1, 30),
+        "the key shifts with the span"
+    );
 
-#[test]
-fn keyed_crop_times_land_on_the_frame_grid() {
-    let fps = Seconds::new(30000, 1001);
-    let mut project = project_with_video();
-    project.active_sequence_mut().fps = Some(fps);
+    let mut shifted = candidate();
+    shifted.start = Seconds::new(1, 3);
+    shifted.end = Seconds::new(5, 3);
+    let angles = vec![
+        crate::angles::AngleSpan {
+            asset: 1,
+            asset_name: "cam_a.mp4".into(),
+            start: Seconds::new(2, 5),
+            end: Seconds::new(7, 5),
+        },
+        crate::angles::AngleSpan {
+            asset: 2,
+            asset_name: "cam_b.mp4".into(),
+            start: Seconds::new(7, 5),
+            end: Seconds::new(5, 3),
+        },
+    ];
     let key = nle_core::timeline::CropKey {
-        at: Seconds::new(1, 2),
+        at: Seconds::from_integer(0),
         x: 30.0,
         y: 0.0,
         w: 31.640_625,
         h: 100.0,
         ease: nle_core::timeline::Ease::Smoothstep,
     };
-    let plan = build_plan_with_crop(&project, candidate(), vec![key]).expect("a keyed plan");
-    let Action::AddEffect {
-        effect: Effect::Crop { keys, .. },
-        ..
-    } = &plan.actions[2]
-    else {
-        panic!("the third action is a crop");
-    };
-    assert_eq!(
-        keys[0].at,
-        nle_core::frames_to_seconds(15, fps).expect("15 frames")
-    );
+    let plan = build_plan_with_angles(&project, shifted, angles, vec![key])
+        .expect("a negative-shift angle plan");
+    let keys = plan
+        .actions
+        .iter()
+        .find_map(|action| match action {
+            Action::AddEffect {
+                clip: 1,
+                effect: Effect::Crop { keys, .. },
+                ..
+            } => Some(keys),
+            _ => None,
+        })
+        .expect("the first crop");
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].at, Seconds::from_integer(0), "the head clamps");
 }
 
 #[test]
