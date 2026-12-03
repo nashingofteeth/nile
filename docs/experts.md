@@ -295,6 +295,12 @@ lifecycle.
   downgraded to absent, missed steps absent/unassessed. `classify_steps`
   derives `covered|partial|missing|decision`, separate inserts, deferred steps,
   evidence and human reasons. The live model call is still an external step.
+- `course classify --item ID --evidence FILE [--note FILE] [--transcript FILE
+  --verdicts FILE] [--visual FILE]` ports the chunk-level transcript
+  classification: missing/talk-only/covered, delivery clarity and flags, and
+  editorial-cut filtering. `apply_steps` replaces that status with the step
+  result, keeps a re-record only on the cited take, and `apply_visual` can
+  mark black footage unusable or flag frozen work cams for a sheet check.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.

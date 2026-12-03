@@ -151,6 +151,47 @@ pub fn parse_outline(markdown: &str, source: Option<&str>) -> Outline {
     }
 }
 
+/// The reference strong-keyword list for one catalog item.
+pub fn strong_keywords(id: &str) -> &'static [&'static str] {
+    match id {
+        "tools.felt-types" => &[
+            "felt",
+            "wool",
+            "synthetic",
+            "fray",
+            "blend",
+            "weave",
+            "thickness",
+        ],
+        "tools.floss" => &["floss", "dmc", "skein", "strand", "wax", "split", "tangle"],
+        "tools.needles" => &["needle", "threader", "eye", "size", "clover"],
+        "tools.cutting" => &["scissor", "snip", "pinking", "shear", "cut", "machine"],
+        "tools.glue" => &["glue", "tacky", "adhesive"],
+        "stitch.start" => &["anchor", "knot", "start", "thread"],
+        "stitch.running" => &["running", "seed", "row", "stitch"],
+        "stitch.double-running" => &["double run", "holbein", "running back"],
+        "stitch.whip-applique" => &["whip", "appliqu", "edge"],
+        "stitch.back" => &["back stitch", "backstitch", "back"],
+        "stitch.blanket" => &["blanket", "width", "spacing"],
+        "stitch.french-knot" => &["french knot", "wrap", "knot"],
+        "stitch.satin" => &["satin", "fill"],
+        "stitch.stem" => &["stem"],
+        "stitch.end" => &["finish", "end", "knot", "tail", "secure", "bury"],
+        "skills.template" => &["template", "freezer", "pattern", "iron", "clip"],
+        "skills.construction" => &[
+            "construction",
+            "order",
+            "layer",
+            "panel",
+            "inside out",
+            "3d",
+        ],
+        "skills.safety-eyes" => &["safety eye", "eye", "washer", "hole"],
+        "skills.stuffing" => &["stuffing", "stuff", "polyfill", "chopstick", "bean", "fill"],
+        _ => &[],
+    }
+}
+
 /// Whether `text` contains one of the item's strong keywords.
 pub fn has_strong_keyword(text: &str, keywords: &[String]) -> bool {
     let text = text.to_lowercase();
