@@ -40,6 +40,8 @@ fn map_prompts_split_one_shoot_and_name_the_catalog() {
     let chunks = report["chunks"].as_array().expect("chunks");
     assert_eq!(chunks.len(), 4, "{report}");
     assert_eq!(chunks[0]["index"], 0);
+    assert_eq!(chunks[0]["startIdx"], 0);
+    assert!(chunks[0]["endIdx"].as_u64().expect("endIdx") >= 1);
     assert_eq!(chunks[1]["index"], 1);
     let prompt = chunks[0]["prompt"].as_str().expect("prompt");
     assert!(prompt.contains("tools.felt-types | Types of felt"));

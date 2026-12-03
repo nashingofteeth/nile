@@ -50,7 +50,11 @@ pub fn chunk_transcript(
         .iter()
         .filter(|line| line.start.is_finite() && line.end.is_finite() && line.end > line.start)
         .collect();
-    lines.sort_by(|a, b| a.start.total_cmp(&b.start));
+    lines.sort_by(|a, b| {
+        a.start
+            .partial_cmp(&b.start)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     if lines.is_empty() {
         return Vec::new();
     }

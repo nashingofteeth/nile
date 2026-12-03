@@ -387,6 +387,8 @@ fn run_map_prompts(args: &MapPromptArgs) -> Result<(), CourseError> {
         .map(|chunk| {
             serde_json::json!({
                 "index": chunk.index,
+                "startIdx": chunk.start_idx,
+                "endIdx": chunk.end_idx,
                 "start": chunk.start,
                 "end": chunk.end,
                 "chars": chunk.chars,
