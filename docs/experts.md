@@ -324,9 +324,10 @@ lifecycle.
   `items.<id>.visual` is used. It runs without a project.
 - `course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]`
   selects at most `--max` (default 2) sampling windows per item: shown steps
-  first, then the strongest demo/teach/mention hits, one per take, padded and
-  merged. Durations clamp windows to the media end; the printed signature is
-  stable while the windows are. The library also ports `score_evidence` for the
+  first, then the strongest demo/teach/mention hits, avoiding a second window
+  within 60 s on the same shoot, padded and merged. `--durations` is a flat
+  `{shoot: seconds}` map (not the inventory document) and clamps windows to the
+  media end; the printed signature is stable while the windows are. The library also ports `score_evidence` for the
   live/static/black verdict over sampled frames. Actual frame extraction, CV
   and contact sheets remain later slices.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,

@@ -138,7 +138,7 @@ fn shown_steps_come_first_then_hits() {
         }],
     };
     let candidates = window_candidates(&item);
-    assert_eq!(candidates[0].kind, "step");
+    assert_eq!(candidates[0].kind.as_deref(), Some("step"));
     assert_eq!(candidates.len(), 2);
 }
 
@@ -147,7 +147,7 @@ fn candidate(shoot: &str, start: f64, end: f64, kind: &str, confidence: f64) -> 
         shoot: shoot.into(),
         start,
         end,
-        kind: kind.into(),
+        kind: Some(kind.into()),
         step: None,
         confidence,
     }
@@ -175,7 +175,7 @@ fn a_demonstrated_step_outranks_a_high_confidence_mention() {
 }
 
 #[test]
-fn two_moments_of_one_take_are_not_sampled_twice() {
+fn nearby_moments_of_one_take_are_not_sampled_twice() {
     let windows = choose_windows(
         &[
             candidate("a", 100.0, 110.0, "demo", 0.9),
@@ -194,6 +194,112 @@ fn two_moments_of_one_take_are_not_sampled_twice() {
             .collect::<Vec<_>>(),
         [90.0, 890.0]
     );
+}
+
+#[test]
+fn a_kindless_hit_does_not_outrank_a_teach() {
+    let item = WindowItem {
+        steps: Vec::new(),
+        hits: vec![
+            WindowHit {
+                shoot: "a".into(),
+                start: Some(100.0),
+                end: Some(110.0),
+                kind: None,
+                confidence: Some(0.9),
+            },
+            WindowHit {
+                shoot: "b".into(),
+                start: Some(200.0),
+                end: Some(210.0),
+                kind: Some("teach".into()),
+                confidence: Some(0.1),
+            },
+        ],
+    };
+    let windows = choose_windows(&window_candidates(&item), &BTreeMap::new(), 10.0, 1);
+    assert_eq!(windows[0].shoot, "b");
+}
+
+#[test]
+fn mixed_case_shoots_sort_like_clipgen() {
+    let windows = choose_windows(
+        &[
+            candidate("B", 200.0, 210.0, "teach", 0.5),
+            candidate("a", 100.0, 110.0, "teach", 0.5),
+        ],
+        &BTreeMap::new(),
+        0.0,
+        2,
+    );
+    assert_eq!(window_signature(&windows), "a@100-110|B@200-210");
+}
+
+#[test]
+fn a_shown_step_without_an_end_uses_ten_seconds() {
+    let item = WindowItem {
+        steps: vec![WindowStep {
+            step: "cut".into(),
+            status: "shown".into(),
+            shoot: Some("a".into()),
+            start: Some(100.0),
+            end: None,
+        }],
+        hits: Vec::new(),
+    };
+    let windows = choose_windows(&window_candidates(&item), &BTreeMap::new(), 0.0, 1);
+    assert_eq!(windows[0].end, 110.0);
+}
+
+#[test]
+fn static_needs_three_flow_frames() {
+    assert_eq!(
+        score_evidence(&[frozen(2.0), frozen(2.0)], ScoreOptions::default()).verdict,
+        VisualVerdict::Live
+    );
+    assert_eq!(
+        score_evidence(
+            &[frozen(2.0), frozen(2.0), frozen(2.0)],
+            ScoreOptions::default()
+        )
+        .verdict,
+        VisualVerdict::Static
+    );
+}
+
+#[test]
+fn black_share_is_over_all_cameras() {
+    let score = score_evidence(&[face(), live(2.0)], ScoreOptions::default());
+    assert_eq!(score.black_share, 0.0);
+    let mixed = score_evidence(
+        &[
+            FrameSample {
+                cam: Some(1.0),
+                luma: Some(0.0),
+                ..FrameSample::default()
+            },
+            live(2.0),
+        ],
+        ScoreOptions::default(),
+    );
+    assert_eq!(mixed.black_share, 0.5);
+}
+
+#[test]
+fn padded_windows_merge_within_half_a_second() {
+    let windows = choose_windows(
+        &[
+            candidate("a", 100.0, 110.0, "demo", 0.9),
+            candidate("a", 160.0, 170.0, "demo", 0.8),
+        ],
+        &BTreeMap::new(),
+        60.0,
+        2,
+    );
+    assert_eq!(windows.len(), 1, "{windows:?}");
+    assert_eq!(windows[0].start, 40.0);
+    assert_eq!(windows[0].end, 230.0);
+    assert_eq!(windows[0].hits.len(), 2);
 }
 
 #[test]
