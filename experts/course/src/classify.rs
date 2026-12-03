@@ -179,16 +179,16 @@ pub struct Delivery {
 #[serde(rename_all = "camelCase")]
 pub struct Visual {
     /// `live`, `static`, `unusable` or `unknown`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<String>,
     /// Share of samples that are live.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_share: Option<f64>,
     /// Share of samples with motion.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion_share: Option<f64>,
     /// Share of samples that are black.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub black_share: Option<f64>,
     /// Sampling detail the model/sidecar supplied.
     #[serde(flatten)]
@@ -598,10 +598,7 @@ fn missing_step_note(note: &str) -> bool {
     let mut rest = note.as_str();
     while let Some(index) = rest.find("no ") {
         let tail = &rest[index + 3..];
-        // `no .{0,80}shown` allows `shown` to start at offset 80; take the
-        // five characters of `shown` after that window too.
-        let window: String = tail.chars().take(85).collect();
-        if window.contains("shown") {
+        if shown_within_window(tail) {
             return true;
         }
         let advance = tail
@@ -612,6 +609,25 @@ fn missing_step_note(note: &str) -> bool {
         rest = &tail[advance..];
     }
     false
+}
+
+/// `no .{0,80}shown`: dot counts UTF-16 units and stops at a line break.
+fn shown_within_window(tail: &str) -> bool {
+    let mut used = 0_usize;
+    for (offset, character) in tail.char_indices() {
+        if used > 80 || is_line_terminator(character) {
+            break;
+        }
+        if tail[offset..].starts_with("shown") {
+            return true;
+        }
+        used += character.len_utf16();
+    }
+    false
+}
+
+fn is_line_terminator(character: char) -> bool {
+    matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
 /// ASCII word-boundary match, like the reference `\bchunk\b`.
