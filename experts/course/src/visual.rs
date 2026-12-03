@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::excerpts::to_fixed;
+use crate::merge::shoot_cmp;
 
 /// Optical-flow magnitude floor for a moving work cam.
 pub const MOTION_MIN: f64 = 50_000.0;
@@ -323,7 +324,8 @@ pub struct WindowCandidate {
     /// End seconds.
     pub end: f64,
     /// `step`, `demo`, `teach`, `mention`, `flub` or `pickup-signal`.
-    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Step id for a shown step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
@@ -362,7 +364,7 @@ pub fn window_candidates(item: &WindowItem) -> Vec<WindowCandidate> {
                     .end
                     .filter(|end| end.is_finite())
                     .unwrap_or(start + 10.0),
-                kind: "step".into(),
+                kind: Some("step".into()),
                 step: Some(step.step.clone()),
                 confidence: 1.0,
             }
@@ -372,7 +374,7 @@ pub fn window_candidates(item: &WindowItem) -> Vec<WindowCandidate> {
         shoot: hit.shoot.clone(),
         start: hit.start.unwrap_or(f64::NAN),
         end: hit.end.unwrap_or(f64::NAN),
-        kind: hit.kind.clone().unwrap_or_else(|| "teach".into()),
+        kind: hit.kind.clone(),
         step: None,
         confidence: hit.confidence.unwrap_or(0.5),
     }));
@@ -425,11 +427,7 @@ pub fn choose_windows(
         })
         .filter(|window| window.end > window.start + 1.0)
         .collect();
-    windows.sort_by(|a, b| {
-        a.shoot
-            .cmp(&b.shoot)
-            .then_with(|| a.start.total_cmp(&b.start))
-    });
+    windows.sort_by(|a, b| shoot_cmp(&a.shoot, &b.shoot).then_with(|| a.start.total_cmp(&b.start)));
     let mut merged: Vec<Window> = Vec::new();
     for window in windows {
         if let Some(previous) = merged.last_mut()
@@ -462,13 +460,13 @@ pub fn window_signature(windows: &[Window]) -> String {
 }
 
 fn candidate_rank(candidate: &WindowCandidate) -> f64 {
-    let kind = match candidate.kind.as_str() {
-        "step" => 5.0,
-        "demo" => 4.0,
-        "teach" => 3.0,
-        "mention" => 2.0,
-        "flub" => 1.0,
-        "pickup-signal" => 0.0,
+    let kind = match candidate.kind.as_deref() {
+        Some("step") => 5.0,
+        Some("demo") => 4.0,
+        Some("teach") => 3.0,
+        Some("mention") => 2.0,
+        Some("flub") => 1.0,
+        Some("pickup-signal") => 0.0,
         _ => 1.0,
     };
     kind * 100.0
