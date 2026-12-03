@@ -2,8 +2,9 @@
 //!
 //! `merge-hits` validates and merges the model's chunk answers; `classify-map`
 //! attaches nearby signals, classifies every item and prints the coverage map;
-//! `verify-plan` chooses the sampling windows for the visual check. All are
-//! deterministic and need no nile project.
+//! `verify-plan` chooses the sampling windows for the visual check and `note`
+//! merges the generated block into a hand-owned note. All are deterministic and
+//! need no nile project.
 
 use std::path::PathBuf;
 
@@ -19,6 +20,14 @@ pub(crate) struct MergeHitsArgs {
     duration: Option<f64>,
     cap: usize,
     signal_cap: usize,
+}
+
+#[derive(Debug)]
+pub(crate) struct NoteArgs {
+    existing: PathBuf,
+    generated: PathBuf,
+    begin: String,
+    end: String,
 }
 
 #[derive(Debug)]
@@ -40,6 +49,45 @@ pub(crate) struct ClassifyMapArgs {
     visuals: Option<PathBuf>,
     transcript: Option<PathBuf>,
     verdicts: Option<PathBuf>,
+}
+
+pub(crate) fn note_args(args: &[String]) -> Result<NoteArgs, CourseError> {
+    let mut existing = None;
+    let mut generated = None;
+    let mut begin = course_expert::NOTE_BEGIN.to_string();
+    let mut end = course_expert::NOTE_END.to_string();
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--existing")? {
+            existing = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--generated")? {
+            generated = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--begin")? {
+            begin = value;
+        } else if let Some(value) = take(args, &mut index, "--end")? {
+            end = value;
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(NoteArgs {
+        existing: existing.ok_or_else(|| usage("note needs --existing FILE".into()))?,
+        generated: generated.ok_or_else(|| usage("note needs --generated FILE".into()))?,
+        begin,
+        end,
+    })
+}
+
+pub(crate) fn run_note(args: &NoteArgs) -> Result<(), CourseError> {
+    let existing = match std::fs::read_to_string(&args.existing) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(CourseError::io(&args.existing, error)),
+    };
+    let generated = std::fs::read_to_string(&args.generated)
+        .map_err(|error| CourseError::io(&args.generated, error))?;
+    let merged = course_expert::merge_note(&existing, &generated, &args.begin, &args.end);
+    print_json(&merged)
 }
 
 pub(crate) fn verify_plan_args(args: &[String]) -> Result<VerifyPlanArgs, CourseError> {

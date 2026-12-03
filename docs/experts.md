@@ -331,6 +331,11 @@ lifecycle.
   library also ports `score_evidence` for the live/static/black verdict over
   sampled frames. Actual frame extraction, CV and contact sheets remain later
   slices.
+- `course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]`
+  merges the generated Markdown into a hand-owned note, replacing only the
+  marked block (or appending one after front matter) and preserving everything
+  else byte for byte. It prints `{created,text}` JSON and writes no files; the
+  caller applies the result.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.
