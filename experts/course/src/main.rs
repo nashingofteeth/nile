@@ -479,7 +479,7 @@ fn chunk_number(value: Option<&serde_json::Value>) -> Option<f64> {
 
 fn integer(value: Option<&serde_json::Value>) -> Option<u64> {
     let value = chunk_number(value)?;
-    (value >= 0.0 && value.fract() == 0.0 && value <= u64::MAX as f64).then_some(value as u64)
+    (value >= 0.0 && value.fract() == 0.0 && value < u64::MAX as f64).then_some(value as u64)
 }
 
 fn run_merge_hits(args: &MergeHitsArgs) -> Result<(), CourseError> {
@@ -514,6 +514,11 @@ fn run_merge_hits(args: &MergeHitsArgs) -> Result<(), CourseError> {
     let mut signals = Vec::new();
     let mut stats = course_expert::SanitizeStats::default();
     for (number, entry) in entries.iter().enumerate() {
+        if !entry.is_object() {
+            return Err(CourseError::Invalid(format!(
+                "answer {number} must be an object"
+            )));
+        }
         let chunk = match entry.get("chunk") {
             None | Some(serde_json::Value::Null) => None,
             Some(serde_json::Value::Object(chunk)) => Some(course_expert::ChunkRef {
@@ -536,6 +541,11 @@ fn run_merge_hits(args: &MergeHitsArgs) -> Result<(), CourseError> {
             }
         };
         let answer = entry.get("answer").unwrap_or(entry);
+        if !answer.is_object() && !answer.is_array() {
+            return Err(CourseError::Invalid(format!(
+                "answer {number}: answer must be an object or hit array"
+            )));
+        }
         hits.extend(course_expert::sanitize_hits(
             answer,
             &note.items,

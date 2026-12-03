@@ -137,6 +137,7 @@ fn chunk_indices_are_read_exactly_or_refused() {
         r#"{"index":5,"start":0}"#,
         r#"{"index":2.5,"start":0,"end":600}"#,
         r#"{"start":0,"end":600}"#,
+        r#"{"index":18446744073709551616,"start":0,"end":600}"#,
     ] {
         std::fs::write(
             &answers,
