@@ -84,3 +84,46 @@ fn a_verdicts_object_without_steps_is_all_absent() {
         assert!(verdict.get("shoot").is_some_and(serde_json::Value::is_null));
     }
 }
+
+#[test]
+fn non_object_step_elements_are_ignored() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let transcript = dir.path().join("transcript.json");
+    std::fs::write(&transcript, "{}").expect("transcript");
+    for content in [
+        r#"{"steps":[null]}"#,
+        r#"{"steps":["freezer"]}"#,
+        r#"{"steps":[1]}"#,
+        "[null]",
+    ] {
+        let verdicts = dir.path().join("verdicts.json");
+        std::fs::write(&verdicts, content).expect("verdicts");
+        let output = Command::new(env!("CARGO_BIN_EXE_course"))
+            .args([
+                "verdicts",
+                "--item",
+                "skills.template",
+                "--transcript",
+                transcript.to_str().expect("utf-8"),
+                "--verdicts",
+                verdicts.to_str().expect("utf-8"),
+            ])
+            .output()
+            .expect("spawn course verdicts");
+        assert!(
+            output.status.success(),
+            "{content}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+        assert_eq!(report["result"]["status"], "missing", "{content}");
+        assert!(
+            report["verdicts"]
+                .as_array()
+                .expect("verdicts")
+                .iter()
+                .all(|verdict| verdict["assessed"] == false),
+            "{content}"
+        );
+    }
+}
