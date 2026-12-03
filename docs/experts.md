@@ -306,6 +306,12 @@ lifecycle.
   segment-aligned chunks and builds the fixed outline-mapping prompt for each:
   absolute-time rules, the 19-item catalog, hit/signal schema and chunk header.
   It runs without a project. The model call itself remains external.
+- `course merge-hits --shoot NAME --answers FILE [--note FILE] [--duration N]
+  [--cap N] [--signal-cap N]` validates per-chunk model answers and merges them:
+  known ids, non-empty quotes, strong-keyword grounding, absolute/plausible
+  times (one unambiguous chunk-relative shift), crew directions marked
+  `pickup-signal`, overlap dedupe, relevance caps (`--cap`, default 8) and
+  chronological output.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.

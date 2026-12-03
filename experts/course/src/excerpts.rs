@@ -495,34 +495,45 @@ pub(crate) fn utf16_len(text: &str) -> usize {
 }
 
 pub(crate) fn one_decimal(value: f64) -> String {
-    // ECMAScript `toFixed(1)` rounds the exact binary value half away from
-    // zero: 1.25 -> 1.3, while 1.15 (stored just below the tie) -> 1.1.
-    // Multiplying by 10 loses that distinction, so read the exact decimal
-    // expansion and round its hundredths digit. The integer part is string
-    // arithmetic, not `u64`, so an absurd finite time cannot wrap or panic.
+    to_fixed(value, 1)
+}
+
+/// ECMAScript `toFixed(digits)` for a finite value: round the exact binary
+/// expansion half away from zero. Scaling by a power of ten loses that
+/// distinction, so use string arithmetic on the formatted expansion.
+pub(crate) fn to_fixed(value: f64, digits: usize) -> String {
     if !value.is_finite() {
-        return "0.0".into();
+        return if digits == 0 {
+            "0".into()
+        } else {
+            format!("0.{}", "0".repeat(digits))
+        };
     }
     let negative = value < 0.0;
-    let text = format!("{:.40}", value.abs());
+    let text = format!("{:.*}", digits + 40, value.abs());
     let (integer, fraction) = text.split_once('.').unwrap_or((text.as_str(), ""));
-    let mut digits = fraction.chars();
-    let tenths_digit = digits.next().unwrap_or('0');
-    let hundredths = digits.next().and_then(|c| c.to_digit(10)).unwrap_or(0);
-    let mut combined = format!("{integer}{tenths_digit}");
-    if hundredths >= 5 {
-        combined = increment_decimal(&combined);
+    let mut kept = format!("{integer}{}", &fraction[..digits.min(fraction.len())]);
+    let round_up = fraction
+        .as_bytes()
+        .get(digits)
+        .is_some_and(|digit| *digit >= b'5');
+    if round_up {
+        kept = increment_decimal(&kept);
     }
-    if combined.len() < 2 {
-        combined.insert(0, '0');
+    if kept.len() <= digits {
+        kept.insert_str(0, &"0".repeat(digits + 1 - kept.len()));
     }
-    let split = combined.len() - 1;
-    format!(
-        "{}{}.{}",
-        if negative { "-" } else { "" },
-        &combined[..split],
-        &combined[split..]
-    )
+    let split = kept.len() - digits;
+    if digits == 0 {
+        format!("{}{}", if negative { "-" } else { "" }, kept)
+    } else {
+        format!(
+            "{}{}.{}",
+            if negative { "-" } else { "" },
+            &kept[..split],
+            &kept[split..]
+        )
+    }
 }
 
 fn increment_decimal(value: &str) -> String {

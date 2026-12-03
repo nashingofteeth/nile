@@ -17,9 +17,10 @@ JSONL transcript ingest, selection-driven `plan`/`propose`/`deliver`, the
 reviewer pass, subject-aware keyed crop planning, deterministic
 program-timeline angle cuts and annotation-driven feedback cases are in, and the course outline catalog/parser
 and step catalog/briefs, the transcript excerpt builder, verdict sanitation, the
-transcript/delivery classification with step override and the chunked
-outline-mapping prompt are in; visual angle quality, correction/re-render loops,
-the live course map/verification and parity remain. Full clip/course ports remain.
+transcript/delivery classification with step override, the chunked
+outline-mapping prompt and map-answer hygiene/merge are in; visual angle
+quality, correction/re-render loops, the live course map/verification and parity
+remain. Full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
