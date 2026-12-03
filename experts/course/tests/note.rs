@@ -12,7 +12,7 @@ fn publishing_preserves_the_human_note_and_replaces_only_the_block() {
     )
     .expect("existing");
     let generated = dir.path().join("generated.md");
-    std::fs::write(&generated, "## Summary\n- old\n").expect("generated");
+    std::fs::write(&generated, "# Course report\n\n## Summary\n- old\n").expect("generated");
     let output = Command::new(env!("CARGO_BIN_EXE_course"))
         .args([
             "note",
@@ -34,9 +34,10 @@ fn publishing_preserves_the_human_note_and_replaces_only_the_block() {
     assert!(text.starts_with("---\ntitle: My course\n---\n"));
     assert!(text.contains("Keep this line."));
     assert!(text.contains("<!-- clipgen:begin -->\n## Summary\n- old\n<!-- clipgen:end -->"));
+    assert!(!text.contains("# Course report"));
 
     std::fs::write(&existing, format!("{text}\nMy commentary below.\n")).expect("existing");
-    std::fs::write(&generated, "## Summary\n- new\n").expect("generated");
+    std::fs::write(&generated, "# Course report\n\n## Summary\n- new\n").expect("generated");
     let output = Command::new(env!("CARGO_BIN_EXE_course"))
         .args([
             "note",
@@ -82,4 +83,5 @@ fn a_new_note_is_created_and_custom_markers_work() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     assert_eq!(report["created"], true);
     assert_eq!(report["text"], "[begin]\nbody\n[end]\n");
+    assert!(!existing.exists());
 }

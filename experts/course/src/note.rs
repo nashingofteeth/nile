@@ -1,8 +1,9 @@
 //! Publishing generated analysis into a hand-owned note.
 //!
 //! The results note has front matter, a title the human rewrote and often their
-//! own commentary. Only the block between the markers is generated; everything
-//! else is preserved byte for byte.
+//! own commentary. Only the block between the markers is generated; the marker
+//! path preserves everything around it, while the first publish keeps the front
+//! matter and preamble with trailing whitespace normalised.
 
 use serde::{Deserialize, Serialize};
 
@@ -33,14 +34,14 @@ pub fn strip_title(markdown: &str) -> String {
 
 /// Front matter is a `---` block at the very top; return its line count (0 if none).
 pub fn front_matter_end(lines: &[&str]) -> usize {
-    if lines.first().map(|line| line.trim()) != Some("---") {
+    if lines.first().map(|line| trim_js(line)) != Some("---") {
         return 0;
     }
     match lines
         .iter()
         .enumerate()
         .skip(1)
-        .find(|(_, line)| line.trim() == "---")
+        .find(|(_, line)| trim_js(line) == "---")
     {
         Some((index, _)) => index + 1,
         None => 0,
@@ -53,7 +54,7 @@ pub fn front_matter_end(lines: &[&str]) -> usize {
 /// appended after the front matter and hand-written preamble.
 pub fn merge_note(existing: &str, generated: &str, begin: &str, end: &str) -> MergedNote {
     let block = format!("{begin}\n{}\n{end}", generated.trim());
-    if existing.trim().is_empty() {
+    if trim_js(existing).is_empty() {
         return MergedNote {
             text: format!("{block}\n"),
             created: true,
@@ -74,7 +75,7 @@ pub fn merge_note(existing: &str, generated: &str, begin: &str, end: &str) -> Me
     let lines: Vec<&str> = existing.split('\n').collect();
     let split = front_matter_end(&lines);
     let head = lines[..split].join("\n");
-    let preamble = lines[split..].join("\n").trim_end().to_string();
+    let preamble = trim_end_js(&lines[split..].join("\n")).to_string();
     let head_present = !head.is_empty();
     let mut text = head;
     if head_present {
@@ -90,6 +91,14 @@ pub fn merge_note(existing: &str, generated: &str, begin: &str, end: &str) -> Me
         text,
         created: true,
     }
+}
+
+fn trim_js(value: &str) -> &str {
+    value.trim_matches(|character: char| character.is_whitespace() || character == '\u{feff}')
+}
+
+fn trim_end_js(value: &str) -> &str {
+    value.trim_end_matches(|character: char| character.is_whitespace() || character == '\u{feff}')
 }
 
 #[cfg(test)]

@@ -52,6 +52,25 @@ fn front_matter_and_title_helpers() {
         4
     );
     assert_eq!(front_matter_end(&["no front matter"]), 0);
+    assert_eq!(front_matter_end(&["\u{feff}---", "a: b", "---"]), 3);
     assert_eq!(strip_title("# Title\n\n## Summary\n- x"), "## Summary\n- x");
     assert_eq!(strip_title("## Summary"), "## Summary");
+}
+
+#[test]
+fn the_append_path_normalises_trailing_whitespace() {
+    let merged = merge_note("body   \n\n\n", "gen", NOTE_BEGIN, NOTE_END);
+    assert_eq!(
+        merged.text,
+        format!("body\n\n{NOTE_BEGIN}\ngen\n{NOTE_END}\n")
+    );
+}
+
+#[test]
+fn a_bom_before_front_matter_is_recognised() {
+    let merged = merge_note("\u{feff}---\na: b\n---\n", "gen", NOTE_BEGIN, NOTE_END);
+    assert_eq!(
+        merged.text,
+        format!("\u{feff}---\na: b\n---\n{NOTE_BEGIN}\ngen\n{NOTE_END}\n")
+    );
 }
