@@ -34,6 +34,7 @@ course plan      --project show --switcher-log show.jsonl --frames evidence/
 course outline --note outline.md
 course steps   --note outline.md
 course excerpts --note outline.md --transcript segments.json [--hits hits.json] [--item ID]
+course verdicts --item ID --transcript segments.json --verdicts verdicts.json [--note outline.md]
 course transcript add --project show --mic 'S1/MIC 1' --words words.json
 course transcript list --project show
 course transcript get  --project show --hash t1-…
@@ -42,7 +43,14 @@ course transcript get  --project show --hash t1-…
 `course outline` parses the three-section course note into the canonical
 19-item catalog (5 tools, 10 stitches, 4 skills), keeping bullet order and
 labelling extra bullets as `tools.extra-N`/`stitch.extra-N`/`skills.extra-N`.
-Without `--note` it prints the catalog. It needs no project. The input shapes are:
+Without `--note` it prints the catalog. It needs no project.
+
+Verdicts are the model's `{"steps":[...]}` answer; `course verdicts` keeps the
+strongest claim per step, normalises excerpt headers, downgrades an ungrounded
+claim to absent, and derives covered/partial/missing/decision plus inserts and
+reasons.
+
+The input shapes are:
 
 ```json
 {"S1":[{"start":100.0,"end":105.0,"text":"Now I iron the freezer paper."}]}

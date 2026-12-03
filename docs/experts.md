@@ -288,8 +288,13 @@ lifecycle.
   first, then step-keyword windows) and the per-item step prompt. The
   transcript is a map of shoot name to `{start,end,text}` lines; hits are
   `{shoot,start,end?,kind?,confidence?,item?}` and a shared file is filtered by
-  `item`. It runs without a project. Model verdicts, grounding/sanitising and
-  coverage statuses are later slices.
+  `item`. It runs without a project.
+- `course verdicts --item ID --transcript FILE --verdicts FILE [--note FILE]`
+  sanitises a model answer: one strongest verdict per catalog step, shoot
+  headers normalized, ungrounded shown/explained/deferred/dropped claims
+  downgraded to absent, missed steps absent/unassessed. `classify_steps`
+  derives `covered|partial|missing|decision`, separate inserts, deferred steps,
+  evidence and human reasons. The live model call is still an external step.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.
