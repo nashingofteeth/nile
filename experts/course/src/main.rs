@@ -321,8 +321,18 @@ fn run_verdicts(args: &VerdictArgs) -> Result<(), CourseError> {
             _ => serde_json::Value::Array(Vec::new()),
         }
     };
+    // clipgen coerces each element through `v?.step`, so a null or scalar
+    // element is ignored rather than aborting the whole answer.
+    let items = match list {
+        serde_json::Value::Array(items) => items
+            .into_iter()
+            .filter(serde_json::Value::is_object)
+            .collect(),
+        _ => Vec::new(),
+    };
     let raw: Vec<course_expert::RawVerdict> =
-        serde_json::from_value(list).map_err(|error| CourseError::json(&args.verdicts, error))?;
+        serde_json::from_value(serde_json::Value::Array(items))
+            .map_err(|error| CourseError::json(&args.verdicts, error))?;
     let steps = course_expert::steps_for(item);
     let verdicts = course_expert::sanitize_steps(&raw, &steps, &transcript);
     let result = course_expert::classify_steps(&verdicts);
