@@ -1,0 +1,336 @@
+//! Compile camera spans and crop keys into a reviewable 9:16 plan.
+//!
+//! Every edit is a catalog `Action`; the plan is data. The first span carries
+//! the keyed crop when it is the selected candidate window; later spans keep
+//! the static centre crop until a per-angle crop planner lands.
+
+use nle_core::timeline::Segment;
+use nle_core::{
+    Action, Anchor, CanvasPreset, Clip, ClipPoint, Expectation, ExportPreset, Fit,
+    IntentExpectation, IntentRange, IntentScope, IntentSequence, Project, Seconds, TrackKind,
+    secs_f64,
+};
+
+use crate::candidate::SelectOptions;
+use crate::candidate::{Candidate, CandidateSource, timeline_fps};
+use crate::crop_plan::crop_effect_for;
+use crate::error::Error;
+use crate::plan::{ClipPlan, PLAN_SCHEMA, PlanProposal, plan};
+use crate::preflight::preflight;
+use nle_expert_kit::ExpertContext;
+
+/// Build a 9:16 clip plan from an already-selected candidate.
+///
+/// The base video track is the master sequence, so deleting its segments
+/// also removes the same span from every other track; pasting the candidate
+/// leaves a short, self-contained deliverable.
+pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, Error> {
+    build_plan_with_crop(project, candidate, Vec::new())
+}
+
+/// Build a plan with an optional keyed crop.
+pub fn build_plan_with_crop(
+    project: &Project,
+    candidate: Candidate,
+    crop_keys: Vec<nle_core::timeline::CropKey>,
+) -> Result<ClipPlan, Error> {
+    build_plan_with_angles(project, candidate, Vec::new(), crop_keys)
+}
+
+/// Build a plan with optional camera spans and a keyed first angle.
+pub fn build_plan_with_angles(
+    project: &Project,
+    candidate: Candidate,
+    angles: Vec<crate::angles::AngleSpan>,
+    crop_keys: Vec<nle_core::timeline::CropKey>,
+) -> Result<ClipPlan, Error> {
+    preflight(project)?;
+    let asset = project
+        .media
+        .iter()
+        .find(|asset| asset.id == candidate.asset)
+        .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
+    let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
+        asset: candidate.asset,
+    })?;
+    // A direct `build_plan` call can carry a hand-built candidate; the same
+    // whole-frame rule `rank_candidates` applies must hold here, or the paste
+    // floors to zero frames and the delete removes the wrong material. The
+    // paste lands on the *target* sequence's grid — a derive inherits the
+    // source sequence's rate — so guard on that, not on the asset's rate.
+    if let Some(fps) = timeline_fps(project, asset)
+        && !candidate.spans_a_frame(fps)
+    {
+        return Err(Error::ShortCandidate);
+    }
+    let source_sequence = if project.sequences.is_empty() {
+        None
+    } else {
+        Some(project.active_id())
+    };
+    let source =
+        source_sequence.and_then(|id| project.sequences.iter().find(|sequence| sequence.id == id));
+    let mut actions = Vec::new();
+    let (track, existing, base_end) = match source.and_then(|sequence| {
+        sequence
+            .timeline
+            .tracks
+            .iter()
+            .enumerate()
+            .find(|(_, track)| track.kind == TrackKind::Video)
+    }) {
+        Some((index, track)) => (index, track.segments.len(), track.end()),
+        None => {
+            actions.push(Action::TrackAdd {
+                kind: TrackKind::Video,
+            });
+            (
+                source.map_or(0, |sequence| sequence.timeline.tracks.len()),
+                0,
+                Seconds::from_integer(0),
+            )
+        }
+    };
+    // Paste first so the fresh id is the project's current next id; the
+    // delete then removes the old material now sitting after it. Predicting
+    // the id after a delete would depend on the engine's id cursor, while the
+    // expectation anchor needs the real pasted id.
+    // `next_clip_id` reads the active sequence; a project with no sequences
+    // has no stored ids at all, so the new track starts at one.
+    let spans = if angles.is_empty() {
+        vec![crate::angles::AngleSpan {
+            asset: candidate.asset,
+            asset_name: candidate.asset_name.clone(),
+            start: candidate.start,
+            end: candidate.end,
+        }]
+    } else {
+        angles.clone()
+    };
+    let multi = !angles.is_empty();
+    let clip_id = if multi {
+        // The program delete runs first, including the sync ripple on other
+        // tracks; simulate that batch so the ids are the ones apply will use.
+        next_id_after_delete(project, track, existing)?
+    } else if project.sequences.is_empty() {
+        1
+    } else {
+        project.next_clip_id()?
+    };
+    if multi && existing > 0 {
+        // Clear the program first: an off-grid paste into the old material
+        // splits it and allocates an id the plan did not predict.
+        actions.push(Action::DeleteRange {
+            track,
+            start: 0,
+            end: existing - 1,
+        });
+    }
+    let mut at = Seconds::from_integer(0);
+    for (index, span) in spans.iter().enumerate() {
+        let id = u32::try_from(index)
+            .ok()
+            .and_then(|index| clip_id.checked_add(index))
+            .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
+        actions.push(Action::Paste {
+            track,
+            at: secs_f64(&at),
+            ripple: true,
+            segment: Some(Segment::Clip(Clip::new(
+                id, span.asset, span.start, span.end,
+            ))),
+        });
+        at += span.end - span.start;
+    }
+    if !multi && existing > 0 {
+        actions.push(Action::DeleteRange {
+            track,
+            start: 1,
+            end: existing,
+        });
+    }
+    for (index, span) in spans.iter().enumerate() {
+        let id = clip_id
+            .checked_add(
+                u32::try_from(index)
+                    .map_err(|_| Error::Invalid("clip id space exhausted".into()))?,
+            )
+            .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
+        let (span_w, span_h) = project
+            .media
+            .iter()
+            .find(|media| media.id == span.asset)
+            .and_then(|media| media.video_size())
+            .unwrap_or((width, height));
+        let first = index == 0 && span.asset == candidate.asset;
+        let mut keys = if first { crop_keys.clone() } else { Vec::new() };
+        if first {
+            // The span may start a fraction of a frame away from the mined
+            // window; shift the authored keys onto the span and clamp the head.
+            let shift = candidate.start - span.start;
+            let mut last = None;
+            keys = keys
+                .into_iter()
+                .filter_map(|mut key| {
+                    key.at += shift;
+                    if key.at < Seconds::from_integer(0) {
+                        key.at = Seconds::from_integer(0);
+                    }
+                    if last == Some(key.at) {
+                        return None;
+                    }
+                    last = Some(key.at);
+                    Some(key)
+                })
+                .collect();
+        }
+        let crop = crop_effect_for(span_w, span_h, keys, timeline_fps(project, asset))?;
+        actions.push(Action::AddEffect {
+            track,
+            clip: id,
+            effect: crop,
+            index: None,
+        });
+    }
+
+    let label = truncate(&candidate.label(), 48);
+    let name = format!("clip: {label}");
+    let sequence_plan = match source_sequence {
+        Some(from) => IntentSequence::Derive {
+            from,
+            name,
+            video: None,
+            canvas: Some(CanvasPreset::Portrait9x16),
+            fit: Some(Fit::Cover),
+            fps: None,
+            preset: Some(ExportPreset::Preview),
+            force: false,
+        },
+        None => IntentSequence::Create {
+            name,
+            fps: asset.fps(),
+            video: None,
+            canvas: Some(CanvasPreset::Portrait9x16),
+            fit: Some(Fit::Cover),
+            preset: Some(ExportPreset::Preview),
+        },
+    };
+    let target_sequence = source_sequence.unwrap_or(0);
+    let mut ranges: Vec<IntentRange> = spans
+        .iter()
+        .map(|span| IntentRange::Source {
+            asset: span.asset,
+            start: span.start,
+            end: span.end,
+        })
+        .collect();
+    // The base track is the master sequence: the delete removes its whole
+    // original range (the paste at 0 shifts it later, and the sync drops the
+    // same span on every other track). The derived sequence has no id yet, so
+    // the range names the source sequence it copies.
+    if existing > 0
+        && base_end > Seconds::from_integer(0)
+        && let Some(sequence) = source_sequence
+    {
+        ranges.push(IntentRange::Timeline {
+            sequence,
+            start: Seconds::from_integer(0),
+            end: base_end,
+        });
+    }
+    let scope = IntentScope { ranges };
+    let expectation = IntentExpectation {
+        anchor: Anchor::Timeline {
+            start: ClipPoint {
+                clip: clip_id,
+                source: spans[0].start,
+            },
+            end: ClipPoint {
+                clip: clip_id,
+                source: spans[0].end,
+            },
+        },
+        expect: Expectation::Cam {
+            asset: Some(spans[0].asset),
+            group: None,
+            tolerance_frames: 0,
+        },
+    };
+    let title = format!("Pick {label}");
+    let method = match candidate.source {
+        CandidateSource::Deterministic => "deterministic transcript run, no model call",
+        CandidateSource::Selection => "mined selection, model-assisted",
+    };
+    let cut = if angles.is_empty() {
+        String::new()
+    } else {
+        format!(" {} angle cut(s).", angles.len().saturating_sub(1))
+    };
+    let brief = format!(
+        "{} — {method}; 9:16 crop and a cam check.{cut}",
+        candidate.rationale
+    );
+    Ok(ClipPlan {
+        schema: PLAN_SCHEMA.into(),
+        title,
+        brief,
+        candidate,
+        crop: None,
+        angles,
+        source_sequence,
+        sequence_plan,
+        target_sequence,
+        clip_id,
+        track,
+        scope,
+        actions,
+        expectation,
+    })
+}
+
+fn next_id_after_delete(project: &Project, track: usize, existing: usize) -> Result<u32, Error> {
+    if existing == 0 {
+        return Ok(project.next_clip_id()?);
+    }
+    let mut document = nle_core::Document::new(project.clone());
+    let mut register = None;
+    document.edit(
+        &Action::DeleteRange {
+            track,
+            start: 0,
+            end: existing - 1,
+        },
+        0.0,
+        &mut register,
+    )?;
+    Ok(document.project().next_clip_id()?)
+}
+
+fn truncate(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Propose the plan through the kit. The expert may propose, never approve.
+pub fn propose(
+    context: &mut ExpertContext,
+    options: &SelectOptions,
+) -> Result<PlanProposal, Error> {
+    let plan = plan(context, options)?;
+    let payload = serde_json::to_value(&plan)
+        .map_err(|error| Error::Invalid(format!("serializing the plan payload: {error}")))?;
+    let draft = context
+        .draft(plan.target_sequence, plan.title.clone())
+        .brief(plan.brief.clone())
+        .scope(plan.scope.clone())
+        .sequence_plan(plan.sequence_plan.clone())
+        .payload(payload)
+        .actions(plan.actions.clone())
+        .expectation(plan.expectation.clone());
+    let intent = context.propose(draft)?;
+    Ok(PlanProposal { intent, plan })
+}

@@ -100,6 +100,10 @@ pub struct SelectOptions {
     pub selection_path: Option<std::path::PathBuf>,
     /// Subject-box analysis product for a keyed crop.
     pub crop_analysis: Option<String>,
+    /// Alternate cameras from the media group when available.
+    pub angles: bool,
+    /// Longest hold on one camera before a cut.
+    pub angle_hold: Seconds,
 }
 
 impl Default for SelectOptions {
@@ -111,6 +115,8 @@ impl Default for SelectOptions {
             use_selection: true,
             selection_path: None,
             crop_analysis: None,
+            angles: false,
+            angle_hold: Seconds::from_integer(8),
         }
     }
 }
