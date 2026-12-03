@@ -37,6 +37,7 @@ course excerpts --note outline.md --transcript segments.json [--hits hits.json] 
 course verdicts --item ID --transcript segments.json --verdicts verdicts.json [--note outline.md]
 course classify --item ID --evidence evidence.json [--note outline.md] [--transcript segments.json --verdicts verdicts.json] [--visual visual.json]
 course map-prompts --shoot S1 --transcript segments.json [--note outline.md] [--max-chars N] [--overlap N]
+course merge-hits --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N]
 course transcript add --project show --mic 'S1/MIC 1' --words words.json
 course transcript list --project show
 course transcript get  --project show --hash t1-…
@@ -60,6 +61,13 @@ delivery, steps and reasons.
 `course map-prompts` splits one shoot's transcript at segment boundaries (with
 overlap) and prints the outline-mapping prompt for each chunk. The model tags
 hits/signals only; it never writes the report.
+
+`course merge-hits` validates the per-chunk answers: known item ids, real
+quotes, strong-keyword grounding, plausible/absolute times (chunk-relative
+times shift once when unambiguous), crew directions marked `pickup-signal`,
+overlap dedupe and per-item relevance caps (`--cap`, default 8). Answers are an array of
+`{"chunk":{"index","start","end"},"answer":{"hits":[...],"signals":[...]}}`;
+a single object is also accepted.
 
 The input shapes are:
 
