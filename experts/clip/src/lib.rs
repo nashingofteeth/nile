@@ -31,7 +31,7 @@ mod selection;
 mod source;
 mod transcript;
 
-pub use angles::{AngleSpan, group_for, plan_angles};
+pub use angles::{AngleSpan, plan_angles};
 pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
 pub use crop::{CropChoice, CropWindow, Face, crop_keys, pick_crop_x};
 pub use crop_plan::CropProvenance;

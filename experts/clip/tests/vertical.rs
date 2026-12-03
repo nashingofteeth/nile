@@ -230,9 +230,18 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     // The expert's direct writes stay in its workspace. nile's own state
     // (`nile.json`, `.nile/`) is the engine's, not the expert's.
     let after = common::snapshot(&root);
+    check_workspace(&before, &after, &root, &workspace);
+}
+
+fn check_workspace(
+    before: &std::collections::BTreeMap<std::path::PathBuf, (u64, Option<std::time::SystemTime>)>,
+    after: &std::collections::BTreeMap<std::path::PathBuf, (u64, Option<std::time::SystemTime>)>,
+    root: &std::path::Path,
+    workspace: &std::path::Path,
+) {
     let engine_state = root.join(".nile");
     for path in after.keys().filter(|path| !before.contains_key(*path)) {
-        if path.starts_with(&workspace)
+        if path.starts_with(workspace)
             || path.starts_with(&engine_state)
             || path == &root.join("nile.json")
         {
@@ -240,4 +249,60 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         }
         panic!("the expert wrote outside its workspace: {}", path.display());
     }
+}
+
+#[test]
+fn the_fixture_angle_loop_proposes_applies_and_delivers() {
+    let show = common::Show::new();
+    let mut context = show.open();
+    show.seed(&mut context);
+    let options = SelectOptions {
+        angles: true,
+        angle_hold: Seconds::new(1, 2),
+        padding: Seconds::from_integer(0),
+        ..SelectOptions::default()
+    };
+    let proposal = propose(&mut context, &options).expect("an angle proposal");
+    assert!(
+        proposal.plan.angles.len() >= 2,
+        "the fixture has two base cameras: {:?}",
+        proposal.plan.angles
+    );
+    assert!(
+        proposal
+            .plan
+            .actions
+            .iter()
+            .any(|action| matches!(action, Action::DeleteRange { start: 0, .. })),
+        "an angle plan clears the program first"
+    );
+    let intent = proposal.intent.id;
+    let clips = proposal.plan.angles.len();
+    let first_id = proposal.plan.clip_id;
+    drop(context);
+
+    show.approve(intent);
+    let mut context = show.open();
+    let delivery = deliver(&mut context, intent, None, Duration::from_secs(180))
+        .expect("deliver the angle plan");
+    assert_eq!(delivery.checks.summary.fail, 0, "{:?}", delivery.checks);
+
+    let project = context.show().expect("the delivered project");
+    let sequence = project
+        .sequence(delivery.sequence)
+        .expect("the delivered sequence");
+    let pasted = sequence.timeline.tracks[0]
+        .segments
+        .iter()
+        .filter_map(|segment| match segment {
+            Segment::Clip(clip) => Some(clip),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(pasted.len(), clips, "one clip per angle span");
+    assert!(pasted.iter().all(|clip| clip.id >= first_id));
+    assert!(
+        pasted.windows(2).all(|pair| pair[0].id < pair[1].id),
+        "the pasted ids are sequential"
+    );
 }

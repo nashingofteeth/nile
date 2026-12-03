@@ -11,11 +11,13 @@ use nle_core::{
     secs_f64,
 };
 
+use crate::candidate::SelectOptions;
 use crate::candidate::{Candidate, CandidateSource, timeline_fps};
 use crate::crop_plan::crop_effect_for;
 use crate::error::Error;
-use crate::plan::{ClipPlan, PLAN_SCHEMA};
+use crate::plan::{ClipPlan, PLAN_SCHEMA, PlanProposal, plan};
 use crate::preflight::preflight;
+use nle_expert_kit::ExpertContext;
 
 /// Build a 9:16 clip plan from an already-selected candidate.
 ///
@@ -95,11 +97,6 @@ pub fn build_plan_with_angles(
     // expectation anchor needs the real pasted id.
     // `next_clip_id` reads the active sequence; a project with no sequences
     // has no stored ids at all, so the new track starts at one.
-    let clip_id = if project.sequences.is_empty() {
-        1
-    } else {
-        project.next_clip_id()?
-    };
     let spans = if angles.is_empty() {
         vec![crate::angles::AngleSpan {
             asset: candidate.asset,
@@ -110,6 +107,25 @@ pub fn build_plan_with_angles(
     } else {
         angles.clone()
     };
+    let multi = !angles.is_empty();
+    let clip_id = if multi {
+        // The program delete runs first; ids reset to the highest surviving
+        // id on another track plus one.
+        next_id_excluding_track(project, track)?
+    } else if project.sequences.is_empty() {
+        1
+    } else {
+        project.next_clip_id()?
+    };
+    if multi && existing > 0 {
+        // Clear the program first: an off-grid paste into the old material
+        // splits it and allocates an id the plan did not predict.
+        actions.push(Action::DeleteRange {
+            track,
+            start: 0,
+            end: existing - 1,
+        });
+    }
     let mut at = Seconds::from_integer(0);
     for (index, span) in spans.iter().enumerate() {
         let id = u32::try_from(index)
@@ -126,11 +142,11 @@ pub fn build_plan_with_angles(
         });
         at += span.end - span.start;
     }
-    if existing > 0 {
+    if !multi && existing > 0 {
         actions.push(Action::DeleteRange {
             track,
-            start: spans.len(),
-            end: existing + spans.len() - 1,
+            start: 1,
+            end: existing,
         });
     }
     for (index, span) in spans.iter().enumerate() {
@@ -140,20 +156,19 @@ pub fn build_plan_with_angles(
                     .map_err(|_| Error::Invalid("clip id space exhausted".into()))?,
             )
             .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
-        let crop = if index == 0
-            && span.asset == candidate.asset
-            && span.start == candidate.start
-            && span.end == candidate.end
-        {
-            crop_effect_for(
-                width,
-                height,
-                crop_keys.clone(),
-                timeline_fps(project, asset),
-            )?
-        } else {
-            crop_effect_for(width, height, Vec::new(), timeline_fps(project, asset))?
-        };
+        let (span_w, span_h) = project
+            .media
+            .iter()
+            .find(|media| media.id == span.asset)
+            .and_then(|media| media.video_size())
+            .unwrap_or((width, height));
+        let first = index == 0 && span.asset == candidate.asset && span.start == candidate.start;
+        let crop = crop_effect_for(
+            span_w,
+            span_h,
+            if first { crop_keys.clone() } else { Vec::new() },
+            timeline_fps(project, asset),
+        )?;
         actions.push(Action::AddEffect {
             track,
             clip: id,
@@ -233,7 +248,7 @@ pub fn build_plan_with_angles(
     let cut = if angles.is_empty() {
         String::new()
     } else {
-        format!(" {} angle cut(s).", angles.len())
+        format!(" {} angle cut(s).", angles.len().saturating_sub(1))
     };
     let brief = format!(
         "{} — {method}; 9:16 crop and a cam check.{cut}",
@@ -257,6 +272,26 @@ pub fn build_plan_with_angles(
     })
 }
 
+fn next_id_excluding_track(project: &Project, track: usize) -> Result<u32, Error> {
+    let max = project
+        .timeline
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index != track)
+        .flat_map(|(_, track)| track.segments.iter())
+        .filter_map(|segment| match segment {
+            Segment::Clip(clip) => Some(clip.id),
+            Segment::Transition(transition) => Some(transition.id),
+            Segment::Gap(_) => None,
+        })
+        .max()
+        .unwrap_or(0);
+    max.checked_add(1)
+        .filter(|id| *id != u32::MAX)
+        .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))
+}
+
 fn truncate(text: &str, max_chars: usize) -> String {
     if text.chars().count() <= max_chars {
         return text.to_string();
@@ -264,4 +299,24 @@ fn truncate(text: &str, max_chars: usize) -> String {
     let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
     out.push('…');
     out
+}
+
+/// Propose the plan through the kit. The expert may propose, never approve.
+pub fn propose(
+    context: &mut ExpertContext,
+    options: &SelectOptions,
+) -> Result<PlanProposal, Error> {
+    let plan = plan(context, options)?;
+    let payload = serde_json::to_value(&plan)
+        .map_err(|error| Error::Invalid(format!("serializing the plan payload: {error}")))?;
+    let draft = context
+        .draft(plan.target_sequence, plan.title.clone())
+        .brief(plan.brief.clone())
+        .scope(plan.scope.clone())
+        .sequence_plan(plan.sequence_plan.clone())
+        .payload(payload)
+        .actions(plan.actions.clone())
+        .expectation(plan.expectation.clone());
+    let intent = context.propose(draft)?;
+    Ok(PlanProposal { intent, plan })
 }
