@@ -19,7 +19,7 @@ program-timeline angle cuts and annotation-driven feedback cases are in, and the
 and step catalog/briefs, the transcript excerpt builder, verdict sanitation, the
 transcript/delivery classification with step override, the chunked
 outline-mapping prompt, map-answer hygiene/merge and per-item classification
-from merged answers are in; visual angle quality, correction/re-render loops, the live course map/verification and parity
+with grounded step verdicts from merged answers are in; visual angle quality, correction/re-render loops, the live course map/verification and parity
 remain. Full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are

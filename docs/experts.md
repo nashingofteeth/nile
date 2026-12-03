@@ -313,11 +313,14 @@ lifecycle.
   `pickup-signal`, overlap dedupe, relevance caps (`--cap`, default 8) and
   chronological output.
 - `course classify-map --shoot NAME --answers FILE [--note FILE]
-  [--duration N] [--cap N] [--signal-cap N] [--visuals FILE]` merges the
-  answers, attaches nearby global signals to each item's hits, and classifies
-  every outline item (speech, delivery, flags, reasons). It emits the per-item
-  coverage map, status counts, merged hits/signals and optional visual verdicts.
-  `--visuals` is a map of item id to visual, or a verify document whose
+  [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript
+  FILE --verdicts FILE]` merges the answers, attaches nearby global signals to
+  each item's hits, and classifies every outline item (speech, delivery, flags,
+  reasons). With `--verdicts` (a map of item id to its step answer) and a
+  transcript, the grounded step pass runs first and overrides the transcript
+  status; the visual pass runs last. It emits the per-item coverage map, status
+  counts, merged hits/signals, steps and optional visual verdicts. `--visuals`
+  is a map of item id to visual, or a verify document whose
   `items.<id>.visual` is used. It runs without a project.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
