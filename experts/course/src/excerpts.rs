@@ -30,6 +30,9 @@ pub struct Hit {
     /// Model confidence (0..1).
     #[serde(default)]
     pub confidence: Option<f64>,
+    /// Owning outline item, when the hits file is shared across items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
 }
 
 /// One transcript line.
@@ -63,7 +66,7 @@ pub struct Excerpts {
     pub text: String,
     /// Kept windows, sorted by shoot and time.
     pub windows: Vec<ExcerptWindow>,
-    /// Characters in `text`.
+    /// Budget characters in `text` (UTF-16 units, like clipgen).
     pub chars: usize,
     /// Whether any window or line was dropped for budget.
     pub truncated: bool,
@@ -237,7 +240,7 @@ pub fn build_excerpts(
         let room = options
             .max_chars
             .saturating_sub(chars)
-            .saturating_sub(header.chars().count() + 2);
+            .saturating_sub(utf16_len(&header) + 2);
         if room < 80 {
             truncated = true;
             continue;
@@ -245,8 +248,13 @@ pub fn build_excerpts(
         let mut used = 0_usize;
         let mut block_lines = Vec::new();
         for line in lines {
-            let text = format!("[{:.1}-{:.1}] {}", line.start, line.end, line.text.trim());
-            let length = text.chars().count() + 1;
+            let text = format!(
+                "[{}-{}] {}",
+                one_decimal(line.start),
+                one_decimal(line.end),
+                line.text.trim()
+            );
+            let length = utf16_len(&text) + 1;
             if used + length > room {
                 truncated = true;
                 break;
@@ -258,7 +266,7 @@ pub fn build_excerpts(
             continue;
         }
         let block = format!("{header}\n{}", block_lines.join("\n"));
-        chars += block.chars().count() + 2;
+        chars += utf16_len(&block) + 2;
         kept.push((window, block));
     }
     kept.sort_by(|a, b| {
@@ -273,11 +281,7 @@ pub fn build_excerpts(
             .collect::<Vec<_>>()
             .join("\n\n"),
         windows: kept.iter().map(|(window, _)| window.output()).collect(),
-        chars: kept
-            .iter()
-            .map(|(_, block)| block.chars().count())
-            .sum::<usize>()
-            + kept.len().saturating_sub(1) * 2,
+        chars,
         truncated,
     }
 }
@@ -390,7 +394,11 @@ fn hit_rank(hit: &Hit) -> f64 {
         Some("pickup-signal") => 0.0,
         _ => 2.0,
     };
-    kind * 100.0 + hit.confidence.unwrap_or(0.5)
+    kind * 100.0
+        + hit
+            .confidence
+            .filter(|confidence| confidence.is_finite())
+            .unwrap_or(0.5)
 }
 
 #[derive(Debug, Clone)]
@@ -464,8 +472,18 @@ fn trim_to_gap(window: &Window, hits: &[Window]) -> Option<Window> {
     }
     (end > start).then(|| Window {
         start,
+        end,
         ..window.clone()
     })
+}
+
+fn utf16_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+fn one_decimal(value: f64) -> String {
+    // `{:.1}` rounds ties to even; the reference `toFixed(1)` rounds away.
+    format!("{:.1}", (value * 10.0).round() / 10.0)
 }
 
 fn fmt_time(t: f64) -> String {
@@ -527,6 +545,7 @@ mod tests {
                 end: Some(402.0),
                 kind: Some("demo".into()),
                 confidence: Some(0.9),
+                item: None,
             }],
             &[step("freezer", &["freezer", "iron"])],
             &segments(),
@@ -551,6 +570,7 @@ mod tests {
                 end: Some(402.0),
                 kind: Some("demo".into()),
                 confidence: None,
+                item: None,
             }],
             &[step("freezer", &["iron"])],
             &segments(),
@@ -585,6 +605,7 @@ mod tests {
                 end: Some(2330.0),
                 kind: Some("demo".into()),
                 confidence: Some(0.97),
+                item: None,
             }],
             &[step("knot", &["knot", "wool"])],
             &dense,
@@ -596,6 +617,174 @@ mod tests {
         assert!(!excerpts.text.is_empty());
         assert!(excerpts.text.contains("[2304.0-2309.0]"));
         assert!(excerpts.chars <= 3200, "{}", excerpts.chars);
+    }
+
+    #[test]
+    fn keyword_windows_never_overlap_a_hit_window() {
+        let segments = BTreeMap::from([(
+            "s1".to_string(),
+            vec![
+                line(100.0, 105.0, "first woven edge"),
+                line(200.0, 205.0, "second take woven edge"),
+            ],
+        )]);
+        let excerpts = build_excerpts(
+            &[Hit {
+                shoot: "s1".into(),
+                start: 190.0,
+                end: Some(210.0),
+                kind: Some("demo".into()),
+                confidence: Some(0.9),
+                item: None,
+            }],
+            &[step("woven", &["woven"])],
+            &segments,
+            ExcerptOptions::default(),
+        );
+        assert_eq!(
+            excerpts.text.matches("second take").count(),
+            1,
+            "{}",
+            excerpts.text
+        );
+        for pair in excerpts.windows.windows(2) {
+            assert!(
+                pair[0].end <= pair[1].start,
+                "windows overlap: {:?}",
+                excerpts.windows
+            );
+        }
+    }
+
+    #[test]
+    fn per_step_windows_are_capped_and_spaced() {
+        let lines: Vec<TranscriptLine> = (0..40)
+            .map(|index| line((index * 10) as f64, (index * 10 + 2) as f64, "woven edge"))
+            .collect();
+        let segments = BTreeMap::from([("s1".to_string(), lines)]);
+        let excerpts = build_excerpts(
+            &[],
+            &[step("woven", &["woven"])],
+            &segments,
+            ExcerptOptions::default(),
+        );
+        assert!(
+            excerpts.windows.len() <= 2,
+            "one shoot cap: {:?}",
+            excerpts.windows
+        );
+        for pair in excerpts.windows.windows(2) {
+            assert!((pair[1].start - pair[0].start).abs() >= 60.0);
+        }
+    }
+
+    #[test]
+    fn windows_are_bounded_and_time_formatting_rounds_away() {
+        let segments = BTreeMap::from([("s1".to_string(), vec![line(1.25, 2.5, "a line")])]);
+        let excerpts = build_excerpts(
+            &[Hit {
+                shoot: "s1".into(),
+                start: 1.25,
+                end: Some(2.5),
+                kind: None,
+                confidence: None,
+                item: None,
+            }],
+            &[],
+            &segments,
+            ExcerptOptions {
+                hit_pad: [0.0, 1000.0],
+                max_window: 60.0,
+                ..ExcerptOptions::default()
+            },
+        );
+        assert_eq!(excerpts.windows[0].end - excerpts.windows[0].start, 60.0);
+        assert!(excerpts.text.contains("[1.3-2.5]"), "{}", excerpts.text);
+    }
+
+    #[test]
+    fn demo_hits_get_the_budget_before_mentions() {
+        let segments = BTreeMap::from([(
+            "s1".to_string(),
+            vec![
+                line(100.0, 105.0, "a passing mention line"),
+                line(900.0, 905.0, "the actual demonstration line"),
+            ],
+        )]);
+        let excerpts = build_excerpts(
+            &[
+                Hit {
+                    shoot: "s1".into(),
+                    start: 100.0,
+                    end: Some(105.0),
+                    kind: Some("mention".into()),
+                    confidence: Some(0.9),
+                    item: None,
+                },
+                Hit {
+                    shoot: "s1".into(),
+                    start: 900.0,
+                    end: Some(905.0),
+                    kind: Some("demo".into()),
+                    confidence: Some(0.9),
+                    item: None,
+                },
+            ],
+            &[],
+            &segments,
+            ExcerptOptions {
+                max_chars: 140,
+                hit_pad: [0.0, 5.0],
+                ..ExcerptOptions::default()
+            },
+        );
+        assert!(
+            excerpts.text.contains("actual demonstration"),
+            "{}",
+            excerpts.text
+        );
+        assert!(
+            !excerpts.text.contains("passing mention"),
+            "{}",
+            excerpts.text
+        );
+    }
+
+    #[test]
+    fn chars_matches_the_reference_budget_and_confidence_ignores_nan() {
+        let segments = BTreeMap::from([("s1".to_string(), vec![line(100.0, 105.0, "a line")])]);
+        let excerpts = build_excerpts(
+            &[Hit {
+                shoot: "s1".into(),
+                start: 100.0,
+                end: Some(105.0),
+                kind: None,
+                confidence: None,
+                item: None,
+            }],
+            &[],
+            &segments,
+            ExcerptOptions::default(),
+        );
+        assert_eq!(
+            excerpts.chars,
+            excerpts.text.encode_utf16().count() + 2,
+            "one block carries the trailing separator"
+        );
+        let demo = Hit {
+            shoot: "s1".into(),
+            start: 0.0,
+            end: None,
+            kind: Some("demo".into()),
+            confidence: None,
+            item: None,
+        };
+        let flub = Hit {
+            kind: Some("flub".into()),
+            confidence: Some(f64::NAN),
+            ..demo.clone()
+        };
+        assert!(hit_rank(&demo) > hit_rank(&flub));
     }
 
     #[test]

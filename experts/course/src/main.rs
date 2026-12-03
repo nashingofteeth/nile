@@ -287,7 +287,12 @@ fn run_excerpts(args: &ExcerptArgs) -> Result<(), CourseError> {
     let mut out = Vec::new();
     for item in items {
         let steps = course_expert::steps_for(item);
-        let excerpts = course_expert::build_excerpts(&hits, &steps, &transcript, options);
+        let item_hits: Vec<course_expert::Hit> = hits
+            .iter()
+            .filter(|hit| hit.item.as_ref().is_none_or(|id| id == &item.id))
+            .cloned()
+            .collect();
+        let excerpts = course_expert::build_excerpts(&item_hits, &steps, &transcript, options);
         let scope = course_expert::scope_for(item);
         let prompt =
             course_expert::build_step_prompt(item, &steps, &excerpts.text, scope.as_deref());
