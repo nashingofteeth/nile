@@ -22,6 +22,7 @@ usage:
   course verdicts --item ID --transcript FILE --verdicts FILE [--note FILE]
   course classify --item ID --evidence FILE [--note FILE] [--transcript FILE --verdicts FILE] [--visual FILE]
   course map-prompts --shoot NAME --transcript FILE [--note FILE] [--max-chars N] [--overlap N]
+  course merge-hits --shoot NAME --answers FILE [--note FILE] [--duration N] [--cap N] [--signal-cap N]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
   course [--project DIR] transcript list
   course [--project DIR] transcript get --hash t1-...
@@ -37,6 +38,7 @@ enum Command {
     Verdicts(VerdictArgs),
     Classify(ClassifyArgs),
     MapPrompts(MapPromptArgs),
+    MergeHits(MergeHitsArgs),
     Transcript(TranscriptCommand),
     Help,
 }
@@ -71,6 +73,16 @@ struct MapPromptArgs {
     transcript: PathBuf,
     max_chars: usize,
     overlap: usize,
+}
+
+#[derive(Debug)]
+struct MergeHitsArgs {
+    note: Option<PathBuf>,
+    shoot: String,
+    answers: PathBuf,
+    duration: Option<f64>,
+    cap: usize,
+    signal_cap: usize,
 }
 
 #[derive(Debug)]
@@ -145,6 +157,10 @@ fn run() -> Result<(), CourseError> {
         run_map_prompts(args)?;
         return Ok(());
     }
+    if let Command::MergeHits(args) = &parsed.command {
+        run_merge_hits(args)?;
+        return Ok(());
+    }
     let root = resolve_project_root(parsed.project.as_deref().unwrap_or(Path::new(".")))?;
     let manifest = course_expert::manifest()?;
     let mut nile = ProtocolNile::spawn(&root, &manifest)?;
@@ -158,9 +174,10 @@ fn run() -> Result<(), CourseError> {
         | Command::Excerpts(_)
         | Command::Verdicts(_)
         | Command::Classify(_)
-        | Command::MapPrompts(_) => {
+        | Command::MapPrompts(_)
+        | Command::MergeHits(_) => {
             unreachable!(
-                "outline/steps/excerpts/verdicts/classify/map-prompts return before connecting"
+                "outline/steps/excerpts/verdicts/classify/map-prompts/merge-hits return before connecting"
             )
         }
         Command::Plan(args) => {
@@ -211,6 +228,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "verdicts" => Command::Verdicts(verdict_args(&words[1..])?),
         "classify" => Command::Classify(classify_args(&words[1..])?),
         "map-prompts" => Command::MapPrompts(map_prompt_args(&words[1..])?),
+        "merge-hits" => Command::MergeHits(merge_hits_args(&words[1..])?),
         "transcript" => Command::Transcript(transcript_args(&words[1..])?),
         other => return Err(usage(format!("unknown command {other:?}"))),
     };
@@ -402,6 +420,103 @@ fn run_map_prompts(args: &MapPromptArgs) -> Result<(), CourseError> {
         })
         .collect();
     print_json(&serde_json::json!({ "shoot": args.shoot, "chunks": chunks }))
+}
+
+fn merge_hits_args(args: &[String]) -> Result<MergeHitsArgs, CourseError> {
+    let mut note = None;
+    let mut shoot = None;
+    let mut answers = None;
+    let mut duration = None;
+    let mut cap = 6;
+    let mut signal_cap = 300;
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--note")? {
+            note = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--shoot")? {
+            shoot = Some(value);
+        } else if let Some(value) = take(args, &mut index, "--answers")? {
+            answers = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--duration")? {
+            duration = Some(
+                value
+                    .parse()
+                    .map_err(|_| usage(format!("--duration expects seconds, got {value:?}")))?,
+            );
+        } else if let Some(value) = take(args, &mut index, "--cap")? {
+            cap = value
+                .parse()
+                .map_err(|_| usage(format!("--cap expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--signal-cap")? {
+            signal_cap = value
+                .parse()
+                .map_err(|_| usage(format!("--signal-cap expects a number, got {value:?}")))?;
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(MergeHitsArgs {
+        note,
+        shoot: shoot.ok_or_else(|| usage("merge-hits needs --shoot NAME".into()))?,
+        answers: answers.ok_or_else(|| usage("merge-hits needs --answers FILE".into()))?,
+        duration,
+        cap,
+        signal_cap,
+    })
+}
+
+fn run_merge_hits(args: &MergeHitsArgs) -> Result<(), CourseError> {
+    let note = load_outline(args.note.as_deref())?;
+    let value = read_json(&args.answers)?;
+    let entries: Vec<serde_json::Value> = match &value {
+        serde_json::Value::Array(items) => items.clone(),
+        serde_json::Value::Object(map) => match map.get("answers") {
+            Some(serde_json::Value::Array(items)) => items.clone(),
+            _ if map.contains_key("answer") || map.contains_key("chunk") => vec![value.clone()],
+            _ => vec![value.clone()],
+        },
+        _ => Vec::new(),
+    };
+    let mut hits = Vec::new();
+    let mut signals = Vec::new();
+    let mut stats = course_expert::SanitizeStats::default();
+    for entry in entries {
+        let chunk = entry.get("chunk").and_then(|chunk| {
+            let start = chunk.get("start").and_then(serde_json::Value::as_f64)?;
+            let end = chunk.get("end").and_then(serde_json::Value::as_f64)?;
+            Some(course_expert::ChunkRef {
+                index: chunk
+                    .get("index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize,
+                start,
+                end,
+            })
+        });
+        let answer = entry.get("answer").unwrap_or(&entry);
+        hits.extend(course_expert::sanitize_hits(
+            answer,
+            &note.items,
+            &args.shoot,
+            chunk,
+            args.duration,
+            &mut stats,
+        ));
+        signals.extend(course_expert::sanitize_signals(
+            answer,
+            &args.shoot,
+            chunk,
+            args.duration,
+        ));
+    }
+    let merged = course_expert::merge_hits(&hits, args.cap);
+    let signals = course_expert::merge_signals(&signals, args.signal_cap);
+    print_json(&serde_json::json!({
+        "shoot": args.shoot,
+        "hits": merged,
+        "signals": signals,
+        "stats": stats,
+    }))
 }
 
 fn classify_args(args: &[String]) -> Result<ClassifyArgs, CourseError> {
