@@ -21,6 +21,7 @@ usage:
   course excerpts --transcript FILE [--note FILE] [--hits FILE] [--item ID] [--max-chars N]
   course verdicts --item ID --transcript FILE --verdicts FILE [--note FILE]
   course classify --item ID --evidence FILE [--note FILE] [--transcript FILE --verdicts FILE] [--visual FILE]
+  course map-prompts --shoot NAME --transcript FILE [--note FILE] [--max-chars N] [--overlap N]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
   course [--project DIR] transcript list
   course [--project DIR] transcript get --hash t1-...
@@ -35,6 +36,7 @@ enum Command {
     Excerpts(ExcerptArgs),
     Verdicts(VerdictArgs),
     Classify(ClassifyArgs),
+    MapPrompts(MapPromptArgs),
     Transcript(TranscriptCommand),
     Help,
 }
@@ -60,6 +62,15 @@ struct ClassifyArgs {
     transcript: Option<PathBuf>,
     verdicts: Option<PathBuf>,
     visual: Option<PathBuf>,
+}
+
+#[derive(Debug)]
+struct MapPromptArgs {
+    note: Option<PathBuf>,
+    shoot: String,
+    transcript: PathBuf,
+    max_chars: usize,
+    overlap: usize,
 }
 
 #[derive(Debug)]
@@ -130,6 +141,10 @@ fn run() -> Result<(), CourseError> {
         run_classify(args)?;
         return Ok(());
     }
+    if let Command::MapPrompts(args) = &parsed.command {
+        run_map_prompts(args)?;
+        return Ok(());
+    }
     let root = resolve_project_root(parsed.project.as_deref().unwrap_or(Path::new(".")))?;
     let manifest = course_expert::manifest()?;
     let mut nile = ProtocolNile::spawn(&root, &manifest)?;
@@ -142,8 +157,11 @@ fn run() -> Result<(), CourseError> {
         | Command::Steps(_)
         | Command::Excerpts(_)
         | Command::Verdicts(_)
-        | Command::Classify(_) => {
-            unreachable!("outline/steps/excerpts/verdicts/classify return before connecting")
+        | Command::Classify(_)
+        | Command::MapPrompts(_) => {
+            unreachable!(
+                "outline/steps/excerpts/verdicts/classify/map-prompts return before connecting"
+            )
         }
         Command::Plan(args) => {
             let plan = run_plan(&mut nile, &manifest, &root, &options(args))?;
@@ -192,6 +210,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "excerpts" => Command::Excerpts(excerpt_args(&words[1..])?),
         "verdicts" => Command::Verdicts(verdict_args(&words[1..])?),
         "classify" => Command::Classify(classify_args(&words[1..])?),
+        "map-prompts" => Command::MapPrompts(map_prompt_args(&words[1..])?),
         "transcript" => Command::Transcript(transcript_args(&words[1..])?),
         other => return Err(usage(format!("unknown command {other:?}"))),
     };
@@ -317,6 +336,70 @@ fn verdict_args(args: &[String]) -> Result<VerdictArgs, CourseError> {
         transcript: transcript.ok_or_else(|| usage("verdicts needs --transcript FILE".into()))?,
         verdicts: verdicts.ok_or_else(|| usage("verdicts needs --verdicts FILE".into()))?,
     })
+}
+
+fn map_prompt_args(args: &[String]) -> Result<MapPromptArgs, CourseError> {
+    let mut note = None;
+    let mut shoot = None;
+    let mut transcript = None;
+    let mut max_chars = 9_000;
+    let mut overlap = 2;
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--note")? {
+            note = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--shoot")? {
+            shoot = Some(value);
+        } else if let Some(value) = take(args, &mut index, "--transcript")? {
+            transcript = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--max-chars")? {
+            max_chars = value
+                .parse()
+                .map_err(|_| usage(format!("--max-chars expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--overlap")? {
+            overlap = value
+                .parse()
+                .map_err(|_| usage(format!("--overlap expects a number, got {value:?}")))?;
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(MapPromptArgs {
+        note,
+        shoot: shoot.ok_or_else(|| usage("map-prompts needs --shoot NAME".into()))?,
+        transcript: transcript
+            .ok_or_else(|| usage("map-prompts needs --transcript FILE".into()))?,
+        max_chars,
+        overlap,
+    })
+}
+
+fn run_map_prompts(args: &MapPromptArgs) -> Result<(), CourseError> {
+    let note = load_outline(args.note.as_deref())?;
+    let transcript = read_transcript(&args.transcript)?;
+    let lines = transcript.get(&args.shoot).ok_or_else(|| {
+        CourseError::Invalid(format!("shoot {:?} is not in the transcript", args.shoot))
+    })?;
+    let split = course_expert::chunk_transcript(lines, args.max_chars, args.overlap);
+    let count = split.len();
+    let chunks: Vec<serde_json::Value> = split
+        .iter()
+        .map(|chunk| {
+            serde_json::json!({
+                "index": chunk.index,
+                "start": chunk.start,
+                "end": chunk.end,
+                "chars": chunk.chars,
+                "prompt": course_expert::build_map_prompt(
+                    &note.items,
+                    chunk,
+                    count,
+                    &args.shoot,
+                ),
+            })
+        })
+        .collect();
+    print_json(&serde_json::json!({ "shoot": args.shoot, "chunks": chunks }))
 }
 
 fn classify_args(args: &[String]) -> Result<ClassifyArgs, CourseError> {

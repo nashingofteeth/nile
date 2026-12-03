@@ -301,6 +301,11 @@ lifecycle.
   editorial-cut filtering. `apply_steps` replaces that status with the step
   result, keeps a re-record only on the cited take, and `apply_visual` can
   mark black footage unusable or flag frozen work cams for a sheet check.
+- `course map-prompts --shoot NAME --transcript FILE [--note FILE]
+  [--max-chars N] [--overlap N]` splits one shoot into overlapping,
+  segment-aligned chunks and builds the fixed outline-mapping prompt for each:
+  absolute-time rules, the 19-item catalog, hit/signal schema and chunk header.
+  It runs without a project. The model call itself remains external.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.
