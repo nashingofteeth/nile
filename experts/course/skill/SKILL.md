@@ -38,7 +38,7 @@ course verdicts --item ID --transcript segments.json --verdicts verdicts.json [-
 course classify --item ID --evidence evidence.json [--note outline.md] [--transcript segments.json --verdicts verdicts.json] [--visual visual.json]
 course map-prompts --shoot S1 --transcript segments.json [--note outline.md] [--max-chars N] [--overlap N]
 course merge-hits --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N]
-course classify-map --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE]
+course classify-map --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript segments.json --verdicts verdicts.json]
 course transcript add --project show --mic 'S1/MIC 1' --words words.json
 course transcript list --project show
 course transcript get  --project show --hash t1-…
@@ -52,7 +52,8 @@ Without `--note` it prints the catalog. It needs no project.
 Verdicts are the model's `{"steps":[...]}` answer; `course verdicts` keeps the
 strongest claim per step, normalises excerpt headers, downgrades an ungrounded
 claim to absent, and derives covered/partial/missing/decision plus inserts and
-reasons.
+reasons. `classify-map --verdicts` takes a map of item id to that answer, e.g.
+`{"skills.template":{"steps":[...]}}`.
 
 `course classify` runs the first-pass transcript classification from one item's
 evidence (spoken? demonstrated? clear delivery?), applies the step verdicts,
