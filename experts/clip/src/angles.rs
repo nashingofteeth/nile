@@ -65,25 +65,31 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
             && clip.asset_in <= candidate.start
             && candidate.end <= clip.asset_out
         {
-            base = Some(clip);
+            base = Some((clip, at));
             break;
         }
         at += segment.duration();
     }
-    let Some(base) = base else {
+    let Some((base, base_at)) = base else {
         return Vec::new();
     };
     if base.speed != Seconds::from_integer(1) {
         return Vec::new();
     }
-    let Some((origin, candidate_part)) = session_part(project, candidate) else {
+    let origin = base_at - base.asset_in;
+    let timeline_start = base_at + (candidate.start - base.asset_in);
+    let group_start = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&timeline_start));
+    let group_end = nle_core::grid_time(
+        Some(&fps),
+        nle_core::secs_f64(&(timeline_start + (candidate.end - candidate.start))),
+    );
+    if group_end <= group_start {
         return Vec::new();
-    };
-    let _ = candidate_part;
+    }
 
-    // Every camera with the same session origin is in this part; each part's
-    // own group/file offset maps the program time to its source.
-    let mut parts: Vec<&nle_core::MediaPart> = Vec::new();
+    // ATEM imports carry a part per camera/session; an EDL/OTIO project has
+    // none, so the base clip's origin indexes every pooled camera instead.
+    let mut parts: Vec<nle_core::MediaPart> = Vec::new();
     for group in &project.groups {
         for part in &group.parts {
             let Some(part_origin) =
@@ -91,38 +97,43 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
             else {
                 continue;
             };
-            if part_origin != origin {
+            if part_origin == origin
+                && project
+                    .media
+                    .iter()
+                    .find(|media| media.id == part.asset)
+                    .is_some_and(|media| {
+                        media
+                            .video_size()
+                            .is_some_and(|size| size.0 > 0 && size.1 > 0)
+                    })
+            {
+                parts.push(part.clone());
+            }
+        }
+    }
+    if parts.is_empty() {
+        for media in &project.media {
+            let Some(size) = media.video_size() else {
+                continue;
+            };
+            let Some(duration) = media.duration() else {
+                continue;
+            };
+            if size.0 == 0 || size.1 == 0 {
                 continue;
             }
-            if project
-                .media
-                .iter()
-                .find(|media| media.id == part.asset)
-                .is_some_and(|media| {
-                    media
-                        .video_size()
-                        .is_some_and(|size| size.0 > 0 && size.1 > 0)
-                })
-            {
-                parts.push(part);
-            }
+            parts.push(nle_core::MediaPart {
+                asset: media.id,
+                group_start: origin,
+                file_start: Seconds::from_integer(0),
+                duration,
+            });
         }
     }
     parts.sort_by_key(|part| part.asset);
     let assets: BTreeSet<u32> = parts.iter().map(|part| part.asset).collect();
     if assets.len() < 2 || !assets.contains(&candidate.asset) {
-        return Vec::new();
-    }
-
-    let Some(offset) = nle_core::time::checked_sub(&candidate.start, &candidate_part.file_start)
-    else {
-        return Vec::new();
-    };
-    let group_start = candidate_part.group_start + offset;
-    let group_end = group_start + (candidate.end - candidate.start);
-    let group_start = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&group_start));
-    let group_end = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&group_end));
-    if group_end <= group_start {
         return Vec::new();
     }
 
@@ -194,27 +205,6 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
         return Vec::new();
     }
     spans
-}
-
-/// The group/part that contains the candidate's source window.
-fn session_part<'a>(
-    project: &'a Project,
-    candidate: &Candidate,
-) -> Option<(Seconds, &'a nle_core::MediaPart)> {
-    for group in &project.groups {
-        for part in &group.parts {
-            if part.asset != candidate.asset {
-                continue;
-            }
-            if part.file_start <= candidate.start
-                && part.file_end().is_some_and(|end| candidate.end <= end)
-            {
-                let origin = nle_core::time::checked_sub(&part.group_start, &part.file_start)?;
-                return Some((origin, part));
-            }
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -347,6 +337,15 @@ mod tests {
             spans.iter().all(|span| span.asset == 1 || span.asset == 2),
             "a later part must not leak into an earlier program window: {spans:?}"
         );
+    }
+
+    #[test]
+    fn a_group_less_program_uses_the_pool_cameras() {
+        let mut project = fixture();
+        project.groups.clear();
+        let spans = plan_angles(&project, &candidate(), Seconds::from_integer(4));
+        assert_eq!(spans.len(), 3, "{spans:?}");
+        assert_eq!(spans[1].asset, 2);
     }
 
     #[test]
