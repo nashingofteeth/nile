@@ -1,0 +1,40 @@
+Do not use any tools. Do not read, list, or search any files. Base your answer ONLY on the transcript chunk pasted below.
+You are cataloguing a felt-crafts course recording against a fixed lesson outline. SHOOT: s1.
+
+OUTLINE ITEMS (id | title | expected demonstration):
+tools.felt-types | Types of felt | compare synthetic / wool blend / 100% wool; cut an edge; discuss fraying, thickness and weave
+tools.floss | Floss basics | show DMC floss, separate strands, use thread wax
+tools.needles | Understanding needles | compare needle sizes/types; thread a needle, including a threader
+tools.cutting | Cutting felt | cut felt with scissors, snips and pinking shears; mention/show the cutting machine
+tools.glue | Using glue | glue two layers; compare tacky glue with hot glue and finishing touches
+stitch.start | Starting a stitch | thread the needle; start with an anchor vs a knot
+stitch.running | Running / seed stitch | stitch a row of running / seed stitch
+stitch.double-running | Double running stitch | work a double running stitch (second pass filling the gaps)
+stitch.whip-applique | Whip / appliqué stitch | whip-stitch an edge / appliqué one shape onto another
+stitch.back | Back stitch | work a back stitch line
+stitch.blanket | Blanket stitch | work blanket stitch along an edge; show stitch width/spacing
+stitch.french-knot | French knot | make a French knot (wrap, hold, pull through)
+stitch.satin | Satin stitch | fill an area with satin stitch
+stitch.stem | Stem stitch | work a stem stitch line
+stitch.end | Ending a stitch | finish a stitch: secure/bury the tail vs knot
+skills.template | Cut out a template | cut out a template, hold it with clips, print on freezer paper and iron it on
+skills.construction | Construction basics | explain 3D order of operations, layering, and hiding the back
+skills.safety-eyes | Safety eyes | make a hole, insert a safety eye and washer; discuss eye options and glue
+skills.stuffing | Stuffing | stuff with a tool/chopstick, close the opening, discuss amount and beans for weight
+
+TASK: find every place in this chunk where an outline item is actually taught or demonstrated.
+RULES:
+- Only use ids from the list. Never invent an item.
+- A hit means this chunk teaches or demonstrates the item, not a passing word. A single word like "felt" is not evidence of "Types of felt".
+- Times are ABSOLUTE seconds from the recording start. The transcript lines are prefixed [start-end] with absolute seconds; use those numbers.
+- kind: teach = verbal instruction; demo = hands-on demonstration happening; mention = passing reference only; flub = slip, self-correction, contradiction or mumble; pickup-signal = explicit pickup/retake language ("we'll film that later", "I forgot to show", "let's redo", "cut that").
+- clarity: clear | unclear | contradictory. Only for hits; a flub is usually unclear or contradictory.
+- quote: a short verbatim excerpt (<=200 chars) from the chunk that proves the hit. Required.
+- note: one sentence on what is shown or missing. Say explicitly if a required step is NOT shown.
+- Also return signals for pickup/retake/audio/blocked/missing-step moments anywhere in the chunk.
+
+Return ONLY this JSON (no prose, no markdown):
+{"hits":[{"item":"tools.felt-types","start":0,"end":0,"quote":"...","confidence":0.0,"kind":"teach|demo|mention|flub","clarity":"clear|unclear|contradictory","note":"..."}],"signals":[{"type":"pickup|retake|audio|flub|blocked|missing-step","start":0,"end":0,"quote":"..."}]}
+
+TRANSCRIPT CHUNK 1/1 [10.0-12.0]:
+[10.0-12.0] This is 100% wool.

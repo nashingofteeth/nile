@@ -36,6 +36,7 @@ course steps   --note outline.md
 course excerpts --note outline.md --transcript segments.json [--hits hits.json] [--item ID]
 course verdicts --item ID --transcript segments.json --verdicts verdicts.json [--note outline.md]
 course classify --item ID --evidence evidence.json [--note outline.md] [--transcript segments.json --verdicts verdicts.json] [--visual visual.json]
+course map-prompts --shoot S1 --transcript segments.json [--note outline.md] [--max-chars N] [--overlap N]
 course transcript add --project show --mic 'S1/MIC 1' --words words.json
 course transcript list --project show
 course transcript get  --project show --hash t1-…
@@ -55,6 +56,10 @@ reasons.
 evidence (spoken? demonstrated? clear delivery?), applies the step verdicts,
 then folds in a visual verdict and prints the final classification with flags,
 delivery, steps and reasons.
+
+`course map-prompts` splits one shoot's transcript at segment boundaries (with
+overlap) and prints the outline-mapping prompt for each chunk. The model tags
+hits/signals only; it never writes the report.
 
 The input shapes are:
 
