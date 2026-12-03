@@ -167,7 +167,14 @@ fn is_word(character: char) -> bool {
 
 fn heading_section(line: &str) -> Option<&'static str> {
     let heading = line.trim_start_matches('#').trim();
-    let words: Vec<&str> = heading.split_whitespace().collect();
+    let words: Vec<&str> = heading
+        .split_whitespace()
+        .map(|word| {
+            word.trim_end_matches(|character: char| {
+                character.is_ascii_punctuation() && character != '&'
+            })
+        })
+        .collect();
     match words.as_slice() {
         [tools, join, materials, ..]
             if tools.eq_ignore_ascii_case("tools")
