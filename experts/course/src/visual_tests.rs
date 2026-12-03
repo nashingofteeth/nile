@@ -233,6 +233,16 @@ fn mixed_case_shoots_sort_like_clipgen() {
         2,
     );
     assert_eq!(window_signature(&windows), "a@100-110|B@200-210");
+    let windows = choose_windows(
+        &[
+            candidate("s2", 200.0, 210.0, "demo", 0.5),
+            candidate("S1", 100.0, 110.0, "demo", 0.5),
+        ],
+        &BTreeMap::new(),
+        0.0,
+        2,
+    );
+    assert_eq!(window_signature(&windows), "S1@100-110|s2@200-210");
 }
 
 #[test]
@@ -286,20 +296,34 @@ fn black_share_is_over_all_cameras() {
 }
 
 #[test]
-fn padded_windows_merge_within_half_a_second() {
+fn windows_with_a_half_second_gap_merge() {
     let windows = choose_windows(
         &[
-            candidate("a", 100.0, 110.0, "demo", 0.9),
+            candidate("a", 100.0, 159.5, "demo", 0.9),
             candidate("a", 160.0, 170.0, "demo", 0.8),
         ],
         &BTreeMap::new(),
-        60.0,
+        0.0,
         2,
     );
     assert_eq!(windows.len(), 1, "{windows:?}");
-    assert_eq!(windows[0].start, 40.0);
-    assert_eq!(windows[0].end, 230.0);
+    assert_eq!(windows[0].start, 100.0);
+    assert_eq!(windows[0].end, 170.0);
     assert_eq!(windows[0].hits.len(), 2);
+}
+
+#[test]
+fn windows_over_a_half_second_apart_stay_separate() {
+    let windows = choose_windows(
+        &[
+            candidate("a", 100.0, 159.4, "demo", 0.9),
+            candidate("a", 160.0, 170.0, "demo", 0.8),
+        ],
+        &BTreeMap::new(),
+        0.0,
+        2,
+    );
+    assert_eq!(windows.len(), 2, "{windows:?}");
 }
 
 #[test]

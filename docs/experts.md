@@ -327,9 +327,10 @@ lifecycle.
   first, then the strongest demo/teach/mention hits, avoiding a second window
   within 60 s on the same shoot, padded and merged. `--durations` is a flat
   `{shoot: seconds}` map (not the inventory document) and clamps windows to the
-  media end; the printed signature is stable while the windows are. The library also ports `score_evidence` for the
-  live/static/black verdict over sampled frames. Actual frame extraction, CV
-  and contact sheets remain later slices.
+  media end; the printed signature is stable while the windows are. The
+  library also ports `score_evidence` for the live/static/black verdict over
+  sampled frames. Actual frame extraction, CV and contact sheets remain later
+  slices.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.
