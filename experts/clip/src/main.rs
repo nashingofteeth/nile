@@ -7,7 +7,8 @@ use clap::{Parser, Subcommand};
 use clip_expert::{
     Constraints, DEFAULT_PROMPT, FixtureMiner, FixtureReviewer, Miner, OpencodeMiner,
     OpencodeReviewer, Reviewer, SelectOptions, SelectRequest, Selection, SelectionSource,
-    TranscriptFixture, pick_transcript, select_words,
+    TranscriptFixture, collect_notes, live_annotation_keys, pick_transcript, retire_removed_cases,
+    select_words, sync_cases,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -48,6 +49,14 @@ enum Command {
     },
     /// Mine candidates from a stored transcript with a model or a fixture
     Select(SelectCommand),
+    /// Turn note/marker annotations into feedback cases
+    Feedback {
+        #[command(flatten)]
+        session: Session,
+        /// Sequence id (default: the active sequence)
+        #[arg(long)]
+        sequence: Option<u32>,
+    },
     /// Apply an approved intent, export it, check it, and write the report
     Deliver {
         #[command(flatten)]
@@ -226,6 +235,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", serde_json::to_string_pretty(&result)?);
         }
         Command::Select(command) => run_select(command)?,
+        Command::Feedback { session, sequence } => {
+            let mut context = open(&session)?;
+            let project = context.show()?;
+            let sequence =
+                sequence.or_else(|| (!project.sequences.is_empty()).then(|| project.active_id()));
+            if let Some(sequence) = sequence
+                && project.sequence(sequence).is_none()
+            {
+                return Err(
+                    clip_expert::Error::Invalid(format!("sequence #{sequence} not found")).into(),
+                );
+            }
+            let notes = collect_notes(&project, sequence);
+            let live = live_annotation_keys(&project, sequence);
+            let mut summary = sync_cases(context.cases(), &notes)?;
+            summary.retired = retire_removed_cases(context.cases(), sequence, &live)?;
+            println!("{}", serde_json::to_string_pretty(&summary)?);
+        }
         Command::Deliver {
             session,
             intent,
