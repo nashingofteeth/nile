@@ -1,0 +1,292 @@
+//! Project-free commands over per-chunk map answers.
+//!
+//! `merge-hits` validates and merges the model's chunk answers; `classify-map`
+//! attaches nearby signals, classifies every item and prints the coverage map.
+//! Both are deterministic and need no nile project.
+
+use std::path::PathBuf;
+
+use course_expert::CourseError;
+
+use crate::{load_outline, print_json, read_json, take, usage};
+
+#[derive(Debug)]
+pub(crate) struct MergeHitsArgs {
+    note: Option<PathBuf>,
+    shoot: String,
+    answers: PathBuf,
+    duration: Option<f64>,
+    cap: usize,
+    signal_cap: usize,
+}
+
+#[derive(Debug)]
+pub(crate) struct ClassifyMapArgs {
+    note: Option<PathBuf>,
+    shoot: String,
+    answers: PathBuf,
+    duration: Option<f64>,
+    cap: usize,
+    signal_cap: usize,
+    visuals: Option<PathBuf>,
+}
+
+fn chunk_number(value: Option<&serde_json::Value>) -> Option<f64> {
+    match value? {
+        serde_json::Value::Number(number) => number.as_f64().filter(|value| value.is_finite()),
+        serde_json::Value::String(text) => text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite()),
+        _ => None,
+    }
+}
+
+fn integer(value: Option<&serde_json::Value>) -> Option<u64> {
+    let value = chunk_number(value)?;
+    (value >= 0.0 && value.fract() == 0.0 && value < u64::MAX as f64).then_some(value as u64)
+}
+
+pub(crate) fn merge_hits_args(args: &[String]) -> Result<MergeHitsArgs, CourseError> {
+    let mut note = None;
+    let mut shoot = None;
+    let mut answers = None;
+    let mut duration = None;
+    let mut cap = 8;
+    let mut signal_cap = 300;
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--note")? {
+            note = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--shoot")? {
+            shoot = Some(value);
+        } else if let Some(value) = take(args, &mut index, "--answers")? {
+            answers = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--duration")? {
+            duration = Some(
+                value
+                    .parse()
+                    .map_err(|_| usage(format!("--duration expects seconds, got {value:?}")))?,
+            );
+        } else if let Some(value) = take(args, &mut index, "--cap")? {
+            cap = value
+                .parse()
+                .map_err(|_| usage(format!("--cap expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--signal-cap")? {
+            signal_cap = value
+                .parse()
+                .map_err(|_| usage(format!("--signal-cap expects a number, got {value:?}")))?;
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(MergeHitsArgs {
+        note,
+        shoot: shoot.ok_or_else(|| usage("merge-hits needs --shoot NAME".into()))?,
+        answers: answers.ok_or_else(|| usage("merge-hits needs --answers FILE".into()))?,
+        duration,
+        cap,
+        signal_cap,
+    })
+}
+
+type MergedAnswers = (
+    std::collections::BTreeMap<String, Vec<course_expert::MappedHit>>,
+    Vec<course_expert::MappedSignal>,
+    course_expert::SanitizeStats,
+);
+
+fn collect_answers(
+    args: &MergeHitsArgs,
+    items: &[course_expert::OutlineItem],
+) -> Result<MergedAnswers, CourseError> {
+    let value = read_json(&args.answers)?;
+    let entries: Vec<serde_json::Value> = match &value {
+        serde_json::Value::Array(items) => items.clone(),
+        serde_json::Value::Object(map) => match map.get("answers") {
+            Some(serde_json::Value::Array(items)) => items.clone(),
+            Some(_) => {
+                return Err(CourseError::Invalid("answers must be a JSON array".into()));
+            }
+            None if map.contains_key("answer")
+                || map.contains_key("hits")
+                || map.contains_key("signals") =>
+            {
+                vec![value.clone()]
+            }
+            None => {
+                return Err(CourseError::Invalid(
+                    "answers must be an array or a raw answer object".into(),
+                ));
+            }
+        },
+        _ => {
+            return Err(CourseError::Invalid(
+                "answers must be a JSON array or object".into(),
+            ));
+        }
+    };
+    let mut hits = Vec::new();
+    let mut signals = Vec::new();
+    let mut stats = course_expert::SanitizeStats::default();
+    for (number, entry) in entries.iter().enumerate() {
+        if !entry.is_object() {
+            return Err(CourseError::Invalid(format!(
+                "answer {number} must be an object"
+            )));
+        }
+        let chunk = match entry.get("chunk") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::Object(chunk)) => Some(course_expert::ChunkRef {
+                index: integer(chunk.get("index")).ok_or_else(|| {
+                    CourseError::Invalid(format!(
+                        "answer {number}: chunk needs a non-negative integer index"
+                    ))
+                })? as usize,
+                start: chunk_number(chunk.get("start")).ok_or_else(|| {
+                    CourseError::Invalid(format!("answer {number}: chunk needs a numeric start"))
+                })?,
+                end: chunk_number(chunk.get("end")).ok_or_else(|| {
+                    CourseError::Invalid(format!("answer {number}: chunk needs a numeric end"))
+                })?,
+            }),
+            _ => {
+                return Err(CourseError::Invalid(format!(
+                    "answer {number}: chunk must be an object"
+                )));
+            }
+        };
+        let answer = entry.get("answer").unwrap_or(entry);
+        if !answer.is_object() && !answer.is_array() {
+            return Err(CourseError::Invalid(format!(
+                "answer {number}: answer must be an object or hit array"
+            )));
+        }
+        hits.extend(course_expert::sanitize_hits(
+            answer,
+            items,
+            &args.shoot,
+            chunk,
+            args.duration,
+            &mut stats,
+        ));
+        signals.extend(course_expert::sanitize_signals(
+            answer,
+            &args.shoot,
+            chunk,
+            args.duration,
+        ));
+    }
+    let merged = course_expert::merge_hits(&hits, args.cap);
+    let signals = course_expert::merge_signals(&signals, args.signal_cap);
+    Ok((merged, signals, stats))
+}
+
+pub(crate) fn run_merge_hits(args: &MergeHitsArgs) -> Result<(), CourseError> {
+    let note = load_outline(args.note.as_deref())?;
+    let (hits, signals, stats) = collect_answers(args, &note.items)?;
+    print_json(&serde_json::json!({
+        "shoot": args.shoot,
+        "hits": hits,
+        "signals": signals,
+        "stats": stats,
+    }))
+}
+
+pub(crate) fn classify_map_args(args: &[String]) -> Result<ClassifyMapArgs, CourseError> {
+    let mut note = None;
+    let mut shoot = None;
+    let mut answers = None;
+    let mut duration = None;
+    let mut cap = 8;
+    let mut signal_cap = 300;
+    let mut visuals = None;
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--note")? {
+            note = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--shoot")? {
+            shoot = Some(value);
+        } else if let Some(value) = take(args, &mut index, "--answers")? {
+            answers = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--duration")? {
+            duration = Some(
+                value
+                    .parse()
+                    .map_err(|_| usage(format!("--duration expects seconds, got {value:?}")))?,
+            );
+        } else if let Some(value) = take(args, &mut index, "--cap")? {
+            cap = value
+                .parse()
+                .map_err(|_| usage(format!("--cap expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--signal-cap")? {
+            signal_cap = value
+                .parse()
+                .map_err(|_| usage(format!("--signal-cap expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--visuals")? {
+            visuals = Some(PathBuf::from(value));
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(ClassifyMapArgs {
+        note,
+        shoot: shoot.ok_or_else(|| usage("classify-map needs --shoot NAME".into()))?,
+        answers: answers.ok_or_else(|| usage("classify-map needs --answers FILE".into()))?,
+        duration,
+        cap,
+        signal_cap,
+        visuals,
+    })
+}
+
+pub(crate) fn run_classify_map(args: &ClassifyMapArgs) -> Result<(), CourseError> {
+    let note = load_outline(args.note.as_deref())?;
+    let merge = MergeHitsArgs {
+        note: args.note.clone(),
+        shoot: args.shoot.clone(),
+        answers: args.answers.clone(),
+        duration: args.duration,
+        cap: args.cap,
+        signal_cap: args.signal_cap,
+    };
+    let (hits, signals, stats) = collect_answers(&merge, &note.items)?;
+    let evidence = course_expert::build_evidence(&note.items, &hits, &signals);
+    let visuals: std::collections::BTreeMap<String, course_expert::Visual> = match &args.visuals {
+        Some(path) => {
+            let value = read_json(path)?;
+            let value = value.get("items").cloned().unwrap_or(value);
+            serde_json::from_value(value).map_err(|error| CourseError::json(path, error))?
+        }
+        None => std::collections::BTreeMap::new(),
+    };
+    let classified = course_expert::classify_all(&note.items, &evidence, &visuals);
+    let mut items = serde_json::Map::new();
+    let mut counts = std::collections::BTreeMap::new();
+    for item in &note.items {
+        let classification = classified.get(&item.id).expect("every item classified");
+        let mut value = serde_json::to_value(item).map_err(|error| CourseError::Json {
+            path: args.answers.clone(),
+            detail: error.to_string(),
+        })?;
+        if let (Some(object), serde_json::Value::Object(classified)) = (
+            value.as_object_mut(),
+            serde_json::to_value(classification).unwrap_or_default(),
+        ) {
+            object.extend(classified);
+        }
+        items.insert(item.id.clone(), value);
+        *counts
+            .entry(classification.status.as_str().to_string())
+            .or_insert(0_usize) += 1;
+    }
+    print_json(&serde_json::json!({
+        "shoot": args.shoot,
+        "stats": stats,
+        "hits": hits,
+        "signals": signals,
+        "items": items,
+        "counts": counts,
+    }))
+}
