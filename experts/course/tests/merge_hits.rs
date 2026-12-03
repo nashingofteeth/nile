@@ -88,7 +88,15 @@ fn a_single_answer_object_is_accepted() {
 #[test]
 fn malformed_answers_are_a_typed_error() {
     let dir = tempfile::tempdir().expect("temp dir");
-    for content in ["null", "\"x\"", "{\"answers\":{\"oops\":1}}"] {
+    for content in [
+        "null",
+        "\"x\"",
+        "{\"answers\":{\"oops\":1}}",
+        "[1]",
+        "[\"x\"]",
+        "[[]]",
+        "{\"answer\":5}",
+    ] {
         let answers = dir.path().join("answers.json");
         std::fs::write(&answers, content).expect("answers");
         let output = Command::new(env!("CARGO_BIN_EXE_course"))
@@ -103,7 +111,7 @@ fn malformed_answers_are_a_typed_error() {
             .expect("spawn course merge-hits");
         assert!(!output.status.success(), "{content}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("answers"),
+            String::from_utf8_lossy(&output.stderr).contains("answer"),
             "{content}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
