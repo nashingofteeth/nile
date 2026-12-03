@@ -259,8 +259,7 @@ pub fn merge_hits(hits: &[MappedHit], cap_per_item: usize) -> BTreeMap<String, V
         sort_relevance(&mut kept);
         kept.truncate(cap_per_item);
         kept.sort_by(|a, b| {
-            a.shoot
-                .cmp(&b.shoot)
+            shoot_cmp(&a.shoot, &b.shoot)
                 .then_with(|| a.start.partial_cmp(&b.start).unwrap_or(Ordering::Equal))
         });
         out.insert(item, kept);
@@ -317,8 +316,7 @@ pub fn sanitize_signals(
 pub fn merge_signals(signals: &[MappedSignal], cap: usize) -> Vec<MappedSignal> {
     let mut sorted = signals.to_vec();
     sorted.sort_by(|a, b| {
-        a.shoot
-            .cmp(&b.shoot)
+        shoot_cmp(&a.shoot, &b.shoot)
             .then_with(|| a.start.partial_cmp(&b.start).unwrap_or(Ordering::Equal))
     });
     let mut out: Vec<MappedSignal> = Vec::new();
@@ -369,6 +367,39 @@ pub fn build_evidence(
         );
     }
     out
+}
+
+/// Compare shoot ids like the reference `localeCompare`: primary letters are
+/// case-insensitive, then lowercase sorts before uppercase.
+pub(crate) fn shoot_cmp(a: &str, b: &str) -> Ordering {
+    // LocaleCompare compares the whole case-folded string first, then breaks a
+    // tie with lowercase-before-uppercase at the first differing character.
+    let left: String = a.chars().flat_map(char::to_lowercase).collect();
+    let right: String = b.chars().flat_map(char::to_lowercase).collect();
+    let primary = left.cmp(&right);
+    if primary != Ordering::Equal {
+        return primary;
+    }
+    for (x, y) in a.chars().zip(b.chars()) {
+        let case = case_rank(x).cmp(&case_rank(y));
+        if case != Ordering::Equal {
+            return case;
+        }
+        if x != y {
+            return x.cmp(&y);
+        }
+    }
+    a.chars().count().cmp(&b.chars().count())
+}
+
+fn case_rank(character: char) -> u8 {
+    if character.is_lowercase() {
+        0
+    } else if character.is_uppercase() {
+        1
+    } else {
+        2
+    }
 }
 
 /// Signals that overlap one of an item's hits (same shoot, within 5 s).
