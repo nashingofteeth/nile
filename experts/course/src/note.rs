@@ -53,7 +53,7 @@ pub fn front_matter_end(lines: &[&str]) -> usize {
 /// Markers present replace the block (markers kept); otherwise the block is
 /// appended after the front matter and hand-written preamble.
 pub fn merge_note(existing: &str, generated: &str, begin: &str, end: &str) -> MergedNote {
-    let block = format!("{begin}\n{}\n{end}", generated.trim());
+    let block = format!("{begin}\n{}\n{end}", trim_js(generated));
     if trim_js(existing).is_empty() {
         return MergedNote {
             text: format!("{block}\n"),

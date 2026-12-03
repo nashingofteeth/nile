@@ -67,6 +67,15 @@ fn the_append_path_normalises_trailing_whitespace() {
 }
 
 #[test]
+fn a_bom_before_generated_body_is_trimmed() {
+    let merged = merge_note("body\n", "\u{feff}gen\n", NOTE_BEGIN, NOTE_END);
+    assert_eq!(
+        merged.text,
+        format!("body\n\n{NOTE_BEGIN}\ngen\n{NOTE_END}\n")
+    );
+}
+
+#[test]
 fn a_bom_before_front_matter_is_recognised() {
     let merged = merge_note("\u{feff}---\na: b\n---\n", "gen", NOTE_BEGIN, NOTE_END);
     assert_eq!(
