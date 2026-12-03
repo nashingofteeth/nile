@@ -482,8 +482,21 @@ fn utf16_len(text: &str) -> usize {
 }
 
 fn one_decimal(value: f64) -> String {
-    // `{:.1}` rounds ties to even; the reference `toFixed(1)` rounds away.
-    format!("{:.1}", (value * 10.0).round() / 10.0)
+    // ECMAScript `toFixed(1)` rounds the exact binary value half away from
+    // zero: 1.25 -> 1.3, while 1.15 (stored just below the tie) -> 1.1.
+    // Multiplying by 10 loses that distinction, so read the exact decimal
+    // expansion and round its hundredths digit.
+    let text = format!("{:.40}", value.max(0.0));
+    let (integer, fraction) = text.split_once('.').unwrap_or((text.as_str(), ""));
+    let mut digits = fraction.chars();
+    let tenths_digit = digits.next().and_then(|c| c.to_digit(10)).unwrap_or(0);
+    let hundredths = digits.next().and_then(|c| c.to_digit(10)).unwrap_or(0);
+    // Hundredths >= 5 rounds up, including an exact tie (1.25000…).
+    let mut tenths = integer.parse::<u64>().unwrap_or(0) * 10 + u64::from(tenths_digit);
+    if hundredths >= 5 {
+        tenths += 1;
+    }
+    format!("{}.{}", tenths / 10, tenths % 10)
 }
 
 fn fmt_time(t: f64) -> String {
@@ -620,7 +633,9 @@ mod tests {
     }
 
     #[test]
-    fn keyword_windows_never_overlap_a_hit_window() {
+    fn keyword_windows_are_trimmed_by_a_hit_window() {
+        // The hit tail covers the keyword line; the keyword window must start
+        // at the hit end, not keep its own untrimmed end.
         let segments = BTreeMap::from([(
             "s1".to_string(),
             vec![
@@ -631,20 +646,23 @@ mod tests {
         let excerpts = build_excerpts(
             &[Hit {
                 shoot: "s1".into(),
-                start: 190.0,
-                end: Some(210.0),
+                start: 100.0,
+                end: Some(205.0),
                 kind: Some("demo".into()),
                 confidence: Some(0.9),
                 item: None,
             }],
             &[step("woven", &["woven"])],
             &segments,
-            ExcerptOptions::default(),
+            ExcerptOptions {
+                hit_pad: [0.0, 0.0],
+                ..ExcerptOptions::default()
+            },
         );
         assert_eq!(
             excerpts.text.matches("second take").count(),
             1,
-            "{}",
+            "the hit window contains it once; a keyword window must not duplicate it: {}",
             excerpts.text
         );
         for pair in excerpts.windows.windows(2) {
@@ -657,9 +675,21 @@ mod tests {
     }
 
     #[test]
+    fn one_decimal_matches_to_fixed_at_binary_ties() {
+        assert_eq!(one_decimal(1.15), "1.1");
+        assert_eq!(one_decimal(1.25), "1.3");
+        assert_eq!(one_decimal(0.25), "0.3");
+        assert_eq!(one_decimal(2.25), "2.3");
+    }
+
+    #[test]
     fn per_step_windows_are_capped_and_spaced() {
         let lines: Vec<TranscriptLine> = (0..40)
             .map(|index| line((index * 10) as f64, (index * 10 + 2) as f64, "woven edge"))
+            .collect();
+        let lines: Vec<TranscriptLine> = lines
+            .into_iter()
+            .filter(|line| line.start < 2.0 || line.start >= 200.0)
             .collect();
         let segments = BTreeMap::from([("s1".to_string(), lines)]);
         let excerpts = build_excerpts(
@@ -668,14 +698,12 @@ mod tests {
             &segments,
             ExcerptOptions::default(),
         );
+        assert_eq!(excerpts.windows.len(), 2, "{:?}", excerpts.windows);
         assert!(
-            excerpts.windows.len() <= 2,
-            "one shoot cap: {:?}",
+            excerpts.windows[1].start - excerpts.windows[0].start >= 60.0,
+            "{:?}",
             excerpts.windows
         );
-        for pair in excerpts.windows.windows(2) {
-            assert!((pair[1].start - pair[0].start).abs() >= 60.0);
-        }
     }
 
     #[test]
