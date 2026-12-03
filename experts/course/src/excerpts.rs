@@ -1,0 +1,536 @@
+//! Transcript excerpts for per-step judging.
+//!
+//! A step is judged across every take: bounded windows around the strongest
+//! hits (demos first), plus a few windows per step where the step keywords are
+//! spoken. Windows are capped, merged only when bounded, and the text budget is
+//! spent on hit windows before keyword windows. A window that does not fit is
+//! included partially rather than dropped.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::outline::OutlineItem;
+use crate::outline::has_strong_keyword;
+use crate::steps::Step;
+
+/// One transcript hit from the coverage pass.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hit {
+    /// Shoot/group name.
+    pub shoot: String,
+    /// Absolute source seconds.
+    pub start: f64,
+    /// Exclusive end, when known.
+    #[serde(default)]
+    pub end: Option<f64>,
+    /// `demo`, `teach`, `mention`, `flub` or `pickup-signal`.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Model confidence (0..1).
+    #[serde(default)]
+    pub confidence: Option<f64>,
+    /// Owning outline item, when the hits file is shared across items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+}
+
+/// One transcript line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TranscriptLine {
+    /// Absolute source start.
+    pub start: f64,
+    /// Source end (exclusive).
+    pub end: f64,
+    /// Spoken text.
+    pub text: String,
+}
+
+/// One kept excerpt window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExcerptWindow {
+    /// Shoot/group name.
+    pub shoot: String,
+    /// Window start.
+    pub start: f64,
+    /// Window end.
+    pub end: f64,
+    /// `0` hit, `1` step-keyword.
+    pub priority: u8,
+}
+
+/// The assembled excerpts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Excerpts {
+    /// Formatted blocks separated by a blank line.
+    pub text: String,
+    /// Kept windows, sorted by shoot and time.
+    pub windows: Vec<ExcerptWindow>,
+    /// Budget characters in `text` (UTF-16 units, like clipgen).
+    pub chars: usize,
+    /// Whether any window or line was dropped for budget.
+    pub truncated: bool,
+}
+
+/// Tuning knobs; the defaults match clipgen.
+#[derive(Debug, Clone, Copy)]
+pub struct ExcerptOptions {
+    /// Total text budget.
+    pub max_chars: usize,
+    /// Extra seconds before/after a hit.
+    pub hit_pad: [f64; 2],
+    /// Extra seconds before/after a keyword line.
+    pub kw_pad: [f64; 2],
+    /// Max hits considered.
+    pub max_hits: usize,
+    /// Max keyword windows per step.
+    pub per_step: usize,
+    /// Longest single window.
+    pub max_window: f64,
+}
+
+impl Default for ExcerptOptions {
+    fn default() -> Self {
+        Self {
+            max_chars: 24_000,
+            hit_pad: [30.0, 90.0],
+            kw_pad: [15.0, 45.0],
+            max_hits: 10,
+            per_step: 4,
+            max_window: 300.0,
+        }
+    }
+}
+
+/// Build excerpts for one item.
+pub fn build_excerpts(
+    hits: &[Hit],
+    steps: &[Step],
+    segments: &BTreeMap<String, Vec<TranscriptLine>>,
+    options: ExcerptOptions,
+) -> Excerpts {
+    let mut wins: Vec<Window> = Vec::new();
+    let mut ranked: Vec<&Hit> = hits
+        .iter()
+        .filter(|hit| segments.contains_key(&hit.shoot) && hit.start.is_finite())
+        .collect();
+    ranked.sort_by(|a, b| {
+        hit_rank(b)
+            .total_cmp(&hit_rank(a))
+            .then_with(|| a.start.total_cmp(&b.start))
+    });
+    ranked.truncate(options.max_hits);
+    for (order, hit) in ranked.iter().enumerate() {
+        wins.push(clamp_len(
+            Window {
+                shoot: hit.shoot.clone(),
+                start: (hit.start - options.hit_pad[0]).max(0.0),
+                end: hit.end.unwrap_or(hit.start) + options.hit_pad[1],
+                priority: 0,
+                order,
+            },
+            options.max_window,
+        ));
+    }
+    let inside = |wins: &[Window], shoot: &str, t: f64| {
+        wins.iter()
+            .any(|w| w.shoot == shoot && t >= w.start && t <= w.end)
+    };
+    let mut order = 100;
+    for step in steps {
+        let mut matches: Vec<(&String, &TranscriptLine)> = Vec::new();
+        for (shoot, lines) in segments {
+            for line in lines {
+                if has_strong_keyword(&line.text, &step.keywords) {
+                    matches.push((shoot, line));
+                }
+            }
+        }
+        let fresh: Vec<(&String, &TranscriptLine)> = matches
+            .into_iter()
+            .filter(|(shoot, line)| !inside(&wins, shoot, line.start))
+            .collect();
+        let near = |shoot: &str, start: f64| {
+            ranked
+                .iter()
+                .filter(|hit| hit.shoot == shoot)
+                .map(|hit| (hit.start - start).abs())
+                .fold(f64::INFINITY, f64::min)
+        };
+        let mut by_near: Vec<(&String, &TranscriptLine)> = fresh;
+        by_near.sort_by(|a, b| {
+            near(a.0, a.1.start)
+                .total_cmp(&near(b.0, b.1.start))
+                .then_with(|| a.1.start.total_cmp(&b.1.start))
+        });
+        let per_shoot = (options.per_step as f64 / 2.0).ceil().max(1.0) as usize;
+        let mut picks: Vec<(&String, &TranscriptLine)> = Vec::new();
+        let mut taken: BTreeMap<String, usize> = BTreeMap::new();
+        for (shoot, line) in by_near {
+            if picks.len() >= options.per_step {
+                break;
+            }
+            let count = taken.get(shoot).copied().unwrap_or(0);
+            if count >= per_shoot {
+                continue;
+            }
+            if picks.iter().any(|(pick_shoot, pick)| {
+                *pick_shoot == shoot && (pick.start - line.start).abs() < 60.0
+            }) {
+                continue;
+            }
+            picks.push((shoot, line));
+            taken.insert(shoot.clone(), count + 1);
+        }
+        for (shoot, line) in picks {
+            wins.push(clamp_len(
+                Window {
+                    shoot: shoot.clone(),
+                    start: (line.start - options.kw_pad[0]).max(0.0),
+                    end: line.end + options.kw_pad[1],
+                    priority: 1,
+                    order,
+                },
+                options.max_window,
+            ));
+            order += 1;
+        }
+    }
+
+    let hit_wins = merge_bounded(
+        wins.iter().filter(|w| w.priority == 0).cloned().collect(),
+        options.max_window,
+    );
+    let keyword_wins: Vec<Window> = wins
+        .iter()
+        .filter(|w| w.priority == 1)
+        .filter_map(|w| trim_to_gap(w, &hit_wins))
+        .collect();
+    let keyword_wins = merge_bounded(keyword_wins, options.max_window);
+    let mut merged = hit_wins;
+    merged.extend(keyword_wins);
+    merged.sort_by(|a, b| {
+        a.priority
+            .cmp(&b.priority)
+            .then_with(|| a.order.cmp(&b.order))
+    });
+
+    let mut kept: Vec<(Window, String)> = Vec::new();
+    let mut chars = 0_usize;
+    let mut truncated = false;
+    for window in merged {
+        let lines: Vec<&TranscriptLine> = segments
+            .get(&window.shoot)
+            .map(|lines| {
+                lines
+                    .iter()
+                    .filter(|line| line.start >= window.start - 1e-6 && line.start < window.end)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if lines.is_empty() {
+            continue;
+        }
+        let header = format!(
+            "### {} {}–{}",
+            window.shoot,
+            fmt_time(window.start),
+            fmt_time(window.end)
+        );
+        let room = options
+            .max_chars
+            .saturating_sub(chars)
+            .saturating_sub(utf16_len(&header) + 2);
+        if room < 80 {
+            truncated = true;
+            continue;
+        }
+        let mut used = 0_usize;
+        let mut block_lines = Vec::new();
+        for line in lines {
+            let text = format!(
+                "[{}-{}] {}",
+                one_decimal(line.start),
+                one_decimal(line.end),
+                line.text.trim()
+            );
+            let length = utf16_len(&text) + 1;
+            if used + length > room {
+                truncated = true;
+                break;
+            }
+            block_lines.push(text);
+            used += length;
+        }
+        if block_lines.is_empty() {
+            continue;
+        }
+        let block = format!("{header}\n{}", block_lines.join("\n"));
+        chars += utf16_len(&block) + 2;
+        kept.push((window, block));
+    }
+    kept.sort_by(|a, b| {
+        a.0.shoot
+            .cmp(&b.0.shoot)
+            .then_with(|| a.0.start.total_cmp(&b.0.start))
+    });
+    Excerpts {
+        text: kept
+            .iter()
+            .map(|(_, block)| block.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        windows: kept.iter().map(|(window, _)| window.output()).collect(),
+        chars,
+        truncated,
+    }
+}
+
+/// Per-item step prompt over the excerpts.
+pub fn build_step_prompt(
+    item: &OutlineItem,
+    steps: &[Step],
+    excerpt: &str,
+    scope: Option<&str>,
+) -> String {
+    let step_lines = steps
+        .iter()
+        .map(|step| {
+            let mut line = format!(
+                "{} | {} | needs: {}",
+                step.id,
+                step.label,
+                match step.need {
+                    crate::steps::Need::Shown => "shown",
+                    crate::steps::Need::Explained => "explained",
+                }
+            );
+            if step.optional {
+                line.push_str(" (optional)");
+            }
+            if let Some(hint) = &step.hint {
+                line.push_str(&format!(" — {hint}"));
+            }
+            line
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut parts = vec![
+        "Do not use any tools. Do not read, list, or search any files. Base your answer ONLY on the transcript excerpts pasted below.".to_string(),
+        format!(
+            "You are auditing a felt-crafts course recording. ITEM: {} — {}.",
+            item.id, item.title
+        ),
+        format!(
+            "Outline wording: {}",
+            if !item.detail.is_empty() {
+                &item.detail
+            } else if !item.expect.is_empty() {
+                &item.expect
+            } else {
+                &item.title
+            }
+        ),
+    ];
+    if let Some(scope) = scope {
+        parts.push(format!("SCOPE: {scope}"));
+    }
+    parts.push(String::new());
+    parts.push("STEPS (id | what must be covered | needs):".into());
+    parts.push(step_lines);
+    parts.push(String::new());
+    parts.push(
+        "For EACH step decide, using ALL excerpts together (a step missing from one take but done in another take is covered):\n- shown: the action is performed on camera (hands-on), at the cited time.\n- explained: it is taught in words, but not performed.\n- deferred: the presenter explicitly refers viewers to a SEPARATE class or resource outside this course for it.\n- dropped: the crew/presenter explicitly decide to cut or skip it.\n- absent: none of the above anywhere in the excerpts.\nA step counts as shown only when it is TAUGHT on camera (the presenter narrates or works through it as a lesson). Setup chatter (choosing colours, threading up, \"ready?\") is not a demonstration.\nIf the crew/presenter decide to skip a topic and no taught take follows, mark it dropped (mention any untaught sample in the note), even if they briefly pick it up.\nRules: cite ABSOLUTE seconds; the shoot must be the exact shoot name from an excerpt header, without the time range; quote verbatim (<=160 chars) from the excerpts; prefer the cleanest complete take. A crew request (\"can we get a shot of...\") is not evidence of the step unless the action follows."
+            .into(),
+    );
+    parts.push(String::new());
+    parts.push("Return ONLY JSON: {\"steps\":[{\"step\":\"<id>\",\"status\":\"shown|explained|deferred|dropped|absent\",\"shoot\":\"<shoot>\",\"start\":0,\"end\":0,\"quote\":\"...\",\"note\":\"one short sentence\"}]}".into());
+    parts.push(String::new());
+    parts.push("EXCERPTS:".into());
+    parts.push(excerpt.to_string());
+    parts.join("\n")
+}
+
+/// Whether `quote` is actually in the transcript near `start`.
+pub fn quote_grounded(
+    quote: &str,
+    segments: &[TranscriptLine],
+    start: f64,
+    pad: f64,
+    min_overlap: f64,
+) -> bool {
+    let quote_words = words(quote);
+    if quote_words.is_empty() || !start.is_finite() {
+        return false;
+    }
+    let bag: std::collections::BTreeSet<String> = segments
+        .iter()
+        .filter(|segment| segment.end >= start - pad && segment.start <= start + pad)
+        .flat_map(|segment| words(&segment.text))
+        .collect();
+    let hit = quote_words
+        .iter()
+        .filter(|word| bag.contains(*word))
+        .count();
+    hit as f64 / quote_words.len() as f64 >= min_overlap
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|character: char| {
+            !(character.is_ascii_alphanumeric() || character == '%' || character == '\'')
+        })
+        .filter(|word| word.chars().count() > 2)
+        .map(str::to_string)
+        .collect()
+}
+
+fn hit_rank(hit: &Hit) -> f64 {
+    let kind = match hit.kind.as_deref() {
+        Some("demo") => 4.0,
+        Some("teach") => 3.0,
+        Some("mention") => 2.0,
+        Some("flub") => 1.0,
+        Some("pickup-signal") => 0.0,
+        _ => 2.0,
+    };
+    kind * 100.0
+        + hit
+            .confidence
+            .filter(|confidence| confidence.is_finite())
+            .unwrap_or(0.5)
+}
+
+#[derive(Debug, Clone)]
+struct Window {
+    shoot: String,
+    start: f64,
+    end: f64,
+    priority: u8,
+    order: usize,
+}
+
+impl Window {
+    fn output(&self) -> ExcerptWindow {
+        ExcerptWindow {
+            shoot: self.shoot.clone(),
+            start: self.start,
+            end: self.end,
+            priority: self.priority,
+        }
+    }
+}
+
+fn clamp_len(mut window: Window, max_window: f64) -> Window {
+    if window.end - window.start > max_window {
+        window.end = window.start + max_window;
+    }
+    window
+}
+
+fn merge_bounded(mut windows: Vec<Window>, max_window: f64) -> Vec<Window> {
+    windows.sort_by(|a, b| {
+        a.shoot
+            .cmp(&b.shoot)
+            .then_with(|| a.start.total_cmp(&b.start))
+    });
+    let mut out: Vec<Window> = Vec::new();
+    for window in windows {
+        if let Some(previous) = out.last_mut()
+            && previous.shoot == window.shoot
+            && window.start <= previous.end
+        {
+            if previous.end.max(window.end) - previous.start <= max_window {
+                previous.end = previous.end.max(window.end);
+                previous.order = previous.order.min(window.order);
+                continue;
+            }
+            if window.end <= previous.end {
+                continue;
+            }
+            let start = previous.end;
+            out.push(Window { start, ..window });
+            continue;
+        }
+        out.push(window);
+    }
+    out
+}
+
+fn trim_to_gap(window: &Window, hits: &[Window]) -> Option<Window> {
+    let mut start = window.start;
+    let mut end = window.end;
+    for hit in hits {
+        if hit.shoot != window.shoot || !(start < hit.end && end > hit.start) {
+            continue;
+        }
+        if hit.start <= start {
+            start = start.max(hit.end);
+        } else {
+            end = end.min(hit.start);
+        }
+    }
+    (end > start).then(|| Window {
+        start,
+        end,
+        ..window.clone()
+    })
+}
+
+fn utf16_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+fn one_decimal(value: f64) -> String {
+    // ECMAScript `toFixed(1)` rounds the exact binary value half away from
+    // zero: 1.25 -> 1.3, while 1.15 (stored just below the tie) -> 1.1.
+    // Multiplying by 10 loses that distinction, so read the exact decimal
+    // expansion and round its hundredths digit. The integer part is string
+    // arithmetic, not `u64`, so an absurd finite time cannot wrap or panic.
+    if !value.is_finite() {
+        return "0.0".into();
+    }
+    let text = format!("{:.40}", value.max(0.0));
+    let (integer, fraction) = text.split_once('.').unwrap_or((text.as_str(), ""));
+    let mut digits = fraction.chars();
+    let tenths_digit = digits.next().unwrap_or('0');
+    let hundredths = digits.next().and_then(|c| c.to_digit(10)).unwrap_or(0);
+    let mut combined = format!("{integer}{tenths_digit}");
+    if hundredths >= 5 {
+        combined = increment_decimal(&combined);
+    }
+    if combined.len() < 2 {
+        combined.insert(0, '0');
+    }
+    let split = combined.len() - 1;
+    format!("{}.{}", &combined[..split], &combined[split..])
+}
+
+fn increment_decimal(value: &str) -> String {
+    let mut digits: Vec<u8> = value.bytes().collect();
+    let mut index = digits.len();
+    while index > 0 {
+        index -= 1;
+        if digits[index] < b'9' {
+            digits[index] += 1;
+            return String::from_utf8(digits).expect("decimal digits are ASCII");
+        }
+        digits[index] = b'0';
+    }
+    digits.insert(0, b'1');
+    String::from_utf8(digits).expect("decimal digits are ASCII")
+}
+
+fn fmt_time(t: f64) -> String {
+    let seconds = t.max(0.0).round() as u64;
+    format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3600,
+        (seconds % 3600) / 60,
+        seconds % 60
+    )
+}
+
+#[cfg(test)]
+#[path = "excerpts_tests.rs"]
+mod tests;

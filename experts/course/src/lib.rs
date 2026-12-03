@@ -8,6 +8,7 @@
 #![warn(missing_docs)]
 
 mod error;
+mod excerpts;
 pub mod frames;
 pub mod inventory;
 pub mod model;
@@ -19,6 +20,10 @@ pub mod switcher;
 pub mod transcript;
 
 pub use error::CourseError;
+pub use excerpts::{
+    ExcerptOptions, ExcerptWindow, Excerpts, Hit, TranscriptLine, build_excerpts,
+    build_step_prompt, quote_grounded,
+};
 pub use inventory::{BuildOptions, build_inventory};
 pub use model::{
     AudioHealth, AudioStatus, CameraInventory, GroupKey, Inventory, Liveness, LivenessSummary,
