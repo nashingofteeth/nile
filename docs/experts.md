@@ -277,6 +277,10 @@ lifecycle.
   (one).
 - Transcripts are per mic part and go through `analysis.add`; the planner
   reads them back through `analysis.list`/`get`.
+- `course outline [--note FILE]` parses the 19-item note catalog (5 tools,
+  10 stitches, 4 skills) in bullet order; extra bullets become
+  `<section>.extra-N`. It runs without a project. The transcript step mapper
+  and LLM coverage are later slices.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.

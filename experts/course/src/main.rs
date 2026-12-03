@@ -16,6 +16,7 @@ course — read-only course shoot planner
 usage:
   course [--project DIR] inventory [--switcher-log FILE] [--frames DIR]...
   course [--project DIR] plan      [--switcher-log FILE] [--frames DIR]...
+  course outline [--note FILE]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
   course [--project DIR] transcript list
   course [--project DIR] transcript get --hash t1-...
@@ -25,8 +26,14 @@ usage:
 enum Command {
     Inventory(PlanArgs),
     Plan(PlanArgs),
+    Outline(OutlineArgs),
     Transcript(TranscriptCommand),
     Help,
+}
+
+#[derive(Debug, Default)]
+struct OutlineArgs {
+    note: Option<PathBuf>,
 }
 
 #[derive(Debug, Default)]
@@ -66,6 +73,20 @@ fn run() -> Result<(), CourseError> {
         print!("{USAGE}");
         return Ok(());
     }
+    if let Command::Outline(args) = &parsed.command {
+        let outline = match &args.note {
+            Some(path) => {
+                let text = std::fs::read_to_string(path).map_err(|error| CourseError::Io {
+                    path: path.clone(),
+                    detail: error.to_string(),
+                })?;
+                course_expert::parse_outline(&text, Some(&path.display().to_string()))
+            }
+            None => course_expert::catalog_outline(),
+        };
+        print_json(&outline)?;
+        return Ok(());
+    }
     let root = resolve_project_root(parsed.project.as_deref().unwrap_or(Path::new(".")))?;
     let manifest = course_expert::manifest()?;
     let mut nile = ProtocolNile::spawn(&root, &manifest)?;
@@ -74,6 +95,7 @@ fn run() -> Result<(), CourseError> {
             let inventory = build_inventory(&mut nile, &options(args))?;
             print_json(&inventory)?;
         }
+        Command::Outline(_) => unreachable!("outline returns before connecting"),
         Command::Plan(args) => {
             let plan = run_plan(&mut nile, &manifest, &root, &options(args))?;
             println!(
@@ -116,6 +138,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
     let command = match words[0].as_str() {
         "inventory" => Command::Inventory(plan_args(&words[1..])?),
         "plan" => Command::Plan(plan_args(&words[1..])?),
+        "outline" => Command::Outline(outline_args(&words[1..])?),
         "transcript" => Command::Transcript(transcript_args(&words[1..])?),
         other => return Err(usage(format!("unknown command {other:?}"))),
     };
@@ -153,6 +176,19 @@ fn plan_args(args: &[String]) -> Result<PlanArgs, CourseError> {
             out.switcher_log = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--frames")? {
             out.frames.push(PathBuf::from(value));
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(out)
+}
+
+fn outline_args(args: &[String]) -> Result<OutlineArgs, CourseError> {
+    let mut out = OutlineArgs::default();
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--note")? {
+            out.note = Some(PathBuf::from(value));
         } else {
             return Err(usage(format!("unexpected argument {:?}", args[index])));
         }
