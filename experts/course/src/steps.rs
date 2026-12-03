@@ -88,15 +88,20 @@ pub fn catalog() -> BTreeMap<String, StepSpec> {
 
 /// Steps for one item: catalog, else one core step.
 pub fn steps_for(item: &crate::outline::OutlineItem) -> Vec<Step> {
+    if !item.steps.is_empty() {
+        return item.steps.clone();
+    }
     if let Some(spec) = spec(&item.id) {
         return spec.steps;
     }
     vec![Step {
         id: "core".into(),
-        label: if item.expect.is_empty() {
+        label: if !item.expect.is_empty() {
+            item.expect.clone()
+        } else if !item.title.is_empty() {
             item.title.clone()
         } else {
-            item.expect.clone()
+            item.id.clone()
         },
         need: if item.demo_style == "show" {
             Need::Explained
@@ -110,18 +115,25 @@ pub fn steps_for(item: &crate::outline::OutlineItem) -> Vec<Step> {
 }
 
 /// Scope for one item, when a step belongs to another lesson.
-pub fn scope_for(id: &str) -> Option<String> {
-    spec(id).and_then(|spec| spec.scope)
+pub fn scope_for(item: &crate::outline::OutlineItem) -> Option<String> {
+    item.scope
+        .clone()
+        .or_else(|| spec(&item.id).and_then(|spec| spec.scope))
 }
 
 /// Shooting brief for one item.
-pub fn brief_for(id: &str) -> Vec<String> {
-    spec(id).map(|spec| spec.brief).unwrap_or_default()
+pub fn brief_for(item: &crate::outline::OutlineItem) -> Vec<String> {
+    if !item.brief.is_empty() {
+        return item.brief.clone();
+    }
+    spec(&item.id).map(|spec| spec.brief).unwrap_or_default()
 }
 
 /// Why an optional insert is worth shooting.
-pub fn insert_reason_for(id: &str) -> Option<String> {
-    spec(id).and_then(|spec| spec.insert_reason)
+pub fn insert_reason_for(item: &crate::outline::OutlineItem) -> Option<String> {
+    item.insert_reason
+        .clone()
+        .or_else(|| spec(&item.id).and_then(|spec| spec.insert_reason))
 }
 
 /// A full per-item report for the CLI.
@@ -138,7 +150,11 @@ pub struct ItemSteps {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub brief: Vec<String>,
     /// Optional-insert reason.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "insertReason",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub insert_reason: Option<String>,
 }
 
@@ -150,9 +166,9 @@ pub fn report(outline: &crate::outline::Outline) -> Vec<ItemSteps> {
         .map(|item| ItemSteps {
             id: item.id.clone(),
             steps: steps_for(item),
-            scope: scope_for(&item.id),
-            brief: brief_for(&item.id),
-            insert_reason: insert_reason_for(&item.id),
+            scope: scope_for(item),
+            brief: brief_for(item),
+            insert_reason: insert_reason_for(item),
         })
         .collect()
 }
@@ -190,7 +206,10 @@ fn spec(id: &str) -> Option<StepSpec> {
                 step("compare", "compare synthetic/acrylic, wool blend and 100% wool", Need::Explained, &["wool", "acrylic", "synthetic", "blend"]),
                 step("fray", "no fraying when cut (cut edge)", Need::Explained, &["fray"]),
                 step("thickness", "thickness / weave (felted, not woven)", Need::Explained, &["thick", "weave", "woven", "felted", "compressed"]),
-                optional("swatches", "side-by-side swatches of the felt types on camera", Need::Shown, "the types shown together on camera", &["wool", "acrylic", "feel"]),
+                Step {
+                    optional: true,
+                    ..step("swatches", "side-by-side swatches of the felt types on camera", Need::Shown, &["wool", "acrylic", "feel"])
+                },
             ],
             None, vec![], None),
         "tools.floss" => (
@@ -204,7 +223,10 @@ fn spec(id: &str) -> Option<StepSpec> {
                 step("sizes", "needle sizes / choosing a needle", Need::Explained, &["size", "clover", "embroidery needle"]),
                 step("thread", "threading a needle without a threader", Need::Shown, &["thread a needle", "threading", "lick"]),
                 step("threader", "using a needle threader", Need::Shown, &["threader"]),
-                optional("sizes-closeup", "needle sizes side by side on camera", Need::Shown, "the sizes shown together on camera", &["size", "clover"]),
+                Step {
+                    optional: true,
+                    ..step("sizes-closeup", "needle sizes side by side on camera", Need::Shown, &["size", "clover"])
+                },
             ], None, vec![], None),
         "tools.cutting" => (
             vec![
@@ -346,32 +368,103 @@ mod tests {
             keywords: vec!["thing".into()],
             expect: "show the thing".into(),
             demo_style: "show".into(),
+            steps: Vec::new(),
+            scope: None,
+            brief: Vec::new(),
+            insert_reason: None,
         };
         let steps = steps_for(&extra);
         assert_eq!(steps.len(), 1);
         assert_eq!(steps[0].id, "core");
         assert_eq!(steps[0].need, Need::Explained);
+        let mut empty = extra;
+        empty.expect.clear();
+        empty.title.clear();
+        assert_eq!(steps_for(&empty)[0].label, "tools.extra-1");
+    }
+
+    fn item(id: &str) -> crate::outline::OutlineItem {
+        crate::outline::catalog()
+            .into_iter()
+            .find(|item| item.id == id)
+            .expect("catalog item")
     }
 
     #[test]
     fn scope_and_briefs_come_from_the_owning_item() {
         assert!(
-            scope_for("stitch.start")
+            scope_for(&item("stitch.start"))
                 .expect("scope")
                 .contains("Threading")
         );
         assert!(
-            scope_for("stitch.blanket")
+            scope_for(&item("stitch.blanket"))
                 .expect("scope")
                 .contains("Ending a stitch")
         );
-        assert_eq!(brief_for("tools.glue").len(), 4);
+        assert_eq!(brief_for(&item("tools.glue")).len(), 4);
         assert!(
-            insert_reason_for("tools.glue")
+            insert_reason_for(&item("tools.glue"))
                 .expect("reason")
                 .contains("next to each other")
         );
-        assert!(scope_for("tools.felt-types").is_none());
+        assert!(scope_for(&item("tools.felt-types")).is_none());
+        assert!(insert_reason_for(&item("tools.felt-types")).is_none());
+        assert!(catalog()["tools.felt-types"].steps[3].hint.is_none());
+        assert!(catalog()["tools.needles"].steps[3].hint.is_none());
+    }
+
+    #[test]
+    fn an_outline_override_wins_over_the_catalog() {
+        let item: crate::outline::OutlineItem = serde_json::from_value(serde_json::json!({
+            "id": "stitch.start",
+            "section": "Stitch Library",
+            "title": "Starting a stitch",
+            "detail": "custom",
+            "keywords": [],
+            "expect": "custom",
+            "demoStyle": "hands",
+            "scope": "custom scope",
+            "steps": [{"id": "x", "label": "X", "need": "shown", "keywords": []}],
+            "brief": ["custom brief"],
+            "insertReason": "custom reason"
+        }))
+        .expect("an editable item");
+        assert_eq!(steps_for(&item)[0].id, "x");
+        assert_eq!(scope_for(&item).as_deref(), Some("custom scope"));
+        assert_eq!(brief_for(&item), vec!["custom brief"]);
+        assert_eq!(insert_reason_for(&item).as_deref(), Some("custom reason"));
+    }
+
+    #[test]
+    fn the_step_catalog_matches_the_clipgen_snapshot() {
+        fn fnv(bytes: &[u8]) -> u64 {
+            let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+            for byte in bytes {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            hash
+        }
+        let bytes = serde_json::to_vec(&catalog()).expect("catalog json");
+        assert_eq!(
+            format!("{:016x}", fnv(&bytes)),
+            "e671489b86fed26d",
+            "update this snapshot only for a deliberate catalog change"
+        );
+    }
+
+    #[test]
+    fn the_report_uses_the_reference_insert_reason_key() {
+        let value = serde_json::to_value(report(&crate::outline::catalog_outline())).expect("json");
+        let glue = value
+            .as_array()
+            .expect("items")
+            .iter()
+            .find(|item| item["id"] == "tools.glue")
+            .expect("glue item");
+        assert!(glue.get("insertReason").is_some());
+        assert!(glue.get("insert_reason").is_none());
     }
 
     #[test]

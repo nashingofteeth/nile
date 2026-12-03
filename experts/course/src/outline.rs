@@ -26,6 +26,22 @@ pub struct OutlineItem {
     /// `show` for tools/materials, `hands` for the rest.
     #[serde(rename = "demoStyle")]
     pub demo_style: String,
+    /// Per-item step override from an editable outline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<crate::steps::Step>,
+    /// Step-ownership override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// Pickup brief override.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brief: Vec<String>,
+    /// Optional-insert reason override.
+    #[serde(
+        default,
+        rename = "insertReason",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub insert_reason: Option<String>,
 }
 
 /// A parsed outline in canonical order.
@@ -61,6 +77,10 @@ pub fn catalog() -> Vec<OutlineItem> {
                 keywords: keywords.iter().map(|keyword| keyword.to_string()).collect(),
                 expect: expect.to_string(),
                 demo_style: demo.to_string(),
+                steps: Vec::new(),
+                scope: None,
+                brief: Vec::new(),
+                insert_reason: None,
             });
         }
     }
@@ -224,6 +244,10 @@ fn extra_item(section: &str, number: usize, detail: String) -> OutlineItem {
         } else {
             "hands".into()
         },
+        steps: Vec::new(),
+        scope: None,
+        brief: Vec::new(),
+        insert_reason: None,
     }
 }
 
