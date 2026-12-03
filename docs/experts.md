@@ -282,8 +282,11 @@ lifecycle.
   `<section>.extra-N`. It runs without a project.
 - `course steps [--note FILE]` reports every item's expected steps: `shown`
   (camera demonstration) or `explained` (spoken is enough), optional inserts,
-  step-ownership scope and pickup briefs. The transcript excerpt builder, model
-  verdicts and coverage statuses are later slices.
+  step-ownership scope and pickup briefs.
+- `course excerpts --transcript FILE [--hits FILE] [--item ID]` builds bounded,
+  budgeted transcript excerpts (hit windows first, then step-keyword windows)
+  and the per-item step prompt. It runs without a project. Model verdicts,
+  grounding/sanitising and coverage statuses are later slices.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.
