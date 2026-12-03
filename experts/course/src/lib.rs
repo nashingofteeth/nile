@@ -12,6 +12,7 @@ mod error;
 mod excerpts;
 pub mod frames;
 pub mod inventory;
+pub mod map;
 pub mod model;
 pub mod nile;
 pub mod outline;
@@ -31,6 +32,7 @@ pub use excerpts::{
     build_step_prompt, quote_grounded,
 };
 pub use inventory::{BuildOptions, build_inventory};
+pub use map::{Chunk, build_map_prompt, chunk_transcript, transcript_line};
 pub use model::{
     AudioHealth, AudioStatus, CameraInventory, GroupKey, Inventory, Liveness, LivenessSummary,
     MicInventory, PartInventory, Role, ShootInventory,
