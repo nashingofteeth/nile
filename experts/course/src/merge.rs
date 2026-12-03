@@ -350,15 +350,8 @@ pub fn build_evidence(
     let mut out = BTreeMap::new();
     for item in items {
         let hits = hits_by_item.get(&item.id).cloned().unwrap_or_default();
-        let near: Vec<Signal> = signals
+        let near: Vec<Signal> = near_signals(&hits, signals)
             .iter()
-            .filter(|signal| {
-                hits.iter().any(|hit| {
-                    hit.shoot == signal.shoot
-                        && signal.start <= hit.end + 5.0
-                        && hit.start <= signal.end + 5.0
-                })
-            })
             .map(evidence_signal)
             .collect();
         let notes = hits
@@ -376,6 +369,21 @@ pub fn build_evidence(
         );
     }
     out
+}
+
+/// Signals that overlap one of an item's hits (same shoot, within 5 s).
+pub fn near_signals(hits: &[MappedHit], signals: &[MappedSignal]) -> Vec<MappedSignal> {
+    signals
+        .iter()
+        .filter(|signal| {
+            hits.iter().any(|hit| {
+                hit.shoot == signal.shoot
+                    && signal.start <= hit.end + 5.0
+                    && hit.start <= signal.end + 5.0
+            })
+        })
+        .cloned()
+        .collect()
 }
 
 fn evidence_hit(hit: &MappedHit) -> Hit {

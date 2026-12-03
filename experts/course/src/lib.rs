@@ -36,7 +36,7 @@ pub use inventory::{BuildOptions, build_inventory};
 pub use map::{Chunk, build_map_prompt, chunk_transcript, transcript_line};
 pub use merge::{
     ChunkRef, MappedHit, MappedSignal, SanitizeStats, best_hit, build_evidence, hit_rank,
-    looks_like_direction, merge_hits, merge_signals, sanitize_hits, sanitize_signals,
+    looks_like_direction, merge_hits, merge_signals, near_signals, sanitize_hits, sanitize_signals,
 };
 pub use model::{
     AudioHealth, AudioStatus, CameraInventory, GroupKey, Inventory, Liveness, LivenessSummary,
