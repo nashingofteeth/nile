@@ -170,3 +170,43 @@ fn chunk_indices_are_read_exactly_or_refused() {
         );
     }
 }
+
+#[test]
+fn an_array_answer_does_not_emit_a_signal_per_hit() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let answers = dir.path().join("answers.json");
+    std::fs::write(
+        &answers,
+        r#"{"answers":[{"chunk":{"index":0,"start":0,"end":600},"answer":[{"item":"tools.felt-types","start":100,"end":110,"quote":"this is 100% wool felt","kind":"demo","confidence":0.9}]}]}"#,
+    )
+    .expect("answers");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "merge-hits",
+            "--shoot",
+            "s1",
+            "--answers",
+            answers.to_str().expect("utf-8"),
+            "--duration",
+            "600",
+        ])
+        .output()
+        .expect("spawn course merge-hits");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(
+        report["hits"]["tools.felt-types"]
+            .as_array()
+            .expect("hits")
+            .len(),
+        1
+    );
+    assert!(
+        report["signals"].as_array().expect("signals").is_empty(),
+        "{report}"
+    );
+}
