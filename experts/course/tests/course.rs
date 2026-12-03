@@ -664,3 +664,42 @@ fn the_outline_command_parses_a_note_without_a_project() {
     let catalog: serde_json::Value = serde_json::from_slice(&catalog.stdout).expect("catalog json");
     assert_eq!(catalog["items"].as_array().expect("items").len(), 19);
 }
+
+#[test]
+fn the_outline_command_parses_the_plain_catalog_note() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let note = dir.path().join("outline.md");
+    let mut text = String::from("Tools & Materials\n");
+    for index in 0..5 {
+        text.push_str(&format!("- tool {index}\n"));
+    }
+    text.push_str("Stitch Library\n");
+    for index in 0..10 {
+        text.push_str(&format!("- stitch {index}\n"));
+    }
+    text.push_str("Skills\n");
+    for index in 0..4 {
+        text.push_str(&format!("- skill {index}\n"));
+    }
+    std::fs::write(&note, text).expect("write outline");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["outline", "--note", note.to_str().expect("utf-8")])
+        .output()
+        .expect("spawn course outline");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let outline: serde_json::Value = serde_json::from_slice(&output.stdout).expect("outline json");
+    let ids: Vec<&str> = outline["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["id"].as_str().expect("id"))
+        .collect();
+    let catalog = course_expert::catalog();
+    let expected: Vec<&str> = catalog.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(ids, expected);
+    assert_eq!(outline["items"][0]["demoStyle"], "show");
+}

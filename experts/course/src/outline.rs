@@ -24,6 +24,7 @@ pub struct OutlineItem {
     /// What a complete demonstration shows.
     pub expect: String,
     /// `show` for tools/materials, `hands` for the rest.
+    #[serde(rename = "demoStyle")]
     pub demo_style: String,
 }
 
@@ -87,24 +88,14 @@ pub fn parse_outline(markdown: &str, source: Option<&str>) -> Outline {
         if line.is_empty() {
             continue;
         }
-        let lower = line.to_lowercase();
-        let heading = lower.trim_start_matches('#').trim_start();
-        if heading.starts_with("tools and materials") || heading.starts_with("tools & materials") {
-            section = Some("Tools & Materials");
-            continue;
-        }
-        if heading.starts_with("stitch library") {
-            section = Some("Stitch Library");
-            continue;
-        }
-        if heading.starts_with("skills") {
-            section = Some("Skills");
+        if let Some(name) = heading_section(line) {
+            section = Some(name);
             continue;
         }
         let Some(section_name) = section else {
             continue;
         };
-        let Some(detail) = line.strip_prefix("- ").or_else(|| line.strip_prefix("-")) else {
+        let Some(detail) = line.strip_prefix("- ").or_else(|| line.strip_prefix("-\t")) else {
             continue;
         };
         let detail = clean_line(detail);
@@ -157,14 +148,42 @@ pub fn has_strong_keyword(text: &str, keywords: &[String]) -> bool {
 }
 
 fn word_prefix(text: &str, keyword: &str) -> bool {
-    let mut start = true;
+    let mut previous = None;
     for (index, character) in text.char_indices() {
-        if start && text[index..].starts_with(keyword) {
+        let boundary =
+            previous.is_none_or(|previous: char| is_word(previous) != is_word(character));
+        if boundary && text[index..].starts_with(keyword) {
             return true;
         }
-        start = !character.is_alphanumeric();
+        previous = Some(character);
     }
     false
+}
+
+/// The reference `\b` boundary uses ASCII word characters plus `_`.
+fn is_word(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
+}
+
+fn heading_section(line: &str) -> Option<&'static str> {
+    let heading = line.trim_start_matches('#').trim();
+    let words: Vec<&str> = heading.split_whitespace().collect();
+    match words.as_slice() {
+        [tools, join, materials, ..]
+            if tools.eq_ignore_ascii_case("tools")
+                && (join.eq_ignore_ascii_case("and") || *join == "&")
+                && materials.eq_ignore_ascii_case("materials") =>
+        {
+            Some("Tools & Materials")
+        }
+        [stitch, library, ..]
+            if stitch.eq_ignore_ascii_case("stitch") && library.eq_ignore_ascii_case("library") =>
+        {
+            Some("Stitch Library")
+        }
+        [skills, ..] if skills.eq_ignore_ascii_case("skills") => Some("Skills"),
+        _ => None,
+    }
 }
 
 fn extra_item(section: &str, number: usize, detail: String) -> OutlineItem {
@@ -182,8 +201,8 @@ fn extra_item(section: &str, number: usize, detail: String) -> OutlineItem {
         .collect();
     let keywords = detail
         .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| word.len() > 3)
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == 'é'))
+        .filter(|word| word.chars().count() > 3)
         .map(str::to_string)
         .collect();
     OutlineItem {
@@ -553,6 +572,72 @@ Intro ignored.
             "freezer paper is ironed on",
             &keywords(&["freezer paper"])
         ));
+    }
+
+    #[test]
+    fn a_horizontal_rule_is_not_a_bullet() {
+        let outline = parse_outline(
+            "Skills
+- real first
+
+---
+
+- real second
+",
+            None,
+        );
+        assert_eq!(outline.items.len(), 2, "{outline:?}");
+        assert_eq!(outline.items[0].id, "skills.template");
+        assert_eq!(outline.items[0].detail, "real first");
+        assert_eq!(outline.items[1].id, "skills.construction");
+        assert_eq!(outline.items[1].detail, "real second");
+    }
+
+    #[test]
+    fn section_headings_match_the_reference_forms() {
+        let tools = parse_outline(
+            "Tools  and\tMaterials\n- one\n- two\n- three\n- four\n- five\n",
+            None,
+        );
+        assert_eq!(tools.items.len(), 5, "{tools:?}");
+        assert!(
+            tools
+                .items
+                .iter()
+                .all(|item| item.section == "Tools & Materials")
+        );
+        assert!(
+            parse_outline("Skillset notes\n- no\n", None)
+                .items
+                .is_empty()
+        );
+        let stitch = parse_outline("## Stitch\tLibrary\n- start\n", None);
+        assert_eq!(stitch.items[0].id, "stitch.start");
+    }
+
+    #[test]
+    fn extra_keywords_match_the_reference_split() {
+        let outline = parse_outline(
+            "Tools & Materials\n- one\n- two\n- three\n- four\n- five\n- éé été café\n",
+            None,
+        );
+        let extra = outline.items.last().expect("a sixth tool");
+        assert_eq!(extra.id, "tools.extra-6");
+        assert_eq!(extra.keywords, vec!["café"]);
+    }
+
+    #[test]
+    fn strong_keyword_boundaries_match_the_reference() {
+        let keywords = |word: &str| vec![word.to_string()];
+        assert!(!has_strong_keyword("book_end", &keywords("end")));
+        assert!(has_strong_keyword("cafécut", &keywords("cut")));
+    }
+
+    #[test]
+    fn the_json_uses_the_reference_demo_style_key() {
+        let value = serde_json::to_value(parse_outline("Skills\n- one\n", None)).expect("json");
+        assert_eq!(value["items"][0]["demoStyle"], "hands");
+        assert!(value["items"][0].get("demo_style").is_none());
     }
 
     #[test]
