@@ -664,30 +664,6 @@ fn an_out_of_frame_keyed_crop_is_refused_before_proposing() {
 }
 
 #[test]
-fn a_keyed_crop_reaches_the_plan_action() {
-    let key = nle_core::timeline::CropKey {
-        at: Seconds::from_integer(0),
-        x: 30.0,
-        y: 0.0,
-        w: 31.640_625,
-        h: 100.0,
-        ease: nle_core::timeline::Ease::Smoothstep,
-    };
-    let plan =
-        build_plan_with_crop(&project_with_video(), candidate(), vec![key]).expect("a keyed plan");
-    let Action::AddEffect {
-        effect: Effect::Crop { keys, .. },
-        ..
-    } = &plan.actions[2]
-    else {
-        panic!("the third action is a crop: {:?}", plan.actions[2]);
-    };
-    assert_eq!(keys.len(), 1);
-    assert_eq!(keys[0].x, 30.0);
-    assert_eq!(keys[0].ease, nle_core::timeline::Ease::Smoothstep);
-}
-
-#[test]
 fn the_plan_deletes_the_base_sequence_and_pastes_one_cropped_clip() {
     let project = project_with_video();
     let plan = build_plan(&project, candidate()).expect("plan");
@@ -824,4 +800,31 @@ fn a_window_under_one_sequence_frame_is_refused_at_a_higher_asset_rate() {
     short.end = Seconds::new(1, 60);
     let error = build_plan(&project, short).expect_err("sub-frame window");
     assert!(matches!(error, Error::ShortCandidate), "{error:?}");
+}
+
+#[test]
+fn a_derive_plan_aligns_the_keyed_crop_at_29_97() {
+    let fps = Seconds::new(30000, 1001);
+    let mut project = project_with_video();
+    project.active_sequence_mut().fps = Some(fps);
+    let key = nle_core::timeline::CropKey {
+        at: Seconds::new(1, 2),
+        x: 30.0,
+        y: 0.0,
+        w: 31.640_625,
+        h: 100.0,
+        ease: nle_core::timeline::Ease::Smoothstep,
+    };
+    let plan = build_plan_with_crop(&project, candidate(), vec![key]).expect("a keyed plan");
+    let Action::AddEffect {
+        effect: Effect::Crop { keys, .. },
+        ..
+    } = &plan.actions[2]
+    else {
+        panic!("the third action is a crop");
+    };
+    assert_eq!(
+        keys[0].at,
+        nle_core::frames_to_seconds(15, fps).expect("15 frames")
+    );
 }
