@@ -14,6 +14,7 @@ pub mod model;
 pub mod nile;
 pub mod outline;
 pub mod plan;
+pub mod steps;
 pub mod switcher;
 pub mod transcript;
 
@@ -28,6 +29,10 @@ pub use outline::{
     Outline, OutlineItem, catalog, catalog_outline, has_strong_keyword, parse_outline,
 };
 pub use plan::{PlanArtifacts, coverage, outline, pickups, report, run_plan};
+pub use steps::{
+    ItemSteps, Need, Step, StepSpec, brief_for, catalog as step_catalog, insert_reason_for,
+    report as step_report, scope_for, steps_for,
+};
 pub use transcript::{add_transcript, resolve_mic_asset};
 
 /// The manifest embedded beside the crate; validated before the CLI starts.
