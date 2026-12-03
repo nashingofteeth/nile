@@ -20,6 +20,7 @@ mod crop;
 mod crop_plan;
 mod deliver;
 mod error;
+mod feedback;
 mod miner;
 mod plan;
 mod plan_build;
@@ -39,6 +40,7 @@ pub use deliver::{
     Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, report_path, wait_for_job,
 };
 pub use error::Error;
+pub use feedback::{Category, FeedbackSummary, Note, collect_notes, infer_category, sync_cases};
 pub use miner::{
     FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
 };
