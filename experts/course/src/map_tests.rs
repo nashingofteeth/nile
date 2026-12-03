@@ -56,12 +56,62 @@ fn invalid_segments_are_dropped_and_empty_is_empty() {
 }
 
 #[test]
+fn a_single_oversize_segment_is_still_emitted() {
+    let chunks = chunk_transcript(&segments()[..1], 1, 2);
+    assert_eq!(chunks.len(), 1);
+    assert!(chunks[0].chars > 1);
+    assert_eq!(chunks[0].end_idx, 1);
+}
+
+#[test]
+fn signed_zeros_keep_the_input_order() {
+    let input = vec![
+        TranscriptLine {
+            start: 0.0,
+            end: 1.0,
+            text: "zero".into(),
+        },
+        TranscriptLine {
+            start: -0.0,
+            end: 2.0,
+            text: "negzero".into(),
+        },
+    ];
+    let chunks = chunk_transcript(&input, 0, 0);
+    assert!(chunks[0].text.starts_with("[0.0-1.0] zero"), "{chunks:?}");
+    assert!(chunks[1].text.ends_with("negzero"), "{chunks:?}");
+}
+
+#[test]
 fn chunks_are_ordered_by_start() {
     let mut input = segments()[..3].to_vec();
     input.reverse();
     let chunks = chunk_transcript(&input, 9_000, 2);
     assert!(chunks[0].text.starts_with("[0.0-8.0]"));
     assert!(chunks[0].text.ends_with("Sentence number 2."));
+}
+
+#[test]
+fn the_map_prompt_matches_the_reference_byte_for_byte() {
+    let line = TranscriptLine {
+        start: 10.0,
+        end: 12.0,
+        text: "This is 100% wool.".into(),
+    };
+    let text = transcript_line(&line);
+    let chunk = Chunk {
+        index: 0,
+        start_idx: 0,
+        end_idx: 1,
+        start: 10.0,
+        end: 12.0,
+        chars: crate::excerpts::utf16_len(&text),
+        text,
+    };
+    assert_eq!(
+        build_map_prompt(&catalog(), &chunk, 1, "s1"),
+        include_str!("../tests/fixtures/map_prompt.txt")
+    );
 }
 
 #[test]
