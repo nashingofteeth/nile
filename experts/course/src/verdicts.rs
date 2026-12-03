@@ -9,9 +9,10 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
-use crate::excerpts::{TranscriptLine, quote_grounded};
+use crate::excerpts::{TranscriptLine, one_decimal, quote_grounded, utf16_len};
 use crate::steps::{Need, Step};
 
 /// The status of one step.
@@ -67,25 +68,25 @@ impl StepStatus {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RawVerdict {
     /// Step id.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     pub step: String,
     /// Claimed status.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     pub status: String,
     /// Shoot/group name.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_shoot")]
     pub shoot: Option<String>,
     /// Cited start.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_time")]
     pub start: Option<f64>,
     /// Cited end.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_time")]
     pub end: Option<f64>,
     /// Verbatim quote.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_opt_string")]
     pub quote: Option<String>,
     /// Short note.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_opt_string")]
     pub note: Option<String>,
 }
 
@@ -103,14 +104,14 @@ pub struct Verdict {
     pub optional: bool,
     /// Final status.
     pub status: StepStatus,
-    /// Shoot, when cited.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Shoot, when cited (explicit null matches the reference shape).
+    #[serde(default)]
     pub shoot: Option<String>,
-    /// Start seconds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Start seconds (explicit null matches the reference shape).
+    #[serde(default)]
     pub start: Option<f64>,
-    /// End seconds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// End seconds (explicit null matches the reference shape).
+    #[serde(default)]
     pub end: Option<f64>,
     /// Quote.
     #[serde(default)]
@@ -194,7 +195,7 @@ pub fn sanitize_steps(
                 start: start.map(round1),
                 end,
                 quote,
-                note: note.chars().take(300).collect(),
+                note: truncate_utf16(&note, 300),
                 assessed: true,
                 ungrounded: false,
                 claimed: None,
@@ -331,6 +332,9 @@ fn resolve_shoot(
     segments: &BTreeMap<String, Vec<TranscriptLine>>,
 ) -> Option<String> {
     let raw = raw?.trim();
+    if raw.is_empty() {
+        return None;
+    }
     if segments.contains_key(raw) {
         return Some(raw.to_string());
     }
@@ -339,15 +343,88 @@ fn resolve_shoot(
     keys.iter()
         .find(|key| raw.starts_with(key.as_str()))
         .map(|key| (*key).clone())
+        .or_else(|| Some(raw.to_string()))
 }
 
 fn collapse(text: &str, max: usize) -> String {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed.chars().take(max).collect()
+    truncate_utf16(&collapsed, max)
+}
+
+fn truncate_utf16(text: &str, max: usize) -> String {
+    if utf16_len(text) <= max {
+        return text.to_string();
+    }
+    let mut used = 0;
+    text.chars()
+        .take_while(|character| {
+            let width = character.len_utf16();
+            if used + width > max {
+                return false;
+            }
+            used += width;
+            true
+        })
+        .collect()
 }
 
 fn round1(value: f64) -> f64 {
-    (value * 10.0).round() / 10.0
+    one_decimal(value).parse().unwrap_or(value)
+}
+
+fn de_string<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(match value {
+        Value::Null => String::new(),
+        Value::String(text) => text,
+        other => other.to_string(),
+    })
+}
+
+fn de_opt_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(match value {
+        Value::Null => None,
+        Value::String(text) => Some(text),
+        other => Some(other.to_string()),
+    })
+}
+
+fn de_shoot<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(match Value::deserialize(deserializer)? {
+        Value::String(text) => Some(text),
+        _ => None,
+    })
+}
+
+fn de_time<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(match value {
+        Value::Null => Some(0.0),
+        Value::Number(number) => number.as_f64(),
+        Value::String(text) => {
+            let text = text.trim();
+            if text.is_empty() {
+                Some(0.0)
+            } else {
+                text.parse().ok()
+            }
+        }
+        Value::Bool(flag) => Some(if flag { 1.0 } else { 0.0 }),
+        _ => None,
+    })
 }
 
 fn is_false(value: &bool) -> bool {
@@ -532,6 +609,116 @@ mod tests {
         ]);
         assert_eq!(insert.status, StepCoverage::Covered);
         assert_eq!(insert.inserts[0].step, "extra");
+    }
+
+    #[test]
+    fn times_round_like_to_fixed_and_keep_large_values() {
+        let steps = [step("a", "A", Need::Shown, false)];
+        let large = sanitize_steps(
+            &[RawVerdict {
+                step: "a".into(),
+                status: "absent".into(),
+                start: Some(1e308),
+                ..RawVerdict::default()
+            }],
+            &steps,
+            &lines(),
+        );
+        assert_eq!(large[0].start, Some(1e308));
+        let rounded = sanitize_steps(
+            &[RawVerdict {
+                step: "a".into(),
+                status: "absent".into(),
+                start: Some(1.15),
+                end: Some(2.05),
+                ..RawVerdict::default()
+            }],
+            &steps,
+            &lines(),
+        );
+        assert_eq!(rounded[0].start, Some(1.1));
+        assert_eq!(rounded[0].end, Some(2.0));
+        let small = sanitize_steps(&[raw("a", "absent", 0.15, "")], &steps, &lines());
+        assert_eq!(small[0].start, Some(0.1));
+    }
+
+    #[test]
+    fn an_unknown_shoot_is_kept_and_null_start_is_zero() {
+        let steps = [step("a", "A", Need::Shown, false)];
+        let out = sanitize_steps(
+            &[RawVerdict {
+                step: "a".into(),
+                status: "absent".into(),
+                shoot: Some("ghost 00:01".into()),
+                start: Some(1.0),
+                ..RawVerdict::default()
+            }],
+            &steps,
+            &lines(),
+        );
+        assert_eq!(out[0].shoot.as_deref(), Some("ghost 00:01"));
+        let raw: Vec<RawVerdict> = serde_json::from_value(json!([{
+            "step": "a", "status": "shown", "shoot": "s1", "start": null,
+            "quote": "iron the freezer paper onto the felt"
+        }]))
+        .expect("null start");
+        assert_eq!(raw[0].start, Some(0.0));
+        let lines = BTreeMap::from([(
+            "s1".to_string(),
+            vec![TranscriptLine {
+                start: 0.0,
+                end: 5.0,
+                text: "Now I iron the freezer paper onto the felt.".into(),
+            }],
+        )]);
+        let out = sanitize_steps(&raw, &steps, &lines);
+        assert_eq!(out[0].status, StepStatus::Shown);
+        assert_eq!(out[0].start, Some(0.0));
+    }
+
+    #[test]
+    fn model_field_coercions_do_not_abort() {
+        let raw: Vec<RawVerdict> = serde_json::from_value(json!([{
+            "step": 1, "status": null, "start": "1.0", "end": "2.5",
+            "shoot": 3, "quote": 4, "note": 5
+        }]))
+        .expect("coerced verdict");
+        assert_eq!(raw[0].step, "1");
+        assert_eq!(raw[0].status, "");
+        assert_eq!(raw[0].start, Some(1.0));
+        assert_eq!(raw[0].end, Some(2.5));
+        assert_eq!(raw[0].shoot, None);
+        assert_eq!(raw[0].quote.as_deref(), Some("4"));
+        assert_eq!(raw[0].note.as_deref(), Some("5"));
+    }
+
+    #[test]
+    fn quote_and_note_truncate_utf16_units() {
+        let steps = [step("a", "A", Need::Shown, false)];
+        let out = sanitize_steps(
+            &[RawVerdict {
+                step: "a".into(),
+                status: "absent".into(),
+                quote: Some("\u{1f600}".repeat(150)),
+                note: Some("\u{1f600}".repeat(200)),
+                ..RawVerdict::default()
+            }],
+            &steps,
+            &lines(),
+        );
+        assert_eq!(utf16_len(&out[0].quote), 240);
+        assert_eq!(out[0].quote.chars().count(), 120);
+        assert_eq!(utf16_len(&out[0].note), 300);
+        assert_eq!(out[0].note.chars().count(), 150);
+    }
+
+    #[test]
+    fn unassessed_verdict_serializes_explicit_nulls() {
+        let out = sanitize_steps(&[], &[step("a", "A", Need::Shown, false)], &lines());
+        let value = serde_json::to_value(&out[0]).expect("verdict json");
+        assert!(value.get("shoot").is_some_and(serde_json::Value::is_null));
+        assert!(value.get("start").is_some_and(serde_json::Value::is_null));
+        assert!(value.get("end").is_some_and(serde_json::Value::is_null));
     }
 
     #[test]

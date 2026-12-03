@@ -51,3 +51,36 @@ fn verdicts_are_grounded_and_classified() {
             .contains("not covered")
     );
 }
+
+#[test]
+fn a_verdicts_object_without_steps_is_all_absent() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let transcript = dir.path().join("transcript.json");
+    std::fs::write(&transcript, "{}").expect("transcript");
+    let verdicts = dir.path().join("verdicts.json");
+    std::fs::write(&verdicts, r#"{"oops":1}"#).expect("verdicts");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "verdicts",
+            "--item",
+            "skills.template",
+            "--transcript",
+            transcript.to_str().expect("utf-8"),
+            "--verdicts",
+            verdicts.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn course verdicts");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["result"]["status"], "missing");
+    for verdict in report["verdicts"].as_array().expect("verdicts") {
+        assert_eq!(verdict["assessed"], false);
+        assert!(verdict.get("start").is_some_and(serde_json::Value::is_null));
+        assert!(verdict.get("shoot").is_some_and(serde_json::Value::is_null));
+    }
+}

@@ -313,12 +313,16 @@ fn run_verdicts(args: &VerdictArgs) -> Result<(), CourseError> {
             .map_err(|error| CourseError::io(&args.verdicts, error))?;
         serde_json::from_str(&text).map_err(|error| CourseError::json(&args.verdicts, error))?
     };
-    let raw: Vec<course_expert::RawVerdict> = if value.is_array() {
-        serde_json::from_value(value).map_err(|error| CourseError::json(&args.verdicts, error))?
+    let list = if value.is_array() {
+        value
     } else {
-        serde_json::from_value(value.get("steps").cloned().unwrap_or_default())
-            .map_err(|error| CourseError::json(&args.verdicts, error))?
+        match value.get("steps") {
+            Some(serde_json::Value::Array(_)) => value.get("steps").cloned().unwrap_or_default(),
+            _ => serde_json::Value::Array(Vec::new()),
+        }
     };
+    let raw: Vec<course_expert::RawVerdict> =
+        serde_json::from_value(list).map_err(|error| CourseError::json(&args.verdicts, error))?;
     let steps = course_expert::steps_for(item);
     let verdicts = course_expert::sanitize_steps(&raw, &steps, &transcript);
     let result = course_expert::classify_steps(&verdicts);
