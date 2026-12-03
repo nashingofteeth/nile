@@ -228,12 +228,20 @@ pub fn sync_cases(store: &CaseStore, notes: &[Note]) -> Result<FeedbackSummary, 
     };
     let mut sorted = notes.to_vec();
     sorted.sort_by(|a, b| {
-        (a.sequence, a.category.as_str(), a.time_ms, a.annotation).cmp(&(
-            b.sequence,
-            b.category.as_str(),
-            b.time_ms,
-            b.annotation,
-        ))
+        (
+            a.sequence,
+            a.category.as_str(),
+            a.clock.as_str(),
+            a.time_ms,
+            a.annotation,
+        )
+            .cmp(&(
+                b.sequence,
+                b.category.as_str(),
+                b.clock.as_str(),
+                b.time_ms,
+                b.annotation,
+            ))
     });
     let mut groups: Vec<Vec<Note>> = Vec::new();
     for note in sorted {
@@ -298,7 +306,10 @@ pub fn sync_cases(store: &CaseStore, notes: &[Note]) -> Result<FeedbackSummary, 
         if let Some(index) = existing {
             let mut case = cases[index].clone();
             if case.state == CaseState::Dismissed {
-                continue;
+                let retired = case.data.get("retired") == Some(&serde_json::Value::Bool(true));
+                if !retired {
+                    continue;
+                }
             }
             case.title = title;
             case.state = state;
@@ -669,6 +680,52 @@ mod tests {
         let (_dir, store) = store();
         sync_cases(&store, &[old, new]).expect("sync");
         assert_eq!(store.list().expect("cases").len(), 2);
+    }
+
+    #[test]
+    fn a_clock_change_between_notes_does_not_split_the_timeline_group() {
+        let project_note = note(1, "audio is out of sync", AnnotationStatus::Open);
+        let source_note = Annotation {
+            anchor: Anchor::Source {
+                source: SourceRef::Asset { id: 1 },
+                time: Seconds::from_integer(2),
+            },
+            ..note(2, "audio is out of sync", AnnotationStatus::Open)
+        };
+        let later = note(3, "audio is still out of sync", AnnotationStatus::Resolved);
+        let project = fixture(vec![project_note, source_note, later]);
+        let notes = collect_notes(&project, None);
+        let (_dir, store) = store();
+        sync_cases(&store, &notes).expect("sync");
+        let cases = store.list().expect("cases");
+        let timeline = cases
+            .iter()
+            .find(|case| case.data["clock"] == "timeline")
+            .expect("a timeline case");
+        assert_eq!(
+            timeline.state,
+            CaseState::Open,
+            "the earlier open timeline note still counts"
+        );
+    }
+
+    #[test]
+    fn a_readded_note_reopens_a_retired_case() {
+        let project = fixture(vec![note(1, "crop is too tight", AnnotationStatus::Open)]);
+        let notes = collect_notes(&project, None);
+        let (_dir, store) = store();
+        sync_cases(&store, &notes).expect("sync");
+        retire_removed_cases(&store, Some(1), &BTreeSet::new()).expect("retire");
+        assert_eq!(store.list().expect("cases")[0].state, CaseState::Dismissed);
+
+        let mut readded = notes;
+        readded[0].annotation_at += 1;
+        let summary = sync_cases(&store, &readded).expect("reopen");
+        assert_eq!(summary.created, 0);
+        assert_eq!(summary.updated, 1);
+        let case = &store.list().expect("cases")[0];
+        assert_eq!(case.state, CaseState::Open);
+        assert!(case.data.get("retired").is_none(), "the marker is cleared");
     }
 
     #[test]
