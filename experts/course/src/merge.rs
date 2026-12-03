@@ -372,30 +372,24 @@ pub fn build_evidence(
 /// Compare shoot ids like the reference `localeCompare`: primary letters are
 /// case-insensitive, then lowercase sorts before uppercase.
 pub(crate) fn shoot_cmp(a: &str, b: &str) -> Ordering {
-    let mut left = a.chars();
-    let mut right = b.chars();
-    loop {
-        match (left.next(), right.next()) {
-            (Some(x), Some(y)) => {
-                let lx = x.to_lowercase().next().unwrap_or(x);
-                let ly = y.to_lowercase().next().unwrap_or(y);
-                let primary = lx.cmp(&ly);
-                if primary != Ordering::Equal {
-                    return primary;
-                }
-                let case = case_rank(x).cmp(&case_rank(y));
-                if case != Ordering::Equal {
-                    return case;
-                }
-                if x != y {
-                    return x.cmp(&y);
-                }
-            }
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (None, None) => return Ordering::Equal,
+    // LocaleCompare compares the whole case-folded string first, then breaks a
+    // tie with lowercase-before-uppercase at the first differing character.
+    let left: String = a.chars().flat_map(char::to_lowercase).collect();
+    let right: String = b.chars().flat_map(char::to_lowercase).collect();
+    let primary = left.cmp(&right);
+    if primary != Ordering::Equal {
+        return primary;
+    }
+    for (x, y) in a.chars().zip(b.chars()) {
+        let case = case_rank(x).cmp(&case_rank(y));
+        if case != Ordering::Equal {
+            return case;
+        }
+        if x != y {
+            return x.cmp(&y);
         }
     }
+    a.chars().count().cmp(&b.chars().count())
 }
 
 fn case_rank(character: char) -> u8 {

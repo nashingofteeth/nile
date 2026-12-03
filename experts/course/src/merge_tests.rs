@@ -224,6 +224,22 @@ fn the_cap_keeps_the_best_demo_not_the_first_mentions() {
 }
 
 #[test]
+fn merged_hits_order_mixed_case_shoots_like_locale_compare() {
+    let mut s2 = mapped("stitch.running", 200.0, 210.0, "demo", 0.9);
+    s2.shoot = "s2".into();
+    let mut s1 = mapped("stitch.running", 100.0, 110.0, "demo", 0.8);
+    s1.shoot = "S1".into();
+    let out = merge_hits(&[s2, s1], 2);
+    assert_eq!(
+        out["stitch.running"]
+            .iter()
+            .map(|hit| hit.shoot.as_str())
+            .collect::<Vec<_>>(),
+        ["S1", "s2"]
+    );
+}
+
+#[test]
 fn best_hit_prefers_a_demo_over_an_earlier_mention() {
     let mention = mapped("stitch.running", 10.0, 20.0, "mention", 0.9);
     let demo = mapped("stitch.running", 100.0, 110.0, "demo", 0.6);
