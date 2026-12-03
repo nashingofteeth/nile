@@ -631,3 +631,36 @@ fn generate_media(root: &Path) {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn the_outline_command_parses_a_note_without_a_project() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let note = dir.path().join("outline.md");
+    std::fs::write(
+        &note,
+        "## Tools & Materials\n- synthetic and wool felt\n\n## Skills\n- freezer paper template\n",
+    )
+    .expect("write outline");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["outline", "--note", note.to_str().expect("utf-8")])
+        .output()
+        .expect("spawn course outline");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let outline: serde_json::Value = serde_json::from_slice(&output.stdout).expect("outline json");
+    assert_eq!(outline["version"], 1);
+    assert_eq!(outline["items"][0]["id"], "tools.felt-types");
+    assert_eq!(outline["items"][0]["detail"], "synthetic and wool felt");
+    assert_eq!(outline["items"][1]["id"], "skills.template");
+
+    let catalog = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["outline"])
+        .output()
+        .expect("spawn course outline");
+    assert!(catalog.status.success());
+    let catalog: serde_json::Value = serde_json::from_slice(&catalog.stdout).expect("catalog json");
+    assert_eq!(catalog["items"].as_array().expect("items").len(), 19);
+}
