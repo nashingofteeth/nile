@@ -162,6 +162,12 @@ struct Common {
     /// Subject-box product (`a1-...`) for a keyed crop
     #[arg(long, value_name = "HASH")]
     crop_analysis: Option<String>,
+    /// Cut between cameras in the media group
+    #[arg(long)]
+    angles: bool,
+    /// Longest hold on one camera before a cut
+    #[arg(long, value_name = "TIME", default_value = "8")]
+    angle_hold: String,
 }
 
 fn main() {
@@ -260,6 +266,8 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     options.use_selection = !common.no_selection;
     options.selection_path = common.selection.clone();
     options.crop_analysis = common.crop_analysis.clone();
+    options.angles = common.angles;
+    options.angle_hold = time(&common.angle_hold)?;
     Ok(options)
 }
 
