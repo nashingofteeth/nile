@@ -742,3 +742,34 @@ fn the_steps_command_reports_catalog_steps_without_a_project() {
     let catalog: serde_json::Value = serde_json::from_slice(&catalog.stdout).expect("steps json");
     assert_eq!(catalog.as_array().expect("items").len(), 19);
 }
+
+#[test]
+fn the_steps_command_reports_core_steps_and_note_errors() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let note = dir.path().join("outline.md");
+    let mut text = String::from("Tools & Materials\n");
+    for index in 0..6 {
+        text.push_str(&format!("- tool {index}\n"));
+    }
+    std::fs::write(&note, text).expect("write outline");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["steps", "--note", note.to_str().expect("utf-8")])
+        .output()
+        .expect("spawn course steps");
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("steps json");
+    assert_eq!(report[5]["id"], "tools.extra-6");
+    assert_eq!(report[5]["steps"][0]["id"], "core");
+    assert_eq!(report[5]["steps"][0]["need"], "explained");
+
+    let missing = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["steps", "--note", "/nonexistent/outline.md"])
+        .output()
+        .expect("spawn course steps");
+    assert!(!missing.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("/nonexistent/outline.md"),
+        "{}",
+        String::from_utf8_lossy(&missing.stderr)
+    );
+}
