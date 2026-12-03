@@ -109,9 +109,9 @@ pub fn build_plan_with_angles(
     };
     let multi = !angles.is_empty();
     let clip_id = if multi {
-        // The program delete runs first; ids reset to the highest surviving
-        // id on another track plus one.
-        next_id_excluding_track(project, track)?
+        // The program delete runs first, including the sync ripple on other
+        // tracks; simulate that batch so the ids are the ones apply will use.
+        next_id_after_delete(project, track, existing)?
     } else if project.sequences.is_empty() {
         1
     } else {
@@ -272,24 +272,22 @@ pub fn build_plan_with_angles(
     })
 }
 
-fn next_id_excluding_track(project: &Project, track: usize) -> Result<u32, Error> {
-    let max = project
-        .timeline
-        .tracks
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| *index != track)
-        .flat_map(|(_, track)| track.segments.iter())
-        .filter_map(|segment| match segment {
-            Segment::Clip(clip) => Some(clip.id),
-            Segment::Transition(transition) => Some(transition.id),
-            Segment::Gap(_) => None,
-        })
-        .max()
-        .unwrap_or(0);
-    max.checked_add(1)
-        .filter(|id| *id != u32::MAX)
-        .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))
+fn next_id_after_delete(project: &Project, track: usize, existing: usize) -> Result<u32, Error> {
+    if existing == 0 {
+        return Ok(project.next_clip_id()?);
+    }
+    let mut document = nle_core::Document::new(project.clone());
+    let mut register = None;
+    document.edit(
+        &Action::DeleteRange {
+            track,
+            start: 0,
+            end: existing - 1,
+        },
+        0.0,
+        &mut register,
+    )?;
+    Ok(document.project().next_clip_id()?)
 }
 
 fn truncate(text: &str, max_chars: usize) -> String {

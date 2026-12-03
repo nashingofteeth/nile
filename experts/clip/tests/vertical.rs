@@ -4,10 +4,12 @@ mod common;
 
 use std::time::Duration;
 
-use clip_expert::{SelectOptions, deliver, propose, report_path};
+use clip_expert::{
+    SelectOptions, TranscriptFixture, deliver, propose, report_path, seed_transcript,
+};
 use nle_core::timeline::{Effect, Segment};
 use nle_core::{
-    Action, CanvasPreset, CheckResult, Fit, IntentSequence, IntentState, Seconds, TrackKind,
+    Action, CanvasPreset, CheckResult, Fit, IntentSequence, IntentState, Seconds, TrackKind, Word,
 };
 use serde_json::Value;
 
@@ -253,12 +255,21 @@ fn check_workspace(
 
 #[test]
 fn the_fixture_angle_loop_proposes_applies_and_delivers() {
-    let show = common::Show::new();
+    let show = common::Show::new_atem();
+    show.add_overlay();
     let mut context = show.open();
-    show.seed(&mut context);
+    let fixture = TranscriptFixture {
+        asset: "cam_a.mp4".into(),
+        words: vec![Word {
+            text: "opening".into(),
+            start: Seconds::new(1, 10),
+            end: Seconds::new(9, 5),
+        }],
+    };
+    seed_transcript(&mut context, &fixture).expect("seed the first part");
     let options = SelectOptions {
         angles: true,
-        angle_hold: Seconds::new(1, 2),
+        angle_hold: Seconds::new(4, 25),
         padding: Seconds::from_integer(0),
         ..SelectOptions::default()
     };
@@ -300,9 +311,15 @@ fn the_fixture_angle_loop_proposes_applies_and_delivers() {
         })
         .collect::<Vec<_>>();
     assert_eq!(pasted.len(), clips, "one clip per angle span");
-    assert!(pasted.iter().all(|clip| clip.id >= first_id));
+    assert_eq!(pasted[0].id, first_id, "the predicted first id is real");
     assert!(
         pasted.windows(2).all(|pair| pair[0].id < pair[1].id),
         "the pasted ids are sequential"
+    );
+    assert!(
+        pasted.iter().all(|clip| {
+            clip.effects.len() == 1 && matches!(clip.effects[0], Effect::Crop { .. })
+        }),
+        "every angle has its own crop"
     );
 }
