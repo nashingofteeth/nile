@@ -22,6 +22,7 @@ pub mod steps;
 pub mod switcher;
 pub mod transcript;
 pub mod verdicts;
+pub mod visual;
 
 pub use classify::{
     Clarity, Classification, Delivery, Evidence, Flub, ItemStatus, Signal, Visual, apply_steps,
@@ -55,6 +56,11 @@ pub use transcript::{add_transcript, resolve_mic_asset};
 pub use verdicts::{
     RawVerdict, StepClassification, StepCoverage, StepStatus, Verdict, classify_steps,
     sanitize_steps, step_met,
+};
+pub use visual::{
+    Activity, CamScore, EvidenceScore, FaceBox, FrameSample, MOTION_MIN, ScoreOptions,
+    VisualVerdict, Window, WindowCandidate, WindowHit, WindowItem, WindowStep, choose_windows,
+    score_evidence, window_candidates, window_signature,
 };
 
 /// The manifest embedded beside the crate; validated before the CLI starts.
