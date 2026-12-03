@@ -32,6 +32,7 @@ read as `S1/CAM 3`. A multi-part camera is one group with several parts.
 course inventory --project show --switcher-log show.jsonl --frames evidence/
 course plan      --project show --switcher-log show.jsonl --frames evidence/
 course outline --note outline.md
+course steps   --note outline.md
 course transcript add --project show --mic 'S1/MIC 1' --words words.json
 course transcript list --project show
 course transcript get  --project show --hash t1-…
@@ -41,6 +42,8 @@ course transcript get  --project show --hash t1-…
 19-item catalog (5 tools, 10 stitches, 4 skills), keeping bullet order and
 labelling extra bullets as `tools.extra-N`/`stitch.extra-N`/`skills.extra-N`.
 Without `--note` it prints the catalog. It needs no project.
+`course steps` prints each item's expected steps (`shown`/`explained`, optional
+inserts), scope notes and shooting briefs from the same note.
 
 `--frames` names a `nile frames` output directory (repeatable). A camera is
 dead when every sampled frame is near-black. `inventory` prints JSON and may
