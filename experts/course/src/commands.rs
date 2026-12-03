@@ -171,8 +171,14 @@ fn collect_answers(
             args.duration,
             &mut stats,
         ));
+        // An array answer is a hit list; it is not a signal list too.
+        let signal_raw = if answer.is_array() {
+            &serde_json::Value::Null
+        } else {
+            answer
+        };
         signals.extend(course_expert::sanitize_signals(
-            answer,
+            signal_raw,
             &args.shoot,
             chunk,
             args.duration,
@@ -192,6 +198,28 @@ pub(crate) fn run_merge_hits(args: &MergeHitsArgs) -> Result<(), CourseError> {
         "signals": signals,
         "stats": stats,
     }))
+}
+
+fn read_visuals(
+    path: &std::path::Path,
+) -> Result<std::collections::BTreeMap<String, course_expert::Visual>, CourseError> {
+    let value = read_json(path)?;
+    let value = value.get("items").cloned().unwrap_or(value);
+    let map = value
+        .as_object()
+        .ok_or_else(|| CourseError::Invalid("visuals must be a map of item id to visual".into()))?;
+    let mut out = std::collections::BTreeMap::new();
+    for (item, entry) in map {
+        let visual = match entry.get("visual") {
+            Some(serde_json::Value::Null) => continue,
+            Some(visual) => visual.clone(),
+            None => entry.clone(),
+        };
+        let visual: course_expert::Visual =
+            serde_json::from_value(visual).map_err(|error| CourseError::json(path, error))?;
+        out.insert(item.clone(), visual);
+    }
+    Ok(out)
 }
 
 pub(crate) fn classify_map_args(args: &[String]) -> Result<ClassifyMapArgs, CourseError> {
@@ -254,11 +282,7 @@ pub(crate) fn run_classify_map(args: &ClassifyMapArgs) -> Result<(), CourseError
     let (hits, signals, stats) = collect_answers(&merge, &note.items)?;
     let evidence = course_expert::build_evidence(&note.items, &hits, &signals);
     let visuals: std::collections::BTreeMap<String, course_expert::Visual> = match &args.visuals {
-        Some(path) => {
-            let value = read_json(path)?;
-            let value = value.get("items").cloned().unwrap_or(value);
-            serde_json::from_value(value).map_err(|error| CourseError::json(path, error))?
-        }
+        Some(path) => read_visuals(path)?,
         None => std::collections::BTreeMap::new(),
     };
     let classified = course_expert::classify_all(&note.items, &evidence, &visuals);
@@ -276,6 +300,19 @@ pub(crate) fn run_classify_map(args: &ClassifyMapArgs) -> Result<(), CourseError
         ) {
             object.extend(classified);
         }
+        // The coverage item carries the merged evidence, not the classifier's
+        // confidence-gated slices.
+        let item_hits = hits.get(&item.id).cloned().unwrap_or_default();
+        let item_signals = course_expert::near_signals(&item_hits, &signals);
+        value["hits"] = serde_json::to_value(item_hits).map_err(|error| CourseError::Json {
+            path: args.answers.clone(),
+            detail: error.to_string(),
+        })?;
+        value["signals"] =
+            serde_json::to_value(item_signals).map_err(|error| CourseError::Json {
+                path: args.answers.clone(),
+                detail: error.to_string(),
+            })?;
         items.insert(item.id.clone(), value);
         *counts
             .entry(classification.status.as_str().to_string())
