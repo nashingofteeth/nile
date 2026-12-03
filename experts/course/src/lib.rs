@@ -16,6 +16,7 @@ pub mod map;
 pub mod merge;
 pub mod model;
 pub mod nile;
+pub mod note;
 pub mod outline;
 pub mod plan;
 pub mod steps;
@@ -44,6 +45,7 @@ pub use model::{
     MicInventory, PartInventory, Role, ShootInventory,
 };
 pub use nile::{CourseNile, ProtocolNile, resolve_project_root};
+pub use note::{MergedNote, NOTE_BEGIN, NOTE_END, front_matter_end, merge_note, strip_title};
 pub use outline::{
     Outline, OutlineItem, catalog, catalog_outline, has_strong_keyword, parse_outline,
 };
