@@ -477,11 +477,11 @@ fn trim_to_gap(window: &Window, hits: &[Window]) -> Option<Window> {
     })
 }
 
-fn utf16_len(text: &str) -> usize {
+pub(crate) fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-fn one_decimal(value: f64) -> String {
+pub(crate) fn one_decimal(value: f64) -> String {
     // ECMAScript `toFixed(1)` rounds the exact binary value half away from
     // zero: 1.25 -> 1.3, while 1.15 (stored just below the tie) -> 1.1.
     // Multiplying by 10 loses that distinction, so read the exact decimal
@@ -490,7 +490,8 @@ fn one_decimal(value: f64) -> String {
     if !value.is_finite() {
         return "0.0".into();
     }
-    let text = format!("{:.40}", value.max(0.0));
+    let negative = value < 0.0;
+    let text = format!("{:.40}", value.abs());
     let (integer, fraction) = text.split_once('.').unwrap_or((text.as_str(), ""));
     let mut digits = fraction.chars();
     let tenths_digit = digits.next().unwrap_or('0');
@@ -503,7 +504,12 @@ fn one_decimal(value: f64) -> String {
         combined.insert(0, '0');
     }
     let split = combined.len() - 1;
-    format!("{}.{}", &combined[..split], &combined[split..])
+    format!(
+        "{}{}.{}",
+        if negative { "-" } else { "" },
+        &combined[..split],
+        &combined[split..]
+    )
 }
 
 fn increment_decimal(value: &str) -> String {
