@@ -32,9 +32,9 @@ pub struct OutlineItem {
     /// Step-ownership override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
-    /// Pickup brief override.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub brief: Vec<String>,
+    /// Pickup brief override; `Some([])` clears the catalog brief.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<Vec<String>>,
     /// Optional-insert reason override.
     #[serde(
         default,
@@ -79,7 +79,7 @@ pub fn catalog() -> Vec<OutlineItem> {
                 demo_style: demo.to_string(),
                 steps: Vec::new(),
                 scope: None,
-                brief: Vec::new(),
+                brief: None,
                 insert_reason: None,
             });
         }
@@ -246,7 +246,7 @@ fn extra_item(section: &str, number: usize, detail: String) -> OutlineItem {
         },
         steps: Vec::new(),
         scope: None,
-        brief: Vec::new(),
+        brief: None,
         insert_reason: None,
     }
 }
