@@ -152,3 +152,98 @@ fn verify_shaped_visuals_apply_the_nested_verdict() {
     );
     assert_eq!(report["counts"]["unusable"], 1);
 }
+
+#[test]
+fn step_verdicts_override_the_transcript_status_before_visuals() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let answers = dir.path().join("answers.json");
+    std::fs::write(
+        &answers,
+        r#"{"answers":[{"chunk":{"index":0,"start":0,"end":600},"answer":{"hits":[{"item":"skills.template","start":100,"end":110,"quote":"cut the template and iron the freezer paper","kind":"teach","confidence":0.9,"clarity":"clear"}]}}]}"#,
+    )
+    .expect("answers");
+    let transcript = dir.path().join("transcript.json");
+    std::fs::write(
+        &transcript,
+        r#"{"s1":[{"start":100.0,"end":105.0,"text":"Cut the template, clip it, then iron the freezer paper."}]}"#,
+    )
+    .expect("transcript");
+    let verdicts = dir.path().join("verdicts.json");
+    std::fs::write(
+        &verdicts,
+        r#"{"skills.template":{"steps":[
+            {"step":"cut","status":"shown","shoot":"s1","start":100,"quote":"cut the template"},
+            {"step":"clips","status":"shown","shoot":"s1","start":100,"quote":"clip it"},
+            {"step":"freezer","status":"shown","shoot":"s1","start":100,"quote":"iron the freezer paper"}
+        ]}}"#,
+    )
+    .expect("verdicts");
+    let visuals = dir.path().join("visuals.json");
+    std::fs::write(&visuals, r#"{"skills.template":{"verdict":"static"}}"#).expect("visuals");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "classify-map",
+            "--shoot",
+            "s1",
+            "--answers",
+            answers.to_str().expect("utf-8"),
+            "--duration",
+            "600",
+            "--transcript",
+            transcript.to_str().expect("utf-8"),
+            "--verdicts",
+            verdicts.to_str().expect("utf-8"),
+            "--visuals",
+            visuals.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn course classify-map");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    let template = &report["items"]["skills.template"];
+    assert_eq!(template["status"], "covered");
+    assert_eq!(template["underlying"], "covered");
+    assert_eq!(template["steps"].as_array().expect("steps").len(), 3);
+    assert_eq!(template["stepResult"]["status"], "covered");
+    assert_eq!(template["visual"]["verdict"], "static");
+    assert!(
+        template["flags"]
+            .as_array()
+            .expect("flags")
+            .iter()
+            .any(|flag| flag == "check-visual")
+    );
+    assert_eq!(report["counts"]["covered"], 1);
+    assert_eq!(report["counts"]["missing"], 18);
+}
+
+#[test]
+fn classify_map_needs_transcript_with_step_verdicts() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let answers = dir.path().join("answers.json");
+    std::fs::write(&answers, "[]").expect("answers");
+    let verdicts = dir.path().join("verdicts.json");
+    std::fs::write(&verdicts, "{}").expect("verdicts");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "classify-map",
+            "--shoot",
+            "s1",
+            "--answers",
+            answers.to_str().expect("utf-8"),
+            "--verdicts",
+            verdicts.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn course classify-map");
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("together"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

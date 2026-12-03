@@ -29,6 +29,8 @@ pub(crate) struct ClassifyMapArgs {
     cap: usize,
     signal_cap: usize,
     visuals: Option<PathBuf>,
+    transcript: Option<PathBuf>,
+    verdicts: Option<PathBuf>,
 }
 
 fn chunk_number(value: Option<&serde_json::Value>) -> Option<f64> {
@@ -200,6 +202,41 @@ pub(crate) fn run_merge_hits(args: &MergeHitsArgs) -> Result<(), CourseError> {
     }))
 }
 
+fn read_step_verdicts(
+    path: &std::path::Path,
+) -> Result<std::collections::BTreeMap<String, Vec<course_expert::RawVerdict>>, CourseError> {
+    let value = read_json(path)?;
+    let map = value
+        .get("items")
+        .and_then(serde_json::Value::as_object)
+        .or_else(|| value.as_object())
+        .ok_or_else(|| {
+            CourseError::Invalid("verdicts must be a map of item id to step answers".into())
+        })?;
+    let mut out = std::collections::BTreeMap::new();
+    for (item, entry) in map {
+        let list = if entry.is_array() {
+            entry.clone()
+        } else {
+            entry
+                .get("steps")
+                .cloned()
+                .unwrap_or(serde_json::Value::Array(Vec::new()))
+        };
+        let items = match list {
+            serde_json::Value::Array(items) => items
+                .into_iter()
+                .filter(serde_json::Value::is_object)
+                .collect(),
+            _ => Vec::new(),
+        };
+        let raw = serde_json::from_value(serde_json::Value::Array(items))
+            .map_err(|error| CourseError::json(path, error))?;
+        out.insert(item.clone(), raw);
+    }
+    Ok(out)
+}
+
 fn read_visuals(
     path: &std::path::Path,
 ) -> Result<std::collections::BTreeMap<String, course_expert::Visual>, CourseError> {
@@ -230,6 +267,8 @@ pub(crate) fn classify_map_args(args: &[String]) -> Result<ClassifyMapArgs, Cour
     let mut cap = 8;
     let mut signal_cap = 300;
     let mut visuals = None;
+    let mut transcript = None;
+    let mut verdicts = None;
     let mut index = 0;
     while index < args.len() {
         if let Some(value) = take(args, &mut index, "--note")? {
@@ -254,9 +293,18 @@ pub(crate) fn classify_map_args(args: &[String]) -> Result<ClassifyMapArgs, Cour
                 .map_err(|_| usage(format!("--signal-cap expects a number, got {value:?}")))?;
         } else if let Some(value) = take(args, &mut index, "--visuals")? {
             visuals = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--transcript")? {
+            transcript = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--verdicts")? {
+            verdicts = Some(PathBuf::from(value));
         } else {
             return Err(usage(format!("unexpected argument {:?}", args[index])));
         }
+    }
+    if verdicts.is_some() != transcript.is_some() {
+        return Err(usage(
+            "classify-map needs --transcript FILE together with --verdicts FILE".into(),
+        ));
     }
     Ok(ClassifyMapArgs {
         note,
@@ -266,6 +314,8 @@ pub(crate) fn classify_map_args(args: &[String]) -> Result<ClassifyMapArgs, Cour
         cap,
         signal_cap,
         visuals,
+        transcript,
+        verdicts,
     })
 }
 
@@ -285,11 +335,32 @@ pub(crate) fn run_classify_map(args: &ClassifyMapArgs) -> Result<(), CourseError
         Some(path) => read_visuals(path)?,
         None => std::collections::BTreeMap::new(),
     };
-    let classified = course_expert::classify_all(&note.items, &evidence, &visuals);
+    let transcript = match (&args.transcript, &args.verdicts) {
+        (Some(transcript), Some(_)) => Some(crate::read_transcript(transcript)?),
+        _ => None,
+    };
+    let step_verdicts = match &args.verdicts {
+        Some(path) => Some(read_step_verdicts(path)?),
+        None => None,
+    };
     let mut items = serde_json::Map::new();
     let mut counts = std::collections::BTreeMap::new();
     for item in &note.items {
-        let classification = classified.get(&item.id).expect("every item classified");
+        let mut classification = course_expert::classify_transcript(
+            item,
+            evidence.get(&item.id).expect("every item has evidence"),
+        );
+        if let (Some(transcript), Some(verdicts)) = (&transcript, &step_verdicts)
+            && let Some(raw) = verdicts.get(&item.id)
+            && !raw.is_empty()
+        {
+            let steps = course_expert::steps_for(item);
+            let sanitized = course_expert::sanitize_steps(raw, &steps, transcript);
+            classification = course_expert::apply_steps(classification, &sanitized);
+        }
+        classification =
+            course_expert::apply_visual(classification, visuals.get(&item.id).cloned());
+        let status = classification.status;
         let mut value = serde_json::to_value(item).map_err(|error| CourseError::Json {
             path: args.answers.clone(),
             detail: error.to_string(),
@@ -314,9 +385,7 @@ pub(crate) fn run_classify_map(args: &ClassifyMapArgs) -> Result<(), CourseError
                 detail: error.to_string(),
             })?;
         items.insert(item.id.clone(), value);
-        *counts
-            .entry(classification.status.as_str().to_string())
-            .or_insert(0_usize) += 1;
+        *counts.entry(status.as_str().to_string()).or_insert(0_usize) += 1;
     }
     print_json(&serde_json::json!({
         "shoot": args.shoot,
