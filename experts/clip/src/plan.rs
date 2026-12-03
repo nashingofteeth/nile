@@ -105,27 +105,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
 }
 
 /// Read the expert's selection, treating an absent file as "no selection".
-/// Propose the plan through the kit. The expert may propose, never approve.
-pub fn propose(
-    context: &mut ExpertContext,
-    options: &SelectOptions,
-) -> Result<PlanProposal, Error> {
-    let plan = plan(context, options)?;
-    let payload = serde_json::to_value(&plan)
-        .map_err(|error| Error::Invalid(format!("serializing the plan payload: {error}")))?;
-    let draft = context
-        .draft(plan.target_sequence, plan.title.clone())
-        .brief(plan.brief.clone())
-        .scope(plan.scope.clone())
-        .sequence_plan(plan.sequence_plan.clone())
-        .payload(payload)
-        .actions(plan.actions.clone())
-        .expectation(plan.expectation.clone());
-    let intent = context.propose(draft)?;
-    Ok(PlanProposal { intent, plan })
-}
-
-pub use crate::plan_build::{build_plan, build_plan_with_angles, build_plan_with_crop};
+pub use crate::plan_build::{build_plan, build_plan_with_angles, build_plan_with_crop, propose};
 
 #[cfg(test)]
 mod tests {
@@ -542,9 +522,17 @@ mod tests {
         let plan = build_plan_with_angles(&project, candidate(), angles, Vec::new())
             .expect("an angle plan");
         assert_eq!(plan.angles.len(), 2);
-        assert_eq!(plan.clip_id, 2, "the first predicted id");
+        assert_eq!(plan.clip_id, 1, "ids reset after the program delete");
         assert!(matches!(
             plan.actions[0],
+            Action::DeleteRange {
+                start: 0,
+                end: 0,
+                ..
+            }
+        ));
+        assert!(matches!(
+            plan.actions[1],
             Action::Paste {
                 at: 0.0,
                 segment: Some(Segment::Clip(_)),
@@ -552,20 +540,14 @@ mod tests {
             }
         ));
         assert!(matches!(
-            plan.actions[1],
+            plan.actions[2],
             Action::Paste {
                 segment: Some(Segment::Clip(_)),
                 ..
             }
         ));
-        assert!(matches!(
-            plan.actions[2],
-            Action::DeleteRange {
-                start: 2,
-                end: 2,
-                ..
-            }
-        ));
+        assert!(matches!(plan.actions[3], Action::AddEffect { clip: 1, .. }));
+        assert!(matches!(plan.actions[4], Action::AddEffect { clip: 2, .. }));
         assert_eq!(plan.actions.len(), 5, "{:?}", plan.actions);
         assert_eq!(
             plan.scope.ranges.len(),
@@ -575,10 +557,111 @@ mod tests {
         assert!(matches!(
             plan.expectation.anchor,
             Anchor::Timeline {
-                start: ClipPoint { clip: 2, source: _ },
+                start: ClipPoint { clip: 1, source: _ },
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn each_angle_uses_its_own_picture_aspect() {
+        let mut project = project_with_video();
+        let mut second = project.media[0].clone();
+        second.id = 2;
+        second.path = "cam_b.mp4".into();
+        second.probe.streams[0].width = Some(1920);
+        second.probe.streams[0].height = Some(1080);
+        project.media.push(second);
+        let angles = vec![
+            crate::angles::AngleSpan {
+                asset: 1,
+                asset_name: "cam_a.mp4".into(),
+                start: Seconds::new(1, 2),
+                end: Seconds::new(3, 2),
+            },
+            crate::angles::AngleSpan {
+                asset: 2,
+                asset_name: "cam_b.mp4".into(),
+                start: Seconds::new(3, 2),
+                end: Seconds::new(5, 2),
+            },
+        ];
+        let plan = build_plan_with_angles(&project, candidate(), angles, Vec::new())
+            .expect("an angle plan");
+        let width = |clip: u32| {
+            plan.actions
+                .iter()
+                .find_map(|action| match action {
+                    Action::AddEffect {
+                        clip: id,
+                        effect: Effect::Crop { w, .. },
+                        ..
+                    } if *id == clip => Some(*w),
+                    _ => None,
+                })
+                .expect("a crop for the clip")
+        };
+        assert!((width(1) - 42.1875).abs() < 0.001, "4:3 -> 42.19%");
+        assert!((width(2) - 31.640_625).abs() < 0.001, "16:9 -> 31.64%");
+    }
+
+    #[test]
+    fn the_first_angle_keeps_the_keyed_crop() {
+        let mut project = project_with_video();
+        let mut second = project.media[0].clone();
+        second.id = 2;
+        second.path = "cam_b.mp4".into();
+        project.media.push(second);
+        let key = nle_core::timeline::CropKey {
+            at: Seconds::from_integer(0),
+            x: 30.0,
+            y: 0.0,
+            w: 31.640_625,
+            h: 100.0,
+            ease: nle_core::timeline::Ease::Smoothstep,
+        };
+        let angles = vec![
+            crate::angles::AngleSpan {
+                asset: 1,
+                asset_name: "cam_a.mp4".into(),
+                start: Seconds::new(1, 2),
+                end: Seconds::new(3, 2),
+            },
+            crate::angles::AngleSpan {
+                asset: 2,
+                asset_name: "cam_b.mp4".into(),
+                start: Seconds::new(3, 2),
+                end: Seconds::new(5, 2),
+            },
+        ];
+        let plan = build_plan_with_angles(&project, candidate(), angles, vec![key])
+            .expect("a keyed angle plan");
+        let first = plan
+            .actions
+            .iter()
+            .find_map(|action| match action {
+                Action::AddEffect {
+                    clip: 1,
+                    effect: Effect::Crop { keys, .. },
+                    ..
+                } => Some(keys),
+                _ => None,
+            })
+            .expect("the first crop");
+        assert_eq!(first.len(), 1, "the first angle keeps the key");
+        let second = plan
+            .actions
+            .iter()
+            .find_map(|action| match action {
+                Action::AddEffect {
+                    clip: 2,
+                    effect: Effect::Crop { keys, .. },
+                    ..
+                } => Some(keys),
+                _ => None,
+            })
+            .expect("the second crop");
+        assert!(second.is_empty(), "later angles stay static");
     }
 
     #[test]

@@ -1,19 +1,19 @@
-//! Multi-angle planning over a media group.
+//! Multi-angle planning on the program timeline.
 //!
-//! ATEM import records every camera as a `MediaGroup` part: group time is the
-//! shared show clock and each part maps it to one asset's source time. A clip
-//! window selected on one camera therefore maps to every other camera's file
-//! time without a new sync pass. This module turns that window into alternating
-//! camera spans; the planner compiles the spans into ordinary paste actions.
+//! ATEM import puts the on-air camera on the base video track and keeps every
+//! camera in the pool. The program timeline is the shared sync index: a clip
+//! at timeline `t` reads source `asset_in + (t - clip_start)`, so the origin
+//! `clip_start - asset_in` is the session offset every camera shares. A
+//! candidate window that lies inside one base clip therefore maps to the same
+//! source window on every other show camera without a new sync pass.
 //!
-//! This is the deterministic first slice, not clipgen's full visual planner:
-//! it respects part boundaries, never invents a source outside a part, and
-//! falls back to the single selected angle when no group has two cameras.
-
-use std::collections::BTreeSet;
+//! This is the deterministic first slice, not clipgen's visual planner: it
+//! keeps each span inside a camera's asset, alternates by asset id, and falls
+//! back to the single selected angle when the program has no second camera.
 
 use nle_core::time::rational_ser;
-use nle_core::{MediaGroup, Project, Seconds};
+use nle_core::timeline::{Segment, TrackKind};
+use nle_core::{Project, Seconds};
 use serde::{Deserialize, Serialize};
 
 use crate::candidate::Candidate;
@@ -34,90 +34,97 @@ pub struct AngleSpan {
 }
 
 /// Plan alternating camera spans for `candidate`, or none when unavailable.
+///
+/// The candidate must sit inside one base-track clip; that clip supplies the
+/// session origin and therefore every camera's source at the same program
+/// time. A camera is eligible when it has a picture and its media covers the
+/// whole window.
 pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> Vec<AngleSpan> {
     if hold <= Seconds::from_integer(0) {
         return Vec::new();
     }
-    let Some(group) = project.groups.iter().find(|group| {
-        group
-            .media_time(candidate.asset, &candidate.start)
-            .is_some()
-            && group.media_time(candidate.asset, &candidate.end).is_some()
-    }) else {
-        return Vec::new();
-    };
-    let (Some(group_start), Some(group_end)) = (
-        group.media_time(candidate.asset, &candidate.start),
-        group.media_time(candidate.asset, &candidate.end),
-    ) else {
-        return Vec::new();
-    };
-    if group_end <= group_start {
-        return Vec::new();
-    }
-    let cameras: Vec<u32> = group
-        .parts
+    let Some(track) = project
+        .timeline
+        .tracks
         .iter()
-        .map(|part| part.asset)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
+        .find(|track| track.kind == TrackKind::Video)
+    else {
+        return Vec::new();
+    };
+    let mut at = Seconds::from_integer(0);
+    let mut mapped = None;
+    for segment in &track.segments {
+        if let Segment::Clip(clip) = segment
+            && clip.asset == candidate.asset
+            && clip.asset_in <= candidate.start
+            && candidate.end <= clip.asset_out
+        {
+            let timeline_start = at + (candidate.start - clip.asset_in);
+            mapped = Some((timeline_start, at - clip.asset_in));
+        }
+        at += segment.duration();
+    }
+    let Some((timeline_start, origin)) = mapped else {
+        return Vec::new();
+    };
+    let timeline_end = timeline_start + (candidate.end - candidate.start);
+    let source_start = timeline_start - origin;
+    let source_end = timeline_end - origin;
+
+    let cameras: Vec<u32> = project
+        .media
+        .iter()
+        .map(|media| media.id)
+        .filter(|asset| *asset != candidate.asset)
+        .filter(|asset| {
+            project
+                .media
+                .iter()
+                .find(|media| media.id == *asset)
+                .and_then(|media| media.video_size().zip(media.duration()))
+                .is_some_and(|(size, duration)| {
+                    size.0 > 0
+                        && size.1 > 0
+                        && source_start >= Seconds::from_integer(0)
+                        && source_end <= duration
+                })
+        })
         .collect();
-    if cameras.len() < 2 {
+    if cameras.is_empty() {
         return Vec::new();
     }
-
+    let order: Vec<u32> = std::iter::once(candidate.asset).chain(cameras).collect();
     let mut spans = Vec::new();
-    let mut at = group_start;
-    let mut current = candidate.asset;
-    while at < group_end {
-        let available: Vec<u32> = group
-            .parts
-            .iter()
-            .filter(|part| part.group_start <= at && part.group_end().is_some_and(|end| at < end))
-            .map(|part| part.asset)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        if available.is_empty() {
-            break;
-        }
-        if !available.contains(&current) {
-            current = available[0];
-        }
-        let Some(part) = group.parts.iter().find(|part| {
-            part.asset == current
-                && part.group_start <= at
-                && part.group_end().is_some_and(|end| at < end)
-        }) else {
+    let mut cursor = timeline_start;
+    let mut index = 0;
+    while cursor < timeline_end {
+        let end = (cursor + hold).min(timeline_end);
+        let asset = order[index % order.len()];
+        let start = cursor - origin;
+        let end = end - origin;
+        let Some(media) = project.media.iter().find(|media| media.id == asset) else {
             break;
         };
-        let Some(part_end) = part.group_end() else {
+        let Some(duration) = media.duration() else {
             break;
         };
-        let end = (at + hold).min(group_end).min(part_end);
-        if end <= at {
-            break;
+        if start < Seconds::from_integer(0) || end > duration || end <= start {
+            index += 1;
+            continue;
         }
-        let Some(offset) = nle_core::time::checked_sub(&at, &part.group_start) else {
-            break;
-        };
-        let file_start = part.file_start + offset;
-        let file_end = file_start + (end - at);
-        let asset_name = project
-            .media
-            .iter()
-            .find(|asset| asset.id == current)
-            .and_then(|asset| asset.path.file_name())
+        let asset_name = media
+            .path
+            .file_name()
             .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| format!("asset {current}"));
+            .unwrap_or_else(|| format!("asset {asset}"));
         spans.push(AngleSpan {
-            asset: current,
+            asset,
             asset_name,
-            start: file_start,
-            end: file_end,
+            start,
+            end,
         });
-        at = end;
-        current = next_camera(&available, current);
+        cursor += end - start;
+        index += 1;
     }
     if spans.len() < 2 {
         return Vec::new();
@@ -125,30 +132,14 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
     spans
 }
 
-fn next_camera(available: &[u32], current: u32) -> u32 {
-    let Some(index) = available.iter().position(|camera| *camera == current) else {
-        return available[0];
-    };
-    available[(index + 1) % available.len()]
-}
-
-/// The group that owns this candidate window, for tests and the plan brief.
-pub fn group_for<'a>(project: &'a Project, candidate: &Candidate) -> Option<&'a MediaGroup> {
-    project.groups.iter().find(|group| {
-        group
-            .media_time(candidate.asset, &candidate.start)
-            .is_some()
-            && group.media_time(candidate.asset, &candidate.end).is_some()
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use nle_core::media::{RawFormat, RawProbe, RawStream};
-    use nle_core::{Asset, MediaGroup, MediaPart, Project};
+    use nle_core::timeline::Clip;
+    use nle_core::{Asset, Project};
 
-    fn asset(id: u32, name: &str) -> Asset {
+    fn asset(id: u32, name: &str, seconds: u32) -> Asset {
         Asset {
             id,
             path: name.into(),
@@ -162,31 +153,29 @@ mod tests {
                     ..RawStream::default()
                 }],
                 format: RawFormat {
-                    duration: Some("60".into()),
+                    duration: Some(seconds.to_string()),
                     ..RawFormat::default()
                 },
             },
         }
     }
 
-    fn part(asset: u32, group: i64, file: i64, duration: i64) -> MediaPart {
-        MediaPart {
-            asset,
-            group_start: Seconds::from_integer(group),
-            file_start: Seconds::from_integer(file),
-            duration: Seconds::from_integer(duration),
-        }
-    }
-
     fn project() -> Project {
         let mut project = Project::new();
-        project.media.push(asset(1, "cam_a.mp4"));
-        project.media.push(asset(2, "cam_b.mp4"));
-        project.groups.push(MediaGroup::new(
-            1,
-            "SHOW",
-            vec![part(1, 0, 0, 30), part(2, 0, 10, 30)],
-        ));
+        project.media.push(asset(1, "cam_a.mp4", 60));
+        project.media.push(asset(2, "cam_b.mp4", 60));
+        project
+            .active_sequence_mut()
+            .timeline
+            .add_track(TrackKind::Video);
+        project.active_sequence_mut().timeline.tracks[0]
+            .segments
+            .push(Segment::Clip(Clip::new(
+                1,
+                1,
+                Seconds::from_integer(0),
+                Seconds::from_integer(20),
+            )));
         project
     }
 
@@ -195,8 +184,8 @@ mod tests {
             source: crate::candidate::CandidateSource::Selection,
             asset: 1,
             asset_name: "cam_a.mp4".into(),
-            start: Seconds::from_integer(0),
-            end: Seconds::from_integer(20),
+            start: Seconds::from_integer(2),
+            end: Seconds::from_integer(14),
             words: Vec::new(),
             score: 1,
             rationale: "test".into(),
@@ -204,53 +193,55 @@ mod tests {
     }
 
     #[test]
-    fn two_cameras_alternate_every_hold_and_map_file_times() {
-        let spans = plan_angles(&project(), &candidate(), Seconds::from_integer(8));
+    fn two_cameras_alternate_every_hold_through_the_program_origin() {
+        let project = project();
+        assert!(project.media[1].video_size().is_some());
+        assert_eq!(project.media[1].duration(), Some(Seconds::from_integer(60)));
+        assert_eq!(project.timeline.tracks[0].segments.len(), 1);
+        let spans = plan_angles(&project, &candidate(), Seconds::from_integer(4));
         assert_eq!(spans.len(), 3, "{spans:?}");
         assert_eq!(spans[0].asset, 1);
-        assert_eq!(spans[0].start, Seconds::from_integer(0));
-        assert_eq!(spans[0].end, Seconds::from_integer(8));
+        assert_eq!(spans[0].start, Seconds::from_integer(2));
+        assert_eq!(spans[0].end, Seconds::from_integer(6));
         assert_eq!(spans[1].asset, 2);
-        assert_eq!(spans[1].start, Seconds::from_integer(18));
-        assert_eq!(spans[1].end, Seconds::from_integer(26));
+        assert_eq!(spans[1].start, Seconds::from_integer(6));
+        assert_eq!(spans[1].end, Seconds::from_integer(10));
         assert_eq!(spans[2].asset, 1);
-        assert_eq!(spans[2].start, Seconds::from_integer(16));
-        assert_eq!(spans[2].end, Seconds::from_integer(20));
+        assert_eq!(spans[2].start, Seconds::from_integer(10));
+        assert_eq!(spans[2].end, Seconds::from_integer(14));
     }
 
     #[test]
-    fn a_part_boundary_ends_the_span_early() {
+    fn a_second_program_cut_supplies_the_same_origin() {
         let mut project = project();
-        project.groups[0].parts = vec![
-            part(1, 0, 0, 10),
-            part(1, 10, 10, 10),
-            part(2, 0, 20, 10),
-            part(2, 10, 30, 10),
-        ];
+        project.active_sequence_mut().timeline.tracks[0]
+            .segments
+            .push(Segment::Clip(Clip::new(
+                2,
+                2,
+                Seconds::from_integer(10),
+                Seconds::from_integer(20),
+            )));
         let mut candidate = candidate();
-        candidate.end = Seconds::from_integer(15);
-        let spans = plan_angles(&project, &candidate, Seconds::from_integer(20));
-        assert_eq!(spans[0].end, Seconds::from_integer(10));
-        assert_eq!(spans[1].asset, 2);
-        assert_eq!(spans[1].start, Seconds::from_integer(30));
-        assert_eq!(spans[1].end, Seconds::from_integer(35));
-        assert_eq!(
-            spans
-                .iter()
-                .map(|span| span.end - span.start)
-                .sum::<Seconds>(),
-            Seconds::from_integer(15)
-        );
+        candidate.asset = 2;
+        candidate.start = Seconds::from_integer(12);
+        candidate.end = Seconds::from_integer(18);
+        let spans = plan_angles(&project, &candidate, Seconds::from_integer(3));
+        assert_eq!(spans.len(), 2, "{spans:?}");
+        assert_eq!(spans[0].asset, 2);
+        assert_eq!(spans[0].start, Seconds::from_integer(12));
+        assert_eq!(spans[1].asset, 1);
+        assert_eq!(spans[1].start, Seconds::from_integer(15));
     }
 
     #[test]
-    fn no_group_or_one_camera_falls_back_to_none() {
+    fn a_missing_second_camera_or_clip_falls_back_to_none() {
         let mut project = project();
-        project.groups.clear();
-        assert!(plan_angles(&project, &candidate(), Seconds::from_integer(8)).is_empty());
-        project
-            .groups
-            .push(MediaGroup::new(1, "ONE", vec![part(1, 0, 0, 30)]));
-        assert!(plan_angles(&project, &candidate(), Seconds::from_integer(8)).is_empty());
+        project.media.truncate(1);
+        assert!(plan_angles(&project, &candidate(), Seconds::from_integer(4)).is_empty());
+        project.active_sequence_mut().timeline.tracks[0]
+            .segments
+            .clear();
+        assert!(plan_angles(&project, &candidate(), Seconds::from_integer(4)).is_empty());
     }
 }
