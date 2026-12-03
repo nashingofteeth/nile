@@ -193,9 +193,10 @@ picker only when no selection exists or `--no-selection` is passed.
 - With `--angles`, `plan`/`propose` use the base program clip that contains
   the selected window as the sync origin and alternate between the pool's
   cameras every `--angle-hold` seconds (default 8). The window must fit one
-  base clip and its session part; each span maps to that session's program
-  time (off-air camera parts are extrapolated from their own offset) and stays
-  inside its asset. The plan clears the program first, pastes the spans in order and
+  1× base clip. When a media group part exists for the candidate, its session
+  offset pins the eligible cameras (off-air parts are extrapolated from their
+  own offset); a group-less EDL/OTIO project falls back to every pooled camera
+  that covers the window. Each span stays inside its asset. The plan clears the program first, pastes the spans in order and
   records them in `angles`; fewer than two usable cameras keeps the single
   angle. This is the deterministic cut slice; visual angle quality is not
   ported yet.
