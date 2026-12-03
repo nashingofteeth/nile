@@ -703,3 +703,42 @@ fn the_outline_command_parses_the_plain_catalog_note() {
     assert_eq!(ids, expected);
     assert_eq!(outline["items"][0]["demoStyle"], "show");
 }
+
+#[test]
+fn the_steps_command_reports_catalog_steps_without_a_project() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let note = dir.path().join("outline.md");
+    std::fs::write(
+        &note,
+        "Tools & Materials\n- felt types\n\nStitch Library\n- anchor vs knot\n",
+    )
+    .expect("write outline");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["steps", "--note", note.to_str().expect("utf-8")])
+        .output()
+        .expect("spawn course steps");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("steps json");
+    assert_eq!(report[0]["id"], "tools.felt-types");
+    assert_eq!(report[0]["steps"][0]["id"], "compare");
+    assert_eq!(report[0]["steps"][0]["need"], "explained");
+    assert_eq!(report[1]["id"], "stitch.start");
+    assert!(
+        report[1]["scope"]
+            .as_str()
+            .expect("scope")
+            .contains("Threading")
+    );
+
+    let catalog = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["steps"])
+        .output()
+        .expect("spawn course steps");
+    assert!(catalog.status.success());
+    let catalog: serde_json::Value = serde_json::from_slice(&catalog.stdout).expect("steps json");
+    assert_eq!(catalog.as_array().expect("items").len(), 19);
+}

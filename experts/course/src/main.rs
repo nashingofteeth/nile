@@ -17,6 +17,7 @@ usage:
   course [--project DIR] inventory [--switcher-log FILE] [--frames DIR]...
   course [--project DIR] plan      [--switcher-log FILE] [--frames DIR]...
   course outline [--note FILE]
+  course steps   [--note FILE]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
   course [--project DIR] transcript list
   course [--project DIR] transcript get --hash t1-...
@@ -27,6 +28,7 @@ enum Command {
     Inventory(PlanArgs),
     Plan(PlanArgs),
     Outline(OutlineArgs),
+    Steps(OutlineArgs),
     Transcript(TranscriptCommand),
     Help,
 }
@@ -74,17 +76,13 @@ fn run() -> Result<(), CourseError> {
         return Ok(());
     }
     if let Command::Outline(args) = &parsed.command {
-        let outline = match &args.note {
-            Some(path) => {
-                let text = std::fs::read_to_string(path).map_err(|error| CourseError::Io {
-                    path: path.clone(),
-                    detail: error.to_string(),
-                })?;
-                course_expert::parse_outline(&text, Some(&path.display().to_string()))
-            }
-            None => course_expert::catalog_outline(),
-        };
+        let outline = read_outline(args)?;
         print_json(&outline)?;
+        return Ok(());
+    }
+    if let Command::Steps(args) = &parsed.command {
+        let outline = read_outline(args)?;
+        print_json(&course_expert::step_report(&outline))?;
         return Ok(());
     }
     let root = resolve_project_root(parsed.project.as_deref().unwrap_or(Path::new(".")))?;
@@ -95,7 +93,9 @@ fn run() -> Result<(), CourseError> {
             let inventory = build_inventory(&mut nile, &options(args))?;
             print_json(&inventory)?;
         }
-        Command::Outline(_) => unreachable!("outline returns before connecting"),
+        Command::Outline(_) | Command::Steps(_) => {
+            unreachable!("outline/steps return before connecting")
+        }
         Command::Plan(args) => {
             let plan = run_plan(&mut nile, &manifest, &root, &options(args))?;
             println!(
@@ -139,6 +139,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "inventory" => Command::Inventory(plan_args(&words[1..])?),
         "plan" => Command::Plan(plan_args(&words[1..])?),
         "outline" => Command::Outline(outline_args(&words[1..])?),
+        "steps" => Command::Steps(outline_args(&words[1..])?),
         "transcript" => Command::Transcript(transcript_args(&words[1..])?),
         other => return Err(usage(format!("unknown command {other:?}"))),
     };
@@ -181,6 +182,22 @@ fn plan_args(args: &[String]) -> Result<PlanArgs, CourseError> {
         }
     }
     Ok(out)
+}
+
+fn read_outline(args: &OutlineArgs) -> Result<course_expert::Outline, CourseError> {
+    match &args.note {
+        Some(path) => {
+            let text = std::fs::read_to_string(path).map_err(|error| CourseError::Io {
+                path: path.clone(),
+                detail: error.to_string(),
+            })?;
+            Ok(course_expert::parse_outline(
+                &text,
+                Some(&path.display().to_string()),
+            ))
+        }
+        None => Ok(course_expert::catalog_outline()),
+    }
 }
 
 fn outline_args(args: &[String]) -> Result<OutlineArgs, CourseError> {
