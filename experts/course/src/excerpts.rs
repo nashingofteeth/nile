@@ -9,30 +9,43 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::outline::OutlineItem;
 use crate::outline::has_strong_keyword;
 use crate::steps::Step;
 
 /// One transcript hit from the coverage pass.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Hit {
     /// Shoot/group name.
     pub shoot: String,
     /// Absolute source seconds.
     pub start: f64,
     /// Exclusive end, when known.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<f64>,
     /// `demo`, `teach`, `mention`, `flub` or `pickup-signal`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// Model confidence (0..1).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f64>,
     /// Owning outline item, when the hits file is shared across items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
+    /// Model clarity: `clear`, `unclear` or `contradictory`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clarity: Option<String>,
+    /// Verbatim quote supporting the hit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    /// One short model note about the take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Fields the model supplied beyond the known shape (`chunk`, …).
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// One transcript line.

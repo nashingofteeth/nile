@@ -35,6 +35,7 @@ course outline --note outline.md
 course steps   --note outline.md
 course excerpts --note outline.md --transcript segments.json [--hits hits.json] [--item ID]
 course verdicts --item ID --transcript segments.json --verdicts verdicts.json [--note outline.md]
+course classify --item ID --evidence evidence.json [--note outline.md] [--transcript segments.json --verdicts verdicts.json] [--visual visual.json]
 course transcript add --project show --mic 'S1/MIC 1' --words words.json
 course transcript list --project show
 course transcript get  --project show --hash t1-…
@@ -50,6 +51,11 @@ strongest claim per step, normalises excerpt headers, downgrades an ungrounded
 claim to absent, and derives covered/partial/missing/decision plus inserts and
 reasons.
 
+`course classify` runs the first-pass transcript classification from one item's
+evidence (spoken? demonstrated? clear delivery?), applies the step verdicts,
+then folds in a visual verdict and prints the final classification with flags,
+delivery, steps and reasons.
+
 The input shapes are:
 
 ```json
@@ -61,7 +67,9 @@ The input shapes are:
 ```
 
 The transcript is a map of shoot name to timed lines; `hits` is optional and a
-shared file may carry `item` to scope each hit to one outline item.
+shared file may carry `item` to scope each hit to one outline item. Evidence is
+either the per-item object (`{"hits":[...],"signals":[...]}`) or a map under
+`items`/the item id. A visual file is `{"verdict":"live|static|unusable"}`.
 
 `course steps` prints each item's expected steps (`shown`/`explained`, optional
 inserts), scope notes and shooting briefs from the same note. `course excerpts`
