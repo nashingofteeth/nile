@@ -1,8 +1,9 @@
 //! Project-free commands over per-chunk map answers.
 //!
 //! `merge-hits` validates and merges the model's chunk answers; `classify-map`
-//! attaches nearby signals, classifies every item and prints the coverage map.
-//! Both are deterministic and need no nile project.
+//! attaches nearby signals, classifies every item and prints the coverage map;
+//! `verify-plan` chooses the sampling windows for the visual check. All are
+//! deterministic and need no nile project.
 
 use std::path::PathBuf;
 
@@ -21,6 +22,14 @@ pub(crate) struct MergeHitsArgs {
 }
 
 #[derive(Debug)]
+pub(crate) struct VerifyPlanArgs {
+    coverage: PathBuf,
+    durations: Option<PathBuf>,
+    pad: f64,
+    max: usize,
+}
+
+#[derive(Debug)]
 pub(crate) struct ClassifyMapArgs {
     note: Option<PathBuf>,
     shoot: String,
@@ -31,6 +40,67 @@ pub(crate) struct ClassifyMapArgs {
     visuals: Option<PathBuf>,
     transcript: Option<PathBuf>,
     verdicts: Option<PathBuf>,
+}
+
+pub(crate) fn verify_plan_args(args: &[String]) -> Result<VerifyPlanArgs, CourseError> {
+    let mut coverage = None;
+    let mut durations = None;
+    let mut pad = 10.0;
+    let mut max = 2;
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--coverage")? {
+            coverage = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--durations")? {
+            durations = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--pad")? {
+            pad = value
+                .parse()
+                .map_err(|_| usage(format!("--pad expects seconds, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--max")? {
+            max = value
+                .parse()
+                .map_err(|_| usage(format!("--max expects a number, got {value:?}")))?;
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(VerifyPlanArgs {
+        coverage: coverage.ok_or_else(|| usage("verify-plan needs --coverage FILE".into()))?,
+        durations,
+        pad,
+        max,
+    })
+}
+
+pub(crate) fn run_verify_plan(args: &VerifyPlanArgs) -> Result<(), CourseError> {
+    let durations: std::collections::BTreeMap<String, f64> = match &args.durations {
+        Some(path) => serde_json::from_value(read_json(path)?)
+            .map_err(|error| CourseError::json(path, error))?,
+        None => std::collections::BTreeMap::new(),
+    };
+    let value = read_json(&args.coverage)?;
+    let items_value = value.get("items").cloned().unwrap_or(value);
+    let items = items_value.as_object().ok_or_else(|| {
+        CourseError::Invalid("coverage must be a map of item id to coverage item".into())
+    })?;
+    let mut out = serde_json::Map::new();
+    for (id, item) in items {
+        let item: course_expert::WindowItem = serde_json::from_value(item.clone())
+            .map_err(|error| CourseError::json(&args.coverage, error))?;
+        let candidates = course_expert::window_candidates(&item);
+        let windows = course_expert::choose_windows(&candidates, &durations, args.pad, args.max);
+        let signature = course_expert::window_signature(&windows);
+        out.insert(
+            id.clone(),
+            serde_json::json!({
+                "candidates": candidates.len(),
+                "windows": windows,
+                "signature": signature,
+            }),
+        );
+    }
+    print_json(&serde_json::json!({ "items": out }))
 }
 
 fn chunk_number(value: Option<&serde_json::Value>) -> Option<f64> {
