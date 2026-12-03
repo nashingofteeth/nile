@@ -2,7 +2,8 @@
 
 The clip expert turns a show transcript into reviewable social clips. Selection
 is model-driven (`clipgen select`) and falls back to a deterministic run picker
-for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
+for `plan`/`propose`; subject crops and deterministic angle cuts are ported,
+while feedback/cases and parity remain.
 
 ## What it owns
 
@@ -42,9 +43,10 @@ for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
   applied. Without a rate the export fails with the engine's "add a clip
   first".
 - **Compilation**: derive a 9:16 `cover` sequence from the active sequence,
-  delete the base video track (the master sequence ripples the other tracks),
-  paste one clip, add a centre 9:16 crop, and attach one `cam` expectation.
-  Every edit is a catalog `Action`; the expert builds no parallel timeline.
+  clear the base video track (the master sequence ripples the other tracks),
+  then paste one selected clip or one clip per angle span, each with its own
+  9:16 crop, and attach one `cam` expectation to the first. Every edit is a
+  catalog `Action`; the expert builds no parallel timeline.
 - **Delivery** (`clipgen deliver`): apply an intent the human gate already
   approved, submit a preview export job, wait for its report, run
   `annotation.check`, and write `reports/intent-<id>.json` through the

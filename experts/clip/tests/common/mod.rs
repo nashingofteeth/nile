@@ -20,6 +20,14 @@ pub fn show_edl() -> PathBuf {
         .expect("the checked-in show.edl")
 }
 
+/// The checked-in ATEM switcher log.
+pub fn atem_log() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/atem.jsonl")
+        .canonicalize()
+        .expect("the checked-in atem.jsonl")
+}
+
 /// The checked-in transcript fixture.
 pub fn transcript_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/transcript.json")
@@ -62,6 +70,35 @@ impl Show {
     /// The same show with 20 s pool media, for a selection/review loop.
     pub fn new_long() -> Self {
         Self::with_seconds(20)
+    }
+
+    /// A two-part ATEM import, with per-camera media groups.
+    pub fn new_atem() -> Self {
+        let dir = tempfile::tempdir().expect("a temp project");
+        generate_media(dir.path(), 6);
+        for (from, to) in [("cam_a.mp4", "cam_a_02.mp4"), ("cam_b.mp4", "cam_b_02.mp4")] {
+            std::fs::copy(dir.path().join(from), dir.path().join(to))
+                .expect("copy the second-part media");
+        }
+        let log = atem_log();
+        let log = log.to_string_lossy();
+        let out = Command::new(nile_bin())
+            .current_dir(dir.path())
+            .args([
+                "--project",
+                "nile.json",
+                "import-atem",
+                &log,
+                "--media",
+                ".",
+                "--fps",
+                "30",
+                "--force",
+            ])
+            .output()
+            .expect("spawn nile import-atem");
+        assert_ok(&out, "nile import-atem");
+        Self { dir }
     }
 
     fn with_seconds(seconds: u32) -> Self {

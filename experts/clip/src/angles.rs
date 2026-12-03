@@ -11,6 +11,8 @@
 //! keeps each span inside a camera's asset, alternates by asset id, and falls
 //! back to the single selected angle when the program has no second camera.
 
+use std::collections::BTreeSet;
+
 use nle_core::time::rational_ser;
 use nle_core::timeline::{Segment, TrackKind};
 use nle_core::{Project, Seconds};
@@ -35,14 +37,18 @@ pub struct AngleSpan {
 
 /// Plan alternating camera spans for `candidate`, or none when unavailable.
 ///
-/// The candidate must sit inside one base-track clip; that clip supplies the
-/// session origin and therefore every camera's source at the same program
-/// time. A camera is eligible when it has a picture and its media covers the
-/// whole window.
+/// The candidate must sit inside one base-track clip at 1×; that clip and its
+/// media-group part give the session origin. Only cameras with a part in the
+/// same session are eligible, so a later recording part cannot leak in. Span
+/// boundaries are snapped to the sequence frame grid, which keeps every paste
+/// on a frame and prevents split fragments.
 pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> Vec<AngleSpan> {
     if hold <= Seconds::from_integer(0) {
         return Vec::new();
     }
+    let Some(fps) = project.fps else {
+        return Vec::new();
+    };
     let Some(track) = project
         .timeline
         .tracks
@@ -52,78 +58,136 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
         return Vec::new();
     };
     let mut at = Seconds::from_integer(0);
-    let mut mapped = None;
+    let mut base = None;
     for segment in &track.segments {
         if let Segment::Clip(clip) = segment
             && clip.asset == candidate.asset
             && clip.asset_in <= candidate.start
             && candidate.end <= clip.asset_out
         {
-            let timeline_start = at + (candidate.start - clip.asset_in);
-            mapped = Some((timeline_start, at - clip.asset_in));
+            base = Some(clip);
+            break;
         }
         at += segment.duration();
     }
-    let Some((timeline_start, origin)) = mapped else {
+    let Some(base) = base else {
         return Vec::new();
     };
-    let timeline_end = timeline_start + (candidate.end - candidate.start);
-    let source_start = timeline_start - origin;
-    let source_end = timeline_end - origin;
-
-    let cameras: Vec<u32> = project
-        .media
-        .iter()
-        .map(|media| media.id)
-        .filter(|asset| *asset != candidate.asset)
-        .filter(|asset| {
-            project
-                .media
-                .iter()
-                .find(|media| media.id == *asset)
-                .and_then(|media| media.video_size().zip(media.duration()))
-                .is_some_and(|(size, duration)| {
-                    size.0 > 0
-                        && size.1 > 0
-                        && source_start >= Seconds::from_integer(0)
-                        && source_end <= duration
-                })
-        })
-        .collect();
-    if cameras.is_empty() {
+    if base.speed != Seconds::from_integer(1) {
         return Vec::new();
     }
-    let order: Vec<u32> = std::iter::once(candidate.asset).chain(cameras).collect();
+    let Some((origin, candidate_part)) = session_part(project, candidate) else {
+        return Vec::new();
+    };
+    let _ = candidate_part;
+
+    // Every camera with the same session origin is in this part; each part's
+    // own group/file offset maps the program time to its source.
+    let mut parts: Vec<&nle_core::MediaPart> = Vec::new();
+    for group in &project.groups {
+        for part in &group.parts {
+            let Some(part_origin) =
+                nle_core::time::checked_sub(&part.group_start, &part.file_start)
+            else {
+                continue;
+            };
+            if part_origin != origin {
+                continue;
+            }
+            if project
+                .media
+                .iter()
+                .find(|media| media.id == part.asset)
+                .is_some_and(|media| {
+                    media
+                        .video_size()
+                        .is_some_and(|size| size.0 > 0 && size.1 > 0)
+                })
+            {
+                parts.push(part);
+            }
+        }
+    }
+    parts.sort_by_key(|part| part.asset);
+    let assets: BTreeSet<u32> = parts.iter().map(|part| part.asset).collect();
+    if assets.len() < 2 || !assets.contains(&candidate.asset) {
+        return Vec::new();
+    }
+
+    let Some(offset) = nle_core::time::checked_sub(&candidate.start, &candidate_part.file_start)
+    else {
+        return Vec::new();
+    };
+    let group_start = candidate_part.group_start + offset;
+    let group_end = group_start + (candidate.end - candidate.start);
+    let group_start = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&group_start));
+    let group_end = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&group_end));
+    if group_end <= group_start {
+        return Vec::new();
+    }
+
+    let order: Vec<u32> = assets.into_iter().collect();
     let mut spans = Vec::new();
-    let mut cursor = timeline_start;
-    let mut index = 0;
-    while cursor < timeline_end {
-        let end = (cursor + hold).min(timeline_end);
-        let asset = order[index % order.len()];
-        let start = cursor - origin;
-        let end = end - origin;
-        let Some(media) = project.media.iter().find(|media| media.id == asset) else {
-            break;
+    let mut cursor = group_start;
+    let mut index = order
+        .iter()
+        .position(|asset| *asset == candidate.asset)
+        .unwrap_or(0);
+    let asset = |id: u32| project.media.iter().find(|media| media.id == id);
+    while cursor < group_end {
+        let wanted = order[index % order.len()];
+        let Some(media) = asset(wanted) else {
+            return Vec::new();
         };
         let Some(duration) = media.duration() else {
-            break;
+            return Vec::new();
         };
-        if start < Seconds::from_integer(0) || end > duration || end <= start {
-            index += 1;
-            continue;
+        // A part's origin fixes the session offset even when the camera was
+        // off air at this instant; extrapolate its file time from the part.
+        let mut best: Option<(&nle_core::MediaPart, Seconds)> = None;
+        for part in parts.iter().filter(|part| part.asset == wanted) {
+            let Some(start_offset) = nle_core::time::checked_sub(&cursor, &part.group_start) else {
+                continue;
+            };
+            let start = part.file_start + start_offset;
+            if start < Seconds::from_integer(0) || start >= duration {
+                continue;
+            }
+            let max_end = part.group_start + (duration - part.file_start);
+            if max_end <= cursor {
+                continue;
+            }
+            if best.is_none_or(|(_, current)| max_end > current) {
+                best = Some((part, max_end));
+            }
         }
+        let Some((part, max_end)) = best else {
+            return Vec::new();
+        };
+        let end = nle_core::grid_time(
+            Some(&fps),
+            nle_core::secs_f64(&(cursor + hold).min(group_end).min(max_end)),
+        );
+        if end <= cursor {
+            return Vec::new();
+        }
+        let Some(start_offset) = nle_core::time::checked_sub(&cursor, &part.group_start) else {
+            return Vec::new();
+        };
+        let start = part.file_start + start_offset;
+        let end_source = start + (end - cursor);
         let asset_name = media
             .path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| format!("asset {asset}"));
+            .unwrap_or_else(|| format!("asset {wanted}"));
         spans.push(AngleSpan {
-            asset,
+            asset: wanted,
             asset_name,
             start,
-            end,
+            end: end_source,
         });
-        cursor += end - start;
+        cursor = end;
         index += 1;
     }
     if spans.len() < 2 {
@@ -132,12 +196,33 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
     spans
 }
 
+/// The group/part that contains the candidate's source window.
+fn session_part<'a>(
+    project: &'a Project,
+    candidate: &Candidate,
+) -> Option<(Seconds, &'a nle_core::MediaPart)> {
+    for group in &project.groups {
+        for part in &group.parts {
+            if part.asset != candidate.asset {
+                continue;
+            }
+            if part.file_start <= candidate.start
+                && part.file_end().is_some_and(|end| candidate.end <= end)
+            {
+                let origin = nle_core::time::checked_sub(&part.group_start, &part.file_start)?;
+                return Some((origin, part));
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use nle_core::media::{RawFormat, RawProbe, RawStream};
     use nle_core::timeline::Clip;
-    use nle_core::{Asset, Project};
+    use nle_core::{Asset, MediaGroup, MediaPart, Project};
 
     fn asset(id: u32, name: &str, seconds: u32) -> Asset {
         Asset {
@@ -160,10 +245,26 @@ mod tests {
         }
     }
 
-    fn project() -> Project {
+    fn part(asset: u32, group: i64, file: i64, duration: i64) -> MediaPart {
+        MediaPart {
+            asset,
+            group_start: Seconds::from_integer(group),
+            file_start: Seconds::from_integer(file),
+            duration: Seconds::from_integer(duration),
+        }
+    }
+
+    fn fixture() -> Project {
         let mut project = Project::new();
+        project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
         project.media.push(asset(1, "cam_a.mp4", 60));
         project.media.push(asset(2, "cam_b.mp4", 60));
+        project
+            .groups
+            .push(MediaGroup::new(1, "CAM 1", vec![part(1, 0, 0, 60)]));
+        project
+            .groups
+            .push(MediaGroup::new(2, "CAM 2", vec![part(2, 0, 0, 60)]));
         project
             .active_sequence_mut()
             .timeline
@@ -193,12 +294,8 @@ mod tests {
     }
 
     #[test]
-    fn two_cameras_alternate_every_hold_through_the_program_origin() {
-        let project = project();
-        assert!(project.media[1].video_size().is_some());
-        assert_eq!(project.media[1].duration(), Some(Seconds::from_integer(60)));
-        assert_eq!(project.timeline.tracks[0].segments.len(), 1);
-        let spans = plan_angles(&project, &candidate(), Seconds::from_integer(4));
+    fn two_cameras_alternate_every_hold_through_the_session_part() {
+        let spans = plan_angles(&fixture(), &candidate(), Seconds::from_integer(4));
         assert_eq!(spans.len(), 3, "{spans:?}");
         assert_eq!(spans[0].asset, 1);
         assert_eq!(spans[0].start, Seconds::from_integer(2));
@@ -212,36 +309,79 @@ mod tests {
     }
 
     #[test]
-    fn a_second_program_cut_supplies_the_same_origin() {
-        let mut project = project();
+    fn the_program_cut_supplies_the_session_origin() {
+        let mut project = fixture();
         project.active_sequence_mut().timeline.tracks[0]
             .segments
             .push(Segment::Clip(Clip::new(
                 2,
                 2,
-                Seconds::from_integer(10),
                 Seconds::from_integer(20),
+                Seconds::from_integer(30),
             )));
         let mut candidate = candidate();
         candidate.asset = 2;
-        candidate.start = Seconds::from_integer(12);
-        candidate.end = Seconds::from_integer(18);
+        candidate.start = Seconds::from_integer(22);
+        candidate.end = Seconds::from_integer(28);
         let spans = plan_angles(&project, &candidate, Seconds::from_integer(3));
         assert_eq!(spans.len(), 2, "{spans:?}");
         assert_eq!(spans[0].asset, 2);
-        assert_eq!(spans[0].start, Seconds::from_integer(12));
+        assert_eq!(spans[0].start, Seconds::from_integer(22));
         assert_eq!(spans[1].asset, 1);
-        assert_eq!(spans[1].start, Seconds::from_integer(15));
+        assert_eq!(spans[1].start, Seconds::from_integer(25));
     }
 
     #[test]
-    fn a_missing_second_camera_or_clip_falls_back_to_none() {
-        let mut project = project();
-        project.media.truncate(1);
+    fn only_the_same_session_part_is_eligible() {
+        let mut project = fixture();
+        project.media.push(asset(3, "cam_a_02.mp4", 60));
+        project.media.push(asset(4, "cam_b_02.mp4", 60));
+        project
+            .groups
+            .push(MediaGroup::new(3, "CAM 1 part 2", vec![part(3, 20, 0, 60)]));
+        project
+            .groups
+            .push(MediaGroup::new(4, "CAM 2 part 2", vec![part(4, 20, 0, 60)]));
+        let spans = plan_angles(&project, &candidate(), Seconds::from_integer(4));
+        assert!(
+            spans.iter().all(|span| span.asset == 1 || span.asset == 2),
+            "a later part must not leak into an earlier program window: {spans:?}"
+        );
+    }
+
+    #[test]
+    fn a_missing_second_camera_a_cut_or_a_retime_falls_back_to_none() {
+        let mut project = fixture();
+        project.groups.truncate(1);
         assert!(plan_angles(&project, &candidate(), Seconds::from_integer(4)).is_empty());
+
+        let mut project = fixture();
         project.active_sequence_mut().timeline.tracks[0]
             .segments
             .clear();
         assert!(plan_angles(&project, &candidate(), Seconds::from_integer(4)).is_empty());
+
+        let mut project = fixture();
+        if let Segment::Clip(clip) =
+            &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
+        {
+            clip.speed = Seconds::from_integer(2);
+        }
+        assert!(plan_angles(&project, &candidate(), Seconds::from_integer(4)).is_empty());
+    }
+
+    #[test]
+    fn spans_land_on_the_sequence_frame_grid() {
+        let project = fixture();
+        let spans = plan_angles(&project, &candidate(), Seconds::new(14, 100));
+        let fps = project.fps.expect("fps");
+        assert!(!spans.is_empty());
+        for span in spans {
+            let frames = nle_core::secs_f64(&(span.end - span.start)) * nle_core::secs_f64(&fps);
+            assert!(
+                (frames - frames.round()).abs() < 1e-9,
+                "span is not frame-aligned: {frames}"
+            );
+        }
     }
 }

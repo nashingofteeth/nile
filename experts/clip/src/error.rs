@@ -20,6 +20,9 @@ pub enum Error {
     /// The project's id allocator or timeline refused the plan.
     #[error(transparent)]
     Project(#[from] ProjectError),
+    /// A local simulation of the program delete was refused.
+    #[error(transparent)]
+    Edit(#[from] nle_core::EditError),
     /// A fixture or report JSON document did not parse.
     #[error("parsing {path}: {detail}")]
     Json {
