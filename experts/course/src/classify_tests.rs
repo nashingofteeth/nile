@@ -21,6 +21,7 @@ fn hit(kind: &str) -> Hit {
         clarity: Some("clear".into()),
         quote: Some("the felt edge".into()),
         note: None,
+        extra: BTreeMap::new(),
     }
 }
 
@@ -159,6 +160,66 @@ fn notes_about_missing_steps_make_it_partial() {
 }
 
 #[test]
+fn a_no_clause_after_a_multibyte_char_does_not_panic() {
+    let cls = classify_transcript(
+        &item("skills.template"),
+        &evidence(vec![with_note(
+            hit("demo"),
+            "there is no “appliqué” edge here",
+        )]),
+    );
+    assert_eq!(cls.status, ItemStatus::Covered);
+}
+
+#[test]
+fn a_chunky_note_is_not_chunk_scoped() {
+    let cls = classify_transcript(
+        &item("skills.template"),
+        &evidence(vec![with_note(hit("demo"), "chunky felt is not shown")]),
+    );
+    assert_eq!(cls.status, ItemStatus::Partial);
+}
+
+#[test]
+fn the_no_shown_window_matches_the_reference() {
+    let at_limit = format!("no {}shown", "x".repeat(80));
+    assert_eq!(
+        classify_transcript(
+            &item("skills.template"),
+            &evidence(vec![with_note(hit("demo"), &at_limit)]),
+        )
+        .status,
+        ItemStatus::Partial
+    );
+    let over_limit = format!("no {}shown", "x".repeat(81));
+    assert_eq!(
+        classify_transcript(
+            &item("skills.template"),
+            &evidence(vec![with_note(hit("demo"), &over_limit)]),
+        )
+        .status,
+        ItemStatus::Covered
+    );
+}
+
+#[test]
+fn classification_hits_keep_the_evidence_shape() {
+    let value = serde_json::json!({
+        "hits": [{
+            "shoot": "s1", "start": 100.0, "kind": "teach",
+            "confidence": 0.8, "chunk": 3
+        }]
+    });
+    let evidence: Evidence = serde_json::from_value(value).expect("evidence");
+    let cls = classify_transcript(&item("skills.template"), &evidence);
+    let value = serde_json::to_value(&cls).expect("classification");
+    assert_eq!(value["hits"][0]["chunk"], 3);
+    assert!(value["hits"][0].get("note").is_none(), "{value}");
+    assert!(value["hits"][0].get("clarity").is_none(), "{value}");
+    assert!(value["hits"][0].get("end").is_none(), "{value}");
+}
+
+#[test]
 fn a_chunk_scoped_note_does_not_mark_the_item_partial() {
     let cls = classify_transcript(
         &item("skills.template"),
@@ -192,6 +253,7 @@ fn a_missing_step_signal_about_another_topic_is_ignored() {
         end: Some(12.0),
         quote: Some("For the anchor method, I have my needle threaded here.".into()),
         confidence: Some(0.9),
+        extra: BTreeMap::new(),
     });
     let cls = classify_transcript(&item("tools.floss"), &ev);
     assert_eq!(cls.status, ItemStatus::Covered);

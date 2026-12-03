@@ -117,3 +117,65 @@ fn classify_needs_transcript_with_verdicts() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn unusable_visual_survives_the_step_pass() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let note = dir.path().join("outline.md");
+    std::fs::write(&note, "Skills\n- freezer paper template\n").expect("note");
+    let transcript = dir.path().join("transcript.json");
+    std::fs::write(
+        &transcript,
+        r#"{"s1":[{"start":100.0,"end":105.0,"text":"Now I am going to iron the freezer paper onto the felt."}]}"#,
+    )
+    .expect("transcript");
+    let evidence = dir.path().join("evidence.json");
+    std::fs::write(
+        &evidence,
+        r#"{"hits":[{"shoot":"s1","start":100.0,"end":105.0,"kind":"demo","confidence":0.9,"clarity":"clear"}]}"#,
+    )
+    .expect("evidence");
+    let verdicts = dir.path().join("verdicts.json");
+    std::fs::write(
+        &verdicts,
+        r#"{"steps":[{"step":"freezer","status":"shown","shoot":"s1","start":100,"quote":"iron the freezer paper onto the felt"}]}"#,
+    )
+    .expect("verdicts");
+    let visual = dir.path().join("visual.json");
+    std::fs::write(&visual, r#"{"verdict":"unusable"}"#).expect("visual");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "classify",
+            "--note",
+            note.to_str().expect("utf-8"),
+            "--item",
+            "skills.template",
+            "--evidence",
+            evidence.to_str().expect("utf-8"),
+            "--transcript",
+            transcript.to_str().expect("utf-8"),
+            "--verdicts",
+            verdicts.to_str().expect("utf-8"),
+            "--visual",
+            visual.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn course classify");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["classification"]["status"], "unusable");
+    assert!(
+        report["classification"]["reasons"]
+            .as_array()
+            .expect("reasons")
+            .iter()
+            .any(|reason| reason
+                .as_str()
+                .expect("reason")
+                .contains("black on the work cams"))
+    );
+}

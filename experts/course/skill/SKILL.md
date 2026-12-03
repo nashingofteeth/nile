@@ -52,9 +52,9 @@ claim to absent, and derives covered/partial/missing/decision plus inserts and
 reasons.
 
 `course classify` runs the first-pass transcript classification from one item's
-evidence (spoken? demonstrated? clear delivery?), optionally folds in a visual
-verdict, then applies the step verdicts and prints the final classification
-with flags, delivery, steps and reasons.
+evidence (spoken? demonstrated? clear delivery?), applies the step verdicts,
+then folds in a visual verdict and prints the final classification with flags,
+delivery, steps and reasons.
 
 The input shapes are:
 

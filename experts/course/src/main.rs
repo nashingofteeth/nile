@@ -377,17 +377,17 @@ fn run_classify(args: &ClassifyArgs) -> Result<(), CourseError> {
     let evidence: course_expert::Evidence = serde_json::from_value(candidate)
         .map_err(|error| CourseError::json(&args.evidence, error))?;
     let mut classification = course_expert::classify_transcript(item, &evidence);
-    if let Some(path) = &args.visual {
-        let visual: course_expert::Visual = serde_json::from_value(read_json(path)?)
-            .map_err(|error| CourseError::json(path, error))?;
-        classification = course_expert::apply_visual(classification, Some(visual));
-    }
     if let (Some(transcript), Some(verdicts)) = (&args.transcript, &args.verdicts) {
         let transcript = read_transcript(transcript)?;
         let raw = read_verdicts(verdicts)?;
         let steps = course_expert::steps_for(item);
         let sanitized = course_expert::sanitize_steps(&raw, &steps, &transcript);
         classification = course_expert::apply_steps(classification, &sanitized);
+    }
+    if let Some(path) = &args.visual {
+        let visual: course_expert::Visual = serde_json::from_value(read_json(path)?)
+            .map_err(|error| CourseError::json(path, error))?;
+        classification = course_expert::apply_visual(classification, Some(visual));
     }
     print_json(&serde_json::json!({
         "item": item.id,

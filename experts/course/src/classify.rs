@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::excerpts::Hit;
 use crate::outline::{self, OutlineItem};
@@ -83,20 +84,23 @@ pub struct Signal {
     #[serde(rename = "type", default)]
     pub kind: String,
     /// Shoot/group name.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shoot: Option<String>,
     /// Absolute source start.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<f64>,
     /// Absolute source end.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<f64>,
     /// Verbatim quote.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
     /// Model confidence (0..1).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f64>,
+    /// Fields the model supplied beyond the known shape.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Transcript evidence for one item.
@@ -118,19 +122,19 @@ pub struct Evidence {
 #[serde(rename_all = "camelCase")]
 pub struct Flub {
     /// Shoot/group name.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shoot: Option<String>,
     /// Absolute source start.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<f64>,
     /// Absolute source end.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<f64>,
     /// Verbatim quote.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
     /// Model note.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
 
@@ -139,16 +143,16 @@ pub struct Flub {
 #[serde(rename_all = "camelCase")]
 pub struct UnclearTeach {
     /// Shoot/group name.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shoot: Option<String>,
     /// Absolute source start.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<f64>,
     /// Absolute source end.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<f64>,
     /// Verbatim quote.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
 }
 
@@ -186,6 +190,9 @@ pub struct Visual {
     /// Share of samples that are black.
     #[serde(default)]
     pub black_share: Option<f64>,
+    /// Sampling detail the model/sidecar supplied.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// One item's classification.
@@ -319,7 +326,7 @@ pub fn classify_transcript(item: &OutlineItem, evidence: &Evidence) -> Classific
         .split(['.', ';'])
         .map(str::trim)
         .filter(|note| !note.is_empty())
-        .filter(|note| !note.to_lowercase().contains("chunk"))
+        .filter(|note| !contains_word(&note.to_lowercase(), "chunk"))
         .filter(|note| {
             let note = note.to_lowercase();
             !note.contains("at this point") && !note.contains("at this stage")
@@ -591,13 +598,33 @@ fn missing_step_note(note: &str) -> bool {
     let mut rest = note.as_str();
     while let Some(index) = rest.find("no ") {
         let tail = &rest[index + 3..];
-        let window: String = tail.chars().take(80).collect();
+        // `no .{0,80}shown` allows `shown` to start at offset 80; take the
+        // five characters of `shown` after that window too.
+        let window: String = tail.chars().take(85).collect();
         if window.contains("shown") {
             return true;
         }
-        rest = &tail[1.min(tail.len())..];
+        let advance = tail
+            .chars()
+            .next()
+            .map(char::len_utf8)
+            .unwrap_or_else(|| tail.len());
+        rest = &tail[advance..];
     }
     false
+}
+
+/// ASCII word-boundary match, like the reference `\bchunk\b`.
+fn contains_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(index, matched)| {
+        let before = text[..index].chars().next_back();
+        let after = text[index + matched.len()..].chars().next();
+        !before.is_some_and(is_word) && !after.is_some_and(is_word)
+    })
+}
+
+fn is_word(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
 }
 
 fn fumbled_note(note: &str) -> bool {
