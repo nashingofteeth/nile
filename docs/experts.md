@@ -211,6 +211,19 @@ picker only when no selection exists or `--no-selection` is passed.
 
 The crop/angle planners, CV and case feedback are the next clip slices.
 
+## Clip feedback cases
+
+`clipgen feedback` turns note/marker annotations on the active sequence (or
+`--sequence`) into cases under the expert workspace's `cases/`. It infers a
+category (`sync`, `audio`, `exposure`, `angle`, `crop`, `timing`, `other`),
+records the annotation id, time, text and resolved state, and matches the same
+sequence/category within 250 ms to the existing case, so re-flagging one moment
+reopens it instead of creating twins. A resolved annotation moves an
+annotation-owned case to `addressed`; a human `dismissed` case is never
+overwritten. Expectation annotations are checks, not feedback, and are skipped.
+Correction ops and the re-render loop are not ported yet; this is the
+deterministic annotation path, not clipgen's mpv flag watcher.
+
 ## Clip preflight
 
 `clip` derives a 9:16 sequence from a source sequence, so that source needs a
