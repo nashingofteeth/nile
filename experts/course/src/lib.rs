@@ -18,6 +18,7 @@ pub mod plan;
 pub mod steps;
 pub mod switcher;
 pub mod transcript;
+pub mod verdicts;
 
 pub use error::CourseError;
 pub use excerpts::{
@@ -39,6 +40,10 @@ pub use steps::{
     report as step_report, scope_for, steps_for,
 };
 pub use transcript::{add_transcript, resolve_mic_asset};
+pub use verdicts::{
+    RawVerdict, StepClassification, StepCoverage, StepStatus, Verdict, classify_steps,
+    sanitize_steps, step_met,
+};
 
 /// The manifest embedded beside the crate; validated before the CLI starts.
 pub fn manifest() -> Result<nle_expert_kit::Manifest, CourseError> {
