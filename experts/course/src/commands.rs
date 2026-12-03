@@ -86,6 +86,7 @@ pub(crate) fn run_note(args: &NoteArgs) -> Result<(), CourseError> {
     };
     let generated = std::fs::read_to_string(&args.generated)
         .map_err(|error| CourseError::io(&args.generated, error))?;
+    let generated = course_expert::strip_title(&generated);
     let merged = course_expert::merge_note(&existing, &generated, &args.begin, &args.end);
     print_json(&merged)
 }
