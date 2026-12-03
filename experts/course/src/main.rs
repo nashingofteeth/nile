@@ -29,7 +29,7 @@ usage:
   course classify --item ID --evidence FILE [--note FILE] [--transcript FILE --verdicts FILE] [--visual FILE]
   course map-prompts --shoot NAME --transcript FILE [--note FILE] [--max-chars N] [--overlap N]
   course merge-hits --shoot NAME --answers FILE [--note FILE] [--duration N] [--cap N] [--signal-cap N]
-  course classify-map --shoot NAME --answers FILE [--note FILE] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE]
+  course classify-map --shoot NAME --answers FILE [--note FILE] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript FILE --verdicts FILE]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
   course [--project DIR] transcript list
   course [--project DIR] transcript get --hash t1-...
@@ -502,7 +502,7 @@ fn run_classify(args: &ClassifyArgs) -> Result<(), CourseError> {
     }))
 }
 
-fn read_transcript(
+pub(crate) fn read_transcript(
     path: &Path,
 ) -> Result<std::collections::BTreeMap<String, Vec<course_expert::TranscriptLine>>, CourseError> {
     serde_json::from_value(read_json(path)?).map_err(|error| CourseError::json(path, error))
