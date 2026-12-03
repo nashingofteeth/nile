@@ -42,7 +42,19 @@ course transcript get  --project show --hash t1-…
 `course outline` parses the three-section course note into the canonical
 19-item catalog (5 tools, 10 stitches, 4 skills), keeping bullet order and
 labelling extra bullets as `tools.extra-N`/`stitch.extra-N`/`skills.extra-N`.
-Without `--note` it prints the catalog. It needs no project.
+Without `--note` it prints the catalog. It needs no project. The input shapes are:
+
+```json
+{"S1":[{"start":100.0,"end":105.0,"text":"Now I iron the freezer paper."}]}
+```
+
+```json
+[{"shoot":"S1","start":100.0,"end":105.0,"kind":"demo","confidence":0.9,"item":"skills.template"}]
+```
+
+The transcript is a map of shoot name to timed lines; `hits` is optional and a
+shared file may carry `item` to scope each hit to one outline item.
+
 `course steps` prints each item's expected steps (`shown`/`explained`, optional
 inserts), scope notes and shooting briefs from the same note. `course excerpts`
 builds bounded transcript excerpts around the strongest hits plus step-keyword
