@@ -2,7 +2,7 @@
 //!
 //! The model is a candidate generator: every hit must name a known item,
 //! carry a real quote and plausible absolute times inside its chunk. Hits that
-//! overlap for one item (the chunker's look-back) are deduped by confidence and
+//! overlap for one item (the chunker's look-back) are deduped by hit rank and
 //! capped by relevance, then presented chronologically. Signals are deduped
 //! across overlapping chunks.
 
@@ -39,7 +39,7 @@ pub struct MappedHit {
     /// Shoot/group name.
     pub shoot: String,
     /// Chunk that produced the hit.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub chunk: Option<usize>,
     /// Absolute start seconds (2 decimals).
     pub start: f64,
@@ -52,7 +52,7 @@ pub struct MappedHit {
     /// `teach`, `demo`, `mention`, `flub` or `pickup-signal`.
     pub kind: String,
     /// `clear`, `unclear` or `contradictory`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub clarity: Option<String>,
     /// One short note.
     pub note: String,
@@ -71,7 +71,7 @@ pub struct MappedSignal {
     /// Shoot/group name.
     pub shoot: String,
     /// Chunk that produced the signal.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub chunk: Option<usize>,
     /// Absolute start seconds (2 decimals).
     pub start: f64,
@@ -168,16 +168,17 @@ pub fn sanitize_hits(
         if quote.is_empty() {
             continue;
         }
-        let quote = truncate_utf16(&quote, 400);
         let note = truncate_utf16(text(hit.get("note")).trim(), 500);
         let strong: Vec<String> = strong_keywords(item)
             .iter()
             .map(|keyword| (*keyword).to_string())
             .collect();
+        // Ground against the full quote, then truncate the stored copy.
         if !strong.is_empty() && !has_strong_keyword(&format!("{quote} {note}"), &strong) {
             stats.lexical += 1;
             continue;
         }
+        let quote = truncate_utf16(&quote, 400);
         let kind_raw = text(hit.get("kind")).to_lowercase();
         let default_kind = if kind_raw.is_empty() {
             "teach"
@@ -410,7 +411,7 @@ fn number(value: Option<&Value>) -> Option<f64> {
             if text.is_empty() {
                 Some(0.0)
             } else {
-                text.parse().ok()
+                text.parse::<f64>().ok().filter(|value| value.is_finite())
             }
         }
         Value::Bool(flag) => Some(if *flag { 1.0 } else { 0.0 }),

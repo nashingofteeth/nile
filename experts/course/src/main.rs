@@ -427,7 +427,7 @@ fn merge_hits_args(args: &[String]) -> Result<MergeHitsArgs, CourseError> {
     let mut shoot = None;
     let mut answers = None;
     let mut duration = None;
-    let mut cap = 6;
+    let mut cap = 8;
     let mut signal_cap = 300;
     let mut index = 0;
     while index < args.len() {
@@ -465,6 +465,23 @@ fn merge_hits_args(args: &[String]) -> Result<MergeHitsArgs, CourseError> {
     })
 }
 
+fn chunk_number(value: Option<&serde_json::Value>) -> Option<f64> {
+    match value? {
+        serde_json::Value::Number(number) => number.as_f64().filter(|value| value.is_finite()),
+        serde_json::Value::String(text) => text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite()),
+        _ => None,
+    }
+}
+
+fn integer(value: Option<&serde_json::Value>) -> Option<u64> {
+    let value = chunk_number(value)?;
+    (value >= 0.0 && value.fract() == 0.0 && value <= u64::MAX as f64).then_some(value as u64)
+}
+
 fn run_merge_hits(args: &MergeHitsArgs) -> Result<(), CourseError> {
     let note = load_outline(args.note.as_deref())?;
     let value = read_json(&args.answers)?;
@@ -472,28 +489,53 @@ fn run_merge_hits(args: &MergeHitsArgs) -> Result<(), CourseError> {
         serde_json::Value::Array(items) => items.clone(),
         serde_json::Value::Object(map) => match map.get("answers") {
             Some(serde_json::Value::Array(items)) => items.clone(),
-            _ if map.contains_key("answer") || map.contains_key("chunk") => vec![value.clone()],
-            _ => vec![value.clone()],
+            Some(_) => {
+                return Err(CourseError::Invalid("answers must be a JSON array".into()));
+            }
+            None if map.contains_key("answer")
+                || map.contains_key("hits")
+                || map.contains_key("signals") =>
+            {
+                vec![value.clone()]
+            }
+            None => {
+                return Err(CourseError::Invalid(
+                    "answers must be an array or a raw answer object".into(),
+                ));
+            }
         },
-        _ => Vec::new(),
+        _ => {
+            return Err(CourseError::Invalid(
+                "answers must be a JSON array or object".into(),
+            ));
+        }
     };
     let mut hits = Vec::new();
     let mut signals = Vec::new();
     let mut stats = course_expert::SanitizeStats::default();
-    for entry in entries {
-        let chunk = entry.get("chunk").and_then(|chunk| {
-            let start = chunk.get("start").and_then(serde_json::Value::as_f64)?;
-            let end = chunk.get("end").and_then(serde_json::Value::as_f64)?;
-            Some(course_expert::ChunkRef {
-                index: chunk
-                    .get("index")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0) as usize,
-                start,
-                end,
-            })
-        });
-        let answer = entry.get("answer").unwrap_or(&entry);
+    for (number, entry) in entries.iter().enumerate() {
+        let chunk = match entry.get("chunk") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::Object(chunk)) => Some(course_expert::ChunkRef {
+                index: integer(chunk.get("index")).ok_or_else(|| {
+                    CourseError::Invalid(format!(
+                        "answer {number}: chunk needs a non-negative integer index"
+                    ))
+                })? as usize,
+                start: chunk_number(chunk.get("start")).ok_or_else(|| {
+                    CourseError::Invalid(format!("answer {number}: chunk needs a numeric start"))
+                })?,
+                end: chunk_number(chunk.get("end")).ok_or_else(|| {
+                    CourseError::Invalid(format!("answer {number}: chunk needs a numeric end"))
+                })?,
+            }),
+            _ => {
+                return Err(CourseError::Invalid(format!(
+                    "answer {number}: chunk must be an object"
+                )));
+            }
+        };
+        let answer = entry.get("answer").unwrap_or(entry);
         hits.extend(course_expert::sanitize_hits(
             answer,
             &note.items,
