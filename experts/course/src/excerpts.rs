@@ -33,6 +33,15 @@ pub struct Hit {
     /// Owning outline item, when the hits file is shared across items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
+    /// Model clarity: `clear`, `unclear` or `contradictory`.
+    #[serde(default)]
+    pub clarity: Option<String>,
+    /// Verbatim quote supporting the hit.
+    #[serde(default)]
+    pub quote: Option<String>,
+    /// One short model note about the take.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// One transcript line.
