@@ -14,6 +14,7 @@
 
 #![warn(missing_docs)]
 
+mod angles;
 mod candidate;
 mod crop;
 mod crop_plan;
@@ -21,6 +22,7 @@ mod deliver;
 mod error;
 mod miner;
 mod plan;
+mod plan_build;
 mod preflight;
 mod review;
 mod seed;
@@ -29,6 +31,7 @@ mod selection;
 mod source;
 mod transcript;
 
+pub use angles::{AngleSpan, group_for, plan_angles};
 pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
 pub use crop::{CropChoice, CropWindow, Face, crop_keys, pick_crop_x};
 pub use crop_plan::CropProvenance;

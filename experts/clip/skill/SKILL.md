@@ -26,6 +26,9 @@ for `plan`/`propose`; crop, angle, feedback and parity are not ported yet.
   fresh `subject_boxes` product for this asset, votes per half second and
   emits smoothstep keyed pans clamped to the window and frame grid; no faces
   keep the centre. Wrong-kind/asset/stale products are refused.
+- **Angles**: `--angles` uses the media group clock to alternate cameras every
+  `--angle-hold` seconds, splitting at part boundaries; no group or one camera
+  keeps the single selected angle.
 - **Preflight**: the sequence the intent reads must already have a frame rate
   for export, from a base clip added with `nile add` (or an import), a pool
   paste of a video clip (the engine adopts the inserted clip's asset rate), or

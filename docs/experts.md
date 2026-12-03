@@ -190,6 +190,12 @@ picker only when no selection exists or `--no-selection` is passed.
   multi-person spread keeps the centre. Keys use smoothstep, stay in frame and
   are aligned to the sequence frame grid; the plan records the product hash
   and key count in `crop`. Vertical reframing is not ported yet.
+- With `--angles`, `plan`/`propose` map the selected window through its media
+  group and alternate between the group's cameras every `--angle-hold` seconds
+  (default 8), splitting at part boundaries and never leaving a camera's
+  source. The plan pastes the spans in order and records them in `angles`; a
+  group with fewer than two cameras keeps the single angle. This is the
+  deterministic cut slice; visual angle quality is not ported yet.
 - The selection records the pooled asset id/name, its duration, byte length
   and file mtime, and the transcript's content address. `plan`/`propose` take
   the first single-span clip and refuse a selection whose media metadata or
