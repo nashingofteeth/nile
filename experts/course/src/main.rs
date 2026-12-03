@@ -19,6 +19,7 @@ usage:
   course outline [--note FILE]
   course steps   [--note FILE]
   course excerpts --transcript FILE [--note FILE] [--hits FILE] [--item ID] [--max-chars N]
+  course verdicts --item ID --transcript FILE --verdicts FILE [--note FILE]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
   course [--project DIR] transcript list
   course [--project DIR] transcript get --hash t1-...
@@ -31,6 +32,7 @@ enum Command {
     Outline(OutlineArgs),
     Steps(OutlineArgs),
     Excerpts(ExcerptArgs),
+    Verdicts(VerdictArgs),
     Transcript(TranscriptCommand),
     Help,
 }
@@ -38,6 +40,14 @@ enum Command {
 #[derive(Debug, Default)]
 struct OutlineArgs {
     note: Option<PathBuf>,
+}
+
+#[derive(Debug)]
+struct VerdictArgs {
+    note: Option<PathBuf>,
+    item: String,
+    transcript: PathBuf,
+    verdicts: PathBuf,
 }
 
 #[derive(Debug)]
@@ -100,6 +110,10 @@ fn run() -> Result<(), CourseError> {
         run_excerpts(args)?;
         return Ok(());
     }
+    if let Command::Verdicts(args) = &parsed.command {
+        run_verdicts(args)?;
+        return Ok(());
+    }
     let root = resolve_project_root(parsed.project.as_deref().unwrap_or(Path::new(".")))?;
     let manifest = course_expert::manifest()?;
     let mut nile = ProtocolNile::spawn(&root, &manifest)?;
@@ -108,8 +122,8 @@ fn run() -> Result<(), CourseError> {
             let inventory = build_inventory(&mut nile, &options(args))?;
             print_json(&inventory)?;
         }
-        Command::Outline(_) | Command::Steps(_) | Command::Excerpts(_) => {
-            unreachable!("outline/steps/excerpts return before connecting")
+        Command::Outline(_) | Command::Steps(_) | Command::Excerpts(_) | Command::Verdicts(_) => {
+            unreachable!("outline/steps/excerpts/verdicts return before connecting")
         }
         Command::Plan(args) => {
             let plan = run_plan(&mut nile, &manifest, &root, &options(args))?;
@@ -156,6 +170,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "outline" => Command::Outline(outline_args(&words[1..])?),
         "steps" => Command::Steps(outline_args(&words[1..])?),
         "excerpts" => Command::Excerpts(excerpt_args(&words[1..])?),
+        "verdicts" => Command::Verdicts(verdict_args(&words[1..])?),
         "transcript" => Command::Transcript(transcript_args(&words[1..])?),
         other => return Err(usage(format!("unknown command {other:?}"))),
     };
@@ -245,6 +260,73 @@ fn excerpt_args(args: &[String]) -> Result<ExcerptArgs, CourseError> {
     }
     out.transcript = transcript.ok_or_else(|| usage("excerpts needs --transcript FILE".into()))?;
     Ok(out)
+}
+
+fn verdict_args(args: &[String]) -> Result<VerdictArgs, CourseError> {
+    let mut note = None;
+    let mut item = None;
+    let mut transcript = None;
+    let mut verdicts = None;
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--note")? {
+            note = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--item")? {
+            item = Some(value);
+        } else if let Some(value) = take(args, &mut index, "--transcript")? {
+            transcript = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--verdicts")? {
+            verdicts = Some(PathBuf::from(value));
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(VerdictArgs {
+        note,
+        item: item.ok_or_else(|| usage("verdicts needs --item ID".into()))?,
+        transcript: transcript.ok_or_else(|| usage("verdicts needs --transcript FILE".into()))?,
+        verdicts: verdicts.ok_or_else(|| usage("verdicts needs --verdicts FILE".into()))?,
+    })
+}
+
+fn run_verdicts(args: &VerdictArgs) -> Result<(), CourseError> {
+    let note = match &args.note {
+        Some(path) => {
+            let text =
+                std::fs::read_to_string(path).map_err(|error| CourseError::io(path, error))?;
+            course_expert::parse_outline(&text, Some(&path.display().to_string()))
+        }
+        None => course_expert::catalog_outline(),
+    };
+    let item = note
+        .items
+        .iter()
+        .find(|item| item.id == args.item)
+        .ok_or_else(|| CourseError::Invalid(format!("outline item {:?} not found", args.item)))?;
+    let transcript: std::collections::BTreeMap<String, Vec<course_expert::TranscriptLine>> = {
+        let text = std::fs::read_to_string(&args.transcript)
+            .map_err(|error| CourseError::io(&args.transcript, error))?;
+        serde_json::from_str(&text).map_err(|error| CourseError::json(&args.transcript, error))?
+    };
+    let value: serde_json::Value = {
+        let text = std::fs::read_to_string(&args.verdicts)
+            .map_err(|error| CourseError::io(&args.verdicts, error))?;
+        serde_json::from_str(&text).map_err(|error| CourseError::json(&args.verdicts, error))?
+    };
+    let raw: Vec<course_expert::RawVerdict> = if value.is_array() {
+        serde_json::from_value(value).map_err(|error| CourseError::json(&args.verdicts, error))?
+    } else {
+        serde_json::from_value(value.get("steps").cloned().unwrap_or_default())
+            .map_err(|error| CourseError::json(&args.verdicts, error))?
+    };
+    let steps = course_expert::steps_for(item);
+    let verdicts = course_expert::sanitize_steps(&raw, &steps, &transcript);
+    let result = course_expert::classify_steps(&verdicts);
+    print_json(&serde_json::json!({
+        "item": item.id,
+        "verdicts": verdicts,
+        "result": result,
+    }))
 }
 
 fn run_excerpts(args: &ExcerptArgs) -> Result<(), CourseError> {

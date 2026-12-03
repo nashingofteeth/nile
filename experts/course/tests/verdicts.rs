@@ -1,0 +1,53 @@
+//! The project-free verdict sanitation CLI.
+
+use std::process::Command;
+
+#[test]
+fn verdicts_are_grounded_and_classified() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let note = dir.path().join("outline.md");
+    std::fs::write(&note, "Skills\n- freezer paper template\n").expect("note");
+    let transcript = dir.path().join("transcript.json");
+    std::fs::write(
+        &transcript,
+        r#"{"s1":[{"start":100.0,"end":105.0,"text":"Now I am going to iron the freezer paper onto the felt."}]}"#,
+    )
+    .expect("transcript");
+    let verdicts = dir.path().join("verdicts.json");
+    std::fs::write(
+        &verdicts,
+        r#"{"steps":[{"step":"freezer","status":"shown","shoot":"s1","start":100,"quote":"iron the freezer paper onto the felt"}]}"#,
+    )
+    .expect("verdicts");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "verdicts",
+            "--note",
+            note.to_str().expect("utf-8"),
+            "--item",
+            "skills.template",
+            "--transcript",
+            transcript.to_str().expect("utf-8"),
+            "--verdicts",
+            verdicts.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn course verdicts");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["item"], "skills.template");
+    assert_eq!(report["verdicts"][2]["step"], "freezer");
+    assert_eq!(report["verdicts"][2]["status"], "shown");
+    assert_eq!(report["result"]["status"], "partial");
+    assert_eq!(report["result"]["met"], serde_json::json!(["freezer"]));
+    assert!(
+        report["result"]["reasons"][0]
+            .as_str()
+            .expect("reason")
+            .contains("not covered")
+    );
+}
