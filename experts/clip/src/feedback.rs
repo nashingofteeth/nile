@@ -10,9 +10,10 @@
 //! it never guesses a correction, and human/dismissed cases are left alone.
 
 use nle_core::timeline::Segment;
-use nle_core::{Anchor, Annotation, AnnotationStatus, Project, Seconds, secs_f64};
+use nle_core::{Anchor, Annotation, AnnotationStatus, Project, Seconds, SourceRef, secs_f64};
 use nle_expert_kit::{Case, CaseState, CaseStore};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 use crate::error::Error;
 
@@ -161,10 +162,14 @@ pub fn infer_category(note: &str) -> Category {
 pub struct Note {
     /// Annotation id.
     pub annotation: u32,
+    /// Annotation provenance time, so a recycled id is a new note.
+    pub annotation_at: u64,
     /// Sequence the note belongs to.
     pub sequence: u32,
-    /// Timeline/source position in milliseconds, when it could be resolved.
+    /// Timeline/source position in milliseconds.
     pub time_ms: i64,
+    /// Which clock `time_ms` uses (timeline, source asset, group).
+    pub clock: String,
     /// Inferred category.
     pub category: Category,
     /// The human text.
@@ -182,6 +187,8 @@ pub struct FeedbackSummary {
     pub updated: usize,
     /// Notes examined.
     pub notes: usize,
+    /// Annotation cases retired because the note is gone.
+    pub retired: usize,
 }
 
 /// Collect note/marker annotations (expectations are checks, not feedback).
@@ -195,10 +202,13 @@ pub fn collect_notes(project: &Project, sequence: Option<u32>) -> Vec<Note> {
             if text.is_empty() {
                 return None;
             }
+            let (time_ms, clock) = annotation_time(project, annotation)?;
             Some(Note {
                 annotation: annotation.id,
+                annotation_at: annotation.provenance.at,
                 sequence: annotation.sequence,
-                time_ms: annotation_time_ms(project, annotation),
+                time_ms,
+                clock,
                 category: infer_category(text),
                 text: text.to_string(),
                 resolved: annotation.status == AnnotationStatus::Resolved,
@@ -208,24 +218,67 @@ pub fn collect_notes(project: &Project, sequence: Option<u32>) -> Vec<Note> {
 }
 
 /// Create or update a case for every note. Human-created/dismissed cases are
-/// never touched.
+/// never touched; notes at one moment become one case whose state is addressed
+/// only when every note there is resolved.
 pub fn sync_cases(store: &CaseStore, notes: &[Note]) -> Result<FeedbackSummary, Error> {
     let mut cases = store.list()?;
     let mut summary = FeedbackSummary {
         notes: notes.len(),
         ..FeedbackSummary::default()
     };
-    let mut notes: Vec<&Note> = notes.iter().collect();
-    notes.sort_by_key(|note| note.annotation);
-    for note in notes {
-        let existing = cases.iter().position(|case| {
-            annotation_case(case).is_some_and(|data| {
-                data.sequence == note.sequence
-                    && data.category == note.category
-                    && (data.time_ms - note.time_ms).abs() <= REOPEN_TOLERANCE_MS
-            })
+    let mut sorted = notes.to_vec();
+    sorted.sort_by(|a, b| {
+        (a.sequence, a.category.as_str(), a.time_ms, a.annotation).cmp(&(
+            b.sequence,
+            b.category.as_str(),
+            b.time_ms,
+            b.annotation,
+        ))
+    });
+    let mut groups: Vec<Vec<Note>> = Vec::new();
+    for note in sorted {
+        let joins = groups.last().is_some_and(|group| {
+            let first = &group[0];
+            first.sequence == note.sequence
+                && first.category == note.category
+                && first.clock == note.clock
+                && (first.time_ms - note.time_ms).abs() <= REOPEN_TOLERANCE_MS
         });
-        let state = if note.resolved {
+        if joins {
+            groups
+                .last_mut()
+                .expect("the group just matched")
+                .push(note);
+        } else {
+            groups.push(vec![note]);
+        }
+    }
+    for group in groups {
+        let note = group
+            .iter()
+            .max_by_key(|note| note.annotation)
+            .expect("a group has at least one note");
+        let resolved = group.iter().all(|note| note.resolved);
+        let existing = cases
+            .iter()
+            .position(|case| {
+                annotation_case(case).is_some_and(|data| {
+                    data.annotation == note.annotation
+                        && data.annotation_at == note.annotation_at
+                        && data.category == note.category
+                })
+            })
+            .or_else(|| {
+                cases.iter().position(|case| {
+                    annotation_case(case).is_some_and(|data| {
+                        data.sequence == note.sequence
+                            && data.category == note.category
+                            && data.clock == note.clock
+                            && (data.time_ms - note.time_ms).abs() <= REOPEN_TOLERANCE_MS
+                    })
+                })
+            });
+        let state = if resolved {
             CaseState::Addressed
         } else {
             CaseState::Open
@@ -234,11 +287,13 @@ pub fn sync_cases(store: &CaseStore, notes: &[Note]) -> Result<FeedbackSummary, 
         let data = serde_json::json!({
             "source": "annotation",
             "annotation": note.annotation,
+            "annotation_at": note.annotation_at,
             "sequence": note.sequence,
             "time_ms": note.time_ms,
+            "clock": note.clock,
             "category": note.category,
             "text": note.text,
-            "resolved": note.resolved,
+            "resolved": resolved,
         });
         if let Some(index) = existing {
             let mut case = cases[index].clone();
@@ -252,7 +307,13 @@ pub fn sync_cases(store: &CaseStore, notes: &[Note]) -> Result<FeedbackSummary, 
             cases[index] = case;
             summary.updated += 1;
         } else {
-            let id = format!("feedback_a{}_{}", note.annotation, note.category.as_str());
+            let base = format!("feedback_a{}_{}", note.annotation, note.category.as_str());
+            let mut id = base.clone();
+            let mut suffix = 2;
+            while cases.iter().any(|case| case.id == id) {
+                id = format!("{base}_{suffix}");
+                suffix += 1;
+            }
             let case = Case::new(id, title, state).with_data(data);
             let case = store.add(case)?;
             cases.push(case);
@@ -262,10 +323,55 @@ pub fn sync_cases(store: &CaseStore, notes: &[Note]) -> Result<FeedbackSummary, 
     Ok(summary)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+/// Retire annotation cases whose note key no longer exists in the project.
+pub fn retire_removed_cases(
+    store: &CaseStore,
+    sequence: Option<u32>,
+    live: &BTreeSet<(u32, u64)>,
+) -> Result<usize, Error> {
+    let mut retired = 0;
+    for mut case in store.list()? {
+        if case.state == CaseState::Dismissed {
+            continue;
+        }
+        let Some(data) = annotation_case(&case) else {
+            continue;
+        };
+        if sequence.is_some_and(|sequence| data.sequence != sequence) {
+            continue;
+        }
+        if live.contains(&(data.annotation, data.annotation_at)) {
+            continue;
+        }
+        case.state = CaseState::Dismissed;
+        if let Some(object) = case.data.as_object_mut() {
+            object.insert("retired".into(), serde_json::Value::Bool(true));
+        }
+        store.update(case)?;
+        retired += 1;
+    }
+    Ok(retired)
+}
+
+/// The live `(annotation id, provenance time)` pairs in one scope.
+pub fn live_annotation_keys(project: &Project, sequence: Option<u32>) -> BTreeSet<(u32, u64)> {
+    project
+        .annotations
+        .iter()
+        .filter(|annotation| sequence.is_none_or(|sequence| annotation.sequence == sequence))
+        .map(|annotation| (annotation.id, annotation.provenance.at))
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 struct AnnotationData {
+    annotation: u32,
+    #[serde(default)]
+    annotation_at: u64,
     sequence: u32,
     time_ms: i64,
+    #[serde(default)]
+    clock: String,
     category: Category,
 }
 
@@ -276,28 +382,32 @@ fn annotation_case(case: &Case) -> Option<AnnotationData> {
     serde_json::from_value(case.data.clone()).ok()
 }
 
-fn annotation_time_ms(project: &Project, annotation: &Annotation) -> i64 {
-    let time = match &annotation.anchor {
-        Anchor::Source { time, .. } => *time,
-        Anchor::Timeline { start, .. } => {
-            let Some(sequence) = project.sequence(annotation.sequence) else {
-                return 0;
+fn annotation_time(project: &Project, annotation: &Annotation) -> Option<(i64, String)> {
+    match &annotation.anchor {
+        Anchor::Source { source, time } => {
+            let clock = match source {
+                SourceRef::Asset { id } => format!("source:{id}"),
+                SourceRef::Group { id } => format!("group:{id}"),
             };
-            let mut at = Seconds::from_integer(0);
+            Some((seconds_to_ms(time), clock))
+        }
+        Anchor::Timeline { start, .. } => {
+            let sequence = project.sequence(annotation.sequence)?;
             for track in &sequence.timeline.tracks {
+                let mut at = Seconds::from_integer(0);
                 for segment in &track.segments {
                     if let Segment::Clip(clip) = segment
                         && clip.id == start.clip
                     {
-                        return seconds_to_ms(&(at + (start.source - clip.asset_in) / clip.speed));
+                        let offset = (start.source - clip.asset_in) / clip.speed;
+                        return Some((seconds_to_ms(&(at + offset)), "timeline".into()));
                     }
                     at += segment.duration();
                 }
             }
-            return 0;
+            None
         }
-    };
-    seconds_to_ms(&time)
+    }
 }
 
 fn seconds_to_ms(time: &Seconds) -> i64 {
@@ -342,7 +452,7 @@ mod tests {
         }
     }
 
-    fn project(annotations: Vec<Annotation>) -> Project {
+    fn fixture(annotations: Vec<Annotation>) -> Project {
         let mut project = Project::new();
         project
             .active_sequence_mut()
@@ -379,7 +489,7 @@ mod tests {
 
     #[test]
     fn a_note_becomes_an_open_case_and_a_reflag_reopens_it() {
-        let project = project(vec![note(7, "crop is too tight", AnnotationStatus::Open)]);
+        let project = fixture(vec![note(7, "crop is too tight", AnnotationStatus::Open)]);
         let notes = collect_notes(&project, None);
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].time_ms, 2000);
@@ -401,7 +511,7 @@ mod tests {
 
     #[test]
     fn a_resolved_note_addresses_the_case_and_dismissed_is_kept() {
-        let project = project(vec![note(
+        let project = fixture(vec![note(
             7,
             "crop is too tight",
             AnnotationStatus::Resolved,
@@ -427,6 +537,141 @@ mod tests {
     }
 
     #[test]
+    fn two_notes_keep_the_case_open_until_both_resolve() {
+        let project = fixture(vec![
+            note(1, "crop is too tight", AnnotationStatus::Open),
+            note(2, "crop still too tight", AnnotationStatus::Open),
+        ]);
+        let mut notes = collect_notes(&project, None);
+        assert_eq!(notes.len(), 2);
+        let (_dir, store) = store();
+        sync_cases(&store, &notes).expect("sync");
+        assert_eq!(store.list().expect("cases")[0].state, CaseState::Open);
+
+        notes[1].resolved = true;
+        sync_cases(&store, &notes).expect("sync");
+        assert_eq!(
+            store.list().expect("cases")[0].state,
+            CaseState::Open,
+            "one open note keeps it open"
+        );
+        notes[0].resolved = true;
+        sync_cases(&store, &notes).expect("sync");
+        assert_eq!(store.list().expect("cases")[0].state, CaseState::Addressed);
+    }
+
+    #[test]
+    fn source_clock_cameras_stay_apart() {
+        let source = |annotation: u32, asset: u32| Annotation {
+            anchor: Anchor::Source {
+                source: SourceRef::Asset { id: asset },
+                time: Seconds::from_integer(2),
+            },
+            ..note(annotation, "audio is out of sync", AnnotationStatus::Open)
+        };
+        let project = fixture(vec![source(1, 1), source(2, 2)]);
+        let notes = collect_notes(&project, None);
+        let (_dir, store) = store();
+        let summary = sync_cases(&store, &notes).expect("sync");
+        assert_eq!(
+            summary.created, 2,
+            "different cameras are different moments"
+        );
+    }
+
+    #[test]
+    fn a_dangling_anchor_is_skipped_and_a_track_two_note_is_track_local() {
+        let dangling = Annotation {
+            anchor: Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 99,
+                    source: Seconds::from_integer(1),
+                },
+                end: ClipPoint {
+                    clip: 99,
+                    source: Seconds::from_integer(1),
+                },
+            },
+            ..note(1, "crop is too tight", AnnotationStatus::Open)
+        };
+        let project = fixture(vec![dangling]);
+        assert!(collect_notes(&project, None).is_empty());
+
+        let mut project = fixture(vec![]);
+        project
+            .active_sequence_mut()
+            .timeline
+            .add_track(TrackKind::Video);
+        project.active_sequence_mut().timeline.tracks[1]
+            .segments
+            .push(Segment::Clip(Clip::new(
+                2,
+                2,
+                Seconds::from_integer(0),
+                Seconds::from_integer(10),
+            )));
+        let second = Annotation {
+            anchor: Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 2,
+                    source: Seconds::from_integer(3),
+                },
+                end: ClipPoint {
+                    clip: 2,
+                    source: Seconds::from_integer(3),
+                },
+            },
+            ..note(2, "crop is too tight", AnnotationStatus::Open)
+        };
+        project.annotations = vec![second];
+        let notes = collect_notes(&project, None);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].time_ms, 3000, "track 2 starts at zero");
+    }
+
+    #[test]
+    fn a_removed_note_retires_its_case() {
+        let project = fixture(vec![note(1, "crop is too tight", AnnotationStatus::Open)]);
+        let notes = collect_notes(&project, None);
+        let live = live_annotation_keys(&project, Some(1));
+        let (_dir, store) = store();
+        sync_cases(&store, &notes).expect("sync");
+        assert_eq!(
+            retire_removed_cases(&store, Some(1), &live).expect("retire"),
+            0
+        );
+        let retired = retire_removed_cases(&store, Some(1), &BTreeSet::new()).expect("retire");
+        assert_eq!(retired, 1);
+        let case = &store.list().expect("cases")[0];
+        assert_eq!(case.state, CaseState::Dismissed);
+        assert_eq!(case.data["retired"], serde_json::Value::Bool(true));
+    }
+
+    #[test]
+    fn a_recycled_annotation_id_does_not_merge_old_feedback() {
+        let old = Note {
+            annotation: 1,
+            annotation_at: 10,
+            sequence: 1,
+            time_ms: 0,
+            clock: "timeline".into(),
+            category: Category::Crop,
+            text: "old note".into(),
+            resolved: false,
+        };
+        let new = Note {
+            annotation: 1,
+            annotation_at: 20,
+            time_ms: 5_000,
+            text: "new note".into(),
+            ..old.clone()
+        };
+        let (_dir, store) = store();
+        sync_cases(&store, &[old, new]).expect("sync");
+        assert_eq!(store.list().expect("cases").len(), 2);
+    }
+
+    #[test]
     fn expectations_are_checks_not_feedback() {
         let annotation = Annotation {
             kind: AnnotationKind::Expectation {
@@ -438,7 +683,7 @@ mod tests {
             },
             ..note(1, "ignored", AnnotationStatus::Open)
         };
-        let project = project(vec![annotation]);
+        let project = fixture(vec![annotation]);
         assert!(collect_notes(&project, None).is_empty());
     }
 }

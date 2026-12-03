@@ -209,7 +209,8 @@ picker only when no selection exists or `--no-selection` is passed.
   selection; `--no-selection` forces the deterministic picker, whose
   `--max-gap`/`--max-span`/`--padding` flags say "fallback only".
 
-The crop/angle planners, CV and case feedback are the next clip slices.
+CV, visual angle quality and the correction/re-render loop are the next clip
+slices.
 
 ## Clip feedback cases
 
@@ -219,8 +220,12 @@ category (`sync`, `audio`, `exposure`, `angle`, `crop`, `timing`, `other`),
 records the annotation id, time, text and resolved state, and matches the same
 sequence/category within 250 ms to the existing case, so re-flagging one moment
 reopens it instead of creating twins. A resolved annotation moves an
-annotation-owned case to `addressed`; a human `dismissed` case is never
-overwritten. Expectation annotations are checks, not feedback, and are skipped.
+annotation-owned case to `addressed` only when every note at that moment is
+resolved; a human `dismissed` case is never overwritten. A note deleted from
+the project retires its case as `dismissed` with `data.retired`. Source anchors
+are keyed by their own asset/group clock, timeline anchors by the track-local
+timeline time; a dangling anchor is skipped. Expectation annotations are
+checks, not feedback, and are skipped.
 Correction ops and the re-render loop are not ported yet; this is the
 deterministic annotation path, not clipgen's mpv flag watcher.
 

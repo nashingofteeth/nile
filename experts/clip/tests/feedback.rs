@@ -93,7 +93,7 @@ fn annotations_become_one_reopened_case() {
     assert_eq!(cases, 1, "one case for one moment");
     assert_ne!(second, first);
 
-    // Resolving the latest note advances the case.
+    // Resolving the latest note alone keeps the case open; both resolve it.
     nile(root, &["annotation", "resolve", &second.to_string()]);
     let feedback = Command::new(env!("CARGO_BIN_EXE_clipgen"))
         .current_dir(root)
@@ -110,5 +110,66 @@ fn annotations_become_one_reopened_case() {
     assert!(feedback.status.success());
     let case: Value =
         serde_json::from_slice(&std::fs::read(&case_path).expect("the case file")).expect("json");
+    assert_eq!(case["state"], "open", "the first note is still open");
+    nile(root, &["annotation", "resolve", &first.to_string()]);
+    let feedback = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .current_dir(root)
+        .args([
+            "feedback",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+        ])
+        .env("NILE_BIN", common::nile_bin())
+        .output()
+        .expect("spawn clipgen feedback");
+    assert!(feedback.status.success());
+    let case: Value =
+        serde_json::from_slice(&std::fs::read(&case_path).expect("the case file")).expect("json");
     assert_eq!(case["state"], "addressed");
+
+    // Removing the notes retires the case instead of leaving stale feedback.
+    nile(root, &["annotation", "rm", &first.to_string()]);
+    nile(root, &["annotation", "rm", &second.to_string()]);
+    let feedback = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .current_dir(root)
+        .args([
+            "feedback",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+        ])
+        .env("NILE_BIN", common::nile_bin())
+        .output()
+        .expect("spawn clipgen feedback");
+    assert!(feedback.status.success());
+    let summary: Value = serde_json::from_slice(&feedback.stdout).expect("feedback json");
+    assert_eq!(summary["retired"], 1);
+    let case: Value =
+        serde_json::from_slice(&std::fs::read(&case_path).expect("the case file")).expect("json");
+    assert_eq!(case["state"], "dismissed");
+    assert_eq!(case["data"]["retired"], Value::Bool(true));
+
+    let unknown = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .current_dir(root)
+        .args([
+            "feedback",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--sequence",
+            "99",
+        ])
+        .env("NILE_BIN", common::nile_bin())
+        .output()
+        .expect("spawn clipgen feedback");
+    assert!(!unknown.status.success());
+    assert!(
+        String::from_utf8_lossy(&unknown.stderr).contains("sequence #99 not found"),
+        "{}",
+        String::from_utf8_lossy(&unknown.stderr)
+    );
 }
