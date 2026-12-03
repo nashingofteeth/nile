@@ -53,7 +53,11 @@ pub struct StepSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub brief: Vec<String>,
     /// Why an optional insert is worth shooting.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "insertReason",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub insert_reason: Option<String>,
 }
 
@@ -86,7 +90,7 @@ pub fn catalog() -> BTreeMap<String, StepSpec> {
     out
 }
 
-/// Steps for one item: catalog, else one core step.
+/// Steps for one item: outline override, else the catalog, else one core step.
 pub fn steps_for(item: &crate::outline::OutlineItem) -> Vec<Step> {
     if !item.steps.is_empty() {
         return item.steps.clone();
@@ -123,8 +127,8 @@ pub fn scope_for(item: &crate::outline::OutlineItem) -> Option<String> {
 
 /// Shooting brief for one item.
 pub fn brief_for(item: &crate::outline::OutlineItem) -> Vec<String> {
-    if !item.brief.is_empty() {
-        return item.brief.clone();
+    if let Some(brief) = &item.brief {
+        return brief.clone();
     }
     spec(&item.id).map(|spec| spec.brief).unwrap_or_default()
 }
@@ -370,7 +374,7 @@ mod tests {
             demo_style: "show".into(),
             steps: Vec::new(),
             scope: None,
-            brief: Vec::new(),
+            brief: None,
             insert_reason: None,
         };
         let steps = steps_for(&extra);
@@ -433,6 +437,19 @@ mod tests {
         assert_eq!(steps_for(&item)[0].id, "x");
         assert_eq!(scope_for(&item).as_deref(), Some("custom scope"));
         assert_eq!(brief_for(&item), vec!["custom brief"]);
+
+        let cleared: crate::outline::OutlineItem = serde_json::from_value(serde_json::json!({
+            "id": "tools.glue",
+            "section": "Tools & Materials",
+            "title": "Using glue",
+            "detail": "custom",
+            "keywords": [],
+            "expect": "custom",
+            "demoStyle": "show",
+            "brief": []
+        }))
+        .expect("an item with a cleared brief");
+        assert!(brief_for(&cleared).is_empty());
         assert_eq!(insert_reason_for(&item).as_deref(), Some("custom reason"));
     }
 
@@ -449,7 +466,7 @@ mod tests {
         let bytes = serde_json::to_vec(&catalog()).expect("catalog json");
         assert_eq!(
             format!("{:016x}", fnv(&bytes)),
-            "e671489b86fed26d",
+            "1417d78d49f43976",
             "update this snapshot only for a deliberate catalog change"
         );
     }
