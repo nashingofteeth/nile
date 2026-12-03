@@ -5,7 +5,9 @@
 //! at timeline `t` reads source `asset_in + (t - clip_start)`, so the origin
 //! `clip_start - asset_in` is the session offset every camera shares. A
 //! candidate window that lies inside one base clip therefore maps to the same
-//! source window on every other show camera without a new sync pass.
+//! source window on every other show camera without a new sync pass. When the
+//! candidate's media group has a part, that part's offset pins the session;
+//! group-less EDL/OTIO projects fall back to every pooled camera.
 //!
 //! This is the deterministic first slice, not clipgen's visual planner: it
 //! keeps each span inside a camera's asset, alternates by asset id, and falls
@@ -76,12 +78,24 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
     if base.speed != Seconds::from_integer(1) {
         return Vec::new();
     }
-    let origin = base_at - base.asset_in;
-    let timeline_start = base_at + (candidate.start - base.asset_in);
-    let group_start = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&timeline_start));
+    let session = session_part(project, candidate);
+    let (origin, raw_start) = match session {
+        Some((origin, part)) => {
+            let Some(offset) = nle_core::time::checked_sub(&candidate.start, &part.file_start)
+            else {
+                return Vec::new();
+            };
+            (origin, part.group_start + offset)
+        }
+        None => (
+            base_at - base.asset_in,
+            base_at + (candidate.start - base.asset_in),
+        ),
+    };
+    let group_start = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&raw_start));
     let group_end = nle_core::grid_time(
         Some(&fps),
-        nle_core::secs_f64(&(timeline_start + (candidate.end - candidate.start))),
+        nle_core::secs_f64(&(raw_start + (candidate.end - candidate.start))),
     );
     if group_end <= group_start {
         return Vec::new();
@@ -97,17 +111,7 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
             else {
                 continue;
             };
-            if part_origin == origin
-                && project
-                    .media
-                    .iter()
-                    .find(|media| media.id == part.asset)
-                    .is_some_and(|media| {
-                        media
-                            .video_size()
-                            .is_some_and(|size| size.0 > 0 && size.1 > 0)
-                    })
-            {
+            if part_origin == origin {
                 parts.push(part.clone());
             }
         }
@@ -131,6 +135,25 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
             });
         }
     }
+    // A camera must cover the whole selected window; a short stray file is
+    // not an angle, and an unusable part must not collapse the plan.
+    parts.retain(|part| {
+        let Some(media) = project.media.iter().find(|media| media.id == part.asset) else {
+            return false;
+        };
+        let Some(size) = media.video_size() else {
+            return false;
+        };
+        let Some(duration) = media.duration() else {
+            return false;
+        };
+        let Some(offset) = nle_core::time::checked_sub(&group_start, &part.group_start) else {
+            return false;
+        };
+        let start = part.file_start + offset;
+        let end = start + (group_end - group_start);
+        size.0 > 0 && size.1 > 0 && start >= Seconds::from_integer(0) && end <= duration
+    });
     parts.sort_by_key(|part| part.asset);
     let assets: BTreeSet<u32> = parts.iter().map(|part| part.asset).collect();
     if assets.len() < 2 || !assets.contains(&candidate.asset) {
@@ -205,6 +228,27 @@ pub fn plan_angles(project: &Project, candidate: &Candidate, hold: Seconds) -> V
         return Vec::new();
     }
     spans
+}
+
+/// The group/part that contains the candidate's source window.
+fn session_part<'a>(
+    project: &'a Project,
+    candidate: &Candidate,
+) -> Option<(Seconds, &'a nle_core::MediaPart)> {
+    for group in &project.groups {
+        for part in &group.parts {
+            if part.asset != candidate.asset {
+                continue;
+            }
+            if part.file_start <= candidate.start
+                && part.file_end().is_some_and(|end| candidate.end <= end)
+            {
+                let origin = nle_core::time::checked_sub(&part.group_start, &part.file_start)?;
+                return Some((origin, part));
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -346,6 +390,39 @@ mod tests {
         let spans = plan_angles(&project, &candidate(), Seconds::from_integer(4));
         assert_eq!(spans.len(), 3, "{spans:?}");
         assert_eq!(spans[1].asset, 2);
+
+        project.media.push(asset(3, "sting.mp4", 1));
+        let spans = plan_angles(&project, &candidate(), Seconds::from_integer(4));
+        assert!(
+            spans.iter().all(|span| span.asset != 3),
+            "a short stray asset is not an angle: {spans:?}"
+        );
+    }
+
+    #[test]
+    fn a_leader_gap_does_not_admit_a_later_recording_part() {
+        let mut project = fixture();
+        project.active_sequence_mut().timeline.tracks[0]
+            .segments
+            .insert(
+                0,
+                Segment::Gap(nle_core::timeline::Gap {
+                    duration: Seconds::from_integer(1),
+                }),
+            );
+        project.media.push(asset(3, "cam_a_02.mp4", 60));
+        project.media.push(asset(4, "cam_b_02.mp4", 60));
+        project
+            .groups
+            .push(MediaGroup::new(3, "CAM 1 part 2", vec![part(3, 20, 0, 60)]));
+        project
+            .groups
+            .push(MediaGroup::new(4, "CAM 2 part 2", vec![part(4, 20, 0, 60)]));
+        let spans = plan_angles(&project, &candidate(), Seconds::from_integer(4));
+        assert!(
+            spans.iter().all(|span| span.asset == 1 || span.asset == 2),
+            "a shifted program timeline must still use the candidate part: {spans:?}"
+        );
     }
 
     #[test]

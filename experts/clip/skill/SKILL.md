@@ -28,9 +28,10 @@ while feedback/cases and parity remain.
   emits smoothstep keyed pans clamped to the window and frame grid; no faces
   keep the centre. Wrong-kind/asset/stale products are refused.
 - **Angles**: `--angles` uses the base program clip containing the selection
-  as the sync origin and alternates pool cameras every `--angle-hold` seconds; a
-  window outside one base clip, or fewer than two usable cameras, keeps the
-  single selected angle.
+  as the sync origin and alternates pool cameras every `--angle-hold` seconds;
+  a media-group part pins the session when present, and a group-less project
+  uses every covering pooled camera. A window outside one 1× base clip, or
+  fewer than two usable cameras, keeps the single selected angle.
 - **Preflight**: the sequence the intent reads must already have a frame rate
   for export, from a base clip added with `nile add` (or an import), a pool
   paste of a video clip (the engine adopts the inserted clip's asset rate), or
