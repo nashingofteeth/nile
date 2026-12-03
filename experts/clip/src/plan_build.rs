@@ -162,13 +162,29 @@ pub fn build_plan_with_angles(
             .find(|media| media.id == span.asset)
             .and_then(|media| media.video_size())
             .unwrap_or((width, height));
-        let first = index == 0 && span.asset == candidate.asset && span.start == candidate.start;
-        let crop = crop_effect_for(
-            span_w,
-            span_h,
-            if first { crop_keys.clone() } else { Vec::new() },
-            timeline_fps(project, asset),
-        )?;
+        let first = index == 0 && span.asset == candidate.asset;
+        let mut keys = if first { crop_keys.clone() } else { Vec::new() };
+        if first {
+            // The span may start a fraction of a frame away from the mined
+            // window; shift the authored keys onto the span and clamp the head.
+            let shift = candidate.start - span.start;
+            let mut last = None;
+            keys = keys
+                .into_iter()
+                .filter_map(|mut key| {
+                    key.at += shift;
+                    if key.at < Seconds::from_integer(0) {
+                        key.at = Seconds::from_integer(0);
+                    }
+                    if last == Some(key.at) {
+                        return None;
+                    }
+                    last = Some(key.at);
+                    Some(key)
+                })
+                .collect();
+        }
+        let crop = crop_effect_for(span_w, span_h, keys, timeline_fps(project, asset))?;
         actions.push(Action::AddEffect {
             track,
             clip: id,
