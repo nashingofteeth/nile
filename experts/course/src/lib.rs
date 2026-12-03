@@ -12,6 +12,7 @@ pub mod frames;
 pub mod inventory;
 pub mod model;
 pub mod nile;
+pub mod outline;
 pub mod plan;
 pub mod switcher;
 pub mod transcript;
@@ -23,6 +24,9 @@ pub use model::{
     MicInventory, PartInventory, Role, ShootInventory,
 };
 pub use nile::{CourseNile, ProtocolNile, resolve_project_root};
+pub use outline::{
+    Outline, OutlineItem, catalog, catalog_outline, has_strong_keyword, parse_outline,
+};
 pub use plan::{PlanArtifacts, coverage, outline, pickups, report, run_plan};
 pub use transcript::{add_transcript, resolve_mic_asset};
 
