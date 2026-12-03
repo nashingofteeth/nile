@@ -13,6 +13,7 @@ mod excerpts;
 pub mod frames;
 pub mod inventory;
 pub mod map;
+pub mod merge;
 pub mod model;
 pub mod nile;
 pub mod outline;
@@ -33,6 +34,10 @@ pub use excerpts::{
 };
 pub use inventory::{BuildOptions, build_inventory};
 pub use map::{Chunk, build_map_prompt, chunk_transcript, transcript_line};
+pub use merge::{
+    ChunkRef, MappedHit, MappedSignal, SanitizeStats, best_hit, hit_rank, looks_like_direction,
+    merge_hits, merge_signals, sanitize_hits, sanitize_signals,
+};
 pub use model::{
     AudioHealth, AudioStatus, CameraInventory, GroupKey, Inventory, Liveness, LivenessSummary,
     MicInventory, PartInventory, Role, ShootInventory,
