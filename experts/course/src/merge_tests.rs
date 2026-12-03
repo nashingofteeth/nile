@@ -75,6 +75,60 @@ fn chunk_relative_times_shift_once() {
 }
 
 #[test]
+fn a_strong_keyword_past_the_stored_quote_limit_still_grounds() {
+    let quote = format!("{} felt", "x".repeat(420));
+    let raw = json!({ "hits": [{
+        "item": "tools.felt-types", "start": 10, "end": 20,
+        "quote": quote, "kind": "demo", "confidence": 0.9
+    }]});
+    let mut stats = SanitizeStats::default();
+    let out = sanitize_hits(&raw, &items(), "s1", None, Some(600.0), &mut stats);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(out[0].quote.encode_utf16().count(), 400);
+    assert_eq!(stats.lexical, 0);
+}
+
+#[test]
+fn non_finite_string_times_are_rejected() {
+    let raw = json!({ "hits": [
+        { "item": "tools.felt-types", "start": "NaN", "end": "NaN", "quote": "wool" },
+        { "item": "tools.felt-types", "start": "inf", "end": "infinity", "quote": "wool" }
+    ]});
+    let mut stats = SanitizeStats::default();
+    let out = sanitize_hits(&raw, &items(), "s1", None, Some(600.0), &mut stats);
+    assert!(out.is_empty(), "{out:?}");
+    let signals = sanitize_signals(
+        &json!({ "signals": [{ "type": "audio", "start": "NaN", "quote": "hiss" }] }),
+        "s1",
+        None,
+        None,
+    );
+    assert!(signals.is_empty(), "{signals:?}");
+}
+
+#[test]
+fn a_nan_start_does_not_disable_the_chunk_shift() {
+    let raw = json!({ "hits": [
+        { "item": "tools.felt-types", "start": "NaN", "end": "NaN", "quote": "wool" },
+        { "item": "stitch.running", "start": 10, "end": 20, "quote": "running stitch" },
+        { "item": "stitch.running", "start": 15, "end": 25, "quote": "running stitch" }
+    ]});
+    let mut stats = SanitizeStats::default();
+    let out = sanitize_hits(
+        &raw,
+        &items(),
+        "s1",
+        Some(chunk()),
+        Some(1200.0),
+        &mut stats,
+    );
+    assert_eq!(
+        out.iter().map(|hit| hit.start).collect::<Vec<_>>(),
+        [610.0, 615.0]
+    );
+}
+
+#[test]
 fn a_hit_must_contain_a_strong_keyword_of_its_item() {
     let raw = json!({ "hits": [
         { "item": "tools.floss", "start": 620, "end": 630, "quote": "For the anchor method, I have my needle threaded here.", "kind": "demo", "confidence": 0.6 },

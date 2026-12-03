@@ -63,9 +63,9 @@ overlap) and prints the outline-mapping prompt for each chunk. The model tags
 hits/signals only; it never writes the report.
 
 `course merge-hits` validates the per-chunk answers: known item ids, real
-quotes, strong-keyword grounding, plausible/absolute Times (chunk-relative
-times shift once when unambiguous), crew directions demoted to signals,
-overlap dedupe and per-item relevance caps. Answers are an array of
+quotes, strong-keyword grounding, plausible/absolute times (chunk-relative
+times shift once when unambiguous), crew directions marked `pickup-signal`,
+overlap dedupe and per-item relevance caps (`--cap`, default 8). Answers are an array of
 `{"chunk":{"index","start","end"},"answer":{"hits":[...],"signals":[...]}}`;
 a single object is also accepted.
 
