@@ -234,6 +234,45 @@ fn best_hit_prefers_a_demo_over_an_earlier_mention() {
 }
 
 #[test]
+fn evidence_attaches_only_nearby_signals_and_keeps_hit_fields() {
+    let items = items();
+    let mut hit = mapped("tools.felt-types", 100.0, 110.0, "demo", 0.9);
+    hit.chunk = Some(2);
+    hit.quote = "100% wool felt".into();
+    hit.note = "shows the three types".into();
+    hit.time_shifted = true;
+    let hits = BTreeMap::from([("tools.felt-types".to_string(), vec![hit])]);
+    let signals = vec![
+        MappedSignal {
+            kind: "missing-step".into(),
+            shoot: "s1".into(),
+            chunk: Some(2),
+            start: 108.0,
+            end: 112.0,
+            quote: "blends are not shown".into(),
+        },
+        MappedSignal {
+            kind: "pickup".into(),
+            shoot: "s1".into(),
+            chunk: Some(3),
+            start: 500.0,
+            end: 510.0,
+            quote: "we'll film that later".into(),
+        },
+    ];
+    let evidence = build_evidence(&items, &hits, &signals);
+    let felt = &evidence["tools.felt-types"];
+    assert_eq!(felt.hits.len(), 1);
+    assert_eq!(felt.hits[0].extra["chunk"], 2);
+    assert_eq!(felt.hits[0].extra["timeShifted"], true);
+    assert_eq!(felt.signals.len(), 1);
+    assert_eq!(felt.signals[0].kind, "missing-step");
+    assert_eq!(felt.signals[0].extra["chunk"], 2);
+    assert_eq!(felt.notes, ["shows the three types"]);
+    assert!(evidence["stitch.running"].hits.is_empty());
+}
+
+#[test]
 fn signals_are_sanitized_and_deduped_across_chunks() {
     let a = sanitize_signals(
         &json!({ "signals": [
