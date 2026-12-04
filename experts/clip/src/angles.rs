@@ -726,7 +726,6 @@ mod tests {
             &judge(&[(2.0, 20.0, 1)], None),
             &cams(),
             [2, 3],
-            Seconds::from_integer(4),
         );
         assert!(spans.len() > 1, "{spans:?}");
         assert!(
@@ -761,9 +760,89 @@ mod tests {
             &judge(&[(2.0, 20.0, 1)], None),
             &unusable,
             [2, 3],
-            Seconds::from_integer(4),
         );
         assert_eq!(spans.len(), 1, "{spans:?}");
+    }
+
+    fn words_until(end: i64) -> Vec<nle_core::Word> {
+        (0..end)
+            .map(|second| nle_core::Word {
+                text: format!("w{second}"),
+                start: Seconds::from_integer(second),
+                end: Seconds::new(second * 10 + 5, 10),
+            })
+            .collect()
+    }
+
+    fn three_cam_fixture() -> Project {
+        let mut project = fixture();
+        project.media.push(asset(3, "cam_c.mp4", 60));
+        project
+            .groups
+            .push(MediaGroup::new(3, "CAM 3", vec![part(3, 0, 0, 60)]));
+        project
+    }
+
+    fn long_span_candidate(end: i64) -> Candidate {
+        let mut candidate = candidate();
+        candidate.end = Seconds::from_integer(end);
+        candidate.words = words_until(end);
+        candidate
+    }
+
+    #[test]
+    fn variety_treats_adjacent_same_camera_spans_as_one_hold() {
+        let spans = crate::judge::plan_judged_angles_with(
+            &fixture(),
+            &long_candidate(),
+            &judge(&[(2.0, 11.0, 1), (11.0, 20.0, 1)], None),
+            &cams(),
+            [2, 3],
+        );
+        assert!(spans.len() > 1, "{spans:?}");
+        assert!(spans.iter().any(|span| span.asset == 2), "{spans:?}");
+    }
+
+    #[test]
+    fn no_per_cam_keeps_the_judge_spans_whole() {
+        let spans = plan_judged_angles(
+            &fixture(),
+            &long_candidate(),
+            &judge(&[(2.0, 20.0, 1)], None),
+            Seconds::from_integer(20),
+        );
+        assert_eq!(spans.len(), 1, "{spans:?}");
+    }
+
+    #[test]
+    fn variety_alternates_across_two_cameras() {
+        let spans = crate::judge::plan_judged_angles_with(
+            &three_cam_fixture(),
+            &long_span_candidate(47),
+            &judge(&[(2.0, 47.0, 1)], None),
+            &cams(),
+            [2, 3],
+        );
+        let cuts: Vec<u32> = spans
+            .iter()
+            .filter(|span| span.asset != 1)
+            .map(|span| span.asset)
+            .collect();
+        assert_eq!(cuts, vec![2, 3, 2], "{spans:?}");
+    }
+
+    #[test]
+    fn variety_skips_unscored_cameras() {
+        let mut per_cam = cams();
+        per_cam.remove(&3);
+        let spans = crate::judge::plan_judged_angles_with(
+            &three_cam_fixture(),
+            &long_span_candidate(47),
+            &judge(&[(2.0, 47.0, 1)], None),
+            &per_cam,
+            [2, 3],
+        );
+        assert!(!spans.iter().any(|span| span.asset == 3), "{spans:?}");
     }
 
     #[test]

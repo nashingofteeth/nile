@@ -335,9 +335,9 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
                 common.work_cams
             ))
         })?;
-    if cams.len() != 2 {
+    if cams.len() != 2 || cams[0] == 0 || cams[1] == 0 || cams[0] == cams[1] {
         return Err(clip_expert::Error::Invalid(format!(
-            "--work-cams expects two numbers, got {:?}",
+            "--work-cams expects two distinct non-zero cameras, got {:?}",
             common.work_cams
         ))
         .into());
