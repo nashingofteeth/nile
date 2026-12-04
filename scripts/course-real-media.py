@@ -22,8 +22,11 @@ Environment:
   NILE_BIN           nile binary (default target/debug/nile, built on demand)
   NILE_COURSE_BIN    course binary (default target/debug/course, built on demand)
 
-Missing media/tools exit 2; `--allow-skip` exits 0 instead. `--rebuild`
-recreates the QA project (the media is referenced, never copied).
+Missing shoot media, camera files, ffmpeg or the sidecar exits 2
+(`--allow-skip` exits 0); a bad explicit `COURSE_PYTHON`, `NILE_BIN`,
+`NILE_COURSE_BIN` or `COURSE_FACE_MODEL` fails (exit 1). `--rebuild`
+recreates the QA project after a home/media/ancestry safety check (the media
+is referenced, never copied). `--no-build` reuses `target/debug` as-is.
 """
 from __future__ import annotations
 
@@ -67,7 +70,7 @@ def load(path: Path):
         fail(f"{path} is not JSON: {error}")
 
 
-def binary(root: Path, env: str, relative: str, package: str) -> Path:
+def binary(root: Path, env: str, relative: str) -> Path:
     override = os.environ.get(env)
     if override:
         path = Path(override).expanduser()
@@ -75,8 +78,6 @@ def binary(root: Path, env: str, relative: str, package: str) -> Path:
             fail(f"{env} not found: {path}")
         return path
     path = root / relative
-    if not path.is_file():
-        run(["cargo", "build", "-q", "-p", package], cwd=root)
     if not path.is_file():
         fail(f"cannot build {relative}")
     return path
@@ -101,7 +102,12 @@ def ensure_project(
     project.parent.mkdir(parents=True, exist_ok=True)
     if project.is_file():
         groups = run([str(nile), "group", "ls", "-p", str(project)]).stdout
-        if f"{shoot}/CAM {next(iter(cams))}" in groups:
+        expected = [
+            cam
+            for cam in cams
+            if (media / "Audio Source Files" / f"{media.name} CAM {cam} 01.wav").is_file()
+        ]
+        if any(f"{shoot}/CAM {cam}" in groups for cam in expected):
             return
         fail(
             f"{project} has no {shoot}/CAM groups; rerun with --rebuild"
@@ -132,6 +138,28 @@ def ensure_project(
         imported += 1
     if imported == 0:
         fail("no camera had a matching audio source; is this a shoot directory?")
+
+
+def safe_rebuild(qa: Path, media: Path) -> None:
+    if not qa.exists():
+        return
+    if not qa.is_dir():
+        fail(f"{qa} is not a directory; refusing to rebuild")
+    resolved = qa.resolve()
+    home = Path.home().resolve()
+    media_resolved = media.resolve()
+    if (
+        resolved == home
+        or resolved == Path("/")
+        or resolved == media_resolved
+        or resolved in media_resolved.parents
+    ):
+        fail(
+            f"refusing to remove {resolved}; set COURSE_QA_DIR to a dedicated directory"
+        )
+    if not (resolved / "nile.json").is_file() and not (resolved / ".nile").is_dir():
+        fail(f"refusing to remove {resolved}: not a course QA project")
+    shutil.rmtree(resolved)
 
 
 def coverage(item: dict, shoot: str, start: float) -> dict:
@@ -177,6 +205,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--allow-skip", action="store_true")
     parser.add_argument("--rebuild", action="store_true")
+    parser.add_argument("--no-build", action="store_true")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -187,7 +216,11 @@ def main() -> None:
     qa = Path(os.environ.get("COURSE_QA_DIR", "~/.cache/nile/qa/berry")).expanduser()
     item_id = os.environ.get("COURSE_ITEM", "skills.template")
     start = float(os.environ.get("COURSE_WINDOW", "50"))
-    python = Path(os.environ.get("COURSE_PYTHON", "python3")).expanduser()
+    face_cam = os.environ.get("COURSE_FACE_CAM", "1")
+    work_cams = os.environ.get("COURSE_WORK_CAMS", "2,3")
+    min_face_share = float(os.environ.get("COURSE_MIN_FACE_SHARE", "0.5"))
+    python_env = os.environ.get("COURSE_PYTHON")
+    python = Path(python_env or "python3").expanduser()
     face_model_env = os.environ.get("COURSE_FACE_MODEL")
     face_model = Path(face_model_env).expanduser() if face_model_env else None
     script = root / "python" / "ml" / "visual_cv.py"
@@ -201,14 +234,26 @@ def main() -> None:
         skip("ffmpeg is not on PATH", args.allow_skip)
     if not script.is_file():
         skip(f"missing {script}", args.allow_skip)
+    if not (python.is_file() or shutil.which(str(python))):
+        if python_env:
+            fail(f"COURSE_PYTHON not found: {python}")
+        skip("python3 is not on PATH", args.allow_skip)
     if face_model is not None and not face_model.is_file():
         fail(f"COURSE_FACE_MODEL not found: {face_model}")
 
-    nile = binary(root, "NILE_BIN", "target/debug/nile", "nile")
-    course = binary(root, "NILE_COURSE_BIN", "target/debug/course", "course-expert")
+    if not args.no_build and not (
+        os.environ.get("NILE_BIN") and os.environ.get("NILE_COURSE_BIN")
+    ):
+        # Always build: a stale target/debug binary would exercise old code.
+        run(
+            ["cargo", "build", "-q", "-p", "nile", "-p", "course-expert"],
+            cwd=root,
+        )
+    nile = binary(root, "NILE_BIN", "target/debug/nile")
+    course = binary(root, "NILE_COURSE_BIN", "target/debug/course")
     project = qa / "nile.json"
-    if args.rebuild and qa.exists():
-        shutil.rmtree(qa)
+    if args.rebuild:
+        safe_rebuild(qa, media)
     ensure_project(project, media, shoot, nile, cams)
     print(f"course-real-media: {project}", file=sys.stderr)
 
@@ -258,6 +303,10 @@ def main() -> None:
         "320",
         "--height",
         "180",
+        "--face-cam",
+        face_cam,
+        "--work-cams",
+        work_cams,
         "--timeout",
         "180",
         "--force",
@@ -288,8 +337,14 @@ def main() -> None:
         if visual.get("facesAvailable") is False:
             fail(f"face detector unavailable: {visual.get('notes')}")
         face_share = visual.get("faceShare")
-        if not isinstance(face_share, (int, float)) or face_share <= 0:
-            fail(f"no face found on CAM1: {visual.get('notes')}")
+        if (
+            not isinstance(face_share, (int, float))
+            or face_share < min_face_share
+        ):
+            fail(
+                f"face share {face_share!r} below {min_face_share}: "
+                f"{visual.get('notes')}"
+            )
         print(
             f"course-real-media: live, face {visual.get('faceShare')}, "
             f"{verify_entry.get('frames')} frame(s)",
