@@ -8,6 +8,7 @@
 #![warn(missing_docs)]
 
 pub mod classify;
+pub mod cv;
 mod error;
 mod excerpts;
 pub mod frames;
@@ -34,6 +35,7 @@ pub use classify::{
     Clarity, Classification, Delivery, Evidence, Flub, ItemStatus, Signal, Visual, apply_steps,
     apply_visual, classify_all, classify_transcript,
 };
+pub use cv::{CvOptions, run_cv};
 pub use error::CourseError;
 pub use excerpts::{
     ExcerptOptions, ExcerptWindow, Excerpts, Hit, TranscriptLine, build_excerpts,
