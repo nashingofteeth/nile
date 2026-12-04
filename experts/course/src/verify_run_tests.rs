@@ -601,3 +601,81 @@ fn an_unknown_or_changed_cache_does_not_reuse() {
     assert_eq!(outcome.cached, 0);
     assert_eq!(outcome.items["skills.template"]["visualStale"], true);
 }
+
+#[test]
+fn a_missing_cached_sheet_is_dropped_from_the_verify_document() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut options = VerifyOptions {
+        out: dir.path().join("first"),
+        pad: 10.0,
+        max: 2,
+        cameras: vec![1, 2],
+        cv: CvOptions::default(),
+        score: ScoreOptions::default(),
+        force: false,
+        cache_key: "same".into(),
+    };
+    let mut first = FakeExtractor { calls: Vec::new() };
+    let one = run_verify(
+        &inventory(),
+        &coverage(),
+        &BTreeMap::new(),
+        &options,
+        &mut first,
+    )
+    .expect("first");
+    options.out = dir.path().join("second");
+    let mut failing = FailingExtractor;
+    let two = run_verify(
+        &inventory(),
+        &coverage(),
+        &one.verify,
+        &options,
+        &mut failing,
+    )
+    .expect("cached");
+    assert_eq!(two.cached, 1);
+    assert!(two.verify["skills.template"].sheet.is_none());
+    assert!(two.items["skills.template"].get("sheet").is_none());
+}
+
+#[test]
+fn a_changed_signature_or_missing_visual_does_not_reuse() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let options = VerifyOptions {
+        out: dir.path().join("evidence"),
+        pad: 10.0,
+        max: 2,
+        cameras: vec![1, 2],
+        cv: CvOptions::default(),
+        score: ScoreOptions::default(),
+        force: false,
+        cache_key: "same".into(),
+    };
+    let mut first = FakeExtractor { calls: Vec::new() };
+    let one = run_verify(
+        &inventory(),
+        &coverage(),
+        &BTreeMap::new(),
+        &options,
+        &mut first,
+    )
+    .expect("first");
+
+    let mut missing = one.verify.clone();
+    missing
+        .get_mut("skills.template")
+        .expect("entry")
+        .visual
+        .verdict = None;
+    let mut failing = FailingExtractor;
+    let outcome = run_verify(&inventory(), &coverage(), &missing, &options, &mut failing)
+        .expect("missing visual");
+    assert_eq!(outcome.cached, 0);
+
+    let mut changed = coverage();
+    changed.get_mut("skills.template").expect("item")["hits"][0]["start"] = serde_json::json!(200);
+    let outcome = run_verify(&inventory(), &changed, &one.verify, &options, &mut failing)
+        .expect("changed signature");
+    assert_eq!(outcome.cached, 0);
+}

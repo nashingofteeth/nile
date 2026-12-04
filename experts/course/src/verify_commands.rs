@@ -187,6 +187,11 @@ pub(crate) fn run_verify(args: &VerifyArgs) -> Result<(), CourseError> {
         args.score.min_luma,
         args.score.motion_min
     );
+    let cache_key = format!(
+        "{cache_key}|python={}|script={}",
+        args.cv.python.display(),
+        args.cv.script.display()
+    );
     let outcome = course_expert::run_verify(
         &inventory,
         &coverage,
