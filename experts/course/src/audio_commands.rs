@@ -111,8 +111,8 @@ pub(crate) fn audio_scan_args(args: &[String]) -> Result<AudioScanArgs, CourseEr
             return Err(usage(format!("unexpected argument {:?}", args[index])));
         }
     }
-    if window <= 0.0 {
-        return Err(usage("--window must be positive".into()));
+    if window <= 0.0 || (window * 1000.0).round() < 1.0 {
+        return Err(usage("--window must be at least one millisecond".into()));
     }
     Ok(AudioScanArgs {
         shoot: shoot.ok_or_else(|| usage("audio-scan needs --shoot NAME".into()))?,
@@ -134,7 +134,14 @@ pub(crate) fn run_audio_scan(
     };
     let events = course_expert::group_clip_events(&scanned.seconds, 2.0);
     let in_takes = course_expert::clip_events_in_takes(&events, &takes, 1.0);
-    let clipping = course_expert::clip_verdict(&events, &in_takes);
+    let mut clipping = course_expert::clip_verdict(&events, &in_takes);
+    if args.coverage.is_none() && clipping.seconds > 0 && clipping.in_takes == 0 {
+        clipping.verdict = "unchecked".into();
+        clipping.note = format!(
+            "{}s clipped in {} event(s); pass --coverage to check take overlap",
+            clipping.seconds, clipping.events
+        );
+    }
     print_json(&serde_json::json!({
         "shoot": args.shoot,
         "seconds": scanned.seconds,

@@ -49,13 +49,11 @@ pub trait CourseNile {
     /// Measure short level windows over a source range.
     fn audio_levels(
         &mut self,
-        _asset: u32,
-        _start: Seconds,
-        _duration: Seconds,
-        _window: Seconds,
-    ) -> Result<Option<Vec<AudioLevel>>, CourseError> {
-        Ok(None)
-    }
+        asset: u32,
+        start: Seconds,
+        duration: Seconds,
+        window: Seconds,
+    ) -> Result<Option<Vec<AudioLevel>>, CourseError>;
 }
 
 /// One measured audio window in source time.

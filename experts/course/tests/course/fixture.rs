@@ -108,6 +108,16 @@ impl CourseNile for FakeCourse {
             .ok_or_else(|| CourseError::Invalid(format!("no transcript {hash}")))
     }
 
+    fn audio_levels(
+        &mut self,
+        _asset: u32,
+        _start: Seconds,
+        _duration: Seconds,
+        _window: Seconds,
+    ) -> Result<Option<Vec<course_expert::nile::AudioLevel>>, CourseError> {
+        Ok(Some(Vec::new()))
+    }
+
     fn audio_health(
         &mut self,
         asset: u32,
