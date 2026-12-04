@@ -346,15 +346,24 @@ lifecycle.
   `{shoot: seconds}` map (not the inventory document) and clamps windows to the
   media end; the printed signature is stable while the windows are. The
   library also ports `score_evidence` for the live/static/black verdict over
-  sampled frames. Actual frame extraction, CV and contact sheets remain later
-  slices.
+  sampled frames. Frame extraction is `nile frames`; `course verify-cv` runs
+  the CV sidecar and contact-sheet writer.
 - `course verify-score --frames FILE [--face-cam N] [--work-cams C1,C2]
   [--min-luma N] [--motion-min N]` scores sampled frame metrics into
   live/static/unusable/unknown, motion/black/face shares and per-camera counts.
   Rows are `{cam,luma,faces:[{x}],activity:{mag}}`; null/malformed rows are
   ignored. Defaults are face CAM 1, work CAM 2/3, min luma 40, motion 50000. It
-  runs without a project. Frame extraction, CV and contact sheets remain a
-  later step.
+  runs without a project.
+- `course verify-cv --frames-dir DIR [--cam N] [--python BIN] [--script FILE]
+  [--sheet FILE] [--timeout N]` runs the Python visual sidecar over `nile
+  frames` PPMs and prints the frame rows plus the visual score; `--sheet`
+  writes a PPM contact sheet. The bytes after `maxval` must be exactly the
+  raster; extra bytes are rejected rather than guessed. Use `--cam` for
+  `frame_NNNN.ppm` names whose
+  camera is not in the filename; `--face-cam`/`--work-cams`/`--min-luma`/
+  `--motion-min` set the score, and `--timeout` bounds the call. Empty evidence
+  scores `unknown` unless a sheet was requested, which fails. It runs without a
+  project.
 - `course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]`
   merges the generated Markdown into a hand-owned note after dropping its
   leading H1. It replaces only the marked block (or appends one after front

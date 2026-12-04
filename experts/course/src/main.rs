@@ -4,6 +4,7 @@
 //! adds no new dependency edge for three subcommands.
 
 mod commands;
+mod cv_commands;
 mod model_commands;
 
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ use course_expert::{
     BuildOptions, CourseError, CourseNile, ProtocolNile, add_transcript, build_inventory,
     resolve_project_root, run_plan,
 };
+use cv_commands::{VerifyCvArgs, run_verify_cv, verify_cv_args};
 use model_commands::{
     MapRunArgs, StepsRunArgs, map_args, run_map_command, run_steps_run, steps_run_args,
 };
@@ -39,6 +41,7 @@ usage:
   course classify-map --shoot NAME --answers FILE [--note FILE] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript FILE --verdicts FILE]
   course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]
   course verify-score --frames FILE [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N]
+  course verify-cv --frames-dir DIR [--cam N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--sheet FILE] [--timeout N]
   course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]
   course pickups --coverage FILE [--evidence-prefix TEXT]
   course pickup-list --coverage FILE [--evidence-prefix TEXT]
@@ -64,6 +67,7 @@ enum Command {
     ClassifyMap(ClassifyMapArgs),
     VerifyPlan(VerifyPlanArgs),
     VerifyScore(VerifyScoreArgs),
+    VerifyCv(VerifyCvArgs),
     Note(NoteArgs),
     Pickups(PickupsArgs),
     PickupList(PickupsArgs),
@@ -194,6 +198,10 @@ fn run() -> Result<(), CourseError> {
         run_verify_score(args)?;
         return Ok(());
     }
+    if let Command::VerifyCv(args) = &parsed.command {
+        run_verify_cv(args)?;
+        return Ok(());
+    }
     if let Command::Note(args) = &parsed.command {
         run_note(args)?;
         return Ok(());
@@ -241,7 +249,8 @@ fn run() -> Result<(), CourseError> {
         | Command::Materials(_)
         | Command::Map(_)
         | Command::StepsRun(_)
-        | Command::VerifyScore(_) => {
+        | Command::VerifyScore(_)
+        | Command::VerifyCv(_) => {
             unreachable!(
                 "outline/steps/excerpts/verdicts/classify/map-prompts/merge-hits/classify-map/verify-plan/note/pickups/pickup-list/map/steps-run return before connecting"
             )
@@ -298,6 +307,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "classify-map" => Command::ClassifyMap(classify_map_args(&words[1..])?),
         "verify-plan" => Command::VerifyPlan(verify_plan_args(&words[1..])?),
         "verify-score" => Command::VerifyScore(verify_score_args(&words[1..])?),
+        "verify-cv" => Command::VerifyCv(verify_cv_args(&words[1..])?),
         "note" => Command::Note(note_args(&words[1..])?),
         "pickups" => Command::Pickups(pickups_args(&words[1..])?),
         "pickup-list" => Command::PickupList(pickup_list_args(&words[1..])?),

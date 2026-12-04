@@ -22,3 +22,7 @@ id_ecdsa*
 
 # Expert run caches
 /experts/*/cache/
+
+# Python bytecode
+__pycache__/
+*.pyc
