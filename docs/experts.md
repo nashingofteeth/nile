@@ -361,8 +361,10 @@ lifecycle.
   extracts them through `nile frames`, scores them with `visual_cv.py`, writes
   PPM evidence and a contact sheet under `--out`, and applies the visual result
   to coverage. It prints updated items/counts plus a `verify` document and
-  per-item errors. Reuse a previous `verify.json` with `--verify` when the
-  signature matches; `--force` re-extracts. Missing cameras are skipped.
+  per-item errors. Reuse the full output (or its `verify` map) with `--verify`
+  when the window signature and sampling/score options match; the output's
+  `cached` count says how many items were reused. `--force` re-extracts.
+  Missing cameras are skipped.
 - `course verify-cv --frames-dir DIR [--cam N] [--python BIN] [--script FILE]
   [--sheet FILE] [--timeout N]` runs the Python visual sidecar over `nile
   frames` PPMs and prints the frame rows plus the visual score; `--sheet`
