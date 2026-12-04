@@ -22,9 +22,9 @@ outline-mapping prompt, map-answer hygiene/merge, per-item classification with
 grounded step verdicts, the live outline-mapping runner with prompt cache,
 visual scoring/sampling plans and scoring CLI, the automatic step pass, pickup
 synthesis, the pickup-day sheet, the inventory-aware materials report and safe
-note publishing, the Python visual sidecar and frame scoring are in; visual
-angle quality, correction/re-render loops, nile-frames extraction wiring and
-parity remain. Full clip/course ports remain.
+note publishing, the Python visual sidecar, frame scoring and the end-to-end
+nile-frames verifier are in; visual angle quality, correction/re-render loops,
+window-signature stale gating and parity remain. Full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
