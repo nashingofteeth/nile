@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use commands::{
     ClassifyMapArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyPlanArgs, classify_map_args,
-    merge_hits_args, note_args, pickups_args, run_classify_map, run_merge_hits, run_note,
-    run_pickup_list, run_pickups, run_verify_plan, verify_plan_args,
+    merge_hits_args, note_args, pickup_list_args, pickups_args, run_classify_map, run_merge_hits,
+    run_note, run_pickup_list, run_pickups, run_verify_plan, verify_plan_args,
 };
 use course_expert::{
     BuildOptions, CourseError, CourseNile, ProtocolNile, add_transcript, build_inventory,
@@ -265,7 +265,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "verify-plan" => Command::VerifyPlan(verify_plan_args(&words[1..])?),
         "note" => Command::Note(note_args(&words[1..])?),
         "pickups" => Command::Pickups(pickups_args(&words[1..])?),
-        "pickup-list" => Command::PickupList(pickups_args(&words[1..])?),
+        "pickup-list" => Command::PickupList(pickup_list_args(&words[1..])?),
         "transcript" => Command::Transcript(transcript_args(&words[1..])?),
         other => return Err(usage(format!("unknown command {other:?}"))),
     };

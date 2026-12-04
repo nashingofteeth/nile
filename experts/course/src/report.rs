@@ -29,16 +29,23 @@ pub fn steps_cell(item: &PickupItem) -> String {
     if gaps.is_empty() {
         return "✓ all steps".into();
     }
-    gaps.iter()
-        .map(|step| match step.status {
-            StepStatus::Dropped => format!("✂ {}", step.label),
-            StepStatus::Explained => format!("✗ {} (explained, not shown)", step.label),
-            StepStatus::Deferred => format!("↗ {}", step.label),
-            StepStatus::Shown => format!("✓ {}", step.label),
-            StepStatus::Absent => format!("✗ {}", step.label),
-        })
-        .collect::<Vec<_>>()
-        .join(" · ")
+    let mut marks: Vec<String> = gaps
+        .iter()
+        .filter(|step| step.status == StepStatus::Dropped)
+        .map(|step| format!("✂ {}", step.label))
+        .collect();
+    marks.extend(
+        gaps.iter()
+            .filter(|step| step.status != StepStatus::Dropped)
+            .map(|step| match step.status {
+                StepStatus::Explained => format!("✗ {} (explained, not shown)", step.label),
+                StepStatus::Deferred => format!("↗ {}", step.label),
+                StepStatus::Shown => format!("✓ {}", step.label),
+                StepStatus::Absent => format!("✗ {}", step.label),
+                StepStatus::Dropped => String::new(),
+            }),
+    );
+    marks.join(" · ")
 }
 
 /// What the picture check can honestly say, plus the sheet link.
@@ -52,7 +59,11 @@ pub fn picture_cell(item: &PickupItem, sheet: Option<&str>) -> String {
     let Some(visual) = &item.visual else {
         return format!("—{sheet}");
     };
-    let Some(verdict) = visual.verdict.as_deref() else {
+    let Some(verdict) = visual
+        .verdict
+        .as_deref()
+        .filter(|verdict| !verdict.is_empty())
+    else {
         return format!("—{sheet}");
     };
     let label = match verdict {

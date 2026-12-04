@@ -146,3 +146,44 @@ fn the_pickup_list_renders_markdown_from_coverage() {
     assert!(markdown.contains("  - match: [reference sheet](ev/tools.cutting/sheet.jpg)"));
     assert!(markdown.contains("## Capture notes"));
 }
+
+#[test]
+fn the_pickup_list_links_the_default_evidence_sheet() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{"tools.cutting":{"id":"tools.cutting","title":"Cutting felt","section":"Tools & Materials","expect":"cut felt","status":"missing","reasons":["not covered"],"hits":[]}}}"#,
+    )
+    .expect("coverage");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "pickup-list",
+            "--coverage",
+            coverage.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn course pickup-list");
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert!(
+        report["markdown"]
+            .as_str()
+            .expect("markdown")
+            .contains("  - match: [reference sheet](evidence/tools.cutting/sheet.jpg)")
+    );
+}
+
+#[test]
+fn a_missing_coverage_names_pickup_list() {
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["pickup-list"])
+        .output()
+        .expect("spawn course pickup-list");
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("pickup-list"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
