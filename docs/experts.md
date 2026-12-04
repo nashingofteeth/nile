@@ -351,7 +351,9 @@ lifecycle.
 - `course verify-score --frames FILE [--face-cam N] [--work-cams C1,C2]
   [--min-luma N] [--motion-min N]` scores sampled frame metrics into
   live/static/unusable/unknown, motion/black/face shares and per-camera counts.
-  It runs without a project. Frame extraction, CV and contact sheets remain a
+  Rows are `{cam,luma,faces:[{x}],activity:{mag}}`; null/malformed rows are
+  ignored. Defaults are face CAM 1, work CAM 2/3, min luma 40, motion 50000. It
+  runs without a project. Frame extraction, CV and contact sheets remain a
   later step.
 - `course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]`
   merges the generated Markdown into a hand-owned note after dropping its
