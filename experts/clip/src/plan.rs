@@ -8,7 +8,7 @@ use nle_core::{Action, Intent, IntentExpectation, IntentScope, IntentSequence};
 use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
-use crate::angles::plan_angles;
+use crate::angles::{plan_angles, plan_judged_angles, read_judge_reply};
 use crate::candidate::{Candidate, SelectOptions, select_candidate};
 use crate::crop_plan::{CropProvenance, crop_provenance, plan_crop_keys};
 use crate::error::Error;
@@ -91,7 +91,18 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         &project,
     )?;
     let angles = if options.angles {
-        plan_angles(&project, &candidate, options.angle_hold)
+        match &options.angle_fixture {
+            Some(path) => {
+                let reply = read_judge_reply(path)?;
+                let judged = plan_judged_angles(&project, &candidate, &reply, options.angle_hold);
+                if judged.is_empty() {
+                    plan_angles(&project, &candidate, options.angle_hold)
+                } else {
+                    judged
+                }
+            }
+            None => plan_angles(&project, &candidate, options.angle_hold),
+        }
     } else {
         Vec::new()
     };

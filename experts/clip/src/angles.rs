@@ -13,7 +13,8 @@
 //! keeps each span inside a camera's asset, alternates by asset id, and falls
 //! back to the single selected angle when the program has no second camera.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use nle_core::time::rational_ser;
 use nle_core::timeline::{Segment, TrackKind};
@@ -21,6 +22,7 @@ use nle_core::{Project, Seconds};
 use serde::{Deserialize, Serialize};
 
 use crate::candidate::Candidate;
+use crate::error::Error;
 
 /// One camera span, in source seconds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -258,6 +260,216 @@ fn session_part<'a>(
         }
     }
     None
+}
+
+/// One judge span, in source seconds.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct JudgeSpan {
+    /// Source start.
+    #[serde(default)]
+    pub start: Option<f64>,
+    /// Source end (exclusive).
+    #[serde(default)]
+    pub end: Option<f64>,
+    /// Camera number.
+    #[serde(default)]
+    pub cam: Option<u32>,
+    /// Why this span.
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// One live-segment choice, keyed by the judge's segment index.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct JudgeSegment {
+    /// Zero-based live segment index.
+    #[serde(default)]
+    pub index: Option<usize>,
+    /// Camera number.
+    #[serde(default)]
+    pub cam: Option<u32>,
+    /// Why this segment.
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// The visual angle judge's reply (fixture or model).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct JudgeReply {
+    /// Advisory whole-clip camera.
+    #[serde(default)]
+    pub best_cam: Option<u32>,
+    /// Confidence 0..1.
+    #[serde(default)]
+    pub confidence: Option<f64>,
+    /// One-line rationale.
+    #[serde(default)]
+    pub reason: String,
+    /// Free-form source spans.
+    #[serde(default)]
+    pub spans: Vec<JudgeSpan>,
+    /// Live-segment choices.
+    #[serde(default)]
+    pub segments: Vec<JudgeSegment>,
+    /// Signals the judge rejected.
+    #[serde(default)]
+    pub reject_flags: Vec<String>,
+}
+
+/// Read a judge reply fixture.
+pub fn read_judge_reply(path: &Path) -> Result<JudgeReply, Error> {
+    let bytes = std::fs::read(path).map_err(|error| Error::Io {
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    })?;
+    serde_json::from_slice(&bytes).map_err(|error| Error::Json {
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    })
+}
+
+fn from_secs(value: f64) -> Seconds {
+    Seconds::new((value * 1000.0).round() as i64, 1000)
+}
+
+/// The camera number encoded in a group name (`CAM 3`, `shoot/CAM 3`).
+fn group_camera(name: &str) -> Option<u32> {
+    let upper = name.to_ascii_uppercase();
+    upper.rsplit_once("CAM ")?.1.trim().parse().ok()
+}
+
+fn camera_assets(project: &Project) -> BTreeMap<u32, u32> {
+    let mut out = BTreeMap::new();
+    for group in &project.groups {
+        let Some(number) = group_camera(&group.name) else {
+            continue;
+        };
+        for part in &group.parts {
+            if project
+                .media
+                .iter()
+                .find(|media| media.id == part.asset)
+                .and_then(|media| media.video_size())
+                .is_some_and(|size| size.0 > 0 && size.1 > 0)
+            {
+                out.entry(number).or_insert(part.asset);
+            }
+        }
+    }
+    out
+}
+
+fn asset_name(project: &Project, asset: u32) -> String {
+    project
+        .media
+        .iter()
+        .find(|media| media.id == asset)
+        .and_then(|media| media.path.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("asset {asset}"))
+}
+
+/// Turn a judge reply into angle spans, clamped to the candidate window.
+///
+/// Spans are source seconds; a gap is filled with the previous camera and a
+/// span outside the window is clipped. Unknown cameras are dropped; when the
+/// reply has no usable spans, `best_cam` becomes one whole-window span. The
+/// result is frame-snapped and adjacent same-camera spans are merged. No
+/// deterministic backstop (gaze/work/variety) runs yet.
+pub fn plan_judged_angles(
+    project: &Project,
+    candidate: &Candidate,
+    reply: &JudgeReply,
+    _hold: Seconds,
+) -> Vec<AngleSpan> {
+    let Some(fps) = project.fps else {
+        return Vec::new();
+    };
+    let cams = camera_assets(project);
+    let direct = |cam: u32| -> Option<u32> {
+        if cam == 0 {
+            Some(candidate.asset)
+        } else {
+            cams.get(&cam).copied()
+        }
+    };
+    let mut raw: Vec<(Seconds, Seconds, u32)> = Vec::new();
+    for span in &reply.spans {
+        let (Some(start), Some(end), Some(cam)) = (span.start, span.end, span.cam) else {
+            continue;
+        };
+        let Some(asset) = direct(cam) else {
+            continue;
+        };
+        let Some(duration) = project
+            .media
+            .iter()
+            .find(|media| media.id == asset)
+            .and_then(|media| media.duration())
+        else {
+            continue;
+        };
+        let start = from_secs(start).max(candidate.start).min(duration);
+        let end = from_secs(end).min(candidate.end).min(duration);
+        if end <= start {
+            continue;
+        }
+        raw.push((start, end, asset));
+    }
+    if raw.is_empty()
+        && let Some(asset) = reply.best_cam.and_then(direct)
+    {
+        raw.push((candidate.start, candidate.end, asset));
+    }
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    raw.sort_by_key(|item| item.0);
+
+    // Fill gaps with the previous camera; the first gap uses the first span.
+    let mut filled: Vec<(Seconds, Seconds, u32)> = Vec::new();
+    let mut cursor = candidate.start;
+    let mut previous = None;
+    for (start, end, asset) in raw {
+        if start > cursor {
+            filled.push((cursor, start, previous.unwrap_or(asset)));
+        }
+        let start = start.max(cursor);
+        if end > start {
+            filled.push((start, end, asset));
+            cursor = end;
+            previous = Some(asset);
+        }
+    }
+    if cursor < candidate.end
+        && let Some(asset) = previous
+    {
+        filled.push((cursor, candidate.end, asset));
+    }
+
+    let frame = 1.0 / nle_core::secs_f64(&fps);
+    let mut spans: Vec<AngleSpan> = Vec::new();
+    for (start, end, asset) in filled {
+        let start = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&start));
+        let end = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&end));
+        if end <= start {
+            continue;
+        }
+        if let Some(last) = spans.last_mut()
+            && last.asset == asset
+            && nle_core::secs_f64(&last.end) >= nle_core::secs_f64(&start) - frame
+        {
+            last.end = end;
+            continue;
+        }
+        spans.push(AngleSpan {
+            asset,
+            asset_name: asset_name(project, asset),
+            start,
+            end,
+        });
+    }
+    spans
 }
 
 #[cfg(test)]
@@ -499,5 +711,89 @@ mod tests {
                 "span is not frame-aligned: {frames}"
             );
         }
+    }
+
+    fn judge(spans: &[(f64, f64, u32)], best_cam: Option<u32>) -> JudgeReply {
+        JudgeReply {
+            best_cam,
+            spans: spans
+                .iter()
+                .map(|(start, end, cam)| JudgeSpan {
+                    start: Some(*start),
+                    end: Some(*end),
+                    cam: Some(*cam),
+                    reason: String::new(),
+                })
+                .collect(),
+            ..JudgeReply::default()
+        }
+    }
+
+    #[test]
+    fn judge_spans_clip_fill_and_merge() {
+        let spans = plan_judged_angles(
+            &fixture(),
+            &candidate(),
+            &judge(&[(0.0, 4.0, 2), (6.0, 10.0, 1), (10.0, 16.0, 2)], None),
+            Seconds::from_integer(4),
+        );
+        assert_eq!(spans.len(), 3, "{spans:?}");
+        assert_eq!(spans[0].asset, 2);
+        assert_eq!(spans[0].start, Seconds::from_integer(2));
+        assert_eq!(spans[0].end, Seconds::from_integer(6));
+        assert_eq!(spans[1].asset, 1);
+        assert_eq!(spans[1].start, Seconds::from_integer(6));
+        assert_eq!(spans[1].end, Seconds::from_integer(10));
+        assert_eq!(spans[2].asset, 2);
+        assert_eq!(spans[2].start, Seconds::from_integer(10));
+        assert_eq!(spans[2].end, Seconds::from_integer(14));
+    }
+
+    #[test]
+    fn best_cam_becomes_one_whole_window_span() {
+        let spans = plan_judged_angles(
+            &fixture(),
+            &candidate(),
+            &judge(&[], Some(2)),
+            Seconds::from_integer(4),
+        );
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].asset, 2);
+        assert_eq!(spans[0].start, Seconds::from_integer(2));
+        assert_eq!(spans[0].end, Seconds::from_integer(14));
+    }
+
+    #[test]
+    fn unknown_cameras_and_empty_replies_fall_back() {
+        let spans = plan_judged_angles(
+            &fixture(),
+            &candidate(),
+            &judge(&[(2.0, 6.0, 99)], None),
+            Seconds::from_integer(4),
+        );
+        assert!(spans.is_empty(), "{spans:?}");
+        let spans = plan_judged_angles(
+            &fixture(),
+            &candidate(),
+            &judge(&[], None),
+            Seconds::from_integer(4),
+        );
+        assert!(spans.is_empty(), "{spans:?}");
+    }
+
+    #[test]
+    fn a_judge_reply_fixture_reads() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("judge.json");
+        std::fs::write(
+            &path,
+            r#"{"best_cam":3,"confidence":0.62,"reason":"hands",
+                "spans":[{"start":265.608,"end":272.048,"cam":3,"reason":"work"}]}"#,
+        )
+        .expect("judge");
+        let reply = read_judge_reply(&path).expect("reply");
+        assert_eq!(reply.best_cam, Some(3));
+        assert_eq!(reply.spans.len(), 1);
+        assert_eq!(reply.spans[0].cam, Some(3));
     }
 }
