@@ -9,10 +9,11 @@ mod model_commands;
 use std::path::{Path, PathBuf};
 
 use commands::{
-    ClassifyMapArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyPlanArgs, VerifyScoreArgs,
-    classify_map_args, merge_hits_args, note_args, pickup_list_args, pickups_args,
-    run_classify_map, run_merge_hits, run_note, run_pickup_list, run_pickups, run_verify_plan,
-    run_verify_score, verify_plan_args, verify_score_args,
+    ClassifyMapArgs, MaterialsArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyPlanArgs,
+    VerifyScoreArgs, classify_map_args, materials_args, merge_hits_args, note_args,
+    pickup_list_args, pickups_args, run_classify_map, run_materials, run_merge_hits, run_note,
+    run_pickup_list, run_pickups, run_verify_plan, run_verify_score, verify_plan_args,
+    verify_score_args,
 };
 use course_expert::{
     BuildOptions, CourseError, CourseNile, ProtocolNile, add_transcript, build_inventory,
@@ -41,6 +42,7 @@ usage:
   course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]
   course pickups --coverage FILE [--evidence-prefix TEXT]
   course pickup-list --coverage FILE [--evidence-prefix TEXT]
+  course materials --coverage FILE [--inventory FILE] [--verify FILE] [--evidence-prefix TEXT] [--generated-at TEXT]
   course steps-run --coverage FILE --transcript FILE [--note FILE] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--max-chars N] [--dry-run] [--no-cache]
   course map --shoot NAME --transcript FILE [--note FILE] [--duration N] [--max-chars N] [--overlap N] [--cap N] [--signal-cap N] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--dry-run] [--no-cache]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
@@ -65,6 +67,7 @@ enum Command {
     Note(NoteArgs),
     Pickups(PickupsArgs),
     PickupList(PickupsArgs),
+    Materials(MaterialsArgs),
     Map(MapRunArgs),
     StepsRun(StepsRunArgs),
     Transcript(TranscriptCommand),
@@ -203,6 +206,10 @@ fn run() -> Result<(), CourseError> {
         run_pickup_list(args)?;
         return Ok(());
     }
+    if let Command::Materials(args) = &parsed.command {
+        run_materials(args)?;
+        return Ok(());
+    }
     if let Command::Map(args) = &parsed.command {
         run_map_command(args)?;
         return Ok(());
@@ -231,6 +238,7 @@ fn run() -> Result<(), CourseError> {
         | Command::Note(_)
         | Command::Pickups(_)
         | Command::PickupList(_)
+        | Command::Materials(_)
         | Command::Map(_)
         | Command::StepsRun(_)
         | Command::VerifyScore(_) => {
@@ -293,6 +301,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "note" => Command::Note(note_args(&words[1..])?),
         "pickups" => Command::Pickups(pickups_args(&words[1..])?),
         "pickup-list" => Command::PickupList(pickup_list_args(&words[1..])?),
+        "materials" => Command::Materials(materials_args(&words[1..])?),
         "map" => Command::Map(map_args(&words[1..])?),
         "steps-run" => Command::StepsRun(steps_run_args(&words[1..])?),
         "transcript" => Command::Transcript(transcript_args(&words[1..])?),
