@@ -49,7 +49,9 @@ pub fn audio_verdict(
             )],
         };
     }
-    if duration.is_some_and(|duration| duration > 0.0 && silent_seconds >= duration * 0.9) {
+    if duration.is_some_and(|duration| {
+        duration.is_finite() && duration > 0.0 && silent_seconds >= duration * 0.9
+    }) {
         let ratio = duration
             .map(|duration| (silent_seconds / duration * 100.0).round() as i64)
             .unwrap_or(0);

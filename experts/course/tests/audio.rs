@@ -107,6 +107,21 @@ fn health_is_unmeasured_without_level_flags() {
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     assert!(report["health"].is_null());
+
+    for args in [["--duration", "300"], ["--silent-seconds", "5"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_course"))
+            .args([
+                "audio-verify",
+                "--seconds",
+                seconds.to_str().expect("utf-8"),
+            ])
+            .args(args)
+            .output()
+            .expect("spawn course audio-verify");
+        assert!(output.status.success());
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+        assert!(report["health"].is_null(), "{args:?}");
+    }
 }
 
 #[test]
@@ -166,4 +181,32 @@ fn a_takes_file_is_read() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     assert_eq!(report["clipping"]["inTakes"], 1);
     assert_eq!(report["inTakeEvents"][0]["take"]["item"], "cut");
+}
+
+#[test]
+fn a_derived_take_uses_the_item_id_not_the_map_key() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let seconds = dir.path().join("seconds.json");
+    std::fs::write(&seconds, "[100]").expect("seconds");
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{"map-key":{"id":"real-id","title":"Real","hits":[{"shoot":"s1","start":95,"end":110,"kind":"demo"}],"stepResult":{"evidence":[]}}}}"#,
+    )
+    .expect("coverage");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "audio-verify",
+            "--seconds",
+            seconds.to_str().expect("utf-8"),
+            "--coverage",
+            coverage.to_str().expect("utf-8"),
+            "--shoot",
+            "s1",
+        ])
+        .output()
+        .expect("spawn course audio-verify");
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["inTakeEvents"][0]["take"]["item"], "real-id");
 }

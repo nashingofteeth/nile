@@ -150,8 +150,7 @@ pub(crate) fn run_audio(args: &AudioArgs) -> Result<(), CourseError> {
     let clipping = course_expert::clip_verdict(&events, &in_takes);
     let measured = args.mean_db.is_some()
         || args.max_db.is_some()
-        || args.silent_seconds > 0.0
-        || args.duration.is_some();
+        || (args.silent_seconds > 0.0 && args.duration.is_some());
     let health = measured.then(|| {
         course_expert::audio_verdict(
             args.mean_db,
