@@ -41,6 +41,7 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
     let mut height = 180;
     let mut python = cv_defaults.python;
     let mut script = cv_defaults.script;
+    let mut face_model = cv_defaults.face_model;
     let mut cv_timeout = cv_defaults.timeout;
     let mut face_cam = score_defaults.face_cam;
     let mut work_cams = score_defaults.work_cams;
@@ -83,6 +84,8 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
             python = PathBuf::from(value);
         } else if let Some(value) = take(args, &mut index, "--script")? {
             script = PathBuf::from(value);
+        } else if let Some(value) = take(args, &mut index, "--face-model")? {
+            face_model = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--timeout")? {
             cv_timeout = std::time::Duration::from_secs(
                 value
@@ -126,6 +129,7 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
             python,
             script,
             cam: None,
+            face_model,
             timeout: cv_timeout,
         },
         score: course_expert::ScoreOptions {

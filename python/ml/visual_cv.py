@@ -54,27 +54,70 @@ def luma_rows(width, height, pixels):
     return rows
 
 
-def face_boxes(path, width, height):
+def face_detector(model=None):
     try:
         import cv2
     except Exception:
-        return []
-    cascade = getattr(face_boxes, "cascade", None)
-    if cascade is None:
-        cascade = cv2.CascadeClassifier(
-            cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-        )
-        face_boxes.cascade = cascade
-    if cascade.empty():
-        return []
+        return None
+    model = model or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "models",
+        "face_detection_yunet_2023mar.onnx",
+    )
+    if hasattr(cv2, "FaceDetectorYN") and os.path.exists(model):
+        try:
+            detector = cv2.FaceDetectorYN.create(
+                model, "", (320, 320), score_threshold=0.6
+            )
+            return ("yunet", detector)
+        except Exception:
+            pass
+    if hasattr(cv2, "CascadeClassifier"):
+        try:
+            cascade = cv2.CascadeClassifier(
+                cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+            )
+            if not cascade.empty():
+                return ("haar", cascade)
+        except Exception:
+            pass
+    return None
+
+
+def face_boxes(path, width, height, detector):
+    if detector is None:
+        return None
+    backend, model = detector
+    import cv2
+
     image = cv2.imread(path)
     if image is None:
         return []
+    if backend == "yunet":
+        model.setInputSize((width, height))
+        _, faces = model.detect(image)
+        if faces is None:
+            return []
+        return [
+            {
+                "x": round(float(x + w / 2) / width, 4),
+                "y": round(float(y + h / 2) / height, 4),
+                "w": round(float(w) / width, 4),
+                "h": round(float(h) / height, 4),
+            }
+            for (x, y, w, h, *_rest) in faces
+        ]
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(24, 24))
+    faces = model.detectMultiScale(
+        gray, scaleFactor=1.1, minNeighbors=4, minSize=(24, 24)
+    )
     return [
-        {"x": round(float(x + w / 2) / width, 4), "y": round(float(y + h / 2) / height, 4),
-         "w": round(float(w) / width, 4), "h": round(float(h) / height, 4)}
+        {
+            "x": round(float(x + w / 2) / width, 4),
+            "y": round(float(y + h / 2) / height, 4),
+            "w": round(float(w) / width, 4),
+            "h": round(float(h) / height, 4),
+        }
         for (x, y, w, h) in faces
     ]
 
@@ -124,7 +167,11 @@ def main():
     parser.add_argument("--sheet")
     parser.add_argument("--cam", type=int)
     parser.add_argument("--faces", action="store_true")
+    parser.add_argument("--face-model")
     args = parser.parse_args()
+
+    detector = face_detector(args.face_model) if args.faces else None
+    faces_available = detector is not None if args.faces else None
 
     files = sorted(
         os.path.join(args.frames_dir, name)
@@ -151,13 +198,22 @@ def main():
             "cam": cam,
             "luma": luma,
             "activity": activity,
-            "faces": face_boxes(path, width, height) if args.faces else [],
+            "faces": face_boxes(path, width, height, detector)
+            if args.faces
+            else [],
         })
         picks.append((name, path))
 
     if args.sheet:
         write_sheet(picks, args.sheet)
-    text = json.dumps({"frames": frames}, separators=(",", ":"))
+    text = json.dumps(
+        {
+            "frames": frames,
+            "facesAvailable": faces_available,
+            "faceBackend": detector[0] if detector else None,
+        },
+        separators=(",", ":"),
+    )
     if args.out == "-":
         print(text)
     else:
