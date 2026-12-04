@@ -385,9 +385,12 @@ fn asset_name(project: &Project, asset: u32) -> String {
 ///
 /// Spans are source seconds; a gap is filled with the previous camera and a
 /// span outside the window is clipped. Unknown cameras are dropped; when the
-/// reply has no usable spans, `best_cam` becomes one whole-window span. The
-/// result is frame-snapped and adjacent same-camera spans are merged. No
-/// deterministic backstop (gaze/work/variety) runs yet.
+/// reply has no usable spans, `best_cam` becomes one whole-window span when
+/// the asset covers it. The result is frame-snapped and adjacent same-camera
+/// spans are merged. A plan that cannot cover the whole candidate (short
+/// asset, unresolved gap) is empty so the caller falls back to the
+/// deterministic planner. No deterministic backstop (gaze/work/variety) runs
+/// yet.
 pub fn plan_judged_angles(
     project: &Project,
     candidate: &Candidate,
@@ -473,7 +476,13 @@ pub fn plan_judged_angles(
         else {
             continue;
         };
-        let end = end.min(duration);
+        let end = if end > duration {
+            // The media length is rarely on the frame grid; step back to the
+            // last whole frame at or before it.
+            nle_core::grid_time(Some(&fps), nle_core::secs_f64(&duration) - frame)
+        } else {
+            end
+        };
         if end <= start {
             continue;
         }
@@ -490,6 +499,21 @@ pub fn plan_judged_angles(
             start,
             end,
         });
+    }
+    if spans.is_empty() {
+        return Vec::new();
+    }
+    // A partial angle plan would paste a shorter program; fall back instead.
+    let tolerance = frame + 1e-6;
+    let mut cursor = candidate.start;
+    for span in &spans {
+        if (nle_core::secs_f64(&span.start) - nle_core::secs_f64(&cursor)).abs() > tolerance {
+            return Vec::new();
+        }
+        cursor = span.end;
+    }
+    if (nle_core::secs_f64(&cursor) - nle_core::secs_f64(&candidate.end)).abs() > tolerance {
+        return Vec::new();
     }
     spans
 }
@@ -829,7 +853,7 @@ mod tests {
     }
 
     #[test]
-    fn a_short_camera_is_not_extended_to_the_window_end() {
+    fn a_short_camera_falls_back_instead_of_truncating() {
         let mut project = fixture();
         project.media[1] = asset(2, "cam_b.mp4", 5);
         let spans = plan_judged_angles(
@@ -838,10 +862,36 @@ mod tests {
             &judge(&[(2.0, 14.0, 2)], None),
             Seconds::from_integer(4),
         );
-        assert!(!spans.is_empty(), "{spans:?}");
-        for span in spans {
-            assert!(span.end <= Seconds::from_integer(5), "{span:?}");
-        }
+        assert!(spans.is_empty(), "{spans:?}");
+        let spans = plan_judged_angles(
+            &project,
+            &candidate(),
+            &judge(&[], Some(2)),
+            Seconds::from_integer(4),
+        );
+        assert!(spans.is_empty(), "{spans:?}");
+    }
+
+    #[test]
+    fn a_short_camera_still_lands_on_the_frame_grid() {
+        let mut project = fixture();
+        project.media[1].probe.format.duration = Some("5.02".into());
+        let mut short = candidate();
+        short.end = Seconds::from_integer(5);
+        let spans = plan_judged_angles(
+            &project,
+            &short,
+            &judge(&[(2.0, 5.02, 2)], None),
+            Seconds::from_integer(4),
+        );
+        assert_eq!(spans.len(), 1, "{spans:?}");
+        let frames = nle_core::secs_f64(&(spans[0].end - spans[0].start))
+            * nle_core::secs_f64(&project.fps.expect("fps"));
+        assert!(
+            (frames - frames.round()).abs() < 1e-9,
+            "span is not frame-aligned: {frames}"
+        );
+        assert!(spans[0].end <= Seconds::new(251, 50), "{spans:?}");
     }
 
     #[test]
