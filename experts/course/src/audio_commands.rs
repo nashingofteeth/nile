@@ -242,3 +242,21 @@ fn finite(value: &str, flag: &str) -> Result<f64, CourseError> {
         .filter(|number| number.is_finite())
         .ok_or_else(|| usage(format!("{flag} expects a finite number, got {value:?}")))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_that_rounds_to_zero_is_refused() {
+        assert!(
+            audio_scan_args(&[
+                "--shoot".into(),
+                "S1".into(),
+                "--window".into(),
+                "0.0001".into(),
+            ])
+            .is_err()
+        );
+    }
+}

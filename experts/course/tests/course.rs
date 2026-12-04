@@ -9,14 +9,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use course::fixture::{
-    fixture, long_mic_fixture, long_mic_without_shape_fixture, renamed_iso_fixture,
-    same_name_fixture, words,
+    file_start_mic_fixture, fixture, long_mic_fixture, long_mic_without_shape_fixture,
+    renamed_iso_fixture, same_name_fixture, words,
 };
 
 use course_expert::plan::PickupKind;
 use course_expert::{
     AudioStatus, BuildOptions, CourseNile, GroupKey, LivenessSummary, ProtocolNile, Role,
-    add_transcript, build_inventory, run_plan,
+    add_transcript, build_inventory, run_plan, scan_mic,
 };
 use nle_core::Seconds;
 use nle_core::analysis::{MAX_SAMPLE_BYTES, samples_in};
@@ -771,5 +771,48 @@ fn the_steps_command_reports_core_steps_and_note_errors() {
         String::from_utf8_lossy(&missing.stderr).contains("/nonexistent/outline.md"),
         "{}",
         String::from_utf8_lossy(&missing.stderr)
+    );
+}
+
+#[test]
+fn audio_scan_reads_the_mic_levels_and_maps_them_to_shoot_time() {
+    let mut fixture = fixture();
+    fixture.fake.levels = vec![
+        course_expert::nile::AudioLevel {
+            start: 2.0,
+            peak_millionths: 995_000,
+            rms_millionths: 500_000,
+        },
+        course_expert::nile::AudioLevel {
+            start: 3.0,
+            peak_millionths: 995_000,
+            rms_millionths: 500_000,
+        },
+    ];
+    let inventory = build_inventory(&mut fixture.fake, &fixture.options).unwrap();
+    let scanned = scan_mic(
+        &mut fixture.fake,
+        &inventory,
+        "S1",
+        Seconds::from_integer(1),
+    )
+    .expect("scan");
+    assert_eq!(scanned.seconds, [2.0, 3.0]);
+    assert_eq!(scanned.health.clipped_windows, 2);
+    assert_eq!(scanned.health.status, AudioStatus::Clipped);
+}
+
+#[test]
+fn mic_health_reads_the_part_file_window() {
+    let mut fixture = file_start_mic_fixture();
+    build_inventory(&mut fixture.fake, &fixture.options).unwrap();
+    assert_eq!(fixture.fake.audio_calls.len(), 1);
+    assert_eq!(
+        fixture.fake.audio_calls[0].start,
+        Seconds::from_integer(100)
+    );
+    assert_eq!(
+        fixture.fake.audio_calls[0].duration,
+        Seconds::from_integer(20)
     );
 }
