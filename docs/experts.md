@@ -337,6 +337,12 @@ lifecycle.
   matter, normalising trailing whitespace on that first append), preserving
   front matter, the human title, preamble and commentary. It prints
   `{created,text}` JSON and writes no files; the caller applies the result.
+- `course pickups --coverage FILE [--evidence-prefix TEXT]` turns a
+  `classify-map` coverage map (not the `course plan` `coverage.json`) into the
+  shoot list: missing/partial/talk-only/unusable pickups, optional
+  inserts, narration re-records and decisions listed apart. Entries carry
+  setup grouping, P1/P2 priority, minute estimates, briefs, up to three
+  evidence items and optional sheet paths. It runs without a project.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.
