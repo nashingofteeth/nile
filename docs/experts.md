@@ -366,9 +366,9 @@ lifecycle.
   options match; the output's `cached` count says how many items were reused.
   `--force` re-extracts. Missing cameras are skipped. The sidecar uses YuNet
   when `--face-model` names the ONNX model (or `python/ml/models/
-  face_detection_yunet_2023mar.onnx` exists), else Haar on OpenCV 4, else
-  reports `facesAvailable: false` and a "face detection unavailable" note
-  instead of claiming zero faces. An explicit `--face-model` must exist and
+  face_detection_yunet_2023mar.onnx` exists), else Haar when OpenCV exposes
+  `CascadeClassifier`, else reports `facesAvailable: false` and a "face
+  detection unavailable" note instead of claiming zero faces. An explicit `--face-model` must exist and
   needs a detector backend; a bad path fails the CV call (a per-item error in
   `course verify`, a non-zero exit in `verify-cv`).
 - `course verify-cv --frames-dir DIR [--cam N] [--python BIN] [--script FILE]
