@@ -32,6 +32,57 @@ pub struct FrameSample {
     pub activity: Option<Activity>,
 }
 
+impl FrameSample {
+    /// Parse one sampled row leniently: a null/malformed row is dropped, and
+    /// missing/null faces or activity are empty rather than fatal.
+    pub fn from_json(value: &serde_json::Value) -> Option<Self> {
+        let object = value.as_object()?;
+        let faces = object
+            .get("faces")
+            .and_then(serde_json::Value::as_array)
+            .map(|faces| {
+                faces
+                    .iter()
+                    .filter_map(|face| {
+                        face.as_object()
+                            .and_then(|face| face.get("x"))
+                            .and_then(serde_json::Value::as_f64)
+                            .filter(|x| x.is_finite())
+                            .map(|x| FaceBox { x: Some(x) })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let activity = object.get("activity").and_then(|activity| {
+            (!activity.is_null()).then(|| Activity {
+                mag: activity
+                    .as_object()
+                    .and_then(|activity| activity.get("mag"))
+                    .and_then(number)
+                    .filter(|mag| mag.is_finite()),
+            })
+        });
+        Some(Self {
+            cam: object
+                .get("cam")
+                .and_then(serde_json::Value::as_f64)
+                .filter(|cam| cam.is_finite()),
+            luma: object
+                .get("luma")
+                .and_then(serde_json::Value::as_f64)
+                .filter(|luma| luma.is_finite()),
+            faces,
+            activity,
+        })
+    }
+}
+
+fn number(value: &serde_json::Value) -> Option<f64> {
+    value
+        .as_f64()
+        .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+}
+
 /// One face box.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct FaceBox {
@@ -238,7 +289,7 @@ pub fn score_evidence(frames: &[FrameSample], options: ScoreOptions) -> Evidence
     if !face.is_empty() {
         notes.push(format!(
             "face on CAM{} in {}/{} frame(s)",
-            options.face_cam as i64,
+            options.face_cam,
             faces,
             face.len()
         ));
