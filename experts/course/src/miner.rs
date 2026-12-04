@@ -119,13 +119,13 @@ impl Miner for FixtureMiner {
                 self.calls + 1
             ))
         })?;
-        self.calls += 1;
         if !is_mapping_answer(&reply) {
             return Err(CourseError::Mining(format!(
                 "fixture answer for chunk {} is not a mapping object",
-                self.calls
+                self.calls + 1
             )));
         }
+        self.calls += 1;
         Ok(MapReply {
             answer: reply,
             ..MapReply::default()
@@ -267,10 +267,11 @@ fn parse_opencode(stdout: &[u8]) -> Result<MapReply, CourseError> {
 /// Parse the model's JSON object, tolerating a code fence or prose around it.
 pub(crate) fn parse_answer(text: &str) -> Result<Value, CourseError> {
     let start = text
-        .find('{')
+        .char_indices()
+        .find(|(_, character)| matches!(character, '{' | '['))
+        .map(|(index, _)| index)
         .ok_or_else(|| CourseError::Mining("no JSON object in the response".into()))?;
-    let prefix = text[..start].trim();
-    if prefix.starts_with('[') {
+    if text[start..].starts_with('[') {
         return Err(CourseError::Mining(
             "the mapping answer is array-wrapped, expected an object".into(),
         ));

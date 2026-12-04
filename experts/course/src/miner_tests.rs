@@ -28,6 +28,7 @@ fn an_array_wrapped_answer_is_refused() {
     assert!(parse_answer("[{\"hits\":[]}]").is_err());
     assert!(parse_answer("no object").is_err());
     assert!(parse_answer("[1,2]").is_err());
+    assert!(parse_answer("```json\n[{\"hits\":[]}]\n```").is_err());
 }
 
 #[test]
