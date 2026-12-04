@@ -12,8 +12,9 @@ use crate::angles::{AngleSpan, plan_angles};
 use crate::candidate::{Candidate, SelectOptions, select_candidate};
 use crate::crop_plan::{CropProvenance, crop_provenance, plan_crop_keys};
 use crate::error::Error;
-use crate::judge::{plan_judged_angles, read_judge_reply};
+use crate::judge::{plan_judged_angles_with, read_judge_reply};
 use crate::source::{candidate_from_selection, read_selection};
+use crate::visual::{PerCam, read_per_cam};
 
 /// The opaque payload schema carried by an intent.
 pub const PLAN_SCHEMA: &str = "clip.plan/4";
@@ -114,7 +115,18 @@ pub(crate) fn planned_angles(
         return Ok(plan_angles(project, candidate, options.angle_hold));
     };
     let reply = read_judge_reply(path)?;
-    let judged = plan_judged_angles(project, candidate, &reply, options.angle_hold);
+    let per_cam = match &options.per_cam {
+        Some(path) => read_per_cam(path)?,
+        None => PerCam::new(),
+    };
+    let judged = plan_judged_angles_with(
+        project,
+        candidate,
+        &reply,
+        &per_cam,
+        options.work_cams,
+        options.angle_hold,
+    );
     if judged.is_empty() {
         Ok(plan_angles(project, candidate, options.angle_hold))
     } else {
