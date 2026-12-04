@@ -116,6 +116,57 @@ fn extraction_and_cv_apply_a_visual_and_write_verify_entries() {
 }
 
 #[test]
+fn a_camera_group_skips_its_audio_only_part() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let options = VerifyOptions {
+        out: dir.path().join("evidence"),
+        pad: 10.0,
+        max: 2,
+        cameras: vec![1, 2],
+        cv: CvOptions::default(),
+        score: ScoreOptions::default(),
+        force: false,
+        cache_key: String::new(),
+    };
+    let inventory: VerifyInventory = serde_json::from_value(serde_json::json!({
+        "shoots": [{
+            "shoot": "s1",
+            "cameras": [
+                {"number": 1, "parts": [
+                    {"asset": 1, "group_start": "0/1", "duration": "1000/1",
+                     "asset_info": {"id": 1, "path": "video.mp4", "width": 640, "height": 360,
+                                    "audio": true, "sample_rate": 48000, "channels": 2}},
+                    {"asset": 9, "group_start": "0/1", "duration": "1000/1",
+                     "asset_info": {"id": 9, "path": "audio.wav", "width": null, "height": null,
+                                    "audio": true, "sample_rate": 48000, "channels": 2}}
+                ]},
+                {"number": 2, "parts": [
+                    {"asset": 2, "group_start": "0/1", "duration": "1000/1",
+                     "asset_info": {"id": 2, "path": "video2.mp4", "width": 640, "height": 360,
+                                    "audio": true, "sample_rate": 48000, "channels": 2}}
+                ]}
+            ]
+        }]
+    }))
+    .expect("inventory");
+    let mut extractor = FakeExtractor { calls: Vec::new() };
+    run_verify(
+        &inventory,
+        &coverage(),
+        &BTreeMap::new(),
+        &options,
+        &mut extractor,
+    )
+    .expect("verify");
+    assert_eq!(extractor.calls.len(), 2);
+    assert!(
+        !extractor.calls.iter().any(|call| call.0 == 9),
+        "{:?}",
+        extractor.calls
+    );
+}
+
+#[test]
 fn an_item_without_windows_is_left_alone() {
     let dir = tempfile::tempdir().expect("temp dir");
     let mut coverage = coverage();

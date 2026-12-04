@@ -364,7 +364,8 @@ lifecycle.
   `verify` document and per-item errors. Reuse the full output (or its
   `verify` map) with `--verify` when the window signature and sampling/score
   options match; the output's `cached` count says how many items were reused.
-  `--force` re-extracts. Missing cameras are skipped. The sidecar uses YuNet
+  `--force` re-extracts. Missing cameras are skipped, and an audio-only part
+  in a camera group (a camera wav paired with the video) is not sampled. The sidecar uses YuNet
   when `--face-model` names the ONNX model (or `python/ml/models/
   face_detection_yunet_2023mar.onnx` exists), else Haar when OpenCV exposes
   `CascadeClassifier`, else reports `facesAvailable: false` and a "face
@@ -442,6 +443,22 @@ lifecycle.
   binary as-is. The model passes are not replayed (the prompt caches hash
   differently) and delivery `unclearTeach` is excluded because it comes from
   the separate verdicts pass.
+- `scripts/course-real-media.py` is the optional end-to-end visual check on a
+  real shoot directory (default `~/261130_Berry_Table_Arrangement`): it builds
+  or reuses a nile project with `<shoot>/CAM n` groups, runs `course
+  inventory`, extracts one item window through `nile frames`, and asserts a
+  `live` verdict, a contact sheet and frames. With `COURSE_FACE_MODEL` (and an
+  OpenCV-enabled `COURSE_PYTHON`) it also requires a face share of at least
+  `COURSE_MIN_FACE_SHARE` (default 0.5) on `COURSE_FACE_CAM` (default 1) with
+  `COURSE_WORK_CAMS` (default 2,3); without a model the face check is skipped.
+  `COURSE_QA_DIR` keeps the project; `--rebuild` recreates it only when the
+  directory carries this harness's marker and is not home, `/`, or inside or
+  above the media tree. It runs `cargo build -p nile -p course-expert` first
+  (or reuses the binaries with `--no-build`; explicit `NILE_BIN`/
+  `NILE_COURSE_BIN` are used as-is). Missing shoot media, camera files,
+  ffmpeg or the sidecar exits 2 unless `--allow-skip` is passed; a bad
+  explicit Python/binary/model fails with exit 1. It runs by hand, not in
+  `scripts/check.sh`.
 - The two-shoot fixture (`experts/course/tests/`) pins a mixed multi-part
   camera, a dead camera, a clipped mic, a coverage hole and transcript gaps,
   and asserts the project revision and `nile.json`/`.nile/` sentinels are

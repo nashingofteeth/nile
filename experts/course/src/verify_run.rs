@@ -59,6 +59,9 @@ pub struct VerifyPart {
     /// Part length.
     #[serde(with = "nle_core::time::rational_ser")]
     pub duration: nle_core::Seconds,
+    /// Probe facts, when the inventory carries them.
+    #[serde(default)]
+    pub asset_info: Option<crate::model::AssetInventory>,
 }
 
 impl VerifyInventory {
@@ -346,6 +349,15 @@ pub fn run_verify(
         for window in &windows {
             for camera in options.cameras.iter().copied().collect::<BTreeSet<_>>() {
                 for part in parts_for(inventory, &window.shoot, camera, window.start, window.end) {
+                    // A camera group can carry its matching audio-only part;
+                    // `nile frames` cannot sample it.
+                    if part
+                        .asset_info
+                        .as_ref()
+                        .is_some_and(|info| !info.has_video())
+                    {
+                        continue;
+                    }
                     let group_start = nle_core::secs_f64(&part.group_start);
                     let file_start = nle_core::secs_f64(&part.file_start);
                     let group_offset = (window.start - group_start).max(0.0);
