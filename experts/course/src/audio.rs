@@ -290,12 +290,13 @@ pub fn best_audio_lag(a: &[f64], b: &[f64], max_lag: i64, min_corr: f64) -> Audi
             };
         }
     }
+    let confident = best.corr.is_finite() && best.corr >= min_corr;
     best.corr = if best.corr.is_finite() {
         (best.corr * 10_000.0).round() / 10_000.0
     } else {
         0.0
     };
-    best.confident = best.corr >= min_corr;
+    best.confident = confident;
     best
 }
 

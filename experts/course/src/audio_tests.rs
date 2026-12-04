@@ -121,12 +121,32 @@ fn burst_signal(n: usize, seed: u64) -> Vec<f64> {
 }
 
 #[test]
-fn best_lag_recovers_a_positive_delay() {
-    let a = audio_envelope(&burst_signal(4000, 7), 5);
-    let b = audio_envelope(&burst_signal(4000, 11), 5);
-    let lag = best_audio_lag(&a, &b, 200, 0.2);
-    assert!(lag.lag.abs() <= 2, "{lag:?}");
-    assert!(lag.confident, "{lag:?}");
+fn the_envelope_keeps_length_and_decays_a_pulse() {
+    let mut samples = vec![0.0; 100];
+    samples[50] = 8.0;
+    let envelope = audio_envelope(&samples, 4);
+    assert_eq!(envelope.len(), 100);
+    assert!(envelope[50] > 0.0);
+    assert!(envelope[53] > 0.0);
+    assert_eq!(envelope[60], 0.0);
+}
+
+fn delayed(signal: &[f64], delay: usize) -> Vec<f64> {
+    let mut out = vec![0.0; delay];
+    out.extend_from_slice(&signal[..signal.len() - delay]);
+    out
+}
+
+#[test]
+fn best_lag_recovers_positive_and_negative_delays() {
+    let signal = burst_signal(4000, 7);
+    let a = audio_envelope(&signal, 5);
+    let later = audio_envelope(&delayed(&signal, 7), 5);
+    assert_eq!(best_audio_lag(&a, &later, 50, 0.2).lag, 7);
+    let mut advanced = signal[5..].to_vec();
+    advanced.extend(std::iter::repeat_n(0.0, 5));
+    let earlier = audio_envelope(&advanced, 5);
+    assert_eq!(best_audio_lag(&a, &earlier, 50, 0.2).lag, -5);
 }
 
 #[test]

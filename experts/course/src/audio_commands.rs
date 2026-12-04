@@ -97,7 +97,12 @@ pub(crate) fn run_audio(args: &AudioArgs) -> Result<(), CourseError> {
                         hit.get("end").and_then(serde_json::Value::as_f64),
                     ) {
                         takes.push(course_expert::AudioTake {
-                            item: Some(id.clone()),
+                            item: Some(
+                                item.get("id")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or(id)
+                                    .to_string(),
+                            ),
                             title: item
                                 .get("title")
                                 .and_then(serde_json::Value::as_str)
@@ -119,7 +124,12 @@ pub(crate) fn run_audio(args: &AudioArgs) -> Result<(), CourseError> {
                     }
                     if let Some(start) = step.get("start").and_then(serde_json::Value::as_f64) {
                         takes.push(course_expert::AudioTake {
-                            item: Some(id.clone()),
+                            item: Some(
+                                item.get("id")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or(id)
+                                    .to_string(),
+                            ),
                             title: item
                                 .get("title")
                                 .and_then(serde_json::Value::as_str)
@@ -138,13 +148,19 @@ pub(crate) fn run_audio(args: &AudioArgs) -> Result<(), CourseError> {
     let events = course_expert::group_clip_events(&seconds, 2.0);
     let in_takes = course_expert::clip_events_in_takes(&events, &takes, 1.0);
     let clipping = course_expert::clip_verdict(&events, &in_takes);
-    let health = course_expert::audio_verdict(
-        args.mean_db,
-        args.max_db,
-        args.silent_seconds,
-        args.duration,
-        course_expert::AudioThresholds::default(),
-    );
+    let measured = args.mean_db.is_some()
+        || args.max_db.is_some()
+        || args.silent_seconds > 0.0
+        || args.duration.is_some();
+    let health = measured.then(|| {
+        course_expert::audio_verdict(
+            args.mean_db,
+            args.max_db,
+            args.silent_seconds,
+            args.duration,
+            course_expert::AudioThresholds::default(),
+        )
+    });
     print_json(&serde_json::json!({
         "health": health,
         "events": events,
