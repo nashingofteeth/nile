@@ -40,6 +40,7 @@ course map-prompts --shoot S1 --transcript segments.json [--note outline.md] [--
 course merge-hits --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N]
 course classify-map --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript segments.json --verdicts verdicts.json]
 course verify-plan --coverage coverage-map.json [--durations durations.json] [--pad N] [--max N]
+course verify-score --frames frames.json [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N]
 course note --existing results.md --generated generated.md [--begin TEXT] [--end TEXT]
 course pickups --coverage coverage-map.json [--evidence-prefix TEXT]
 course pickup-list --coverage coverage-map.json [--evidence-prefix TEXT]

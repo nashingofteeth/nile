@@ -348,6 +348,11 @@ lifecycle.
   library also ports `score_evidence` for the live/static/black verdict over
   sampled frames. Actual frame extraction, CV and contact sheets remain later
   slices.
+- `course verify-score --frames FILE [--face-cam N] [--work-cams C1,C2]
+  [--min-luma N] [--motion-min N]` scores sampled frame metrics into
+  live/static/unusable/unknown, motion/black/face shares and per-camera counts.
+  It runs without a project. Frame extraction, CV and contact sheets remain a
+  later step.
 - `course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]`
   merges the generated Markdown into a hand-owned note after dropping its
   leading H1. It replaces only the marked block (or appends one after front
