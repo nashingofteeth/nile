@@ -120,6 +120,12 @@ impl Miner for FixtureMiner {
             ))
         })?;
         self.calls += 1;
+        if !is_mapping_answer(&reply) {
+            return Err(CourseError::Mining(format!(
+                "fixture answer for chunk {} is not a mapping object",
+                self.calls
+            )));
+        }
         Ok(MapReply {
             answer: reply,
             ..MapReply::default()
@@ -225,13 +231,17 @@ pub(crate) fn parse_stream(stdout: &[u8]) -> ModelText {
                 }
             }
             Some("step_finish") => {
-                cost = event["part"]["cost"].as_f64().or(cost);
+                if let Some(value) = event["part"]["cost"].as_f64() {
+                    cost = Some(cost.unwrap_or(0.0) + value);
+                }
                 let usage = &event["part"]["tokens"];
                 let total = ["input", "output", "reasoning"]
                     .iter()
                     .filter_map(|key| usage[key].as_u64())
                     .reduce(|a, b| a + b);
-                tokens = total.or(tokens);
+                if let Some(total) = total {
+                    tokens = Some(tokens.unwrap_or(0) + total);
+                }
             }
             _ => {}
         }
@@ -259,22 +269,29 @@ pub(crate) fn parse_answer(text: &str) -> Result<Value, CourseError> {
     let start = text
         .find('{')
         .ok_or_else(|| CourseError::Mining("no JSON object in the response".into()))?;
-    let end = text
-        .rfind('}')
-        .ok_or_else(|| CourseError::Mining("no JSON object in the response".into()))?;
-    if end < start {
+    let prefix = text[..start].trim();
+    if prefix.starts_with('[') {
         return Err(CourseError::Mining(
-            "the JSON object is unterminated".into(),
+            "the mapping answer is array-wrapped, expected an object".into(),
         ));
     }
-    let value: Value = serde_json::from_str(&text[start..=end])
+    let value: Value = serde_json::Deserializer::from_str(&text[start..])
+        .into_iter::<Value>()
+        .next()
+        .ok_or_else(|| CourseError::Mining("no JSON object in the response".into()))?
         .map_err(|error| CourseError::Mining(format!("mapping JSON did not parse: {error}")))?;
-    if !value.is_object() {
+    if !is_mapping_answer(&value) {
         return Err(CourseError::Mining(
-            "the mapping answer is not a JSON object".into(),
+            "the mapping answer is not an object with hits/signals".into(),
         ));
     }
     Ok(value)
+}
+
+fn is_mapping_answer(value: &Value) -> bool {
+    value.is_object()
+        && (value.get("hits").is_some_and(Value::is_array)
+            || value.get("signals").is_some_and(Value::is_array))
 }
 
 fn tail(text: &str) -> String {

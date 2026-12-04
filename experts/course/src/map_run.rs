@@ -73,6 +73,8 @@ pub struct MapOutcome {
     pub stats: SanitizeStats,
     /// Whether no model was called.
     pub dry_run: bool,
+    /// Non-fatal cache problems.
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -106,22 +108,26 @@ pub fn run_map(
             signals: Vec::new(),
             stats: SanitizeStats::default(),
             dry_run: true,
+            warnings: Vec::new(),
         });
     }
     let mut hits = Vec::new();
     let mut signals = Vec::new();
     let mut stats = SanitizeStats::default();
     let mut errors = Vec::new();
+    let mut warnings = Vec::new();
     let mut cached = 0;
     let count = chunks.len();
     for chunk in &chunks {
         let prompt = build_map_prompt(items, chunk, count, &options.shoot);
         let hash = prompt_hash(&prompt);
         let path = cache_path(&options.cache, &options.shoot, chunk.index, hash);
+        let mut from_cache = false;
         let reply = if !options.no_cache
             && let Some(entry) = read_cache(&path, hash)
         {
             cached += 1;
+            from_cache = true;
             MapReply {
                 answer: entry.answer,
                 model: entry.model,
@@ -159,9 +165,8 @@ pub fn run_map(
         if reply.answer.is_null() {
             continue;
         }
-        write_cache(
-            &path,
-            &CacheEntry {
+        if !from_cache && !options.no_cache {
+            let entry = CacheEntry {
                 prompt_hash: hash,
                 model: if reply.model.is_empty() {
                     options.model.clone().unwrap_or_default()
@@ -171,8 +176,11 @@ pub fn run_map(
                 cost: reply.cost,
                 tokens: reply.tokens,
                 answer: reply.answer.clone(),
-            },
-        )?;
+            };
+            if let Err(error) = write_cache(&path, &entry) {
+                warnings.push(format!("cache not written: {error}"));
+            }
+        }
         hits.extend(sanitize_hits(
             &reply.answer,
             items,
@@ -197,6 +205,7 @@ pub fn run_map(
         signals: merge_signals(&signals, options.signal_cap),
         stats,
         dry_run: false,
+        warnings,
     })
 }
 
@@ -217,7 +226,15 @@ fn cache_path(dir: &Path, shoot: &str, index: usize, hash: u64) -> PathBuf {
 fn read_cache(path: &Path, hash: u64) -> Option<CacheEntry> {
     let bytes = std::fs::read(path).ok()?;
     let entry: CacheEntry = serde_json::from_slice(&bytes).ok()?;
-    (entry.prompt_hash == hash).then_some(entry)
+    (entry.prompt_hash == hash && is_answer(&entry.answer)).then_some(entry)
+}
+
+fn is_answer(value: &serde_json::Value) -> bool {
+    value.is_object()
+        && (value.get("hits").is_some_and(serde_json::Value::is_array)
+            || value
+                .get("signals")
+                .is_some_and(serde_json::Value::is_array))
 }
 
 fn write_cache(path: &Path, entry: &CacheEntry) -> Result<(), CourseError> {
