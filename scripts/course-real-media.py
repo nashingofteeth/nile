@@ -123,12 +123,25 @@ def ensure_project(
             if (media / "Audio Source Files" / f"{media.name} CAM {cam} 01.wav").is_file()
         ]
         if any(f"{shoot}/CAM {cam}" in groups for cam in expected):
-            write_marker()
+            if marker.is_file():
+                recorded = load(marker)
+                if not isinstance(recorded, dict) or recorded.get("media") != str(
+                    media.resolve()
+                ):
+                    fail(
+                        f"{project} belongs to another media directory; "
+                        "use a different COURSE_QA_DIR"
+                    )
+            else:
+                write_marker()
             return
         fail(
             f"{project} has no {shoot}/CAM groups; rerun with --rebuild"
         )
     run([str(nile), "init", "-p", str(project), "--force"])
+    # Mark the directory before importing, so a failed first run is still
+    # recognisable to --rebuild.
+    write_marker()
     audio = media / "Audio Source Files"
     imported = 0
     for cam, video in cams.items():
