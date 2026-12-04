@@ -11,6 +11,7 @@ pub(crate) struct VerifyArgs {
     project: PathBuf,
     inventory: PathBuf,
     coverage: PathBuf,
+    verify: Option<PathBuf>,
     out: PathBuf,
     pad: f64,
     max: usize,
@@ -20,6 +21,7 @@ pub(crate) struct VerifyArgs {
     height: u32,
     cv: course_expert::CvOptions,
     score: course_expert::ScoreOptions,
+    force: bool,
 }
 
 pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
@@ -28,7 +30,9 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
     let mut project = None;
     let mut inventory = None;
     let mut coverage = None;
+    let mut verify = None;
     let mut out = None;
+    let mut force = false;
     let mut pad = 10.0;
     let mut max = 2;
     let mut nile = PathBuf::from("nile");
@@ -50,8 +54,13 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
             inventory = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--coverage")? {
             coverage = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--verify")? {
+            verify = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--out")? {
             out = Some(PathBuf::from(value));
+        } else if args[index] == "--force" {
+            force = true;
+            index += 1;
         } else if let Some(value) = take(args, &mut index, "--pad")? {
             pad = finite(&value, "--pad")?;
         } else if let Some(value) = take(args, &mut index, "--max")? {
@@ -105,6 +114,7 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
         project: project.ok_or_else(|| usage("verify needs --nile-project FILE".into()))?,
         inventory: inventory.ok_or_else(|| usage("verify needs --inventory FILE".into()))?,
         coverage: coverage.ok_or_else(|| usage("verify needs --coverage FILE".into()))?,
+        verify,
         out: out.ok_or_else(|| usage("verify needs --out DIR".into()))?,
         pad,
         max,
@@ -124,6 +134,7 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
             min_luma,
             motion_min,
         },
+        force,
     })
 }
 
@@ -139,6 +150,19 @@ pub(crate) fn run_verify(args: &VerifyArgs) -> Result<(), CourseError> {
         .iter()
         .map(|(id, value)| (id.clone(), value.clone()))
         .collect();
+    let previous: std::collections::BTreeMap<String, course_expert::VerifyEntry> =
+        match &args.verify {
+            Some(path) => {
+                let value = read_json(path)?;
+                let items = value
+                    .get("verify")
+                    .or_else(|| value.get("items"))
+                    .cloned()
+                    .unwrap_or(value);
+                serde_json::from_value(items).map_err(|error| CourseError::json(path, error))?
+            }
+            None => std::collections::BTreeMap::new(),
+        };
     let mut extractor =
         course_expert::NileFramesExtractor::new(args.nile.clone(), args.project.clone());
     extractor.fps = args.fps.clone();
@@ -151,9 +175,27 @@ pub(crate) fn run_verify(args: &VerifyArgs) -> Result<(), CourseError> {
     ];
     cameras.sort_by(|a, b| a.total_cmp(b));
     cameras.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let cache_key = format!(
+        "pad={}|fps={}|{}x{}|face={}|work={},{}|luma={}|motion={}",
+        args.pad,
+        args.fps,
+        args.width,
+        args.height,
+        args.score.face_cam,
+        args.score.work_cams[0],
+        args.score.work_cams[1],
+        args.score.min_luma,
+        args.score.motion_min
+    );
+    let cache_key = format!(
+        "{cache_key}|python={}|script={}",
+        args.cv.python.display(),
+        args.cv.script.display()
+    );
     let outcome = course_expert::run_verify(
         &inventory,
         &coverage,
+        &previous,
         &course_expert::VerifyOptions {
             out: args.out.clone(),
             pad: args.pad,
@@ -161,6 +203,8 @@ pub(crate) fn run_verify(args: &VerifyArgs) -> Result<(), CourseError> {
             cameras: cameras.iter().map(|cam| *cam as u32).collect(),
             cv: args.cv.clone(),
             score: args.score,
+            force: args.force,
+            cache_key,
         },
         &mut extractor,
     )?;
