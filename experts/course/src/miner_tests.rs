@@ -1,0 +1,46 @@
+use super::*;
+
+#[test]
+fn the_opencode_stream_concatenates_text_and_records_usage() {
+    let stream = r#"{"type":"text","part":{"text":"{\"hits\":["}}
+{"type":"text","part":{"text":"],\"signals\":[]}"}}
+{"type":"step_finish","part":{"cost":0.012,"tokens":{"input":10,"output":5,"reasoning":2}}}
+"#;
+    let parsed = parse_stream(stream.as_bytes());
+    assert_eq!(parsed.text, "{\"hits\":[],\"signals\":[]}");
+    assert_eq!(parsed.cost, Some(0.012));
+    assert_eq!(parsed.tokens, Some(17));
+    let answer = parse_answer(&parsed.text).expect("answer");
+    assert!(answer.get("hits").is_some());
+}
+
+#[test]
+fn an_answer_in_a_code_fence_or_prose_still_parses() {
+    let answer = parse_answer("Here is the JSON:\n```json\n{\"hits\":[],\"signals\":[]}\n```")
+        .expect("answer");
+    assert!(answer["hits"].is_array());
+    assert!(parse_answer("no object").is_err());
+    assert!(parse_answer("[1,2]").is_err());
+}
+
+#[test]
+fn a_fixture_serves_one_answer_per_chunk_and_reports_missing() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("fixture.json");
+    std::fs::write(
+        &path,
+        r#"{"chunks":[{"answer":{"hits":[],"signals":[]}},{"hits":[],"signals":[]}]}"#,
+    )
+    .expect("fixture");
+    let mut miner = FixtureMiner::load(&path).expect("load");
+    assert_eq!(
+        miner.map("p", "t").expect("first").answer["hits"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        miner.map("p", "t").expect("second").answer["signals"],
+        serde_json::json!([])
+    );
+    assert!(miner.map("p", "t").is_err());
+    assert_eq!(miner.calls(), 2);
+}
