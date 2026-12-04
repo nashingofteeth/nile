@@ -357,7 +357,8 @@ lifecycle.
 - `course verify-cv --frames-dir DIR [--cam N] [--python BIN] [--script FILE]
   [--sheet FILE] [--timeout N]` runs the Python visual sidecar over `nile
   frames` PPMs and prints the frame rows plus the visual score; `--sheet`
-  writes a PPM contact sheet. Use `--cam` for `frame_NNNN.ppm` names whose
+  writes a PPM contact sheet. PPM headers must be exact; extra header bytes are
+  rejected rather than guessed. Use `--cam` for `frame_NNNN.ppm` names whose
   camera is not in the filename; `--face-cam`/`--work-cams`/`--min-luma`/
   `--motion-min` set the score, and `--timeout` bounds the call. Empty evidence
   scores `unknown` unless a sheet was requested, which fails. It runs without a
