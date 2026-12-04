@@ -678,6 +678,94 @@ mod tests {
         }
     }
 
+    fn long_candidate() -> Candidate {
+        let mut candidate = candidate();
+        candidate.end = Seconds::from_integer(20);
+        candidate.words = (0..20)
+            .map(|second| nle_core::Word {
+                text: format!("w{second}"),
+                start: Seconds::from_integer(second),
+                end: Seconds::new(second * 10 + 5, 10),
+            })
+            .collect();
+        candidate
+    }
+
+    fn cams() -> std::collections::BTreeMap<u32, crate::visual::CamScore> {
+        std::collections::BTreeMap::from([
+            (
+                2,
+                crate::visual::CamScore {
+                    score: 0.8,
+                    sharp: 300.0,
+                    luma: 100.0,
+                    frames_with_face: 0,
+                    frames: 10,
+                    motion: 1.0,
+                },
+            ),
+            (
+                3,
+                crate::visual::CamScore {
+                    score: 0.6,
+                    sharp: 300.0,
+                    luma: 100.0,
+                    frames_with_face: 0,
+                    frames: 10,
+                    motion: 1.0,
+                },
+            ),
+        ])
+    }
+
+    #[test]
+    fn variety_breaks_a_long_hold_on_a_usable_alternate() {
+        let spans = crate::judge::plan_judged_angles_with(
+            &fixture(),
+            &long_candidate(),
+            &judge(&[(2.0, 20.0, 1)], None),
+            &cams(),
+            [2, 3],
+            Seconds::from_integer(4),
+        );
+        assert!(spans.len() > 1, "{spans:?}");
+        assert!(
+            spans.iter().any(|span| span.asset == 2),
+            "no cutaway: {spans:?}"
+        );
+    }
+
+    #[test]
+    fn variety_skips_a_short_hold_and_unusable_alternates() {
+        let short = plan_judged_angles(
+            &fixture(),
+            &candidate(),
+            &judge(&[(2.0, 14.0, 1)], None),
+            Seconds::from_integer(4),
+        );
+        assert_eq!(short.len(), 1, "{short:?}");
+        let unusable = std::collections::BTreeMap::from([(
+            2,
+            crate::visual::CamScore {
+                score: 0.8,
+                sharp: 0.0,
+                luma: 0.0,
+                frames_with_face: 0,
+                frames: 10,
+                motion: 0.0,
+            },
+        )]);
+        let spans = crate::judge::plan_judged_angles_with(
+            &fixture(),
+            &long_candidate(),
+            &judge(&[(2.0, 20.0, 1)], None),
+            &unusable,
+            [2, 3],
+            Seconds::from_integer(4),
+        );
+        assert_eq!(spans.len(), 1, "{spans:?}");
+    }
+
     #[test]
     fn an_appended_session_resolves_its_own_camera_parts() {
         let mut project = Project::new();
