@@ -147,12 +147,12 @@ pub(crate) fn audio_coverage_args(args: &[String]) -> Result<AudioCoverageArgs, 
                 "audio-coverage --verify needs --coverage FILE for the lesson takes".into(),
             ));
         }
-    } else {
-        if shoot.is_none() || seconds.is_none() {
-            return Err(usage(
-                "audio-coverage needs --coverage/--shoot/--seconds, or --verify".into(),
-            ));
-        }
+    } else if shoot.is_none() {
+        return Err(usage(
+            "audio-coverage needs --shoot NAME and --seconds FILE, or --verify".into(),
+        ));
+    } else if seconds.is_none() {
+        return Err(usage("audio-coverage needs --seconds FILE".into()));
     }
     Ok(AudioCoverageArgs {
         shoot,
@@ -176,13 +176,11 @@ pub(crate) fn run_audio_coverage(args: &AudioCoverageArgs) -> Result<(), CourseE
             .ok_or_else(|| CourseError::Invalid("verify has no audio map".into()))?;
         let mut out = std::collections::BTreeMap::new();
         for (shoot, entry) in audio {
-            let seconds: Vec<f64> = serde_json::from_value(
-                entry
-                    .get("seconds")
-                    .cloned()
-                    .unwrap_or(serde_json::Value::Array(Vec::new())),
-            )
-            .map_err(|error| CourseError::json(verify, error))?;
+            let Some(seconds) = entry.get("seconds") else {
+                continue;
+            };
+            let seconds: Vec<f64> = serde_json::from_value(seconds.clone())
+                .map_err(|error| CourseError::json(verify, error))?;
             let takes = takes_from_coverage(coverage, shoot)?;
             out.insert(shoot.clone(), build_coverage_audio(&seconds, &takes));
         }
@@ -247,26 +245,36 @@ pub(crate) fn run_audio_scan(
         Some(path) => takes_from_coverage(path, &args.shoot)?,
         None => Vec::new(),
     };
+    let output = scan_output(&args.shoot, &scanned, &takes, args.coverage.is_some());
+    print_json(&output)
+}
+
+fn scan_output(
+    shoot: &str,
+    scanned: &course_expert::ScannedAudio,
+    takes: &[course_expert::AudioTake],
+    coverage_supplied: bool,
+) -> serde_json::Value {
     let events = course_expert::group_clip_events(&scanned.seconds, 2.0);
-    let in_takes = course_expert::clip_events_in_takes(&events, &takes, 1.0);
-    let clipping = clipping_summary(&events, &in_takes, args.coverage.is_some());
+    let in_takes = course_expert::clip_events_in_takes(&events, takes, 1.0);
+    let clipping = clipping_summary(&events, &in_takes, coverage_supplied);
     let mut output = serde_json::json!({
-        "shoot": args.shoot,
+        "shoot": shoot,
         "seconds": scanned.seconds,
         "health": scanned.health,
         "events": events,
         "inTakeEvents": in_takes,
         "clipping": clipping,
     });
-    if args.coverage.is_some() {
+    if coverage_supplied {
         // The block answers the take-overlap question, so it needs coverage.
         let audio_map = std::collections::BTreeMap::from([(
-            args.shoot.clone(),
+            shoot.to_string(),
             course_expert::coverage_audio(&events, &in_takes),
         )]);
         output["audio"] = serde_json::json!(audio_map);
     }
-    print_json(&output)
+    output
 }
 
 fn clipping_summary(
@@ -421,8 +429,33 @@ mod tests {
         ])
         .expect("one shoot");
         assert_eq!(one.shoot.as_deref(), Some("S1"));
-        assert!(audio_coverage_args(&["--shoot".into(), "S1".into()]).is_err());
+        let missing_seconds =
+            audio_coverage_args(&["--shoot".into(), "S1".into()]).expect_err("needs seconds");
+        assert!(
+            missing_seconds.to_string().contains("--seconds"),
+            "{missing_seconds}"
+        );
         assert!(audio_coverage_args(&["--verify".into(), "verify.json".into()]).is_err());
+    }
+
+    #[test]
+    fn audio_scan_only_emits_the_coverage_block_with_coverage() {
+        let scanned = course_expert::ScannedAudio {
+            seconds: vec![100.0, 101.0],
+            health: course_expert::AudioHealth::classify(2, 995_000, 500_000, 2),
+        };
+        let takes = [course_expert::AudioTake {
+            item: Some("skills.template".into()),
+            title: Some("Template".into()),
+            start: 95.0,
+            end: 110.0,
+        }];
+        let without = scan_output("S1", &scanned, &[], false);
+        assert!(without.get("audio").is_none(), "{without}");
+        assert_eq!(without["clipping"]["verdict"], "unchecked");
+        let with = scan_output("S1", &scanned, &takes, true);
+        assert_eq!(with["audio"]["S1"]["seconds"], 2);
+        assert_eq!(with["audio"]["S1"]["inTakes"], 1);
     }
 
     #[test]

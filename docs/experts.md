@@ -412,9 +412,10 @@ lifecycle.
   inventory-aware material review: summary, source-material table, what each
   shoot holds, coverage, pickups, decisions, delivery and limits. `--inventory`
   takes `course inventory` output; `--verify` supplies sheet paths; `--audio`
-  takes the `audio-coverage`/`audio-scan` map and replaces the inventory mic
-  status with the clipped-second count, the in-take count and the total
-  clipping line. It prints `{markdown}` and writes no files.
+  takes the `audio-coverage`/`audio-scan` map (requires `--inventory`) and
+  replaces the inventory mic status with the clipped-second count, the in-take
+  count and the total clipping line. It prints `{markdown}` and writes no
+  files.
 - `course pickup-list --coverage FILE [--evidence-prefix TEXT]` renders the
   pickup synthesis as a Markdown pickup-day sheet: decisions first, batch
   order, grouped checkboxes, briefs, re-record lines and capture notes. Sheet

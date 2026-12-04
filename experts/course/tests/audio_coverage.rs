@@ -29,7 +29,13 @@ fn audio_coverage_turns_verify_seconds_into_the_coverage_block() {
     let verify = dir.path().join("verify.json");
     std::fs::write(
         &verify,
-        serde_json::json!({"audio": {"S1": {"seconds": [4145, 4146]}}}).to_string(),
+        serde_json::json!({
+            "audio": {
+                "S1": {"seconds": [4145, 4146]},
+                "S2": {"at": "no seconds"}
+            }
+        })
+        .to_string(),
     )
     .expect("write verify");
     let output = Command::new(env!("CARGO_BIN_EXE_course"))
@@ -53,4 +59,5 @@ fn audio_coverage_turns_verify_seconds_into_the_coverage_block() {
     assert_eq!(s1["inTakes"], 1);
     assert_eq!(s1["events"].as_array().expect("events").len(), 1);
     assert_eq!(s1["inTakeEvents"][0]["take"]["title"], "Using glue");
+    assert!(value["audio"].get("S2").is_none(), "{value}");
 }
