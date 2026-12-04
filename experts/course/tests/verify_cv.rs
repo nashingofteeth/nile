@@ -82,6 +82,78 @@ fn nile_frames_output_is_scored_with_a_camera_fallback() {
 }
 
 #[test]
+fn ppm_extra_whitespace_or_comment_before_pixels_is_tolerated() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames");
+    std::fs::create_dir(&frames).expect("frames");
+    std::fs::write(
+        frames.join("frame_0000.ppm"),
+        [b"P6\n2 1\n255 # hi\n".as_slice(), &[10, 20, 30, 40, 50, 60]].concat(),
+    )
+    .expect("ppm");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "verify-cv",
+            "--frames-dir",
+            frames.to_str().expect("utf-8"),
+            "--cam",
+            "2",
+        ])
+        .output()
+        .expect("spawn course verify-cv");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["frames"].as_array().expect("frames").len(), 1);
+    assert!(report["frames"][0]["luma"].as_f64().expect("luma") > 0.0);
+}
+
+#[test]
+fn an_empty_frames_dir_is_unknown_without_a_sheet() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames");
+    std::fs::create_dir(&frames).expect("frames");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["verify-cv", "--frames-dir", frames.to_str().expect("utf-8")])
+        .output()
+        .expect("spawn course verify-cv");
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["score"]["verdict"], "unknown");
+}
+
+#[test]
+fn work_cam_options_change_the_score() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames");
+    std::fs::create_dir(&frames).expect("frames");
+    for index in 0..4 {
+        ppm(
+            &frames.join(format!("cam4_s1_w0_{:03}.ppm", index + 1)),
+            100,
+        );
+    }
+    let run = |extra: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_course"))
+            .args(["verify-cv", "--frames-dir", frames.to_str().expect("utf-8")])
+            .args(extra)
+            .output()
+            .expect("spawn course verify-cv");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).expect("json")
+    };
+    assert_eq!(run(&[])["score"]["verdict"], "live");
+    assert_eq!(run(&["--work-cams", "4,5"])["score"]["verdict"], "static");
+}
+
+#[test]
 fn an_empty_frames_dir_with_a_sheet_fails() {
     let dir = tempfile::tempdir().expect("temp dir");
     let frames = dir.path().join("frames");

@@ -37,10 +37,25 @@ def read_ppm(path):
     width, height, maxval = fields
     if maxval != 255:
         raise ValueError(f"{path}: only 8-bit PPM is supported")
-    pixels = data[index:index + width * height * 3]
-    if len(pixels) != width * height * 3:
-        raise ValueError(f"{path}: truncated pixels")
-    return width, height, pixels
+    expected = width * height * 3
+    raster = data[index:]
+    # One whitespace byte separates the header from the raster. A writer may
+    # leave extra whitespace or a comment before the pixels; it is not part of
+    # the image when the remaining bytes exceed the declared raster.
+    while len(raster) > expected:
+        if raster[:1].isspace():
+            raster = raster[1:]
+            continue
+        if raster[:1] == b"#":
+            newline = raster.find(b"\n")
+            if newline < 0:
+                break
+            raster = raster[newline + 1:]
+            continue
+        break
+    if len(raster) != expected:
+        raise ValueError(f"{path}: truncated or oversized pixels")
+    return width, height, raster
 
 
 def luma_rows(width, height, pixels):
