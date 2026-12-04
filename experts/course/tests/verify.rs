@@ -105,3 +105,26 @@ open(os.path.join(out, 'frame_0000.ppm'), 'wb').write(b'P6\n2 1\n255\n' + bytes(
     assert_eq!(failed["items"]["skills.template"]["visualStale"], true);
     assert!(!failed["errors"].as_array().expect("errors").is_empty());
 }
+
+#[test]
+fn fractional_work_cameras_are_refused() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "verify",
+            "--nile-project",
+            dir.path().join("nile.json").to_str().expect("utf-8"),
+            "--inventory",
+            dir.path().join("inventory.json").to_str().expect("utf-8"),
+            "--coverage",
+            dir.path().join("coverage.json").to_str().expect("utf-8"),
+            "--out",
+            dir.path().join("out").to_str().expect("utf-8"),
+            "--work-cams",
+            "2.5,3",
+        ])
+        .output()
+        .expect("spawn course verify");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("whole camera"));
+}

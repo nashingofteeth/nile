@@ -53,6 +53,9 @@ pub struct VerifyPart {
     /// Start on the group clock.
     #[serde(with = "nle_core::time::rational_ser")]
     pub group_start: nle_core::Seconds,
+    /// Start inside the asset file.
+    #[serde(default, with = "nle_core::time::rational_ser")]
+    pub file_start: nle_core::Seconds,
     /// Part length.
     #[serde(with = "nle_core::time::rational_ser")]
     pub duration: nle_core::Seconds,
@@ -291,8 +294,11 @@ pub fn run_verify(
             for camera in options.cameras.iter().copied().collect::<BTreeSet<_>>() {
                 for part in parts_for(inventory, &window.shoot, camera, window.start, window.end) {
                     let group_start = nle_core::secs_f64(&part.group_start);
-                    let start = (window.start - group_start).max(0.0);
-                    let end = (window.end - group_start).min(nle_core::secs_f64(&part.duration));
+                    let file_start = nle_core::secs_f64(&part.file_start);
+                    let group_offset = (window.start - group_start).max(0.0);
+                    let start = file_start + group_offset;
+                    let end = file_start
+                        + (window.end - group_start).min(nle_core::secs_f64(&part.duration));
                     if end <= start {
                         continue;
                     }
@@ -361,6 +367,8 @@ pub fn run_verify(
         });
         if let Some(sheet) = &sheet_rel {
             updated["sheet"] = serde_json::Value::String(sheet.clone());
+        } else if let Some(object) = updated.as_object_mut() {
+            object.remove("sheet");
         }
         items.insert(id.clone(), updated);
         verify.insert(
@@ -445,7 +453,14 @@ fn pre_visual(value: &serde_json::Value, mut classification: Classification) -> 
         }
     } else {
         if classification.status == crate::classify::ItemStatus::Unusable {
-            classification.status = classification.underlying;
+            classification.status = if classification.clarity
+                == crate::classify::Clarity::Contradictory
+                || (classification.has_teach && !classification.has_clear_teach)
+            {
+                crate::classify::ItemStatus::UnclearDelivery
+            } else {
+                classification.underlying
+            };
         }
         classification
             .flags

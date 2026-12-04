@@ -292,3 +292,77 @@ fn a_window_straddling_parts_extracts_the_intersection() {
         [(2, 90.0, 10.0), (3, 0.0, 20.0)]
     );
 }
+
+#[test]
+fn part_file_start_is_added_to_the_source_start() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let inventory: VerifyInventory = serde_json::from_value(serde_json::json!({
+        "shoots": [{
+            "shoot": "s1",
+            "cameras": [{"number": 1, "parts": [{
+                "asset": 1, "group_start": "0/1", "file_start": "100/1", "duration": "1000/1"
+            }]}]
+        }]
+    }))
+    .expect("inventory");
+    let options = VerifyOptions {
+        out: dir.path().join("evidence"),
+        pad: 10.0,
+        max: 2,
+        cameras: vec![1],
+        cv: CvOptions::default(),
+        score: ScoreOptions::default(),
+    };
+    let mut extractor = FakeExtractor { calls: Vec::new() };
+    run_verify(&inventory, &coverage(), &options, &mut extractor).expect("verify");
+    assert_eq!(extractor.calls, [(1, 190.0, 30.0, 1)]);
+}
+
+#[test]
+fn a_legacy_unusable_item_keeps_its_pre_visual_status() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut coverage = coverage();
+    let item = coverage.get_mut("skills.template").expect("item");
+    item["status"] = serde_json::json!("unusable");
+    item["underlying"] = serde_json::json!("covered");
+    item["clarity"] = serde_json::json!("contradictory");
+    item["visual"] = serde_json::json!({"verdict":"unusable"});
+    let options = VerifyOptions {
+        out: dir.path().join("evidence"),
+        pad: 10.0,
+        max: 2,
+        cameras: vec![1, 2],
+        cv: CvOptions::default(),
+        score: ScoreOptions::default(),
+    };
+    let mut extractor = FakeExtractor { calls: Vec::new() };
+    let outcome = run_verify(&inventory(), &coverage, &options, &mut extractor).expect("verify");
+    assert_eq!(
+        outcome.items["skills.template"]["status"],
+        "unclear-delivery"
+    );
+    assert_eq!(
+        outcome.items["skills.template"]["preVisual"]["status"],
+        "unclear-delivery"
+    );
+}
+
+#[test]
+fn a_failed_run_clears_the_old_sheet() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut coverage = coverage();
+    coverage.get_mut("skills.template").expect("item")["sheet"] =
+        serde_json::json!("old/sheet.ppm");
+    let options = VerifyOptions {
+        out: dir.path().join("evidence"),
+        pad: 10.0,
+        max: 2,
+        cameras: vec![1, 2],
+        cv: CvOptions::default(),
+        score: ScoreOptions::default(),
+    };
+    let mut extractor = FailingExtractor;
+    let outcome = run_verify(&inventory(), &coverage, &options, &mut extractor).expect("verify");
+    assert!(outcome.items["skills.template"].get("sheet").is_none());
+    assert_eq!(outcome.items["skills.template"]["visualStale"], true);
+}
