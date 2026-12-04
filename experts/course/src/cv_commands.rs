@@ -11,6 +11,7 @@ pub(crate) struct VerifyCvArgs {
     frames_dir: PathBuf,
     python: PathBuf,
     script: PathBuf,
+    face_model: Option<PathBuf>,
     sheet: Option<PathBuf>,
     cam: Option<i64>,
     timeout: std::time::Duration,
@@ -25,6 +26,7 @@ pub(crate) fn verify_cv_args(args: &[String]) -> Result<VerifyCvArgs, CourseErro
     let mut frames_dir = None;
     let mut python = defaults.python;
     let mut script = defaults.script;
+    let mut face_model = defaults.face_model;
     let mut sheet = None;
     let mut cam = None;
     let mut timeout = 900_u64;
@@ -41,6 +43,8 @@ pub(crate) fn verify_cv_args(args: &[String]) -> Result<VerifyCvArgs, CourseErro
             python = PathBuf::from(value);
         } else if let Some(value) = take(args, &mut index, "--script")? {
             script = PathBuf::from(value);
+        } else if let Some(value) = take(args, &mut index, "--face-model")? {
+            face_model = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--sheet")? {
             sheet = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--cam")? {
@@ -78,6 +82,7 @@ pub(crate) fn verify_cv_args(args: &[String]) -> Result<VerifyCvArgs, CourseErro
         frames_dir: frames_dir.ok_or_else(|| usage("verify-cv needs --frames-dir DIR".into()))?,
         python,
         script,
+        face_model,
         sheet,
         cam,
         timeout: std::time::Duration::from_secs(timeout),
@@ -105,6 +110,7 @@ pub(crate) fn run_verify_cv(args: &VerifyCvArgs) -> Result<(), CourseError> {
             python: args.python.clone(),
             script: args.script.clone(),
             cam: args.cam,
+            face_model: args.face_model.clone(),
             timeout: args.timeout,
         },
     )?;

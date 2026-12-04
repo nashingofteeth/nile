@@ -52,8 +52,8 @@ usage:
   course audio-verify --seconds FILE [--takes FILE | --coverage FILE --shoot NAME] [--mean-db N] [--max-db N] [--silent-seconds N] [--duration N]
   course audio-coverage --coverage FILE --verify FILE
   course audio-coverage --shoot NAME --seconds FILE [--takes FILE | --coverage FILE]
-  course verify --nile-project FILE --inventory FILE --coverage FILE --out DIR [--verify FILE] [--force] [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--timeout N]
-  course verify-cv --frames-dir DIR [--cam N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--sheet FILE] [--timeout N]
+  course verify --nile-project FILE --inventory FILE --coverage FILE --out DIR [--verify FILE] [--force] [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--face-model FILE] [--timeout N]
+  course verify-cv --frames-dir DIR [--cam N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--face-model FILE] [--sheet FILE] [--timeout N]
   course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]
   course pickups --coverage FILE [--evidence-prefix TEXT]
   course pickup-list --coverage FILE [--evidence-prefix TEXT]

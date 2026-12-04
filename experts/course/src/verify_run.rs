@@ -535,6 +535,14 @@ fn pre_visual(value: &serde_json::Value, mut classification: Classification) -> 
 }
 
 fn visual_from(score: crate::visual::EvidenceScore) -> Visual {
+    let mut extra = BTreeMap::from([
+        ("notes".into(), serde_json::json!(score.notes)),
+        ("faceShare".into(), serde_json::json!(score.face_share)),
+        ("cams".into(), serde_json::json!(score.cams)),
+    ]);
+    if !score.faces_available {
+        extra.insert("facesAvailable".into(), serde_json::json!(false));
+    }
     Visual {
         verdict: Some(
             match score.verdict {
@@ -548,11 +556,7 @@ fn visual_from(score: crate::visual::EvidenceScore) -> Visual {
         live_share: Some(score.live_share),
         motion_share: Some(score.motion_share),
         black_share: Some(score.black_share),
-        extra: BTreeMap::from([
-            ("notes".into(), serde_json::json!(score.notes)),
-            ("faceShare".into(), serde_json::json!(score.face_share)),
-            ("cams".into(), serde_json::json!(score.cams)),
-        ]),
+        extra,
     }
 }
 
