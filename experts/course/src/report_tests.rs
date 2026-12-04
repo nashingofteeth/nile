@@ -205,3 +205,86 @@ fn render_pickup_list_links_the_default_sheet() {
         "{markdown}"
     );
 }
+
+#[test]
+fn the_materials_document_combines_sources_coverage_and_pickups() {
+    let mut cut = item(
+        "partial",
+        vec![
+            verdict("scissors", StepStatus::Shown),
+            verdict("pinking", StepStatus::Absent),
+        ],
+    );
+    cut.title = "Cutting felt".into();
+    cut.hits = vec![crate::excerpts::Hit {
+        shoot: "s1".into(),
+        start: 2700.0,
+        quote: Some("these are the scissors".into()),
+        kind: Some("teach".into()),
+        confidence: Some(0.9),
+        ..crate::excerpts::Hit::default()
+    }];
+    let mut stem = item("decision", vec![verdict("stem", StepStatus::Dropped)]);
+    stem.id = "stitch.stem".into();
+    stem.title = "Stem stitch".into();
+    stem.section = "Stitch Library".into();
+    let coverage = std::collections::BTreeMap::from([("cut".into(), cut), ("stem".into(), stem)]);
+    let inventory: SourceInventory = serde_json::from_value(serde_json::json!({
+        "shoots": [{
+            "shoot": "s1",
+            "cameras": [
+                {"number": 1, "duration": "2700/1", "liveness": "live"},
+                {"number": 2, "duration": "2700/1", "liveness": "live"}
+            ],
+            "mics": [{"number": 1}],
+            "sync": {"aligned": true, "note": ""}
+        }]
+    }))
+    .expect("inventory");
+    let verify = std::collections::BTreeMap::from([(
+        "tools.cutting".to_string(),
+        Some("evidence/cut/sheet.jpg".to_string()),
+    )]);
+    let markdown = render_materials_doc(
+        Some(&inventory),
+        &coverage,
+        &verify,
+        None,
+        "2026-11-12T12:00:00Z",
+    );
+    assert!(markdown.starts_with("# Felt Foundations — material review & pickup plan"));
+    assert!(markdown.contains("## Summary"));
+    assert!(markdown.contains("0 of 2 outline items are covered"));
+    assert!(markdown.contains("## Source Material"));
+    assert!(markdown.contains("| S1 | 00:45:00 | CAM1 CAM2 | MIC 1 | aligned |"));
+    assert!(markdown.contains("Short names: S1 = `s1`."));
+    assert!(markdown.contains("## What Each Shoot Holds"));
+    assert!(markdown.contains("Cutting felt 00:45:00"));
+    assert!(markdown.contains("| **Cutting felt** | Partial | ✗ pinking | S1 00:01:40 — “quote scissors” | — · [sheet](evidence/cut/sheet.jpg) |"));
+    assert!(markdown.contains("## Pickups"));
+    assert!(markdown.contains("### Cutting tools — 1 pickup(s), ~5 min"));
+    assert!(markdown.contains("- [ ] **P1 · Shoot missing steps — Cutting felt** (5 min)"));
+    assert!(markdown.contains("## Decisions"));
+    assert!(markdown.contains("**Stem stitch**"));
+    assert!(markdown.contains("## Delivery"));
+    assert!(markdown.contains("## Limits"));
+}
+
+#[test]
+fn a_source_inventory_parses_group_durations() {
+    let inventory: SourceInventory = serde_json::from_value(serde_json::json!({
+        "shoots": [{
+            "shoot": "s1",
+            "cameras": [
+                {"number": 1, "duration": "100/1", "liveness": "live"},
+                {"number": 2, "duration": "150/1", "liveness": "dead"}
+            ],
+            "mics": [{"number": 1}],
+            "sync": {"aligned": false, "note": "drift"}
+        }]
+    }))
+    .expect("inventory");
+    assert_eq!(inventory.duration(&inventory.shoots[0]), 150.0);
+    assert_eq!(inventory.live_cams(&inventory.shoots[0]), [1]);
+    assert_eq!(inventory.short_names()["s1"], "S1");
+}

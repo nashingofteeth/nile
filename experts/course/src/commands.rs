@@ -24,6 +24,15 @@ pub(crate) struct MergeHitsArgs {
 }
 
 #[derive(Debug)]
+pub(crate) struct MaterialsArgs {
+    coverage: PathBuf,
+    inventory: Option<PathBuf>,
+    verify: Option<PathBuf>,
+    evidence_prefix: Option<String>,
+    generated_at: String,
+}
+
+#[derive(Debug)]
 pub(crate) struct PickupsArgs {
     coverage: PathBuf,
     evidence_prefix: Option<String>,
@@ -65,6 +74,73 @@ pub(crate) struct ClassifyMapArgs {
     visuals: Option<PathBuf>,
     transcript: Option<PathBuf>,
     verdicts: Option<PathBuf>,
+}
+
+pub(crate) fn materials_args(args: &[String]) -> Result<MaterialsArgs, CourseError> {
+    let mut coverage = None;
+    let mut inventory = None;
+    let mut verify = None;
+    let mut evidence_prefix = None;
+    let mut generated_at = "?".to_string();
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--coverage")? {
+            coverage = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--inventory")? {
+            inventory = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--verify")? {
+            verify = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--evidence-prefix")? {
+            evidence_prefix = Some(value);
+        } else if let Some(value) = take(args, &mut index, "--generated-at")? {
+            generated_at = value;
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(MaterialsArgs {
+        coverage: coverage.ok_or_else(|| usage("materials needs --coverage FILE".into()))?,
+        inventory,
+        verify,
+        evidence_prefix,
+        generated_at,
+    })
+}
+
+pub(crate) fn run_materials(args: &MaterialsArgs) -> Result<(), CourseError> {
+    let items = read_pickup_items(&args.coverage)?;
+    let inventory: Option<course_expert::report::SourceInventory> = match &args.inventory {
+        Some(path) => Some(
+            serde_json::from_value(read_json(path)?)
+                .map_err(|error| CourseError::json(path, error))?,
+        ),
+        None => None,
+    };
+    let verify = match &args.verify {
+        Some(path) => {
+            let value = read_json(path)?;
+            let map = value.get("items").cloned().unwrap_or(value);
+            let map = map.as_object().ok_or_else(|| {
+                CourseError::Invalid("verify must be a map of item id to sheet".into())
+            })?;
+            let mut sheets = std::collections::BTreeMap::new();
+            for (item, entry) in map {
+                if let Some(sheet) = entry.get("sheet").and_then(serde_json::Value::as_str) {
+                    sheets.insert(item.clone(), Some(sheet.to_string()));
+                }
+            }
+            sheets
+        }
+        None => std::collections::BTreeMap::new(),
+    };
+    let markdown = course_expert::report::render_materials_doc(
+        inventory.as_ref(),
+        &items,
+        &verify,
+        args.evidence_prefix.as_deref(),
+        &args.generated_at,
+    );
+    print_json(&serde_json::json!({ "markdown": markdown }))
 }
 
 pub(crate) fn pickups_args(args: &[String]) -> Result<PickupsArgs, CourseError> {
