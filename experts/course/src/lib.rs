@@ -8,6 +8,7 @@
 #![warn(missing_docs)]
 
 pub mod audio;
+pub mod audio_scan;
 pub mod classify;
 pub mod cv;
 mod error;
@@ -38,6 +39,7 @@ pub use audio::{
     audio_envelope, audio_verdict, best_audio_lag, clip_events_in_takes, clip_verdict,
     group_clip_events,
 };
+pub use audio_scan::{ScannedAudio, scan_mic};
 pub use classify::{
     Clarity, Classification, Delivery, Evidence, Flub, ItemStatus, Signal, Visual, apply_steps,
     apply_visual, classify_all, classify_transcript,
