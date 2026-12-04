@@ -419,8 +419,9 @@ lifecycle.
   sheet, audio clipping per shoot, and the coverage statuses replayed from the
   reference hits, signals, step evidence and visuals. It needs the local
   clipgen checkout and transcripts, so it is run by hand, not by
-  `scripts/check.sh`; missing material exits 2 unless `--allow-skip` is passed.
-  The model passes are not replayed (the prompt caches hash differently) and
+  `scripts/check.sh`; a missing section artifact (pickup sheet, verify/visuals,
+  audio) skips that section and exits 2 unless `--allow-skip` is passed, and
+  `--no-build` reuses the binary as-is. The model passes are not replayed (the prompt caches hash differently) and
   delivery `unclearTeach` is excluded because it comes from the separate
   verdicts pass.
 - The two-shoot fixture (`experts/course/tests/`) pins a mixed multi-part
