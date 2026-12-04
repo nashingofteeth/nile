@@ -82,37 +82,32 @@ fn nile_frames_output_is_scored_with_a_camera_fallback() {
 }
 
 #[test]
-fn ppm_extra_whitespace_or_comment_before_pixels_is_tolerated() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let frames = dir.path().join("frames");
-    std::fs::create_dir(&frames).expect("frames");
-    std::fs::write(
-        frames.join("frame_0000.ppm"),
-        [b"P6\n2 1\n255 # hi\n".as_slice(), &[10, 20, 30, 40, 50, 60]].concat(),
-    )
-    .expect("ppm");
-    let output = Command::new(env!("CARGO_BIN_EXE_course"))
-        .args([
-            "verify-cv",
-            "--frames-dir",
-            frames.to_str().expect("utf-8"),
-            "--cam",
-            "2",
-        ])
-        .output()
-        .expect("spawn course verify-cv");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
-    assert_eq!(report["frames"].as_array().expect("frames").len(), 1);
-    assert!(report["frames"][0]["luma"].as_f64().expect("luma") > 0.0);
+fn ppm_extra_header_bytes_are_rejected() {
+    for data in [
+        [b"P6\n2 1\n255\n\n".as_slice(), &[1, 2, 3, 4, 5, 6]].concat(),
+        [b"P6\n2 1\n255 # hi\n".as_slice(), &[1, 2, 3, 4, 5, 6]].concat(),
+    ] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let frames = dir.path().join("frames");
+        std::fs::create_dir(&frames).expect("frames");
+        std::fs::write(frames.join("frame_0000.ppm"), data).expect("ppm");
+        let output = Command::new(env!("CARGO_BIN_EXE_course"))
+            .args([
+                "verify-cv",
+                "--frames-dir",
+                frames.to_str().expect("utf-8"),
+                "--cam",
+                "2",
+            ])
+            .output()
+            .expect("spawn course verify-cv");
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("oversized"));
+    }
 }
 
 #[test]
-fn ppm_trailing_bytes_do_not_eat_the_first_pixel() {
+fn ppm_trailing_bytes_are_rejected_not_eaten() {
     let dir = tempfile::tempdir().expect("temp dir");
     let frames = dir.path().join("frames");
     std::fs::create_dir(&frames).expect("frames");
@@ -131,14 +126,8 @@ fn ppm_trailing_bytes_do_not_eat_the_first_pixel() {
         ])
         .output()
         .expect("spawn course verify-cv");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
-    let luma = report["frames"][0]["luma"].as_f64().expect("luma");
-    assert!((luma - 21.416).abs() < 0.01, "{luma}");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("oversized"));
 }
 
 #[test]
