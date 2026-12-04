@@ -38,6 +38,15 @@ pub(crate) struct NoteArgs {
 }
 
 #[derive(Debug)]
+pub(crate) struct VerifyScoreArgs {
+    frames: PathBuf,
+    face_cam: f64,
+    work_cams: [f64; 2],
+    min_luma: f64,
+    motion_min: f64,
+}
+
+#[derive(Debug)]
 pub(crate) struct VerifyPlanArgs {
     coverage: PathBuf,
     durations: Option<PathBuf>,
@@ -166,6 +175,80 @@ pub(crate) fn run_note(args: &NoteArgs) -> Result<(), CourseError> {
     let generated = course_expert::strip_title(&generated);
     let merged = course_expert::merge_note(&existing, &generated, &args.begin, &args.end);
     print_json(&merged)
+}
+
+pub(crate) fn verify_score_args(args: &[String]) -> Result<VerifyScoreArgs, CourseError> {
+    let mut frames = None;
+    let mut face_cam = 1.0;
+    let mut work_cams = [2.0, 3.0];
+    let mut min_luma = 40.0;
+    let mut motion_min = course_expert::MOTION_MIN;
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--frames")? {
+            frames = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--face-cam")? {
+            face_cam = value
+                .parse()
+                .map_err(|_| usage(format!("--face-cam expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--work-cams")? {
+            let cams: Vec<f64> = value
+                .split(',')
+                .map(|cam| {
+                    cam.trim().parse().map_err(|_| {
+                        usage(format!("--work-cams expects two numbers, got {value:?}"))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            if cams.len() != 2 {
+                return Err(usage(format!(
+                    "--work-cams expects two numbers, got {value:?}"
+                )));
+            }
+            work_cams = [cams[0], cams[1]];
+        } else if let Some(value) = take(args, &mut index, "--min-luma")? {
+            min_luma = value
+                .parse()
+                .map_err(|_| usage(format!("--min-luma expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--motion-min")? {
+            motion_min = value
+                .parse()
+                .map_err(|_| usage(format!("--motion-min expects a number, got {value:?}")))?;
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(VerifyScoreArgs {
+        frames: frames.ok_or_else(|| usage("verify-score needs --frames FILE".into()))?,
+        face_cam,
+        work_cams,
+        min_luma,
+        motion_min,
+    })
+}
+
+pub(crate) fn run_verify_score(args: &VerifyScoreArgs) -> Result<(), CourseError> {
+    let value = read_json(&args.frames)?;
+    let list = value
+        .as_array()
+        .or_else(|| value.get("frames").and_then(serde_json::Value::as_array))
+        .ok_or_else(|| {
+            CourseError::Invalid("frames must be an array or an object with frames".into())
+        })?
+        .clone();
+    let frames: Vec<course_expert::FrameSample> =
+        serde_json::from_value(serde_json::Value::Array(list))
+            .map_err(|error| CourseError::json(&args.frames, error))?;
+    let score = course_expert::score_evidence(
+        &frames,
+        course_expert::ScoreOptions {
+            face_cam: args.face_cam,
+            work_cams: args.work_cams,
+            min_luma: args.min_luma,
+            motion_min: args.motion_min,
+        },
+    );
+    print_json(&score)
 }
 
 pub(crate) fn verify_plan_args(args: &[String]) -> Result<VerifyPlanArgs, CourseError> {
