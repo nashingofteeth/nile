@@ -331,6 +331,14 @@ lifecycle.
   `experts/course/cache/map`; `--miner fixture` replays answers offline.
   `--no-cache` neither reads nor writes the cache, and a cache write failure is
   a warning rather than a lost answer. It runs without a project.
+- `course steps-run --coverage FILE --transcript FILE [--note FILE]
+  [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID]
+  [--timeout N] [--max-chars N] [--dry-run] [--no-cache]` runs the per-item
+  step judge over excerpts from every take, applies grounded verdicts to an
+  existing coverage map and recomputes counts. The cache defaults to
+  `experts/course/cache/steps`; failures are reported in `stepErrors` and do not
+  hide the other items. In fixture mode, answers follow outline item order. It
+  runs without a project.
 - `course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]`
   selects at most `--max` (default 2) sampling windows per item: shown steps
   first, then the strongest demo/teach/mention hits, avoiding a second window

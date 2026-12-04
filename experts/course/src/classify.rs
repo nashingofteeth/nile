@@ -499,10 +499,10 @@ pub fn apply_steps(mut cls: Classification, verdicts: &[Verdict]) -> Classificat
         .filter(|flag| !matches!(flag.as_str(), "missing" | "partial" | "talk-only"))
         .collect();
     if status != ItemStatus::Covered {
-        flags.push(status.as_str().into());
+        add_flag(&mut flags, status.as_str());
     }
     if !result.inserts.is_empty() {
-        flags.push("insert".into());
+        add_flag(&mut flags, "insert");
     }
     let keep_delivery = matches!(status, ItemStatus::Covered | ItemStatus::Partial);
     let delivery = if keep_delivery {
@@ -533,6 +533,12 @@ pub fn apply_steps(mut cls: Classification, verdicts: &[Verdict]) -> Classificat
     cls.step_result = Some(result);
     cls.delivery = delivery;
     cls
+}
+
+fn add_flag(flags: &mut Vec<String>, flag: &str) {
+    if !flags.iter().any(|existing| existing == flag) {
+        flags.push(flag.to_string());
+    }
 }
 
 /// Only flaws on the cited take can force a re-record.

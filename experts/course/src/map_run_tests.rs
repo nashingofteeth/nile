@@ -189,6 +189,52 @@ fn a_null_fixture_answer_is_a_visible_chunk_error() {
 }
 
 #[test]
+fn a_steps_shaped_map_answer_is_rejected() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = fixture(
+        dir.path(),
+        r#"[{"answer":{"steps":[{"step":"x","status":"shown"}]}}]"#,
+    );
+    let mut miner = FixtureMiner::load(&path).expect("miner");
+    let outcome = run_map(
+        &catalog(),
+        &transcript(),
+        &options(&dir.path().join("cache")),
+        &mut miner,
+    )
+    .expect("map");
+    assert_eq!(outcome.errors.len(), 1);
+    assert!(outcome.errors[0].error.contains("hits/signals"));
+    assert!(outcome.hits.is_empty());
+}
+
+#[test]
+fn a_legacy_cache_file_is_still_read() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let cache = dir.path().join("cache");
+    let path = fixture(dir.path(), "[]");
+    let chunks = chunk_transcript(&transcript(), 9_000, 2);
+    let prompt = build_map_prompt(&catalog(), &chunks[0], 1, "s1");
+    let hash = prompt_hash(&prompt);
+    let legacy = cache.join("s1").join(format!("0-{hash:016x}.json"));
+    std::fs::create_dir_all(legacy.parent().expect("parent")).expect("cache dir");
+    let entry = CacheEntry {
+        prompt_hash: hash,
+        model: "legacy/model".into(),
+        cost: None,
+        tokens: None,
+        chars: 0,
+        truncated: false,
+        answer: serde_json::json!({"hits": [], "signals": []}),
+    };
+    std::fs::write(&legacy, serde_json::to_string(&entry).expect("json")).expect("cache");
+    let mut miner = FixtureMiner::load(&path).expect("miner");
+    let outcome = run_map(&catalog(), &transcript(), &options(&cache), &mut miner).expect("map");
+    assert_eq!(outcome.cached, 1);
+    assert_eq!(miner.calls(), 0);
+}
+
+#[test]
 fn dry_run_counts_chunks_without_a_call() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = fixture(dir.path(), "[]");

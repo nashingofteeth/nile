@@ -496,3 +496,25 @@ fn a_rerecord_is_only_kept_when_the_cited_take_is_flawed() {
     assert!(!clean.delivery.needs_rerecord);
     assert!(clean.delivery.flubs.is_empty());
 }
+
+#[test]
+fn applying_steps_twice_keeps_flags_unique() {
+    let base = classify_transcript(&item("skills.template"), &evidence(vec![hit("demo")]));
+    let mut optional = verdict("extra", StepStatus::Absent, Some("s1"), Some(10.0));
+    optional.optional = true;
+    let verdicts = [
+        verdict("core", StepStatus::Shown, Some("s1"), Some(10.0)),
+        optional,
+    ];
+    let once = apply_steps(base, &verdicts);
+    let twice = apply_steps(once.clone(), &verdicts);
+    assert_eq!(twice.flags, once.flags);
+    assert_eq!(
+        twice
+            .flags
+            .iter()
+            .filter(|flag| flag.as_str() == "insert")
+            .count(),
+        1
+    );
+}
