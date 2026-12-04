@@ -41,6 +41,7 @@ fn options(cache: &std::path::Path) -> StepOptions {
         dry_run: false,
         model: Some("test/model".into()),
         max_chars: 24_000,
+        selected: None,
     }
 }
 
