@@ -18,6 +18,7 @@ pub mod model;
 pub mod nile;
 pub mod note;
 pub mod outline;
+pub mod pickups;
 pub mod plan;
 pub mod steps;
 pub mod switcher;
@@ -49,7 +50,11 @@ pub use note::{MergedNote, NOTE_BEGIN, NOTE_END, front_matter_end, merge_note, s
 pub use outline::{
     Outline, OutlineItem, catalog, catalog_outline, has_strong_keyword, parse_outline,
 };
-pub use plan::{PlanArtifacts, coverage, outline, pickups, report, run_plan};
+pub use pickups::{
+    Pickup, PickupBuild, PickupEvidence, PickupGroup, PickupItem, PickupTotals, build_pickups,
+    pickups_for, setup_for,
+};
+pub use plan::{PlanArtifacts, coverage, outline, pickups as shoot_pickups, report, run_plan};
 pub use steps::{
     ItemSteps, Need, Step, StepSpec, brief_for, catalog as step_catalog, insert_reason_for,
     report as step_report, scope_for, steps_for,

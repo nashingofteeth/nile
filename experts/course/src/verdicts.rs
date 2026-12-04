@@ -144,6 +144,18 @@ pub enum StepCoverage {
     Decision,
 }
 
+impl StepCoverage {
+    /// Lowercase status name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Covered => "covered",
+            Self::Partial => "partial",
+            Self::Missing => "missing",
+            Self::Decision => "decision",
+        }
+    }
+}
+
 /// Classification of an item's verdicts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StepClassification {
