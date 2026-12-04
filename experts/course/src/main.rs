@@ -8,8 +8,9 @@ mod commands;
 use std::path::{Path, PathBuf};
 
 use commands::{
-    ClassifyMapArgs, MergeHitsArgs, NoteArgs, VerifyPlanArgs, classify_map_args, merge_hits_args,
-    note_args, run_classify_map, run_merge_hits, run_note, run_verify_plan, verify_plan_args,
+    ClassifyMapArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyPlanArgs, classify_map_args,
+    merge_hits_args, note_args, pickups_args, run_classify_map, run_merge_hits, run_note,
+    run_pickups, run_verify_plan, verify_plan_args,
 };
 use course_expert::{
     BuildOptions, CourseError, CourseNile, ProtocolNile, add_transcript, build_inventory,
@@ -32,6 +33,7 @@ usage:
   course classify-map --shoot NAME --answers FILE [--note FILE] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript FILE --verdicts FILE]
   course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]
   course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]
+  course pickups --coverage FILE [--evidence-prefix TEXT]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
   course [--project DIR] transcript list
   course [--project DIR] transcript get --hash t1-...
@@ -51,6 +53,7 @@ enum Command {
     ClassifyMap(ClassifyMapArgs),
     VerifyPlan(VerifyPlanArgs),
     Note(NoteArgs),
+    Pickups(PickupsArgs),
     Transcript(TranscriptCommand),
     Help,
 }
@@ -175,6 +178,10 @@ fn run() -> Result<(), CourseError> {
         run_note(args)?;
         return Ok(());
     }
+    if let Command::Pickups(args) = &parsed.command {
+        run_pickups(args)?;
+        return Ok(());
+    }
     let root = resolve_project_root(parsed.project.as_deref().unwrap_or(Path::new(".")))?;
     let manifest = course_expert::manifest()?;
     let mut nile = ProtocolNile::spawn(&root, &manifest)?;
@@ -192,9 +199,10 @@ fn run() -> Result<(), CourseError> {
         | Command::MergeHits(_)
         | Command::ClassifyMap(_)
         | Command::VerifyPlan(_)
-        | Command::Note(_) => {
+        | Command::Note(_)
+        | Command::Pickups(_) => {
             unreachable!(
-                "outline/steps/excerpts/verdicts/classify/map-prompts/merge-hits/classify-map/verify-plan/note return before connecting"
+                "outline/steps/excerpts/verdicts/classify/map-prompts/merge-hits/classify-map/verify-plan/note/pickups return before connecting"
             )
         }
         Command::Plan(args) => {
@@ -249,6 +257,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "classify-map" => Command::ClassifyMap(classify_map_args(&words[1..])?),
         "verify-plan" => Command::VerifyPlan(verify_plan_args(&words[1..])?),
         "note" => Command::Note(note_args(&words[1..])?),
+        "pickups" => Command::Pickups(pickups_args(&words[1..])?),
         "transcript" => Command::Transcript(transcript_args(&words[1..])?),
         other => return Err(usage(format!("unknown command {other:?}"))),
     };

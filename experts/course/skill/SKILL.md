@@ -41,6 +41,7 @@ course merge-hits --shoot S1 --answers answers.json [--note outline.md] [--durat
 course classify-map --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript segments.json --verdicts verdicts.json]
 course verify-plan --coverage coverage.json [--durations durations.json] [--pad N] [--max N]
 course note --existing results.md --generated generated.md [--begin TEXT] [--end TEXT]
+course pickups --coverage coverage.json [--evidence-prefix TEXT]
 course transcript add --project show --mic 'S1/MIC 1' --words words.json
 course transcript list --project show
 course transcript get  --project show --hash t1-…
