@@ -7,6 +7,9 @@
 use crate::pickups::{PickupBuild, PickupItem, build_pickups};
 use crate::verdicts::{StepStatus, step_met};
 
+/// Default directory for contact sheets in the pickup sheet.
+pub const DEFAULT_EVIDENCE_PREFIX: &str = "evidence";
+
 const STATUS_LABEL: &[(&str, &str)] = &[
     ("covered", "Covered"),
     ("partial", "Partial"),
@@ -78,7 +81,7 @@ pub fn picture_cell(item: &PickupItem, sheet: Option<&str>) -> String {
 
 /// Render the standalone pickup-day sheet.
 pub fn render_pickup_list(items: &std::collections::BTreeMap<String, PickupItem>) -> String {
-    render_pickup_build(&build_pickups(items, Some("evidence")))
+    render_pickup_build(&build_pickups(items, Some(DEFAULT_EVIDENCE_PREFIX)))
 }
 
 /// Render a prebuilt pickup synthesis.
