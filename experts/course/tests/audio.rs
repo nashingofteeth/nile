@@ -90,3 +90,80 @@ fn coverage_and_shoot_must_come_together() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("together"));
 }
+
+#[test]
+fn health_is_unmeasured_without_level_flags() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let seconds = dir.path().join("seconds.json");
+    std::fs::write(&seconds, "[]").expect("seconds");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "audio-verify",
+            "--seconds",
+            seconds.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn course audio-verify");
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert!(report["health"].is_null());
+}
+
+#[test]
+fn hits_and_step_evidence_are_extracted_independently() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let seconds = dir.path().join("seconds.json");
+    std::fs::write(&seconds, "[100,200]").expect("seconds");
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{
+          "hit":{"id":"hit","title":"Hit","hits":[{"shoot":"s1","start":95,"end":110,"kind":"demo"}],"stepResult":{"evidence":[]}},
+          "step":{"id":"step","title":"Step","hits":[],"stepResult":{"evidence":[{"shoot":"s1","start":200,"status":"shown"}]}}
+        }}"#,
+    )
+    .expect("coverage");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "audio-verify",
+            "--seconds",
+            seconds.to_str().expect("utf-8"),
+            "--coverage",
+            coverage.to_str().expect("utf-8"),
+            "--shoot",
+            "s1",
+        ])
+        .output()
+        .expect("spawn course audio-verify");
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["clipping"]["inTakes"], 2);
+    assert_eq!(report["inTakeEvents"][1]["take"]["item"], "step");
+}
+
+#[test]
+fn a_takes_file_is_read() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let seconds = dir.path().join("seconds.json");
+    std::fs::write(&seconds, "[100]").expect("seconds");
+    let takes = dir.path().join("takes.json");
+    std::fs::write(
+        &takes,
+        r#"[{"item":"cut","title":"Cutting felt","start":90,"end":110}]"#,
+    )
+    .expect("takes");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "audio-verify",
+            "--seconds",
+            seconds.to_str().expect("utf-8"),
+            "--takes",
+            takes.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn course audio-verify");
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["clipping"]["inTakes"], 1);
+    assert_eq!(report["inTakeEvents"][0]["take"]["item"], "cut");
+}
