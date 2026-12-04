@@ -321,15 +321,19 @@ pub fn run_verify(
                 "flags": base.flags,
                 "reasons": base.reasons,
             });
+            let mut entry = entry.clone();
             if let Some(sheet) = &entry.sheet
                 && options.out.join(sheet).exists()
             {
                 updated["sheet"] = serde_json::Value::String(sheet.clone());
-            } else if let Some(object) = updated.as_object_mut() {
-                object.remove("sheet");
+            } else {
+                entry.sheet = None;
+                if let Some(object) = updated.as_object_mut() {
+                    object.remove("sheet");
+                }
             }
             items.insert(id.clone(), updated);
-            verify.insert(id.clone(), entry.clone());
+            verify.insert(id.clone(), entry);
             cached += 1;
             continue;
         }
