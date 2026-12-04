@@ -23,6 +23,7 @@ pub mod outline;
 pub mod pickups;
 pub mod plan;
 pub mod report;
+pub mod step_run;
 pub mod steps;
 pub mod switcher;
 pub mod transcript;
@@ -61,6 +62,7 @@ pub use pickups::{
 };
 pub use plan::{PlanArtifacts, coverage, outline, pickups as shoot_pickups, report, run_plan};
 pub use report::{picture_cell, render_pickup_build, render_pickup_list, status_label, steps_cell};
+pub use step_run::{StepFailure, StepOptions, StepOutcome, run_steps};
 pub use steps::{
     ItemSteps, Need, Step, StepSpec, brief_for, catalog as step_catalog, insert_reason_for,
     report as step_report, scope_for, steps_for,

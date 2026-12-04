@@ -78,15 +78,19 @@ pub struct MapOutcome {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-struct CacheEntry {
-    prompt_hash: u64,
+pub(crate) struct CacheEntry {
+    pub(crate) prompt_hash: u64,
     #[serde(default)]
-    model: String,
+    pub(crate) model: String,
     #[serde(default)]
-    cost: Option<f64>,
+    pub(crate) cost: Option<f64>,
     #[serde(default)]
-    tokens: Option<u64>,
-    answer: serde_json::Value,
+    pub(crate) tokens: Option<u64>,
+    #[serde(default)]
+    pub(crate) chars: usize,
+    #[serde(default)]
+    pub(crate) truncated: bool,
+    pub(crate) answer: serde_json::Value,
 }
 
 /// Run the map over one shoot.
@@ -121,7 +125,7 @@ pub fn run_map(
     for chunk in &chunks {
         let prompt = build_map_prompt(items, chunk, count, &options.shoot);
         let hash = prompt_hash(&prompt);
-        let path = cache_path(&options.cache, &options.shoot, chunk.index, hash);
+        let path = cache_path(&options.cache, &options.shoot, hash);
         let mut from_cache = false;
         let reply = if !options.no_cache
             && let Some(entry) = read_cache(&path, hash)
@@ -175,6 +179,8 @@ pub fn run_map(
                 },
                 cost: reply.cost,
                 tokens: reply.tokens,
+                chars: 0,
+                truncated: false,
                 answer: reply.answer.clone(),
             };
             if let Err(error) = write_cache(&path, &entry) {
@@ -209,8 +215,8 @@ pub fn run_map(
     })
 }
 
-fn cache_path(dir: &Path, shoot: &str, index: usize, hash: u64) -> PathBuf {
-    let safe: String = shoot
+pub(crate) fn cache_path(dir: &Path, key: &str, hash: u64) -> PathBuf {
+    let safe: String = key
         .chars()
         .map(|character| {
             if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
@@ -220,24 +226,23 @@ fn cache_path(dir: &Path, shoot: &str, index: usize, hash: u64) -> PathBuf {
             }
         })
         .collect();
-    dir.join(safe).join(format!("{index}-{hash:016x}.json"))
+    dir.join(safe).join(format!("{hash:016x}.json"))
 }
 
-fn read_cache(path: &Path, hash: u64) -> Option<CacheEntry> {
+pub(crate) fn read_cache(path: &Path, hash: u64) -> Option<CacheEntry> {
     let bytes = std::fs::read(path).ok()?;
     let entry: CacheEntry = serde_json::from_slice(&bytes).ok()?;
-    (entry.prompt_hash == hash && is_answer(&entry.answer)).then_some(entry)
+    (entry.prompt_hash == hash && is_model_answer(&entry.answer)).then_some(entry)
 }
 
-fn is_answer(value: &serde_json::Value) -> bool {
+fn is_model_answer(value: &serde_json::Value) -> bool {
     value.is_object()
-        && (value.get("hits").is_some_and(serde_json::Value::is_array)
-            || value
-                .get("signals")
-                .is_some_and(serde_json::Value::is_array))
+        && ["hits", "signals", "steps"]
+            .iter()
+            .any(|key| value.get(key).is_some_and(serde_json::Value::is_array))
 }
 
-fn write_cache(path: &Path, entry: &CacheEntry) -> Result<(), CourseError> {
+pub(crate) fn write_cache(path: &Path, entry: &CacheEntry) -> Result<(), CourseError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| CourseError::io(parent, error))?;
     }
@@ -248,7 +253,7 @@ fn write_cache(path: &Path, entry: &CacheEntry) -> Result<(), CourseError> {
     std::fs::write(path, text).map_err(|error| CourseError::io(path, error))
 }
 
-fn prompt_hash(text: &str) -> u64 {
+pub(crate) fn prompt_hash(text: &str) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for byte in text.bytes() {
         hash ^= u64::from(byte);

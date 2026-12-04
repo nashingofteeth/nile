@@ -4,18 +4,21 @@
 //! adds no new dependency edge for three subcommands.
 
 mod commands;
+mod model_commands;
 
 use std::path::{Path, PathBuf};
 
 use commands::{
-    ClassifyMapArgs, MapRunArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyPlanArgs,
-    classify_map_args, map_args, merge_hits_args, note_args, pickup_list_args, pickups_args,
-    run_classify_map, run_map_command, run_merge_hits, run_note, run_pickup_list, run_pickups,
-    run_verify_plan, verify_plan_args,
+    ClassifyMapArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyPlanArgs, classify_map_args,
+    merge_hits_args, note_args, pickup_list_args, pickups_args, run_classify_map, run_merge_hits,
+    run_note, run_pickup_list, run_pickups, run_verify_plan, verify_plan_args,
 };
 use course_expert::{
     BuildOptions, CourseError, CourseNile, ProtocolNile, add_transcript, build_inventory,
     resolve_project_root, run_plan,
+};
+use model_commands::{
+    MapRunArgs, StepsRunArgs, map_args, run_map_command, run_steps_run, steps_run_args,
 };
 
 const USAGE: &str = "\
@@ -36,6 +39,7 @@ usage:
   course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]
   course pickups --coverage FILE [--evidence-prefix TEXT]
   course pickup-list --coverage FILE [--evidence-prefix TEXT]
+  course steps-run --coverage FILE --transcript FILE [--note FILE] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--max-chars N] [--dry-run] [--no-cache]
   course map --shoot NAME --transcript FILE [--note FILE] [--duration N] [--max-chars N] [--overlap N] [--cap N] [--signal-cap N] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--dry-run] [--no-cache]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
   course [--project DIR] transcript list
@@ -59,6 +63,7 @@ enum Command {
     Pickups(PickupsArgs),
     PickupList(PickupsArgs),
     Map(MapRunArgs),
+    StepsRun(StepsRunArgs),
     Transcript(TranscriptCommand),
     Help,
 }
@@ -195,6 +200,10 @@ fn run() -> Result<(), CourseError> {
         run_map_command(args)?;
         return Ok(());
     }
+    if let Command::StepsRun(args) = &parsed.command {
+        run_steps_run(args)?;
+        return Ok(());
+    }
     let root = resolve_project_root(parsed.project.as_deref().unwrap_or(Path::new(".")))?;
     let manifest = course_expert::manifest()?;
     let mut nile = ProtocolNile::spawn(&root, &manifest)?;
@@ -215,9 +224,10 @@ fn run() -> Result<(), CourseError> {
         | Command::Note(_)
         | Command::Pickups(_)
         | Command::PickupList(_)
-        | Command::Map(_) => {
+        | Command::Map(_)
+        | Command::StepsRun(_) => {
             unreachable!(
-                "outline/steps/excerpts/verdicts/classify/map-prompts/merge-hits/classify-map/verify-plan/note/pickups/pickup-list/map return before connecting"
+                "outline/steps/excerpts/verdicts/classify/map-prompts/merge-hits/classify-map/verify-plan/note/pickups/pickup-list/map/steps-run return before connecting"
             )
         }
         Command::Plan(args) => {
@@ -275,6 +285,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "pickups" => Command::Pickups(pickups_args(&words[1..])?),
         "pickup-list" => Command::PickupList(pickup_list_args(&words[1..])?),
         "map" => Command::Map(map_args(&words[1..])?),
+        "steps-run" => Command::StepsRun(steps_run_args(&words[1..])?),
         "transcript" => Command::Transcript(transcript_args(&words[1..])?),
         other => return Err(usage(format!("unknown command {other:?}"))),
     };
