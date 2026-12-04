@@ -119,14 +119,7 @@ pub(crate) fn planned_angles(
         Some(path) => read_per_cam(path)?,
         None => PerCam::new(),
     };
-    let judged = plan_judged_angles_with(
-        project,
-        candidate,
-        &reply,
-        &per_cam,
-        options.work_cams,
-        options.angle_hold,
-    );
+    let judged = plan_judged_angles_with(project, candidate, &reply, &per_cam, options.work_cams);
     if judged.is_empty() {
         Ok(plan_angles(project, candidate, options.angle_hold))
     } else {

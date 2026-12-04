@@ -51,3 +51,32 @@ fn a_rate_less_project_prints_display_not_debug() {
         "the Debug enum must not leak to stderr: {stderr}"
     );
 }
+
+#[test]
+fn zero_or_duplicate_work_cams_are_refused() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json");
+    for value in ["0,0", "2,2", "0,2"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+            .args([
+                "plan",
+                "--project",
+                dir.path().to_str().expect("a utf-8 temp path"),
+                "--manifest",
+                manifest.to_str().expect("a utf-8 manifest path"),
+                "--angles",
+                "--angle-fixture",
+                "/x",
+                "--work-cams",
+                value,
+            ])
+            .output()
+            .expect("spawn clipgen plan");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{value}: {stderr}");
+        assert!(
+            stderr.contains("--work-cams"),
+            "{value}: the message names the flag: {stderr}"
+        );
+    }
+}

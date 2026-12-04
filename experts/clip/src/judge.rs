@@ -2,8 +2,8 @@
 //!
 //! The judge is a model (or a recorded fixture) that names cameras for a
 //! candidate; this module normalizes its source spans onto the project's
-//! camera assets. The deterministic backstops (gaze/work/variety) are not
-//! ported yet.
+//! camera assets and runs the variety backstop. The gaze/work/brightness
+//! backstops and the live model call are not ported yet.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -98,7 +98,11 @@ fn group_camera(name: &str) -> Option<u32> {
     upper.rsplit_once("CAM ")?.1.trim().parse().ok()
 }
 
-fn camera_assets(project: &Project, origin: Option<Seconds>) -> BTreeMap<u32, u32> {
+fn camera_assets(
+    project: &Project,
+    origin: Option<Seconds>,
+    candidate: &Candidate,
+) -> BTreeMap<u32, u32> {
     let mut out = BTreeMap::new();
     for group in &project.groups {
         let Some(number) = group_camera(&group.name) else {
@@ -107,6 +111,11 @@ fn camera_assets(project: &Project, origin: Option<Seconds>) -> BTreeMap<u32, u3
         for part in &group.parts {
             if let Some(origin) = origin
                 && nle_core::time::checked_sub(&part.group_start, &part.file_start) != Some(origin)
+            {
+                continue;
+            }
+            if part.file_start > candidate.start
+                || part.file_end().is_some_and(|end| end < candidate.end)
             {
                 continue;
             }
@@ -275,9 +284,9 @@ pub fn plan_judged_angles(
     project: &Project,
     candidate: &Candidate,
     reply: &JudgeReply,
-    hold: Seconds,
+    _hold: Seconds,
 ) -> Vec<AngleSpan> {
-    plan_judged_angles_with(project, candidate, reply, &PerCam::new(), [2, 3], hold)
+    plan_judged_angles_with(project, candidate, reply, &PerCam::new(), [2, 3])
 }
 
 /// Turn a judge reply into angle spans, including the variety backstop.
@@ -287,13 +296,12 @@ pub(crate) fn plan_judged_angles_with(
     reply: &JudgeReply,
     per_cam: &PerCam,
     work_cams: [u32; 2],
-    hold: Seconds,
 ) -> Vec<AngleSpan> {
     let Some(fps) = project.fps else {
         return Vec::new();
     };
     let origin = session_part(project, candidate).map(|(origin, _)| origin);
-    let cams = camera_assets(project, origin);
+    let cams = camera_assets(project, origin, candidate);
     let direct = |cam: u32| -> Option<u32> {
         if cam == 0 {
             Some(candidate.asset)
@@ -355,18 +363,32 @@ pub(crate) fn plan_judged_angles_with(
         filled.push((cursor, candidate.end, asset));
     }
 
-    let max_hold = nle_core::secs_f64(&hold).max(VARIETY_MAX_HOLD);
-    let cutaways = variety_cutaways(
-        &filled,
-        &candidate.words,
-        per_cam,
-        &cams,
-        &work_cams,
-        max_hold,
-    );
-    let filled = apply_cutaways(filled, &cutaways);
-
     let frame = 1.0 / nle_core::secs_f64(&fps);
+    let mut merged: Vec<(Seconds, Seconds, u32)> = Vec::new();
+    for (start, end, asset) in filled {
+        if let Some(last) = merged.last_mut()
+            && last.2 == asset
+            && nle_core::secs_f64(&last.1) >= nle_core::secs_f64(&start) - frame
+        {
+            last.1 = end;
+            continue;
+        }
+        merged.push((start, end, asset));
+    }
+    let cutaways = if per_cam.is_empty() {
+        Vec::new()
+    } else {
+        variety_cutaways(
+            &merged,
+            &candidate.words,
+            per_cam,
+            &cams,
+            &work_cams,
+            VARIETY_MAX_HOLD,
+        )
+    };
+    let filled = apply_cutaways(merged, &cutaways);
+
     let mut spans: Vec<AngleSpan> = Vec::new();
     for (start, end, asset) in filled {
         let start = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&start));
