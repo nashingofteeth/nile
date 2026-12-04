@@ -355,13 +355,14 @@ lifecycle.
   ignored. Defaults are face CAM 1, work CAM 2/3, min luma 40, motion 50000. It
   runs without a project.
 - `course verify --nile-project FILE --inventory FILE --coverage FILE --out DIR
-  [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N]
+  [--verify FILE] [--force] [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N]
   [--face-cam N] [--work-cams C1,C2] [--min-luma N] [--motion-min N]
   [--python BIN] [--script FILE] [--timeout N]` chooses each item's windows,
   extracts them through `nile frames`, scores them with `visual_cv.py`, writes
   PPM evidence and a contact sheet under `--out`, and applies the visual result
   to coverage. It prints updated items/counts plus a `verify` document and
-  per-item errors. Missing cameras are skipped.
+  per-item errors. Reuse a previous `verify.json` with `--verify` when the
+  signature matches; `--force` re-extracts. Missing cameras are skipped.
 - `course verify-cv --frames-dir DIR [--cam N] [--python BIN] [--script FILE]
   [--sheet FILE] [--timeout N]` runs the Python visual sidecar over `nile
   frames` PPMs and prints the frame rows plus the visual score; `--sheet`
