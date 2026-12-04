@@ -16,7 +16,7 @@ use crate::merge::shoot_cmp;
 pub const MOTION_MIN: f64 = 50_000.0;
 
 /// One sampled frame's metrics.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FrameSample {
     /// Camera number (1 = face).
     #[serde(default)]
@@ -84,7 +84,7 @@ fn number(value: &serde_json::Value) -> Option<f64> {
 }
 
 /// One face box.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FaceBox {
     /// Horizontal position, when detected.
     #[serde(default)]
@@ -92,7 +92,7 @@ pub struct FaceBox {
 }
 
 /// Optical-flow magnitude.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Activity {
     /// Summed magnitude.
     #[serde(default)]
