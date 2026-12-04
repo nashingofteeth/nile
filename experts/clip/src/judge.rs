@@ -256,6 +256,23 @@ pub fn plan_judged_angles(
     if spans.is_empty() {
         return Vec::new();
     }
+    // Grid snapping can leave a one-frame interior gap; share boundaries so
+    // consecutive spans meet exactly. The coverage check then only tolerates
+    // the outer edges.
+    let mut contiguous: Vec<AngleSpan> = Vec::new();
+    let mut boundary = candidate.start;
+    for mut span in spans {
+        span.start = boundary;
+        if span.end <= span.start {
+            continue;
+        }
+        boundary = span.end;
+        contiguous.push(span);
+    }
+    let spans = contiguous;
+    if spans.is_empty() {
+        return Vec::new();
+    }
     // A partial angle plan would paste a shorter program; fall back instead.
     let tolerance = frame + 1e-6;
     let mut cursor = candidate.start;
