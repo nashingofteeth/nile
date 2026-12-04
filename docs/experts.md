@@ -415,12 +415,14 @@ lifecycle.
   The planner is deterministic: no clock, no unordered map iteration.
 - `scripts/course-parity.py` is the optional real-material check against the
   clipgen felt-foundations analysis (`CLIPGEN`, `CLIPGEN_ANALYSIS`,
-  `NILE_COURSE_BIN`): outline and steps byte-for-byte, the pickup sheet, audio
-  clipping per shoot, and the coverage statuses replayed from the reference
-  hits, signals, step evidence and visuals. It needs the local clipgen checkout
-  and transcripts, so it is run by hand, not by `scripts/check.sh`. The model
-  passes are not replayed (the prompt caches hash differently) and delivery
-  `unclearTeach` is excluded because it comes from the separate verdicts pass.
+  `NILE_COURSE_BIN`): the outline fields and full step report, the pickup
+  sheet, audio clipping per shoot, and the coverage statuses replayed from the
+  reference hits, signals, step evidence and visuals. It needs the local
+  clipgen checkout and transcripts, so it is run by hand, not by
+  `scripts/check.sh`; missing material exits 2 unless `--allow-skip` is passed.
+  The model passes are not replayed (the prompt caches hash differently) and
+  delivery `unclearTeach` is excluded because it comes from the separate
+  verdicts pass.
 - The two-shoot fixture (`experts/course/tests/`) pins a mixed multi-part
   camera, a dead camera, a clipped mic, a coverage hole and transcript gaps,
   and asserts the project revision and `nile.json`/`.nile/` sentinels are
