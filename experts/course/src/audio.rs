@@ -215,6 +215,41 @@ pub fn clip_verdict(events: &[ClipEvent], in_takes: &[InTakeEvent]) -> ClipVerdi
     }
 }
 
+/// The coverage-level audio block for one shoot.
+///
+/// Matches clipgen's `coverage.audio[key]`: the clip verdict plus the event
+/// arrays. `events` is the array, not the verdict's count, so a report can
+/// cite individual events.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverageAudio {
+    /// `ok` or `check`.
+    pub verdict: String,
+    /// Total clipped seconds.
+    pub seconds: u32,
+    /// Events inside a take.
+    pub in_takes: usize,
+    /// Human note.
+    pub note: String,
+    /// Clipped runs.
+    pub events: Vec<ClipEvent>,
+    /// Events matching a lesson take.
+    pub in_take_events: Vec<InTakeEvent>,
+}
+
+/// Build the coverage block from grouped events and take matches.
+pub fn coverage_audio(events: &[ClipEvent], in_takes: &[InTakeEvent]) -> CoverageAudio {
+    let verdict = clip_verdict(events, in_takes);
+    CoverageAudio {
+        verdict: verdict.verdict,
+        seconds: verdict.seconds,
+        in_takes: verdict.in_takes,
+        note: verdict.note,
+        events: events.to_vec(),
+        in_take_events: in_takes.to_vec(),
+    }
+}
+
 /// Smoothed absolute-value envelope.
 pub fn audio_envelope(samples: &[f64], smooth: usize) -> Vec<f64> {
     let width = smooth.max(1);
