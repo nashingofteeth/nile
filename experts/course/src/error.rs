@@ -1,6 +1,7 @@
 //! One error type for the expert: protocol, store, parsing and project shape.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use nle_expert_kit::{CapabilityError, ManifestError, StoreError};
 use nle_protocol::ClientError;
@@ -42,6 +43,12 @@ pub enum CourseError {
     /// The command or project shape is not acceptable.
     #[error("{0}")]
     Invalid(String),
+    /// The model transport or answer failed.
+    #[error("{0}")]
+    Mining(String),
+    /// The model did not finish before the deadline.
+    #[error("the model did not finish within {0:?}")]
+    MinerTimeout(Duration),
 }
 
 impl CourseError {

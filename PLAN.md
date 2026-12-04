@@ -19,10 +19,10 @@ program-timeline angle cuts and annotation-driven feedback cases are in. The
 course expert now has the outline/step catalogs, transcript excerpts, verdict
 sanitation, transcript/delivery classification with step override, the chunked
 outline-mapping prompt, map-answer hygiene/merge, per-item classification with
-grounded step verdicts, visual scoring/sampling plans, pickup synthesis, the
-pickup-day sheet and safe note publishing; visual angle quality,
-correction/re-render loops, the live course map/frame verification and parity
-remain. Full clip/course ports remain.
+grounded step verdicts, the live outline-mapping runner with prompt cache,
+visual scoring/sampling plans, pickup synthesis, the pickup-day sheet and safe
+note publishing; visual angle quality, correction/re-render loops, the
+automatic step pass/frame verification and parity remain. Full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing

@@ -13,7 +13,9 @@ mod excerpts;
 pub mod frames;
 pub mod inventory;
 pub mod map;
+pub mod map_run;
 pub mod merge;
+pub mod miner;
 pub mod model;
 pub mod nile;
 pub mod note;
@@ -38,10 +40,12 @@ pub use excerpts::{
 };
 pub use inventory::{BuildOptions, build_inventory};
 pub use map::{Chunk, build_map_prompt, chunk_transcript, transcript_line};
+pub use map_run::{MapFailure, MapOptions, MapOutcome, run_map};
 pub use merge::{
     ChunkRef, MappedHit, MappedSignal, SanitizeStats, best_hit, build_evidence, hit_rank,
     looks_like_direction, merge_hits, merge_signals, near_signals, sanitize_hits, sanitize_signals,
 };
+pub use miner::{FixtureMiner, MapReply, Miner, OpencodeMiner};
 pub use model::{
     AudioHealth, AudioStatus, CameraInventory, GroupKey, Inventory, Liveness, LivenessSummary,
     MicInventory, PartInventory, Role, ShootInventory,

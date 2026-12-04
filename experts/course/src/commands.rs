@@ -24,6 +24,25 @@ pub(crate) struct MergeHitsArgs {
 }
 
 #[derive(Debug)]
+pub(crate) struct MapRunArgs {
+    note: Option<PathBuf>,
+    shoot: String,
+    transcript: PathBuf,
+    duration: Option<f64>,
+    max_chars: usize,
+    overlap: usize,
+    cap: usize,
+    signal_cap: usize,
+    cache: PathBuf,
+    no_cache: bool,
+    dry_run: bool,
+    miner: String,
+    fixture: Option<PathBuf>,
+    model: Option<String>,
+    timeout: std::time::Duration,
+}
+
+#[derive(Debug)]
 pub(crate) struct PickupsArgs {
     coverage: PathBuf,
     evidence_prefix: Option<String>,
@@ -56,6 +75,201 @@ pub(crate) struct ClassifyMapArgs {
     visuals: Option<PathBuf>,
     transcript: Option<PathBuf>,
     verdicts: Option<PathBuf>,
+}
+
+pub(crate) fn map_args(args: &[String]) -> Result<MapRunArgs, CourseError> {
+    let mut note = None;
+    let mut shoot = None;
+    let mut transcript = None;
+    let mut duration = None;
+    let mut max_chars = 9_000;
+    let mut overlap = 2;
+    let mut cap = 8;
+    let mut signal_cap = 300;
+    let mut cache = PathBuf::from("experts/course/cache/map");
+    let mut no_cache = false;
+    let mut dry_run = false;
+    let mut miner = "opencode".to_string();
+    let mut fixture = None;
+    let mut model = None;
+    let mut timeout = 300_u64;
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--note")? {
+            note = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--shoot")? {
+            shoot = Some(value);
+        } else if let Some(value) = take(args, &mut index, "--transcript")? {
+            transcript = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--duration")? {
+            duration = Some(
+                value
+                    .parse()
+                    .map_err(|_| usage(format!("--duration expects seconds, got {value:?}")))?,
+            );
+        } else if let Some(value) = take(args, &mut index, "--max-chars")? {
+            max_chars = value
+                .parse()
+                .map_err(|_| usage(format!("--max-chars expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--overlap")? {
+            overlap = value
+                .parse()
+                .map_err(|_| usage(format!("--overlap expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--cap")? {
+            cap = value
+                .parse()
+                .map_err(|_| usage(format!("--cap expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--signal-cap")? {
+            signal_cap = value
+                .parse()
+                .map_err(|_| usage(format!("--signal-cap expects a number, got {value:?}")))?;
+        } else if let Some(value) = take(args, &mut index, "--cache")? {
+            cache = PathBuf::from(value);
+        } else if let Some(value) = take(args, &mut index, "--miner")? {
+            miner = value;
+        } else if let Some(value) = take(args, &mut index, "--fixture")? {
+            fixture = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--model")? {
+            model = Some(value);
+        } else if let Some(value) = take(args, &mut index, "--timeout")? {
+            timeout = value
+                .parse()
+                .map_err(|_| usage(format!("--timeout expects seconds, got {value:?}")))?;
+        } else if args[index] == "--no-cache" {
+            no_cache = true;
+            index += 1;
+        } else if args[index] == "--dry-run" {
+            dry_run = true;
+            index += 1;
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    if miner == "fixture" && fixture.is_none() {
+        return Err(usage("--miner fixture needs --fixture FILE".into()));
+    }
+    if miner != "opencode" && miner != "fixture" {
+        return Err(usage(format!(
+            "--miner must be opencode or fixture (got {miner:?})"
+        )));
+    }
+    Ok(MapRunArgs {
+        note,
+        shoot: shoot.ok_or_else(|| usage("map needs --shoot NAME".into()))?,
+        transcript: transcript.ok_or_else(|| usage("map needs --transcript FILE".into()))?,
+        duration,
+        max_chars,
+        overlap,
+        cap,
+        signal_cap,
+        cache,
+        no_cache,
+        dry_run,
+        miner,
+        fixture,
+        model,
+        timeout: std::time::Duration::from_secs(timeout),
+    })
+}
+
+pub(crate) fn run_map_command(args: &MapRunArgs) -> Result<(), CourseError> {
+    let note = load_outline(args.note.as_deref())?;
+    let transcript = crate::read_transcript(&args.transcript)?;
+    let lines = transcript.get(&args.shoot).ok_or_else(|| {
+        CourseError::Invalid(format!("shoot {:?} is not in the transcript", args.shoot))
+    })?;
+    let mut miner: Box<dyn course_expert::Miner> = if args.miner == "fixture" {
+        Box::new(course_expert::FixtureMiner::load(
+            args.fixture.as_deref().expect("fixture checked"),
+        )?)
+    } else {
+        Box::new(course_expert::OpencodeMiner::new(
+            args.model.clone(),
+            args.timeout,
+        ))
+    };
+    let options = course_expert::MapOptions {
+        shoot: args.shoot.clone(),
+        duration: args.duration,
+        max_chars: args.max_chars,
+        overlap: args.overlap,
+        cap: args.cap,
+        signal_cap: args.signal_cap,
+        cache: args.cache.clone(),
+        no_cache: args.no_cache,
+        dry_run: args.dry_run,
+        model: args.model.clone(),
+    };
+    let outcome = course_expert::run_map(&note.items, lines, &options, miner.as_mut())?;
+    if outcome.dry_run {
+        return print_json(&serde_json::json!({
+            "shoot": args.shoot,
+            "dryRun": true,
+            "chunks": outcome.chunks,
+            "chars": outcome.chars,
+        }));
+    }
+    let evidence = course_expert::build_evidence(&note.items, &outcome.hits, &outcome.signals);
+    let visuals = std::collections::BTreeMap::new();
+    let classified = course_expert::classify_all(&note.items, &evidence, &visuals);
+    let (items, counts) = coverage_json(&note, &outcome.hits, &outcome.signals, &classified)?;
+    print_json(&serde_json::json!({
+        "shoot": args.shoot,
+        "dryRun": false,
+        "chunks": outcome.chunks,
+        "chars": outcome.chars,
+        "cached": outcome.cached,
+        "warnings": outcome.warnings,
+        "errors": outcome.errors,
+        "stats": outcome.stats,
+        "hits": outcome.hits,
+        "signals": outcome.signals,
+        "items": items,
+        "counts": counts,
+    }))
+}
+
+type CoverageJson = (
+    serde_json::Map<String, serde_json::Value>,
+    std::collections::BTreeMap<String, usize>,
+);
+
+fn coverage_json(
+    note: &course_expert::Outline,
+    hits: &std::collections::BTreeMap<String, Vec<course_expert::MappedHit>>,
+    signals: &[course_expert::MappedSignal],
+    classified: &std::collections::BTreeMap<String, course_expert::Classification>,
+) -> Result<CoverageJson, CourseError> {
+    let mut items = serde_json::Map::new();
+    let mut counts = std::collections::BTreeMap::new();
+    for item in &note.items {
+        let classification = classified.get(&item.id).expect("every item classified");
+        let status = classification.status;
+        let mut value = serde_json::to_value(item).map_err(|error| CourseError::Json {
+            path: std::path::PathBuf::from("coverage"),
+            detail: error.to_string(),
+        })?;
+        if let (Some(object), serde_json::Value::Object(classified)) = (
+            value.as_object_mut(),
+            serde_json::to_value(classification).unwrap_or_default(),
+        ) {
+            object.extend(classified);
+        }
+        let item_hits = hits.get(&item.id).cloned().unwrap_or_default();
+        let item_signals = course_expert::near_signals(&item_hits, signals);
+        value["hits"] = serde_json::to_value(item_hits).map_err(|error| CourseError::Json {
+            path: std::path::PathBuf::from("coverage"),
+            detail: error.to_string(),
+        })?;
+        value["signals"] =
+            serde_json::to_value(item_signals).map_err(|error| CourseError::Json {
+                path: std::path::PathBuf::from("coverage"),
+                detail: error.to_string(),
+            })?;
+        items.insert(item.id.clone(), value);
+        *counts.entry(status.as_str().to_string()).or_insert(0_usize) += 1;
+    }
+    Ok((items, counts))
 }
 
 pub(crate) fn pickups_args(args: &[String]) -> Result<PickupsArgs, CourseError> {
