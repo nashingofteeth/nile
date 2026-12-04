@@ -227,6 +227,7 @@ fn parts_for(
             asset: part.asset,
             path: asset_info.path.clone(),
             group_start: part.group_start,
+            file_start: part.file_start,
             duration: part.duration,
             asset_info,
             liveness,

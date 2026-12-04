@@ -157,6 +157,9 @@ pub struct PartInventory {
     /// Start on the group clock.
     #[serde(with = "rational_ser")]
     pub group_start: Seconds,
+    /// Start inside the asset file.
+    #[serde(default, with = "rational_ser")]
+    pub file_start: Seconds,
     /// Part length.
     #[serde(with = "rational_ser")]
     pub duration: Seconds,

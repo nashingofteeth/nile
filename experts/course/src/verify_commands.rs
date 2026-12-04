@@ -81,11 +81,11 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
                     .map_err(|_| usage(format!("--timeout expects seconds, got {value:?}")))?,
             );
         } else if let Some(value) = take(args, &mut index, "--face-cam")? {
-            face_cam = finite(&value, "--face-cam")?;
+            face_cam = camera_number(&value, "--face-cam")?;
         } else if let Some(value) = take(args, &mut index, "--work-cams")? {
             let cams: Vec<f64> = value
                 .split(',')
-                .map(|cam| finite(cam, "--work-cams"))
+                .map(|cam| camera_number(cam, "--work-cams"))
                 .collect::<Result<Vec<_>, _>>()?;
             if cams.len() != 2 {
                 return Err(usage(format!(
@@ -174,4 +174,14 @@ fn finite(value: &str, flag: &str) -> Result<f64, CourseError> {
         .ok()
         .filter(|number| number.is_finite())
         .ok_or_else(|| usage(format!("{flag} expects a finite number, got {value:?}")))
+}
+
+fn camera_number(value: &str, flag: &str) -> Result<f64, CourseError> {
+    let number = finite(value, flag)?;
+    if number < 0.0 || number.fract() != 0.0 {
+        return Err(usage(format!(
+            "{flag} expects a non-negative whole camera number, got {value:?}"
+        )));
+    }
+    Ok(number)
 }
