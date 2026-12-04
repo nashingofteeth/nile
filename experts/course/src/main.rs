@@ -11,7 +11,9 @@ mod verify_commands;
 
 use std::path::{Path, PathBuf};
 
-use audio_commands::{AudioArgs, audio_args, run_audio};
+use audio_commands::{
+    AudioArgs, AudioScanArgs, audio_args, audio_scan_args, run_audio, run_audio_scan,
+};
 use commands::{
     ClassifyMapArgs, MaterialsArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyPlanArgs,
     VerifyScoreArgs, classify_map_args, materials_args, merge_hits_args, note_args,
@@ -45,6 +47,7 @@ usage:
   course classify-map --shoot NAME --answers FILE [--note FILE] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript FILE --verdicts FILE]
   course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]
   course verify-score --frames FILE [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N]
+  course [--project DIR] audio-scan --shoot NAME [--coverage FILE] [--window N]
   course audio-verify --seconds FILE [--takes FILE | --coverage FILE --shoot NAME] [--mean-db N] [--max-db N] [--silent-seconds N] [--duration N]
   course verify --nile-project FILE --inventory FILE --coverage FILE --out DIR [--verify FILE] [--force] [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--timeout N]
   course verify-cv --frames-dir DIR [--cam N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--sheet FILE] [--timeout N]
@@ -76,6 +79,7 @@ enum Command {
     VerifyCv(VerifyCvArgs),
     Verify(VerifyArgs),
     AudioVerify(AudioArgs),
+    AudioScan(AudioScanArgs),
     Note(NoteArgs),
     Pickups(PickupsArgs),
     PickupList(PickupsArgs),
@@ -271,6 +275,10 @@ fn run() -> Result<(), CourseError> {
         | Command::AudioVerify(_) => {
             unreachable!("project-free commands return before connecting")
         }
+        Command::AudioScan(args) => {
+            let inventory = build_inventory(&mut nile, &BuildOptions::default())?;
+            run_audio_scan(&mut nile, &inventory, &args)?;
+        }
         Command::Plan(args) => {
             let plan = run_plan(&mut nile, &manifest, &root, &options(args))?;
             println!(
@@ -326,6 +334,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "verify-cv" => Command::VerifyCv(verify_cv_args(&words[1..])?),
         "verify" => Command::Verify(verify_args(&words[1..])?),
         "audio-verify" => Command::AudioVerify(audio_args(&words[1..])?),
+        "audio-scan" => Command::AudioScan(audio_scan_args(&words[1..])?),
         "note" => Command::Note(note_args(&words[1..])?),
         "pickups" => Command::Pickups(pickups_args(&words[1..])?),
         "pickup-list" => Command::PickupList(pickup_list_args(&words[1..])?),

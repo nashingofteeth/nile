@@ -24,6 +24,8 @@ pub struct FakeCourse {
     pub audio_window: Option<AudioWindowFn>,
     /// Every `analysis.audio` window the inventory asked for, in call order.
     pub audio_calls: Vec<AudioCall>,
+    /// Level rows returned by the audio-scan method.
+    pub levels: Vec<course_expert::nile::AudioLevel>,
 }
 
 /// One `analysis.audio` request the fake saw.
@@ -64,6 +66,7 @@ impl FakeCourse {
             audio,
             audio_window: None,
             audio_calls: Vec::new(),
+            levels: Vec::new(),
         }
     }
 }
@@ -106,6 +109,16 @@ impl CourseNile for FakeCourse {
             .find(|transcript| transcript.hash() == hash)
             .cloned()
             .ok_or_else(|| CourseError::Invalid(format!("no transcript {hash}")))
+    }
+
+    fn audio_levels(
+        &mut self,
+        _asset: u32,
+        _start: Seconds,
+        _duration: Seconds,
+        _window: Seconds,
+    ) -> Result<Option<Vec<course_expert::nile::AudioLevel>>, CourseError> {
+        Ok(Some(self.levels.clone()))
     }
 
     fn audio_health(
@@ -514,4 +527,34 @@ pub fn parse_words(path: &Path) -> Vec<Word> {
     let bytes = std::fs::read(path).unwrap();
     let input: TranscriptInput = serde_json::from_slice(&bytes).unwrap();
     input.words
+}
+
+/// One mic whose asset has a 100 s pre-roll before the part starts.
+pub fn file_start_mic_fixture() -> Fixture {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    let mut project = Project::new();
+    project.revision = 1;
+    let (mic, _) = add_audio(&mut project, root, "mic.wav", "150", Some(("16000", 1)));
+    group(
+        &mut project,
+        "S1/MIC 1",
+        vec![MediaPart {
+            asset: mic,
+            group_start: Seconds::from_integer(0),
+            file_start: Seconds::from_integer(100),
+            duration: Seconds::from_integer(20),
+        }],
+    );
+    let fake = FakeCourse::new(
+        project,
+        BTreeMap::from([(mic, AudioHealth::classify(20, 995_000, 500_000, 2))]),
+    );
+    Fixture {
+        dir,
+        fake,
+        options: BuildOptions::new(),
+        nile_json: b"{}\n".to_vec(),
+        state_json: b"{}\n".to_vec(),
+    }
 }
