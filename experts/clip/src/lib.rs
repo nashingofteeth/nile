@@ -33,7 +33,10 @@ mod source;
 mod transcript;
 mod visual;
 
-pub use angles::{AngleSpan, plan_angles};
+pub use angles::{
+    AngleSpan, JudgeReply, JudgeSegment, JudgeSpan, plan_angles, plan_judged_angles,
+    read_judge_reply,
+};
 pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
 pub use crop::{CropChoice, CropWindow, Face, crop_keys, pick_crop_x};
 pub use crop_plan::CropProvenance;
