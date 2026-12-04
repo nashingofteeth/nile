@@ -155,3 +155,18 @@ fn a_short_signal_is_not_confident() {
     assert!(!lag.confident);
     assert_eq!(lag.corr, 0.0);
 }
+
+#[test]
+fn an_infinite_duration_is_not_dead() {
+    assert_ne!(
+        audio_verdict(
+            None,
+            None,
+            f64::INFINITY,
+            Some(f64::INFINITY),
+            AudioThresholds::default()
+        )
+        .verdict,
+        "dead"
+    );
+}
