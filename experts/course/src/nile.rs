@@ -45,6 +45,26 @@ pub trait CourseNile {
         start: Seconds,
         duration: Seconds,
     ) -> Result<Option<AudioHealth>, CourseError>;
+
+    /// Measure short level windows over a source range.
+    fn audio_levels(
+        &mut self,
+        asset: u32,
+        start: Seconds,
+        duration: Seconds,
+        window: Seconds,
+    ) -> Result<Option<Vec<AudioLevel>>, CourseError>;
+}
+
+/// One measured audio window in source time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AudioLevel {
+    /// Source time of the window.
+    pub start: f64,
+    /// Peak amplitude, millionths of full scale.
+    pub peak_millionths: u32,
+    /// RMS amplitude, millionths of full scale.
+    pub rms_millionths: u32,
 }
 
 /// A live session over `nile serve --stdio`.
@@ -202,6 +222,55 @@ impl CourseNile for ProtocolNile {
             return Ok(None);
         };
         Ok(Some(aggregate(windows)))
+    }
+
+    fn audio_levels(
+        &mut self,
+        asset: u32,
+        start: Seconds,
+        duration: Seconds,
+        window: Seconds,
+    ) -> Result<Option<Vec<AudioLevel>>, CourseError> {
+        let hash = match self.client.call(nle_protocol::Call::AnalysisAudio {
+            asset,
+            start: Some(start),
+            duration: Some(duration),
+            window: Some(window),
+            sample_rate: None,
+            channels: None,
+            analyzer: None,
+        })? {
+            Reply::Analysis(hash) => hash.hash,
+            other => return Err(other_reply(other)),
+        };
+        let product = match self.client.call(nle_protocol::Call::AnalysisGet { hash })? {
+            Reply::AnalysisRecord(AnalysisRecord::Product { product, .. }) => product,
+            Reply::AnalysisRecord(AnalysisRecord::Transcript { .. }) => return Ok(None),
+            other => return Err(other_reply(other)),
+        };
+        let ProductResult::AudioLevels {
+            start,
+            sample_rate,
+            windows,
+            ..
+        } = &product.result
+        else {
+            return Ok(None);
+        };
+        if *sample_rate == 0 {
+            return Ok(Some(Vec::new()));
+        }
+        let base = nle_core::secs_f64(start);
+        Ok(Some(
+            windows
+                .iter()
+                .map(|window| AudioLevel {
+                    start: base + window.start as f64 / f64::from(*sample_rate),
+                    peak_millionths: window.peak_millionths,
+                    rms_millionths: window.rms_millionths,
+                })
+                .collect(),
+        ))
     }
 }
 

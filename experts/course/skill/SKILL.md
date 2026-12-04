@@ -40,6 +40,7 @@ course map-prompts --shoot S1 --transcript segments.json [--note outline.md] [--
 course merge-hits --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N]
 course classify-map --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript segments.json --verdicts verdicts.json]
 course verify-plan --coverage coverage-map.json [--durations durations.json] [--pad N] [--max N]
+course [--project DIR] audio-scan --shoot NAME [--coverage FILE] [--window N]
 course audio-verify --seconds FILE [--takes FILE | --coverage FILE --shoot NAME] [--mean-db N] [--max-db N] [--silent-seconds N] [--duration N]
 course verify --nile-project nile.json --inventory inventory.json --coverage coverage-map.json --out evidence [--verify verify.json] [--force] [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--timeout N]
 course verify-score --frames frames.json [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N]

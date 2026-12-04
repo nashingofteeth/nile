@@ -375,14 +375,18 @@ lifecycle.
   `--motion-min` set the score, and `--timeout` bounds the call. Empty evidence
   scores `unknown` unless a sheet was requested, which fails. It runs without a
   project.
+- `course [--project DIR] audio-scan --shoot NAME [--coverage FILE]
+  [--window N]` samples the shoot's primary mic through `analysis.audio`,
+  maps clipped windows from file time to shoot time, and reports clipped
+  seconds, aggregate health and take overlap. Without `--coverage` the clipping
+  verdict is `unchecked` when clipping was found. It needs a nile project.
 - `course audio-verify --seconds FILE [--takes FILE | --coverage FILE
   --shoot NAME] [--mean-db N] [--max-db N] [--silent-seconds N]
   [--duration N]` groups clipped seconds into events, marks those overlapping
   lesson takes (supplied or derived from coverage hits/steps), and reports
   clipping plus mic health. `--takes` is `[{item?,title?,start,end}]`; passing
   both `--takes` and `--coverage/--shoot` merges them. `health` is `null` when
-  no level flags are supplied. It runs without a project; the audio scan itself
-  is external.
+  no level flags are supplied. It runs without a project.
 - `course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]`
   merges the generated Markdown into a hand-owned note after dropping its
   leading H1. It replaces only the marked block (or appends one after front
