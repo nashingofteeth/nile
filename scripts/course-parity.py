@@ -9,8 +9,12 @@ manually, never in the install gate.
     CLIPGEN=~/clip-generator scripts/course-parity.py
     CLIPGEN_ANALYSIS=/path/to/analysis scripts/course-parity.py
 
+Missing reference material exits 2 by default so an automated caller cannot
+mistake a skip for a pass; pass `--allow-skip` to exit 0 instead.
+
 Covered:
-  * outline and step catalog, byte-for-byte against the clipgen JS
+  * outline fields and the full step report (catalog, scope, briefs, insert
+    reasons) against the clipgen JS
   * pickup shoot list Markdown
   * coverage classification replayed from the reference hits, signals, step
     evidence and visuals
@@ -62,6 +66,22 @@ def fail(message: str) -> None:
     raise SystemExit(f"course-parity: {message}")
 
 
+ALLOW_SKIP = False
+
+
+def skip(message: str) -> None:
+    """Report a missing optional prerequisite; CI can opt into a clean skip."""
+    print(f"course-parity: {message}", file=sys.stderr)
+    raise SystemExit(0 if ALLOW_SKIP else 2)
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as error:
+        fail(f"cannot read {path}: {error}")
+
+
 def load(path: Path):
     try:
         with path.open(encoding="utf-8") as handle:
@@ -73,7 +93,10 @@ def load(path: Path):
 
 
 def run(args: list[str], **kwargs) -> subprocess.CompletedProcess:
-    result = subprocess.run(args, capture_output=True, text=True, **kwargs)
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, **kwargs)
+    except OSError as error:
+        fail(f"{args[0]} failed to start: {error}")
     if result.returncode != 0:
         detail = result.stderr.strip() or result.stdout.strip()
         fail(f"{' '.join(args)} failed: {detail}")
@@ -84,14 +107,14 @@ def node_module(source: str) -> str:
     return run(["node", "--input-type=module", "-e", source]).stdout
 
 
-def build_binary(root: Path, binary: Path) -> None:
-    if binary.is_file():
-        return
-    print(f"course-parity: building {binary.name}", file=sys.stderr)
+def build_binary(root: Path) -> None:
+    # Always build: an incremental no-op is cheap, a stale binary silently
+    # invalidates the parity result.
+    print("course-parity: building course expert", file=sys.stderr)
     run(["cargo", "build", "-q", "-p", "course-expert"], cwd=root)
 
 
-def outline_and_steps(binary: Path, analysis: Path, clipgen: Path, note: Path, tmp: Path) -> None:
+def outline_and_steps(binary: Path, analysis: Path, clipgen: Path, note: Path) -> None:
     reference = load(analysis / "outline.json")
     outline = json.loads(run([str(binary), "outline", "--note", str(note)]).stdout)
     if len(reference["items"]) != len(outline["items"]):
@@ -104,16 +127,29 @@ def outline_and_steps(binary: Path, analysis: Path, clipgen: Path, note: Path, t
 
     steps_js = clipgen / "clipgen" / "lib" / "course" / "steps.js"
     source = (
-        f"import fs from 'fs';\n"
-        f"import {{stepsFor}} from {json.dumps(str(steps_js))};\n"
+        "import fs from 'fs';\n"
+        "import { pathToFileURL } from 'url';\n"
+        f"const {{stepsFor, scopeFor, briefFor, insertReasonFor}} = "
+        f"await import(pathToFileURL({json.dumps(str(steps_js))}).href);\n"
         f"const outline=JSON.parse(fs.readFileSync({json.dumps(str(analysis / 'outline.json'))},'utf8'));\n"
-        "console.log(JSON.stringify(outline.items.map(i=>({id:i.id,steps:stepsFor(i)}))));\n"
+        "console.log(JSON.stringify(outline.items.map((item)=>({\n"
+        "  id: item.id,\n"
+        "  steps: stepsFor(item),\n"
+        "  scope: scopeFor(item),\n"
+        "  brief: briefFor(item.id, item),\n"
+        "  insertReason: insertReasonFor(item.id, item),\n"
+        "}))));\n"
     )
     expected = json.loads(node_module(source))
     actual = json.loads(run([str(binary), "steps", "--note", str(note)]).stdout)
+    if len(expected) != len(actual):
+        fail(f"steps item count {len(actual)} != {len(expected)}")
     for want, got in zip(expected, actual):
-        if want["id"] != got["id"] or want["steps"] != got["steps"]:
-            fail(f"steps {want['id']} differ")
+        if want["id"] != got["id"]:
+            fail(f"steps id {got['id']} != {want['id']}")
+        for field in ("steps", "scope", "brief", "insertReason"):
+            if want[field] != got.get(field):
+                fail(f"steps {want['id']}.{field} differs")
     print("course-parity: steps match")
 
 
@@ -130,7 +166,7 @@ def pickup_list(binary: Path, analysis: Path) -> None:
             ]
         ).stdout
     )["markdown"]
-    expected = (analysis / "pickup-shoot-list.md").read_text(encoding="utf-8")
+    expected = read_text(analysis / "pickup-shoot-list.md")
     if actual != expected:
         fail("pickup shoot list differs")
     print("course-parity: pickup shoot list matches")
@@ -142,8 +178,15 @@ def transcript_map(analysis: Path) -> dict[str, list[dict]]:
         if not directory.is_dir():
             continue
         lines = []
-        for raw in (directory / "transcript.jsonl").read_text(encoding="utf-8").splitlines():
-            line = json.loads(raw)
+        for number, raw in enumerate(
+            read_text(directory / "transcript.jsonl").splitlines(), start=1
+        ):
+            if not raw.strip():
+                continue
+            try:
+                line = json.loads(raw)
+            except json.JSONDecodeError as error:
+                fail(f"{directory / 'transcript.jsonl'}:{number}: {error}")
             if {"start", "end", "text"} <= line.keys():
                 lines.append(
                     {"start": line["start"], "end": line["end"], "text": line["text"]}
@@ -191,7 +234,7 @@ def coverage_replay(
         str(binary),
         "classify-map",
         "--shoot",
-        next(iter(coverage.get("shoots", {"reference": {}}))),
+        next(iter(coverage.get("shoots") or {}), "reference"),
         "--answers",
         str(answers),
         "--note",
@@ -222,8 +265,7 @@ def audio(binary: Path, analysis: Path, clipgen: Path, tmp: Path) -> None:
     verify = load(analysis / "verify.json")
     audio_map = verify.get("audio") or {}
     if not audio_map:
-        print("course-parity: no audio in verify.json")
-        return
+        skip("verify.json has no audio map to check")
     inventory_js = clipgen / "clipgen" / "lib" / "course" / "inventory.js"
     for shoot in audio_map:
         seconds_file = tmp / "seconds.json"
@@ -246,8 +288,9 @@ def audio(binary: Path, analysis: Path, clipgen: Path, tmp: Path) -> None:
         )
         source = (
             "import fs from 'fs';\n"
+            "import { pathToFileURL } from 'url';\n"
             f"const {{groupClipEvents, clipEventsInTakes, clipVerdict}} = "
-            f"await import('file://' + {json.dumps(str(inventory_js))});\n"
+            f"await import(pathToFileURL({json.dumps(str(inventory_js))}).href);\n"
             f"const coverage=JSON.parse(fs.readFileSync({json.dumps(str(analysis / 'coverage.json'))},'utf8'));\n"
             f"const seconds=JSON.parse(fs.readFileSync({json.dumps(str(seconds_file))},'utf8'));\n"
             f"const shoot={json.dumps(shoot)};\n"
@@ -269,6 +312,13 @@ def audio(binary: Path, analysis: Path, clipgen: Path, tmp: Path) -> None:
 
 
 def main() -> None:
+    global ALLOW_SKIP
+    for argument in sys.argv[1:]:
+        if argument == "--allow-skip":
+            ALLOW_SKIP = True
+        else:
+            fail(f"unknown argument {argument!r}; usage: course-parity.py [--allow-skip]")
+
     root = Path(__file__).resolve().parent.parent
     clipgen = Path(os.environ.get("CLIPGEN", Path.home() / "clip-generator")).expanduser()
     analysis = Path(
@@ -278,21 +328,29 @@ def main() -> None:
         os.environ.get("NILE_COURSE_BIN", root / "target" / "debug" / "course")
     ).expanduser()
 
-    if not (analysis / "outline.json").is_file() or not (analysis / "coverage.json").is_file():
-        print(f"course-parity: no analysis at {analysis} (set CLIPGEN_ANALYSIS)", file=sys.stderr)
-        return
-    if not (clipgen / "clipgen" / "lib" / "course" / "steps.js").is_file():
-        print(f"course-parity: no clipgen checkout at {clipgen}", file=sys.stderr)
-        return
+    required = (
+        analysis / "outline.json",
+        analysis / "coverage.json",
+        analysis / "pickup-shoot-list.md",
+        analysis / "verify.json",
+        analysis / "course.json",
+        analysis / "transcripts",
+        clipgen / "clipgen" / "lib" / "course" / "steps.js",
+        clipgen / "clipgen" / "lib" / "course" / "inventory.js",
+    )
+    missing = [str(path) for path in required if not path.exists()]
+    if missing:
+        skip(f"missing reference material: {', '.join(missing)}")
     note = load(analysis / "course.json").get("outlineMd") or ""
     if not note or not Path(note).is_file():
-        print("course-parity: outlineMd missing from course.json", file=sys.stderr)
-        return
+        skip("outlineMd missing from course.json or not on disk")
+    if not load(analysis / "verify.json").get("audio"):
+        skip("verify.json has no audio map to check")
 
-    build_binary(root, binary)
+    build_binary(root)
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
-        outline_and_steps(binary, analysis, clipgen, Path(note), tmp)
+        outline_and_steps(binary, analysis, clipgen, Path(note))
         pickup_list(binary, analysis)
         coverage_replay(binary, analysis, Path(note), tmp)
         audio(binary, analysis, clipgen, tmp)
