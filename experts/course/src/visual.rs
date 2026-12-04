@@ -54,9 +54,10 @@ impl FrameSample {
             })
             .unwrap_or_default();
         let activity = object.get("activity").and_then(|activity| {
-            activity.as_object().map(|activity| Activity {
+            (!activity.is_null()).then(|| Activity {
                 mag: activity
-                    .get("mag")
+                    .as_object()
+                    .and_then(|activity| activity.get("mag"))
                     .and_then(number)
                     .filter(|mag| mag.is_finite()),
             })

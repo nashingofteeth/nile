@@ -119,6 +119,19 @@ fn frame_rows_parse_leniently() {
             .is_none()
     );
     assert!(FrameSample::from_json(&serde_json::json!(null)).is_none());
+    let scalar = FrameSample::from_json(&serde_json::json!({
+        "cam": 2, "luma": 70, "activity": 5
+    }))
+    .expect("row");
+    assert!(
+        scalar.activity.is_some(),
+        "a non-null scalar still counts as flow"
+    );
+    let frozen = score_evidence(
+        &[scalar.clone(), scalar.clone(), scalar],
+        ScoreOptions::default(),
+    );
+    assert_eq!(frozen.verdict, VisualVerdict::Static);
 }
 
 #[test]
