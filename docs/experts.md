@@ -343,6 +343,10 @@ lifecycle.
   inserts, narration re-records and decisions listed apart. Entries carry
   setup grouping, P1/P2 priority, minute estimates, briefs, up to three
   evidence items and optional sheet paths. It runs without a project.
+- `course pickup-list --coverage FILE [--evidence-prefix TEXT]` renders the
+  pickup synthesis as a Markdown pickup-day sheet: decisions first, batch
+  order, grouped checkboxes, briefs, re-record lines and capture notes. It
+  prints `{markdown}` JSON and writes no files.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.

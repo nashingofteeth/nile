@@ -77,8 +77,10 @@ pub(crate) fn pickups_args(args: &[String]) -> Result<PickupsArgs, CourseError> 
     })
 }
 
-pub(crate) fn run_pickups(args: &PickupsArgs) -> Result<(), CourseError> {
-    let value = read_json(&args.coverage)?;
+fn read_pickup_items(
+    path: &std::path::Path,
+) -> Result<std::collections::BTreeMap<String, course_expert::PickupItem>, CourseError> {
+    let value = read_json(path)?;
     let items_value = value.get("items").cloned().unwrap_or(value);
     let items = items_value.as_object().ok_or_else(|| {
         CourseError::Invalid("coverage must be a map of item id to coverage item".into())
@@ -90,12 +92,25 @@ pub(crate) fn run_pickups(args: &PickupsArgs) -> Result<(), CourseError> {
                 "coverage item {id:?} must be an object"
             )));
         }
-        let item: course_expert::PickupItem = serde_json::from_value(item.clone())
-            .map_err(|error| CourseError::json(&args.coverage, error))?;
+        let item: course_expert::PickupItem =
+            serde_json::from_value(item.clone()).map_err(|error| CourseError::json(path, error))?;
         parsed.insert(id.clone(), item);
     }
-    let build = course_expert::build_pickups(&parsed, args.evidence_prefix.as_deref());
+    Ok(parsed)
+}
+
+pub(crate) fn run_pickups(args: &PickupsArgs) -> Result<(), CourseError> {
+    let items = read_pickup_items(&args.coverage)?;
+    let build = course_expert::build_pickups(&items, args.evidence_prefix.as_deref());
     print_json(&build)
+}
+
+pub(crate) fn run_pickup_list(args: &PickupsArgs) -> Result<(), CourseError> {
+    let items = read_pickup_items(&args.coverage)?;
+    let build = course_expert::build_pickups(&items, args.evidence_prefix.as_deref());
+    print_json(&serde_json::json!({
+        "markdown": course_expert::render_pickup_build(&build),
+    }))
 }
 
 pub(crate) fn note_args(args: &[String]) -> Result<NoteArgs, CourseError> {
