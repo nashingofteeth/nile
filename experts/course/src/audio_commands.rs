@@ -134,14 +134,7 @@ pub(crate) fn run_audio_scan(
     };
     let events = course_expert::group_clip_events(&scanned.seconds, 2.0);
     let in_takes = course_expert::clip_events_in_takes(&events, &takes, 1.0);
-    let mut clipping = course_expert::clip_verdict(&events, &in_takes);
-    if args.coverage.is_none() && clipping.seconds > 0 && clipping.in_takes == 0 {
-        clipping.verdict = "unchecked".into();
-        clipping.note = format!(
-            "{}s clipped in {} event(s); pass --coverage to check take overlap",
-            clipping.seconds, clipping.events
-        );
-    }
+    let clipping = clipping_summary(&events, &in_takes, args.coverage.is_some());
     print_json(&serde_json::json!({
         "shoot": args.shoot,
         "seconds": scanned.seconds,
@@ -150,6 +143,22 @@ pub(crate) fn run_audio_scan(
         "inTakeEvents": in_takes,
         "clipping": clipping,
     }))
+}
+
+fn clipping_summary(
+    events: &[course_expert::ClipEvent],
+    in_takes: &[course_expert::InTakeEvent],
+    coverage_supplied: bool,
+) -> course_expert::ClipVerdict {
+    let mut clipping = course_expert::clip_verdict(events, in_takes);
+    if !coverage_supplied && clipping.seconds > 0 && clipping.in_takes == 0 {
+        clipping.verdict = "unchecked".into();
+        clipping.note = format!(
+            "{}s clipped in {} event(s); pass --coverage to check take overlap",
+            clipping.seconds, clipping.events
+        );
+    }
+    clipping
 }
 
 pub(crate) fn audio_args(args: &[String]) -> Result<AudioArgs, CourseError> {
@@ -246,6 +255,15 @@ fn finite(value: &str, flag: &str) -> Result<f64, CourseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_coverage_clipping_is_unchecked() {
+        let events = course_expert::group_clip_events(&[1.0], 2.0);
+        let clipping = clipping_summary(&events, &[], false);
+        assert_eq!(clipping.verdict, "unchecked");
+        assert!(clipping.note.contains("--coverage"));
+        assert_eq!(clipping_summary(&events, &[], true).verdict, "ok");
+    }
 
     #[test]
     fn a_window_that_rounds_to_zero_is_refused() {
