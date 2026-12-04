@@ -23,8 +23,9 @@ grounded step verdicts, the live outline-mapping runner with prompt cache,
 visual scoring/sampling plans and scoring CLI, the automatic step pass, pickup
 synthesis, the pickup-day sheet, the inventory-aware materials report and safe
 note publishing, the Python visual sidecar, frame scoring and the end-to-end
-nile-frames verifier and window-signature reuse are in; visual angle quality,
-correction/re-render loops, audio verification and parity remain. Full clip/course ports remain.
+nile-frames verifier, window-signature reuse and pure audio verification are
+in; visual angle quality, correction/re-render loops, audio scan extraction and
+parity remain. Full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing

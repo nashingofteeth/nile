@@ -3,6 +3,7 @@
 //! The argument grammar is intentionally small and hand-rolled: the expert
 //! adds no new dependency edge for three subcommands.
 
+mod audio_commands;
 mod commands;
 mod cv_commands;
 mod model_commands;
@@ -10,6 +11,7 @@ mod verify_commands;
 
 use std::path::{Path, PathBuf};
 
+use audio_commands::{AudioArgs, audio_args, run_audio};
 use commands::{
     ClassifyMapArgs, MaterialsArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyPlanArgs,
     VerifyScoreArgs, classify_map_args, materials_args, merge_hits_args, note_args,
@@ -43,6 +45,7 @@ usage:
   course classify-map --shoot NAME --answers FILE [--note FILE] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript FILE --verdicts FILE]
   course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]
   course verify-score --frames FILE [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N]
+  course audio-verify --seconds FILE [--takes FILE | --coverage FILE --shoot NAME] [--mean-db N] [--max-db N] [--silent-seconds N] [--duration N]
   course verify --nile-project FILE --inventory FILE --coverage FILE --out DIR [--verify FILE] [--force] [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--timeout N]
   course verify-cv --frames-dir DIR [--cam N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--sheet FILE] [--timeout N]
   course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]
@@ -72,6 +75,7 @@ enum Command {
     VerifyScore(VerifyScoreArgs),
     VerifyCv(VerifyCvArgs),
     Verify(VerifyArgs),
+    AudioVerify(AudioArgs),
     Note(NoteArgs),
     Pickups(PickupsArgs),
     PickupList(PickupsArgs),
@@ -210,6 +214,10 @@ fn run() -> Result<(), CourseError> {
         run_verify(args)?;
         return Ok(());
     }
+    if let Command::AudioVerify(args) = &parsed.command {
+        run_audio(args)?;
+        return Ok(());
+    }
     if let Command::Note(args) = &parsed.command {
         run_note(args)?;
         return Ok(());
@@ -259,7 +267,8 @@ fn run() -> Result<(), CourseError> {
         | Command::StepsRun(_)
         | Command::VerifyScore(_)
         | Command::VerifyCv(_)
-        | Command::Verify(_) => {
+        | Command::Verify(_)
+        | Command::AudioVerify(_) => {
             unreachable!("project-free commands return before connecting")
         }
         Command::Plan(args) => {
@@ -316,6 +325,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "verify-score" => Command::VerifyScore(verify_score_args(&words[1..])?),
         "verify-cv" => Command::VerifyCv(verify_cv_args(&words[1..])?),
         "verify" => Command::Verify(verify_args(&words[1..])?),
+        "audio-verify" => Command::AudioVerify(audio_args(&words[1..])?),
         "note" => Command::Note(note_args(&words[1..])?),
         "pickups" => Command::Pickups(pickups_args(&words[1..])?),
         "pickup-list" => Command::PickupList(pickup_list_args(&words[1..])?),
