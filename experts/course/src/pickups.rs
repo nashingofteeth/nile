@@ -81,11 +81,13 @@ pub struct PickupEvidence {
     /// End seconds.
     pub end: Option<f64>,
     /// Verbatim quote.
-    pub quote: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
     /// Step status or hit kind.
-    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Step label, when this is a step.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
 }
 
@@ -123,7 +125,8 @@ pub struct Pickup {
     /// Step list if a decision is kept.
     pub keep: Option<String>,
     /// Editing brief.
-    pub brief: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<Vec<String>>,
     /// Supporting evidence.
     pub evidence: Vec<PickupEvidence>,
     /// Delivery detail for a re-record.
@@ -251,7 +254,7 @@ pub fn pickups_for(item: &PickupItem) -> Vec<Pickup> {
                 step_minutes(&steps)
             };
             let reason = if reasons.is_empty() {
-                type_label(&item.status).to_string()
+                fallback_reason(&item.status)
             } else {
                 reasons.clone()
             };
@@ -269,11 +272,7 @@ pub fn pickups_for(item: &PickupItem) -> Vec<Pickup> {
                 item,
                 "unusable",
                 fallback_action(item, "unusable"),
-                if reasons.is_empty() {
-                    type_label("unusable").to_string()
-                } else {
-                    reasons.clone()
-                },
+                reasons.clone(),
                 12,
                 None,
                 None,
@@ -314,7 +313,7 @@ pub fn pickups_for(item: &PickupItem) -> Vec<Pickup> {
             _ => 5,
         };
         let reason = if reasons.is_empty() {
-            type_label(&item.status).to_string()
+            fallback_reason(&item.status)
         } else {
             reasons.clone()
         };
@@ -368,8 +367,9 @@ pub fn build_pickups(
 ) -> PickupBuild {
     let mut all: Vec<Pickup> = items.values().flat_map(pickups_for).collect();
     for pickup in &mut all {
-        pickup.sheet =
-            evidence_prefix.map(|prefix| format!("{prefix}/{}/sheet.jpg", pickup.item_id));
+        pickup.sheet = evidence_prefix
+            .filter(|prefix| !prefix.is_empty())
+            .map(|prefix| format!("{prefix}/{}/sheet.jpg", pickup.item_id));
     }
     let decisions: Vec<Pickup> = all
         .iter()
@@ -482,6 +482,10 @@ fn pickup(
     }
 }
 
+fn fallback_reason(status: &str) -> String {
+    format!("{}.", type_label(status))
+}
+
 fn type_label(kind: &str) -> &'static str {
     match kind {
         "missing" => "Shoot lesson",
@@ -549,14 +553,13 @@ fn step_list(steps: &[&Verdict]) -> String {
         .join("; ")
 }
 
-fn brief_for(item: &PickupItem) -> Vec<String> {
-    if let Some(brief) = &item.brief {
-        return brief.clone();
-    }
-    steps::catalog()
-        .get(&item.id)
-        .map(|spec| spec.brief.clone())
-        .unwrap_or_default()
+fn brief_for(item: &PickupItem) -> Option<Vec<String>> {
+    let brief = item.brief.clone().or_else(|| {
+        steps::catalog()
+            .get(&item.id)
+            .map(|spec| spec.brief.clone())
+    })?;
+    (!brief.is_empty()).then_some(brief)
 }
 
 fn evidence_for(item: &PickupItem) -> Vec<PickupEvidence> {
@@ -571,8 +574,8 @@ fn evidence_for(item: &PickupItem) -> Vec<PickupEvidence> {
                     shoot: step.shoot.clone(),
                     start: step.start,
                     end: step.end,
-                    quote: step.quote.clone(),
-                    kind: step.status.as_str().to_string(),
+                    quote: Some(step.quote.clone()),
+                    kind: Some(step.status.as_str().to_string()),
                     step: Some(step.label.clone()),
                 })
                 .collect()
@@ -588,8 +591,8 @@ fn evidence_for(item: &PickupItem) -> Vec<PickupEvidence> {
         shoot: Some(hit.shoot),
         start: Some(hit.start),
         end: hit.end,
-        quote: hit.quote.unwrap_or_default(),
-        kind: hit.kind.unwrap_or_default(),
+        quote: hit.quote,
+        kind: hit.kind,
         step: None,
     }));
     evidence.truncate(3);

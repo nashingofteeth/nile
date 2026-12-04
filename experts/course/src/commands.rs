@@ -85,6 +85,11 @@ pub(crate) fn run_pickups(args: &PickupsArgs) -> Result<(), CourseError> {
     })?;
     let mut parsed = std::collections::BTreeMap::new();
     for (id, item) in items {
+        if !item.is_object() {
+            return Err(CourseError::Invalid(format!(
+                "coverage item {id:?} must be an object"
+            )));
+        }
         let item: course_expert::PickupItem = serde_json::from_value(item.clone())
             .map_err(|error| CourseError::json(&args.coverage, error))?;
         parsed.insert(id.clone(), item);

@@ -47,7 +47,13 @@ fn coverage_becomes_a_grouped_shot_list_with_decisions_apart() {
 fn a_bad_coverage_file_is_a_typed_error() {
     let dir = tempfile::tempdir().expect("temp dir");
     let coverage = dir.path().join("coverage.json");
-    for content in ["null", "[]", "{\"items\":5}"] {
+    for content in [
+        "null",
+        "[]",
+        "{\"items\":5}",
+        "{\"items\":{\"tools.glue\":[]}}",
+        "{\"shoots\":[]}",
+    ] {
         std::fs::write(&coverage, content).expect("coverage");
         let output = Command::new(env!("CARGO_BIN_EXE_course"))
             .args(["pickups", "--coverage", coverage.to_str().expect("utf-8")])
@@ -60,4 +66,27 @@ fn a_bad_coverage_file_is_a_typed_error() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn an_empty_evidence_prefix_writes_no_sheet() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{"tools.cutting":{"id":"tools.cutting","title":"Cutting felt","section":"Tools & Materials","expect":"cut felt","status":"missing","reasons":["not covered"],"hits":[]}}}"#,
+    )
+    .expect("coverage");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "pickups",
+            "--coverage",
+            coverage.to_str().expect("utf-8"),
+            "--evidence-prefix=",
+        ])
+        .output()
+        .expect("spawn course pickups");
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["pickups"][0]["sheet"], serde_json::Value::Null);
 }
