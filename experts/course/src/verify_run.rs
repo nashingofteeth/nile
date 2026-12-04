@@ -249,6 +249,25 @@ pub fn run_verify(
     let mut errors = Vec::new();
     std::fs::create_dir_all(&options.out).map_err(|error| CourseError::io(&options.out, error))?;
     for (id, value) in coverage {
+        let Some(dir) = item_dir(&options.out, id) else {
+            errors.push(VerifyFailure {
+                item: id.clone(),
+                camera: None,
+                error: "coverage id is not a single path component".into(),
+            });
+            continue;
+        };
+        let mut classification = match serde_json::from_value::<Classification>(value.clone()) {
+            Ok(classification) => classification,
+            Err(error) => {
+                errors.push(VerifyFailure {
+                    item: id.clone(),
+                    camera: None,
+                    error: format!("coverage item did not parse: {error}"),
+                });
+                continue;
+            }
+        };
         let Ok(item) = serde_json::from_value::<WindowItem>(value.clone()) else {
             continue;
         };
@@ -262,62 +281,71 @@ pub fn run_verify(
             continue;
         }
         let signature = window_signature(&windows);
-        let dir = options.out.join(id);
         if dir.exists() {
             std::fs::remove_dir_all(&dir).map_err(|error| CourseError::io(&dir, error))?;
         }
         std::fs::create_dir_all(&dir).map_err(|error| CourseError::io(&dir, error))?;
         let mut extracted = 0;
+        let mut cameras_seen = BTreeSet::new();
         for window in &windows {
             for camera in options.cameras.iter().copied().collect::<BTreeSet<_>>() {
-                let Some(part) =
-                    part_for(inventory, &window.shoot, camera, window.start, window.end)
-                else {
-                    continue;
-                };
-                let group_start = nle_core::secs_f64(&part.group_start);
-                let start = (window.start - group_start).max(0.0);
-                let end = (window.end - group_start).min(nle_core::secs_f64(&part.duration));
-                if end <= start {
-                    continue;
-                }
-                match extractor.extract(part.asset, start, end - start, camera, &dir) {
-                    Ok(()) => extracted += 1,
-                    Err(error) => errors.push(VerifyFailure {
-                        item: id.clone(),
-                        camera: Some(camera),
-                        error: error.to_string(),
-                    }),
+                for part in parts_for(inventory, &window.shoot, camera, window.start, window.end) {
+                    let group_start = nle_core::secs_f64(&part.group_start);
+                    let start = (window.start - group_start).max(0.0);
+                    let end = (window.end - group_start).min(nle_core::secs_f64(&part.duration));
+                    if end <= start {
+                        continue;
+                    }
+                    match extractor.extract(part.asset, start, end - start, camera, &dir) {
+                        Ok(()) => {
+                            extracted += 1;
+                            cameras_seen.insert(camera);
+                        }
+                        Err(error) => errors.push(VerifyFailure {
+                            item: id.clone(),
+                            camera: Some(camera),
+                            error: error.to_string(),
+                        }),
+                    }
                 }
             }
         }
+        let has_work = options
+            .score
+            .work_cams
+            .iter()
+            .any(|cam| cameras_seen.contains(&(*cam as u32)));
+        if extracted > 0 && !has_work {
+            errors.push(VerifyFailure {
+                item: id.clone(),
+                camera: None,
+                error: "no work-cam frames were extracted".into(),
+            });
+        }
         let sheet = dir.join("sheet.ppm");
-        let (visual, frame_count) = if extracted == 0 {
-            (unknown_visual("no frames sampled"), 0)
+        let (visual, frame_count, verified) = if extracted == 0 || !has_work {
+            (unknown_visual("no work-cam frames sampled"), 0, false)
         } else {
             match run_cv(&dir, Some(&sheet), &options.cv) {
                 Ok(frames) if !frames.is_empty() => (
                     visual_from(score_evidence(&frames, options.score)),
                     frames.len(),
+                    true,
                 ),
-                Ok(_) => (unknown_visual("no frames sampled"), 0),
+                Ok(_) => (unknown_visual("no frames sampled"), 0, false),
                 Err(error) => {
                     errors.push(VerifyFailure {
                         item: id.clone(),
                         camera: None,
                         error: error.to_string(),
                     });
-                    (unknown_visual(&format!("CV failed: {error}")), 0)
+                    (unknown_visual(&format!("CV failed: {error}")), 0, false)
                 }
             }
         };
         let sheet_rel = sheet.exists().then(|| format!("{id}/sheet.ppm"));
-        let mut classification: Classification =
-            serde_json::from_value(value.clone()).map_err(|error| CourseError::Json {
-                path: options.out.clone(),
-                detail: format!("{id}: {error}"),
-            })?;
-        classification = apply_visual(classification, Some(visual.clone()));
+        let base = pre_visual(value, classification);
+        classification = apply_visual(base.clone(), Some(visual.clone()));
         let mut updated = value.clone();
         if let (Some(object), serde_json::Value::Object(classified)) = (
             updated.as_object_mut(),
@@ -325,7 +353,12 @@ pub fn run_verify(
         ) {
             object.extend(classified);
         }
-        updated["visualStale"] = serde_json::Value::Bool(false);
+        updated["visualStale"] = serde_json::Value::Bool(!verified);
+        updated["preVisual"] = serde_json::json!({
+            "status": base.status.as_str(),
+            "flags": base.flags,
+            "reasons": base.reasons,
+        });
         if let Some(sheet) = &sheet_rel {
             updated["sheet"] = serde_json::Value::String(sheet.clone());
         }
@@ -355,27 +388,74 @@ pub fn run_verify(
     })
 }
 
-fn part_for<'a>(
+fn item_dir(out: &Path, id: &str) -> Option<PathBuf> {
+    if id.is_empty() || id == "." || id == ".." || id.contains('/') || id.contains('\\') {
+        return None;
+    }
+    Some(out.join(id))
+}
+
+fn parts_for<'a>(
     inventory: &'a VerifyInventory,
     shoot: &str,
     camera: u32,
     start: f64,
     end: f64,
-) -> Option<&'a VerifyPart> {
-    inventory
+) -> Vec<&'a VerifyPart> {
+    let Some(camera) = inventory
         .shoots
         .iter()
-        .find(|entry| entry.shoot == shoot)?
-        .cameras
-        .iter()
-        .find(|entry| entry.number == camera)?
+        .find(|entry| entry.shoot == shoot)
+        .and_then(|shoot| shoot.cameras.iter().find(|entry| entry.number == camera))
+    else {
+        return Vec::new();
+    };
+    camera
         .parts
         .iter()
-        .find(|part| {
+        .filter(|part| {
             let group_start = nle_core::secs_f64(&part.group_start);
             let group_end = group_start + nle_core::secs_f64(&part.duration);
-            start >= group_start - 1e-6 && end <= group_end + 1e-6
+            start < group_end - 1e-6 && end > group_start + 1e-6
         })
+        .collect()
+}
+
+fn pre_visual(value: &serde_json::Value, mut classification: Classification) -> Classification {
+    classification.visual = None;
+    if let Some(pre) = value.get("preVisual") {
+        if let Some(status) = pre
+            .get("status")
+            .cloned()
+            .and_then(|status| serde_json::from_value(status).ok())
+        {
+            classification.status = status;
+        }
+        if let Some(flags) = pre.get("flags").and_then(serde_json::Value::as_array) {
+            classification.flags = flags
+                .iter()
+                .filter_map(|flag| flag.as_str().map(str::to_string))
+                .collect();
+        }
+        if let Some(reasons) = pre.get("reasons").and_then(serde_json::Value::as_array) {
+            classification.reasons = reasons
+                .iter()
+                .filter_map(|reason| reason.as_str().map(str::to_string))
+                .collect();
+        }
+    } else {
+        if classification.status == crate::classify::ItemStatus::Unusable {
+            classification.status = classification.underlying;
+        }
+        classification
+            .flags
+            .retain(|flag| flag != "unusable" && flag != "check-visual");
+        classification.reasons.retain(|reason| {
+            !reason.contains("black on the work cams")
+                && !reason.contains("frozen in the sampled windows")
+        });
+    }
+    classification
 }
 
 fn visual_from(score: crate::visual::EvidenceScore) -> Visual {

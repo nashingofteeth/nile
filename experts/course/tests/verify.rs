@@ -82,4 +82,26 @@ open(os.path.join(out, 'frame_0000.ppm'), 'wb').write(b'P6\n2 1\n255\n' + bytes(
     assert_eq!(report["errors"], serde_json::json!([]));
     assert!(out.join("skills.template/sheet.ppm").exists());
     assert!(out.join("skills.template/cam1_w1_0000.ppm").exists());
+
+    let failed_out = dir.path().join("failed");
+    let failed = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "verify",
+            "--nile-project",
+            project.to_str().expect("utf-8"),
+            "--inventory",
+            inventory.to_str().expect("utf-8"),
+            "--coverage",
+            coverage.to_str().expect("utf-8"),
+            "--out",
+            failed_out.to_str().expect("utf-8"),
+            "--nile",
+            "/bin/false",
+        ])
+        .output()
+        .expect("spawn course verify");
+    assert!(failed.status.success());
+    let failed: serde_json::Value = serde_json::from_slice(&failed.stdout).expect("json");
+    assert_eq!(failed["items"]["skills.template"]["visualStale"], true);
+    assert!(!failed["errors"].as_array().expect("errors").is_empty());
 }
