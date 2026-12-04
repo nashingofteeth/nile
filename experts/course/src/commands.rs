@@ -3,9 +3,9 @@
 //! `merge-hits` validates and merges the model's chunk answers; `classify-map`
 //! attaches nearby signals, classifies every item and prints the coverage map;
 //! `verify-plan` chooses the sampling windows for the visual check, `note`
-//! merges the generated block into a hand-owned note and `pickups` turns the
-//! coverage map into a grouped shot list. All are deterministic and need no
-//! nile project.
+//! merges the generated block into a hand-owned note, `pickups` turns the
+//! coverage map into a grouped shot list and `pickup-list` renders the same as
+//! Markdown. All are deterministic and need no nile project.
 
 use std::path::PathBuf;
 
@@ -59,6 +59,14 @@ pub(crate) struct ClassifyMapArgs {
 }
 
 pub(crate) fn pickups_args(args: &[String]) -> Result<PickupsArgs, CourseError> {
+    pickup_args(args, "pickups")
+}
+
+pub(crate) fn pickup_list_args(args: &[String]) -> Result<PickupsArgs, CourseError> {
+    pickup_args(args, "pickup-list")
+}
+
+fn pickup_args(args: &[String], command: &str) -> Result<PickupsArgs, CourseError> {
     let mut coverage = None;
     let mut evidence_prefix = None;
     let mut index = 0;
@@ -72,13 +80,15 @@ pub(crate) fn pickups_args(args: &[String]) -> Result<PickupsArgs, CourseError> 
         }
     }
     Ok(PickupsArgs {
-        coverage: coverage.ok_or_else(|| usage("pickups needs --coverage FILE".into()))?,
+        coverage: coverage.ok_or_else(|| usage(format!("{command} needs --coverage FILE")))?,
         evidence_prefix,
     })
 }
 
-pub(crate) fn run_pickups(args: &PickupsArgs) -> Result<(), CourseError> {
-    let value = read_json(&args.coverage)?;
+fn read_pickup_items(
+    path: &std::path::Path,
+) -> Result<std::collections::BTreeMap<String, course_expert::PickupItem>, CourseError> {
+    let value = read_json(path)?;
     let items_value = value.get("items").cloned().unwrap_or(value);
     let items = items_value.as_object().ok_or_else(|| {
         CourseError::Invalid("coverage must be a map of item id to coverage item".into())
@@ -90,12 +100,32 @@ pub(crate) fn run_pickups(args: &PickupsArgs) -> Result<(), CourseError> {
                 "coverage item {id:?} must be an object"
             )));
         }
-        let item: course_expert::PickupItem = serde_json::from_value(item.clone())
-            .map_err(|error| CourseError::json(&args.coverage, error))?;
+        let item: course_expert::PickupItem =
+            serde_json::from_value(item.clone()).map_err(|error| CourseError::json(path, error))?;
         parsed.insert(id.clone(), item);
     }
-    let build = course_expert::build_pickups(&parsed, args.evidence_prefix.as_deref());
+    Ok(parsed)
+}
+
+pub(crate) fn run_pickups(args: &PickupsArgs) -> Result<(), CourseError> {
+    let items = read_pickup_items(&args.coverage)?;
+    let build = course_expert::build_pickups(&items, args.evidence_prefix.as_deref());
     print_json(&build)
+}
+
+pub(crate) fn run_pickup_list(args: &PickupsArgs) -> Result<(), CourseError> {
+    let items = read_pickup_items(&args.coverage)?;
+    let build = course_expert::build_pickups(
+        &items,
+        Some(
+            args.evidence_prefix
+                .as_deref()
+                .unwrap_or(course_expert::report::DEFAULT_EVIDENCE_PREFIX),
+        ),
+    );
+    print_json(&serde_json::json!({
+        "markdown": course_expert::render_pickup_build(&build),
+    }))
 }
 
 pub(crate) fn note_args(args: &[String]) -> Result<NoteArgs, CourseError> {

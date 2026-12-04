@@ -42,6 +42,7 @@ course classify-map --shoot S1 --answers answers.json [--note outline.md] [--dur
 course verify-plan --coverage coverage-map.json [--durations durations.json] [--pad N] [--max N]
 course note --existing results.md --generated generated.md [--begin TEXT] [--end TEXT]
 course pickups --coverage coverage-map.json [--evidence-prefix TEXT]
+course pickup-list --coverage coverage-map.json [--evidence-prefix TEXT]
 course transcript add --project show --mic 'S1/MIC 1' --words words.json
 course transcript list --project show
 course transcript get  --project show --hash t1-…

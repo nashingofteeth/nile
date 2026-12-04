@@ -59,9 +59,18 @@ pub struct PickupItem {
     /// Delivery analysis.
     #[serde(default)]
     pub delivery: Option<Delivery>,
+    /// Step verdicts.
+    #[serde(default)]
+    pub steps: Vec<Verdict>,
     /// Merged hits.
     #[serde(default)]
     pub hits: Vec<Hit>,
+    /// Visual check.
+    #[serde(default)]
+    pub visual: Option<crate::classify::Visual>,
+    /// Whether a cached visual result is stale.
+    #[serde(default)]
+    pub visual_stale: bool,
     /// Editing brief override.
     #[serde(default)]
     pub brief: Option<Vec<String>>,
