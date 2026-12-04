@@ -56,22 +56,6 @@ pub(crate) struct VerifyScoreArgs {
 }
 
 #[derive(Debug)]
-pub(crate) struct VerifyCvArgs {
-    frames_dir: PathBuf,
-    python: PathBuf,
-    script: PathBuf,
-    sheet: Option<PathBuf>,
-}
-
-#[derive(Debug)]
-pub(crate) struct VerifyPlanArgs {
-    coverage: PathBuf,
-    durations: Option<PathBuf>,
-    pad: f64,
-    max: usize,
-}
-
-#[derive(Debug)]
 pub(crate) struct ClassifyMapArgs {
     note: Option<PathBuf>,
     shoot: String,
@@ -339,48 +323,12 @@ fn finite_number(value: &str, flag: &str) -> Result<f64, CourseError> {
         .ok_or_else(|| usage(format!("{flag} expects a finite number, got {value:?}")))
 }
 
-pub(crate) fn verify_cv_args(args: &[String]) -> Result<VerifyCvArgs, CourseError> {
-    let defaults = course_expert::CvOptions::default();
-    let mut frames_dir = None;
-    let mut python = defaults.python;
-    let mut script = defaults.script;
-    let mut sheet = None;
-    let mut index = 0;
-    while index < args.len() {
-        if let Some(value) = take(args, &mut index, "--frames-dir")? {
-            frames_dir = Some(PathBuf::from(value));
-        } else if let Some(value) = take(args, &mut index, "--python")? {
-            python = PathBuf::from(value);
-        } else if let Some(value) = take(args, &mut index, "--script")? {
-            script = PathBuf::from(value);
-        } else if let Some(value) = take(args, &mut index, "--sheet")? {
-            sheet = Some(PathBuf::from(value));
-        } else {
-            return Err(usage(format!("unexpected argument {:?}", args[index])));
-        }
-    }
-    Ok(VerifyCvArgs {
-        frames_dir: frames_dir.ok_or_else(|| usage("verify-cv needs --frames-dir DIR".into()))?,
-        python,
-        script,
-        sheet,
-    })
-}
-
-pub(crate) fn run_verify_cv(args: &VerifyCvArgs) -> Result<(), CourseError> {
-    let frames = course_expert::run_cv(
-        &args.frames_dir,
-        args.sheet.as_deref(),
-        &course_expert::CvOptions {
-            python: args.python.clone(),
-            script: args.script.clone(),
-        },
-    )?;
-    let score = course_expert::score_evidence(&frames, course_expert::ScoreOptions::default());
-    print_json(&serde_json::json!({
-        "frames": frames,
-        "score": score,
-    }))
+#[derive(Debug)]
+pub(crate) struct VerifyPlanArgs {
+    coverage: PathBuf,
+    durations: Option<PathBuf>,
+    pad: f64,
+    max: usize,
 }
 
 pub(crate) fn verify_plan_args(args: &[String]) -> Result<VerifyPlanArgs, CourseError> {

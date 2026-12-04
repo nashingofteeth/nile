@@ -355,10 +355,11 @@ lifecycle.
   ignored. Defaults are face CAM 1, work CAM 2/3, min luma 40, motion 50000. It
   runs without a project. Frame extraction, CV and contact sheets remain a
   later step.
-- `course verify-cv --frames-dir DIR [--python BIN] [--script FILE]
-  [--sheet FILE]` runs the Python visual sidecar over `nile frames` PPMs and
-  prints the frame rows plus the visual score; `--sheet` writes a PPM contact
-  sheet. It runs without a project.
+- `course verify-cv --frames-dir DIR [--cam N] [--python BIN] [--script FILE]
+  [--sheet FILE] [--timeout N]` runs the Python visual sidecar over `nile
+  frames` PPMs and prints the frame rows plus the visual score; `--sheet`
+  writes a PPM contact sheet. Use `--cam` for `frame_NNNN.ppm` names whose
+  camera is not in the filename. It runs without a project.
 - `course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]`
   merges the generated Markdown into a hand-owned note after dropping its
   leading H1. It replaces only the marked block (or appends one after front
