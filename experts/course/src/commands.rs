@@ -125,7 +125,10 @@ pub(crate) fn run_materials(args: &MaterialsArgs) -> Result<(), CourseError> {
             })?;
             let mut sheets = std::collections::BTreeMap::new();
             for (item, entry) in map {
-                if let Some(sheet) = entry.get("sheet").and_then(serde_json::Value::as_str) {
+                let sheet = entry
+                    .as_str()
+                    .or_else(|| entry.get("sheet").and_then(serde_json::Value::as_str));
+                if let Some(sheet) = sheet {
                     sheets.insert(item.clone(), Some(sheet.to_string()));
                 }
             }

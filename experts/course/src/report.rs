@@ -281,6 +281,28 @@ pub struct SourceMic {
     /// Mic number.
     #[serde(default)]
     pub number: u32,
+    /// Audio health.
+    #[serde(default)]
+    pub health: Option<SourceHealth>,
+}
+
+/// Audio health as read from the inventory.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SourceHealth {
+    /// `healthy`, `hot`, `clipped`, `silent` or `unknown`.
+    #[serde(default)]
+    pub status: String,
+}
+
+/// The switcher summary.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SourceSwitcher {
+    /// Program cuts.
+    #[serde(default)]
+    pub cut_count: u64,
+    /// Logged duration.
+    #[serde(default, with = "nle_core::time::rational_ser")]
+    pub duration: nle_core::Seconds,
 }
 
 /// MIC↔CAM sync observation.
@@ -300,6 +322,9 @@ pub struct SourceInventory {
     /// Shoots in inventory order.
     #[serde(default)]
     pub shoots: Vec<SourceShoot>,
+    /// Optional switcher-log summary.
+    #[serde(default)]
+    pub switcher: Option<SourceSwitcher>,
 }
 
 impl SourceInventory {
@@ -326,7 +351,7 @@ impl SourceInventory {
         shoot
             .cameras
             .iter()
-            .filter(|camera| camera.liveness != "dead")
+            .filter(|camera| camera.liveness == "live")
             .map(|camera| camera.number)
             .collect()
     }
@@ -433,7 +458,7 @@ pub fn render_materials_doc(
     let stale = coverage.values().filter(|item| item.visual_stale).count();
     if stale > 0 {
         lines.push(format!(
-            "- ⚠ {stale} contact sheet(s) are stale — re-run `course verify`."
+            "- ⚠ {stale} contact sheet(s) are stale — re-run the visual check (`course verify-plan`)."
         ));
     }
     lines.push(String::new());
@@ -452,7 +477,18 @@ pub fn render_materials_doc(
             let mic = shoot
                 .mics
                 .first()
-                .map(|mic| format!("MIC {}", mic.number))
+                .map(|mic| {
+                    let status = mic
+                        .health
+                        .as_ref()
+                        .map(|health| health.status.as_str())
+                        .unwrap_or("unknown");
+                    if matches!(status, "clipped" | "hot" | "silent") {
+                        format!("MIC {} ({status})", mic.number)
+                    } else {
+                        format!("MIC {}", mic.number)
+                    }
+                })
                 .unwrap_or_else(|| "none".into());
             let sync = if shoot.sync.aligned {
                 "aligned".into()
@@ -462,7 +498,7 @@ pub fn render_materials_doc(
                 quote(&shoot.sync.note, 40)
             };
             lines.push(format!(
-                "| {} | {} | {} | {mic} | {sync} |",
+                "| {} | {} | {} | {mic} | {} |",
                 short_name(&shoot.shoot),
                 fmt_clock(Some(inventory.duration(shoot))),
                 if live.is_empty() {
@@ -472,38 +508,48 @@ pub fn render_materials_doc(
                         .map(|camera| format!("CAM{camera}"))
                         .collect::<Vec<_>>()
                         .join(" ")
-                }
+                },
+                cell(&sync)
             ));
         }
         lines.push(String::new());
-        lines.push(format!(
-            "Short names: {}.",
-            short
-                .iter()
-                .map(|(shoot, label)| format!("{label} = `{shoot}`"))
-                .collect::<Vec<_>>()
-                .join(" · ")
-        ));
+        if !short.is_empty() {
+            lines.push(format!(
+                "Short names: {}.",
+                short
+                    .iter()
+                    .map(|(shoot, label)| format!("{label} = `{shoot}`"))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            ));
+        }
         let program: f64 = inventory
             .shoots
             .iter()
-            .map(|shoot| inventory.duration(shoot))
-            .sum();
-        let cam_hours: f64 = inventory
-            .shoots
-            .iter()
-            .map(|shoot| inventory.duration(shoot) * inventory.live_cams(shoot).len() as f64)
-            .sum();
+            .fold(0.0, |sum, shoot| sum + inventory.duration(shoot));
+        let cam_hours: f64 = inventory.shoots.iter().fold(0.0, |sum, shoot| {
+            sum + inventory.duration(shoot) * inventory.live_cams(shoot).len() as f64
+        });
         lines.push(format!(
             "- {:.2} h recorded across {} shoot(s), ~{:.1} h of live camera.",
             program / 3600.0,
             inventory.shoots.len(),
             cam_hours / 3600.0
         ));
+        if let Some(switcher) = &inventory.switcher {
+            lines.push(format!(
+                "- Switcher log: {} cut(s) across {}.",
+                switcher.cut_count,
+                fmt_clock(Some(nle_core::secs_f64(&switcher.duration)))
+            ));
+        }
         lines.push(String::new());
 
         lines.push("## What Each Shoot Holds".into());
         lines.push(String::new());
+        if inventory.shoots.is_empty() {
+            lines.push("- none.".into());
+        }
         for shoot in &inventory.shoots {
             let mut topics: Vec<(&str, f64)> = coverage
                 .values()
@@ -511,8 +557,12 @@ pub fn render_materials_doc(
                     item.hits
                         .iter()
                         .filter(|hit| hit.shoot == shoot.shoot)
+                        .min_by(|a, b| {
+                            evidence_rank(b)
+                                .total_cmp(&evidence_rank(a))
+                                .then_with(|| a.start.total_cmp(&b.start))
+                        })
                         .map(|hit| (item.title.as_str(), hit.start))
-                        .min_by(|a, b| a.1.total_cmp(&b.1))
                 })
                 .collect();
             topics.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -582,6 +632,10 @@ pub fn render_materials_doc(
         built.totals.p2_minutes
     ));
     lines.push(String::new());
+    if built.groups.is_empty() {
+        lines.push("- none.".into());
+        lines.push(String::new());
+    }
     for group in &built.groups {
         lines.push(format!(
             "### {} — {} pickup(s), ~{} min",
@@ -683,7 +737,8 @@ pub fn render_materials_doc(
             if let Some(delivery) = &item.delivery {
                 for flub in &delivery.flubs {
                     lines.push(format!(
-                        "- {} “{}”{}",
+                        "- {} {} “{}”{}",
+                        short_name(flub.shoot.as_deref().unwrap_or("?")),
                         fmt_clock(flub.start),
                         quote(flub.quote.as_deref().unwrap_or(""), 140),
                         flub.note
@@ -695,7 +750,8 @@ pub fn render_materials_doc(
                 }
                 for teach in &delivery.unclear_teach {
                     lines.push(format!(
-                        "- {} unclear take — “{}”",
+                        "- {} {} unclear take — “{}”",
+                        short_name(teach.shoot.as_deref().unwrap_or("?")),
                         fmt_clock(teach.start),
                         quote(teach.quote.as_deref().unwrap_or(""), 140)
                     ));

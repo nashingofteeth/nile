@@ -66,3 +66,34 @@ fn materials_requires_coverage() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("materials"));
 }
+
+#[test]
+fn a_flat_verify_map_is_read() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{"tools.cutting":{"id":"tools.cutting","title":"Cutting felt","section":"Tools & Materials","expect":"cut felt","status":"missing","reasons":[],"hits":[]}}}"#,
+    )
+    .expect("coverage");
+    let verify = dir.path().join("verify.json");
+    std::fs::write(&verify, r#"{"tools.cutting":"evidence/cut.jpg"}"#).expect("verify");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "materials",
+            "--coverage",
+            coverage.to_str().expect("utf-8"),
+            "--verify",
+            verify.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn course materials");
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert!(
+        report["markdown"]
+            .as_str()
+            .expect("markdown")
+            .contains("[sheet](evidence/cut.jpg)")
+    );
+}
