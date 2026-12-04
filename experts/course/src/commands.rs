@@ -2,9 +2,10 @@
 //!
 //! `merge-hits` validates and merges the model's chunk answers; `classify-map`
 //! attaches nearby signals, classifies every item and prints the coverage map;
-//! `verify-plan` chooses the sampling windows for the visual check and `note`
-//! merges the generated block into a hand-owned note. All are deterministic and
-//! need no nile project.
+//! `verify-plan` chooses the sampling windows for the visual check, `note`
+//! merges the generated block into a hand-owned note and `pickups` turns the
+//! coverage map into a grouped shot list. All are deterministic and need no
+//! nile project.
 
 use std::path::PathBuf;
 
@@ -20,6 +21,12 @@ pub(crate) struct MergeHitsArgs {
     duration: Option<f64>,
     cap: usize,
     signal_cap: usize,
+}
+
+#[derive(Debug)]
+pub(crate) struct PickupsArgs {
+    coverage: PathBuf,
+    evidence_prefix: Option<String>,
 }
 
 #[derive(Debug)]
@@ -49,6 +56,46 @@ pub(crate) struct ClassifyMapArgs {
     visuals: Option<PathBuf>,
     transcript: Option<PathBuf>,
     verdicts: Option<PathBuf>,
+}
+
+pub(crate) fn pickups_args(args: &[String]) -> Result<PickupsArgs, CourseError> {
+    let mut coverage = None;
+    let mut evidence_prefix = None;
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--coverage")? {
+            coverage = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--evidence-prefix")? {
+            evidence_prefix = Some(value);
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    Ok(PickupsArgs {
+        coverage: coverage.ok_or_else(|| usage("pickups needs --coverage FILE".into()))?,
+        evidence_prefix,
+    })
+}
+
+pub(crate) fn run_pickups(args: &PickupsArgs) -> Result<(), CourseError> {
+    let value = read_json(&args.coverage)?;
+    let items_value = value.get("items").cloned().unwrap_or(value);
+    let items = items_value.as_object().ok_or_else(|| {
+        CourseError::Invalid("coverage must be a map of item id to coverage item".into())
+    })?;
+    let mut parsed = std::collections::BTreeMap::new();
+    for (id, item) in items {
+        if !item.is_object() {
+            return Err(CourseError::Invalid(format!(
+                "coverage item {id:?} must be an object"
+            )));
+        }
+        let item: course_expert::PickupItem = serde_json::from_value(item.clone())
+            .map_err(|error| CourseError::json(&args.coverage, error))?;
+        parsed.insert(id.clone(), item);
+    }
+    let build = course_expert::build_pickups(&parsed, args.evidence_prefix.as_deref());
+    print_json(&build)
 }
 
 pub(crate) fn note_args(args: &[String]) -> Result<NoteArgs, CourseError> {
