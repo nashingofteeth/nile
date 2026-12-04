@@ -284,14 +284,9 @@ fn shooting_beats_are_carried_onto_the_pickup() {
     );
     let pickups = pickups_for(&item);
     assert_eq!(pickups[0].kind, "partial");
-    assert!(pickups[0].brief.len() >= 4);
-    assert!(
-        pickups[0]
-            .brief
-            .join(" ")
-            .to_lowercase()
-            .contains("appliqu")
-    );
+    let brief = pickups[0].brief.as_ref().expect("brief");
+    assert!(brief.len() >= 4);
+    assert!(brief.join(" ").to_lowercase().contains("appliqu"));
     assert!(pickups[0].action.contains("label order; label layering"));
     assert!(!pickups[0].action.contains("hiding the back"));
 }
@@ -314,4 +309,76 @@ fn an_insert_can_give_its_own_reason() {
     assert_eq!(pickups[0].kind, "insert");
     assert!(pickups[0].reason.contains("never next to each other"));
     assert!(!pickups[0].reason.contains("close-up would make it clearer"));
+}
+
+#[test]
+fn an_empty_reason_uses_the_type_label_with_a_period() {
+    let talk_only = PickupItem {
+        status: "talk-only".into(),
+        reasons: Vec::new(),
+        ..base("tools.floss", "Tools & Materials")
+    };
+    assert_eq!(pickups_for(&talk_only)[0].reason, "Demo insert.");
+    let missing = with_steps(
+        base("tools.floss", "Tools & Materials"),
+        vec![absent("dmc")],
+    );
+    let mut missing = missing;
+    missing.reasons.clear();
+    assert_eq!(pickups_for(&missing)[0].reason, "Shoot lesson.");
+    let mut unusable = with_steps(base("tools.floss", "Tools & Materials"), vec![shown("dmc")]);
+    unusable.status = "unusable".into();
+    unusable.reasons.clear();
+    assert_eq!(pickups_for(&unusable)[0].reason, "");
+}
+
+#[test]
+fn hits_are_ranked_and_capped_after_step_evidence() {
+    let mut item = with_steps(
+        base("tools.cutting", "Tools & Materials"),
+        vec![shown("scissors"), shown("snips"), absent("pinking")],
+    );
+    item.step_result.as_mut().expect("steps").evidence = vec![shown("scissors"), shown("snips")];
+    item.hits = vec![
+        Hit {
+            shoot: "s1".into(),
+            start: 100.0,
+            end: Some(110.0),
+            kind: Some("demo".into()),
+            confidence: Some(0.6),
+            ..Hit::default()
+        },
+        Hit {
+            shoot: "s1".into(),
+            start: 200.0,
+            end: Some(210.0),
+            kind: Some("teach".into()),
+            confidence: Some(0.9),
+            ..Hit::default()
+        },
+        Hit {
+            shoot: "s1".into(),
+            start: 300.0,
+            end: Some(310.0),
+            kind: Some("mention".into()),
+            confidence: Some(0.9),
+            ..Hit::default()
+        },
+        Hit {
+            shoot: "s1".into(),
+            start: 400.0,
+            end: Some(410.0),
+            kind: None,
+            confidence: Some(0.9),
+            ..Hit::default()
+        },
+    ];
+    let pickups = pickups_for(&item);
+    let evidence = &pickups[0].evidence;
+    assert_eq!(evidence.len(), 3);
+    assert_eq!(evidence[0].kind.as_deref(), Some("shown"));
+    assert_eq!(evidence[1].kind.as_deref(), Some("shown"));
+    assert_eq!(evidence[2].kind.as_deref(), Some("demo"));
+    assert_eq!(evidence[2].step, None);
+    assert_eq!(pickups[0].brief, None);
 }
