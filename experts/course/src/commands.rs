@@ -56,14 +56,6 @@ pub(crate) struct VerifyScoreArgs {
 }
 
 #[derive(Debug)]
-pub(crate) struct VerifyPlanArgs {
-    coverage: PathBuf,
-    durations: Option<PathBuf>,
-    pad: f64,
-    max: usize,
-}
-
-#[derive(Debug)]
 pub(crate) struct ClassifyMapArgs {
     note: Option<PathBuf>,
     shoot: String,
@@ -329,6 +321,14 @@ fn finite_number(value: &str, flag: &str) -> Result<f64, CourseError> {
         .ok()
         .filter(|number| number.is_finite())
         .ok_or_else(|| usage(format!("{flag} expects a finite number, got {value:?}")))
+}
+
+#[derive(Debug)]
+pub(crate) struct VerifyPlanArgs {
+    coverage: PathBuf,
+    durations: Option<PathBuf>,
+    pad: f64,
+    max: usize,
 }
 
 pub(crate) fn verify_plan_args(args: &[String]) -> Result<VerifyPlanArgs, CourseError> {
