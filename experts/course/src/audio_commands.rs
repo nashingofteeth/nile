@@ -18,6 +18,133 @@ pub(crate) struct AudioArgs {
     duration: Option<f64>,
 }
 
+pub(crate) fn takes_from_coverage(
+    path: &std::path::Path,
+    shoot: &str,
+) -> Result<Vec<course_expert::AudioTake>, CourseError> {
+    let value = read_json(path)?;
+    let items = value.get("items").cloned().unwrap_or(value);
+    let items = items
+        .as_object()
+        .ok_or_else(|| CourseError::Invalid("coverage must be a map of item id".into()))?;
+    let mut takes = Vec::new();
+    for (id, item) in items {
+        let item_id = item
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(id)
+            .to_string();
+        let title = item
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
+        if let Some(hits) = item.get("hits").and_then(serde_json::Value::as_array) {
+            for hit in hits {
+                if hit.get("shoot").and_then(serde_json::Value::as_str) != Some(shoot) {
+                    continue;
+                }
+                if !matches!(
+                    hit.get("kind").and_then(serde_json::Value::as_str),
+                    Some("teach") | Some("demo")
+                ) {
+                    continue;
+                }
+                if let (Some(start), Some(end)) = (
+                    hit.get("start").and_then(serde_json::Value::as_f64),
+                    hit.get("end").and_then(serde_json::Value::as_f64),
+                ) {
+                    takes.push(course_expert::AudioTake {
+                        item: Some(item_id.clone()),
+                        title: title.clone(),
+                        start,
+                        end,
+                    });
+                }
+            }
+        }
+        if let Some(evidence) = item
+            .get("stepResult")
+            .and_then(|result| result.get("evidence"))
+            .and_then(serde_json::Value::as_array)
+        {
+            for step in evidence {
+                if step.get("shoot").and_then(serde_json::Value::as_str) != Some(shoot) {
+                    continue;
+                }
+                if let Some(start) = step.get("start").and_then(serde_json::Value::as_f64) {
+                    takes.push(course_expert::AudioTake {
+                        item: Some(item_id.clone()),
+                        title: title.clone(),
+                        start,
+                        end: step
+                            .get("end")
+                            .and_then(serde_json::Value::as_f64)
+                            .unwrap_or(start + 10.0),
+                    });
+                }
+            }
+        }
+    }
+    Ok(takes)
+}
+
+#[derive(Debug)]
+pub(crate) struct AudioScanArgs {
+    shoot: String,
+    window: f64,
+    coverage: Option<PathBuf>,
+}
+
+pub(crate) fn audio_scan_args(args: &[String]) -> Result<AudioScanArgs, CourseError> {
+    let mut shoot = None;
+    let mut window = 1.0;
+    let mut coverage = None;
+    let mut index = 0;
+    while index < args.len() {
+        if let Some(value) = take(args, &mut index, "--shoot")? {
+            shoot = Some(value);
+        } else if let Some(value) = take(args, &mut index, "--window")? {
+            window = finite(&value, "--window")?;
+        } else if let Some(value) = take(args, &mut index, "--coverage")? {
+            coverage = Some(PathBuf::from(value));
+        } else {
+            return Err(usage(format!("unexpected argument {:?}", args[index])));
+        }
+    }
+    if window <= 0.0 {
+        return Err(usage("--window must be positive".into()));
+    }
+    Ok(AudioScanArgs {
+        shoot: shoot.ok_or_else(|| usage("audio-scan needs --shoot NAME".into()))?,
+        window,
+        coverage,
+    })
+}
+
+pub(crate) fn run_audio_scan(
+    nile: &mut dyn course_expert::CourseNile,
+    inventory: &course_expert::Inventory,
+    args: &AudioScanArgs,
+) -> Result<(), CourseError> {
+    let window = nle_core::Seconds::new((args.window * 1000.0).round() as i64, 1000);
+    let scanned = course_expert::scan_mic(nile, inventory, &args.shoot, window)?;
+    let takes = match &args.coverage {
+        Some(path) => takes_from_coverage(path, &args.shoot)?,
+        None => Vec::new(),
+    };
+    let events = course_expert::group_clip_events(&scanned.seconds, 2.0);
+    let in_takes = course_expert::clip_events_in_takes(&events, &takes, 1.0);
+    let clipping = course_expert::clip_verdict(&events, &in_takes);
+    print_json(&serde_json::json!({
+        "shoot": args.shoot,
+        "seconds": scanned.seconds,
+        "health": scanned.health,
+        "events": events,
+        "inTakeEvents": in_takes,
+        "clipping": clipping,
+    }))
+}
+
 pub(crate) fn audio_args(args: &[String]) -> Result<AudioArgs, CourseError> {
     let mut seconds = None;
     let mut takes = None;
@@ -75,75 +202,7 @@ pub(crate) fn run_audio(args: &AudioArgs) -> Result<(), CourseError> {
         None => Vec::new(),
     };
     if let (Some(path), Some(shoot)) = (&args.coverage, &args.shoot) {
-        let value = read_json(path)?;
-        let items = value.get("items").cloned().unwrap_or(value);
-        let items = items
-            .as_object()
-            .ok_or_else(|| CourseError::Invalid("coverage must be a map of item id".into()))?;
-        for (id, item) in items {
-            if let Some(hits) = item.get("hits").and_then(serde_json::Value::as_array) {
-                for hit in hits {
-                    if hit.get("shoot").and_then(serde_json::Value::as_str) != Some(shoot) {
-                        continue;
-                    }
-                    if !matches!(
-                        hit.get("kind").and_then(serde_json::Value::as_str),
-                        Some("teach") | Some("demo")
-                    ) {
-                        continue;
-                    }
-                    if let (Some(start), Some(end)) = (
-                        hit.get("start").and_then(serde_json::Value::as_f64),
-                        hit.get("end").and_then(serde_json::Value::as_f64),
-                    ) {
-                        takes.push(course_expert::AudioTake {
-                            item: Some(
-                                item.get("id")
-                                    .and_then(serde_json::Value::as_str)
-                                    .unwrap_or(id)
-                                    .to_string(),
-                            ),
-                            title: item
-                                .get("title")
-                                .and_then(serde_json::Value::as_str)
-                                .map(str::to_string),
-                            start,
-                            end,
-                        });
-                    }
-                }
-            }
-            if let Some(evidence) = item
-                .get("stepResult")
-                .and_then(|result| result.get("evidence"))
-                .and_then(serde_json::Value::as_array)
-            {
-                for step in evidence {
-                    if step.get("shoot").and_then(serde_json::Value::as_str) != Some(shoot) {
-                        continue;
-                    }
-                    if let Some(start) = step.get("start").and_then(serde_json::Value::as_f64) {
-                        takes.push(course_expert::AudioTake {
-                            item: Some(
-                                item.get("id")
-                                    .and_then(serde_json::Value::as_str)
-                                    .unwrap_or(id)
-                                    .to_string(),
-                            ),
-                            title: item
-                                .get("title")
-                                .and_then(serde_json::Value::as_str)
-                                .map(str::to_string),
-                            start,
-                            end: step
-                                .get("end")
-                                .and_then(serde_json::Value::as_f64)
-                                .unwrap_or(start + 10.0),
-                        });
-                    }
-                }
-            }
-        }
+        takes.extend(takes_from_coverage(path, shoot)?);
     }
     let events = course_expert::group_clip_events(&seconds, 2.0);
     let in_takes = course_expert::clip_events_in_takes(&events, &takes, 1.0);

@@ -375,6 +375,10 @@ lifecycle.
   `--motion-min` set the score, and `--timeout` bounds the call. Empty evidence
   scores `unknown` unless a sheet was requested, which fails. It runs without a
   project.
+- `course [--project DIR] audio-scan --shoot NAME [--coverage FILE]
+  [--window N]` samples the shoot's primary mic through `analysis.audio`,
+  maps clipped windows from file time to shoot time, and reports clipped
+  seconds, aggregate health and take overlap. It needs a nile project.
 - `course audio-verify --seconds FILE [--takes FILE | --coverage FILE
   --shoot NAME] [--mean-db N] [--max-db N] [--silent-seconds N]
   [--duration N]` groups clipped seconds into events, marks those overlapping
