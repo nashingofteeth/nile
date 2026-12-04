@@ -214,10 +214,13 @@ picker only when no selection exists or `--no-selection` is passed.
   selection schema, runs `clipgen plan --selection … --angles`, and asserts
   the chosen candidate's asset/start/end and source scope against the
   reference clip's `approved_window` (`CLIP_MEDIA`, `CLIP_QA_DIR`,
-  `CLIP_FPS`, `NILE_BIN`, `CLIPGEN_BIN`). Angle spans and crop windows are
-  reported, not asserted: the Rust planner is the deterministic
-  alternate-by-asset slice. Missing media exits 2 unless `--allow-skip`;
-  `--rebuild` recreates the QA project after the same marker/home/media guard.
+  `CLIP_FPS`, `CLIP_SHOOT`, `CLIP_PROGRAM`, `CLIP_TRANSCRIPT`,
+  `CLIP_SELECTION`, `CLIP_MANIFEST`, `NILE_BIN`, `CLIPGEN_BIN`). The camera
+  choice and crop windows are not compared to the reference; the plan must
+  still yield at least two contiguous in-window spans. The Rust planner is
+  the deterministic alternate-by-asset slice. Missing media exits 2 unless
+  `--allow-skip`; `--rebuild` recreates the QA project after the same
+  marker/home/media guard.
 
 The candidate/scope is pinned by `scripts/clip-parity.py`; CV, visual angle
 quality and the correction/re-render loop remain the next clip slices.

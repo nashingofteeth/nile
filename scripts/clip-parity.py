@@ -12,6 +12,18 @@ asset id), while the reference uses clipgen's visual judge.
     CLIP_MEDIA=~/261014_Carnation scripts/clip-parity.py
     CLIP_QA_DIR=/tmp/carnation-parity scripts/clip-parity.py --rebuild
 
+Environment:
+  CLIP_MEDIA      show directory (default ~/261014_Carnation)
+  CLIP_QA_DIR     QA project/cache directory (default ~/.cache/nile/qa/carnation-parity)
+  CLIP_SHOOT      group prefix (default Carnation)
+  CLIP_PROGRAM    programme mp4 (default the show's top-level `*.mp4`)
+  CLIP_TRANSCRIPT transcript JSONL (default <media>/.clipgen/transcript.jsonl)
+  CLIP_SELECTION  reference selection (default <media>/.clipgen/selection.json)
+  CLIP_MANIFEST   clip expert manifest (default experts/clip/expert.json)
+  CLIP_FPS        frame rate for the snap tolerance (default 24)
+  NILE_BIN        nile binary (default target/debug/nile; overrides used as-is)
+  CLIPGEN_BIN     clipgen binary (default target/debug/clipgen; overrides used as-is)
+
 Missing show media/selection/transcript exits 2; `--allow-skip` exits 0.
 `--rebuild` recreates the QA project after a home/media/marker safety check.
 `--no-build` reuses `target/debug` as-is.
@@ -69,7 +81,7 @@ def rational(value: str) -> Fraction:
 
 
 def rat(value: float) -> str:
-    return f"{round(float(value) * 1000)}/1000"
+    return f"{round(float(value) * 1_000_000)}/1000000"
 
 
 def close(left: str, right: float) -> bool:
@@ -107,6 +119,12 @@ def camera_files(media: Path) -> dict[int, tuple[Path, Path | None]]:
     audio = media / "Audio Source Files"
     if not video.is_dir():
         return {}
+    audio_by_cam: dict[int, Path] = {}
+    if audio.is_dir():
+        for path in audio.iterdir():
+            match = re.match(r".* CAM (\d+) 01\.wav$", path.name)
+            if match:
+                audio_by_cam[int(match.group(1))] = path
     found = {}
     pattern = re.compile(r".* CAM (\d+) 01\.mp4$")
     for path in video.iterdir():
@@ -114,8 +132,7 @@ def camera_files(media: Path) -> dict[int, tuple[Path, Path | None]]:
         if not match:
             continue
         number = int(match.group(1))
-        wav = audio / f"{media.name} CAM {number} 01.wav"
-        found[number] = (path, wav if wav.is_file() else None)
+        found[number] = (path, audio_by_cam.get(number))
     return dict(sorted(found.items()))
 
 
@@ -168,8 +185,14 @@ def ensure_project(
     )
     if project.is_file():
         groups = run([str(nile), "group", "ls", "-p", str(project)]).stdout
-        expected = [number for number, (_, wav) in cams.items() if wav is not None]
-        if any(f"{shoot}/CAM {number}" in groups for number in expected):
+        expected = [
+            f"{shoot}/CAM {number}"
+            for number, (_, wav) in cams.items()
+            if wav is not None
+        ]
+        if any(wav is not None for _, wav in cams.values()):
+            expected.append(f"{shoot}/PRG")
+        if expected and all(group in groups for group in expected):
             if marker.is_file():
                 recorded = load(marker)
                 if not isinstance(recorded, dict) or recorded.get("media") != str(
@@ -182,7 +205,7 @@ def ensure_project(
             else:
                 write_marker()
             return project
-        fail(f"{project} has no {shoot}/CAM groups; rerun with --rebuild")
+        fail(f"{project} is missing expected CAM/PRG groups; rerun with --rebuild")
 
     run([str(nile), "init", "-p", str(project), "--force"])
     write_marker()
@@ -294,12 +317,17 @@ def compare(plan: dict, meta: dict, program_name: str, fps: float) -> list[str]:
     ]
     if not sources:
         fail("plan has no source scope")
-    start = min(rational(str(entry["start"])) for entry in sources)
-    end = max(rational(str(entry["end"])) for entry in sources)
-    if abs(float(start) - float(approved["start"])) > tolerance:
-        fail(f"scope starts at {float(start):.6f}, approved {approved['start']}")
-    if abs(float(end) - float(approved["end"])) > tolerance:
-        fail(f"scope ends at {float(end):.6f}, approved {approved['end']}")
+    ranges = sorted(sources, key=lambda entry: rational(str(entry["start"])))
+    if abs(float(rational(str(ranges[0]["start"]))) - float(approved["start"])) > tolerance:
+        fail(f"scope starts at {ranges[0]['start']}, approved {approved['start']}")
+    if abs(float(rational(str(ranges[-1]["end"]))) - float(approved["end"])) > tolerance:
+        fail(f"scope ends at {ranges[-1]['end']}, approved {approved['end']}")
+    for previous, following in zip(ranges, ranges[1:]):
+        gap = float(rational(str(following["start"]))) - float(
+            rational(str(previous["end"]))
+        )
+        if abs(gap) > tolerance:
+            fail(f"source scope has a gap/overlap of {gap:.6f}s")
     if not plan.get("title") or not plan.get("brief"):
         fail("plan has no title/brief")
     angles = plan.get("angles") or []
@@ -313,6 +341,10 @@ def compare(plan: dict, meta: dict, program_name: str, fps: float) -> list[str]:
             and span_end <= float(approved["end"]) + tolerance
         ):
             fail(f"angle span {angle} leaves the candidate window")
+    source_assets = [entry.get("asset") for entry in ranges]
+    angle_assets = [angle.get("asset") for angle in angles]
+    if source_assets != angle_assets:
+        fail(f"scope assets {source_assets} != angle assets {angle_assets}")
     reference_cams = [
         entry.get("cam") for entry in (meta.get("edit_plan") or []) if entry.get("cam")
     ]
@@ -335,7 +367,12 @@ def main() -> None:
     media = Path(os.environ.get("CLIP_MEDIA", "~/261014_Carnation")).expanduser()
     qa = Path(os.environ.get("CLIP_QA_DIR", "~/.cache/nile/qa/carnation-parity")).expanduser()
     shoot = os.environ.get("CLIP_SHOOT", "Carnation")
-    fps = float(os.environ.get("CLIP_FPS", "24"))
+    try:
+        fps = float(os.environ.get("CLIP_FPS", "24"))
+    except ValueError:
+        fail("CLIP_FPS expects a number")
+    if fps <= 0 or fps != fps:
+        fail("CLIP_FPS expects a positive number")
     manifest = Path(
         os.environ.get("CLIP_MANIFEST", root / "experts" / "clip" / "expert.json")
     ).expanduser()
@@ -396,6 +433,23 @@ def main() -> None:
     transcript_hash = seed["hash"]
 
     reference = load(selection_path)
+    clips = reference.get("clips") or []
+    selected = next((clip for clip in clips if not clip.get("moments")), None)
+    if selected is None:
+        fail("reference selection has no single-span clip")
+    clip_id = selected.get("id")
+    meta_path = media / "clips" / clip_id / "meta.json"
+    if not meta_path.is_file():
+        skip(f"no reference clip meta at {meta_path}", args.allow_skip)
+    meta = load(meta_path)
+    approved = meta.get("approved_window") or {}
+    # Both are reference artifacts; a millisecond of drift is a real mismatch.
+    for field in ("start", "end"):
+        if abs(float(selected[field]) - float(approved[field])) > 1e-6:
+            fail(
+                f"reference selection {clip_id} {field} {selected[field]} != "
+                f"meta approved_window {approved[field]}"
+            )
     fixture = selection_fixture(reference, asset, program.name, transcript_hash)
     selections = qa / "experts" / "clip" / "selections"
     selections.mkdir(parents=True, exist_ok=True)
@@ -418,13 +472,6 @@ def main() -> None:
             ]
         ).stdout
     )
-    clip_id = (reference.get("clips") or [{}])[0].get("id")
-    if not clip_id:
-        fail("reference selection has no clips")
-    meta_path = media / "clips" / clip_id / "meta.json"
-    if not meta_path.is_file():
-        skip(f"no reference clip meta at {meta_path}", args.allow_skip)
-    meta = load(meta_path)
     notes = compare(plan, meta, program.name, fps)
     for note in notes:
         print(f"clip-parity: {note}", file=sys.stderr)
