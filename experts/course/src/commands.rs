@@ -94,6 +94,11 @@ pub(crate) fn materials_args(args: &[String]) -> Result<MaterialsArgs, CourseErr
             return Err(usage(format!("unexpected argument {:?}", args[index])));
         }
     }
+    if audio.is_some() && inventory.is_none() {
+        return Err(usage(
+            "materials --audio needs --inventory FILE for the mic table".into(),
+        ));
+    }
     Ok(MaterialsArgs {
         coverage: coverage.ok_or_else(|| usage("materials needs --coverage FILE".into()))?,
         inventory,
@@ -796,4 +801,32 @@ pub(crate) fn run_classify_map(args: &ClassifyMapArgs) -> Result<(), CourseError
         "items": items,
         "counts": counts,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn materials_audio_needs_the_inventory_for_the_mic_table() {
+        let missing = materials_args(&[
+            "--coverage".into(),
+            "coverage.json".into(),
+            "--audio".into(),
+            "audio.json".into(),
+        ])
+        .expect_err("audio without inventory");
+        assert!(missing.to_string().contains("--inventory"), "{missing}");
+        assert!(
+            materials_args(&[
+                "--coverage".into(),
+                "coverage.json".into(),
+                "--audio".into(),
+                "audio.json".into(),
+                "--inventory".into(),
+                "inventory.json".into(),
+            ])
+            .is_ok()
+        );
+    }
 }

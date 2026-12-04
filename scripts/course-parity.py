@@ -366,8 +366,22 @@ def audio_lines(markdown: str) -> tuple[list[str], str | None]:
 
 def materials_audio(binary: Path, analysis: Path, tmp: Path) -> None:
     """Render the reference report with the reference audio and compare the mic lines."""
-    coverage = analysis / "coverage.json"
     verify = analysis / "verify.json"
+    inventory_ref = analysis / "inventory.json"
+    materials_ref = analysis / "COURSE-MATERIALS.md"
+    if not verify.is_file():
+        skip_section("materials audio (verify.json missing)")
+        return
+    if not (load(verify).get("audio") or {}):
+        skip_section("materials audio (verify.json has no audio map)")
+        return
+    if not inventory_ref.is_file():
+        skip_section("materials audio (inventory.json missing)")
+        return
+    if not materials_ref.is_file():
+        skip_section("materials audio (COURSE-MATERIALS.md missing)")
+        return
+    coverage = analysis / "coverage.json"
     audio_file = tmp / "audio.json"
     audio_file.write_text(
         run(

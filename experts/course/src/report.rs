@@ -551,15 +551,28 @@ pub fn render_materials_doc(
                 fmt_clock(Some(nle_core::secs_f64(&switcher.duration)))
             ));
         }
-        let audio_total: u32 = audio.values().map(|entry| entry.seconds).sum();
-        if !audio.is_empty() {
+        let audio_total: u32 = inventory
+            .shoots
+            .iter()
+            .filter_map(|shoot| audio.get(&shoot.shoot))
+            .map(|entry| entry.seconds)
+            .sum();
+        if inventory
+            .shoots
+            .iter()
+            .any(|shoot| audio.contains_key(&shoot.shoot))
+        {
             let mut in_take = Vec::new();
-            for (shoot, entry) in audio {
+            // Inventory order, so the summary matches the source table.
+            for shoot in &inventory.shoots {
+                let Some(entry) = audio.get(&shoot.shoot) else {
+                    continue;
+                };
                 for event in &entry.in_take_events {
                     let title = event.take.title.as_deref().unwrap_or("?");
                     in_take.push(format!(
                         "{} {} ({title})",
-                        short_name(shoot),
+                        short_name(&shoot.shoot),
                         fmt_clock(Some(event.start))
                     ));
                 }

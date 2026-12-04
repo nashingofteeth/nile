@@ -385,6 +385,50 @@ fn coverage_audio_replaces_the_inventory_mic_health_with_the_clip_count() {
 }
 
 #[test]
+fn the_audio_summary_follows_inventory_order_and_ignores_unknown_shoots() {
+    let inv = inventory(serde_json::json!({
+        "shoots": [
+            {"shoot": "b", "cameras": [], "mics": [{"number": 1}], "sync": {"aligned": true}},
+            {"shoot": "a", "cameras": [], "mics": [{"number": 1}], "sync": {"aligned": true}}
+        ]
+    }));
+    let block = |seconds: &[f64], title: &str| {
+        let events = crate::audio::group_clip_events(seconds, 2.0);
+        let takes = [crate::audio::AudioTake {
+            item: None,
+            title: Some(title.into()),
+            start: seconds[0] - 5.0,
+            end: seconds[0] + 10.0,
+        }];
+        let in_takes = crate::audio::clip_events_in_takes(&events, &takes, 1.0);
+        crate::audio::coverage_audio(&events, &in_takes)
+    };
+    let audio = std::collections::BTreeMap::from([
+        ("b".to_string(), block(&[100.0], "First")),
+        ("a".to_string(), block(&[200.0], "Second")),
+        (
+            "ghost".to_string(),
+            block(&[300.0, 301.0, 302.0, 303.0], "Ghost"),
+        ),
+    ]);
+    let markdown = render_materials_doc(
+        Some(&inv),
+        &std::collections::BTreeMap::new(),
+        &std::collections::BTreeMap::new(),
+        &audio,
+        None,
+        "now",
+    );
+    assert!(
+        markdown.contains(
+            "- MIC 1 clips 2 s in total; 2 s inside a take: S1 00:01:40 (First), S2 00:03:20 (Second) — other takes exist, so no re-record is needed."
+        ),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("Ghost"), "{markdown}");
+}
+
+#[test]
 fn delivery_names_the_shoot_with_the_timecode() {
     let mut item = item("covered", vec![verdict("scissors", StepStatus::Shown)]);
     item.delivery = Some(Delivery {
