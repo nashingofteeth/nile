@@ -32,6 +32,12 @@ fn an_array_wrapped_answer_is_refused() {
 }
 
 #[test]
+fn prose_before_the_object_with_a_bracket_still_parses() {
+    let answer = parse_answer("Here is the JSON [as requested]:\n{\"hits\":[]}").expect("answer");
+    assert_eq!(answer["hits"], serde_json::json!([]));
+}
+
+#[test]
 fn prose_after_the_object_still_parses() {
     let answer = parse_answer("{\"hits\":[]} use {} for none").expect("answer");
     assert_eq!(answer["hits"], serde_json::json!([]));
@@ -59,17 +65,17 @@ fn a_fixture_serves_one_answer_per_chunk_and_reports_missing() {
     .expect("fixture");
     let mut miner = FixtureMiner::load(&path).expect("load");
     assert_eq!(
-        miner.map("p", "t").expect("first").answer["hits"],
+        miner.map("p", "t", 0).expect("first").answer["hits"],
         serde_json::json!([])
     );
     assert_eq!(
-        miner.map("p", "t").expect("second").answer["signals"],
+        miner.map("p", "t", 1).expect("second").answer["signals"],
         serde_json::json!([])
     );
-    assert!(miner.map("p", "t").is_err());
-    assert_eq!(miner.calls(), 2);
+    assert!(miner.map("p", "t", 2).is_err());
+    assert_eq!(miner.calls(), 3);
 
     std::fs::write(&path, r#"{"chunks":[{"answer":null}]}"#).expect("fixture");
     let mut miner = FixtureMiner::load(&path).expect("load");
-    assert!(miner.map("p", "t").is_err());
+    assert!(miner.map("p", "t", 0).is_err());
 }

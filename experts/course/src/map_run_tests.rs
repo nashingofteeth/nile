@@ -154,6 +154,25 @@ fn an_invalid_fixture_answer_does_not_shift_later_replies() {
 }
 
 #[test]
+fn an_invalid_fixture_answer_only_fails_its_own_chunk() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let cache = dir.path().join("cache");
+    let path = fixture(
+        dir.path(),
+        r#"[{"answer":null},{"answer":{"hits":[],"signals":[]}}]"#,
+    );
+    let mut miner = FixtureMiner::load(&path).expect("miner");
+    let mut options = options(&cache);
+    options.max_chars = 8;
+    options.overlap = 0;
+    let outcome = run_map(&catalog(), &transcript(), &options, &mut miner).expect("map");
+    assert_eq!(outcome.chunks, 2);
+    assert_eq!(outcome.errors.len(), 1);
+    assert_eq!(outcome.errors[0].chunk, 0);
+    assert!(outcome.errors.iter().all(|error| error.chunk == 0));
+}
+
+#[test]
 fn a_null_fixture_answer_is_a_visible_chunk_error() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = fixture(dir.path(), r#"[{"answer":null}]"#);
