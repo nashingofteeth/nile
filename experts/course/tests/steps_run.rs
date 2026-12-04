@@ -152,7 +152,7 @@ fn dry_run_sizes_the_step_pass_without_a_call() {
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     assert_eq!(report["dryRun"], true);
-    assert!(report["prompts"].as_u64().expect("prompts") >= 2);
+    assert_eq!(report["prompts"], 1);
     assert!(report["chars"].as_u64().expect("chars") > 0);
     assert!(report.get("items").is_none());
 }
@@ -211,4 +211,52 @@ fn malformed_coverage_fails_before_any_step_call() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("delivery"));
     assert!(!cache.exists(), "no cache was written before validation");
+}
+
+#[test]
+fn non_coverage_items_are_not_judged() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let transcript = transcript(dir.path());
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{"skills.template":{"id":"skills.template","title":"Cut out a template","section":"Skills","expect":"cut a template","status":"talk-only","underlying":"talk-only","spoken":true,"demo":false,"clarity":"clear","flags":[],"reasons":[],"hits":[],"flubs":[],"signals":[],"hasClearTeach":true,"hasTeach":true,"demoStyle":"hands","delivery":{"needsRerecord":false,"clearFumbled":false,"unclearTeach":[],"flubs":[]}}}}"#,
+    )
+    .expect("coverage");
+    let fixture = dir.path().join("steps.json");
+    let mut chunks = vec![serde_json::json!({"answer": {"steps": []}}); 16];
+    // tools.floss (index 1) is malformed and outside coverage; it must not run.
+    chunks[1] = serde_json::json!({"answer": {"hits": []}});
+    chunks[15] = serde_json::json!({"answer": {"steps": [
+        {"step":"cut","status":"shown","shoot":"s1","start":100,"quote":"cut the template"}
+    ]}});
+    std::fs::write(&fixture, serde_json::json!({"chunks": chunks}).to_string()).expect("fixture");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "steps-run",
+            "--coverage",
+            coverage.to_str().expect("utf-8"),
+            "--transcript",
+            transcript.to_str().expect("utf-8"),
+            "--miner",
+            "fixture",
+            "--fixture",
+            fixture.to_str().expect("utf-8"),
+            "--cache",
+            dir.path().join("cache").to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn steps-run");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["prompts"], 1);
+    assert_eq!(report["stepErrors"], serde_json::json!([]));
+    assert_eq!(
+        report["items"]["skills.template"]["stepResult"]["status"],
+        "partial"
+    );
 }

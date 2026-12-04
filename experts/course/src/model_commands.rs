@@ -122,6 +122,7 @@ pub(crate) fn run_steps_run(args: &StepsRunArgs) -> Result<(), CourseError> {
     })?;
     let mut evidence = std::collections::BTreeMap::new();
     let mut selected = Vec::new();
+    let mut selected_ids = std::collections::BTreeSet::new();
     for item in &note.items {
         let Some(value) = items.get(&item.id) else {
             continue;
@@ -130,6 +131,7 @@ pub(crate) fn run_steps_run(args: &StepsRunArgs) -> Result<(), CourseError> {
         let _: course_expert::Classification = serde_json::from_value(value.clone())
             .map_err(|error| CourseError::json(&args.coverage, error))?;
         selected.push(item.clone());
+        selected_ids.insert(item.id.clone());
         let hits: Vec<course_expert::Hit> = value
             .get("hits")
             .cloned()
@@ -174,6 +176,7 @@ pub(crate) fn run_steps_run(args: &StepsRunArgs) -> Result<(), CourseError> {
         dry_run: args.dry_run,
         model: args.model.clone(),
         max_chars: args.max_chars,
+        selected: Some(selected_ids),
     };
     let outcome = course_expert::run_steps(
         &note.items,

@@ -130,12 +130,15 @@ pub fn run_map(
         let cached_entry = if options.no_cache {
             None
         } else {
-            read_cache(&path, hash).or_else(|| {
-                read_cache(
-                    &legacy_cache_path(&options.cache, &options.shoot, chunk.index, hash),
-                    hash,
-                )
-            })
+            read_cache(&path, hash)
+                .filter(|entry| is_map_answer(&entry.answer))
+                .or_else(|| {
+                    read_cache(
+                        &legacy_cache_path(&options.cache, &options.shoot, chunk.index, hash),
+                        hash,
+                    )
+                    .filter(|entry| is_map_answer(&entry.answer))
+                })
         };
         let reply = if let Some(entry) = cached_entry {
             cached += 1;

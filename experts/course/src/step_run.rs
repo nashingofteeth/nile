@@ -4,7 +4,7 @@
 //! is covered. Answers are cached by prompt hash and sanitized/grounded against
 //! the same transcript before they reach coverage.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,8 @@ pub struct StepOptions {
     pub model: Option<String>,
     /// Excerpt character budget.
     pub max_chars: usize,
+    /// Optional coverage subset; indices stay in the full outline.
+    pub selected: Option<BTreeSet<String>>,
 }
 
 /// The step-pass result.
@@ -79,6 +81,11 @@ pub fn run_steps(
     let mut chars = 0;
     let mut truncated = 0;
     for (item_index, item) in items.iter().enumerate() {
+        if let Some(selected) = &options.selected
+            && !selected.contains(&item.id)
+        {
+            continue;
+        }
         let steps = steps_for(item);
         let evidence = evidence.get(&item.id).cloned().unwrap_or_default();
         let excerpts = build_excerpts(
@@ -106,7 +113,8 @@ pub fn run_steps(
         let hash = prompt_hash(&prompt);
         let path = cache_path(&options.cache, &item.id, hash);
         let (reply, from_cache) = if !options.no_cache
-            && let Some(entry) = read_cache(&path, hash)
+            && let Some(entry) =
+                read_cache(&path, hash).filter(|entry| is_step_answer(&entry.answer))
         {
             cached += 1;
             (
@@ -193,6 +201,10 @@ pub fn run_steps(
         warnings,
         dry_run: options.dry_run,
     })
+}
+
+fn is_step_answer(value: &serde_json::Value) -> bool {
+    value.get("steps").is_some_and(serde_json::Value::is_array)
 }
 
 fn raw_steps(answer: &serde_json::Value, item: &str) -> Result<Vec<RawVerdict>, CourseError> {
