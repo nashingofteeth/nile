@@ -367,6 +367,12 @@ lifecycle.
   inserts, narration re-records and decisions listed apart. Entries carry
   setup grouping, P1/P2 priority, minute estimates, briefs, up to three
   evidence items and optional sheet paths. It runs without a project.
+- `course materials --coverage FILE [--inventory FILE] [--verify FILE]
+  [--evidence-prefix TEXT] [--generated-at TEXT]` renders the inventory-aware
+  material review: summary, source-material table, what each shoot holds,
+  coverage, pickups, decisions, delivery and limits. `--inventory` takes
+  `course inventory` output; `--verify` supplies sheet paths. It prints
+  `{markdown}` and writes no files.
 - `course pickup-list --coverage FILE [--evidence-prefix TEXT]` renders the
   pickup synthesis as a Markdown pickup-day sheet: decisions first, batch
   order, grouped checkboxes, briefs, re-record lines and capture notes. Sheet
