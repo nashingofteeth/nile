@@ -8,6 +8,7 @@ use crate::model::{
 
 struct FakeNile {
     levels: Vec<crate::nile::AudioLevel>,
+    calls: Vec<(u32, Seconds, Seconds, Seconds)>,
 }
 
 impl CourseNile for FakeNile {
@@ -46,21 +47,22 @@ impl CourseNile for FakeNile {
 
     fn audio_levels(
         &mut self,
-        _: u32,
-        _: Seconds,
-        _: Seconds,
-        _: Seconds,
+        asset: u32,
+        start: Seconds,
+        duration: Seconds,
+        window: Seconds,
     ) -> Result<Option<Vec<crate::nile::AudioLevel>>, CourseError> {
+        self.calls.push((asset, start, duration, window));
         Ok(Some(self.levels.clone()))
     }
 }
 
 fn inventory(file_start: f64) -> Inventory {
-    let duration = Seconds::from_integer(100);
+    let duration = Seconds::from_integer(20);
     let asset = AssetInventory {
         id: 7,
         path: "/media/mic.wav".into(),
-        duration: Some(duration),
+        duration: Some(Seconds::from_integer(150)),
         width: None,
         height: None,
         fps: None,
@@ -117,10 +119,20 @@ fn clipped_windows_map_from_file_time_to_shoot_time() {
                 rms_millionths: 500_000,
             },
         ],
+        calls: Vec::new(),
     };
     let scanned =
-        scan_mic(&mut nile, &inventory(0.0), "s1", Seconds::from_integer(1)).expect("scan");
-    assert_eq!(scanned.seconds, [110.0, 111.0]);
+        scan_mic(&mut nile, &inventory(10.0), "s1", Seconds::from_integer(1)).expect("scan");
+    assert_eq!(
+        nile.calls,
+        [(
+            7,
+            Seconds::from_integer(10),
+            Seconds::from_integer(20),
+            Seconds::from_integer(1)
+        )]
+    );
+    assert_eq!(scanned.seconds, [100.0, 101.0]);
     assert_eq!(scanned.health.clipped_windows, 2);
     assert_eq!(scanned.health.status, crate::model::AudioStatus::Clipped);
 }
@@ -133,8 +145,26 @@ fn a_file_start_offset_is_removed_from_group_time() {
             peak_millionths: 995_000,
             rms_millionths: 500_000,
         }],
+        calls: Vec::new(),
     };
     let scanned =
         scan_mic(&mut nile, &inventory(50.0), "s1", Seconds::from_integer(1)).expect("scan");
     assert_eq!(scanned.seconds, [110.0]);
+}
+
+#[test]
+fn a_part_without_audio_is_skipped() {
+    let mut inv = inventory(10.0);
+    inv.shoots[0].mics[0].parts[0].asset_info.audio = false;
+    let mut nile = FakeNile {
+        levels: vec![crate::nile::AudioLevel {
+            start: 10.0,
+            peak_millionths: 995_000,
+            rms_millionths: 500_000,
+        }],
+        calls: Vec::new(),
+    };
+    let scanned = scan_mic(&mut nile, &inv, "s1", Seconds::from_integer(1)).expect("scan");
+    assert!(nile.calls.is_empty());
+    assert!(scanned.seconds.is_empty());
 }

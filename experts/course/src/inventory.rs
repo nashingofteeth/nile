@@ -313,11 +313,12 @@ fn mic_health(
         }
         // A real mic can be far longer than one packed sample: ask for
         // sampler-sized windows and fold their per-window levels. The fallback
-        // rate/channels match the server's own (48 kHz mono).
-        let total = part.asset_info.duration.unwrap_or(part.duration);
+        // rate/channels match the server's own (48 kHz mono). Only the part's
+        // file window is measured, not the asset's pre-roll/tail.
         let sample_rate = part.asset_info.sample_rate.unwrap_or(48_000);
         let channels = part.asset_info.channels.unwrap_or(1);
-        for (start, duration) in audio_windows(total, sample_rate, channels) {
+        for (offset, duration) in audio_windows(part.duration, sample_rate, channels) {
+            let start = part.file_start + offset;
             if let Some(health) = nile.audio_health(part.asset, start, duration)? {
                 healths.push(health);
             }

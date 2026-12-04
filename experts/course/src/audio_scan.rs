@@ -37,12 +37,15 @@ pub fn scan_mic(
     let mut rms = 0_u32;
     let mut clipped = 0_u64;
     for part in &mic.parts {
-        let total = part.asset_info.duration.unwrap_or(part.duration);
+        if !part.asset_info.audio {
+            continue;
+        }
         let sample_rate = part.asset_info.sample_rate.unwrap_or(48_000);
         let channels = part.asset_info.channels.unwrap_or(1);
         let group_start = nle_core::secs_f64(&part.group_start);
         let file_start = nle_core::secs_f64(&part.file_start);
-        for (start, duration) in audio_windows(total, sample_rate, channels) {
+        for (offset, duration) in audio_windows(part.duration, sample_rate, channels) {
+            let start = part.file_start + offset;
             let levels = nile.audio_levels(part.asset, start, duration, window)?;
             let Some(levels) = levels else {
                 continue;
