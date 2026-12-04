@@ -28,6 +28,7 @@ pub(crate) struct MaterialsArgs {
     coverage: PathBuf,
     inventory: Option<PathBuf>,
     verify: Option<PathBuf>,
+    audio: Option<PathBuf>,
     evidence_prefix: Option<String>,
     generated_at: String,
 }
@@ -72,6 +73,7 @@ pub(crate) fn materials_args(args: &[String]) -> Result<MaterialsArgs, CourseErr
     let mut coverage = None;
     let mut inventory = None;
     let mut verify = None;
+    let mut audio = None;
     let mut evidence_prefix = None;
     let mut generated_at = "?".to_string();
     let mut index = 0;
@@ -82,6 +84,8 @@ pub(crate) fn materials_args(args: &[String]) -> Result<MaterialsArgs, CourseErr
             inventory = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--verify")? {
             verify = Some(PathBuf::from(value));
+        } else if let Some(value) = take(args, &mut index, "--audio")? {
+            audio = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--evidence-prefix")? {
             evidence_prefix = Some(value);
         } else if let Some(value) = take(args, &mut index, "--generated-at")? {
@@ -94,6 +98,7 @@ pub(crate) fn materials_args(args: &[String]) -> Result<MaterialsArgs, CourseErr
         coverage: coverage.ok_or_else(|| usage("materials needs --coverage FILE".into()))?,
         inventory,
         verify,
+        audio,
         evidence_prefix,
         generated_at,
     })
@@ -128,14 +133,29 @@ pub(crate) fn run_materials(args: &MaterialsArgs) -> Result<(), CourseError> {
         }
         None => std::collections::BTreeMap::new(),
     };
+    let audio: std::collections::BTreeMap<String, course_expert::CoverageAudio> = match &args.audio
+    {
+        Some(path) => read_audio_map(path)?,
+        None => std::collections::BTreeMap::new(),
+    };
     let markdown = course_expert::report::render_materials_doc(
         inventory.as_ref(),
         &items,
         &verify,
+        &audio,
         args.evidence_prefix.as_deref(),
         &args.generated_at,
     );
     print_json(&serde_json::json!({ "markdown": markdown }))
+}
+
+/// Accept a coverage/scan document with an `audio` map, or a bare one.
+fn read_audio_map(
+    path: &std::path::Path,
+) -> Result<std::collections::BTreeMap<String, course_expert::CoverageAudio>, CourseError> {
+    let value = read_json(path)?;
+    let map = value.get("audio").cloned().unwrap_or(value);
+    serde_json::from_value(map).map_err(|error| CourseError::json(path, error))
 }
 
 pub(crate) fn pickups_args(args: &[String]) -> Result<PickupsArgs, CourseError> {

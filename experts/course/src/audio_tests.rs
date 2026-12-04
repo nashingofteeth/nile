@@ -104,6 +104,30 @@ fn clean_clipping_is_ok() {
     assert!(verdict.note.contains("none inside a lesson take"));
 }
 
+#[test]
+fn coverage_audio_keeps_the_event_arrays_and_the_in_take_count() {
+    // clipgen's coverage block: `events` is the array (the verdict's count is
+    // dropped), `inTakes` stays a count and `inTakeEvents` carries the take.
+    let events = group_clip_events(&[100.0, 101.0, 200.0], 2.0);
+    let takes = [AudioTake {
+        item: Some("skills.template".into()),
+        title: Some("Template".into()),
+        start: 95.0,
+        end: 110.0,
+    }];
+    let in_takes = clip_events_in_takes(&events, &takes, 1.0);
+    let block = coverage_audio(&events, &in_takes);
+    assert_eq!(block.verdict, "check");
+    assert_eq!(block.seconds, 3);
+    assert_eq!(block.in_takes, 1);
+    assert_eq!(block.events, events);
+    assert_eq!(block.in_take_events, in_takes);
+    let json = serde_json::to_value(&block).unwrap();
+    assert!(json["events"].is_array());
+    assert_eq!(json["inTakes"], 1);
+    assert_eq!(json["inTakeEvents"].as_array().unwrap().len(), 1);
+}
+
 fn burst_signal(n: usize, seed: u64) -> Vec<f64> {
     let mut state = seed;
     (0..n)

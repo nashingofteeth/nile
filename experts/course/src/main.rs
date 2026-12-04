@@ -12,7 +12,8 @@ mod verify_commands;
 use std::path::{Path, PathBuf};
 
 use audio_commands::{
-    AudioArgs, AudioScanArgs, audio_args, audio_scan_args, run_audio, run_audio_scan,
+    AudioArgs, AudioCoverageArgs, AudioScanArgs, audio_args, audio_coverage_args, audio_scan_args,
+    run_audio, run_audio_coverage, run_audio_scan,
 };
 use commands::{
     ClassifyMapArgs, MaterialsArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyPlanArgs,
@@ -49,12 +50,14 @@ usage:
   course verify-score --frames FILE [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N]
   course [--project DIR] audio-scan --shoot NAME [--coverage FILE] [--window N]
   course audio-verify --seconds FILE [--takes FILE | --coverage FILE --shoot NAME] [--mean-db N] [--max-db N] [--silent-seconds N] [--duration N]
+  course audio-coverage --coverage FILE --verify FILE
+  course audio-coverage --shoot NAME --seconds FILE [--takes FILE | --coverage FILE]
   course verify --nile-project FILE --inventory FILE --coverage FILE --out DIR [--verify FILE] [--force] [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--timeout N]
   course verify-cv --frames-dir DIR [--cam N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--sheet FILE] [--timeout N]
   course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]
   course pickups --coverage FILE [--evidence-prefix TEXT]
   course pickup-list --coverage FILE [--evidence-prefix TEXT]
-  course materials --coverage FILE [--inventory FILE] [--verify FILE] [--evidence-prefix TEXT] [--generated-at TEXT]
+  course materials --coverage FILE [--inventory FILE] [--verify FILE] [--audio FILE] [--evidence-prefix TEXT] [--generated-at TEXT]
   course steps-run --coverage FILE --transcript FILE [--note FILE] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--max-chars N] [--dry-run] [--no-cache]
   course map --shoot NAME --transcript FILE [--note FILE] [--duration N] [--max-chars N] [--overlap N] [--cap N] [--signal-cap N] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--dry-run] [--no-cache]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
@@ -79,6 +82,7 @@ enum Command {
     VerifyCv(VerifyCvArgs),
     Verify(VerifyArgs),
     AudioVerify(AudioArgs),
+    AudioCoverage(AudioCoverageArgs),
     AudioScan(AudioScanArgs),
     Note(NoteArgs),
     Pickups(PickupsArgs),
@@ -222,6 +226,10 @@ fn run() -> Result<(), CourseError> {
         run_audio(args)?;
         return Ok(());
     }
+    if let Command::AudioCoverage(args) = &parsed.command {
+        run_audio_coverage(args)?;
+        return Ok(());
+    }
     if let Command::Note(args) = &parsed.command {
         run_note(args)?;
         return Ok(());
@@ -272,7 +280,8 @@ fn run() -> Result<(), CourseError> {
         | Command::VerifyScore(_)
         | Command::VerifyCv(_)
         | Command::Verify(_)
-        | Command::AudioVerify(_) => {
+        | Command::AudioVerify(_)
+        | Command::AudioCoverage(_) => {
             unreachable!("project-free commands return before connecting")
         }
         Command::AudioScan(args) => {
@@ -334,6 +343,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "verify-cv" => Command::VerifyCv(verify_cv_args(&words[1..])?),
         "verify" => Command::Verify(verify_args(&words[1..])?),
         "audio-verify" => Command::AudioVerify(audio_args(&words[1..])?),
+        "audio-coverage" => Command::AudioCoverage(audio_coverage_args(&words[1..])?),
         "audio-scan" => Command::AudioScan(audio_scan_args(&words[1..])?),
         "note" => Command::Note(note_args(&words[1..])?),
         "pickups" => Command::Pickups(pickups_args(&words[1..])?),

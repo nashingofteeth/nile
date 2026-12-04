@@ -22,6 +22,7 @@ Covered:
   * coverage classification replayed from the reference hits, signals, step
     evidence and visuals
   * per-shoot audio clipping verdicts from verify.json
+  * the materials mic cells and clipping summary rendered from that map
 
 Intentional differences:
   * The model map/steps passes are not replayed: their prompt-hash caches are
@@ -349,6 +350,87 @@ def audio(binary: Path, analysis: Path, clipgen: Path, tmp: Path) -> None:
     print("course-parity: audio clipping matches")
 
 
+def audio_lines(markdown: str) -> tuple[list[str], str | None]:
+    """Pull the mic column and the clipping summary from a materials report."""
+    mic: list[str] = []
+    summary = None
+    for line in markdown.splitlines():
+        if line.startswith("| S"):
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) >= 4:
+                mic.append(cells[3])
+        elif line.startswith("- MIC 1 clips"):
+            summary = line
+    return mic, summary
+
+
+def materials_audio(binary: Path, analysis: Path, tmp: Path) -> None:
+    """Render the reference report with the reference audio and compare the mic lines."""
+    coverage = analysis / "coverage.json"
+    verify = analysis / "verify.json"
+    audio_file = tmp / "audio.json"
+    audio_file.write_text(
+        run(
+            [
+                str(binary),
+                "audio-coverage",
+                "--coverage",
+                str(coverage),
+                "--verify",
+                str(verify),
+            ]
+        ).stdout,
+        encoding="utf-8",
+    )
+
+    reference = load(analysis / "inventory.json")
+    shoots = []
+    for key, shoot in (reference.get("shoots") or {}).items():
+        duration = shoot.get("mediaDuration", 0)
+        shoots.append(
+            {
+                "shoot": key,
+                "cameras": [
+                    {
+                        "number": 1,
+                        "duration": f"{round(float(duration) * 1000)}/1000",
+                        "liveness": "live",
+                    }
+                ]
+                if shoot.get("isos")
+                else [],
+                "mics": [{"number": 1}],
+                "sync": {"aligned": True},
+            }
+        )
+    inventory = tmp / "inventory.json"
+    inventory.write_text(json.dumps({"shoots": shoots}), encoding="utf-8")
+
+    materials = json.loads(
+        run(
+            [
+                str(binary),
+                "materials",
+                "--coverage",
+                str(coverage),
+                "--inventory",
+                str(inventory),
+                "--verify",
+                str(verify),
+                "--audio",
+                str(audio_file),
+                "--generated-at",
+                "reference",
+            ]
+        ).stdout
+    )["markdown"]
+    actual = audio_lines(materials)
+    expected = audio_lines(read_text(analysis / "COURSE-MATERIALS.md"))
+    if actual != expected:
+        fail(f"materials audio differs: {actual} != {expected}")
+    print("course-parity: materials audio matches")
+
+
 def main() -> None:
     global ALLOW_SKIP, BUILD
     SKIPPED.clear()
@@ -404,6 +486,7 @@ def main() -> None:
         pickup_list(binary, analysis)
         coverage_replay(binary, analysis, Path(note), tmp)
         audio(binary, analysis, clipgen, tmp)
+        materials_audio(binary, analysis, tmp)
     if SKIPPED:
         sys.stdout.flush()
         print(f"course-parity: partial; skipped {', '.join(SKIPPED)}", file=sys.stderr)
