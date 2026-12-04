@@ -19,14 +19,22 @@ Environment:
   COURSE_WINDOW      sampling window start in seconds (default 50)
   COURSE_PYTHON      CV interpreter (default python3)
   COURSE_FACE_MODEL  explicit YuNet ONNX model; a bad path fails the run
-  NILE_BIN           nile binary (default target/debug/nile, built on demand)
-  NILE_COURSE_BIN    course binary (default target/debug/course, built on demand)
+  COURSE_FACE_CAM    face camera (default 1)
+  COURSE_WORK_CAMS   two work cameras (default 2,3)
+  COURSE_MIN_FACE_SHARE  required CAM face share when checking (default 0.5)
+  COURSE_EXPECT_FACE set 1 to require a face without COURSE_FACE_MODEL
+  NILE_BIN           nile binary (default target/debug/nile; overrides used as-is)
+  NILE_COURSE_BIN    course binary (default target/debug/course; overrides used as-is)
+
+The script runs `cargo build -q -p nile -p course-expert` before the check
+unless `--no-build` is passed, so a stale `target/debug` cannot mask a
+change. `--no-build` reuses the binaries as-is. `--rebuild` recreates the QA
+project after a home/media/nesting/marker safety check (the media is
+referenced, never copied).
 
 Missing shoot media, camera files, ffmpeg or the sidecar exits 2
 (`--allow-skip` exits 0); a bad explicit `COURSE_PYTHON`, `NILE_BIN`,
-`NILE_COURSE_BIN` or `COURSE_FACE_MODEL` fails (exit 1). `--rebuild`
-recreates the QA project after a home/media/ancestry safety check (the media
-is referenced, never copied). `--no-build` reuses `target/debug` as-is.
+`NILE_COURSE_BIN` or `COURSE_FACE_MODEL`, or a build failure, fails (exit 1).
 """
 from __future__ import annotations
 
@@ -38,6 +46,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+MARKER = ".course-real-media.json"
 
 
 def fail(message: str) -> None:
@@ -100,6 +110,11 @@ def ensure_project(
     project: Path, media: Path, shoot: str, nile: Path, cams: dict[int, Path]
 ) -> None:
     project.parent.mkdir(parents=True, exist_ok=True)
+    marker = project.parent / MARKER
+    write_marker = lambda: marker.write_text(
+        json.dumps({"media": str(media.resolve()), "shoot": shoot}),
+        encoding="utf-8",
+    )
     if project.is_file():
         groups = run([str(nile), "group", "ls", "-p", str(project)]).stdout
         expected = [
@@ -108,6 +123,7 @@ def ensure_project(
             if (media / "Audio Source Files" / f"{media.name} CAM {cam} 01.wav").is_file()
         ]
         if any(f"{shoot}/CAM {cam}" in groups for cam in expected):
+            write_marker()
             return
         fail(
             f"{project} has no {shoot}/CAM groups; rerun with --rebuild"
@@ -138,6 +154,7 @@ def ensure_project(
         imported += 1
     if imported == 0:
         fail("no camera had a matching audio source; is this a shoot directory?")
+    write_marker()
 
 
 def safe_rebuild(qa: Path, media: Path) -> None:
@@ -153,12 +170,22 @@ def safe_rebuild(qa: Path, media: Path) -> None:
         or resolved == Path("/")
         or resolved == media_resolved
         or resolved in media_resolved.parents
+        or media_resolved in resolved.parents
     ):
         fail(
             f"refusing to remove {resolved}; set COURSE_QA_DIR to a dedicated directory"
         )
-    if not (resolved / "nile.json").is_file() and not (resolved / ".nile").is_dir():
+    marker = resolved / MARKER
+    if not marker.is_file():
         fail(f"refusing to remove {resolved}: not a course QA project")
+    try:
+        recorded = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        fail(f"refusing to remove {resolved}: unreadable marker ({error})")
+    if recorded.get("media") != str(media_resolved):
+        fail(f"refusing to remove {resolved}: marker is for another media directory")
+    if not (resolved / "nile.json").is_file() and not (resolved / ".nile").is_dir():
+        fail(f"refusing to remove {resolved}: no nile state")
     shutil.rmtree(resolved)
 
 
@@ -241,9 +268,7 @@ def main() -> None:
     if face_model is not None and not face_model.is_file():
         fail(f"COURSE_FACE_MODEL not found: {face_model}")
 
-    if not args.no_build and not (
-        os.environ.get("NILE_BIN") and os.environ.get("NILE_COURSE_BIN")
-    ):
+    if not args.no_build:
         # Always build: a stale target/debug binary would exercise old code.
         run(
             ["cargo", "build", "-q", "-p", "nile", "-p", "course-expert"],

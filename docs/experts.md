@@ -451,9 +451,12 @@ lifecycle.
   OpenCV-enabled `COURSE_PYTHON`) it also requires a face share of at least
   `COURSE_MIN_FACE_SHARE` (default 0.5) on `COURSE_FACE_CAM` (default 1) with
   `COURSE_WORK_CAMS` (default 2,3); without a model the face check is skipped.
-  `COURSE_QA_DIR` keeps the project, `--rebuild` recreates it (refusing home,
-  the media tree or a non-QA directory), and missing shoot media, camera
-  files, ffmpeg or the sidecar exits 2 unless `--allow-skip` is passed; a bad
+  `COURSE_QA_DIR` keeps the project; `--rebuild` recreates it only when the
+  directory carries this harness's marker and is not home, `/`, or inside or
+  above the media tree. It runs `cargo build -p nile -p course-expert` first
+  (or reuses the binaries with `--no-build`; explicit `NILE_BIN`/
+  `NILE_COURSE_BIN` are used as-is). Missing shoot media, camera files,
+  ffmpeg or the sidecar exits 2 unless `--allow-skip` is passed; a bad
   explicit Python/binary/model fails with exit 1. It runs by hand, not in
   `scripts/check.sh`.
 - The two-shoot fixture (`experts/course/tests/`) pins a mixed multi-part
