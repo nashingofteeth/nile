@@ -127,9 +127,17 @@ pub fn run_map(
         let hash = prompt_hash(&prompt);
         let path = cache_path(&options.cache, &options.shoot, hash);
         let mut from_cache = false;
-        let reply = if !options.no_cache
-            && let Some(entry) = read_cache(&path, hash)
-        {
+        let cached_entry = if options.no_cache {
+            None
+        } else {
+            read_cache(&path, hash).or_else(|| {
+                read_cache(
+                    &legacy_cache_path(&options.cache, &options.shoot, chunk.index, hash),
+                    hash,
+                )
+            })
+        };
+        let reply = if let Some(entry) = cached_entry {
             cached += 1;
             from_cache = true;
             MapReply {
@@ -152,6 +160,10 @@ pub fn run_map(
                     Ok(reply) => break reply,
                     Err(error) if attempt == 1 => {
                         let _ = error;
+                        let delay = miner.retry_delay();
+                        if !delay.is_zero() {
+                            std::thread::sleep(delay);
+                        }
                     }
                     Err(error) => {
                         errors.push(MapFailure {
@@ -167,6 +179,13 @@ pub fn run_map(
             }
         };
         if reply.answer.is_null() {
+            continue;
+        }
+        if !is_map_answer(&reply.answer) {
+            errors.push(MapFailure {
+                chunk: chunk.index,
+                error: "the mapping answer has no hits/signals".into(),
+            });
             continue;
         }
         if !from_cache && !options.no_cache {
@@ -215,6 +234,20 @@ pub fn run_map(
     })
 }
 
+fn legacy_cache_path(dir: &Path, key: &str, index: usize, hash: u64) -> PathBuf {
+    let safe: String = key
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    dir.join(safe).join(format!("{index}-{hash:016x}.json"))
+}
+
 pub(crate) fn cache_path(dir: &Path, key: &str, hash: u64) -> PathBuf {
     let safe: String = key
         .chars()
@@ -237,9 +270,14 @@ pub(crate) fn read_cache(path: &Path, hash: u64) -> Option<CacheEntry> {
 
 fn is_model_answer(value: &serde_json::Value) -> bool {
     value.is_object()
-        && ["hits", "signals", "steps"]
-            .iter()
-            .any(|key| value.get(key).is_some_and(serde_json::Value::is_array))
+}
+
+fn is_map_answer(value: &serde_json::Value) -> bool {
+    value.is_object()
+        && (value.get("hits").is_some_and(serde_json::Value::is_array)
+            || value
+                .get("signals")
+                .is_some_and(serde_json::Value::is_array))
 }
 
 pub(crate) fn write_cache(path: &Path, entry: &CacheEntry) -> Result<(), CourseError> {

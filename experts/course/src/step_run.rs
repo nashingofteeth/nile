@@ -78,8 +78,7 @@ pub fn run_steps(
     let mut prompts = 0;
     let mut chars = 0;
     let mut truncated = 0;
-    let mut calls = 0;
-    for item in items {
+    for (item_index, item) in items.iter().enumerate() {
         let steps = steps_for(item);
         let evidence = evidence.get(&item.id).cloned().unwrap_or_default();
         let excerpts = build_excerpts(
@@ -92,6 +91,7 @@ pub fn run_steps(
             },
         );
         if excerpts.text.is_empty() {
+            verdicts.insert(item.id.clone(), sanitize_steps(&[], &steps, segments));
             continue;
         }
         prompts += 1;
@@ -119,8 +119,7 @@ pub fn run_steps(
                 true,
             )
         } else {
-            let index = calls;
-            calls += 1;
+            let index = item_index;
             let title = format!("nile course steps {}", item.id);
             let mut attempt = 0;
             loop {
@@ -129,6 +128,10 @@ pub fn run_steps(
                     Ok(reply) => break (reply, false),
                     Err(error) if attempt == 1 => {
                         let _ = error;
+                        let delay = miner.retry_delay();
+                        if !delay.is_zero() {
+                            std::thread::sleep(delay);
+                        }
                     }
                     Err(error) => {
                         errors.push(StepFailure {
