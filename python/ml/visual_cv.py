@@ -67,22 +67,32 @@ def face_detector(model=None):
                 "--face-model needs OpenCV (cv2 is not installed)"
             ) from error
         return None
-    model = model or os.path.join(
+    default_model = os.path.join(
         os.path.dirname(os.path.abspath(__file__)),
         "models",
         "face_detection_yunet_2023mar.onnx",
     )
-    if explicit and not os.path.exists(model):
-        raise ValueError(f"face model not found: {model}")
-    if hasattr(cv2, "FaceDetectorYN") and os.path.exists(model):
+    model = model or default_model
+    if explicit:
+        if not os.path.exists(model):
+            raise ValueError(f"face model not found: {model}")
+        if not hasattr(cv2, "FaceDetectorYN"):
+            raise ValueError("--face-model needs OpenCV's FaceDetectorYN")
         try:
             detector = cv2.FaceDetectorYN.create(
                 model, "", (320, 320), score_threshold=0.6
             )
             return ("yunet", detector)
         except Exception as error:
-            if explicit:
-                raise ValueError(f"face model failed to load: {error}") from error
+            raise ValueError(f"face model failed to load: {error}") from error
+    if hasattr(cv2, "FaceDetectorYN") and os.path.exists(model):
+        try:
+            detector = cv2.FaceDetectorYN.create(
+                model, "", (320, 320), score_threshold=0.6
+            )
+            return ("yunet", detector)
+        except Exception:
+            pass
     if hasattr(cv2, "CascadeClassifier"):
         try:
             cascade = cv2.CascadeClassifier(
@@ -92,8 +102,6 @@ def face_detector(model=None):
                 return ("haar", cascade)
         except Exception:
             pass
-    if explicit:
-        raise ValueError("--face-model needs OpenCV's FaceDetectorYN")
     return None
 
 
@@ -182,6 +190,8 @@ def main():
     parser.add_argument("--faces", action="store_true")
     parser.add_argument("--face-model")
     args = parser.parse_args()
+    if args.face_model and not args.faces:
+        parser.error("--face-model needs --faces")
 
     detector = face_detector(args.face_model) if args.faces else None
     faces_available = detector is not None if args.faces else None

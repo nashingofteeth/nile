@@ -147,18 +147,21 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
 /// The script and model hashes change when their bytes change, so editing the
 /// detector invalidates cached visuals even at the same path.
 fn verify_cache_key(args: &VerifyArgs) -> String {
-    let model_path = args
-        .cv
-        .face_model
-        .as_ref()
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|| "none".into());
-    let model_hash = args
-        .cv
-        .face_model
-        .as_ref()
-        .map(|path| file_hash(path))
-        .unwrap_or_else(|| "none".into());
+    let (model_path, model_hash) = match &args.cv.face_model {
+        Some(path) => (path.display().to_string(), file_hash(path)),
+        None => {
+            // The sidecar auto-discovers this beside itself; hash it too so a
+            // bundled model appearing later invalidates the cache.
+            let default = args
+                .cv
+                .script
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join("models")
+                .join("face_detection_yunet_2023mar.onnx");
+            (default.display().to_string(), file_hash(&default))
+        }
+    };
     format!(
         "pad={}|fps={}|{}x{}|face={}|work={},{}|luma={}|motion={}|python={}|script={}={}|model={}={}",
         args.pad,
@@ -312,6 +315,23 @@ mod tests {
         assert_ne!(
             third, without,
             "selecting a model must invalidate the cache"
+        );
+        let default_model = dir
+            .path()
+            .join("models")
+            .join("face_detection_yunet_2023mar.onnx");
+        std::fs::create_dir_all(default_model.parent().expect("models")).expect("models dir");
+        std::fs::write(&default_model, b"default-1").expect("default model");
+        let bundled = verify_cache_key(&args(&script, None));
+        assert_ne!(
+            without, bundled,
+            "an auto-discovered model must invalidate the cache"
+        );
+        std::fs::write(&default_model, b"default-2").expect("default model");
+        assert_ne!(
+            bundled,
+            verify_cache_key(&args(&script, None)),
+            "changing the auto-discovered model must invalidate the cache"
         );
     }
 
