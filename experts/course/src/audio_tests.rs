@@ -1,0 +1,137 @@
+use super::*;
+
+#[test]
+fn digital_silence_is_dead() {
+    assert_eq!(
+        audio_verdict(
+            Some(-90.3),
+            Some(-90.3),
+            0.0,
+            Some(300.0),
+            AudioThresholds::default()
+        )
+        .verdict,
+        "dead"
+    );
+}
+
+#[test]
+fn peaks_at_full_scale_are_clipping_risk() {
+    let verdict = audio_verdict(
+        Some(-41.6),
+        Some(0.0),
+        0.0,
+        Some(300.0),
+        AudioThresholds::default(),
+    );
+    assert_eq!(verdict.verdict, "check");
+    assert!(verdict.flags.join(" ").contains("clipping"));
+}
+
+#[test]
+fn mostly_silent_tracks_are_dead_even_with_a_stray_peak() {
+    assert_eq!(
+        audio_verdict(
+            Some(-70.0),
+            Some(-3.0),
+            950.0,
+            Some(1000.0),
+            AudioThresholds::default()
+        )
+        .verdict,
+        "dead"
+    );
+}
+
+#[test]
+fn a_healthy_track_is_ok() {
+    let verdict = audio_verdict(
+        Some(-29.0),
+        Some(-1.9),
+        0.0,
+        Some(4719.0),
+        AudioThresholds::default(),
+    );
+    assert_eq!(verdict.verdict, "ok");
+    assert!(verdict.flags.is_empty());
+}
+
+#[test]
+fn clipped_seconds_group_across_small_gaps() {
+    let events = group_clip_events(&[1.2, 2.9, 3.0, 8.0, 9.0], 2.0);
+    assert_eq!(
+        events,
+        [
+            ClipEvent {
+                start: 1.0,
+                end: 4.0,
+                seconds: 3
+            },
+            ClipEvent {
+                start: 8.0,
+                end: 10.0,
+                seconds: 2
+            }
+        ]
+    );
+}
+
+#[test]
+fn events_inside_takes_are_marked_and_summarized() {
+    let events = group_clip_events(&[100.0, 101.0, 200.0], 2.0);
+    let takes = [AudioTake {
+        item: Some("skills.template".into()),
+        title: Some("Template".into()),
+        start: 95.0,
+        end: 110.0,
+    }];
+    let in_takes = clip_events_in_takes(&events, &takes, 1.0);
+    assert_eq!(in_takes.len(), 1);
+    assert_eq!(in_takes[0].take.item.as_deref(), Some("skills.template"));
+    let verdict = clip_verdict(&events, &in_takes);
+    assert_eq!(verdict.verdict, "check");
+    assert_eq!(verdict.seconds, 3);
+    assert_eq!(verdict.events, 2);
+    assert_eq!(verdict.in_takes, 1);
+    assert!(verdict.note.contains("inside a lesson take"));
+}
+
+#[test]
+fn clean_clipping_is_ok() {
+    let events = group_clip_events(&[100.0], 2.0);
+    let verdict = clip_verdict(&events, &[]);
+    assert_eq!(verdict.verdict, "ok");
+    assert!(verdict.note.contains("none inside a lesson take"));
+}
+
+fn burst_signal(n: usize, seed: u64) -> Vec<f64> {
+    let mut state = seed;
+    (0..n)
+        .map(|index| {
+            state = (state * 1_103_515_245 + 12_345) & 0x7fff_ffff;
+            let noise = (state as f64 / 0x7fff_ffff as f64 - 0.5) * 0.2;
+            let burst = if index % 400 < 120 {
+                (index as f64 * 0.31).sin() + (index as f64 * 0.07).sin()
+            } else {
+                0.0
+            };
+            burst + noise
+        })
+        .collect()
+}
+
+#[test]
+fn best_lag_recovers_a_positive_delay() {
+    let a = audio_envelope(&burst_signal(4000, 7), 5);
+    let b = audio_envelope(&burst_signal(4000, 11), 5);
+    let lag = best_audio_lag(&a, &b, 200, 0.2);
+    assert!(lag.lag.abs() <= 2, "{lag:?}");
+    assert!(lag.confident, "{lag:?}");
+}
+
+#[test]
+fn a_short_signal_is_not_confident() {
+    let lag = best_audio_lag(&[0.0; 20], &[0.0; 20], 10, 0.2);
+    assert!(!lag.confident);
+    assert_eq!(lag.corr, 0.0);
+}
