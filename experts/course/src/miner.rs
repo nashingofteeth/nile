@@ -117,7 +117,7 @@ impl Miner for FixtureMiner {
         let reply = self.replies.get(chunk).cloned().ok_or_else(|| {
             CourseError::Mining(format!("fixture has no answer for chunk {}", chunk + 1))
         })?;
-        if !is_mapping_answer(&reply) {
+        if !is_model_answer(&reply) {
             return Err(CourseError::Mining(format!(
                 "fixture answer for chunk {} is not a mapping object",
                 chunk + 1
@@ -276,15 +276,15 @@ pub(crate) fn parse_answer(text: &str) -> Result<Value, CourseError> {
             .into_iter::<Value>()
             .next();
         match parsed {
-            Some(Ok(value)) if is_mapping_answer(&value) => return Ok(value),
+            Some(Ok(value)) if is_model_answer(&value) => return Ok(value),
             Some(Ok(value)) if value.is_array() => {
                 return Err(CourseError::Mining(
-                    "the mapping answer is array-wrapped, expected an object".into(),
+                    "the model answer is array-wrapped, expected an object".into(),
                 ));
             }
             Some(Ok(_)) => {
                 return Err(CourseError::Mining(
-                    "the mapping answer is not an object with hits/signals".into(),
+                    "the model answer is not an object with hits/signals/steps".into(),
                 ));
             }
             Some(Err(_)) => offset = start + character.len_utf8(),
@@ -294,10 +294,11 @@ pub(crate) fn parse_answer(text: &str) -> Result<Value, CourseError> {
     Err(CourseError::Mining("no JSON object in the response".into()))
 }
 
-fn is_mapping_answer(value: &Value) -> bool {
+fn is_model_answer(value: &Value) -> bool {
     value.is_object()
-        && (value.get("hits").is_some_and(Value::is_array)
-            || value.get("signals").is_some_and(Value::is_array))
+        && ["hits", "signals", "steps"]
+            .iter()
+            .any(|key| value.get(key).is_some_and(Value::is_array))
 }
 
 fn tail(text: &str) -> String {
