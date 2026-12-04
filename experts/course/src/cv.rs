@@ -19,6 +19,8 @@ pub struct CvOptions {
     pub script: PathBuf,
     /// Fallback camera for `nile frames` names (`frame_0001.ppm`).
     pub cam: Option<i64>,
+    /// Optional face model for the sidecar's detector.
+    pub face_model: Option<PathBuf>,
     /// Deadline for the sidecar.
     pub timeout: Duration,
 }
@@ -29,6 +31,7 @@ impl Default for CvOptions {
             python: PathBuf::from("python3"),
             script: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../python/ml/visual_cv.py"),
             cam: None,
+            face_model: None,
             timeout: Duration::from_secs(900),
         }
     }
@@ -51,6 +54,9 @@ pub fn run_cv(
     if let Some(cam) = options.cam {
         command.arg("--cam").arg(cam.to_string());
     }
+    if let Some(model) = &options.face_model {
+        command.arg("--face-model").arg(model);
+    }
     if let Some(sheet) = sheet {
         command.arg("--sheet").arg(sheet);
     }
@@ -67,7 +73,15 @@ pub fn run_cv(
         .get("frames")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| CourseError::Mining("visual_cv did not return frame rows".into()))?;
-    Ok(rows.iter().filter_map(FrameSample::from_json).collect())
+    let faces_available = value
+        .get("facesAvailable")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    let mut frames: Vec<FrameSample> = rows.iter().filter_map(FrameSample::from_json).collect();
+    for frame in &mut frames {
+        frame.faces_available = Some(faces_available);
+    }
+    Ok(frames)
 }
 
 fn run_with_timeout(

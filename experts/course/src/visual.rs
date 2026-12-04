@@ -17,6 +17,7 @@ pub const MOTION_MIN: f64 = 50_000.0;
 
 /// One sampled frame's metrics.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FrameSample {
     /// Camera number (1 = face).
     #[serde(default)]
@@ -30,6 +31,9 @@ pub struct FrameSample {
     /// Optical-flow activity; `null`/missing means no predecessor flow.
     #[serde(default)]
     pub activity: Option<Activity>,
+    /// Whether the sidecar could run a face detector (`None` = not reported).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faces_available: Option<bool>,
 }
 
 impl FrameSample {
@@ -73,6 +77,10 @@ impl FrameSample {
                 .filter(|luma| luma.is_finite()),
             faces,
             activity,
+            faces_available: object
+                .get("facesAvailable")
+                .or_else(|| object.get("faces_available"))
+                .and_then(serde_json::Value::as_bool),
         })
     }
 }
@@ -140,12 +148,20 @@ pub struct EvidenceScore {
     pub motion_share: f64,
     /// Share of black frames across all cams.
     pub black_share: f64,
-    /// Share of face-cam frames with a face.
-    pub face_share: f64,
+    /// Share of face-cam frames with a face (`None` = detector unavailable).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face_share: Option<f64>,
+    /// Whether a face detector was available (`false` = the share is unknown).
+    #[serde(default = "faces_available_default")]
+    pub faces_available: bool,
     /// Per-camera counts.
     pub cams: BTreeMap<String, CamScore>,
     /// Human notes.
     pub notes: Vec<String>,
+}
+
+fn faces_available_default() -> bool {
+    true
 }
 
 /// Scoring options.
@@ -184,11 +200,17 @@ pub fn score_evidence(frames: &[FrameSample], options: ScoreOptions) -> Evidence
             live_share: 0.0,
             motion_share: 0.0,
             black_share: 0.0,
-            face_share: 0.0,
+            face_share: None,
+            faces_available: true,
             cams: BTreeMap::new(),
             notes: vec!["no frames sampled".into()],
         };
     }
+    // The sidecar sets the flag on every row; a custom sidecar that does not
+    // report it keeps the old "faces were checked" reading.
+    let faces_available = !rows
+        .iter()
+        .any(|frame| frame.faces_available == Some(false));
     let is_black = |frame: &FrameSample| {
         !frame
             .luma
@@ -264,10 +286,12 @@ pub fn score_evidence(frames: &[FrameSample], options: ScoreOptions) -> Evidence
         work.iter().filter(|frame| !is_black(frame)).count() as f64 / work.len() as f64
     };
     let black_share = black as f64 / rows.len() as f64;
-    let face_share = if face.is_empty() {
-        0.0
+    let face_share = if !faces_available {
+        None
+    } else if face.is_empty() {
+        Some(0.0)
     } else {
-        faces as f64 / face.len() as f64
+        Some(faces as f64 / face.len() as f64)
     };
     let verdict = if black_share > 0.9 || (!work.is_empty() && live_share < 0.5) {
         VisualVerdict::Unusable
@@ -286,7 +310,9 @@ pub fn score_evidence(frames: &[FrameSample], options: ScoreOptions) -> Evidence
             work_flow.len()
         ));
     }
-    if !face.is_empty() {
+    if !faces_available {
+        notes.push("face detection unavailable (install OpenCV or pass --face-model)".into());
+    } else if !face.is_empty() {
         notes.push(format!(
             "face on CAM{} in {}/{} frame(s)",
             options.face_cam,
@@ -307,7 +333,8 @@ pub fn score_evidence(frames: &[FrameSample], options: ScoreOptions) -> Evidence
         live_share: round3(live_share),
         motion_share: round3(motion_share),
         black_share: round3(black_share),
-        face_share: round3(face_share),
+        face_share: face_share.map(round3),
+        faces_available,
         cams: by_cam,
         notes,
     }

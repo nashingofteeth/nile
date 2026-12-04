@@ -357,24 +357,30 @@ lifecycle.
 - `course verify --nile-project FILE --inventory FILE --coverage FILE --out DIR
   [--verify FILE] [--force] [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N]
   [--face-cam N] [--work-cams C1,C2] [--min-luma N] [--motion-min N]
-  [--python BIN] [--script FILE] [--timeout N]` chooses each item's windows,
-  extracts them through `nile frames`, scores them with `visual_cv.py`, writes
-  PPM evidence and a contact sheet under `--out`, and applies the visual result
-  to coverage. It prints updated items/counts plus a `verify` document and
-  per-item errors. Reuse the full output (or its `verify` map) with `--verify`
-  when the window signature and sampling/score options match; the output's
-  `cached` count says how many items were reused. `--force` re-extracts.
-  Missing cameras are skipped.
+  [--python BIN] [--script FILE] [--face-model FILE] [--timeout N]` chooses
+  each item's windows, extracts them through `nile frames`, scores them with
+  `visual_cv.py`, writes PPM evidence and a contact sheet under `--out`, and
+  applies the visual result to coverage. It prints updated items/counts plus a
+  `verify` document and per-item errors. Reuse the full output (or its
+  `verify` map) with `--verify` when the window signature and sampling/score
+  options match; the output's `cached` count says how many items were reused.
+  `--force` re-extracts. Missing cameras are skipped. The sidecar uses YuNet
+  when `--face-model` names the ONNX model (or `python/ml/models/
+  face_detection_yunet_2023mar.onnx` exists), else Haar when OpenCV exposes
+  `CascadeClassifier`, else reports `facesAvailable: false` and a "face
+  detection unavailable" note instead of claiming zero faces. An explicit `--face-model` must exist and
+  needs a detector backend; a bad path fails the CV call (a per-item error in
+  `course verify`, a non-zero exit in `verify-cv`).
 - `course verify-cv --frames-dir DIR [--cam N] [--python BIN] [--script FILE]
-  [--sheet FILE] [--timeout N]` runs the Python visual sidecar over `nile
-  frames` PPMs and prints the frame rows plus the visual score; `--sheet`
-  writes a PPM contact sheet. The bytes after `maxval` must be exactly the
-  raster; extra bytes are rejected rather than guessed. Use `--cam` for
-  `frame_NNNN.ppm` names whose
-  camera is not in the filename; `--face-cam`/`--work-cams`/`--min-luma`/
-  `--motion-min` set the score, and `--timeout` bounds the call. Empty evidence
-  scores `unknown` unless a sheet was requested, which fails. It runs without a
-  project.
+  [--face-model FILE] [--sheet FILE] [--timeout N]` runs the Python visual
+  sidecar over `nile frames` PPMs and prints the frame rows plus the visual
+  score; `--sheet` writes a PPM contact sheet. The bytes after `maxval` must be
+  exactly the raster; extra bytes are rejected rather than guessed. Use
+  `--cam` for `frame_NNNN.ppm` names whose camera is not in the filename;
+  `--face-cam`/`--work-cams`/`--min-luma`/`--motion-min` set the score,
+  `--face-model` selects the face detector, and `--timeout` bounds the call.
+  Empty evidence scores `unknown` unless a sheet was requested, which fails.
+  It runs without a project.
 - `course [--project DIR] audio-scan --shoot NAME [--coverage FILE]
   [--window N]` samples the shoot's primary mic through `analysis.audio`,
   maps clipped windows from file time to shoot time, and reports clipped

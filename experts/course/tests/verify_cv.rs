@@ -250,3 +250,81 @@ fn a_bad_script_is_a_typed_error() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("visual_cv"));
 }
+
+#[test]
+fn a_fake_sidecar_reports_unavailable_faces_and_receives_the_model() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let script = dir.path().join("fake_cv.py");
+    std::fs::write(
+        &script,
+        r#"
+import json
+import sys
+has_model = "--face-model" in sys.argv
+frame = lambda cam, faces: {
+    "file": f"cam{cam}_0.ppm",
+    "cam": cam,
+    "luma": 70.0,
+    "activity": None if cam == 1 else {"mag": 1_000_000.0},
+    "faces": faces,
+}
+print(json.dumps({
+    "frames": [frame(1, [{"x": 0.5}] if has_model else []), frame(2, [])],
+    "facesAvailable": has_model,
+    "faceBackend": "fake" if has_model else None,
+}))
+"#,
+    )
+    .expect("fake sidecar");
+    let frames = dir.path().join("frames");
+    std::fs::create_dir(&frames).expect("frames");
+    ppm(&frames.join("cam1_0.ppm"), 128);
+    let run = |extra: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_course"));
+        command.args([
+            "verify-cv",
+            "--frames-dir",
+            frames.to_str().expect("utf-8"),
+            "--python",
+            "python3",
+            "--script",
+            script.to_str().expect("utf-8"),
+        ]);
+        command
+            .args(extra)
+            .output()
+            .expect("spawn course verify-cv")
+    };
+    let without = run(&[]);
+    assert!(
+        without.status.success(),
+        "{}",
+        String::from_utf8_lossy(&without.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&without.stdout).expect("json");
+    assert_eq!(report["score"]["facesAvailable"], false);
+    assert!(
+        report["score"].get("faceShare").is_none() || report["score"]["faceShare"].is_null(),
+        "{report}"
+    );
+    assert!(
+        report["score"]["notes"]
+            .as_array()
+            .expect("notes")
+            .iter()
+            .any(|note| note
+                .as_str()
+                .is_some_and(|n| n.contains("face detection unavailable"))),
+        "{report}"
+    );
+    assert!(report["frames"][0]["faces"].is_array(), "{report}");
+    let with = run(&["--face-model", "/tmp/fake-model.onnx"]);
+    assert!(
+        with.status.success(),
+        "{}",
+        String::from_utf8_lossy(&with.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&with.stdout).expect("json");
+    assert_eq!(report["score"]["facesAvailable"], true);
+    assert_eq!(report["score"]["faceShare"], 1.0);
+}

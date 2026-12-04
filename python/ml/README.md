@@ -11,7 +11,11 @@ Bring these over from the clipgen/course reference as needed:
 - Frame CV (faces, MAR, luma/motion/activity/vivid) -> `analysis.run` external
   product; `nile frames` provides PPM evidence/contact sheets.
   `visual_cv.py` is the course verifier's sparse sidecar: luma and temporal
-  motion with the stdlib, optional OpenCV face boxes, and a PPM contact sheet.
+  motion with the stdlib, optional OpenCV face boxes (YuNet when
+  `--face-model` names an ONNX model, else Haar when OpenCV exposes
+  `CascadeClassifier`), and a PPM contact sheet. It reports
+  `facesAvailable: false` rather than zero faces when no detector backend is
+  installed.
 - Audio liveness/clipping -> `analysis.audio` external product or levels.
 
 Rules:
