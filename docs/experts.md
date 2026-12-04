@@ -208,9 +208,19 @@ picker only when no selection exists or `--no-selection` is passed.
   with only composites fails `NoSelectionCandidate`. `--selection PATH` reads a non-default
   selection; `--no-selection` forces the deterministic picker, whose
   `--max-gap`/`--max-span`/`--padding` flags say "fallback only".
+- `scripts/clip-parity.py` builds a Carnation project (programme clip, CAM
+  groups and a PRG group so the programme is an eligible angle), seeds the
+  reference transcript, converts clipgen's `selection.json` to the Rust
+  selection schema, runs `clipgen plan --selection … --angles`, and asserts
+  the chosen candidate's asset/start/end and source scope against the
+  reference clip's `approved_window` (`CLIP_MEDIA`, `CLIP_QA_DIR`,
+  `CLIP_FPS`, `NILE_BIN`, `CLIPGEN_BIN`). Angle spans and crop windows are
+  reported, not asserted: the Rust planner is the deterministic
+  alternate-by-asset slice. Missing media exits 2 unless `--allow-skip`;
+  `--rebuild` recreates the QA project after the same marker/home/media guard.
 
-CV, visual angle quality and the correction/re-render loop are the next clip
-slices.
+The candidate/scope is pinned by `scripts/clip-parity.py`; CV, visual angle
+quality and the correction/re-render loop remain the next clip slices.
 
 ## Clip feedback cases
 

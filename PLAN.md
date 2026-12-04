@@ -30,8 +30,9 @@ classification; audio clipping is folded into the coverage block and the
 materials mic column/summary; the visual sidecar uses YuNet/Haar faces and
 reports when no detector is installed, verified on the Berry example shoot by
 `scripts/course-real-media.py` (project setup, one sampled window, live/face
-assertions). Correction/re-render loops remain; live model map/step parity,
-clip parity and full clip/course ports remain.
+assertions); the Carnation candidate/scope is pinned by
+`scripts/clip-parity.py`. Visual angle parity, correction/re-render loops,
+live model map/step parity and full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
