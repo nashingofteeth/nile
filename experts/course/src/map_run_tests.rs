@@ -135,6 +135,25 @@ fn no_cache_leaves_the_cache_untouched() {
 }
 
 #[test]
+fn an_invalid_fixture_answer_does_not_shift_later_replies() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = fixture(
+        dir.path(),
+        r#"[{"answer":null},{"answer":{"hits":[{"item":"tools.felt-types","start":0,"end":10,"quote":"wool felt","kind":"demo","confidence":0.9}],"signals":[]}}]"#,
+    );
+    let mut miner = FixtureMiner::load(&path).expect("miner");
+    let outcome = run_map(
+        &catalog(),
+        &transcript(),
+        &options(&dir.path().join("cache")),
+        &mut miner,
+    )
+    .expect("map");
+    assert_eq!(outcome.errors.len(), 1);
+    assert!(outcome.hits.is_empty(), "{:?}", outcome.hits);
+}
+
+#[test]
 fn a_null_fixture_answer_is_a_visible_chunk_error() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = fixture(dir.path(), r#"[{"answer":null}]"#);
