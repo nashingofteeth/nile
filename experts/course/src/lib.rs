@@ -35,9 +35,9 @@ pub mod verify_run;
 pub mod visual;
 
 pub use audio::{
-    AudioLag, AudioTake, AudioThresholds, AudioVerdict, ClipEvent, ClipVerdict, InTakeEvent,
-    audio_envelope, audio_verdict, best_audio_lag, clip_events_in_takes, clip_verdict,
-    group_clip_events,
+    AudioLag, AudioTake, AudioThresholds, AudioVerdict, ClipEvent, ClipVerdict, CoverageAudio,
+    InTakeEvent, audio_envelope, audio_verdict, best_audio_lag, clip_events_in_takes, clip_verdict,
+    coverage_audio, group_clip_events,
 };
 pub use audio_scan::{ScannedAudio, scan_mic};
 pub use classify::{

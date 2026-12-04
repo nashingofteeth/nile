@@ -503,6 +503,7 @@ fn the_binary_has_a_help_path() {
     assert!(text.contains("course"), "{text}");
     assert!(text.contains("inventory"), "{text}");
     assert!(text.contains("transcript"), "{text}");
+    assert!(text.contains("[--inventory FILE [--audio FILE]]"), "{text}");
 }
 
 fn has(pickups: &[course_expert::plan::Pickup], kind: PickupKind, target: &str) -> bool {

@@ -378,8 +378,16 @@ lifecycle.
 - `course [--project DIR] audio-scan --shoot NAME [--coverage FILE]
   [--window N]` samples the shoot's primary mic through `analysis.audio`,
   maps clipped windows from file time to shoot time, and reports clipped
-  seconds, aggregate health and take overlap. Without `--coverage` the clipping
-  verdict is `unchecked` when clipping was found. It needs a nile project.
+  seconds, aggregate health and take overlap. With `--coverage` it also emits
+  an `audio` map entry for that shoot (the same block `audio-coverage` emits);
+  without it the clipping verdict is `unchecked` when clipping was found. It
+  needs a nile project.
+- `course audio-coverage --coverage FILE --verify FILE` or `course
+  audio-coverage --shoot NAME --seconds FILE [--takes FILE | --coverage
+  FILE]` turns clipped seconds into clipgen's coverage block: `{audio:
+  {shoot: {verdict, seconds, inTakes, note, events, inTakeEvents}}}`. The
+  verify form rebuilds every shoot that has `audio.seconds`; the single form
+  takes one shoot. It runs without a project.
 - `course audio-verify --seconds FILE [--takes FILE | --coverage FILE
   --shoot NAME] [--mean-db N] [--max-db N] [--silent-seconds N]
   [--duration N]` groups clipped seconds into events, marks those overlapping
@@ -400,11 +408,14 @@ lifecycle.
   setup grouping, P1/P2 priority, minute estimates, briefs, up to three
   evidence items and optional sheet paths. It runs without a project.
 - `course materials --coverage FILE [--inventory FILE] [--verify FILE]
-  [--evidence-prefix TEXT] [--generated-at TEXT]` renders the inventory-aware
-  material review: summary, source-material table, what each shoot holds,
-  coverage, pickups, decisions, delivery and limits. `--inventory` takes
-  `course inventory` output; `--verify` supplies sheet paths. It prints
-  `{markdown}` and writes no files.
+  [--audio FILE] [--evidence-prefix TEXT] [--generated-at TEXT]` renders the
+  inventory-aware material review: summary, source-material table, what each
+  shoot holds, coverage, pickups, decisions, delivery and limits. `--inventory`
+  takes `course inventory` output; `--verify` supplies sheet paths; `--audio`
+  takes the `audio-coverage`/`audio-scan` map (requires `--inventory`) and
+  replaces the inventory mic status with the clipped-second count, the in-take
+  count and the total clipping line. It prints `{markdown}` and writes no
+  files.
 - `course pickup-list --coverage FILE [--evidence-prefix TEXT]` renders the
   pickup synthesis as a Markdown pickup-day sheet: decisions first, batch
   order, grouped checkboxes, briefs, re-record lines and capture notes. Sheet
@@ -416,14 +427,15 @@ lifecycle.
 - `scripts/course-parity.py` is the optional real-material check against the
   clipgen felt-foundations analysis (`CLIPGEN`, `CLIPGEN_ANALYSIS`,
   `NILE_COURSE_BIN`): the outline fields and full step report, the pickup
-  sheet, audio clipping per shoot, and the coverage statuses replayed from the
-  reference hits, signals, step evidence and visuals. It needs the local
-  clipgen checkout and transcripts, so it is run by hand, not by
-  `scripts/check.sh`; a missing section artifact (pickup sheet, verify/visuals,
-  audio) skips that section and exits 2 unless `--allow-skip` is passed, and
-  `--no-build` reuses the binary as-is. The model passes are not replayed (the prompt caches hash differently) and
-  delivery `unclearTeach` is excluded because it comes from the separate
-  verdicts pass.
+  sheet, audio clipping per shoot and the materials mic cells/clipping
+  summary, and the coverage statuses replayed from the reference hits,
+  signals, step evidence and visuals. It needs the local clipgen checkout and
+  transcripts, so it is run by hand, not by `scripts/check.sh`; a missing
+  section artifact (pickup sheet, verify/visuals, audio) skips that section
+  and exits 2 unless `--allow-skip` is passed, and `--no-build` reuses the
+  binary as-is. The model passes are not replayed (the prompt caches hash
+  differently) and delivery `unclearTeach` is excluded because it comes from
+  the separate verdicts pass.
 - The two-shoot fixture (`experts/course/tests/`) pins a mixed multi-part
   camera, a dead camera, a clipped mic, a coverage hole and transcript gaps,
   and asserts the project revision and `nile.json`/`.nile/` sentinels are

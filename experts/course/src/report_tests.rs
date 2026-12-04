@@ -249,6 +249,7 @@ fn the_materials_document_combines_sources_coverage_and_pickups() {
         Some(&inventory),
         &coverage,
         &verify,
+        &std::collections::BTreeMap::new(),
         None,
         "2026-11-12T12:00:00Z",
     );
@@ -330,6 +331,7 @@ fn a_clipped_mic_and_switcher_are_named_in_the_source_table() {
         Some(&inv),
         &coverage,
         &std::collections::BTreeMap::new(),
+        &std::collections::BTreeMap::new(),
         None,
         "now",
     );
@@ -338,6 +340,92 @@ fn a_clipped_mic_and_switcher_are_named_in_the_source_table() {
         markdown.contains("Switcher log: 3 cut(s) across 00:01:40."),
         "{markdown}"
     );
+}
+
+#[test]
+fn coverage_audio_replaces_the_inventory_mic_health_with_the_clip_count() {
+    let inv = inventory(serde_json::json!({
+        "shoots": [{
+            "shoot": "s1",
+            "cameras": [{"number": 1, "duration": "100/1", "liveness": "live"}],
+            "mics": [{"number": 1, "health": {"status": "clipped"}}],
+            "sync": {"aligned": true}
+        }]
+    }));
+    let events = crate::audio::group_clip_events(&[100.0, 101.0, 200.0], 2.0);
+    let takes = [crate::audio::AudioTake {
+        item: Some("skills.template".into()),
+        title: Some("Template".into()),
+        start: 95.0,
+        end: 110.0,
+    }];
+    let in_takes = crate::audio::clip_events_in_takes(&events, &takes, 1.0);
+    let audio = std::collections::BTreeMap::from([(
+        "s1".into(),
+        crate::audio::coverage_audio(&events, &in_takes),
+    )]);
+    let markdown = render_materials_doc(
+        Some(&inv),
+        &std::collections::BTreeMap::new(),
+        &std::collections::BTreeMap::new(),
+        &audio,
+        None,
+        "now",
+    );
+    assert!(
+        markdown.contains("MIC 1 — 3s clip (1 in take)"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains(
+            "- MIC 1 clips 3 s in total; 1 s inside a take: S1 00:01:40 (Template) — other takes exist, so no re-record is needed."
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn the_audio_summary_follows_inventory_order_and_ignores_unknown_shoots() {
+    let inv = inventory(serde_json::json!({
+        "shoots": [
+            {"shoot": "b", "cameras": [], "mics": [{"number": 1}], "sync": {"aligned": true}},
+            {"shoot": "a", "cameras": [], "mics": [{"number": 1}], "sync": {"aligned": true}}
+        ]
+    }));
+    let block = |seconds: &[f64], title: &str| {
+        let events = crate::audio::group_clip_events(seconds, 2.0);
+        let takes = [crate::audio::AudioTake {
+            item: None,
+            title: Some(title.into()),
+            start: seconds[0] - 5.0,
+            end: seconds[0] + 10.0,
+        }];
+        let in_takes = crate::audio::clip_events_in_takes(&events, &takes, 1.0);
+        crate::audio::coverage_audio(&events, &in_takes)
+    };
+    let audio = std::collections::BTreeMap::from([
+        ("b".to_string(), block(&[100.0], "First")),
+        ("a".to_string(), block(&[200.0], "Second")),
+        (
+            "ghost".to_string(),
+            block(&[300.0, 301.0, 302.0, 303.0], "Ghost"),
+        ),
+    ]);
+    let markdown = render_materials_doc(
+        Some(&inv),
+        &std::collections::BTreeMap::new(),
+        &std::collections::BTreeMap::new(),
+        &audio,
+        None,
+        "now",
+    );
+    assert!(
+        markdown.contains(
+            "- MIC 1 clips 2 s in total; 2 s inside a take: S1 00:01:40 (First), S2 00:03:20 (Second) — other takes exist, so no re-record is needed."
+        ),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("Ghost"), "{markdown}");
 }
 
 #[test]
@@ -366,6 +454,7 @@ fn delivery_names_the_shoot_with_the_timecode() {
     let markdown = render_materials_doc(
         Some(&inv),
         &coverage,
+        &std::collections::BTreeMap::new(),
         &std::collections::BTreeMap::new(),
         None,
         "now",
@@ -407,6 +496,7 @@ fn shoot_timeline_uses_the_best_hit() {
         Some(&inv),
         &coverage,
         &std::collections::BTreeMap::new(),
+        &std::collections::BTreeMap::new(),
         None,
         "now",
     );
@@ -422,6 +512,7 @@ fn a_stale_warning_names_an_existing_command() {
         None,
         &coverage,
         &std::collections::BTreeMap::new(),
+        &std::collections::BTreeMap::new(),
         None,
         "now",
     );
@@ -433,6 +524,7 @@ fn an_empty_inventory_does_not_print_negative_hours() {
     let inv = inventory(serde_json::json!({"shoots": []}));
     let markdown = render_materials_doc(
         Some(&inv),
+        &std::collections::BTreeMap::new(),
         &std::collections::BTreeMap::new(),
         &std::collections::BTreeMap::new(),
         None,
@@ -458,6 +550,7 @@ fn the_source_table_escapes_pipes() {
     }));
     let markdown = render_materials_doc(
         Some(&inv),
+        &std::collections::BTreeMap::new(),
         &std::collections::BTreeMap::new(),
         &std::collections::BTreeMap::new(),
         None,
