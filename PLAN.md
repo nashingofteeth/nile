@@ -31,10 +31,11 @@ materials mic column/summary; the visual sidecar uses YuNet/Haar faces and
 reports when no detector is installed, verified on the Berry example shoot by
 `scripts/course-real-media.py` (project setup, one sampled window, live/face
 assertions); the Carnation candidate/scope is pinned by
-`scripts/clip-parity.py`, and the clip per-camera CV input is read
-(`clipgen visual-score --per-cam`). The visual angle judge/backstops,
-correction/re-render loops, live model map/step parity and full clip/course
-ports remain.
+`scripts/clip-parity.py`, the clip per-camera CV input is read
+(`clipgen visual-score --per-cam`), and a judge reply fixture now plans
+clipped/filled spans (`clipgen plan --angles --angle-fixture`). The live
+visual angle judge, its gaze/work/variety backstops, correction/re-render
+loops, live model map/step parity and full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing

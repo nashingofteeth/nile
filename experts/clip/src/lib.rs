@@ -21,6 +21,7 @@ mod crop_plan;
 mod deliver;
 mod error;
 mod feedback;
+mod judge;
 mod miner;
 mod plan;
 mod plan_build;
@@ -45,6 +46,7 @@ pub use feedback::{
     Category, FeedbackSummary, Note, collect_notes, infer_category, live_annotation_keys,
     retire_removed_cases, sync_cases,
 };
+pub use judge::{JudgeReply, JudgeSegment, JudgeSpan, plan_judged_angles, read_judge_reply};
 pub use miner::{
     FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
 };

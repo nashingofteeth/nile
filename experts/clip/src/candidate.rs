@@ -104,6 +104,8 @@ pub struct SelectOptions {
     pub angles: bool,
     /// Longest hold on one camera before a cut.
     pub angle_hold: Seconds,
+    /// Judge reply fixture for `--angles`; `None` uses the deterministic plan.
+    pub angle_fixture: Option<std::path::PathBuf>,
 }
 
 impl Default for SelectOptions {
@@ -117,6 +119,7 @@ impl Default for SelectOptions {
             crop_analysis: None,
             angles: false,
             angle_hold: Seconds::from_integer(8),
+            angle_fixture: None,
         }
     }
 }
