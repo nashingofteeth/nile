@@ -152,3 +152,43 @@ fn a_catalog_brief_is_rendered_under_the_pickup() {
     );
     assert!(pickups_for(&items["construction"])[0].brief.is_some());
 }
+
+#[test]
+fn steps_cell_lists_dropped_steps_first() {
+    let mixed = item(
+        "partial",
+        vec![
+            verdict("a", StepStatus::Absent),
+            verdict("b", StepStatus::Dropped),
+        ],
+    );
+    assert_eq!(steps_cell(&mixed), "✂ b · ✗ a");
+}
+
+#[test]
+fn steps_cell_ignores_optional_steps() {
+    let mut optional = verdict("maybe", StepStatus::Absent);
+    optional.optional = true;
+    let optional_only = item("covered", vec![optional]);
+    assert_eq!(steps_cell(&optional_only), "✓ all steps");
+    let control = item("partial", vec![verdict("required", StepStatus::Absent)]);
+    assert_eq!(steps_cell(&control), "✗ required");
+}
+
+#[test]
+fn picture_cell_treats_an_empty_verdict_as_absent() {
+    let mut item = item("covered", vec![verdict("scissors", StepStatus::Shown)]);
+    item.visual = Some(Visual {
+        verdict: Some(String::new()),
+        ..Visual::default()
+    });
+    assert_eq!(picture_cell(&item, Some("s.jpg")), "— · [sheet](s.jpg)");
+}
+
+#[test]
+fn status_labels_are_human_readable() {
+    assert_eq!(status_label("covered"), "Covered");
+    assert_eq!(status_label("talk-only"), "Talk only");
+    assert_eq!(status_label("unclear-delivery"), "Unclear delivery");
+    assert_eq!(status_label("other"), "other");
+}
