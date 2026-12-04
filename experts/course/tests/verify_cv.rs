@@ -112,6 +112,36 @@ fn ppm_extra_whitespace_or_comment_before_pixels_is_tolerated() {
 }
 
 #[test]
+fn ppm_trailing_bytes_do_not_eat_the_first_pixel() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames");
+    std::fs::create_dir(&frames).expect("frames");
+    std::fs::write(
+        frames.join("frame_0000.ppm"),
+        [b"P6\n1 1\n255\n".as_slice(), &[32u8, 17, 34], b"\n"].concat(),
+    )
+    .expect("ppm");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "verify-cv",
+            "--frames-dir",
+            frames.to_str().expect("utf-8"),
+            "--cam",
+            "2",
+        ])
+        .output()
+        .expect("spawn course verify-cv");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    let luma = report["frames"][0]["luma"].as_f64().expect("luma");
+    assert!((luma - 21.416).abs() < 0.01, "{luma}");
+}
+
+#[test]
 fn an_empty_frames_dir_is_unknown_without_a_sheet() {
     let dir = tempfile::tempdir().expect("temp dir");
     let frames = dir.path().join("frames");
