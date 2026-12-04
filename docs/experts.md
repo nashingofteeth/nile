@@ -322,6 +322,15 @@ lifecycle.
   counts, merged hits/signals, steps and optional visual verdicts. `--visuals`
   is a map of item id to visual, or a verify document whose
   `items.<id>.visual` is used. It runs without a project.
+- `course map --shoot NAME --transcript FILE [--note FILE] [--duration N]
+  [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID]
+  [--timeout N] [--dry-run] [--no-cache]` runs the outline-mapping model end to
+  end: chunk the transcript, call `opencode run` once per uncached prompt, merge
+  the answers, classify every item and emit the coverage map plus cache/error
+  counts. The cache key is the prompt hash and defaults to
+  `experts/course/cache/map`; `--miner fixture` replays answers offline.
+  `--no-cache` neither reads nor writes the cache, and a cache write failure is
+  a warning rather than a lost answer. It runs without a project.
 - `course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]`
   selects at most `--max` (default 2) sampling windows per item: shown steps
   first, then the strongest demo/teach/mention hits, avoiding a second window

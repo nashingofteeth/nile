@@ -1,0 +1,262 @@
+//! Drive the outline-mapping model over one shoot's transcript.
+//!
+//! Chunks are built locally, each prompt is answered once and cached by prompt
+//! hash, and every answer goes through the same sanitizer/merger as a prepared
+//! answer file. A failed chunk is recorded, not allowed to hide the others.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::CourseError;
+use crate::excerpts::{TranscriptLine, utf16_len};
+use crate::map::{build_map_prompt, chunk_transcript};
+use crate::merge::{
+    ChunkRef, MappedHit, MappedSignal, SanitizeStats, merge_hits, merge_signals, sanitize_hits,
+    sanitize_signals,
+};
+use crate::miner::{MapReply, Miner};
+use crate::outline::OutlineItem;
+
+/// One failed chunk.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapFailure {
+    /// Zero-based chunk.
+    pub chunk: usize,
+    /// Transport or parse error.
+    pub error: String,
+}
+
+/// How to run the map.
+#[derive(Debug, Clone)]
+pub struct MapOptions {
+    /// Shoot/group name.
+    pub shoot: String,
+    /// Media duration, for timestamp clamping.
+    pub duration: Option<f64>,
+    /// Chunk character budget.
+    pub max_chars: usize,
+    /// Overlap segments.
+    pub overlap: usize,
+    /// Hits kept per item.
+    pub cap: usize,
+    /// Signals kept.
+    pub signal_cap: usize,
+    /// Cache directory.
+    pub cache: PathBuf,
+    /// Ignore existing cache entries.
+    pub no_cache: bool,
+    /// Size the job without calling the model.
+    pub dry_run: bool,
+    /// Optional model label for cache provenance.
+    pub model: Option<String>,
+}
+
+/// The merged mapping result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapOutcome {
+    /// Chunks considered.
+    pub chunks: usize,
+    /// Prompt characters across chunks.
+    pub chars: usize,
+    /// Cache hits.
+    pub cached: usize,
+    /// Failed chunks.
+    pub errors: Vec<MapFailure>,
+    /// Merged hits per item.
+    pub hits: BTreeMap<String, Vec<MappedHit>>,
+    /// Merged signals.
+    pub signals: Vec<MappedSignal>,
+    /// Sanitizer counters.
+    pub stats: SanitizeStats,
+    /// Whether no model was called.
+    pub dry_run: bool,
+    /// Non-fatal cache problems.
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct CacheEntry {
+    prompt_hash: u64,
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    cost: Option<f64>,
+    #[serde(default)]
+    tokens: Option<u64>,
+    answer: serde_json::Value,
+}
+
+/// Run the map over one shoot.
+pub fn run_map(
+    items: &[OutlineItem],
+    segments: &[TranscriptLine],
+    options: &MapOptions,
+    miner: &mut dyn Miner,
+) -> Result<MapOutcome, CourseError> {
+    let chunks = chunk_transcript(segments, options.max_chars, options.overlap);
+    let chars: usize = chunks.iter().map(|chunk| utf16_len(&chunk.text)).sum();
+    if options.dry_run {
+        return Ok(MapOutcome {
+            chunks: chunks.len(),
+            chars,
+            cached: 0,
+            errors: Vec::new(),
+            hits: BTreeMap::new(),
+            signals: Vec::new(),
+            stats: SanitizeStats::default(),
+            dry_run: true,
+            warnings: Vec::new(),
+        });
+    }
+    let mut hits = Vec::new();
+    let mut signals = Vec::new();
+    let mut stats = SanitizeStats::default();
+    let mut errors = Vec::new();
+    let mut warnings = Vec::new();
+    let mut cached = 0;
+    let count = chunks.len();
+    for chunk in &chunks {
+        let prompt = build_map_prompt(items, chunk, count, &options.shoot);
+        let hash = prompt_hash(&prompt);
+        let path = cache_path(&options.cache, &options.shoot, chunk.index, hash);
+        let mut from_cache = false;
+        let reply = if !options.no_cache
+            && let Some(entry) = read_cache(&path, hash)
+        {
+            cached += 1;
+            from_cache = true;
+            MapReply {
+                answer: entry.answer,
+                model: entry.model,
+                cost: entry.cost,
+                tokens: entry.tokens,
+            }
+        } else {
+            let title = format!(
+                "nile course map {} {}/{}",
+                options.shoot,
+                chunk.index + 1,
+                count
+            );
+            let mut attempt = 0;
+            loop {
+                attempt += 1;
+                match miner.map(&prompt, &title, chunk.index) {
+                    Ok(reply) => break reply,
+                    Err(error) if attempt == 1 => {
+                        let _ = error;
+                    }
+                    Err(error) => {
+                        errors.push(MapFailure {
+                            chunk: chunk.index,
+                            error: error.to_string(),
+                        });
+                        break MapReply {
+                            answer: serde_json::Value::Null,
+                            ..MapReply::default()
+                        };
+                    }
+                }
+            }
+        };
+        if reply.answer.is_null() {
+            continue;
+        }
+        if !from_cache && !options.no_cache {
+            let entry = CacheEntry {
+                prompt_hash: hash,
+                model: if reply.model.is_empty() {
+                    options.model.clone().unwrap_or_default()
+                } else {
+                    reply.model.clone()
+                },
+                cost: reply.cost,
+                tokens: reply.tokens,
+                answer: reply.answer.clone(),
+            };
+            if let Err(error) = write_cache(&path, &entry) {
+                warnings.push(format!("cache not written: {error}"));
+            }
+        }
+        hits.extend(sanitize_hits(
+            &reply.answer,
+            items,
+            &options.shoot,
+            Some(ChunkRef::from(chunk)),
+            options.duration,
+            &mut stats,
+        ));
+        signals.extend(sanitize_signals(
+            &reply.answer,
+            &options.shoot,
+            Some(ChunkRef::from(chunk)),
+            options.duration,
+        ));
+    }
+    Ok(MapOutcome {
+        chunks: count,
+        chars,
+        cached,
+        errors,
+        hits: merge_hits(&hits, options.cap),
+        signals: merge_signals(&signals, options.signal_cap),
+        stats,
+        dry_run: false,
+        warnings,
+    })
+}
+
+fn cache_path(dir: &Path, shoot: &str, index: usize, hash: u64) -> PathBuf {
+    let safe: String = shoot
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    dir.join(safe).join(format!("{index}-{hash:016x}.json"))
+}
+
+fn read_cache(path: &Path, hash: u64) -> Option<CacheEntry> {
+    let bytes = std::fs::read(path).ok()?;
+    let entry: CacheEntry = serde_json::from_slice(&bytes).ok()?;
+    (entry.prompt_hash == hash && is_answer(&entry.answer)).then_some(entry)
+}
+
+fn is_answer(value: &serde_json::Value) -> bool {
+    value.is_object()
+        && (value.get("hits").is_some_and(serde_json::Value::is_array)
+            || value
+                .get("signals")
+                .is_some_and(serde_json::Value::is_array))
+}
+
+fn write_cache(path: &Path, entry: &CacheEntry) -> Result<(), CourseError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| CourseError::io(parent, error))?;
+    }
+    let text = serde_json::to_string(entry).map_err(|error| CourseError::Json {
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    })?;
+    std::fs::write(path, text).map_err(|error| CourseError::io(path, error))
+}
+
+fn prompt_hash(text: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in text.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x1000_0000_01b3);
+    }
+    hash
+}
+
+#[cfg(test)]
+#[path = "map_run_tests.rs"]
+mod tests;
