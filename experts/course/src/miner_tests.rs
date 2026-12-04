@@ -24,6 +24,30 @@ fn an_answer_in_a_code_fence_or_prose_still_parses() {
 }
 
 #[test]
+fn an_array_wrapped_answer_is_refused() {
+    assert!(parse_answer("[{\"hits\":[]}]").is_err());
+    assert!(parse_answer("no object").is_err());
+    assert!(parse_answer("[1,2]").is_err());
+}
+
+#[test]
+fn prose_after_the_object_still_parses() {
+    let answer = parse_answer("{\"hits\":[]} use {} for none").expect("answer");
+    assert_eq!(answer["hits"], serde_json::json!([]));
+}
+
+#[test]
+fn usage_sums_across_steps() {
+    let stream = r#"{"type":"text","part":{"text":"{\"hits\":[],\"signals\":[]}"}}
+{"type":"step_finish","part":{"cost":0.01,"tokens":{"input":6,"output":4}}}
+{"type":"step_finish","part":{"cost":0.02,"tokens":{"input":3,"output":2}}}
+"#;
+    let parsed = parse_stream(stream.as_bytes());
+    assert_eq!(parsed.cost, Some(0.03));
+    assert_eq!(parsed.tokens, Some(15));
+}
+
+#[test]
 fn a_fixture_serves_one_answer_per_chunk_and_reports_missing() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("fixture.json");
@@ -43,4 +67,8 @@ fn a_fixture_serves_one_answer_per_chunk_and_reports_missing() {
     );
     assert!(miner.map("p", "t").is_err());
     assert_eq!(miner.calls(), 2);
+
+    std::fs::write(&path, r#"{"chunks":[{"answer":null}]}"#).expect("fixture");
+    let mut miner = FixtureMiner::load(&path).expect("load");
+    assert!(miner.map("p", "t").is_err());
 }

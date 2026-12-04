@@ -219,6 +219,7 @@ pub(crate) fn run_map_command(args: &MapRunArgs) -> Result<(), CourseError> {
         "chunks": outcome.chunks,
         "chars": outcome.chars,
         "cached": outcome.cached,
+        "warnings": outcome.warnings,
         "errors": outcome.errors,
         "stats": outcome.stats,
         "hits": outcome.hits,

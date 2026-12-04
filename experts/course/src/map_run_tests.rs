@@ -1,6 +1,7 @@
 use super::*;
 use crate::miner::FixtureMiner;
 use crate::outline::catalog;
+use std::os::unix::fs::PermissionsExt;
 
 fn transcript() -> Vec<TranscriptLine> {
     vec![
@@ -71,6 +72,82 @@ fn one_answer_is_sanitized_merged_and_cached() {
         "the cached prompt made no model call"
     );
     assert_eq!(second.hits, first.hits);
+}
+
+#[test]
+fn a_cache_hit_does_not_write_or_change_its_model() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let cache = dir.path().join("cache");
+    let path = fixture(
+        dir.path(),
+        r#"[{"answer":{"hits":[{"item":"tools.felt-types","start":0,"end":10,"quote":"100% wool felt","kind":"demo","confidence":0.9}],"signals":[]}}]"#,
+    );
+    let mut first = FixtureMiner::load(&path).expect("miner");
+    run_map(&catalog(), &transcript(), &options(&cache), &mut first).expect("first");
+    let file = std::fs::read_dir(cache.join("s1"))
+        .expect("cache dir")
+        .next()
+        .expect("entry")
+        .expect("file")
+        .path();
+    let before: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).expect("cache")).expect("json");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).expect("read-only");
+
+    std::fs::write(&path, r#"{"chunks":[]}"#).expect("empty fixture");
+    let mut second = FixtureMiner::load(&path).expect("miner");
+    let mut changed = options(&cache);
+    changed.model = Some("other/model".into());
+    let outcome = run_map(&catalog(), &transcript(), &changed, &mut second).expect("cached");
+    assert_eq!(outcome.cached, 1);
+    assert!(outcome.warnings.is_empty());
+    let after: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).expect("cache")).expect("json");
+    assert_eq!(before["model"], after["model"]);
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("restore");
+}
+
+#[test]
+fn a_cache_write_failure_keeps_the_answer() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = fixture(
+        dir.path(),
+        r#"[{"answer":{"hits":[{"item":"tools.felt-types","start":0,"end":10,"quote":"100% wool felt","kind":"demo","confidence":0.9}],"signals":[]}}]"#,
+    );
+    let mut miner = FixtureMiner::load(&path).expect("miner");
+    let mut options = options(&PathBuf::from("/dev/null/cache"));
+    options.cache = PathBuf::from("/dev/null/cache");
+    let outcome = run_map(&catalog(), &transcript(), &options, &mut miner).expect("map");
+    assert_eq!(outcome.hits["tools.felt-types"].len(), 1);
+    assert!(!outcome.warnings.is_empty());
+}
+
+#[test]
+fn no_cache_leaves_the_cache_untouched() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let cache = dir.path().join("cache");
+    let path = fixture(dir.path(), r#"[{"answer":{"hits":[],"signals":[]}}]"#);
+    let mut miner = FixtureMiner::load(&path).expect("miner");
+    let mut options = options(&cache);
+    options.no_cache = true;
+    run_map(&catalog(), &transcript(), &options, &mut miner).expect("map");
+    assert!(!cache.exists());
+}
+
+#[test]
+fn a_null_fixture_answer_is_a_visible_chunk_error() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = fixture(dir.path(), r#"[{"answer":null}]"#);
+    let mut miner = FixtureMiner::load(&path).expect("miner");
+    let outcome = run_map(
+        &catalog(),
+        &transcript(),
+        &options(&dir.path().join("cache")),
+        &mut miner,
+    )
+    .expect("map");
+    assert_eq!(outcome.errors.len(), 1);
+    assert!(outcome.hits.is_empty());
 }
 
 #[test]

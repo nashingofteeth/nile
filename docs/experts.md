@@ -328,8 +328,9 @@ lifecycle.
   end: chunk the transcript, call `opencode run` once per uncached prompt, merge
   the answers, classify every item and emit the coverage map plus cache/error
   counts. The cache key is the prompt hash and defaults to
-  `experts/course/cache/map`; `--miner fixture` replays answers offline. It runs
-  without a project.
+  `experts/course/cache/map`; `--miner fixture` replays answers offline.
+  `--no-cache` neither reads nor writes the cache, and a cache write failure is
+  a warning rather than a lost answer. It runs without a project.
 - `course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]`
   selects at most `--max` (default 2) sampling windows per item: shown steps
   first, then the strongest demo/teach/mention hits, avoiding a second window
