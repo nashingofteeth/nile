@@ -8,10 +8,11 @@ use nle_core::{Action, Intent, IntentExpectation, IntentScope, IntentSequence, P
 use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
-use crate::angles::{AngleSpan, plan_angles, plan_judged_angles, read_judge_reply};
+use crate::angles::{AngleSpan, plan_angles};
 use crate::candidate::{Candidate, SelectOptions, select_candidate};
 use crate::crop_plan::{CropProvenance, crop_provenance, plan_crop_keys};
 use crate::error::Error;
+use crate::judge::{plan_judged_angles, read_judge_reply};
 use crate::source::{candidate_from_selection, read_selection};
 
 /// The opaque payload schema carried by an intent.

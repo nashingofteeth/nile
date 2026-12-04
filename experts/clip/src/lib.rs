@@ -21,6 +21,7 @@ mod crop_plan;
 mod deliver;
 mod error;
 mod feedback;
+mod judge;
 mod miner;
 mod plan;
 mod plan_build;
@@ -33,10 +34,7 @@ mod source;
 mod transcript;
 mod visual;
 
-pub use angles::{
-    AngleSpan, JudgeReply, JudgeSegment, JudgeSpan, plan_angles, plan_judged_angles,
-    read_judge_reply,
-};
+pub use angles::{AngleSpan, plan_angles};
 pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
 pub use crop::{CropChoice, CropWindow, Face, crop_keys, pick_crop_x};
 pub use crop_plan::CropProvenance;
@@ -48,6 +46,7 @@ pub use feedback::{
     Category, FeedbackSummary, Note, collect_notes, infer_category, live_annotation_keys,
     retire_removed_cases, sync_cases,
 };
+pub use judge::{JudgeReply, JudgeSegment, JudgeSpan, plan_judged_angles, read_judge_reply};
 pub use miner::{
     FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
 };
