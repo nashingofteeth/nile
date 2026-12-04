@@ -231,11 +231,13 @@ picker only when no selection exists or `--no-selection` is passed.
   not ported yet.
 
 - `clipgen plan --angles --angle-fixture FILE` uses a recorded visual-angle
-  judge reply (`best_cam`, `spans`, `segments`) instead of the deterministic
-  planner: source-time spans are clipped to the candidate, gap-filled with the
-  previous camera, frame-snapped and merged; unknown cameras are dropped, and
-  an empty reply falls back to `plan_angles`. The gaze/work/variety backstops
-  and the live judge call are not ported yet.
+  judge reply (`best_cam`/`spans`; `segments` is parsed but a segments-only
+  reply is refused because the fixture planner does not map live segment
+  indexes yet) instead of the deterministic planner: source-time spans are
+  clipped to the candidate and the camera asset, gap-filled with the previous
+  camera, frame-snapped and merged; unknown cameras are dropped, and an empty
+  reply falls back to `plan_angles`. The gaze/work/variety backstops and the
+  live judge call are not ported yet.
 
 The candidate/scope is pinned by `scripts/clip-parity.py`; the live visual
 angle judge, its deterministic backstops and the correction/re-render loop

@@ -322,10 +322,16 @@ pub fn read_judge_reply(path: &Path) -> Result<JudgeReply, Error> {
         path: path.to_path_buf(),
         detail: error.to_string(),
     })?;
-    serde_json::from_slice(&bytes).map_err(|error| Error::Json {
+    let reply: JudgeReply = serde_json::from_slice(&bytes).map_err(|error| Error::Json {
         path: path.to_path_buf(),
         detail: error.to_string(),
-    })
+    })?;
+    if reply.spans.is_empty() && reply.best_cam.is_none() && !reply.segments.is_empty() {
+        return Err(Error::Invalid(
+            "judge reply has only segments; the fixture planner needs spans or best_cam".into(),
+        ));
+    }
+    Ok(reply)
 }
 
 fn from_secs(value: f64) -> Seconds {
@@ -338,13 +344,18 @@ fn group_camera(name: &str) -> Option<u32> {
     upper.rsplit_once("CAM ")?.1.trim().parse().ok()
 }
 
-fn camera_assets(project: &Project) -> BTreeMap<u32, u32> {
+fn camera_assets(project: &Project, origin: Option<Seconds>) -> BTreeMap<u32, u32> {
     let mut out = BTreeMap::new();
     for group in &project.groups {
         let Some(number) = group_camera(&group.name) else {
             continue;
         };
         for part in &group.parts {
+            if let Some(origin) = origin
+                && nle_core::time::checked_sub(&part.group_start, &part.file_start) != Some(origin)
+            {
+                continue;
+            }
             if project
                 .media
                 .iter()
@@ -353,6 +364,7 @@ fn camera_assets(project: &Project) -> BTreeMap<u32, u32> {
                 .is_some_and(|size| size.0 > 0 && size.1 > 0)
             {
                 out.entry(number).or_insert(part.asset);
+                break;
             }
         }
     }
@@ -385,7 +397,8 @@ pub fn plan_judged_angles(
     let Some(fps) = project.fps else {
         return Vec::new();
     };
-    let cams = camera_assets(project);
+    let origin = session_part(project, candidate).map(|(origin, _)| origin);
+    let cams = camera_assets(project, origin);
     let direct = |cam: u32| -> Option<u32> {
         if cam == 0 {
             Some(candidate.asset)
@@ -452,6 +465,15 @@ pub fn plan_judged_angles(
     for (start, end, asset) in filled {
         let start = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&start));
         let end = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&end));
+        let Some(duration) = project
+            .media
+            .iter()
+            .find(|media| media.id == asset)
+            .and_then(|media| media.duration())
+        else {
+            continue;
+        };
+        let end = end.min(duration);
         if end <= start {
             continue;
         }
@@ -795,5 +817,85 @@ mod tests {
         assert_eq!(reply.best_cam, Some(3));
         assert_eq!(reply.spans.len(), 1);
         assert_eq!(reply.spans[0].cam, Some(3));
+    }
+
+    #[test]
+    fn a_segments_only_reply_is_refused() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("segments.json");
+        std::fs::write(&path, r#"{"segments":[{"index":0,"cam":1}]}"#).expect("segments");
+        let error = read_judge_reply(&path).expect_err("segments only");
+        assert!(error.to_string().contains("segments"), "{error}");
+    }
+
+    #[test]
+    fn a_short_camera_is_not_extended_to_the_window_end() {
+        let mut project = fixture();
+        project.media[1] = asset(2, "cam_b.mp4", 5);
+        let spans = plan_judged_angles(
+            &project,
+            &candidate(),
+            &judge(&[(2.0, 14.0, 2)], None),
+            Seconds::from_integer(4),
+        );
+        assert!(!spans.is_empty(), "{spans:?}");
+        for span in spans {
+            assert!(span.end <= Seconds::from_integer(5), "{span:?}");
+        }
+    }
+
+    #[test]
+    fn an_appended_session_resolves_its_own_camera_parts() {
+        let mut project = Project::new();
+        project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
+        for (id, name) in [(1, "a"), (2, "b"), (3, "c"), (4, "d")] {
+            project.media.push(asset(id, name, 60));
+        }
+        project
+            .groups
+            .push(MediaGroup::new(1, "CAM 1", vec![part(1, 0, 0, 20)]));
+        project
+            .groups
+            .push(MediaGroup::new(2, "CAM 2", vec![part(2, 0, 0, 20)]));
+        project
+            .groups
+            .push(MediaGroup::new(3, "CAM 1", vec![part(3, 20, 0, 60)]));
+        project
+            .groups
+            .push(MediaGroup::new(4, "CAM 2", vec![part(4, 20, 0, 60)]));
+        let candidate = Candidate {
+            source: crate::candidate::CandidateSource::Selection,
+            asset: 3,
+            asset_name: "c".into(),
+            start: Seconds::from_integer(22),
+            end: Seconds::from_integer(28),
+            words: Vec::new(),
+            score: 1,
+            rationale: "test".into(),
+        };
+        let spans = plan_judged_angles(
+            &project,
+            &candidate,
+            &judge(&[(22.0, 28.0, 2)], None),
+            Seconds::from_integer(4),
+        );
+        assert_eq!(spans.len(), 1, "{spans:?}");
+        assert_eq!(spans[0].asset, 4, "{spans:?}");
+    }
+
+    #[test]
+    fn a_judge_fixture_with_no_usable_spans_falls_back() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("judge.json");
+        std::fs::write(&path, r#"{"spans":[{"start":2,"end":6,"cam":99}]}"#).expect("judge");
+        let options = crate::candidate::SelectOptions {
+            angles: true,
+            angle_fixture: Some(path),
+            ..crate::candidate::SelectOptions::default()
+        };
+        let planned =
+            crate::plan::planned_angles(&fixture(), &candidate(), &options).expect("plan");
+        let fallback = plan_angles(&fixture(), &candidate(), options.angle_hold);
+        assert_eq!(planned, fallback);
     }
 }
