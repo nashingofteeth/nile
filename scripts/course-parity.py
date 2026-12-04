@@ -10,7 +10,10 @@ manually, never in the install gate.
     CLIPGEN_ANALYSIS=/path/to/analysis scripts/course-parity.py
 
 Missing reference material exits 2 by default so an automated caller cannot
-mistake a skip for a pass; pass `--allow-skip` to exit 0 instead.
+mistake a skip for a pass; pass `--allow-skip` to exit 0 instead. Sections
+whose artifacts are absent (pickup sheet, verify/visuals, audio) are skipped
+individually and still exit 2 unless `--allow-skip`. `NILE_COURSE_BIN` reuses
+that binary as-is; `--no-build` reuses the default binary as-is.
 
 Covered:
   * outline fields and the full step report (catalog, scope, briefs, insert
@@ -67,17 +70,29 @@ def fail(message: str) -> None:
 
 
 ALLOW_SKIP = False
+BUILD = True
+SKIPPED: list[str] = []
 
 
 def skip(message: str) -> None:
-    """Report a missing optional prerequisite; CI can opt into a clean skip."""
+    """Report a missing prerequisite; CI can opt into a clean skip."""
+    sys.stdout.flush()
     print(f"course-parity: {message}", file=sys.stderr)
     raise SystemExit(0 if ALLOW_SKIP else 2)
+
+
+def skip_section(message: str) -> None:
+    """Skip one check but keep running the others."""
+    sys.stdout.flush()
+    print(f"course-parity: skipped {message}", file=sys.stderr)
+    SKIPPED.append(message)
 
 
 def read_text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        fail(f"{path} is not UTF-8: {error}")
     except OSError as error:
         fail(f"cannot read {path}: {error}")
 
@@ -86,6 +101,8 @@ def load(path: Path):
     try:
         with path.open(encoding="utf-8") as handle:
             return json.load(handle)
+    except UnicodeDecodeError as error:
+        fail(f"{path} is not UTF-8: {error}")
     except OSError as error:
         fail(f"cannot read {path}: {error}")
     except json.JSONDecodeError as error:
@@ -154,6 +171,10 @@ def outline_and_steps(binary: Path, analysis: Path, clipgen: Path, note: Path) -
 
 
 def pickup_list(binary: Path, analysis: Path) -> None:
+    expected_path = analysis / "pickup-shoot-list.md"
+    if not expected_path.is_file():
+        skip_section(f"pickup shoot list ({expected_path} missing)")
+        return
     actual = json.loads(
         run(
             [
@@ -187,6 +208,8 @@ def transcript_map(analysis: Path) -> dict[str, list[dict]]:
                 line = json.loads(raw)
             except json.JSONDecodeError as error:
                 fail(f"{directory / 'transcript.jsonl'}:{number}: {error}")
+            if not isinstance(line, dict):
+                fail(f"{directory / 'transcript.jsonl'}:{number}: expected an object")
             if {"start", "end", "text"} <= line.keys():
                 lines.append(
                     {"start": line["start"], "end": line["end"], "text": line["text"]}
@@ -200,6 +223,10 @@ def transcript_map(analysis: Path) -> dict[str, list[dict]]:
 def coverage_replay(
     binary: Path, analysis: Path, note: Path, tmp: Path
 ) -> None:
+    verify = analysis / "verify.json"
+    if not verify.is_file():
+        skip_section("coverage (verify.json missing)")
+        return
     coverage = load(analysis / "coverage.json")
     items = coverage.get("items", {})
     hits: list[dict] = []
@@ -219,12 +246,17 @@ def coverage_replay(
         ):
             seen[verdict["step"]] = verdict
         verdicts[item_id] = [
-            {key: verdict.get(key) for key in ("step", "status", "shoot", "start", "end", "quote", "note")}
+            {
+                key: verdict.get(key)
+                for key in ("step", "status", "shoot", "start", "end", "quote", "note")
+            }
             for verdict in seen.values()
         ]
 
     answers = tmp / "answers.json"
-    answers.write_text(json.dumps([{"answer": {"hits": hits, "signals": signals}}]), encoding="utf-8")
+    answers.write_text(
+        json.dumps([{"answer": {"hits": hits, "signals": signals}}]), encoding="utf-8"
+    )
     step_file = tmp / "verdicts.json"
     step_file.write_text(json.dumps(verdicts), encoding="utf-8")
     transcript_file = tmp / "transcript.json"
@@ -243,10 +275,9 @@ def coverage_replay(
         str(transcript_file),
         "--verdicts",
         str(step_file),
+        "--visuals",
+        str(verify),
     ]
-    verify = analysis / "verify.json"
-    if verify.is_file():
-        command += ["--visuals", str(verify)]
     actual = json.loads(run(command).stdout)
 
     if actual.get("counts") != coverage.get("counts"):
@@ -262,11 +293,18 @@ def coverage_replay(
 
 
 def audio(binary: Path, analysis: Path, clipgen: Path, tmp: Path) -> None:
-    verify = load(analysis / "verify.json")
-    audio_map = verify.get("audio") or {}
-    if not audio_map:
-        skip("verify.json has no audio map to check")
+    verify_path = analysis / "verify.json"
     inventory_js = clipgen / "clipgen" / "lib" / "course" / "inventory.js"
+    if not verify_path.is_file():
+        skip_section("audio (verify.json missing)")
+        return
+    if not inventory_js.is_file():
+        skip_section(f"audio ({inventory_js} missing)")
+        return
+    audio_map = load(verify_path).get("audio") or {}
+    if not audio_map:
+        skip_section("audio (verify.json has no audio map)")
+        return
     for shoot in audio_map:
         seconds_file = tmp / "seconds.json"
         seconds_file.write_text(
@@ -312,48 +350,67 @@ def audio(binary: Path, analysis: Path, clipgen: Path, tmp: Path) -> None:
 
 
 def main() -> None:
-    global ALLOW_SKIP
+    global ALLOW_SKIP, BUILD
+    SKIPPED.clear()
     for argument in sys.argv[1:]:
         if argument == "--allow-skip":
             ALLOW_SKIP = True
+        elif argument == "--no-build":
+            BUILD = False
         else:
-            fail(f"unknown argument {argument!r}; usage: course-parity.py [--allow-skip]")
+            fail(
+                f"unknown argument {argument!r}; "
+                "usage: course-parity.py [--allow-skip] [--no-build]"
+            )
 
     root = Path(__file__).resolve().parent.parent
     clipgen = Path(os.environ.get("CLIPGEN", Path.home() / "clip-generator")).expanduser()
     analysis = Path(
         os.environ.get("CLIPGEN_ANALYSIS", clipgen / "analysis" / "felt-foundations")
     ).expanduser()
-    binary = Path(
-        os.environ.get("NILE_COURSE_BIN", root / "target" / "debug" / "course")
-    ).expanduser()
+    override = os.environ.get("NILE_COURSE_BIN")
+    binary = (
+        Path(override).expanduser()
+        if override
+        else root / "target" / "debug" / "course"
+    )
+    steps_js = clipgen / "clipgen" / "lib" / "course" / "steps.js"
 
     required = (
         analysis / "outline.json",
         analysis / "coverage.json",
-        analysis / "pickup-shoot-list.md",
-        analysis / "verify.json",
         analysis / "course.json",
-        analysis / "transcripts",
-        clipgen / "clipgen" / "lib" / "course" / "steps.js",
-        clipgen / "clipgen" / "lib" / "course" / "inventory.js",
+        steps_js,
     )
-    missing = [str(path) for path in required if not path.exists()]
+    missing = [str(path) for path in required if not path.is_file()]
+    if not (analysis / "transcripts").is_dir():
+        missing.append(str(analysis / "transcripts"))
     if missing:
         skip(f"missing reference material: {', '.join(missing)}")
     note = load(analysis / "course.json").get("outlineMd") or ""
     if not note or not Path(note).is_file():
         skip("outlineMd missing from course.json or not on disk")
-    if not load(analysis / "verify.json").get("audio"):
-        skip("verify.json has no audio map to check")
 
-    build_binary(root)
+    if override:
+        print(f"course-parity: using NILE_COURSE_BIN={binary}", file=sys.stderr)
+    elif BUILD:
+        build_binary(root)
+    else:
+        print(f"course-parity: using {binary} without building", file=sys.stderr)
+
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         outline_and_steps(binary, analysis, clipgen, Path(note))
         pickup_list(binary, analysis)
         coverage_replay(binary, analysis, Path(note), tmp)
         audio(binary, analysis, clipgen, tmp)
+    if SKIPPED:
+        sys.stdout.flush()
+        print(f"course-parity: partial; skipped {', '.join(SKIPPED)}", file=sys.stderr)
+        if not ALLOW_SKIP:
+            raise SystemExit(2)
+        print("course-parity: ok (optional sections skipped)")
+        return
     print("course-parity: ok")
 
 
