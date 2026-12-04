@@ -71,6 +71,12 @@ enum Command {
         #[arg(long, default_value_t = 300)]
         timeout: u64,
     },
+    /// Validate and print a sidecar per-camera score document
+    VisualScore {
+        /// JSON file with `{"per_cam":…}` or a bare camera map
+        #[arg(long, value_name = "FILE")]
+        per_cam: PathBuf,
+    },
 }
 
 #[derive(clap::Args)]
@@ -268,6 +274,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "artifact": delivery.artifact,
                     "report": delivery.report,
                 }))?
+            );
+        }
+        Command::VisualScore { per_cam } => {
+            let per_cam = clip_expert::read_per_cam(&per_cam)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({"per_cam": per_cam}))?
             );
         }
     }

@@ -31,6 +31,7 @@ mod select;
 mod selection;
 mod source;
 mod transcript;
+mod visual;
 
 pub use angles::{AngleSpan, plan_angles};
 pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
@@ -66,6 +67,7 @@ pub use transcript::{
     Line, Silence, annotate_transcript, annotated, chunk_text, full_quote, quote_coverage,
     quote_coverage_windows, silence_inside, snap_end, snap_start, transcript_lines,
 };
+pub use visual::{CamScore, PerCam, read_per_cam};
 
 /// Provenance name nile records: `Agent("clip/<version>")`.
 pub const EXPERT_NAME: &str = "clip";
