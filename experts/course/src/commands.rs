@@ -179,26 +179,21 @@ pub(crate) fn run_note(args: &NoteArgs) -> Result<(), CourseError> {
 
 pub(crate) fn verify_score_args(args: &[String]) -> Result<VerifyScoreArgs, CourseError> {
     let mut frames = None;
-    let mut face_cam = 1.0;
-    let mut work_cams = [2.0, 3.0];
-    let mut min_luma = 40.0;
-    let mut motion_min = course_expert::MOTION_MIN;
+    let defaults = course_expert::ScoreOptions::default();
+    let mut face_cam = defaults.face_cam;
+    let mut work_cams = defaults.work_cams;
+    let mut min_luma = defaults.min_luma;
+    let mut motion_min = defaults.motion_min;
     let mut index = 0;
     while index < args.len() {
         if let Some(value) = take(args, &mut index, "--frames")? {
             frames = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--face-cam")? {
-            face_cam = value
-                .parse()
-                .map_err(|_| usage(format!("--face-cam expects a number, got {value:?}")))?;
+            face_cam = finite_number(value.as_str(), "--face-cam")?;
         } else if let Some(value) = take(args, &mut index, "--work-cams")? {
             let cams: Vec<f64> = value
                 .split(',')
-                .map(|cam| {
-                    cam.trim().parse().map_err(|_| {
-                        usage(format!("--work-cams expects two numbers, got {value:?}"))
-                    })
-                })
+                .map(|cam| finite_number(cam, "--work-cams"))
                 .collect::<Result<Vec<_>, _>>()?;
             if cams.len() != 2 {
                 return Err(usage(format!(
@@ -207,13 +202,9 @@ pub(crate) fn verify_score_args(args: &[String]) -> Result<VerifyScoreArgs, Cour
             }
             work_cams = [cams[0], cams[1]];
         } else if let Some(value) = take(args, &mut index, "--min-luma")? {
-            min_luma = value
-                .parse()
-                .map_err(|_| usage(format!("--min-luma expects a number, got {value:?}")))?;
+            min_luma = finite_number(&value, "--min-luma")?;
         } else if let Some(value) = take(args, &mut index, "--motion-min")? {
-            motion_min = value
-                .parse()
-                .map_err(|_| usage(format!("--motion-min expects a number, got {value:?}")))?;
+            motion_min = finite_number(&value, "--motion-min")?;
         } else {
             return Err(usage(format!("unexpected argument {:?}", args[index])));
         }
@@ -236,9 +227,10 @@ pub(crate) fn run_verify_score(args: &VerifyScoreArgs) -> Result<(), CourseError
             CourseError::Invalid("frames must be an array or an object with frames".into())
         })?
         .clone();
-    let frames: Vec<course_expert::FrameSample> =
-        serde_json::from_value(serde_json::Value::Array(list))
-            .map_err(|error| CourseError::json(&args.frames, error))?;
+    let frames: Vec<course_expert::FrameSample> = list
+        .iter()
+        .filter_map(course_expert::FrameSample::from_json)
+        .collect();
     let score = course_expert::score_evidence(
         &frames,
         course_expert::ScoreOptions {
@@ -249,6 +241,15 @@ pub(crate) fn run_verify_score(args: &VerifyScoreArgs) -> Result<(), CourseError
         },
     );
     print_json(&score)
+}
+
+fn finite_number(value: &str, flag: &str) -> Result<f64, CourseError> {
+    value
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite())
+        .ok_or_else(|| usage(format!("{flag} expects a finite number, got {value:?}")))
 }
 
 pub(crate) fn verify_plan_args(args: &[String]) -> Result<VerifyPlanArgs, CourseError> {
