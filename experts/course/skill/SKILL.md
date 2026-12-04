@@ -39,7 +39,7 @@ course classify --item ID --evidence evidence.json [--note outline.md] [--transc
 course map-prompts --shoot S1 --transcript segments.json [--note outline.md] [--max-chars N] [--overlap N]
 course merge-hits --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N]
 course classify-map --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript segments.json --verdicts verdicts.json]
-course verify-plan --coverage coverage.json [--durations durations.json] [--pad N] [--max N]
+course verify-plan --coverage coverage-map.json [--durations durations.json] [--pad N] [--max N]
 course note --existing results.md --generated generated.md [--begin TEXT] [--end TEXT]
 course pickups --coverage coverage-map.json [--evidence-prefix TEXT]
 course transcript add --project show --mic 'S1/MIC 1' --words words.json
