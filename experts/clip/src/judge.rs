@@ -260,7 +260,7 @@ pub fn plan_judged_angles(
     // consecutive spans meet exactly. The coverage check then only tolerates
     // the outer edges.
     let mut contiguous: Vec<AngleSpan> = Vec::new();
-    let mut boundary = candidate.start;
+    let mut boundary = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&candidate.start));
     for mut span in spans {
         span.start = boundary;
         if span.end <= span.start {

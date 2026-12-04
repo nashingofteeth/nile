@@ -657,6 +657,28 @@ mod tests {
     }
 
     #[test]
+    fn an_off_grid_candidate_start_stays_on_the_frame_grid() {
+        let project = fixture();
+        let mut off_grid = candidate();
+        off_grid.start = Seconds::new(202, 100);
+        let spans = plan_judged_angles(
+            &project,
+            &off_grid,
+            &judge(&[(2.02, 14.0, 1)], None),
+            Seconds::from_integer(4),
+        );
+        assert!(!spans.is_empty(), "{spans:?}");
+        let fps = nle_core::secs_f64(&project.fps.expect("fps"));
+        for span in spans {
+            let frames = nle_core::secs_f64(&span.start) * fps;
+            assert!(
+                (frames - frames.round()).abs() < 1e-9,
+                "span start is not frame-aligned: {frames}"
+            );
+        }
+    }
+
+    #[test]
     fn an_appended_session_resolves_its_own_camera_parts() {
         let mut project = Project::new();
         project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
