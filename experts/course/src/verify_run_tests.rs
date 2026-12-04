@@ -366,3 +366,32 @@ fn a_failed_run_clears_the_old_sheet() {
     assert!(outcome.items["skills.template"].get("sheet").is_none());
     assert_eq!(outcome.items["skills.template"]["visualStale"], true);
 }
+
+#[test]
+fn a_legacy_step_pass_keeps_its_underlying_status() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut coverage = coverage();
+    let item = coverage.get_mut("skills.template").expect("item");
+    item["status"] = serde_json::json!("unusable");
+    item["underlying"] = serde_json::json!("covered");
+    item["clarity"] = serde_json::json!("unclear");
+    item["hasClearTeach"] = serde_json::json!(false);
+    item["hasTeach"] = serde_json::json!(true);
+    item["steps"] = serde_json::json!([{
+        "step":"freezer","label":"Freeze","need":"shown","status":"shown",
+        "shoot":"s1","start":100,"end":110,"quote":"iron",
+        "assessed":true
+    }]);
+    item["visual"] = serde_json::json!({"verdict":"unusable"});
+    let options = VerifyOptions {
+        out: dir.path().join("evidence"),
+        pad: 10.0,
+        max: 2,
+        cameras: vec![1, 2],
+        cv: CvOptions::default(),
+        score: ScoreOptions::default(),
+    };
+    let mut extractor = FakeExtractor { calls: Vec::new() };
+    let outcome = run_verify(&inventory(), &coverage, &options, &mut extractor).expect("verify");
+    assert_eq!(outcome.items["skills.template"]["status"], "covered");
+}
