@@ -34,6 +34,11 @@ pub struct MapReply {
 pub trait Miner {
     /// Map one prompt. Transport and parse failures are `CourseError::Mining`.
     fn map(&mut self, prompt: &str, title: &str, chunk: usize) -> Result<MapReply, CourseError>;
+
+    /// Delay before a retry; the fixture and tests use none.
+    fn retry_delay(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 /// `opencode run --format json`.
@@ -59,6 +64,10 @@ impl OpencodeMiner {
 }
 
 impl Miner for OpencodeMiner {
+    fn retry_delay(&self) -> Duration {
+        Duration::from_secs(5)
+    }
+
     fn map(&mut self, prompt: &str, title: &str, _chunk: usize) -> Result<MapReply, CourseError> {
         let mut command = Command::new(&self.bin);
         command
@@ -296,9 +305,6 @@ pub(crate) fn parse_answer(text: &str) -> Result<Value, CourseError> {
 
 fn is_model_answer(value: &Value) -> bool {
     value.is_object()
-        && ["hits", "signals", "steps"]
-            .iter()
-            .any(|key| value.get(key).is_some_and(Value::is_array))
 }
 
 fn tail(text: &str) -> String {

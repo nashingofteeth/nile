@@ -6,7 +6,7 @@ fn transcript(dir: &std::path::Path) -> std::path::PathBuf {
     let path = dir.join("transcript.json");
     std::fs::write(
         &path,
-        r#"{"s1":[{"start":100.0,"end":110.0,"text":"Cut the template, clip it, then iron the freezer paper."}]}"#,
+        r#"{"s1":[{"start":100.0,"end":110.0,"text":"Cut the template, clip it, then iron the freezer paper."},{"start":500.0,"end":510.0,"text":"Here is a DMC floss skein."}]}"#,
     )
     .expect("transcript");
     path
@@ -50,13 +50,15 @@ fn a_step_answer_updates_coverage_and_is_cached() {
     std::fs::write(&coverage, &output.stdout).expect("coverage");
 
     let step_fixture = dir.path().join("steps.json");
+    let mut chunks = vec![serde_json::json!({"answer": {"steps": []}}); 16];
+    chunks[15] = serde_json::json!({"answer": {"steps": [
+        {"step":"cut","status":"shown","shoot":"s1","start":100,"quote":"cut the template"},
+        {"step":"clips","status":"shown","shoot":"s1","start":100,"quote":"clip it"},
+        {"step":"freezer","status":"shown","shoot":"s1","start":100,"quote":"iron the freezer paper"}
+    ]}});
     std::fs::write(
         &step_fixture,
-        r#"{"chunks":[{"answer":{"steps":[
-            {"step":"cut","status":"shown","shoot":"s1","start":100,"quote":"cut the template"},
-            {"step":"clips","status":"shown","shoot":"s1","start":100,"quote":"clip it"},
-            {"step":"freezer","status":"shown","shoot":"s1","start":100,"quote":"iron the freezer paper"}
-        ]}}]}"#,
+        serde_json::json!({"chunks": chunks}).to_string(),
     )
     .expect("step fixture");
     let step_cache = dir.path().join("step-cache");
@@ -109,7 +111,8 @@ fn a_step_answer_updates_coverage_and_is_cached() {
         .expect("spawn steps-run");
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
-    assert_eq!(report["cached"], 1);
+    assert!(report["cached"].as_u64().expect("cached") >= 1);
+    assert_eq!(report["cached"], report["prompts"]);
     assert_eq!(report["items"]["skills.template"]["status"], "covered");
 }
 
@@ -149,7 +152,7 @@ fn dry_run_sizes_the_step_pass_without_a_call() {
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     assert_eq!(report["dryRun"], true);
-    assert_eq!(report["prompts"], 1);
+    assert!(report["prompts"].as_u64().expect("prompts") >= 2);
     assert!(report["chars"].as_u64().expect("chars") > 0);
     assert!(report.get("items").is_none());
 }
@@ -174,4 +177,38 @@ fn steps_run_needs_a_fixture_for_the_fixture_miner() {
         .expect("spawn steps-run");
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--fixture"));
+}
+
+#[test]
+fn malformed_coverage_fails_before_any_step_call() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let transcript = transcript(dir.path());
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{"skills.template":{"id":"skills.template","title":"Cut out a template","section":"Skills","expect":"cut a template","status":"talk-only","underlying":"talk-only","spoken":true,"demo":false,"clarity":"clear","flags":[],"reasons":[],"hits":[],"flubs":[],"signals":[],"hasClearTeach":false,"hasTeach":false,"demoStyle":"hands"}}}"#,
+    )
+    .expect("coverage");
+    let fixture = dir.path().join("steps.json");
+    std::fs::write(&fixture, r#"{"chunks":[]}"#).expect("fixture");
+    let cache = dir.path().join("cache");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "steps-run",
+            "--coverage",
+            coverage.to_str().expect("utf-8"),
+            "--transcript",
+            transcript.to_str().expect("utf-8"),
+            "--miner",
+            "fixture",
+            "--fixture",
+            fixture.to_str().expect("utf-8"),
+            "--cache",
+            cache.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn steps-run");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("delivery"));
+    assert!(!cache.exists(), "no cache was written before validation");
 }

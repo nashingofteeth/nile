@@ -121,10 +121,15 @@ pub(crate) fn run_steps_run(args: &StepsRunArgs) -> Result<(), CourseError> {
         CourseError::Invalid("coverage must be a map of item id to coverage item".into())
     })?;
     let mut evidence = std::collections::BTreeMap::new();
+    let mut selected = Vec::new();
     for item in &note.items {
         let Some(value) = items.get(&item.id) else {
             continue;
         };
+        // Validate the coverage item before any billable step call.
+        let _: course_expert::Classification = serde_json::from_value(value.clone())
+            .map_err(|error| CourseError::json(&args.coverage, error))?;
+        selected.push(item.clone());
         let hits: Vec<course_expert::Hit> = value
             .get("hits")
             .cloned()
@@ -186,7 +191,7 @@ pub(crate) fn run_steps_run(args: &StepsRunArgs) -> Result<(), CourseError> {
         }));
     }
     let mut updated = items.clone();
-    for item in &note.items {
+    for item in &selected {
         let Some(value) = updated.get_mut(&item.id) else {
             continue;
         };

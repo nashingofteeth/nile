@@ -337,7 +337,8 @@ lifecycle.
   step judge over excerpts from every take, applies grounded verdicts to an
   existing coverage map and recomputes counts. The cache defaults to
   `experts/course/cache/steps`; failures are reported in `stepErrors` and do not
-  hide the other items. It runs without a project.
+  hide the other items. In fixture mode, answers follow outline item order. It
+  runs without a project.
 - `course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]`
   selects at most `--max` (default 2) sampling windows per item: shown steps
   first, then the strongest demo/teach/mention hits, avoiding a second window
