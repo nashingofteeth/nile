@@ -4,9 +4,12 @@
 Reads PPM frames written by `nile frames` and emits the frame rows
 `score_evidence` consumes: luma, temporal motion and face boxes.
 
-Pure stdlib for luma/motion; face detection is optional when OpenCV is
-installed (Haar cascade, no model files). A first frame in each camera group
-has no predecessor, so its activity is null.
+Pure stdlib for luma/motion; face detection is optional. It prefers YuNet
+when `--face-model` names an ONNX model (or `models/
+face_detection_yunet_2023mar.onnx` sits beside this script), falls back to
+OpenCV 4's Haar cascade, and reports `facesAvailable: false` when neither
+backend is usable. A first frame in each camera group has no predecessor, so
+its activity is null.
 """
 import argparse
 import json
@@ -55,23 +58,31 @@ def luma_rows(width, height, pixels):
 
 
 def face_detector(model=None):
+    explicit = model is not None
     try:
         import cv2
-    except Exception:
+    except Exception as error:
+        if explicit:
+            raise ValueError(
+                "--face-model needs OpenCV (cv2 is not installed)"
+            ) from error
         return None
     model = model or os.path.join(
         os.path.dirname(os.path.abspath(__file__)),
         "models",
         "face_detection_yunet_2023mar.onnx",
     )
+    if explicit and not os.path.exists(model):
+        raise ValueError(f"face model not found: {model}")
     if hasattr(cv2, "FaceDetectorYN") and os.path.exists(model):
         try:
             detector = cv2.FaceDetectorYN.create(
                 model, "", (320, 320), score_threshold=0.6
             )
             return ("yunet", detector)
-        except Exception:
-            pass
+        except Exception as error:
+            if explicit:
+                raise ValueError(f"face model failed to load: {error}") from error
     if hasattr(cv2, "CascadeClassifier"):
         try:
             cascade = cv2.CascadeClassifier(
@@ -81,12 +92,14 @@ def face_detector(model=None):
                 return ("haar", cascade)
         except Exception:
             pass
+    if explicit:
+        raise ValueError("--face-model needs OpenCV's FaceDetectorYN")
     return None
 
 
 def face_boxes(path, width, height, detector):
     if detector is None:
-        return None
+        return []
     backend, model = detector
     import cv2
 

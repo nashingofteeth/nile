@@ -52,7 +52,7 @@ fn moving_work_cams_are_live() {
     );
     assert_eq!(score.verdict, VisualVerdict::Live);
     assert_eq!(score.motion_share, 1.0);
-    assert_eq!(score.face_share, 1.0);
+    assert_eq!(score.face_share, Some(1.0));
 }
 
 #[test]
@@ -439,6 +439,7 @@ fn missing_face_detection_is_named_not_counted_as_zero_faces() {
     ];
     let score = score_evidence(&frames, ScoreOptions::default());
     assert!(!score.faces_available);
+    assert!(score.face_share.is_none(), "{score:?}");
     assert!(
         score
             .notes
@@ -448,6 +449,29 @@ fn missing_face_detection_is_named_not_counted_as_zero_faces() {
     );
     assert!(
         !score.notes.iter().any(|note| note.contains("face on CAM1")),
+        "{score:?}"
+    );
+}
+
+#[test]
+fn unavailable_faces_are_noted_even_without_a_face_cam() {
+    let frames = vec![FrameSample {
+        cam: Some(2.0),
+        luma: Some(70.0),
+        faces: Vec::new(),
+        activity: Some(Activity {
+            mag: Some(1_000_000.0),
+        }),
+        faces_available: Some(false),
+    }];
+    let score = score_evidence(&frames, ScoreOptions::default());
+    assert!(!score.faces_available);
+    assert!(score.face_share.is_none(), "{score:?}");
+    assert!(
+        score
+            .notes
+            .iter()
+            .any(|note| note.contains("face detection unavailable")),
         "{score:?}"
     );
 }
@@ -476,7 +500,7 @@ fn available_face_detection_still_reports_the_face() {
     ];
     let score = score_evidence(&frames, ScoreOptions::default());
     assert!(score.faces_available);
-    assert_eq!(score.face_share, 1.0);
+    assert_eq!(score.face_share, Some(1.0));
     assert!(
         score
             .notes

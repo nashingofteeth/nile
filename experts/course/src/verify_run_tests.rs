@@ -1,4 +1,5 @@
 use super::*;
+use crate::visual::EvidenceScore;
 
 struct FakeExtractor {
     calls: Vec<(u32, f64, f64, u32)>,
@@ -678,4 +679,34 @@ fn a_changed_signature_or_missing_visual_does_not_reuse() {
     let outcome = run_verify(&inventory(), &changed, &one.verify, &options, &mut failing)
         .expect("changed signature");
     assert_eq!(outcome.cached, 0);
+}
+
+fn score(faces_available: bool, face_share: Option<f64>) -> EvidenceScore {
+    EvidenceScore {
+        verdict: VisualVerdict::Live,
+        live_share: 1.0,
+        motion_share: 1.0,
+        black_share: 0.0,
+        face_share,
+        faces_available,
+        cams: BTreeMap::new(),
+        notes: vec!["face detection unavailable".into()],
+    }
+}
+
+#[test]
+fn unavailable_faces_are_marked_in_the_visual() {
+    let visual = visual_from(score(false, None));
+    assert_eq!(
+        visual.extra.get("facesAvailable"),
+        Some(&serde_json::json!(false))
+    );
+    assert!(!visual.extra.contains_key("faceShare"), "{visual:?}");
+}
+
+#[test]
+fn available_faces_keep_the_face_share() {
+    let visual = visual_from(score(true, Some(1.0)));
+    assert_eq!(visual.extra.get("faceShare"), Some(&serde_json::json!(1.0)));
+    assert!(!visual.extra.contains_key("facesAvailable"), "{visual:?}");
 }

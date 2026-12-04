@@ -323,10 +323,20 @@ pub(crate) fn run_verify_score(args: &VerifyScoreArgs) -> Result<(), CourseError
             CourseError::Invalid("frames must be an array or an object with frames".into())
         })?
         .clone();
-    let frames: Vec<course_expert::FrameSample> = list
+    let top_available = value
+        .get("facesAvailable")
+        .and_then(serde_json::Value::as_bool);
+    let mut frames: Vec<course_expert::FrameSample> = list
         .iter()
         .filter_map(course_expert::FrameSample::from_json)
         .collect();
+    if let Some(available) = top_available {
+        for frame in &mut frames {
+            if frame.faces_available.is_none() {
+                frame.faces_available = Some(available);
+            }
+        }
+    }
     let score = course_expert::score_evidence(
         &frames,
         course_expert::ScoreOptions {
