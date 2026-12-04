@@ -222,8 +222,17 @@ picker only when no selection exists or `--no-selection` is passed.
   Missing media exits 2 unless `--allow-skip`; `--rebuild` recreates the QA
   project after the same marker/home/media guard.
 
-The candidate/scope is pinned by `scripts/clip-parity.py`; CV, visual angle
-quality and the correction/re-render loop remain the next clip slices.
+- `clipgen visual-score --per-cam FILE` reads clipgen's `visual_cv.py`
+  score document (`{"per_cam": {cam: {score, sharp, luma, frames_with_face,
+  frames, motion}}}`) or a bare camera map, validates it and prints the
+  normalized map. The sidecar's `--faces` row list is a different shape and
+  is refused rather than scored as empty. This is the per-camera input for
+  the visual angle judge; the judge and its variety/gaze/work backstops are
+  not ported yet.
+
+The candidate/scope is pinned by `scripts/clip-parity.py`; the visual angle
+judge/backstops and the correction/re-render loop remain the next clip
+slices.
 
 ## Clip feedback cases
 
