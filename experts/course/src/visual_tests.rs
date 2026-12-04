@@ -104,6 +104,37 @@ fn the_first_frame_without_flow_is_not_frozen() {
 }
 
 #[test]
+fn frame_rows_parse_leniently() {
+    let live = FrameSample::from_json(&serde_json::json!({
+        "cam": 2, "luma": 70, "faces": null, "activity": {"mag": "1000000"}
+    }))
+    .expect("row");
+    assert_eq!(live.cam, Some(2.0));
+    assert!(live.faces.is_empty());
+    assert_eq!(live.activity.expect("activity").mag, Some(1_000_000.0));
+    assert!(
+        FrameSample::from_json(&serde_json::json!({"cam": "2", "luma": 70}))
+            .expect("row")
+            .cam
+            .is_none()
+    );
+    assert!(FrameSample::from_json(&serde_json::json!(null)).is_none());
+    let scalar = FrameSample::from_json(&serde_json::json!({
+        "cam": 2, "luma": 70, "activity": 5
+    }))
+    .expect("row");
+    assert!(
+        scalar.activity.is_some(),
+        "a non-null scalar still counts as flow"
+    );
+    let frozen = score_evidence(
+        &[scalar.clone(), scalar.clone(), scalar],
+        ScoreOptions::default(),
+    );
+    assert_eq!(frozen.verdict, VisualVerdict::Static);
+}
+
+#[test]
 fn no_frames_is_unknown_never_a_pass() {
     let score = score_evidence(&[], ScoreOptions::default());
     assert_eq!(score.verdict, VisualVerdict::Unknown);
@@ -351,5 +382,28 @@ fn identical_windows_match_and_moved_windows_do_not() {
             end: 400.0,
             hits: Vec::new(),
         }])
+    );
+}
+
+#[test]
+fn fractional_face_cam_keeps_its_label() {
+    let frame = FrameSample {
+        cam: Some(1.5),
+        luma: Some(70.0),
+        faces: vec![FaceBox { x: Some(0.5) }],
+        activity: Some(Activity {
+            mag: Some(1_000_000.0),
+        }),
+    };
+    let score = score_evidence(
+        &[frame],
+        ScoreOptions {
+            face_cam: 1.5,
+            ..ScoreOptions::default()
+        },
+    );
+    assert!(
+        score.notes.iter().any(|note| note.contains("CAM1.5")),
+        "{score:?}"
     );
 }
