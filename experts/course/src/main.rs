@@ -6,6 +6,7 @@
 mod commands;
 mod cv_commands;
 mod model_commands;
+mod verify_commands;
 
 use std::path::{Path, PathBuf};
 
@@ -24,6 +25,7 @@ use cv_commands::{VerifyCvArgs, run_verify_cv, verify_cv_args};
 use model_commands::{
     MapRunArgs, StepsRunArgs, map_args, run_map_command, run_steps_run, steps_run_args,
 };
+use verify_commands::{VerifyArgs, run_verify, verify_args};
 
 const USAGE: &str = "\
 course — read-only course shoot planner
@@ -41,6 +43,7 @@ usage:
   course classify-map --shoot NAME --answers FILE [--note FILE] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript FILE --verdicts FILE]
   course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]
   course verify-score --frames FILE [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N]
+  course verify --nile-project FILE --inventory FILE --coverage FILE --out DIR [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--timeout N]
   course verify-cv --frames-dir DIR [--cam N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--sheet FILE] [--timeout N]
   course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]
   course pickups --coverage FILE [--evidence-prefix TEXT]
@@ -68,6 +71,7 @@ enum Command {
     VerifyPlan(VerifyPlanArgs),
     VerifyScore(VerifyScoreArgs),
     VerifyCv(VerifyCvArgs),
+    Verify(VerifyArgs),
     Note(NoteArgs),
     Pickups(PickupsArgs),
     PickupList(PickupsArgs),
@@ -202,6 +206,10 @@ fn run() -> Result<(), CourseError> {
         run_verify_cv(args)?;
         return Ok(());
     }
+    if let Command::Verify(args) = &parsed.command {
+        run_verify(args)?;
+        return Ok(());
+    }
     if let Command::Note(args) = &parsed.command {
         run_note(args)?;
         return Ok(());
@@ -250,10 +258,9 @@ fn run() -> Result<(), CourseError> {
         | Command::Map(_)
         | Command::StepsRun(_)
         | Command::VerifyScore(_)
-        | Command::VerifyCv(_) => {
-            unreachable!(
-                "outline/steps/excerpts/verdicts/classify/map-prompts/merge-hits/classify-map/verify-plan/note/pickups/pickup-list/map/steps-run return before connecting"
-            )
+        | Command::VerifyCv(_)
+        | Command::Verify(_) => {
+            unreachable!("project-free commands return before connecting")
         }
         Command::Plan(args) => {
             let plan = run_plan(&mut nile, &manifest, &root, &options(args))?;
@@ -308,6 +315,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "verify-plan" => Command::VerifyPlan(verify_plan_args(&words[1..])?),
         "verify-score" => Command::VerifyScore(verify_score_args(&words[1..])?),
         "verify-cv" => Command::VerifyCv(verify_cv_args(&words[1..])?),
+        "verify" => Command::Verify(verify_args(&words[1..])?),
         "note" => Command::Note(note_args(&words[1..])?),
         "pickups" => Command::Pickups(pickups_args(&words[1..])?),
         "pickup-list" => Command::PickupList(pickup_list_args(&words[1..])?),
