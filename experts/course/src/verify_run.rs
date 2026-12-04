@@ -453,8 +453,14 @@ fn pre_visual(value: &serde_json::Value, mut classification: Classification) -> 
         }
     } else {
         if classification.status == crate::classify::ItemStatus::Unusable {
-            classification.status = if classification.clarity
-                == crate::classify::Clarity::Contradictory
+            let step_passed = classification
+                .steps
+                .as_ref()
+                .is_some_and(|steps| !steps.is_empty())
+                || classification.step_result.is_some();
+            classification.status = if step_passed {
+                classification.underlying
+            } else if classification.clarity == crate::classify::Clarity::Contradictory
                 || (classification.has_teach && !classification.has_clear_teach)
             {
                 crate::classify::ItemStatus::UnclearDelivery
