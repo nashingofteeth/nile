@@ -78,6 +78,7 @@ fn extraction_and_cv_apply_a_visual_and_write_verify_entries() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FakeExtractor { calls: Vec::new() };
     let outcome = run_verify(
@@ -127,6 +128,7 @@ fn an_item_without_windows_is_left_alone() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FakeExtractor { calls: Vec::new() };
     let outcome = run_verify(
@@ -168,6 +170,7 @@ fn coverage_ids_are_confined_to_the_evidence_root() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FakeExtractor { calls: Vec::new() };
     let outcome = run_verify(
@@ -204,6 +207,7 @@ fn a_second_verify_rebases_before_applying_the_visual() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FakeExtractor { calls: Vec::new() };
     let outcome = run_verify(
@@ -241,6 +245,7 @@ fn missing_work_cams_are_not_a_live_verification() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FakeExtractor { calls: Vec::new() };
     let outcome = run_verify(
@@ -275,6 +280,7 @@ fn an_all_failed_run_stays_stale() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FailingExtractor;
     let outcome = run_verify(
@@ -302,6 +308,7 @@ fn a_thin_coverage_item_is_a_per_item_error() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FakeExtractor { calls: Vec::new() };
     let outcome = run_verify(
@@ -337,6 +344,7 @@ fn a_window_straddling_parts_extracts_the_intersection() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FakeExtractor { calls: Vec::new() };
     run_verify(
@@ -377,6 +385,7 @@ fn part_file_start_is_added_to_the_source_start() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FakeExtractor { calls: Vec::new() };
     run_verify(
@@ -407,6 +416,7 @@ fn a_legacy_unusable_item_keeps_its_pre_visual_status() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FakeExtractor { calls: Vec::new() };
     let outcome = run_verify(
@@ -441,6 +451,7 @@ fn a_failed_run_clears_the_old_sheet() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FailingExtractor;
     let outcome = run_verify(
@@ -479,6 +490,7 @@ fn a_legacy_step_pass_keeps_its_underlying_status() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut extractor = FakeExtractor { calls: Vec::new() };
     let outcome = run_verify(
@@ -503,6 +515,7 @@ fn a_matching_verify_signature_reuses_evidence_without_extraction() {
         cv: CvOptions::default(),
         score: ScoreOptions::default(),
         force: false,
+        cache_key: String::new(),
     };
     let mut first = FakeExtractor { calls: Vec::new() };
     let one = run_verify(
@@ -538,4 +551,53 @@ fn a_matching_verify_signature_reuses_evidence_without_extraction() {
     assert_eq!(forced.cached, 0);
     assert!(!forced.errors.is_empty());
     assert_eq!(forced.items["skills.template"]["visualStale"], true);
+}
+
+#[test]
+fn an_unknown_or_changed_cache_does_not_reuse() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut options = VerifyOptions {
+        out: dir.path().join("evidence"),
+        pad: 10.0,
+        max: 2,
+        cameras: vec![1, 2],
+        cv: CvOptions::default(),
+        score: ScoreOptions::default(),
+        force: false,
+        cache_key: "default".into(),
+    };
+    let mut first = FakeExtractor { calls: Vec::new() };
+    let one = run_verify(
+        &inventory(),
+        &coverage(),
+        &BTreeMap::new(),
+        &options,
+        &mut first,
+    )
+    .expect("first");
+
+    let mut unknown = one.verify.clone();
+    unknown
+        .get_mut("skills.template")
+        .expect("entry")
+        .visual
+        .verdict = Some("unknown".into());
+    unknown.get_mut("skills.template").expect("entry").frames = 0;
+    let mut failing = FailingExtractor;
+    let outcome =
+        run_verify(&inventory(), &coverage(), &unknown, &options, &mut failing).expect("unknown");
+    assert_eq!(outcome.cached, 0);
+    assert_eq!(outcome.items["skills.template"]["visualStale"], true);
+
+    options.cache_key = "different".into();
+    let outcome = run_verify(
+        &inventory(),
+        &coverage(),
+        &one.verify,
+        &options,
+        &mut failing,
+    )
+    .expect("changed options");
+    assert_eq!(outcome.cached, 0);
+    assert_eq!(outcome.items["skills.template"]["visualStale"], true);
 }

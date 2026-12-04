@@ -84,11 +84,7 @@ open(os.path.join(out, 'frame_0000.ppm'), 'wb').write(b'P6\n2 1\n255\n' + bytes(
     assert!(out.join("skills.template/cam1_w1_0000.ppm").exists());
 
     let verify = dir.path().join("verify.json");
-    std::fs::write(
-        &verify,
-        serde_json::json!({"items": report["verify"]}).to_string(),
-    )
-    .expect("verify");
+    std::fs::write(&verify, serde_json::to_vec(&report).expect("verify json")).expect("verify");
     let cached_out = dir.path().join("cached");
     let cached = Command::new(env!("CARGO_BIN_EXE_course"))
         .args([
@@ -108,7 +104,11 @@ open(os.path.join(out, 'frame_0000.ppm'), 'wb').write(b'P6\n2 1\n255\n' + bytes(
         ])
         .output()
         .expect("spawn course verify");
-    assert!(cached.status.success());
+    assert!(
+        cached.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cached.stderr)
+    );
     let cached: serde_json::Value = serde_json::from_slice(&cached.stdout).expect("json");
     assert_eq!(cached["cached"], 1);
     assert_eq!(cached["errors"], serde_json::json!([]));

@@ -207,6 +207,9 @@ pub struct VerifyEntry {
     pub sheet: Option<String>,
     /// Frames sampled.
     pub frames: usize,
+    /// Sampling/score options used for this verdict.
+    #[serde(default)]
+    pub cache_key: String,
 }
 
 /// How to run verification.
@@ -226,6 +229,8 @@ pub struct VerifyOptions {
     pub score: ScoreOptions,
     /// Re-extract even when the verify signature matches.
     pub force: bool,
+    /// Sampling/score options that also invalidate a cached visual.
+    pub cache_key: String,
 }
 
 /// The verification result.
@@ -293,11 +298,13 @@ pub fn run_verify(
         if !options.force
             && let Some(entry) = previous.get(id)
             && entry.signature == signature
+            && entry.cache_key == options.cache_key
+            && entry.frames > 0
             && entry
                 .visual
                 .verdict
                 .as_deref()
-                .is_some_and(|verdict| !verdict.is_empty())
+                .is_some_and(|verdict| !verdict.is_empty() && verdict != "unknown")
         {
             let base = pre_visual(value, classification);
             let classification = apply_visual(base.clone(), Some(entry.visual.clone()));
@@ -314,7 +321,9 @@ pub fn run_verify(
                 "flags": base.flags,
                 "reasons": base.reasons,
             });
-            if let Some(sheet) = &entry.sheet {
+            if let Some(sheet) = &entry.sheet
+                && options.out.join(sheet).exists()
+            {
                 updated["sheet"] = serde_json::Value::String(sheet.clone());
             } else if let Some(object) = updated.as_object_mut() {
                 object.remove("sheet");
@@ -419,6 +428,7 @@ pub fn run_verify(
                 visual,
                 sheet: sheet_rel,
                 frames: frame_count,
+                cache_key: options.cache_key.clone(),
             },
         );
     }

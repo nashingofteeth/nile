@@ -154,7 +154,11 @@ pub(crate) fn run_verify(args: &VerifyArgs) -> Result<(), CourseError> {
         match &args.verify {
             Some(path) => {
                 let value = read_json(path)?;
-                let items = value.get("items").cloned().unwrap_or(value);
+                let items = value
+                    .get("verify")
+                    .or_else(|| value.get("items"))
+                    .cloned()
+                    .unwrap_or(value);
                 serde_json::from_value(items).map_err(|error| CourseError::json(path, error))?
             }
             None => std::collections::BTreeMap::new(),
@@ -171,6 +175,18 @@ pub(crate) fn run_verify(args: &VerifyArgs) -> Result<(), CourseError> {
     ];
     cameras.sort_by(|a, b| a.total_cmp(b));
     cameras.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let cache_key = format!(
+        "pad={}|fps={}|{}x{}|face={}|work={},{}|luma={}|motion={}",
+        args.pad,
+        args.fps,
+        args.width,
+        args.height,
+        args.score.face_cam,
+        args.score.work_cams[0],
+        args.score.work_cams[1],
+        args.score.min_luma,
+        args.score.motion_min
+    );
     let outcome = course_expert::run_verify(
         &inventory,
         &coverage,
@@ -183,6 +199,7 @@ pub(crate) fn run_verify(args: &VerifyArgs) -> Result<(), CourseError> {
             cv: args.cv.clone(),
             score: args.score,
             force: args.force,
+            cache_key,
         },
         &mut extractor,
     )?;
