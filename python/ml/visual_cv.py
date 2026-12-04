@@ -39,9 +39,12 @@ def read_ppm(path):
         raise ValueError(f"{path}: only 8-bit PPM is supported")
     expected = width * height * 3
     raster = data[index:]
-    # One whitespace byte separates the header from the raster. A writer may
-    # leave extra whitespace or a comment before the pixels; it is not part of
-    # the image when the remaining bytes exceed the declared raster.
+    # One whitespace byte separates the header from the raster. A foreign
+    # writer may append trailing whitespace/comments, or leave extra header
+    # whitespace before the pixels. Prefer the exact raster with a benign tail;
+    # only skip leading padding when that fails.
+    if len(raster) > expected and trailing_noise(raster[expected:]):
+        return width, height, raster[:expected]
     while len(raster) > expected:
         if raster[:1].isspace():
             raster = raster[1:]
@@ -56,6 +59,22 @@ def read_ppm(path):
     if len(raster) != expected:
         raise ValueError(f"{path}: truncated or oversized pixels")
     return width, height, raster
+
+
+def trailing_noise(data):
+    index = 0
+    while index < len(data):
+        if data[index:index + 1].isspace():
+            index += 1
+            continue
+        if data[index:index + 1] == b"#":
+            newline = data.find(b"\n", index)
+            if newline < 0:
+                return False
+            index = newline + 1
+            continue
+        return False
+    return True
 
 
 def luma_rows(width, height, pixels):
