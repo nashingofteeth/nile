@@ -29,6 +29,7 @@ pub mod steps;
 pub mod switcher;
 pub mod transcript;
 pub mod verdicts;
+pub mod verify_run;
 pub mod visual;
 
 pub use classify::{
@@ -73,6 +74,10 @@ pub use transcript::{add_transcript, resolve_mic_asset};
 pub use verdicts::{
     RawVerdict, StepClassification, StepCoverage, StepStatus, Verdict, classify_steps,
     sanitize_steps, step_met,
+};
+pub use verify_run::{
+    FrameExtractor, NileFramesExtractor, VerifyEntry, VerifyFailure, VerifyInventory,
+    VerifyOptions, VerifyOutcome, run_verify,
 };
 pub use visual::{
     Activity, CamScore, EvidenceScore, FaceBox, FrameSample, MOTION_MIN, ScoreOptions,

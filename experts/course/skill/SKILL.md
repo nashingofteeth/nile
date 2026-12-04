@@ -4,9 +4,9 @@ Use this skill when a course shoot needs an inventory, transcripts, a
 coverage outline or a pickup list. The expert is **read-only over the
 project**: it never writes `nile.json`, history or the timeline and never
 bumps the revision. Its own artifacts live under `experts/course/`; the one
-write outside that directory is nile's analysis state for transcripts and
-audio levels (`analysis.add`/`analysis.audio`), which the manifest declares
-`analysis: "read-write"`.
+write outside that directory is nile's analysis state for transcripts, audio
+levels and the frame sample cache (`analysis.add`/`analysis.audio`/`nile
+frames`), which the manifest declares `analysis: "read-write"`.
 
 ## Prepare the project
 
@@ -40,6 +40,7 @@ course map-prompts --shoot S1 --transcript segments.json [--note outline.md] [--
 course merge-hits --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N]
 course classify-map --shoot S1 --answers answers.json [--note outline.md] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript segments.json --verdicts verdicts.json]
 course verify-plan --coverage coverage-map.json [--durations durations.json] [--pad N] [--max N]
+course verify --nile-project nile.json --inventory inventory.json --coverage coverage-map.json --out evidence [--pad N] [--max N] [--nile BIN] [--fps RATE] [--width N] [--height N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--timeout N]
 course verify-score --frames frames.json [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N]
 course verify-cv --frames-dir DIR [--cam N] [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N] [--python BIN] [--script FILE] [--sheet FILE] [--timeout N]
 course note --existing results.md --generated generated.md [--begin TEXT] [--end TEXT]
