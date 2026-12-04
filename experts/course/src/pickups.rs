@@ -79,6 +79,7 @@ pub struct PickupEvidence {
     /// Start seconds.
     pub start: Option<f64>,
     /// End seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<f64>,
     /// Verbatim quote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -125,7 +126,7 @@ pub struct Pickup {
     /// Step list if a decision is kept.
     pub keep: Option<String>,
     /// Editing brief.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub brief: Option<Vec<String>>,
     /// Supporting evidence.
     pub evidence: Vec<PickupEvidence>,

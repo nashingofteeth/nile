@@ -342,8 +342,8 @@ fn hits_are_ranked_and_capped_after_step_evidence() {
     item.hits = vec![
         Hit {
             shoot: "s1".into(),
-            start: 100.0,
-            end: Some(110.0),
+            start: 400.0,
+            end: Some(410.0),
             kind: Some("demo".into()),
             confidence: Some(0.6),
             ..Hit::default()

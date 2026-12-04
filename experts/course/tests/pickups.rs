@@ -90,3 +90,25 @@ fn an_empty_evidence_prefix_writes_no_sheet() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     assert_eq!(report["pickups"][0]["sheet"], serde_json::Value::Null);
 }
+
+#[test]
+fn output_shape_matches_the_reference_optionals() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{"tools.cutting":{"id":"tools.cutting","title":"Cutting felt","section":"Tools & Materials","expect":"cut felt","status":"missing","reasons":["not covered"],"hits":[{"shoot":"s1","start":5,"quote":"q","kind":"teach","confidence":0.8}]}}}"#,
+    )
+    .expect("coverage");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["pickups", "--coverage", coverage.to_str().expect("utf-8")])
+        .output()
+        .expect("spawn course pickups");
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(report["pickups"][0]["brief"], serde_json::Value::Null);
+    let evidence = &report["pickups"][0]["evidence"][0];
+    assert_eq!(evidence["kind"], "teach");
+    assert!(evidence.get("end").is_none(), "{evidence}");
+    assert!(evidence.get("step").is_none(), "{evidence}");
+}
