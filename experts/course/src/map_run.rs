@@ -144,7 +144,7 @@ pub fn run_map(
             let mut attempt = 0;
             loop {
                 attempt += 1;
-                match miner.map(&prompt, &title) {
+                match miner.map(&prompt, &title, chunk.index) {
                     Ok(reply) => break reply,
                     Err(error) if attempt == 1 => {
                         let _ = error;

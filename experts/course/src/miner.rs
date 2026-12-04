@@ -33,7 +33,7 @@ pub struct MapReply {
 /// The model boundary.
 pub trait Miner {
     /// Map one prompt. Transport and parse failures are `CourseError::Mining`.
-    fn map(&mut self, prompt: &str, title: &str) -> Result<MapReply, CourseError>;
+    fn map(&mut self, prompt: &str, title: &str, chunk: usize) -> Result<MapReply, CourseError>;
 }
 
 /// `opencode run --format json`.
@@ -59,7 +59,7 @@ impl OpencodeMiner {
 }
 
 impl Miner for OpencodeMiner {
-    fn map(&mut self, prompt: &str, title: &str) -> Result<MapReply, CourseError> {
+    fn map(&mut self, prompt: &str, title: &str, _chunk: usize) -> Result<MapReply, CourseError> {
         let mut command = Command::new(&self.bin);
         command
             .arg("run")
@@ -112,20 +112,17 @@ impl FixtureMiner {
 }
 
 impl Miner for FixtureMiner {
-    fn map(&mut self, _prompt: &str, _title: &str) -> Result<MapReply, CourseError> {
-        let reply = self.replies.get(self.calls).cloned().ok_or_else(|| {
-            CourseError::Mining(format!(
-                "fixture has no answer for chunk {}",
-                self.calls + 1
-            ))
+    fn map(&mut self, _prompt: &str, _title: &str, chunk: usize) -> Result<MapReply, CourseError> {
+        self.calls += 1;
+        let reply = self.replies.get(chunk).cloned().ok_or_else(|| {
+            CourseError::Mining(format!("fixture has no answer for chunk {}", chunk + 1))
         })?;
         if !is_mapping_answer(&reply) {
             return Err(CourseError::Mining(format!(
                 "fixture answer for chunk {} is not a mapping object",
-                self.calls + 1
+                chunk + 1
             )));
         }
-        self.calls += 1;
         Ok(MapReply {
             answer: reply,
             ..MapReply::default()
@@ -266,27 +263,35 @@ fn parse_opencode(stdout: &[u8]) -> Result<MapReply, CourseError> {
 
 /// Parse the model's JSON object, tolerating a code fence or prose around it.
 pub(crate) fn parse_answer(text: &str) -> Result<Value, CourseError> {
-    let start = text
-        .char_indices()
-        .find(|(_, character)| matches!(character, '{' | '['))
-        .map(|(index, _)| index)
-        .ok_or_else(|| CourseError::Mining("no JSON object in the response".into()))?;
-    if text[start..].starts_with('[') {
-        return Err(CourseError::Mining(
-            "the mapping answer is array-wrapped, expected an object".into(),
-        ));
+    let mut offset = 0;
+    while offset < text.len() {
+        let Some((start, character)) = text[offset..]
+            .char_indices()
+            .find(|(_, character)| matches!(character, '{' | '['))
+        else {
+            break;
+        };
+        let start = offset + start;
+        let parsed = serde_json::Deserializer::from_str(&text[start..])
+            .into_iter::<Value>()
+            .next();
+        match parsed {
+            Some(Ok(value)) if is_mapping_answer(&value) => return Ok(value),
+            Some(Ok(value)) if value.is_array() => {
+                return Err(CourseError::Mining(
+                    "the mapping answer is array-wrapped, expected an object".into(),
+                ));
+            }
+            Some(Ok(_)) => {
+                return Err(CourseError::Mining(
+                    "the mapping answer is not an object with hits/signals".into(),
+                ));
+            }
+            Some(Err(_)) => offset = start + character.len_utf8(),
+            None => break,
+        }
     }
-    let value: Value = serde_json::Deserializer::from_str(&text[start..])
-        .into_iter::<Value>()
-        .next()
-        .ok_or_else(|| CourseError::Mining("no JSON object in the response".into()))?
-        .map_err(|error| CourseError::Mining(format!("mapping JSON did not parse: {error}")))?;
-    if !is_mapping_answer(&value) {
-        return Err(CourseError::Mining(
-            "the mapping answer is not an object with hits/signals".into(),
-        ));
-    }
-    Ok(value)
+    Err(CourseError::Mining("no JSON object in the response".into()))
 }
 
 fn is_mapping_answer(value: &Value) -> bool {
