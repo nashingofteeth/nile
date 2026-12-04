@@ -4,9 +4,9 @@ Use this skill when a course shoot needs an inventory, transcripts, a
 coverage outline or a pickup list. The expert is **read-only over the
 project**: it never writes `nile.json`, history or the timeline and never
 bumps the revision. Its own artifacts live under `experts/course/`; the one
-write outside that directory is nile's analysis state for transcripts and
-audio levels (`analysis.add`/`analysis.audio`), which the manifest declares
-`analysis: "read-write"`.
+write outside that directory is nile's analysis state for transcripts, audio
+levels and the frame sample cache (`analysis.add`/`analysis.audio`/`nile
+frames`), which the manifest declares `analysis: "read-write"`.
 
 ## Prepare the project
 
