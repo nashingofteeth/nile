@@ -8,6 +8,7 @@ fn live(cam: f64) -> FrameSample {
         activity: Some(Activity {
             mag: Some(1_200_000.0),
         }),
+        faces_available: None,
     }
 }
 
@@ -17,6 +18,7 @@ fn frozen(cam: f64) -> FrameSample {
         luma: Some(70.0),
         faces: Vec::new(),
         activity: Some(Activity { mag: Some(10.0) }),
+        faces_available: None,
     }
 }
 
@@ -26,6 +28,7 @@ fn black(cam: f64) -> FrameSample {
         luma: Some(0.0),
         faces: Vec::new(),
         activity: Some(Activity { mag: Some(0.0) }),
+        faces_available: None,
     }
 }
 
@@ -37,6 +40,7 @@ fn face() -> FrameSample {
         activity: Some(Activity {
             mag: Some(1_000_000.0),
         }),
+        faces_available: None,
     }
 }
 
@@ -48,7 +52,7 @@ fn moving_work_cams_are_live() {
     );
     assert_eq!(score.verdict, VisualVerdict::Live);
     assert_eq!(score.motion_share, 1.0);
-    assert_eq!(score.face_share, 1.0);
+    assert_eq!(score.face_share, Some(1.0));
 }
 
 #[test]
@@ -83,6 +87,7 @@ fn a_group_subject_box_is_not_evidence() {
         luma: Some(70.0),
         faces: Vec::new(),
         activity: Some(Activity { mag: Some(0.0) }),
+        faces_available: None,
     };
     let score = score_evidence(&[frame(), frame(), frame()], ScoreOptions::default());
     assert_eq!(score.verdict, VisualVerdict::Static);
@@ -95,6 +100,7 @@ fn the_first_frame_without_flow_is_not_frozen() {
         luma: Some(70.0),
         faces: Vec::new(),
         activity: None,
+        faces_available: None,
     };
     let score = score_evidence(
         &[no_flow, live(2.0), live(2.0), live(2.0)],
@@ -394,6 +400,7 @@ fn fractional_face_cam_keeps_its_label() {
         activity: Some(Activity {
             mag: Some(1_000_000.0),
         }),
+        faces_available: None,
     };
     let score = score_evidence(
         &[frame],
@@ -404,6 +411,101 @@ fn fractional_face_cam_keeps_its_label() {
     );
     assert!(
         score.notes.iter().any(|note| note.contains("CAM1.5")),
+        "{score:?}"
+    );
+}
+
+#[test]
+fn missing_face_detection_is_named_not_counted_as_zero_faces() {
+    let frames = vec![
+        FrameSample {
+            cam: Some(1.0),
+            luma: Some(70.0),
+            faces: Vec::new(),
+            activity: Some(Activity {
+                mag: Some(1_000_000.0),
+            }),
+            faces_available: Some(false),
+        },
+        FrameSample {
+            cam: Some(2.0),
+            luma: Some(70.0),
+            faces: Vec::new(),
+            activity: Some(Activity {
+                mag: Some(1_000_000.0),
+            }),
+            faces_available: Some(false),
+        },
+    ];
+    let score = score_evidence(&frames, ScoreOptions::default());
+    assert!(!score.faces_available);
+    assert!(score.face_share.is_none(), "{score:?}");
+    assert!(
+        score
+            .notes
+            .iter()
+            .any(|note| note.contains("face detection unavailable")),
+        "{score:?}"
+    );
+    assert!(
+        !score.notes.iter().any(|note| note.contains("face on CAM1")),
+        "{score:?}"
+    );
+}
+
+#[test]
+fn unavailable_faces_are_noted_even_without_a_face_cam() {
+    let frames = vec![FrameSample {
+        cam: Some(2.0),
+        luma: Some(70.0),
+        faces: Vec::new(),
+        activity: Some(Activity {
+            mag: Some(1_000_000.0),
+        }),
+        faces_available: Some(false),
+    }];
+    let score = score_evidence(&frames, ScoreOptions::default());
+    assert!(!score.faces_available);
+    assert!(score.face_share.is_none(), "{score:?}");
+    assert!(
+        score
+            .notes
+            .iter()
+            .any(|note| note.contains("face detection unavailable")),
+        "{score:?}"
+    );
+}
+
+#[test]
+fn available_face_detection_still_reports_the_face() {
+    let frames = vec![
+        FrameSample {
+            cam: Some(1.0),
+            luma: Some(70.0),
+            faces: vec![FaceBox { x: Some(0.5) }],
+            activity: Some(Activity {
+                mag: Some(1_000_000.0),
+            }),
+            faces_available: Some(true),
+        },
+        FrameSample {
+            cam: Some(2.0),
+            luma: Some(70.0),
+            faces: Vec::new(),
+            activity: Some(Activity {
+                mag: Some(1_000_000.0),
+            }),
+            faces_available: Some(true),
+        },
+    ];
+    let score = score_evidence(&frames, ScoreOptions::default());
+    assert!(score.faces_available);
+    assert_eq!(score.face_share, Some(1.0));
+    assert!(
+        score
+            .notes
+            .iter()
+            .any(|note| note.contains("face on CAM1 in 1/1")),
         "{score:?}"
     );
 }

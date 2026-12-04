@@ -41,6 +41,7 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
     let mut height = 180;
     let mut python = cv_defaults.python;
     let mut script = cv_defaults.script;
+    let mut face_model = cv_defaults.face_model;
     let mut cv_timeout = cv_defaults.timeout;
     let mut face_cam = score_defaults.face_cam;
     let mut work_cams = score_defaults.work_cams;
@@ -83,6 +84,8 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
             python = PathBuf::from(value);
         } else if let Some(value) = take(args, &mut index, "--script")? {
             script = PathBuf::from(value);
+        } else if let Some(value) = take(args, &mut index, "--face-model")? {
+            face_model = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--timeout")? {
             cv_timeout = std::time::Duration::from_secs(
                 value
@@ -126,6 +129,7 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
             python,
             script,
             cam: None,
+            face_model,
             timeout: cv_timeout,
         },
         score: course_expert::ScoreOptions {
@@ -136,6 +140,58 @@ pub(crate) fn verify_args(args: &[String]) -> Result<VerifyArgs, CourseError> {
         },
         force,
     })
+}
+
+/// Cache key: sampling/score options plus the sidecar content and face model.
+///
+/// The script and model hashes change when their bytes change, so editing the
+/// detector invalidates cached visuals even at the same path.
+fn verify_cache_key(args: &VerifyArgs) -> String {
+    let (model_path, model_hash) = match &args.cv.face_model {
+        Some(path) => (path.display().to_string(), file_hash(path)),
+        None => {
+            // The sidecar auto-discovers this beside itself; hash it too so a
+            // bundled model appearing later invalidates the cache.
+            let default = args
+                .cv
+                .script
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join("models")
+                .join("face_detection_yunet_2023mar.onnx");
+            (default.display().to_string(), file_hash(&default))
+        }
+    };
+    format!(
+        "pad={}|fps={}|{}x{}|face={}|work={},{}|luma={}|motion={}|python={}|script={}={}|model={}={}",
+        args.pad,
+        args.fps,
+        args.width,
+        args.height,
+        args.score.face_cam,
+        args.score.work_cams[0],
+        args.score.work_cams[1],
+        args.score.min_luma,
+        args.score.motion_min,
+        args.cv.python.display(),
+        args.cv.script.display(),
+        file_hash(&args.cv.script),
+        model_path,
+        model_hash
+    )
+}
+
+/// FNV-1a over a file's bytes; `missing` when it cannot be read.
+fn file_hash(path: &std::path::Path) -> String {
+    let Ok(bytes) = std::fs::read(path) else {
+        return "missing".into();
+    };
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x1000_0000_01b3);
+    }
+    format!("{hash:016x}")
 }
 
 pub(crate) fn run_verify(args: &VerifyArgs) -> Result<(), CourseError> {
@@ -175,23 +231,7 @@ pub(crate) fn run_verify(args: &VerifyArgs) -> Result<(), CourseError> {
     ];
     cameras.sort_by(|a, b| a.total_cmp(b));
     cameras.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-    let cache_key = format!(
-        "pad={}|fps={}|{}x{}|face={}|work={},{}|luma={}|motion={}",
-        args.pad,
-        args.fps,
-        args.width,
-        args.height,
-        args.score.face_cam,
-        args.score.work_cams[0],
-        args.score.work_cams[1],
-        args.score.min_luma,
-        args.score.motion_min
-    );
-    let cache_key = format!(
-        "{cache_key}|python={}|script={}",
-        args.cv.python.display(),
-        args.cv.script.display()
-    );
+    let cache_key = verify_cache_key(args);
     let outcome = course_expert::run_verify(
         &inventory,
         &coverage,
@@ -228,4 +268,76 @@ fn camera_number(value: &str, flag: &str) -> Result<f64, CourseError> {
         )));
     }
     Ok(number)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(script: &std::path::Path, model: Option<&std::path::Path>) -> VerifyArgs {
+        VerifyArgs {
+            project: PathBuf::from("project.json"),
+            inventory: PathBuf::from("inventory.json"),
+            coverage: PathBuf::from("coverage.json"),
+            verify: None,
+            out: PathBuf::from("out"),
+            pad: 10.0,
+            max: 2,
+            nile: PathBuf::from("nile"),
+            fps: "1/5".into(),
+            width: 320,
+            height: 180,
+            cv: course_expert::CvOptions {
+                script: script.to_path_buf(),
+                face_model: model.map(std::path::Path::to_path_buf),
+                ..course_expert::CvOptions::default()
+            },
+            score: course_expert::ScoreOptions::default(),
+            force: false,
+        }
+    }
+
+    #[test]
+    fn the_cache_key_tracks_the_sidecar_and_model_bytes() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let script = dir.path().join("visual_cv.py");
+        let model = dir.path().join("face.onnx");
+        std::fs::write(&script, b"one").expect("script");
+        std::fs::write(&model, b"m1").expect("model");
+        let first = verify_cache_key(&args(&script, Some(&model)));
+        std::fs::write(&script, b"two").expect("script");
+        let second = verify_cache_key(&args(&script, Some(&model)));
+        assert_ne!(first, second, "script content must invalidate the cache");
+        std::fs::write(&model, b"m2").expect("model");
+        let third = verify_cache_key(&args(&script, Some(&model)));
+        assert_ne!(second, third, "model content must invalidate the cache");
+        let without = verify_cache_key(&args(&script, None));
+        assert_ne!(
+            third, without,
+            "selecting a model must invalidate the cache"
+        );
+        let default_model = dir
+            .path()
+            .join("models")
+            .join("face_detection_yunet_2023mar.onnx");
+        std::fs::create_dir_all(default_model.parent().expect("models")).expect("models dir");
+        std::fs::write(&default_model, b"default-1").expect("default model");
+        let bundled = verify_cache_key(&args(&script, None));
+        assert_ne!(
+            without, bundled,
+            "an auto-discovered model must invalidate the cache"
+        );
+        std::fs::write(&default_model, b"default-2").expect("default model");
+        assert_ne!(
+            bundled,
+            verify_cache_key(&args(&script, None)),
+            "changing the auto-discovered model must invalidate the cache"
+        );
+    }
+
+    #[test]
+    fn a_missing_script_or_model_hashes_as_missing() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        assert_eq!(file_hash(&dir.path().join("gone")), "missing");
+    }
 }
