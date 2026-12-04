@@ -620,7 +620,7 @@ mod tests {
         let mut project = fixture();
         project.media[1].probe.format.duration = Some("5.02".into());
         let mut short = candidate();
-        short.end = Seconds::from_integer(5);
+        short.end = Seconds::new(251, 50);
         let spans = plan_judged_angles(
             &project,
             &short,
@@ -634,7 +634,26 @@ mod tests {
             (frames - frames.round()).abs() < 1e-9,
             "span is not frame-aligned: {frames}"
         );
-        assert!(spans[0].end <= Seconds::new(251, 50), "{spans:?}");
+        assert_eq!(spans[0].end, Seconds::from_integer(5), "{spans:?}");
+    }
+
+    #[test]
+    fn an_interior_snap_gap_is_closed() {
+        let mut project = fixture();
+        project.media[1].probe.format.duration = Some("5.02".into());
+        let spans = plan_judged_angles(
+            &project,
+            &candidate(),
+            &judge(&[(2.0, 5.02, 2), (5.02, 14.0, 1)], None),
+            Seconds::from_integer(4),
+        );
+        assert_eq!(spans.len(), 2, "{spans:?}");
+        assert_eq!(spans[0].end, spans[1].start, "{spans:?}");
+        let covered = nle_core::secs_f64(&(spans[1].end - spans[0].start));
+        assert!(
+            (covered - nle_core::secs_f64(&(candidate().end - candidate().start))).abs() < 1e-9,
+            "{spans:?}"
+        );
     }
 
     #[test]
