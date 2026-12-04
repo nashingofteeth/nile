@@ -124,3 +124,34 @@ fn black_frames_are_unusable_and_bad_input_is_typed() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn face_luma_and_motion_flags_change_the_score() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames.json");
+    std::fs::write(
+        &frames,
+        r#"[
+          {"cam":1,"luma":70,"faces":[{"x":0.5}],"activity":{"mag":1000000}},
+          {"cam":2,"luma":70,"activity":{"mag":1000000}},
+          {"cam":3,"luma":70,"activity":{"mag":1000000}}
+        ]"#,
+    )
+    .expect("frames");
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_course"))
+            .args(["verify-score", "--frames", frames.to_str().expect("utf-8")])
+            .args(args)
+            .output()
+            .expect("spawn course verify-score");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).expect("json")
+    };
+    assert_eq!(run(&["--face-cam", "2"])["faceShare"], 0.0);
+    assert_eq!(run(&["--min-luma", "80"])["blackShare"], 1.0);
+    assert_eq!(run(&["--motion-min", "2000000"])["motionShare"], 0.0);
+}
