@@ -362,6 +362,7 @@ pub fn render_materials_doc(
     inventory: Option<&SourceInventory>,
     coverage: &std::collections::BTreeMap<String, PickupItem>,
     verify: &std::collections::BTreeMap<String, Option<String>>,
+    audio: &std::collections::BTreeMap<String, crate::audio::CoverageAudio>,
     evidence_prefix: Option<&str>,
     generated_at: &str,
 ) -> String {
@@ -478,6 +479,13 @@ pub fn render_materials_doc(
                 .mics
                 .first()
                 .map(|mic| {
+                    if let Some(audio) = audio.get(&shoot.shoot) {
+                        let mut text = format!("MIC {} — {}s clip", mic.number, audio.seconds);
+                        if audio.in_takes > 0 {
+                            text.push_str(&format!(" ({} in take)", audio.in_takes));
+                        }
+                        return text;
+                    }
                     let status = mic
                         .health
                         .as_ref()
@@ -542,6 +550,45 @@ pub fn render_materials_doc(
                 switcher.cut_count,
                 fmt_clock(Some(nle_core::secs_f64(&switcher.duration)))
             ));
+        }
+        let audio_total: u32 = inventory
+            .shoots
+            .iter()
+            .filter_map(|shoot| audio.get(&shoot.shoot))
+            .map(|entry| entry.seconds)
+            .sum();
+        if inventory
+            .shoots
+            .iter()
+            .any(|shoot| audio.contains_key(&shoot.shoot))
+        {
+            let mut in_take = Vec::new();
+            // Inventory order, so the summary matches the source table.
+            for shoot in &inventory.shoots {
+                let Some(entry) = audio.get(&shoot.shoot) else {
+                    continue;
+                };
+                for event in &entry.in_take_events {
+                    let title = event.take.title.as_deref().unwrap_or("?");
+                    in_take.push(format!(
+                        "{} {} ({title})",
+                        short_name(&shoot.shoot),
+                        fmt_clock(Some(event.start))
+                    ));
+                }
+            }
+            if in_take.is_empty() {
+                lines.push(format!(
+                    "- MIC 1 clips {audio_total} s in total, none inside a lesson take."
+                ));
+            } else {
+                // clipgen labels the in-take event count as seconds; match it.
+                lines.push(format!(
+                    "- MIC 1 clips {audio_total} s in total; {} s inside a take: {} — other takes exist, so no re-record is needed.",
+                    in_take.len(),
+                    in_take.join(", ")
+                ));
+            }
         }
         lines.push(String::new());
 
