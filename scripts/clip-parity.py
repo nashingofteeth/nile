@@ -5,9 +5,12 @@ Builds a nile project from one shoot directory, seeds the reference
 transcript, converts clipgen's reference `selection.json` to the Rust
 selection schema, runs `clipgen plan --selection … --angles`, and compares
 the chosen candidate and source scope with the reference clip's
-`approved_window` / `meta.json`. The angle spans are reported but not
-asserted: the Rust planner is the deterministic first slice (alternate by
-asset id), while the reference uses clipgen's visual judge.
+`approved_window` / `meta.json`. The candidate window and source scope are
+asserted; the camera choice and crop windows are reported, not compared.
+Structural checks (at least two contiguous in-window angle spans matching
+the source ranges) are asserted: the Rust planner is the deterministic first
+slice (alternate by asset id), while the reference uses clipgen's visual
+judge.
 
     CLIP_MEDIA=~/261014_Carnation scripts/clip-parity.py
     CLIP_QA_DIR=/tmp/carnation-parity scripts/clip-parity.py --rebuild
@@ -19,6 +22,7 @@ Environment:
   CLIP_PROGRAM    programme mp4 (default the show's top-level `*.mp4`)
   CLIP_TRANSCRIPT transcript JSONL (default <media>/.clipgen/transcript.jsonl)
   CLIP_SELECTION  reference selection (default <media>/.clipgen/selection.json)
+  CLIP_REQUIRED_CLIP  clip id the reference selection must contain (default clip_01)
   CLIP_MANIFEST   clip expert manifest (default experts/clip/expert.json)
   CLIP_FPS        frame rate for the snap tolerance (default 24)
   NILE_BIN        nile binary (default target/debug/nile; overrides used as-is)
@@ -32,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -168,6 +173,16 @@ def safe_rebuild(qa: Path, media: Path) -> None:
     shutil.rmtree(resolved)
 
 
+def group_names(listing: str) -> set[str]:
+    names = set()
+    pattern = re.compile(r"^\s*#\d+\s+(.*?)\s+\d+\s+part\(s\)")
+    for line in listing.splitlines():
+        match = pattern.match(line)
+        if match:
+            names.add(match.group(1).strip())
+    return names
+
+
 def ensure_project(
     qa: Path,
     media: Path,
@@ -184,7 +199,7 @@ def ensure_project(
         encoding="utf-8",
     )
     if project.is_file():
-        groups = run([str(nile), "group", "ls", "-p", str(project)]).stdout
+        groups = group_names(run([str(nile), "group", "ls", "-p", str(project)]).stdout)
         expected = [
             f"{shoot}/CAM {number}"
             for number, (_, wav) in cams.items()
@@ -345,6 +360,21 @@ def compare(plan: dict, meta: dict, program_name: str, fps: float) -> list[str]:
     angle_assets = [angle.get("asset") for angle in angles]
     if source_assets != angle_assets:
         fail(f"scope assets {source_assets} != angle assets {angle_assets}")
+    angles = sorted(angles, key=lambda angle: rational(str(angle["start"])))
+    if len(angles) != len(ranges):
+        fail(f"{len(angles)} angle span(s) != {len(ranges)} source range(s)")
+    for angle, scope_range in zip(angles, ranges):
+        if angle.get("asset") != scope_range.get("asset"):
+            fail(f"angle asset {angle.get('asset')} != scope asset {scope_range.get('asset')}")
+        for field in ("start", "end"):
+            if (
+                abs(
+                    float(rational(str(angle[field])))
+                    - float(rational(str(scope_range[field])))
+                )
+                > tolerance
+            ):
+                fail(f"angle {field} {angle[field]} != scope {field} {scope_range[field]}")
     reference_cams = [
         entry.get("cam") for entry in (meta.get("edit_plan") or []) if entry.get("cam")
     ]
@@ -367,12 +397,13 @@ def main() -> None:
     media = Path(os.environ.get("CLIP_MEDIA", "~/261014_Carnation")).expanduser()
     qa = Path(os.environ.get("CLIP_QA_DIR", "~/.cache/nile/qa/carnation-parity")).expanduser()
     shoot = os.environ.get("CLIP_SHOOT", "Carnation")
+    required_clip = os.environ.get("CLIP_REQUIRED_CLIP", "clip_01")
     try:
         fps = float(os.environ.get("CLIP_FPS", "24"))
     except ValueError:
         fail("CLIP_FPS expects a number")
-    if fps <= 0 or fps != fps:
-        fail("CLIP_FPS expects a positive number")
+    if not math.isfinite(fps) or fps <= 0:
+        fail("CLIP_FPS expects a positive finite number")
     manifest = Path(
         os.environ.get("CLIP_MANIFEST", root / "experts" / "clip" / "expert.json")
     ).expanduser()
@@ -434,7 +465,12 @@ def main() -> None:
 
     reference = load(selection_path)
     clips = reference.get("clips") or []
-    selected = next((clip for clip in clips if not clip.get("moments")), None)
+    if not any(clip.get("id") == required_clip for clip in clips):
+        fail(f"reference selection is missing {required_clip}")
+    selected = next(
+        (clip for clip in clips if len(clip.get("moments") or []) <= 1),
+        None,
+    )
     if selected is None:
         fail("reference selection has no single-span clip")
     clip_id = selected.get("id")
