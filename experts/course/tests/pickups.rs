@@ -112,3 +112,37 @@ fn output_shape_matches_the_reference_optionals() {
     assert!(evidence.get("end").is_none(), "{evidence}");
     assert!(evidence.get("step").is_none(), "{evidence}");
 }
+
+#[test]
+fn the_pickup_list_renders_markdown_from_coverage() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{"tools.cutting":{"id":"tools.cutting","title":"Cutting felt","section":"Tools & Materials","expect":"cut felt","status":"missing","reasons":["not covered"],"hits":[]}}}"#,
+    )
+    .expect("coverage");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "pickup-list",
+            "--coverage",
+            coverage.to_str().expect("utf-8"),
+            "--evidence-prefix",
+            "ev",
+        ])
+        .output()
+        .expect("spawn course pickup-list");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    let markdown = report["markdown"].as_str().expect("markdown");
+    assert!(markdown.starts_with("# Felt Foundations — pickup shoot list"));
+    assert!(markdown.contains("Total: **1 pickup(s), ~20 min** — P1 ~20 min, optional P2 ~0 min."));
+    assert!(markdown.contains("### Cutting tools (20 min)"));
+    assert!(markdown.contains("- [ ] **P1 · Shoot lesson — Cutting felt** (20 min)"));
+    assert!(markdown.contains("  - match: [reference sheet](ev/tools.cutting/sheet.jpg)"));
+    assert!(markdown.contains("## Capture notes"));
+}
