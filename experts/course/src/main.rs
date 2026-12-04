@@ -57,7 +57,7 @@ usage:
   course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]
   course pickups --coverage FILE [--evidence-prefix TEXT]
   course pickup-list --coverage FILE [--evidence-prefix TEXT]
-  course materials --coverage FILE [--inventory FILE] [--verify FILE] [--audio FILE] [--evidence-prefix TEXT] [--generated-at TEXT]
+  course materials --coverage FILE [--verify FILE] [--inventory FILE [--audio FILE]] [--evidence-prefix TEXT] [--generated-at TEXT]
   course steps-run --coverage FILE --transcript FILE [--note FILE] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--max-chars N] [--dry-run] [--no-cache]
   course map --shoot NAME --transcript FILE [--note FILE] [--duration N] [--max-chars N] [--overlap N] [--cap N] [--signal-cap N] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--dry-run] [--no-cache]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
