@@ -15,11 +15,13 @@ tails, long-mic chunking, invalid-ASR filtering, clip preflight and
 fps-on-paste; clip mining/selection with the `opencode run` miner, chunk cache,
 JSONL transcript ingest, selection-driven `plan`/`propose`/`deliver`, the
 reviewer pass, subject-aware keyed crop planning, deterministic
-program-timeline angle cuts and annotation-driven feedback cases are in, and the course outline catalog/parser
-and step catalog/briefs, the transcript excerpt builder, verdict sanitation, the
-transcript/delivery classification with step override, the chunked
-outline-mapping prompt, map-answer hygiene/merge and per-item classification
-with grounded step verdicts from merged answers are in; visual angle quality, correction/re-render loops, the live course map/verification and parity
+program-timeline angle cuts and annotation-driven feedback cases are in. The
+course expert now has the outline/step catalogs, transcript excerpts, verdict
+sanitation, transcript/delivery classification with step override, the chunked
+outline-mapping prompt, map-answer hygiene/merge, per-item classification with
+grounded step verdicts, visual scoring/sampling plans, pickup synthesis, the
+pickup-day sheet and safe note publishing; visual angle quality,
+correction/re-render loops, the live course map/frame verification and parity
 remain. Full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
