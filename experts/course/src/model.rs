@@ -147,6 +147,13 @@ pub struct AssetInventory {
     pub channels: Option<u16>,
 }
 
+impl AssetInventory {
+    /// Whether the probe found a usable picture stream.
+    pub fn has_video(&self) -> bool {
+        self.width.is_some_and(|width| width > 0) && self.height.is_some_and(|height| height > 0)
+    }
+}
+
 /// One part of a logical group.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PartInventory {
