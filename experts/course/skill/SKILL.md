@@ -44,6 +44,7 @@ course note --existing results.md --generated generated.md [--begin TEXT] [--end
 course pickups --coverage coverage-map.json [--evidence-prefix TEXT]
 course pickup-list --coverage coverage-map.json [--evidence-prefix TEXT]
 course map --shoot S1 --transcript segments.json [--note outline.md] [--duration N] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--dry-run] [--no-cache]
+course steps-run --coverage coverage-map.json --transcript segments.json [--note outline.md] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--max-chars N] [--dry-run] [--no-cache]
 course transcript add --project show --mic 'S1/MIC 1' --words words.json
 course transcript list --project show
 course transcript get  --project show --hash t1-…
