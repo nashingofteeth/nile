@@ -183,6 +183,9 @@ struct Common {
     /// Longest hold on one camera before a cut
     #[arg(long, value_name = "TIME", default_value = "8")]
     angle_hold: String,
+    /// Judge reply fixture for --angles (`best_cam`/`spans`)
+    #[arg(long, value_name = "FILE", requires = "angles")]
+    angle_fixture: Option<PathBuf>,
 }
 
 fn main() {
@@ -308,6 +311,7 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     options.crop_analysis = common.crop_analysis.clone();
     options.angles = common.angles;
     options.angle_hold = time(&common.angle_hold)?;
+    options.angle_fixture = common.angle_fixture.clone();
     Ok(options)
 }
 

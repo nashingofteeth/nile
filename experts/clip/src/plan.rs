@@ -4,14 +4,15 @@
 //! and the sequence step is an `IntentSequence`; the kit sends both to nile,
 //! which owns the model writes and the undo batch.
 
-use nle_core::{Action, Intent, IntentExpectation, IntentScope, IntentSequence};
+use nle_core::{Action, Intent, IntentExpectation, IntentScope, IntentSequence, Project};
 use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
-use crate::angles::plan_angles;
+use crate::angles::{AngleSpan, plan_angles};
 use crate::candidate::{Candidate, SelectOptions, select_candidate};
 use crate::crop_plan::{CropProvenance, crop_provenance, plan_crop_keys};
 use crate::error::Error;
+use crate::judge::{plan_judged_angles, read_judge_reply};
 use crate::source::{candidate_from_selection, read_selection};
 
 /// The opaque payload schema carried by an intent.
@@ -90,11 +91,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         &candidate,
         &project,
     )?;
-    let angles = if options.angles {
-        plan_angles(&project, &candidate, options.angle_hold)
-    } else {
-        Vec::new()
-    };
+    let angles = planned_angles(&project, &candidate, options)?;
     let mut plan = build_plan_with_angles(&project, candidate, angles, keys)?;
     if let Some(hash) = options.crop_analysis.as_ref() {
         let crop = crop_provenance(hash, &plan);
@@ -102,6 +99,27 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         plan.crop = Some(crop);
     }
     Ok(plan)
+}
+
+/// Choose angle spans: judge fixture when present, deterministic fallback.
+pub(crate) fn planned_angles(
+    project: &Project,
+    candidate: &Candidate,
+    options: &SelectOptions,
+) -> Result<Vec<AngleSpan>, Error> {
+    if !options.angles {
+        return Ok(Vec::new());
+    }
+    let Some(path) = &options.angle_fixture else {
+        return Ok(plan_angles(project, candidate, options.angle_hold));
+    };
+    let reply = read_judge_reply(path)?;
+    let judged = plan_judged_angles(project, candidate, &reply, options.angle_hold);
+    if judged.is_empty() {
+        Ok(plan_angles(project, candidate, options.angle_hold))
+    } else {
+        Ok(judged)
+    }
 }
 
 /// Read the expert's selection, treating an absent file as "no selection".
