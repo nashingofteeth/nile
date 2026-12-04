@@ -442,6 +442,15 @@ lifecycle.
   binary as-is. The model passes are not replayed (the prompt caches hash
   differently) and delivery `unclearTeach` is excluded because it comes from
   the separate verdicts pass.
+- `scripts/course-real-media.py` is the optional end-to-end visual check on a
+  real shoot directory (default `~/261130_Berry_Table_Arrangement`): it builds
+  or reuses a nile project with `<shoot>/CAM n` groups, runs `course
+  inventory`, extracts one item window through `nile frames`, and asserts a
+  `live` verdict, a contact sheet and frames. With `COURSE_FACE_MODEL` (and an
+  OpenCV-enabled `COURSE_PYTHON`) it also requires a face on CAM1; without it
+  the face check is skipped. `COURSE_QA_DIR` keeps the project, `--rebuild`
+  recreates it, and missing media/tools exit 2 unless `--allow-skip` is
+  passed. It runs by hand, not in `scripts/check.sh`.
 - The two-shoot fixture (`experts/course/tests/`) pins a mixed multi-part
   camera, a dead camera, a clipped mic, a coverage hole and transcript gaps,
   and asserts the project revision and `nile.json`/`.nile/` sentinels are
