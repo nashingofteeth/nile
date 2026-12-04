@@ -53,6 +53,54 @@ fn the_sidecar_scores_a_live_window_and_writes_a_sheet() {
 }
 
 #[test]
+fn nile_frames_output_is_scored_with_a_camera_fallback() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames");
+    std::fs::create_dir(&frames).expect("frames");
+    ppm(&frames.join("frame_0000.ppm"), 0);
+    ppm(&frames.join("frame_0001.ppm"), 255);
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "verify-cv",
+            "--frames-dir",
+            frames.to_str().expect("utf-8"),
+            "--cam",
+            "2",
+        ])
+        .output()
+        .expect("spawn course verify-cv");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    let rows = report["frames"].as_array().expect("frames");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["cam"], 2.0);
+    assert_eq!(report["score"]["verdict"], "live");
+}
+
+#[test]
+fn an_empty_frames_dir_with_a_sheet_fails() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames");
+    std::fs::create_dir(&frames).expect("frames");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "verify-cv",
+            "--frames-dir",
+            frames.to_str().expect("utf-8"),
+            "--sheet",
+            dir.path().join("sheet.ppm").to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn course verify-cv");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("contact sheet"));
+}
+
+#[test]
 fn black_frames_are_unusable() {
     let dir = tempfile::tempdir().expect("temp dir");
     let frames = dir.path().join("frames");
@@ -66,6 +114,30 @@ fn black_frames_are_unusable() {
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     assert_eq!(report["score"]["verdict"], "unusable");
+}
+
+#[test]
+fn a_hung_sidecar_times_out() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames");
+    std::fs::create_dir(&frames).expect("frames");
+    ppm(&frames.join("cam2_s1_w0_001.ppm"), 70);
+    let script = dir.path().join("hang.py");
+    std::fs::write(&script, "import time\ntime.sleep(5)\n").expect("script");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "verify-cv",
+            "--frames-dir",
+            frames.to_str().expect("utf-8"),
+            "--script",
+            script.to_str().expect("utf-8"),
+            "--timeout",
+            "0",
+        ])
+        .output()
+        .expect("spawn course verify-cv");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("did not finish"));
 }
 
 #[test]

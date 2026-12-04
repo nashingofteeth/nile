@@ -4,21 +4,23 @@
 //! adds no new dependency edge for three subcommands.
 
 mod commands;
+mod cv_commands;
 mod model_commands;
 
 use std::path::{Path, PathBuf};
 
 use commands::{
-    ClassifyMapArgs, MaterialsArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyCvArgs,
-    VerifyPlanArgs, VerifyScoreArgs, classify_map_args, materials_args, merge_hits_args, note_args,
+    ClassifyMapArgs, MaterialsArgs, MergeHitsArgs, NoteArgs, PickupsArgs, VerifyPlanArgs,
+    VerifyScoreArgs, classify_map_args, materials_args, merge_hits_args, note_args,
     pickup_list_args, pickups_args, run_classify_map, run_materials, run_merge_hits, run_note,
-    run_pickup_list, run_pickups, run_verify_cv, run_verify_plan, run_verify_score, verify_cv_args,
-    verify_plan_args, verify_score_args,
+    run_pickup_list, run_pickups, run_verify_plan, run_verify_score, verify_plan_args,
+    verify_score_args,
 };
 use course_expert::{
     BuildOptions, CourseError, CourseNile, ProtocolNile, add_transcript, build_inventory,
     resolve_project_root, run_plan,
 };
+use cv_commands::{VerifyCvArgs, run_verify_cv, verify_cv_args};
 use model_commands::{
     MapRunArgs, StepsRunArgs, map_args, run_map_command, run_steps_run, steps_run_args,
 };
@@ -39,7 +41,7 @@ usage:
   course classify-map --shoot NAME --answers FILE [--note FILE] [--duration N] [--cap N] [--signal-cap N] [--visuals FILE] [--transcript FILE --verdicts FILE]
   course verify-plan --coverage FILE [--durations FILE] [--pad N] [--max N]
   course verify-score --frames FILE [--face-cam N] [--work-cams 2,3] [--min-luma N] [--motion-min N]
-  course verify-cv --frames-dir DIR [--python BIN] [--script FILE] [--sheet FILE]
+  course verify-cv --frames-dir DIR [--cam N] [--python BIN] [--script FILE] [--sheet FILE] [--timeout N]
   course note --existing FILE --generated FILE [--begin TEXT] [--end TEXT]
   course pickups --coverage FILE [--evidence-prefix TEXT]
   course pickup-list --coverage FILE [--evidence-prefix TEXT]

@@ -51,7 +51,7 @@ def luma_rows(width, height, pixels):
     return rows
 
 
-def face_boxes(path, width):
+def face_boxes(path, width, height):
     try:
         import cv2
     except Exception:
@@ -70,21 +70,25 @@ def face_boxes(path, width):
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(24, 24))
     return [
-        {"x": round(float(x + w / 2) / width, 4), "y": round(float(y + h / 2) / width, 4),
-         "w": round(float(w) / width, 4), "h": round(float(h) / width, 4)}
+        {"x": round(float(x + w / 2) / width, 4), "y": round(float(y + h / 2) / height, 4),
+         "w": round(float(w) / width, 4), "h": round(float(h) / height, 4)}
         for (x, y, w, h) in faces
     ]
 
 
-def group_and_cam(name):
+def group_and_cam(name, fallback_cam=None):
     group = re.sub(r"_\d+\.ppm$", "", os.path.basename(name))
-    match = re.match(r"cam(\d+)_", group)
-    return group, int(match.group(1)) if match else None
+    match = re.match(r"cam(\d+)(?:_|$)", group)
+    if match:
+        return group, int(match.group(1))
+    if fallback_cam is not None:
+        return f"cam{fallback_cam}", fallback_cam
+    return group, None
 
 
 def write_sheet(frames, path):
     if not frames:
-        return
+        raise ValueError("no frames to put on a contact sheet")
     picks = [frames[0]]
     if len(frames) > 1:
         picks.append(frames[len(frames) // 2])
@@ -115,20 +119,21 @@ def main():
     parser.add_argument("--frames-dir", required=True)
     parser.add_argument("--out", default="-")
     parser.add_argument("--sheet")
+    parser.add_argument("--cam", type=int)
     parser.add_argument("--faces", action="store_true")
     args = parser.parse_args()
 
     files = sorted(
         os.path.join(args.frames_dir, name)
         for name in os.listdir(args.frames_dir)
-        if name.endswith(".ppm") and name.startswith("cam")
+        if name.endswith(".ppm") and name.startswith(("cam", "frame"))
     )
     previous = {}
     frames = []
     picks = []
     for path in files:
         name = os.path.basename(path)
-        group, cam = group_and_cam(name)
+        group, cam = group_and_cam(name, args.cam)
         width, height, pixels = read_ppm(path)
         rows = luma_rows(width, height, pixels)
         luma = round(sum(rows) / len(rows), 3) if rows else 0.0
@@ -143,7 +148,7 @@ def main():
             "cam": cam,
             "luma": luma,
             "activity": activity,
-            "faces": face_boxes(path, width) if args.faces else [],
+            "faces": face_boxes(path, width, height) if args.faces else [],
         })
         picks.append((name, path))
 
