@@ -192,3 +192,16 @@ fn status_labels_are_human_readable() {
     assert_eq!(status_label("unclear-delivery"), "Unclear delivery");
     assert_eq!(status_label("other"), "other");
 }
+
+#[test]
+fn render_pickup_list_links_the_default_sheet() {
+    let items = std::collections::BTreeMap::from([(
+        "cut".into(),
+        item("partial", vec![verdict("pinking", StepStatus::Absent)]),
+    )]);
+    let markdown = render_pickup_list(&items);
+    assert!(
+        markdown.contains("  - match: [reference sheet](evidence/tools.cutting/sheet.jpg)"),
+        "{markdown}"
+    );
+}

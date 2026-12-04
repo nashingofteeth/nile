@@ -117,7 +117,11 @@ pub(crate) fn run_pickup_list(args: &PickupsArgs) -> Result<(), CourseError> {
     let items = read_pickup_items(&args.coverage)?;
     let build = course_expert::build_pickups(
         &items,
-        Some(args.evidence_prefix.as_deref().unwrap_or("evidence")),
+        Some(
+            args.evidence_prefix
+                .as_deref()
+                .unwrap_or(course_expert::report::DEFAULT_EVIDENCE_PREFIX),
+        ),
     );
     print_json(&serde_json::json!({
         "markdown": course_expert::render_pickup_build(&build),
