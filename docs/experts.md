@@ -368,7 +368,8 @@ lifecycle.
   when `--face-model` names the ONNX model (or `python/ml/models/
   face_detection_yunet_2023mar.onnx` exists), else Haar on OpenCV 4, else
   reports `facesAvailable: false` and a "face detection unavailable" note
-  instead of claiming zero faces.
+  instead of claiming zero faces. An explicit `--face-model` must exist and
+  needs a detector backend; a bad path fails the run.
 - `course verify-cv --frames-dir DIR [--cam N] [--python BIN] [--script FILE]
   [--face-model FILE] [--sheet FILE] [--timeout N]` runs the Python visual
   sidecar over `nile frames` PPMs and prints the frame rows plus the visual

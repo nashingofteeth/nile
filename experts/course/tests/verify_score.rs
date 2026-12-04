@@ -155,3 +155,67 @@ fn face_luma_and_motion_flags_change_the_score() {
     assert_eq!(run(&["--min-luma", "80"])["blackShare"], 1.0);
     assert_eq!(run(&["--motion-min", "2000000"])["motionShare"], 0.0);
 }
+
+#[test]
+fn unavailable_faces_survive_the_score_round_trip() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames.json");
+    std::fs::write(
+        &frames,
+        r#"{"frames":[
+          {"cam":1,"luma":70,"faces":[],"activity":{"mag":1000000}},
+          {"cam":2,"luma":70,"faces":[],"activity":{"mag":1200000}}
+        ],"facesAvailable":false}"#,
+    )
+    .expect("frames");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["verify-score", "--frames", frames.to_str().expect("utf-8")])
+        .output()
+        .expect("spawn course verify-score");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let score: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(score["facesAvailable"], false);
+    assert!(
+        score.get("faceShare").is_none() || score["faceShare"].is_null(),
+        "{score}"
+    );
+    assert!(
+        score["notes"]
+            .as_array()
+            .expect("notes")
+            .iter()
+            .any(|note| note
+                .as_str()
+                .is_some_and(|n| n.contains("face detection unavailable"))),
+        "{score}"
+    );
+}
+
+#[test]
+fn a_per_row_unavailable_flag_is_honoured() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames.json");
+    std::fs::write(
+        &frames,
+        r#"[
+          {"cam":1,"luma":70,"faces":[],"activity":{"mag":1000000},"facesAvailable":false},
+          {"cam":2,"luma":70,"faces":[],"activity":{"mag":1200000},"facesAvailable":false}
+        ]"#,
+    )
+    .expect("frames");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["verify-score", "--frames", frames.to_str().expect("utf-8")])
+        .output()
+        .expect("spawn course verify-score");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let score: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(score["facesAvailable"], false);
+}
