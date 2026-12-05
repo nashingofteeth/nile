@@ -42,8 +42,10 @@ pins/window trims, cut-off extension and crop nudges
 (`clipgen directives`/`corrections`), including measured crop anchors from a
 subject-box product. **Parity audit (2026-12-05) — remaining:** clip: the
 `transcribe` step stays external; no separate `reselect`, `review.md` gate
-(intent approval replaces it), batch `assemble`, clip framing `verify`,
-show-level `speakers`/`subjects` maps (crop uses a subject-box product), the
+(intent approval replaces it), batch `assemble`, or rendered-clip
+sampling/crop-target verification (`clipgen verify --frames` scores the pure
+framing invariants), show-level `speakers`/`subjects` maps (crop uses a
+subject-box product), the
 local Ollama judge mode, removal/selection ops in apply-feedback, or
 `watch`/`deliverables`/`audit`/`status` commands. Course: `init`/`transcribe` are workspace inputs rather
 than commands, `materials`/`pickup-list`/`note` replace the `report` wrapper,
