@@ -73,6 +73,37 @@ pub struct Window {
     pub sources: Vec<String>,
 }
 
+/// A cut-off line: extend the clip to the end of the spoken word at `at`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cutoff {
+    /// Source time of the flag.
+    pub at: f64,
+    /// Asset the note's clock resolved to, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<u32>,
+    /// Sequence the cutoff belongs to; `None` applies globally.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<u32>,
+    /// Case ids that produced the cutoff.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+}
+
+/// A deterministic crop nudge from a crop note.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CropAdjust {
+    /// Scale of the crop window (1.0 is unchanged, 0.9 tighter).
+    pub scale: f64,
+    /// Horizontal shift as a fraction of the source width.
+    pub shift_x: f64,
+    /// Sequence the nudge belongs to; `None` applies globally.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<u32>,
+    /// Case ids that produced the nudge.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+}
+
 /// The `corrections.json` document.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Corrections {
@@ -89,6 +120,12 @@ pub struct Corrections {
     /// Source-window trims, one per sequence.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub windows: Vec<Window>,
+    /// Cut-off lines to extend from the phrase end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cutoffs: Vec<Cutoff>,
+    /// Crop nudges, one per sequence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub crops: Vec<CropAdjust>,
     /// Note categories/ids with no deterministic correction.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unresolved: Vec<String>,
@@ -249,8 +286,7 @@ enum WindowCue {
 }
 
 fn window_cue(text: &str) -> Option<WindowCue> {
-    // "cut off"/"clipped" asks for MORE material past the flag; extending
-    // needs the phrase end, so those notes stay unresolved for now.
+    // "cut off"/"clipped" is a Cutoff, not an edge trim.
     let negated = [
         "don't trim",
         "dont trim",
@@ -273,14 +309,6 @@ fn window_cue(text: &str) -> Option<WindowCue> {
     if negated {
         return None;
     }
-    // A cut-off/clipped line asks for more material; mixing that with an edge
-    // cue is ambiguous, so leave the note unresolved rather than trim.
-    if ["cut off", "cut short", "clipped"]
-        .iter()
-        .any(|needle| text.contains(needle))
-    {
-        return None;
-    }
     let start = [
         "start with",
         "start on",
@@ -292,7 +320,7 @@ fn window_cue(text: &str) -> Option<WindowCue> {
     ]
     .iter()
     .any(|needle| text.contains(needle));
-    let end = ["trim the end", "trim end", "end early", "ends early"]
+    let end = ["trim the end", "trim end", "end early"]
         .iter()
         .any(|needle| text.contains(needle));
     match (start, end) {
@@ -307,6 +335,68 @@ fn avoid_note(text: &str) -> bool {
         || text.contains("avoid camera")
         || text.contains("not cam")
         || text.contains("not camera")
+}
+
+fn cutoff_note(text: &str) -> bool {
+    let negated = text.contains("don't cut")
+        || text.contains("dont cut")
+        || text.contains("do not cut")
+        || text.contains("not cut")
+        || text.contains("isn't cut")
+        || text.contains("not clipped")
+        || text.contains("isn't clipped");
+    let audio = ["mic", "audio", "sound"]
+        .iter()
+        .any(|needle| text.contains(needle));
+    !negated
+        && !audio
+        && [
+            "cut off",
+            "cut short",
+            "clipped",
+            "ends early",
+            "ends too soon",
+        ]
+        .iter()
+        .any(|needle| text.contains(needle))
+}
+
+fn has_word(text: &str, word: &str) -> bool {
+    text.split(|ch: char| !ch.is_ascii_alphanumeric())
+        .any(|part| part == word)
+}
+
+fn crop_adjust_note(text: &str) -> Option<(f64, f64)> {
+    let negated = text.contains("don't")
+        || text.contains("dont")
+        || text.contains("do not")
+        || text.contains("not ");
+    if negated {
+        return None;
+    }
+    let tighter = ["tighter", "tighten", "zoom in", "closer"]
+        .iter()
+        .any(|needle| text.contains(needle));
+    let looser = ["looser", "loosen", "zoom out", "wider", "widen"]
+        .iter()
+        .any(|needle| text.contains(needle));
+    let left = has_word(text, "left");
+    let right = has_word(text, "right");
+    let scale = if tighter && !looser {
+        0.9
+    } else if looser && !tighter {
+        1.1
+    } else {
+        1.0
+    };
+    let shift = if left && !right {
+        -0.05
+    } else if right && !left {
+        0.05
+    } else {
+        0.0
+    };
+    (scale != 1.0 || shift != 0.0).then_some((scale, shift))
 }
 
 /// Map a case's anchor clock to `(source_start, source_end)` seconds.
@@ -382,6 +472,9 @@ pub fn corrections_from_cases(
     let mut window_start: Option<(f64, String)> = None;
     let mut window_end: Option<(f64, String)> = None;
     let mut window_asset: Option<u32> = None;
+    let mut crop_scale = 1.0;
+    let mut crop_shift = 0.0;
+    let mut crop_sources: Vec<String> = Vec::new();
     for note in notes(cases, sequence) {
         let cams = named_cams(&note.text);
         if avoid_note(&note.text) {
@@ -405,17 +498,32 @@ pub fn corrections_from_cases(
             None
         };
         let Some(cam) = cam else {
+            let cue = window_cue(&note.text);
+            let cutoff = cutoff_note(&note.text);
             if cams.is_empty()
                 && matches!(note.category, "timing" | "other")
-                && let Some(cue) = window_cue(&note.text)
+                && (cue.is_some() || cutoff)
                 && let Some((asset, at, _)) = source_window(project, sequence, &note)
             {
+                if cue.is_some() && cutoff {
+                    corrections.unresolved.push(note.category.to_string());
+                    continue;
+                }
+                if cutoff {
+                    corrections.cutoffs.push(Cutoff {
+                        at,
+                        asset: Some(asset),
+                        sequence,
+                        sources: vec![note.id.to_string()],
+                    });
+                    continue;
+                }
                 if window_asset.is_some_and(|current| current != asset) {
                     corrections.unresolved.push(note.category.to_string());
                     continue;
                 }
                 window_asset = Some(asset);
-                match cue {
+                match cue.expect("checked above") {
                     WindowCue::Start => {
                         if window_start.as_ref().is_none_or(|(value, _)| at < *value) {
                             window_start = Some((at, note.id.to_string()));
@@ -427,6 +535,18 @@ pub fn corrections_from_cases(
                         }
                     }
                 }
+                continue;
+            }
+            if cams.is_empty()
+                && (note.category == "crop"
+                    || ["crop", "framing", "zoom", "reframe"]
+                        .iter()
+                        .any(|word| note.text.contains(word)))
+                && let Some((scale, shift)) = crop_adjust_note(&note.text)
+            {
+                crop_scale *= scale;
+                crop_shift += shift;
+                crop_sources.push(note.id.to_string());
                 continue;
             }
             corrections.unresolved.push(note.category.to_string());
@@ -462,6 +582,23 @@ pub fn corrections_from_cases(
             sources,
         });
     }
+    if !crop_sources.is_empty() {
+        corrections.crops.push(CropAdjust {
+            scale: crop_scale,
+            shift_x: crop_shift,
+            sequence,
+            sources: crop_sources,
+        });
+    }
+    corrections.cutoffs.sort_by(|left, right| {
+        left.at
+            .total_cmp(&right.at)
+            .then_with(|| left.sequence.cmp(&right.sequence))
+            .then_with(|| left.asset.cmp(&right.asset))
+    });
+    corrections.cutoffs.dedup_by(|left, right| {
+        left.at == right.at && left.sequence == right.sequence && left.asset == right.asset
+    });
     corrections.pins.sort_by(|left, right| {
         left.start
             .total_cmp(&right.start)
@@ -556,9 +693,13 @@ pub fn merge_corrections(file: &mut Corrections, mut fresh: Corrections) {
     file.pins.retain(|pin| pin.sequence != sequence);
     file.avoid.retain(|avoid| avoid.sequence != sequence);
     file.windows.retain(|window| window.sequence != sequence);
+    file.cutoffs.retain(|cutoff| cutoff.sequence != sequence);
+    file.crops.retain(|crop| crop.sequence != sequence);
     file.pins.extend(fresh.pins);
     file.avoid.extend(fresh.avoid);
     file.windows.extend(fresh.windows);
+    file.cutoffs.extend(fresh.cutoffs);
+    file.crops.extend(fresh.crops);
     file.pins.sort_by(|left, right| {
         left.start
             .total_cmp(&right.start)
@@ -576,6 +717,15 @@ pub fn merge_corrections(file: &mut Corrections, mut fresh: Corrections) {
     coalesce(file);
 }
 
+impl Corrections {
+    /// The active sequence's crop nudge, specific before global.
+    pub fn crop_for(&self, active: Option<u32>) -> Option<(f64, f64)> {
+        let specific = self.crops.iter().find(|crop| crop.sequence == active);
+        let global = self.crops.iter().find(|crop| crop.sequence.is_none());
+        specific.or(global).map(|crop| (crop.scale, crop.shift_x))
+    }
+}
+
 /// Apply start/end trims to the candidate window, never below one frame.
 pub fn adjust_candidate(project: &Project, candidate: &mut Candidate, corrections: &Corrections) {
     let active = (!project.sequences.is_empty()).then(|| project.active_id());
@@ -587,10 +737,14 @@ pub fn adjust_candidate(project: &Project, candidate: &mut Candidate, correction
         .windows
         .iter()
         .find(|window| window.sequence.is_none());
-    let Some(window) = specific.or(global) else {
-        return;
-    };
-    if window.asset.is_some_and(|asset| asset != candidate.asset) {
+    let window = specific
+        .or(global)
+        .filter(|window| window.asset.is_none_or(|asset| asset == candidate.asset));
+    let has_cutoff = corrections.cutoffs.iter().any(|cutoff| {
+        cutoff.asset.is_none_or(|asset| asset == candidate.asset)
+            && (cutoff.sequence.is_none() || cutoff.sequence == active)
+    });
+    if window.is_none() && !has_cutoff {
         return;
     }
     let Some(fps) = project.fps else {
@@ -598,16 +752,42 @@ pub fn adjust_candidate(project: &Project, candidate: &mut Candidate, correction
     };
     let mut start = secs_f64(&candidate.start);
     let mut end = secs_f64(&candidate.end);
-    if let Some(value) = window.start
+    if let Some(window) = window
+        && let Some(value) = window.start
         && value < end
     {
         start = value.max(0.0);
     }
-    if let Some(value) = window.end
+    for cutoff in corrections.cutoffs.iter().filter(|cutoff| {
+        cutoff.asset.is_none_or(|asset| asset == candidate.asset)
+            && (cutoff.sequence.is_none() || cutoff.sequence == active)
+    }) {
+        if let Some(word) = candidate
+            .words
+            .iter()
+            .filter(|word| secs_f64(&word.start) <= cutoff.at + 0.05)
+            .max_by(|left, right| secs_f64(&left.end).total_cmp(&secs_f64(&right.end)))
+        {
+            let target = secs_f64(&word.end);
+            if target > end {
+                end = target;
+            }
+        }
+    }
+    if let Some(window) = window
+        && let Some(value) = window.end
         && value > start
         && value < end
     {
         end = value;
+    }
+    if let Some(duration) = project
+        .media
+        .iter()
+        .find(|media| media.id == candidate.asset)
+        .and_then(|media| media.duration())
+    {
+        end = end.min(secs_f64(&duration));
     }
     let start = nle_core::grid_time(Some(&fps), start);
     let end = nle_core::grid_time(Some(&fps), end);

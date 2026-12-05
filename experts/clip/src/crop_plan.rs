@@ -5,7 +5,7 @@
 //! that keeps an approved intent from failing when it is applied.
 
 use nle_core::analysis::{AnalysisProduct, ProductResult, SAMPLE_VERSION};
-use nle_core::timeline::{CropKey, Effect};
+use nle_core::timeline::{CropKey, Ease, Effect};
 use nle_core::{Project, Seconds, secs_f64};
 use nle_expert_kit::ExpertContext;
 
@@ -150,11 +150,59 @@ pub(crate) fn plan_crop_keys(
     analysis: Option<&String>,
     candidate: &Candidate,
     project: &Project,
+    crop: Option<(f64, f64)>,
 ) -> Result<Vec<CropKey>, Error> {
     match analysis {
-        Some(hash) => crop_keys_for(context, hash, candidate, project),
-        None => Ok(Vec::new()),
+        Some(hash) => crop_keys_for(context, hash, candidate, project, crop),
+        None => {
+            let Some((scale, shift_x)) = crop else {
+                return Ok(Vec::new());
+            };
+            let asset = project
+                .media
+                .iter()
+                .find(|asset| asset.id == candidate.asset)
+                .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
+            let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
+                asset: candidate.asset,
+            })?;
+            let base = adjusted_window(CropWindow::portrait_9x16(width, height), scale, shift_x);
+            Ok(vec![head_key(base)])
+        }
     }
+}
+
+fn head_key(base: CropWindow) -> CropKey {
+    CropKey {
+        at: Seconds::from_integer(0),
+        x: base.x,
+        y: base.y,
+        w: base.w,
+        h: base.h,
+        ease: Ease::Linear,
+    }
+}
+
+fn shift_keys(keys: &mut [CropKey], shift_x: f64) {
+    // `crop_keys` derives x from the face, not the base x; apply the note's
+    // horizontal nudge to every key.
+    for key in keys {
+        key.x = (key.x + shift_x * 100.0).clamp(0.0, 100.0 - key.w);
+    }
+}
+
+fn adjusted_window(mut base: CropWindow, scale: f64, shift_x: f64) -> CropWindow {
+    // CropWindow and CropKey fields are percentages of the source picture;
+    // the note's shift is a fraction of the width.
+    let w = (base.w * scale).clamp(0.5, 100.0);
+    let h = (base.h * scale).clamp(0.5, 100.0);
+    let x = (base.x + (base.w - w) / 2.0 + shift_x * 100.0).clamp(0.0, 100.0 - w);
+    let y = (base.y + (base.h - h) / 2.0).clamp(0.0, 100.0 - h);
+    base.x = x;
+    base.y = y;
+    base.w = w;
+    base.h = h;
+    base
 }
 
 /// Read and validate a subject-box product and turn it into clip keys.
@@ -163,6 +211,7 @@ pub(crate) fn crop_keys_for(
     hash: &str,
     candidate: &Candidate,
     project: &Project,
+    crop: Option<(f64, f64)>,
 ) -> Result<Vec<CropKey>, Error> {
     let asset = project
         .media
@@ -179,12 +228,19 @@ pub(crate) fn crop_keys_for(
         )));
     };
     check_crop_product(&product, asset, context.project_root())?;
-    Ok(crop_keys(
-        &product,
-        candidate.start,
-        candidate.end,
-        CropWindow::portrait_9x16(width, height),
-    ))
+    let default = CropWindow::portrait_9x16(width, height);
+    let base = match crop {
+        Some((scale, shift_x)) => adjusted_window(default, scale, shift_x),
+        None => default,
+    };
+    let mut keys = crop_keys(&product, candidate.start, candidate.end, base);
+    if let Some((_, shift_x)) = crop {
+        if keys.is_empty() {
+            return Ok(vec![head_key(base)]);
+        }
+        shift_keys(&mut keys, shift_x);
+    }
+    Ok(keys)
 }
 
 /// A centre crop to the 9:16 canvas, as percentages of the source picture.
@@ -233,6 +289,30 @@ mod tests {
     use super::*;
     use nle_core::Asset;
     use nle_core::media::{RawFormat, RawProbe, RawStream};
+
+    #[test]
+    fn a_crop_note_shift_moves_and_clamps_keys() {
+        let mut keys = vec![CropKey {
+            at: Seconds::from_integer(0),
+            x: 34.0,
+            y: 0.0,
+            w: 31.0,
+            h: 100.0,
+            ease: Ease::Linear,
+        }];
+        shift_keys(&mut keys, 0.05);
+        assert!((keys[0].x - 39.0).abs() < 1e-9);
+        shift_keys(&mut keys, 1.0);
+        assert!((keys[0].x - 69.0).abs() < 1e-9, "clamped to 100 - w");
+    }
+
+    #[test]
+    fn adjusted_window_scales_a_1080p_source() {
+        let base = CropWindow::portrait_9x16(1920, 1080);
+        let tighter = adjusted_window(base, 0.9, 0.0);
+        assert!((tighter.w - 28.4765625).abs() < 1e-9);
+        assert!((tighter.h - 90.0).abs() < 1e-9);
+    }
 
     #[test]
     fn a_crop_product_must_be_fresh_and_for_this_asset() {
