@@ -81,14 +81,23 @@ pub fn read_frames(path: &Path) -> Result<FrameSet, Error> {
         detail: error.to_string(),
     })?;
     let mut frames: FrameSet = BTreeMap::new();
+    let mut seen = 0;
+    let mut timed = 0;
     for row in rows {
+        seen += 1;
         let (Some(cam), Some(t)) = (row.cam, row.t) else {
             continue;
         };
         if !t.is_finite() {
             continue;
         }
+        timed += 1;
         frames.entry(cam).or_default().push(row);
+    }
+    if seen > 0 && timed == 0 {
+        return Err(Error::Invalid(
+            "frames need source time `t` on each row; add it from the sample plan".into(),
+        ));
     }
     for rows in frames.values_mut() {
         rows.sort_by(|left, right| {
@@ -123,5 +132,17 @@ mod tests {
         assert_eq!(frames[&1].len(), 2);
         assert_eq!(frames[&1][0].t, Some(1.0));
         assert_eq!(frames[&2][0].t, Some(2.0));
+    }
+
+    #[test]
+    fn a_bare_array_and_an_untimed_document_are_handled() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bare = dir.path().join("bare.json");
+        std::fs::write(&bare, r#"[{"cam":1,"t":1.0}]"#).expect("bare");
+        assert_eq!(read_frames(&bare).expect("bare").len(), 1);
+        let untimed = dir.path().join("untimed.json");
+        std::fs::write(&untimed, r#"{"frames":[{"cam":1,"faces":[]}]}"#).expect("untimed");
+        let error = read_frames(&untimed).expect_err("untimed");
+        assert!(error.to_string().contains("source time"), "{error}");
     }
 }

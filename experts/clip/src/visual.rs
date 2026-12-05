@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::Error;
 
 /// One camera's score, matching the sidecar's `score_images` keys.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CamScore {
     /// Heuristic 0..1 pre-filter score.
     pub score: f64,

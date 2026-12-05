@@ -2,8 +2,8 @@
 //!
 //! The judge is a model (or a recorded fixture) that names cameras for a
 //! candidate; this module normalizes its source spans onto the project's
-//! camera assets and runs the variety backstop. The gaze/work/brightness
-//! backstops and the live model call are not ported yet.
+//! camera assets and runs the variety and per-frame backstops. The brightness
+//! backstop and the live model call are not ported yet.
 
 use std::collections::BTreeMap;
 use std::path::Path;
