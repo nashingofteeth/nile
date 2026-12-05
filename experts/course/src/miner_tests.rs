@@ -79,3 +79,35 @@ fn a_fixture_serves_one_answer_per_chunk_and_reports_missing() {
     let mut miner = FixtureMiner::load(&path).expect("load");
     assert!(miner.map("p", "t", 0).is_err());
 }
+
+#[test]
+fn new_defaults_to_the_general_agent() {
+    let miner = OpencodeMiner::new(None, std::time::Duration::from_secs(1));
+    assert_eq!(miner.agent, "general");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_miner_passes_its_agent_and_a_positional_terminator() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let bin = dir.path().join("opencode.sh");
+    std::fs::write(
+        &bin,
+        "#!/bin/sh\n\
+         [ \"$8\" = --agent ] && [ \"$9\" = build ] || exit 3\n\
+         [ \"${10}\" = -- ] && [ \"${11}\" = --prompt ] || exit 4\n\
+         printf '%s\\n' '{\"type\":\"text\",\"part\":{\"text\":\"{\\\"hits\\\":[\\\"x\\\"]}\"}}'\n",
+    )
+    .expect("script");
+    let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&bin, permissions).expect("chmod");
+    let mut miner = OpencodeMiner::new(Some("test/model".into()), Duration::from_secs(10));
+    miner.bin = bin;
+    miner.agent = "build".into();
+    let reply = miner.map("--prompt", "title", 0).expect("map");
+    assert_eq!(reply.answer["hits"], serde_json::json!(["x"]));
+}
