@@ -49,13 +49,13 @@ fn work_quality(
     start: f64,
     end: f64,
     sharp_ref: Option<f64>,
-) -> (f64, f64, Option<f64>, bool) {
+) -> Option<(f64, f64, Option<f64>, bool)> {
     let samples: Vec<&Frame> = rows
         .iter()
         .filter(|frame| at(frame).is_some_and(|t| t >= start - 0.3 && t <= end + 0.3))
         .collect();
     if samples.is_empty() {
-        return (0.0, 0.0, None, false);
+        return None;
     }
     let material: Vec<f64> = samples
         .iter()
@@ -75,12 +75,12 @@ fn work_quality(
     let blurry = sharp_ref.is_some_and(|reference| {
         reference > 0.0 && sharp.is_some_and(|value| value < reference * 0.45)
     });
-    (
+    Some((
         presence,
         frac,
         sharp,
         presence >= 0.35 && frac >= 0.002 && !blurry,
-    )
+    ))
 }
 
 fn sharp_ref(rows: &[Frame]) -> Option<f64> {
@@ -103,6 +103,104 @@ fn best_alternate(
         .copied()
         .filter(|cam| *cam != exclude && cams.contains_key(cam) && cam_usable(per_cam, *cam))
         .max_by(|left, right| cam_score(per_cam, *left).total_cmp(&cam_score(per_cam, *right)))
+}
+
+/// Luma standard deviation inside the 9:16 crop window of a span.
+///
+/// Each sample weights the left/centre/right thirds by how much the tracked
+/// window overlaps them (`vivid.x` is the window centre, falling back to 0.5);
+/// fewer than three usable samples yield `None`.
+fn region_sigma(rows: &[Frame], start: f64, end: f64) -> Option<f64> {
+    let mut values = Vec::new();
+    for frame in rows {
+        let Some(t) = at(frame) else {
+            continue;
+        };
+        if t < start - 0.5 || t > end + 0.5 {
+            continue;
+        }
+        let Some([left, centre, right]) = frame.luma3 else {
+            continue;
+        };
+        if ![left, centre, right].iter().all(|value| value.is_finite()) {
+            continue;
+        }
+        let x = frame
+            .vivid
+            .as_ref()
+            .and_then(|point| point.x)
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.5);
+        let (x0, x1) = (x - 0.158, x + 0.158);
+        let overlap = |a: f64, b: f64| (x1.min(b) - x0.max(a)).max(0.0);
+        let weights = [
+            overlap(0.0, 1.0 / 3.0),
+            overlap(1.0 / 3.0, 2.0 / 3.0),
+            overlap(2.0 / 3.0, 1.0),
+        ];
+        let total: f64 = weights.iter().sum();
+        if total <= 0.0 {
+            continue;
+        }
+        values.push((weights[0] * left + weights[1] * centre + weights[2] * right) / total);
+    }
+    if values.len() < 3 {
+        return None;
+    }
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
+    let variance = values
+        .iter()
+        .map(|value| (value - mean).powi(2))
+        .sum::<f64>()
+        / values.len() as f64;
+    Some(variance.sqrt())
+}
+
+/// Re-angle a span whose crop window pumps (luma sigma > 12) to the steadiest
+/// camera covering it, when that camera is steadier than the current one.
+fn brightness_avoid(
+    spans: Vec<(Seconds, Seconds, u32)>,
+    frames: &FrameSet,
+    cams: &BTreeMap<u32, u32>,
+) -> Vec<(Seconds, Seconds, u32)> {
+    let mut out = Vec::with_capacity(spans.len());
+    for (start, end, asset) in spans {
+        let Some(cam) = cam_for_asset(cams, asset) else {
+            out.push((start, end, asset));
+            continue;
+        };
+        let start_s = nle_core::secs_f64(&start);
+        let end_s = nle_core::secs_f64(&end);
+        let sigma = frames
+            .get(&cam)
+            .and_then(|rows| region_sigma(rows, start_s, end_s));
+        let Some(sigma) = sigma.filter(|value| *value > 12.0) else {
+            out.push((start, end, asset));
+            continue;
+        };
+        let mut alternate = None;
+        let mut alternate_sigma = f64::INFINITY;
+        for (candidate, candidate_asset) in cams {
+            if *candidate == cam {
+                continue;
+            }
+            let Some(rows) = frames.get(candidate) else {
+                continue;
+            };
+            if let Some(value) = region_sigma(rows, start_s, end_s)
+                && value < alternate_sigma
+            {
+                alternate = Some(*candidate_asset);
+                alternate_sigma = value;
+            }
+        }
+        let chosen = match alternate {
+            Some(candidate) if alternate_sigma < sigma => candidate,
+            _ => asset,
+        };
+        out.push((start, end, chosen));
+    }
+    out
 }
 
 /// Re-angle an unusable work span to a work camera that shows the action.
@@ -130,7 +228,12 @@ fn work_visibility(
             continue;
         }
         let rows = frames.get(&cam).map(Vec::as_slice).unwrap_or(&[]);
-        if work_quality(rows, start_s, end_s, sharp_ref(rows)).3 {
+        let Some((_, _, _, usable)) = work_quality(rows, start_s, end_s, sharp_ref(rows)) else {
+            // No samples for this span: absence of data, not an empty shot.
+            out.push((start, end, asset));
+            continue;
+        };
+        if usable {
             out.push((start, end, asset));
             continue;
         }
@@ -142,7 +245,7 @@ fn work_visibility(
                 cams.get(&candidate)?;
                 let rows = frames.get(&candidate)?;
                 let (presence, frac, _, usable) =
-                    work_quality(rows, start_s, end_s, sharp_ref(rows));
+                    work_quality(rows, start_s, end_s, sharp_ref(rows))?;
                 usable.then_some((candidate, presence * frac))
             })
             .max_by(|left, right| left.1.total_cmp(&right.1))
@@ -264,9 +367,9 @@ fn cut_in_gate(
     out
 }
 
-/// Run the per-frame backstops. Gaze runs before work visibility so a
-/// work-to-face fallback is not undone; clipgen computes both from the
-/// original judged spans and layers them later.
+/// Run the per-frame backstops. Brightness ranks below the semantic passes
+/// (clipgen layers it under work and gaze); gaze runs before work visibility so
+/// a work-to-face fallback is not undone, unlike clipgen's later gaze layer.
 pub(crate) fn apply_backstops(
     spans: Vec<(Seconds, Seconds, u32)>,
     frames: &FrameSet,
@@ -278,6 +381,7 @@ pub(crate) fn apply_backstops(
     if frames.is_empty() {
         return spans;
     }
+    let spans = brightness_avoid(spans, frames, cams);
     let spans = gaze_avoid(spans, frames, cams, per_cam, face_cam, work_cams);
     let spans = work_visibility(spans, frames, cams, face_cam, work_cams);
     cut_in_gate(spans, frames, cams, work_cams)
@@ -427,6 +531,86 @@ mod tests {
         };
         let per_cam = BTreeMap::from([(2, cam(0.5)), (3, cam(0.4)), (4, cam(0.9))]);
         let spans = gaze_avoid(vec![span(2, 10, 1)], &frames, &cams, &per_cam, 1, [2, 3]);
+        assert_eq!(spans, vec![span(2, 10, 2)]);
+    }
+
+    fn luma_rows(cam: u32, values: &[[f64; 3]]) -> Vec<Frame> {
+        values
+            .iter()
+            .enumerate()
+            .map(|(index, luma3)| {
+                let mut row = frame(cam, index as f64 + 2.0);
+                row.luma3 = Some(*luma3);
+                row
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_pumping_crop_window_reangles_to_a_steadier_camera() {
+        let mut frames = FrameSet::new();
+        let pumping = [40.0, 80.0];
+        frames.insert(
+            2,
+            luma_rows(
+                2,
+                &(0..8)
+                    .map(|index| [pumping[index % 2], pumping[index % 2], pumping[index % 2]])
+                    .collect::<Vec<_>>(),
+            ),
+        );
+        frames.insert(3, luma_rows(3, &[[60.0, 60.0, 60.0]; 8]));
+        let spans = brightness_avoid(vec![span(2, 10, 2)], &frames, &cams());
+        assert_eq!(spans, vec![span(2, 10, 3)]);
+    }
+
+    #[test]
+    fn a_steady_crop_window_keeps_its_camera() {
+        let mut frames = FrameSet::new();
+        frames.insert(2, luma_rows(2, &[[60.0, 60.0, 60.0]; 8]));
+        frames.insert(3, luma_rows(3, &[[50.0, 50.0, 50.0]; 8]));
+        let spans = brightness_avoid(vec![span(2, 10, 2)], &frames, &cams());
+        assert_eq!(spans, vec![span(2, 10, 2)]);
+    }
+
+    #[test]
+    fn the_crop_window_follows_vivid_x_when_weighting_thirds() {
+        let mut frames = FrameSet::new();
+        let mut rows = luma_rows(
+            2,
+            &(0..8)
+                .map(|index| {
+                    let centre = if index % 2 == 0 { 20.0 } else { 100.0 };
+                    [60.0, centre, 60.0]
+                })
+                .collect::<Vec<_>>(),
+        );
+        for row in &mut rows {
+            row.vivid = Some(Point {
+                x: Some(0.1),
+                frac: None,
+            });
+        }
+        frames.insert(2, rows);
+        frames.insert(3, luma_rows(3, &[[60.0, 60.0, 60.0]; 8]));
+        let spans = brightness_avoid(vec![span(2, 10, 2)], &frames, &cams());
+        assert_eq!(spans, vec![span(2, 10, 2)]);
+    }
+
+    #[test]
+    fn too_few_luma_samples_leave_the_span_alone() {
+        let mut frames = FrameSet::new();
+        frames.insert(2, luma_rows(2, &[[40.0, 40.0, 40.0], [90.0, 90.0, 90.0]]));
+        frames.insert(3, luma_rows(3, &[[60.0, 60.0, 60.0]; 8]));
+        let spans = brightness_avoid(vec![span(2, 10, 2)], &frames, &cams());
+        assert_eq!(spans, vec![span(2, 10, 2)]);
+    }
+
+    #[test]
+    fn work_spans_without_samples_are_left_alone() {
+        let mut frames = FrameSet::new();
+        frames.insert(3, (2..10).map(|t| frame(3, t as f64)).collect());
+        let spans = work_visibility(vec![span(2, 10, 2)], &frames, &cams(), 1, [2, 3]);
         assert_eq!(spans, vec![span(2, 10, 2)]);
     }
 
