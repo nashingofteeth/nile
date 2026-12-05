@@ -4,13 +4,16 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
+
+mod cli_args;
+use cli_args::{Common, SelectCommand, Session};
 use clip_expert::{
     Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer,
     JudgeOptions, Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest,
     Selection, SelectionSource, TranscriptFixture, collect_notes, corrections_from_cases,
     distill_directives, live_annotation_keys, load_directives, merge_corrections, merge_rules,
     pick_transcript, read_corrections, read_frames, retire_removed_cases, score_samples,
-    select_words, sync_cases, unresolved_categories,
+    select_words, status, sync_cases, unresolved_categories,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -104,6 +107,11 @@ enum Command {
         #[arg(long)]
         replace: bool,
     },
+    /// Print a read-only summary of intents, deliverables, corrections and cases
+    Status {
+        #[command(flatten)]
+        session: Session,
+    },
     /// Apply an approved intent, export it, check it, and write the report
     Deliver {
         #[command(flatten)]
@@ -124,162 +132,6 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         per_cam: PathBuf,
     },
-}
-
-#[derive(clap::Args)]
-struct SelectCommand {
-    #[command(flatten)]
-    session: Session,
-    /// Editorial goal for the miner
-    #[arg(long, value_name = "TEXT")]
-    prompt: Option<String>,
-    /// Keep at most this many candidates
-    #[arg(long, default_value_t = 5)]
-    max_clips: usize,
-    /// Shortest complete clip to aim for
-    #[arg(long, value_name = "TIME")]
-    min_dur: Option<String>,
-    /// Longest single clip before padding
-    #[arg(long, value_name = "TIME")]
-    max_dur: Option<String>,
-    /// Silent head/tail added to each clip
-    #[arg(long, value_name = "TIME")]
-    pad: Option<String>,
-    /// Characters per transcript chunk
-    #[arg(long, default_value_t = 10_000)]
-    chunk_size: usize,
-    /// Characters shared by adjacent chunks
-    #[arg(long, default_value_t = 600)]
-    chunk_overlap: usize,
-    /// `directives.json` distilled from feedback
-    #[arg(long, value_name = "FILE")]
-    directives: Option<PathBuf>,
-    /// `opencode` or `fixture`
-    #[arg(long, default_value = "opencode")]
-    miner: String,
-    /// Recorded replies for `--miner fixture`
-    #[arg(long, value_name = "FILE")]
-    miner_fixture: Option<PathBuf>,
-    /// Provider/model passed to `opencode run`
-    #[arg(long, value_name = "MODEL")]
-    model: Option<String>,
-    /// Deadline for one chunk
-    #[arg(long, default_value_t = 240)]
-    miner_timeout: u64,
-    /// `auto`, `opencode`, `fixture` or `off` (auto = off for a fixture miner)
-    #[arg(long, default_value = "auto")]
-    reviewer: String,
-    /// Recorded ranking for `--reviewer fixture`
-    #[arg(long, value_name = "FILE")]
-    reviewer_fixture: Option<PathBuf>,
-    /// Provider/model for the reviewer (defaults to `--model`)
-    #[arg(long, value_name = "MODEL")]
-    reviewer_model: Option<String>,
-    /// Deadline for the review
-    #[arg(long, default_value_t = 240)]
-    reviewer_timeout: u64,
-    /// Do not join non-contiguous moments
-    #[arg(long)]
-    no_composite: bool,
-    /// Ignore cached chunk replies
-    #[arg(long)]
-    no_cache: bool,
-    /// Pooled asset whose transcript to mine (file name)
-    #[arg(long, value_name = "NAME")]
-    asset: Option<String>,
-    /// Selection path relative to the expert workspace
-    #[arg(long, value_name = "PATH")]
-    output: Option<PathBuf>,
-}
-
-#[derive(clap::Args)]
-struct Session {
-    /// Project directory (it must contain nile.json or .nile/config.json)
-    #[arg(long, value_name = "DIR")]
-    project: PathBuf,
-    /// Expert manifest
-    #[arg(long, value_name = "FILE", default_value = "experts/clip/expert.json")]
-    manifest: PathBuf,
-}
-
-#[derive(clap::Args)]
-struct Common {
-    #[command(flatten)]
-    session: Session,
-    /// Longest gap inside one transcript run (fallback only)
-    #[arg(long, value_name = "TIME")]
-    max_gap: Option<String>,
-    /// Longest candidate window before padding (fallback only)
-    #[arg(long, value_name = "TIME")]
-    max_span: Option<String>,
-    /// Silent head/tail around the chosen words (fallback only)
-    #[arg(long, value_name = "TIME")]
-    padding: Option<String>,
-    /// Ignore a mined selection and use the deterministic picker
-    #[arg(long, conflicts_with = "selection")]
-    no_selection: bool,
-    /// Selection path relative to the expert workspace
-    #[arg(long, value_name = "PATH")]
-    selection: Option<PathBuf>,
-    /// Subject-box product (`a1-...`) for a keyed crop
-    #[arg(long, value_name = "HASH")]
-    crop_analysis: Option<String>,
-    /// Cut between cameras in the media group
-    #[arg(long)]
-    angles: bool,
-    /// Longest hold on one camera before a cut
-    #[arg(long, value_name = "TIME", default_value = "8")]
-    angle_hold: String,
-    /// Judge reply fixture for --angles (`best_cam`/`spans`)
-    #[arg(long, value_name = "FILE", requires = "angles")]
-    angle_fixture: Option<PathBuf>,
-    /// CV per-camera scores for the judge/variety pass
-    #[arg(long, value_name = "FILE")]
-    per_cam: Option<PathBuf>,
-    /// Work cameras for the variety backstop, as C1,C2
-    #[arg(
-        long,
-        default_value = "2,3",
-        value_name = "C1,C2",
-        requires = "per_cam"
-    )]
-    work_cams: String,
-    /// Per-frame CV rows for the brightness/work/gaze/cut-in backstops
-    #[arg(long, value_name = "FILE")]
-    frames: Option<PathBuf>,
-    /// Face camera for the gaze backstop (default 1)
-    #[arg(long, default_value_t = 1)]
-    face_cam: u32,
-    /// `directives.json` distilled from feedback, for the live judge
-    #[arg(long, value_name = "FILE")]
-    directives: Option<PathBuf>,
-    /// Camera pins, avoid notes, window trims, cut-offs, crop nudges and anchors (`corrections.json`)
-    #[arg(long, value_name = "FILE")]
-    corrections: Option<PathBuf>,
-    /// Prepared contact-sheet image for a live `opencode` judge
-    #[arg(
-        long,
-        value_name = "FILE",
-        requires = "angles",
-        conflicts_with = "angle_fixture"
-    )]
-    judge_sheet: Option<PathBuf>,
-    /// Binary for the live judge (`opencode` by default)
-    #[arg(long, value_name = "PATH", default_value = "opencode")]
-    judge_bin: PathBuf,
-    /// Provider/model for the live judge
-    #[arg(
-        long,
-        value_name = "MODEL",
-        default_value = "opencode-go/deepseek-v4.1-flash"
-    )]
-    judge_model: String,
-    /// Agent passed to `opencode run`
-    #[arg(long, value_name = "AGENT", default_value = "general")]
-    judge_agent: String,
-    /// Deadline for the live judge, in seconds
-    #[arg(long, default_value_t = 480, value_name = "SECS")]
-    judge_timeout: u64,
 }
 
 fn main() {
@@ -478,6 +330,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 report["hash"] = serde_json::json!(artifact.hash);
             }
             println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::Status { session } => {
+            let mut context = open(&session)?;
+            println!("{}", serde_json::to_string_pretty(&status(&mut context)?)?);
         }
         Command::Deliver {
             session,
