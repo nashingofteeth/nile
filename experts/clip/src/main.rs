@@ -5,15 +5,15 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use clip_expert::{
-    Constraints, DEFAULT_PROMPT, FixtureMiner, FixtureReviewer, JudgeOptions, Miner, OpencodeMiner,
-    OpencodeReviewer, Reviewer, SelectOptions, SelectRequest, Selection, SelectionSource,
-    TranscriptFixture, collect_notes, live_annotation_keys, pick_transcript, retire_removed_cases,
-    select_words, sync_cases,
+    Constraints, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer, JudgeOptions,
+    Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest, Selection,
+    SelectionSource, TranscriptFixture, collect_notes, distill_directives, live_annotation_keys,
+    load_directives, merge_rules, pick_transcript, retire_removed_cases, select_words, sync_cases,
+    unresolved_categories,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
 use nle_expert_kit::{ArtifactStore, ExpertContext, Manifest};
-use serde::Deserialize;
 
 #[derive(Parser)]
 #[command(
@@ -56,6 +56,23 @@ enum Command {
         /// Sequence id (default: the active sequence)
         #[arg(long)]
         sequence: Option<u32>,
+    },
+    /// Distil feedback cases into directives for the next select/plan
+    Directives {
+        #[command(flatten)]
+        session: Session,
+        /// Sequence id (default: the active sequence)
+        #[arg(long)]
+        sequence: Option<u32>,
+        /// Output path relative to the expert workspace
+        #[arg(long, value_name = "PATH", default_value = "directives.json")]
+        output: PathBuf,
+        /// Write the file; without it, print a dry run
+        #[arg(long)]
+        write: bool,
+        /// Replace the file instead of merging its rules
+        #[arg(long)]
+        replace: bool,
     },
     /// Apply an approved intent, export it, check it, and write the report
     Deliver {
@@ -306,6 +323,60 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             summary.retired = retire_removed_cases(context.cases(), sequence, &live)?;
             println!("{}", serde_json::to_string_pretty(&summary)?);
         }
+        Command::Directives {
+            session,
+            sequence,
+            output,
+            write,
+            replace,
+        } => {
+            let mut context = open(&session)?;
+            let project = context.show()?;
+            let sequence =
+                sequence.or_else(|| (!project.sequences.is_empty()).then(|| project.active_id()));
+            if let Some(sequence) = sequence
+                && project.sequence(sequence).is_none()
+            {
+                return Err(
+                    clip_expert::Error::Invalid(format!("sequence #{sequence} not found")).into(),
+                );
+            }
+            relative_output(&output)
+                .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
+            let cases = context.cases().list()?;
+            let rules = distill_directives(&cases, sequence);
+            let unresolved = unresolved_categories(&cases, sequence);
+            // One workspace file serves every sequence, so a write merges by
+            // kind or text instead of wiping the other sequences' rules.
+            let path = context.artifacts().root().join(&output);
+            let exists = std::fs::symlink_metadata(&path).is_ok();
+            let mut file = if replace || !exists {
+                DirectivesFile::default()
+            } else {
+                // Read through the store: a symlinked target must not feed the
+                // dry run and then fail the write.
+                let bytes = context.artifacts().read(&output)?;
+                serde_json::from_slice(&bytes).map_err(|error| clip_expert::Error::Json {
+                    path: output.clone(),
+                    detail: error.to_string(),
+                })?
+            };
+            merge_rules(&mut file, rules);
+            let mut report = serde_json::json!({
+                "unresolved": unresolved,
+                "written": write,
+                "replaced": replace,
+                "output": output,
+            });
+            if write {
+                let bytes = serde_json::to_vec_pretty(&file)?;
+                let artifact = context.artifacts().put("directives", &output, &bytes)?;
+                report["artifact"] = serde_json::json!(artifact.path);
+                report["hash"] = serde_json::json!(artifact.hash);
+            }
+            report["rules"] = serde_json::json!(file.rules);
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
         Command::Deliver {
             session,
             intent,
@@ -355,6 +426,47 @@ fn judge_program(path: &Path) -> Result<PathBuf, std::io::Error> {
     }
 }
 
+/// Resolve `--directives`: an explicit path as given when it exists, else the
+/// workspace copy; with no flag, auto-load the workspace `directives.json`.
+fn directives_path(
+    session: &Session,
+    path: Option<&Path>,
+) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    let manifest = Manifest::load(&session.manifest)?;
+    let workspace = manifest.state_dir(&session.project);
+    Ok(match path {
+        None => {
+            let default = workspace.join("directives.json");
+            default.exists().then_some(default)
+        }
+        Some(path) if path.is_absolute() => Some(path.to_path_buf()),
+        Some(path) => {
+            let in_workspace = workspace.join(path);
+            if path.exists() {
+                Some(path.to_path_buf())
+            } else if in_workspace.exists() {
+                Some(in_workspace)
+            } else {
+                Some(path.to_path_buf())
+            }
+        }
+    })
+}
+
+/// Refuse an output that would leave the expert workspace before a dry run
+/// claims it is usable.
+fn relative_output(path: &Path) -> Result<(), clip_expert::Error> {
+    if path.as_os_str().is_empty()
+        || path.is_absolute()
+        || path
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(clip_expert::Error::OutsideWorkspace(path.to_path_buf()));
+    }
+    Ok(())
+}
+
 fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>> {
     let mut options = SelectOptions::default();
     if let Some(value) = &common.max_gap {
@@ -384,7 +496,9 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
             timeout: Duration::from_secs(common.judge_timeout),
         });
     }
-    options.directives = load_directives(common.directives.as_deref())?;
+    options.directives = load_directives(
+        directives_path(&common.session, common.directives.as_deref())?.as_deref(),
+    )?;
     if (common.per_cam.is_some() || common.frames.is_some())
         && common.angle_fixture.is_none()
         && common.judge_sheet.is_none()
@@ -454,7 +568,9 @@ fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> 
             .clone()
             .unwrap_or_else(|| DEFAULT_PROMPT.into()),
         constraints,
-        directives: load_directives(command.directives.as_deref())?,
+        directives: load_directives(
+            directives_path(&command.session, command.directives.as_deref())?.as_deref(),
+        )?,
         chunk_size: command.chunk_size,
         chunk_overlap: command.chunk_overlap,
         miner_label: miner_label(&command),
@@ -644,41 +760,6 @@ fn resolve_transcript<'a>(
     pick_transcript(transcripts).ok_or(clip_expert::Error::NoTranscript)
 }
 
-#[derive(Deserialize)]
-struct DirectivesFile {
-    #[serde(default)]
-    rules: Vec<Directive>,
-}
-
-#[derive(Deserialize)]
-struct Directive {
-    #[serde(default)]
-    status: String,
-    #[serde(default)]
-    rule: String,
-}
-
-fn load_directives(path: Option<&Path>) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let Some(path) = path else {
-        return Ok(Vec::new());
-    };
-    let text = std::fs::read_to_string(path).map_err(|error| clip_expert::Error::Io {
-        path: path.to_path_buf(),
-        detail: error.to_string(),
-    })?;
-    let file: DirectivesFile =
-        serde_json::from_str(&text).map_err(|error| clip_expert::Error::Json {
-            path: path.to_path_buf(),
-            detail: error.to_string(),
-        })?;
-    Ok(file
-        .rules
-        .into_iter()
-        .filter(|directive| directive.status == "active" && !directive.rule.trim().is_empty())
-        .map(|directive| directive.rule)
-        .collect())
-}
-
 fn write_selection(
     artifacts: &ArtifactStore,
     path: &Path,
@@ -717,6 +798,30 @@ fn write_selection(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directives_resolve_in_the_workspace() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let session = Session {
+            project: dir.path().to_path_buf(),
+            manifest: Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json"),
+        };
+        assert_eq!(directives_path(&session, None).expect("none"), None);
+        let workspace = dir.path().join("experts/clip");
+        std::fs::create_dir_all(&workspace).expect("workspace");
+        let file = workspace.join("directives.json");
+        std::fs::write(&file, r#"{"rules":[]}"#).expect("directives");
+        assert_eq!(
+            directives_path(&session, None).expect("auto"),
+            Some(file.clone())
+        );
+        let only = workspace.join("workspace-only.json");
+        std::fs::write(&only, r#"{"rules":[]}"#).expect("only");
+        assert_eq!(
+            directives_path(&session, Some(Path::new("workspace-only.json"))).expect("named"),
+            Some(only)
+        );
+    }
 
     #[test]
     fn the_sheet_resolves_against_the_callers_cwd() {

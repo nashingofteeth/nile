@@ -36,9 +36,10 @@ assertions); the Carnation candidate/scope is pinned by
 variety and per-frame brightness/work/gaze/cut-in backstops now plan
 clipped/filled spans (`clipgen plan --angles --angle-fixture --per-cam
 --frames`). A live judge consumes a prepared contact sheet through
-`opencode run` (`clipgen plan --angles --judge-sheet`); contact-sheet
-generation, correction/re-render loops, live model map/step parity and full
-clip/course ports remain.
+`opencode run` (`clipgen plan --angles --judge-sheet`); feedback cases distil
+into `directives.json` for the next plan (`clipgen directives`). Contact-sheet
+generation, pinned per-case corrections/crop anchoring, live model map/step
+parity and full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
