@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::judge_live::JudgeOptions;
+use crate::pins::Corrections;
 
 /// How a candidate was chosen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +113,8 @@ pub struct SelectOptions {
     pub judge: Option<JudgeOptions>,
     /// Active human directives, appended to the live judge prompt.
     pub directives: Vec<String>,
+    /// Hard camera pins/avoid notes from feedback.
+    pub corrections: Option<Corrections>,
     /// CV per-camera scores for the judge/variety pass.
     pub per_cam: Option<std::path::PathBuf>,
     /// Per-frame CV rows for the gaze/work/cut-in backstops.
@@ -136,6 +139,7 @@ impl Default for SelectOptions {
             angle_fixture: None,
             judge: None,
             directives: Vec::new(),
+            corrections: None,
             per_cam: None,
             frames: None,
             face_cam: 1,
