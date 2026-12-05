@@ -2,14 +2,14 @@
 //!
 //! The judge is a model (or a recorded fixture) that names cameras for a
 //! candidate; this module normalizes its source spans onto the project's
-//! camera assets and runs the variety and per-frame backstops. The live model
-//! call is not ported yet.
+//! camera assets and runs the variety and per-frame backstops. A reply comes
+//! from a recorded fixture or the live model call in `judge_live`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use nle_core::{Project, Seconds};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use crate::angles::{AngleSpan, session_part};
 use crate::backstops::apply_backstops;
@@ -18,6 +18,19 @@ use crate::error::Error;
 use crate::frames::FrameSet;
 use crate::variety::{VARIETY_MAX_HOLD, apply_cutaways, variety_cutaways};
 use crate::visual::PerCam;
+
+/// Treat an explicit `null` like a missing field.
+///
+/// `#[serde(default)]` only covers absence; a model commonly writes
+/// `"reason": null` or `"spans": null`, and one null must not discard the
+/// whole reply.
+fn null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
 
 /// One judge span, in source seconds.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -32,7 +45,7 @@ pub struct JudgeSpan {
     #[serde(default)]
     pub cam: Option<u32>,
     /// Why this span.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub reason: String,
 }
 
@@ -46,7 +59,7 @@ pub struct JudgeSegment {
     #[serde(default)]
     pub cam: Option<u32>,
     /// Why this segment.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub reason: String,
 }
 
@@ -60,16 +73,16 @@ pub struct JudgeReply {
     #[serde(default)]
     pub confidence: Option<f64>,
     /// One-line rationale.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub reason: String,
     /// Free-form source spans.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub spans: Vec<JudgeSpan>,
     /// Live-segment choices.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub segments: Vec<JudgeSegment>,
     /// Signals the judge rejected.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub reject_flags: Vec<String>,
 }
 
@@ -101,7 +114,7 @@ fn group_camera(name: &str) -> Option<u32> {
     upper.rsplit_once("CAM ")?.1.trim().parse().ok()
 }
 
-fn camera_assets(
+pub(crate) fn camera_assets(
     project: &Project,
     origin: Option<Seconds>,
     candidate: &Candidate,

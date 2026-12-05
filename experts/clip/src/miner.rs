@@ -236,20 +236,21 @@ impl Miner for FixtureMiner {
 /// blocks before it can exit, and polling `try_wait` then never sees it exit.
 /// Two reader threads keep draining, and `kill` at the deadline still works.
 pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Error> {
+    let program = command.get_program().to_string_lossy().into_owned();
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| Error::Mining(format!("starting opencode: {error}")))?;
+        .map_err(|error| Error::Mining(format!("starting {program}: {error}")))?;
     let mut stdout = child
         .stdout
         .take()
-        .ok_or_else(|| Error::Mining("opencode stdout was not piped".into()))?;
+        .ok_or_else(|| Error::Mining(format!("{program} stdout was not piped")))?;
     let mut stderr = child
         .stderr
         .take()
-        .ok_or_else(|| Error::Mining("opencode stderr was not piped".into()))?;
+        .ok_or_else(|| Error::Mining(format!("{program} stderr was not piped")))?;
     let (out_tx, out_rx) = mpsc::channel();
     thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -268,7 +269,7 @@ pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> Resul
     let status = loop {
         if let Some(status) = child
             .try_wait()
-            .map_err(|error| Error::Mining(format!("waiting for opencode: {error}")))?
+            .map_err(|error| Error::Mining(format!("waiting for {program}: {error}")))?
         {
             break status;
         }
@@ -278,31 +279,35 @@ pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> Resul
             // Do not join the readers: a grandchild can inherit the pipes and
             // keep them open past the child's death, which would make the
             // "deadline" block forever. The detached threads end with EOF.
-            return Err(Error::MinerTimeout(timeout));
+            return Err(Error::ProcessTimeout { program, timeout });
         }
         thread::sleep(Duration::from_millis(50));
     };
     if !status.success() {
-        let err = receive(&err_rx, deadline, timeout).unwrap_or_default();
+        let err = receive(&err_rx, deadline, timeout, &program).unwrap_or_default();
         return Err(Error::Mining(format!(
-            "opencode exited {status}: {}",
+            "{program} exited {status}: {}",
             tail(&String::from_utf8_lossy(&err))
         )));
     }
     // A successful child can still leave a grandchild holding stdout; waiting
     // for the reader must honour the same deadline as the child itself.
-    receive(&out_rx, deadline, timeout)
+    receive(&out_rx, deadline, timeout, &program)
 }
 
 fn receive<T>(
     rx: &mpsc::Receiver<T>,
     deadline: Option<Instant>,
     timeout: Duration,
+    program: &str,
 ) -> Result<T, Error> {
     match deadline {
         Some(deadline) => rx
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| Error::MinerTimeout(timeout)),
+            .map_err(|_| Error::ProcessTimeout {
+                program: program.to_string(),
+                timeout,
+            }),
         None => rx
             .recv()
             .map_err(|_| Error::Mining("the output reader stopped early".into())),
@@ -463,7 +468,7 @@ mod tests {
         let start = Instant::now();
         let error = run_with_timeout(command, Duration::from_millis(100))
             .expect_err("the pipe is still held after the child exits");
-        assert!(matches!(error, Error::MinerTimeout(_)), "{error:?}");
+        assert!(matches!(error, Error::ProcessTimeout { .. }), "{error:?}");
         assert!(
             start.elapsed() < Duration::from_secs(2),
             "a successful child's grandchild must not extend the deadline"
@@ -478,7 +483,7 @@ mod tests {
         let start = Instant::now();
         let error = run_with_timeout(command, Duration::from_millis(100))
             .expect_err("the deadline kills the child");
-        assert!(matches!(error, Error::MinerTimeout(_)), "{error:?}");
+        assert!(matches!(error, Error::ProcessTimeout { .. }), "{error:?}");
         assert!(
             start.elapsed() < Duration::from_secs(2),
             "a grandchild holding the pipe must not extend the deadline"
