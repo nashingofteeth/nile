@@ -34,7 +34,7 @@ fn part(asset: u32) -> MediaPart {
     }
 }
 
-fn project() -> Project {
+pub(super) fn project() -> Project {
     let mut project = Project::new();
     project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
     for (id, name) in [(1, "a.mp4"), (2, "b.mp4"), (3, "c.mp4")] {
@@ -60,7 +60,7 @@ fn project() -> Project {
     project
 }
 
-fn candidate() -> Candidate {
+pub(super) fn candidate() -> Candidate {
     Candidate {
         asset: 1,
         asset_name: "a.mp4".into(),
@@ -73,18 +73,22 @@ fn candidate() -> Candidate {
     }
 }
 
-fn case(id: &str, text: &str, clock: &str, time_ms: f64) -> Case {
+pub(super) fn case(id: &str, text: &str, clock: &str, time_ms: f64) -> Case {
+    case_cat(id, "angle", text, clock, time_ms)
+}
+
+pub(super) fn case_cat(id: &str, category: &str, text: &str, clock: &str, time_ms: f64) -> Case {
     Case::new(id, "note", CaseState::Open).with_data(serde_json::json!({
         "source": "annotation",
         "sequence": 1,
-        "category": "angle",
+        "category": category,
         "text": text,
         "clock": clock,
         "time_ms": time_ms,
     }))
 }
 
-fn span(asset: u32, start: f64, end: f64) -> AngleSpan {
+pub(super) fn span(asset: u32, start: f64, end: f64) -> AngleSpan {
     AngleSpan {
         asset,
         asset_name: format!("asset{asset}"),
@@ -180,6 +184,7 @@ fn a_pin_splits_and_overrides_the_plan() {
             sources: vec!["a".into()],
         }],
         avoid: Vec::new(),
+        windows: Vec::new(),
         unresolved: Vec::new(),
     };
     let out = apply(&project(), &candidate(), &spans, &corrections);
@@ -202,6 +207,7 @@ fn avoid_reangles_and_a_pin_wins_over_avoid() {
             sequence: None,
             sources: Vec::new(),
         }],
+        windows: Vec::new(),
         unresolved: Vec::new(),
     };
     let out = apply(&project(), &candidate(), &spans, &avoided);
@@ -221,6 +227,7 @@ fn avoid_reangles_and_a_pin_wins_over_avoid() {
             sequence: None,
             sources: Vec::new(),
         }],
+        windows: Vec::new(),
         unresolved: Vec::new(),
     };
     let out = apply(&project(), &candidate(), &spans, &pinned);
@@ -278,6 +285,14 @@ fn negated_holds_do_not_pin_the_face_cam() {
             ),
             case("c", "don't hold the speaker", "timeline", 12_000.0),
             case("d", "dont hold the host", "timeline", 13_000.0),
+            case("e", "don't start with the speaker", "timeline", 14_000.0),
+            case("f", "do not open on the speaker", "timeline", 15_000.0),
+            case(
+                "g",
+                "don't begin holding on the speaker",
+                "timeline",
+                16_000.0,
+            ),
         ],
         1,
     );
@@ -336,6 +351,7 @@ fn a_pin_that_ends_mid_span_is_bounded() {
             sources: Vec::new(),
         }],
         avoid: Vec::new(),
+        windows: Vec::new(),
         unresolved: Vec::new(),
     };
     let out = apply(&project(), &candidate(), &spans, &corrections);
@@ -430,6 +446,7 @@ fn writes_regenerate_one_sequence_and_keep_another() {
                 sources: vec!["c".into()],
             }],
             avoid: Vec::new(),
+            windows: Vec::new(),
             unresolved: vec!["crop".into()],
         },
     );
@@ -474,6 +491,7 @@ fn pins_from_another_sequence_are_ignored() {
             sequence: Some(2),
             sources: Vec::new(),
         }],
+        windows: Vec::new(),
         unresolved: Vec::new(),
     };
     let spans = vec![span(1, 10.0, 20.0)];
