@@ -15,6 +15,7 @@ use crate::error::Error;
 use crate::frames::{FrameSet, read_frames};
 use crate::judge::{plan_judged_angles_full, read_judge_reply};
 use crate::judge_live::{judge_cameras, judge_prompt, run_live_judge};
+use crate::pins::apply as apply_corrections;
 use crate::source::{candidate_from_selection, read_selection};
 use crate::visual::{PerCam, read_per_cam};
 
@@ -122,40 +123,48 @@ pub(crate) fn planned_angles(
         None => FrameSet::new(),
     };
     let reply = if let Some(path) = &options.angle_fixture {
-        read_judge_reply(path)?
+        Some(read_judge_reply(path)?)
     } else if let Some(judge) = &options.judge {
         // No scored/covering camera means no row to judge; run the
         // deterministic plan instead of asking the model about an empty sheet.
         if judge_cameras(project, candidate, &per_cam).is_empty() {
-            return Ok(plan_angles(project, candidate, options.angle_hold));
+            None
+        } else {
+            let prompt = judge_prompt(
+                project,
+                candidate,
+                &per_cam,
+                &frames,
+                options.face_cam,
+                options.work_cams,
+                &options.directives,
+            );
+            Some(run_live_judge(judge, &prompt)?)
         }
-        let prompt = judge_prompt(
+    } else {
+        None
+    };
+    let judged = match &reply {
+        Some(reply) => plan_judged_angles_full(
             project,
             candidate,
+            reply,
             &per_cam,
+            options.work_cams,
             &frames,
             options.face_cam,
-            options.work_cams,
-            &options.directives,
-        );
-        run_live_judge(judge, &prompt)?
-    } else {
-        return Ok(plan_angles(project, candidate, options.angle_hold));
+        ),
+        None => Vec::new(),
     };
-    let judged = plan_judged_angles_full(
-        project,
-        candidate,
-        &reply,
-        &per_cam,
-        options.work_cams,
-        &frames,
-        options.face_cam,
-    );
-    if judged.is_empty() {
-        Ok(plan_angles(project, candidate, options.angle_hold))
+    let spans = if judged.is_empty() {
+        plan_angles(project, candidate, options.angle_hold)
     } else {
-        Ok(judged)
-    }
+        judged
+    };
+    Ok(match &options.corrections {
+        Some(corrections) => apply_corrections(project, candidate, &spans, corrections),
+        None => spans,
+    })
 }
 
 /// Turn a judge reply into angle spans with the deterministic default roles.

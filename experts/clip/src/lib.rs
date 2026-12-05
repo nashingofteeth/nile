@@ -27,6 +27,7 @@ mod frames;
 mod judge;
 mod judge_live;
 mod miner;
+mod pins;
 mod plan;
 mod plan_build;
 mod preflight;
@@ -61,6 +62,7 @@ pub use judge_live::JudgeOptions;
 pub use miner::{
     FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
 };
+pub use pins::{Corrections, Pin, corrections_from_cases, merge_corrections, read_corrections};
 pub use plan::{
     ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, build_plan_with_crop, plan,
     plan_judged_angles, preflight, preflight_sequence, propose,
