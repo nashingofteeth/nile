@@ -62,6 +62,24 @@ impl Candidate {
             .join(" ")
     }
 
+    /// Recompute the deterministic rationale/score after a window trim.
+    ///
+    /// A mined selection's rationale is the model's text; leave it alone.
+    pub(crate) fn refresh_rationale(&mut self) {
+        if self.source != CandidateSource::Deterministic {
+            return;
+        }
+        let span = self.end - self.start;
+        self.score = self.words.len() as u64;
+        self.rationale = format!(
+            "{} word(s), {}–{} s ({} s)",
+            self.words.len(),
+            format_seconds(&self.start),
+            format_seconds(&self.end),
+            format_seconds(&span)
+        );
+    }
+
     /// Whether the padded window floors to at least one whole frame at `fps`.
     /// A sub-frame window would make `insert` floor the paste to zero frames,
     /// leaving the following delete to remove material the plan did not mean.
