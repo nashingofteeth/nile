@@ -106,6 +106,10 @@ pub struct SelectOptions {
     pub angle_hold: Seconds,
     /// Judge reply fixture for `--angles`; `None` uses the deterministic plan.
     pub angle_fixture: Option<std::path::PathBuf>,
+    /// CV per-camera scores for the judge/variety pass.
+    pub per_cam: Option<std::path::PathBuf>,
+    /// Two work camera numbers.
+    pub work_cams: [u32; 2],
 }
 
 impl Default for SelectOptions {
@@ -120,6 +124,8 @@ impl Default for SelectOptions {
             angles: false,
             angle_hold: Seconds::from_integer(8),
             angle_fixture: None,
+            per_cam: None,
+            work_cams: [2, 3],
         }
     }
 }
