@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use clip_expert::{
-    Constraints, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer, JudgeOptions,
-    Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest, Selection,
-    SelectionSource, TranscriptFixture, collect_notes, distill_directives, live_annotation_keys,
-    load_directives, merge_rules, pick_transcript, retire_removed_cases, select_words, sync_cases,
+    Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer,
+    JudgeOptions, Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest,
+    Selection, SelectionSource, TranscriptFixture, collect_notes, corrections_from_cases,
+    distill_directives, live_annotation_keys, load_directives, merge_corrections, merge_rules,
+    pick_transcript, read_corrections, retire_removed_cases, select_words, sync_cases,
     unresolved_categories,
 };
 use nle_core::analysis::Transcript;
@@ -71,6 +72,26 @@ enum Command {
         #[arg(long)]
         write: bool,
         /// Replace the file instead of merging its rules
+        #[arg(long)]
+        replace: bool,
+    },
+    /// Turn feedback notes into hard camera pins and avoid-cam rules
+    Corrections {
+        #[command(flatten)]
+        session: Session,
+        /// Sequence id (default: the active sequence)
+        #[arg(long)]
+        sequence: Option<u32>,
+        /// Output path relative to the expert workspace
+        #[arg(long, value_name = "PATH", default_value = "corrections.json")]
+        output: PathBuf,
+        /// Face camera used for "stay on the speaker" notes
+        #[arg(long, default_value_t = 1)]
+        face_cam: u32,
+        /// Write the file; without it, print a dry run
+        #[arg(long)]
+        write: bool,
+        /// Replace the file instead of merging its pins
         #[arg(long)]
         replace: bool,
     },
@@ -223,6 +244,9 @@ struct Common {
     /// `directives.json` distilled from feedback, for the live judge
     #[arg(long, value_name = "FILE")]
     directives: Option<PathBuf>,
+    /// Hard camera pins/avoid notes (`corrections.json`); requires `--angles`
+    #[arg(long, value_name = "FILE", requires = "angles")]
+    corrections: Option<PathBuf>,
     /// Prepared contact-sheet image for a live `opencode` judge
     #[arg(
         long,
@@ -377,6 +401,57 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             report["rules"] = serde_json::json!(file.rules);
             println!("{}", serde_json::to_string_pretty(&report)?);
         }
+        Command::Corrections {
+            session,
+            sequence,
+            output,
+            face_cam,
+            write,
+            replace,
+        } => {
+            let mut context = open(&session)?;
+            let project = context.show()?;
+            let sequence =
+                sequence.or_else(|| (!project.sequences.is_empty()).then(|| project.active_id()));
+            if let Some(sequence) = sequence
+                && project.sequence(sequence).is_none()
+            {
+                return Err(
+                    clip_expert::Error::Invalid(format!("sequence #{sequence} not found")).into(),
+                );
+            }
+            relative_output(&output)
+                .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
+            let cases = context.cases().list()?;
+            let fresh = corrections_from_cases(&project, sequence, &cases, face_cam);
+            // One workspace file serves every sequence; a write regenerates
+            // the written sequence's pins unless the caller drops everything.
+            let path = context.artifacts().root().join(&output);
+            let exists = std::fs::symlink_metadata(&path).is_ok();
+            let mut corrections = if replace || !exists {
+                Corrections::default()
+            } else {
+                let bytes = context.artifacts().read(&output)?;
+                serde_json::from_slice(&bytes).map_err(|error| clip_expert::Error::Json {
+                    path: output.clone(),
+                    detail: error.to_string(),
+                })?
+            };
+            merge_corrections(&mut corrections, fresh);
+            let mut report = serde_json::json!({
+                "corrections": corrections,
+                "written": write,
+                "replaced": replace,
+                "output": output,
+            });
+            if write {
+                let bytes = serde_json::to_vec_pretty(&corrections)?;
+                let artifact = context.artifacts().put("corrections", &output, &bytes)?;
+                report["artifact"] = serde_json::json!(artifact.path);
+                report["hash"] = serde_json::json!(artifact.hash);
+            }
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
         Command::Deliver {
             session,
             intent,
@@ -428,15 +503,16 @@ fn judge_program(path: &Path) -> Result<PathBuf, std::io::Error> {
 
 /// Resolve `--directives`: an explicit path as given when it exists, else the
 /// workspace copy; with no flag, auto-load the workspace `directives.json`.
-fn directives_path(
+fn workspace_file(
     session: &Session,
     path: Option<&Path>,
+    default_name: &str,
 ) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
     let manifest = Manifest::load(&session.manifest)?;
     let workspace = manifest.state_dir(&session.project);
     Ok(match path {
         None => {
-            let default = workspace.join("directives.json");
+            let default = workspace.join(default_name);
             default.exists().then_some(default)
         }
         Some(path) if path.is_absolute() => Some(path.to_path_buf()),
@@ -451,6 +527,20 @@ fn directives_path(
             }
         }
     })
+}
+
+fn directives_path(
+    session: &Session,
+    path: Option<&Path>,
+) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    workspace_file(session, path, "directives.json")
+}
+
+fn corrections_path(
+    session: &Session,
+    path: Option<&Path>,
+) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    workspace_file(session, path, "corrections.json")
 }
 
 /// Refuse an output that would leave the expert workspace before a dry run
@@ -499,6 +589,10 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     options.directives = load_directives(
         directives_path(&common.session, common.directives.as_deref())?.as_deref(),
     )?;
+    options.corrections = match corrections_path(&common.session, common.corrections.as_deref())? {
+        Some(path) => Some(read_corrections(&path)?),
+        None => None,
+    };
     if (common.per_cam.is_some() || common.frames.is_some())
         && common.angle_fixture.is_none()
         && common.judge_sheet.is_none()
@@ -796,48 +890,5 @@ fn write_selection(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn directives_resolve_in_the_workspace() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let session = Session {
-            project: dir.path().to_path_buf(),
-            manifest: Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json"),
-        };
-        assert_eq!(directives_path(&session, None).expect("none"), None);
-        let workspace = dir.path().join("experts/clip");
-        std::fs::create_dir_all(&workspace).expect("workspace");
-        let file = workspace.join("directives.json");
-        std::fs::write(&file, r#"{"rules":[]}"#).expect("directives");
-        assert_eq!(
-            directives_path(&session, None).expect("auto"),
-            Some(file.clone())
-        );
-        let only = workspace.join("workspace-only.json");
-        std::fs::write(&only, r#"{"rules":[]}"#).expect("only");
-        assert_eq!(
-            directives_path(&session, Some(Path::new("workspace-only.json"))).expect("named"),
-            Some(only)
-        );
-    }
-
-    #[test]
-    fn the_sheet_resolves_against_the_callers_cwd() {
-        let sheet = absolute_sheet(Path::new("sheet.jpg")).expect("sheet");
-        assert!(sheet.is_absolute(), "{sheet:?}");
-        assert!(sheet.ends_with("sheet.jpg"), "{sheet:?}");
-    }
-
-    #[test]
-    fn a_path_like_judge_bin_is_absolute_but_a_bare_name_is_not() {
-        assert_eq!(
-            judge_program(Path::new("opencode")).expect("bare"),
-            PathBuf::from("opencode")
-        );
-        let resolved = judge_program(Path::new("bin/judge")).expect("path");
-        assert!(resolved.is_absolute(), "{resolved:?}");
-        assert!(resolved.ends_with("bin/judge"), "{resolved:?}");
-    }
-}
+#[path = "main_tests.rs"]
+mod tests;

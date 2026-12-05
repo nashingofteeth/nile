@@ -297,10 +297,24 @@ or text, unioning sources; writing another sequence does not drop the first's
 rules, a retired rule stays retired, and `--replace` overwrites instead.
 `--directives` tries an explicit path as given, then the workspace copy, and
 with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
-The loop is then `clipgen select` or `plan --directives directives.json` (the
-live judge treats the rules as authoritative), human approval, and
-`clipgen deliver`, which re-renders.
-Pinned per-case camera/crop ops and anchor measurement are not ported yet;
+- `clipgen corrections [--sequence ID] [--output PATH] [--face-cam N]
+  [--write] [--replace]` turns the angle notes into hard source-time pins
+  (`corrections.json`: `sequence`, `pins`, `avoid`, `unresolved`; avoid rules
+  are `{cam, sequence, sources}` objects). A note naming one camera pins it
+  from the note to the end of that clip; a "stay on the speaker/host" note
+  pins the face camera; "avoid cam N" excludes it (the leftmost avoid phrase
+  wins). Notes naming several cameras ("cam 2 or 3") or no camera are listed
+  as `unresolved`. `--corrections` resolves like `--directives` (caller path,
+  then workspace, auto-load with no flag); `plan` overlays the pins on the
+  judge and deterministic paths, a pin wins over avoid, and avoid re-angles to
+  the lowest non-excluded covering camera. Pins need `CAM n` project groups;
+  entries are tagged with their sequence, so a write regenerates only that
+  sequence's pins/avoid (`--replace` drops every sequence's entries).
+
+The loop is then `clipgen select` or `plan --directives directives.json`
+(`--corrections` too; the live judge treats the rules as authoritative),
+human approval, and `clipgen deliver`, which re-renders.
+Crop anchors, window-edge trims and anchor measurement are not ported yet;
 this is the deterministic annotation path, not clipgen's mpv flag watcher.
 
 ## Clip preflight
