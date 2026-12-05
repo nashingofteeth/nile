@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use clip_expert::{
-    Constraints, DEFAULT_PROMPT, FixtureMiner, FixtureReviewer, Miner, OpencodeMiner,
+    Constraints, DEFAULT_PROMPT, FixtureMiner, FixtureReviewer, JudgeOptions, Miner, OpencodeMiner,
     OpencodeReviewer, Reviewer, SelectOptions, SelectRequest, Selection, SelectionSource,
     TranscriptFixture, collect_notes, live_annotation_keys, pick_transcript, retire_removed_cases,
     select_words, sync_cases,
@@ -187,7 +187,7 @@ struct Common {
     #[arg(long, value_name = "FILE", requires = "angles")]
     angle_fixture: Option<PathBuf>,
     /// CV per-camera scores for the judge/variety pass
-    #[arg(long, value_name = "FILE", requires = "angle_fixture")]
+    #[arg(long, value_name = "FILE")]
     per_cam: Option<PathBuf>,
     /// Work cameras for the variety backstop, as C1,C2
     #[arg(
@@ -198,11 +198,38 @@ struct Common {
     )]
     work_cams: String,
     /// Per-frame CV rows for the brightness/work/gaze/cut-in backstops
-    #[arg(long, value_name = "FILE", requires = "angle_fixture")]
+    #[arg(long, value_name = "FILE")]
     frames: Option<PathBuf>,
     /// Face camera for the gaze backstop (default 1)
-    #[arg(long, default_value_t = 1, requires = "angle_fixture")]
+    #[arg(long, default_value_t = 1)]
     face_cam: u32,
+    /// `directives.json` distilled from feedback, for the live judge
+    #[arg(long, value_name = "FILE")]
+    directives: Option<PathBuf>,
+    /// Prepared contact-sheet image for a live `opencode` judge
+    #[arg(
+        long,
+        value_name = "FILE",
+        requires = "angles",
+        conflicts_with = "angle_fixture"
+    )]
+    judge_sheet: Option<PathBuf>,
+    /// Binary for the live judge (`opencode` by default)
+    #[arg(long, value_name = "PATH", default_value = "opencode")]
+    judge_bin: PathBuf,
+    /// Provider/model for the live judge
+    #[arg(
+        long,
+        value_name = "MODEL",
+        default_value = "opencode-go/deepseek-v4.1-flash"
+    )]
+    judge_model: String,
+    /// Agent passed to `opencode run`
+    #[arg(long, value_name = "AGENT", default_value = "general")]
+    judge_agent: String,
+    /// Deadline for the live judge, in seconds
+    #[arg(long, default_value_t = 480, value_name = "SECS")]
+    judge_timeout: u64,
 }
 
 fn main() {
@@ -312,6 +339,22 @@ fn open(session: &Session) -> Result<ExpertContext, Box<dyn std::error::Error>> 
     Ok(ExpertContext::spawn_stdio(manifest, &session.project)?)
 }
 
+fn absolute_sheet(path: &Path) -> Result<PathBuf, std::io::Error> {
+    // The child runs in the project dir; the caller's relative sheet must not
+    // start pointing at the project by accident.
+    std::path::absolute(path)
+}
+
+fn judge_program(path: &Path) -> Result<PathBuf, std::io::Error> {
+    // A bare name (`opencode`) is a PATH lookup; a path-like argument resolves
+    // against the caller's cwd, not the project dir the child runs in.
+    if path.components().count() > 1 {
+        std::path::absolute(path)
+    } else {
+        Ok(path.to_path_buf())
+    }
+}
+
 fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>> {
     let mut options = SelectOptions::default();
     if let Some(value) = &common.max_gap {
@@ -329,6 +372,28 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     options.angles = common.angles;
     options.angle_hold = time(&common.angle_hold)?;
     options.angle_fixture = common.angle_fixture.clone();
+    if let Some(sheet) = &common.judge_sheet {
+        options.judge = Some(JudgeOptions {
+            // The child runs in the project directory, so resolve these against
+            // the caller's cwd before the cwd changes under them.
+            sheet: absolute_sheet(sheet)?,
+            model: common.judge_model.clone(),
+            bin: judge_program(&common.judge_bin)?,
+            agent: common.judge_agent.clone(),
+            dir: common.session.project.clone(),
+            timeout: Duration::from_secs(common.judge_timeout),
+        });
+    }
+    options.directives = load_directives(common.directives.as_deref())?;
+    if (common.per_cam.is_some() || common.frames.is_some())
+        && common.angle_fixture.is_none()
+        && common.judge_sheet.is_none()
+    {
+        return Err(clip_expert::Error::Invalid(
+            "--per-cam/--frames need --angle-fixture or --judge-sheet".into(),
+        )
+        .into());
+    }
     options.per_cam = common.per_cam.clone();
     options.frames = common.frames.clone();
     options.face_cam = common.face_cam;
@@ -647,4 +712,27 @@ fn write_selection(
     })?;
     artifacts.put("selection", path, &bytes)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sheet_resolves_against_the_callers_cwd() {
+        let sheet = absolute_sheet(Path::new("sheet.jpg")).expect("sheet");
+        assert!(sheet.is_absolute(), "{sheet:?}");
+        assert!(sheet.ends_with("sheet.jpg"), "{sheet:?}");
+    }
+
+    #[test]
+    fn a_path_like_judge_bin_is_absolute_but_a_bare_name_is_not() {
+        assert_eq!(
+            judge_program(Path::new("opencode")).expect("bare"),
+            PathBuf::from("opencode")
+        );
+        let resolved = judge_program(Path::new("bin/judge")).expect("path");
+        assert!(resolved.is_absolute(), "{resolved:?}");
+        assert!(resolved.ends_with("bin/judge"), "{resolved:?}");
+    }
 }

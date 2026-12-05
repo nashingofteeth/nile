@@ -84,6 +84,31 @@ fn zero_or_duplicate_work_cams_are_refused() {
 }
 
 #[test]
+fn per_cam_needs_a_judge_source() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json");
+    let out = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .args([
+            "plan",
+            "--project",
+            dir.path().to_str().expect("a utf-8 temp path"),
+            "--manifest",
+            manifest.to_str().expect("a utf-8 manifest path"),
+            "--angles",
+            "--per-cam",
+            "/x",
+        ])
+        .output()
+        .expect("spawn clipgen plan");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("--angle-fixture or --judge-sheet"),
+        "the message names both judge sources: {stderr}"
+    );
+}
+
+#[test]
 fn work_cams_requires_per_cam() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json");

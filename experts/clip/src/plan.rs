@@ -14,6 +14,7 @@ use crate::crop_plan::{CropProvenance, crop_provenance, plan_crop_keys};
 use crate::error::Error;
 use crate::frames::{FrameSet, read_frames};
 use crate::judge::{plan_judged_angles_full, read_judge_reply};
+use crate::judge_live::{judge_cameras, judge_prompt, run_live_judge};
 use crate::source::{candidate_from_selection, read_selection};
 use crate::visual::{PerCam, read_per_cam};
 
@@ -112,10 +113,6 @@ pub(crate) fn planned_angles(
     if !options.angles {
         return Ok(Vec::new());
     }
-    let Some(path) = &options.angle_fixture else {
-        return Ok(plan_angles(project, candidate, options.angle_hold));
-    };
-    let reply = read_judge_reply(path)?;
     let per_cam = match &options.per_cam {
         Some(path) => read_per_cam(path)?,
         None => PerCam::new(),
@@ -123,6 +120,27 @@ pub(crate) fn planned_angles(
     let frames = match &options.frames {
         Some(path) => read_frames(path)?,
         None => FrameSet::new(),
+    };
+    let reply = if let Some(path) = &options.angle_fixture {
+        read_judge_reply(path)?
+    } else if let Some(judge) = &options.judge {
+        // No scored/covering camera means no row to judge; run the
+        // deterministic plan instead of asking the model about an empty sheet.
+        if judge_cameras(project, candidate, &per_cam).is_empty() {
+            return Ok(plan_angles(project, candidate, options.angle_hold));
+        }
+        let prompt = judge_prompt(
+            project,
+            candidate,
+            &per_cam,
+            &frames,
+            options.face_cam,
+            options.work_cams,
+            &options.directives,
+        );
+        run_live_judge(judge, &prompt)?
+    } else {
+        return Ok(plan_angles(project, candidate, options.angle_hold));
     };
     let judged = plan_judged_angles_full(
         project,
