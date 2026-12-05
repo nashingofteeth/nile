@@ -110,6 +110,171 @@ fn the_window_trims_the_candidate_but_never_below_a_frame() {
 }
 
 #[test]
+fn a_cut_off_note_extends_from_the_phrase_end() {
+    let corrections = corrections_from_cases(
+        &project(),
+        Some(1),
+        &[case_cat(
+            "a",
+            "timing",
+            "the line is cut off",
+            "timeline",
+            19_000.0,
+        )],
+        1,
+    );
+    assert!(corrections.windows.is_empty());
+    assert_eq!(corrections.cutoffs.len(), 1);
+    assert_eq!(corrections.cutoffs[0].at, 19.0);
+
+    let mut candidate = candidate();
+    candidate.words = vec![nle_core::Word {
+        text: "sentence".into(),
+        start: Seconds::from_integer(18),
+        end: Seconds::new(41, 2),
+    }];
+    adjust_candidate(&project(), &mut candidate, &corrections);
+    assert_eq!(
+        candidate.end,
+        Seconds::new(41, 2),
+        "extended to the word end"
+    );
+}
+
+#[test]
+fn an_ends_early_note_extends_not_unresolved() {
+    let corrections = corrections_from_cases(
+        &project(),
+        Some(1),
+        &[case_cat(
+            "a",
+            "timing",
+            "the line ends early",
+            "timeline",
+            19_000.0,
+        )],
+        1,
+    );
+    assert!(corrections.windows.is_empty());
+    assert_eq!(corrections.cutoffs.len(), 1);
+    assert!(corrections.unresolved.is_empty());
+}
+
+#[test]
+fn a_cutoff_from_another_asset_is_not_applied() {
+    let corrections = Corrections {
+        cutoffs: vec![Cutoff {
+            at: 19.0,
+            asset: Some(2),
+            sequence: Some(1),
+            sources: Vec::new(),
+        }],
+        ..Corrections::default()
+    };
+    let mut candidate = candidate();
+    candidate.words = vec![nle_core::Word {
+        text: "sentence".into(),
+        start: Seconds::from_integer(18),
+        end: Seconds::new(41, 2),
+    }];
+    adjust_candidate(&project(), &mut candidate, &corrections);
+    assert_eq!(candidate.end, Seconds::from_integer(20));
+}
+
+#[test]
+fn a_cutoff_for_another_asset_leaves_a_non_grid_candidate_alone() {
+    let mut candidate = candidate();
+    candidate.start = Seconds::new(253, 25);
+    candidate.end = Seconds::new(999, 50);
+    let corrections = Corrections {
+        cutoffs: vec![Cutoff {
+            at: 21.0,
+            asset: Some(2),
+            sequence: Some(1),
+            sources: Vec::new(),
+        }],
+        ..Corrections::default()
+    };
+    adjust_candidate(&project(), &mut candidate, &corrections);
+    assert_eq!(candidate.start, Seconds::new(253, 25));
+    assert_eq!(candidate.end, Seconds::new(999, 50));
+}
+
+#[test]
+fn a_not_cut_off_note_does_not_extend() {
+    let corrections = corrections_from_cases(
+        &project(),
+        Some(1),
+        &[
+            case_cat(
+                "a",
+                "timing",
+                "the line is not cut off",
+                "timeline",
+                19_000.0,
+            ),
+            case_cat(
+                "b",
+                "timing",
+                "the line isn't clipped",
+                "timeline",
+                19_000.0,
+            ),
+            case_cat("c", "other", "the mic is clipped", "timeline", 19_000.0),
+        ],
+        1,
+    );
+    assert!(corrections.cutoffs.is_empty());
+    assert_eq!(corrections.unresolved, vec!["other", "timing"]);
+}
+
+#[test]
+fn a_cutoff_does_not_undo_an_explicit_end_trim() {
+    let corrections = Corrections {
+        windows: vec![Window {
+            asset: None,
+            start: None,
+            end: Some(18.0),
+            sequence: Some(1),
+            sources: Vec::new(),
+        }],
+        cutoffs: vec![Cutoff {
+            at: 19.0,
+            asset: None,
+            sequence: Some(1),
+            sources: Vec::new(),
+        }],
+        ..Corrections::default()
+    };
+    let mut candidate = candidate();
+    candidate.words = vec![nle_core::Word {
+        text: "sentence".into(),
+        start: Seconds::from_integer(18),
+        end: Seconds::new(41, 2),
+    }];
+    adjust_candidate(&project(), &mut candidate, &corrections);
+    assert_eq!(candidate.end, Seconds::from_integer(18));
+}
+
+#[test]
+fn negated_cut_off_does_not_extend() {
+    let corrections = corrections_from_cases(
+        &project(),
+        Some(1),
+        &[case_cat(
+            "a",
+            "timing",
+            "don't cut off the ending",
+            "timeline",
+            19_000.0,
+        )],
+        1,
+    );
+    assert!(corrections.cutoffs.is_empty());
+    assert_eq!(corrections.unresolved, vec!["timing"]);
+}
+
+#[test]
 fn a_crop_category_note_is_not_a_window() {
     let corrections = corrections_from_cases(
         &project(),
