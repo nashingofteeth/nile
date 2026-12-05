@@ -11,7 +11,7 @@
 
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -235,14 +235,36 @@ impl Miner for FixtureMiner {
 /// `wait_with_output` alone can deadlock: a child that fills its stdout pipe
 /// blocks before it can exit, and polling `try_wait` then never sees it exit.
 /// Two reader threads keep draining, and `kill` at the deadline still works.
+fn spawn_child(command: &mut Command, program: &str) -> Result<Child, Error> {
+    // A just-written executable can briefly report ETXTBSY while another
+    // process still holds the write handle (common in tests and scripted
+    // runs); retry that one kind instead of failing the model call.
+    let mut last = None;
+    for attempt in 0..50 {
+        match command.spawn() {
+            Ok(child) => return Ok(child),
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                last = Some(error);
+                if attempt < 49 {
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+            Err(error) => {
+                return Err(Error::Mining(format!("starting {program}: {error}")));
+            }
+        }
+    }
+    let error = last.expect("a busy executable error was recorded");
+    Err(Error::Mining(format!("starting {program}: {error}")))
+}
+
 pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Error> {
     let program = command.get_program().to_string_lossy().into_owned();
-    let mut child = command
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| Error::Mining(format!("starting {program}: {error}")))?;
+        .stderr(Stdio::piped());
+    let mut child = spawn_child(&mut command, &program)?;
     let mut stdout = child
         .stdout
         .take()
@@ -507,5 +529,32 @@ mod tests {
         assert_eq!(reply.clips.len(), 1);
         assert_eq!(reply.cost, Some(0.25));
         assert_eq!(reply.tokens, Some(17));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_busy_executable_is_retried_until_the_writer_closes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bin = dir.path().join("busy.sh");
+        std::fs::write(&bin, "#!/bin/sh\nexit 0\n").expect("script");
+        let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&bin, permissions).expect("chmod");
+
+        // Hold a write handle for a moment; exec can report ETXTBSY meanwhile.
+        let holder = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&bin)
+            .expect("hold");
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(holder);
+        });
+        let mut command = Command::new(&bin);
+        let mut child = spawn_child(&mut command, "busy.sh").expect("spawn after retry");
+        let status = child.wait().expect("wait");
+        assert!(status.success());
     }
 }
