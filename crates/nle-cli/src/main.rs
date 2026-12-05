@@ -309,6 +309,50 @@ fn main() -> Result<()> {
                 },
             );
         }
+        Cmd::Sheet {
+            asset,
+            start,
+            end,
+            columns,
+            width,
+            height,
+            cam,
+            cams,
+            out,
+        } => {
+            let only: Vec<u32> = cams
+                .as_deref()
+                .map(|value| {
+                    value
+                        .split(',')
+                        .map(|part| {
+                            let cam = part.trim().parse::<u32>().map_err(|_| {
+                                anyhow::anyhow!("--cams expects whole camera numbers")
+                            })?;
+                            if cam == 0 {
+                                anyhow::bail!("--cams numbers are 1-based, got 0");
+                            }
+                            Ok(cam)
+                        })
+                        .collect::<Result<Vec<_>, anyhow::Error>>()
+                })
+                .transpose()?
+                .unwrap_or_default();
+            return cmd::sheet::cmd_sheet(
+                &project,
+                cmd::sheet::SheetArgs {
+                    asset: *asset,
+                    start: start.as_deref(),
+                    end: end.as_deref(),
+                    columns: *columns,
+                    width: *width,
+                    height: *height,
+                    cams: cam,
+                    only: &only,
+                    out,
+                },
+            );
+        }
         Cmd::Report { .. } => unreachable!("handled before project resolution"),
         Cmd::AnalysisAnalyzer { .. } => unreachable!("handled before project resolution"),
         Cmd::Job { action } => return cmd::job::cmd_job(&project, action),
