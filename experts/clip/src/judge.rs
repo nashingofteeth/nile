@@ -843,4 +843,21 @@ mod tests {
         let assets: Vec<u32> = spans.iter().map(|span| span.asset).collect();
         assert_eq!(assets, vec![3, 1, 3, 2, 3, 1, 3], "{spans:?}");
     }
+
+    #[test]
+    fn variety_skips_a_camera_that_does_not_cover_the_candidate() {
+        let mut project = three_cam_fixture();
+        project.groups[2].parts[0] = part(3, 0, 0, 6);
+        let spans = crate::judge::plan_judged_angles_with(
+            &project,
+            &long_span_candidate(47),
+            &judge(&[(2.0, 47.0, 1)], None),
+            &cams(),
+            [2, 3],
+        );
+        assert!(
+            !spans.iter().any(|span| span.asset == 3),
+            "a 6s camera must not become a cutaway: {spans:?}"
+        );
+    }
 }
