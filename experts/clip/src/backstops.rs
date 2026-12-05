@@ -110,7 +110,6 @@ fn work_visibility(
     spans: Vec<(Seconds, Seconds, u32)>,
     frames: &FrameSet,
     cams: &BTreeMap<u32, u32>,
-    _per_cam: &PerCam,
     face_cam: u32,
     work_cams: [u32; 2],
 ) -> Vec<(Seconds, Seconds, u32)> {
@@ -265,7 +264,9 @@ fn cut_in_gate(
     out
 }
 
-/// Run the per-frame backstops in clipgen's order.
+/// Run the per-frame backstops. Gaze runs before work visibility so a
+/// work-to-face fallback is not undone; clipgen computes both from the
+/// original judged spans and layers them later.
 pub(crate) fn apply_backstops(
     spans: Vec<(Seconds, Seconds, u32)>,
     frames: &FrameSet,
@@ -278,7 +279,7 @@ pub(crate) fn apply_backstops(
         return spans;
     }
     let spans = gaze_avoid(spans, frames, cams, per_cam, face_cam, work_cams);
-    let spans = work_visibility(spans, frames, cams, per_cam, face_cam, work_cams);
+    let spans = work_visibility(spans, frames, cams, face_cam, work_cams);
     cut_in_gate(spans, frames, cams, work_cams)
 }
 
@@ -446,14 +447,26 @@ mod tests {
                 })
                 .collect(),
         );
-        let spans = work_visibility(vec![span(2, 3, 2)], &frames, &cams(), &per_cam(), 1, [2, 3]);
+        let spans = work_visibility(vec![span(2, 3, 2)], &frames, &cams(), 1, [2, 3]);
         assert_eq!(spans, vec![span(2, 3, 2)]);
     }
 
     #[test]
     fn a_work_fallback_to_face_is_not_undone_by_gaze() {
         let mut frames = FrameSet::new();
-        frames.insert(1, (2..10).map(|t| frame(1, t as f64)).collect());
+        frames.insert(
+            1,
+            (2..10)
+                .map(|t| {
+                    let mut row = frame(1, t as f64);
+                    row.faces.push(Face {
+                        yaw: Some(0.3),
+                        ..Face::default()
+                    });
+                    row
+                })
+                .collect(),
+        );
         frames.insert(2, (2..10).map(|t| frame(2, t as f64)).collect());
         let spans = apply_backstops(
             vec![span(2, 10, 2)],
@@ -483,14 +496,7 @@ mod tests {
                 })
                 .collect(),
         );
-        let spans = work_visibility(
-            vec![span(2, 10, 2)],
-            &frames,
-            &cams(),
-            &per_cam(),
-            1,
-            [2, 3],
-        );
+        let spans = work_visibility(vec![span(2, 10, 2)], &frames, &cams(), 1, [2, 3]);
         assert_eq!(spans, vec![span(2, 10, 3)]);
     }
 

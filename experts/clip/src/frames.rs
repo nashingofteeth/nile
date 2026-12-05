@@ -1,8 +1,8 @@
 //! Per-frame CV rows for the clip angle backstops.
 //!
-//! The sidecar's `--faces` output is one row per sampled frame. The backstops
-//! need the frame time and the frame's face/work signals; this module reads
-//! that contract (the angle planner receives source seconds).
+//! The sidecar's `--faces` output is one row per sampled frame but omits the
+//! source time. The backstops need it, so this reader consumes the same rows
+//! augmented with `t` (source seconds) from the sample plan.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -85,18 +85,23 @@ pub fn read_frames(path: &Path) -> Result<FrameSet, Error> {
     let mut timed = 0;
     for row in rows {
         seen += 1;
-        let (Some(cam), Some(t)) = (row.cam, row.t) else {
+        let Some(_) = row.t.filter(|value| value.is_finite()) else {
             continue;
         };
-        if !t.is_finite() {
-            continue;
-        }
         timed += 1;
+        let Some(cam) = row.cam else {
+            continue;
+        };
         frames.entry(cam).or_default().push(row);
     }
     if seen > 0 && timed == 0 {
         return Err(Error::Invalid(
             "frames need source time `t` on each row; add it from the sample plan".into(),
+        ));
+    }
+    if seen > 0 && frames.is_empty() {
+        return Err(Error::Invalid(
+            "frames need a camera number `cam` on each timed row".into(),
         ));
     }
     for rows in frames.values_mut() {
@@ -144,5 +149,12 @@ mod tests {
         std::fs::write(&untimed, r#"{"frames":[{"cam":1,"faces":[]}]}"#).expect("untimed");
         let error = read_frames(&untimed).expect_err("untimed");
         assert!(error.to_string().contains("source time"), "{error}");
+        let empty = dir.path().join("empty.json");
+        std::fs::write(&empty, r#"{"frames":[]}"#).expect("empty");
+        assert!(read_frames(&empty).expect("empty").is_empty());
+        let no_cam = dir.path().join("no-cam.json");
+        std::fs::write(&no_cam, r#"{"frames":[{"t":1.0}]}"#).expect("no cam");
+        let error = read_frames(&no_cam).expect_err("no cam");
+        assert!(error.to_string().contains("camera number"), "{error}");
     }
 }
