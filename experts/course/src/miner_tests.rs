@@ -111,3 +111,28 @@ fn the_miner_passes_its_agent_and_a_positional_terminator() {
     let reply = miner.map("--prompt", "title", 0).expect("map");
     assert_eq!(reply.answer["hits"], serde_json::json!(["x"]));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_busy_executable_is_retried_until_the_writer_closes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let bin = dir.path().join("busy.sh");
+    std::fs::write(&bin, "#!/bin/sh\nexit 0\n").expect("script");
+    let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&bin, permissions).expect("chmod");
+
+    let holder = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&bin)
+        .expect("hold");
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        drop(holder);
+    });
+    let mut command = Command::new(&bin);
+    let mut child = spawn_child(&mut command, "busy.sh").expect("spawn after retry");
+    assert!(child.wait().expect("wait").success());
+}
