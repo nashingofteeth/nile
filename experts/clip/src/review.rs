@@ -95,6 +95,8 @@ pub struct OpencodeReviewer {
     pub bin: std::path::PathBuf,
     /// Optional `provider/model`.
     pub model: Option<String>,
+    /// Agent pinned for the call (`general` keeps plan-mode chatter out).
+    pub agent: String,
     /// Deadline for the call.
     pub timeout: Duration,
 }
@@ -105,6 +107,7 @@ impl OpencodeReviewer {
         Self {
             bin: std::path::PathBuf::from("opencode"),
             model,
+            agent: "general".into(),
             timeout,
         }
     }
@@ -115,7 +118,6 @@ impl Reviewer for OpencodeReviewer {
         let mut command = Command::new(&self.bin);
         command
             .arg("run")
-            .arg("--archived")
             .arg("--format")
             .arg("json")
             .arg("--title")
@@ -123,7 +125,8 @@ impl Reviewer for OpencodeReviewer {
         if let Some(model) = &self.model {
             command.arg("--model").arg(model);
         }
-        command.arg(&request.ask);
+        command.arg("--agent").arg(&self.agent);
+        command.arg("--").arg(&request.ask);
         let stdout = run_with_timeout(command, self.timeout)?;
         let stream = parse_stream(&stdout);
         let mut reply = parse_ranking(&stream.text).map_err(|detail| {
@@ -797,5 +800,90 @@ mod tests {
         assert!(!reviewed.reviewed);
         assert!(reviewed.clips.is_empty(), "a zero cap yields no clips");
         assert_eq!(reviewer.calls, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_live_reviewer_pins_general_and_a_terminator() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bin = dir.path().join("opencode.sh");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\n\
+             [ \"$2\" = --format ] && [ \"$3\" = json ] || exit 3\n\
+             [ \"$8\" = --agent ] && [ \"$9\" = general ] || exit 4\n\
+             [ \"${10}\" = -- ] && [ \"${11}\" = --ask ] || exit 5\n\
+             printf '%s\\n' '{\"type\":\"text\",\"part\":{\"text\":\"{\\\"ranking\\\":[{\\\"id\\\":\\\"0\\\",\\\"keep\\\":true,\\\"reason\\\":\\\"ok\\\"}]}\"}}'\n",
+        )
+        .expect("script");
+        let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&bin, permissions).expect("chmod");
+        let mut reviewer =
+            OpencodeReviewer::new(Some("test/model".into()), Duration::from_secs(10));
+        reviewer.bin = bin;
+        let reply = reviewer
+            .review(&ReviewRequest {
+                ask: "--ask".into(),
+            })
+            .expect("review");
+        assert_eq!(reply.ranking.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_default_reviewer_without_a_model_pins_general() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bin = dir.path().join("opencode.sh");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\n\
+             [ \"$6\" = --agent ] && [ \"$7\" = general ] || exit 3\n\
+             [ \"$8\" = -- ] && [ \"$9\" = --ask ] || exit 4\n\
+             printf '%s\\n' '{\"type\":\"text\",\"part\":{\"text\":\"{\\\"ranking\\\":[{\\\"id\\\":\\\"0\\\",\\\"keep\\\":true}]}\"}}'\n",
+        )
+        .expect("script");
+        let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&bin, permissions).expect("chmod");
+        let mut reviewer = OpencodeReviewer::new(None, Duration::from_secs(10));
+        reviewer.bin = bin;
+        let reply = reviewer
+            .review(&ReviewRequest {
+                ask: "--ask".into(),
+            })
+            .expect("review");
+        assert_eq!(reply.ranking.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_custom_reviewer_agent_is_passed() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bin = dir.path().join("opencode.sh");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\n\
+             [ \"$8\" = --agent ] && [ \"$9\" = build ] || exit 3\n\
+             printf '%s\\n' '{\"type\":\"text\",\"part\":{\"text\":\"{\\\"ranking\\\":[{\\\"id\\\":\\\"0\\\",\\\"keep\\\":true}]}\"}}'\n",
+        )
+        .expect("script");
+        let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&bin, permissions).expect("chmod");
+        let mut reviewer =
+            OpencodeReviewer::new(Some("test/model".into()), Duration::from_secs(10));
+        reviewer.bin = bin;
+        reviewer.agent = "build".into();
+        let reply = reviewer
+            .review(&ReviewRequest { ask: "ask".into() })
+            .expect("review");
+        assert_eq!(reply.ranking.len(), 1);
     }
 }
