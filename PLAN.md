@@ -40,7 +40,15 @@ clipped/filled spans (`clipgen plan --angles --angle-fixture --per-cam
 `nile sheet`; feedback cases distil into `directives.json` and hard camera
 pins/window trims, cut-off extension and crop nudges
 (`clipgen directives`/`corrections`), including measured crop anchors from a
-subject-box product. Full clip/course ports remain.
+subject-box product. **Parity audit (2026-12-05) — remaining:** clip: the
+`transcribe` step stays external; no separate `reselect`, `review.md` gate
+(intent approval replaces it), batch `assemble`, clip framing `verify`,
+show-level `speakers`/`subjects` maps (crop uses a subject-box product), the
+local Ollama judge mode, removal/selection ops in apply-feedback, or
+`watch`/`deliverables`/`audit`/`status` commands. Course: `init`/`transcribe` are workspace inputs rather
+than commands, `materials`/`pickup-list`/`note` replace the `report` wrapper,
+and `map` has no `--concurrency`/`--no-steps` (steps are a separate run).
+Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
