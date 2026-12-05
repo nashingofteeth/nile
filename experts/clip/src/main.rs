@@ -75,7 +75,7 @@ enum Command {
         #[arg(long)]
         replace: bool,
     },
-    /// Turn notes into camera pins, avoid rules, window trims, cut-offs and crop nudges
+    /// Turn notes into camera pins, avoid rules, window trims, cut-offs, crop nudges and anchors
     Corrections {
         #[command(flatten)]
         session: Session,
@@ -244,7 +244,7 @@ struct Common {
     /// `directives.json` distilled from feedback, for the live judge
     #[arg(long, value_name = "FILE")]
     directives: Option<PathBuf>,
-    /// Camera pins, avoid notes, window trims, cut-offs and crop nudges (`corrections.json`)
+    /// Camera pins, avoid notes, window trims, cut-offs, crop nudges and anchors (`corrections.json`)
     #[arg(long, value_name = "FILE")]
     corrections: Option<PathBuf>,
     /// Prepared contact-sheet image for a live `opencode` judge

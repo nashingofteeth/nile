@@ -28,6 +28,7 @@ mod judge;
 mod judge_live;
 mod miner;
 mod pins;
+mod pins_apply;
 mod plan;
 mod plan_build;
 mod preflight;

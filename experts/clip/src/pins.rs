@@ -6,11 +6,10 @@
 //! human note survives a re-plan and the re-render. Notes that resolve to no
 //! correction stay visible as unresolved instead of being guessed.
 //!
-//! Camera pins, avoid-cam and source-window trims are deterministic; crop
-//! anchors and anchor measurement need measured subject boxes and are a later
-//! slice.
+//! Camera pins, avoid-cam, source-window trims, cut-offs and crop nudges are
+//! deterministic; a crop anchor pins the measured subject x at its note time
+//! when a subject-box product is supplied.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use nle_core::timeline::{Segment, TrackKind};
@@ -18,10 +17,8 @@ use nle_core::{Project, secs_f64};
 use nle_expert_kit::{Case, CaseState};
 use serde::{Deserialize, Serialize};
 
-use crate::angles::AngleSpan;
 use crate::candidate::Candidate;
 use crate::error::Error;
-use crate::judge::camera_assets;
 
 /// One hard camera pin in source seconds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -104,6 +101,22 @@ pub struct CropAdjust {
     pub sources: Vec<String>,
 }
 
+/// A measured crop anchor: pin the crop to the subject at `at`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CropAnchor {
+    /// Source time of the note.
+    pub at: f64,
+    /// Asset the note's clock resolved to, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<u32>,
+    /// Sequence the anchor belongs to; `None` applies globally.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<u32>,
+    /// Case ids that produced the anchor.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+}
+
 /// The `corrections.json` document.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Corrections {
@@ -126,6 +139,9 @@ pub struct Corrections {
     /// Crop nudges, one per sequence.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub crops: Vec<CropAdjust>,
+    /// Crop anchors measured from the subject boxes at a note time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub crop_anchors: Vec<CropAnchor>,
     /// Note categories/ids with no deterministic correction.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unresolved: Vec<String>,
@@ -370,7 +386,7 @@ fn crop_adjust_note(text: &str) -> Option<(f64, f64)> {
     let negated = text.contains("don't")
         || text.contains("dont")
         || text.contains("do not")
-        || text.contains("not ");
+        || has_word(text, "not");
     if negated {
         return None;
     }
@@ -397,6 +413,29 @@ fn crop_adjust_note(text: &str) -> Option<(f64, f64)> {
         0.0
     };
     (scale != 1.0 || shift != 0.0).then_some((scale, shift))
+}
+
+fn crop_negated(text: &str) -> bool {
+    text.contains("don't")
+        || text.contains("dont")
+        || text.contains("do not")
+        || has_word(text, "not")
+}
+
+fn crop_anchor_note(text: &str) -> bool {
+    [
+        "crop here",
+        "anchor",
+        "on the subject",
+        "subject here",
+        "center on",
+        "centre on",
+        "crop the subject",
+        "follow the subject",
+        "keep the crop",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
 }
 
 /// Map a case's anchor clock to `(source_start, source_end)` seconds.
@@ -542,12 +581,36 @@ pub fn corrections_from_cases(
                     || ["crop", "framing", "zoom", "reframe"]
                         .iter()
                         .any(|word| note.text.contains(word)))
-                && let Some((scale, shift)) = crop_adjust_note(&note.text)
             {
-                crop_scale *= scale;
-                crop_shift += shift;
-                crop_sources.push(note.id.to_string());
-                continue;
+                let negated = crop_negated(&note.text);
+                let adjust = if negated {
+                    None
+                } else {
+                    crop_adjust_note(&note.text)
+                };
+                let anchored = !negated && crop_anchor_note(&note.text);
+                if let Some((scale, shift)) = adjust {
+                    crop_scale *= scale;
+                    crop_shift += shift;
+                    crop_sources.push(note.id.to_string());
+                }
+                if anchored {
+                    match source_window(project, sequence, &note) {
+                        Some((asset, at, _)) => corrections.crop_anchors.push(CropAnchor {
+                            at,
+                            asset: Some(asset),
+                            sequence,
+                            sources: vec![note.id.to_string()],
+                        }),
+                        None => {
+                            corrections.unresolved.push(note.category.to_string());
+                            continue;
+                        }
+                    }
+                }
+                if adjust.is_some() || anchored {
+                    continue;
+                }
             }
             corrections.unresolved.push(note.category.to_string());
             continue;
@@ -617,23 +680,6 @@ pub fn corrections_from_cases(
     corrections
 }
 
-fn grid(project: &Project, value: f64) -> f64 {
-    match project.fps {
-        Some(fps) => secs_f64(&nle_core::grid_time(Some(&fps), value)),
-        None => value,
-    }
-}
-
-fn asset_name(project: &Project, asset: u32) -> String {
-    project
-        .media
-        .iter()
-        .find(|media| media.id == asset)
-        .and_then(|media| media.path.file_name())
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| format!("asset {asset}"))
-}
-
 fn coalesce(corrections: &mut Corrections) {
     let mut pins: Vec<Pin> = Vec::new();
     for pin in corrections.pins.drain(..) {
@@ -695,11 +741,14 @@ pub fn merge_corrections(file: &mut Corrections, mut fresh: Corrections) {
     file.windows.retain(|window| window.sequence != sequence);
     file.cutoffs.retain(|cutoff| cutoff.sequence != sequence);
     file.crops.retain(|crop| crop.sequence != sequence);
+    file.crop_anchors
+        .retain(|anchor| anchor.sequence != sequence);
     file.pins.extend(fresh.pins);
     file.avoid.extend(fresh.avoid);
     file.windows.extend(fresh.windows);
     file.cutoffs.extend(fresh.cutoffs);
     file.crops.extend(fresh.crops);
+    file.crop_anchors.extend(fresh.crop_anchors);
     file.pins.sort_by(|left, right| {
         left.start
             .total_cmp(&right.start)
@@ -718,6 +767,22 @@ pub fn merge_corrections(file: &mut Corrections, mut fresh: Corrections) {
 }
 
 impl Corrections {
+    /// Source times of the active sequence's crop anchors for one asset.
+    pub fn crop_anchors_for(&self, active: Option<u32>, asset: u32) -> Vec<f64> {
+        let mut out: Vec<f64> = self
+            .crop_anchors
+            .iter()
+            .filter(|anchor| {
+                anchor.asset.is_none_or(|value| value == asset)
+                    && (anchor.sequence.is_none() || anchor.sequence == active)
+            })
+            .map(|anchor| anchor.at)
+            .collect();
+        out.sort_by(f64::total_cmp);
+        out.dedup();
+        out
+    }
+
     /// The active sequence's crop nudge, specific before global.
     pub fn crop_for(&self, active: Option<u32>) -> Option<(f64, f64)> {
         let specific = self.crops.iter().find(|crop| crop.sequence == active);
@@ -802,102 +867,6 @@ pub fn adjust_candidate(project: &Project, candidate: &mut Candidate, correction
             .retain(|word| word.end > start && word.start < end);
         candidate.refresh_rationale();
     }
-}
-
-/// Overlay hard pins and avoid-cam on a finished angle plan.
-pub(crate) fn apply(
-    project: &Project,
-    candidate: &Candidate,
-    spans: &[AngleSpan],
-    corrections: &Corrections,
-) -> Vec<AngleSpan> {
-    if spans.is_empty() {
-        return spans.to_vec();
-    }
-    let start = secs_f64(&candidate.start);
-    let end = secs_f64(&candidate.end);
-    let origin = crate::angles::session_part(project, candidate).map(|(origin, _)| origin);
-    let cams = camera_assets(project, origin, candidate, true);
-    let cam_of: BTreeMap<u32, u32> = cams.iter().map(|(cam, asset)| (*asset, *cam)).collect();
-    let active = (!project.sequences.is_empty()).then(|| project.active_id());
-    let pins: Vec<&Pin> = corrections
-        .pins
-        .iter()
-        .filter(|pin| pin.sequence.is_none() || pin.sequence == active)
-        .collect();
-    let avoid: Vec<u32> = corrections
-        .avoid
-        .iter()
-        .filter(|rule| rule.sequence.is_none() || rule.sequence == active)
-        .map(|rule| rule.cam)
-        .collect();
-    if pins.is_empty() && avoid.is_empty() {
-        return spans.to_vec();
-    }
-
-    // Boundaries: the plan's own edges plus every pin start inside the clip.
-    let mut times: Vec<f64> = spans
-        .iter()
-        .flat_map(|span| [secs_f64(&span.start), secs_f64(&span.end)])
-        .chain(pins.iter().flat_map(|pin| [pin.start, pin.end]))
-        .filter(|time| *time > start && *time < end)
-        .collect();
-    times.push(start);
-    times.push(end);
-    times.sort_by(f64::total_cmp);
-    times.dedup_by(|left, right| grid(project, *left) == grid(project, *right));
-
-    let mut out: Vec<(f64, f64, u32)> = Vec::new();
-    for pair in times.windows(2) {
-        let a = grid(project, pair[0]);
-        let b = grid(project, pair[1]);
-        if b <= a {
-            continue;
-        }
-        let mid = (a + b) / 2.0;
-        let Some(base) = spans
-            .iter()
-            .find(|span| mid >= secs_f64(&span.start) && mid < secs_f64(&span.end))
-        else {
-            continue;
-        };
-        let mut asset = base.asset;
-        let pinned = pins
-            .iter()
-            .rev()
-            .find(|pin| mid >= pin.start && mid < pin.end);
-        if let Some(pin) = pinned {
-            if let Some(id) = cams.get(&pin.cam) {
-                asset = *id;
-            }
-        } else if cam_of
-            .get(&base.asset)
-            .is_some_and(|cam| avoid.contains(cam))
-        {
-            // A note asked to stay off this camera: take the first covering
-            // camera that is not excluded.
-            if let Some((_, id)) = cams.iter().find(|(cam, _)| !avoid.contains(cam)) {
-                asset = *id;
-            }
-        }
-        match out.last_mut() {
-            Some(last) if last.2 == asset && (last.1 - a).abs() < 1e-9 => last.1 = b,
-            _ => out.push((a, b, asset)),
-        }
-    }
-
-    out.into_iter()
-        .filter_map(|(a, b, asset)| {
-            let start = nle_core::grid_time(project.fps.as_ref(), a);
-            let end = nle_core::grid_time(project.fps.as_ref(), b);
-            (end > start).then_some(AngleSpan {
-                asset,
-                asset_name: asset_name(project, asset),
-                start,
-                end,
-            })
-        })
-        .collect()
 }
 
 #[cfg(test)]

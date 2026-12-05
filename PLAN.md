@@ -39,8 +39,8 @@ clipped/filled spans (`clipgen plan --angles --angle-fixture --per-cam
 `opencode run` (`clipgen plan --angles --judge-sheet`), with the sheet built by
 `nile sheet`; feedback cases distil into `directives.json` and hard camera
 pins/window trims, cut-off extension and crop nudges
-(`clipgen directives`/`corrections`). Measured crop anchoring and full
-clip/course ports remain.
+(`clipgen directives`/`corrections`), including measured crop anchors from a
+subject-box product. Full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
