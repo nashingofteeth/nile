@@ -1,13 +1,14 @@
 //! Pinned per-case camera corrections.
 //!
-//! `clipgen corrections` turns notes that name a camera into hard source-time
-//! pins (and "avoid cam N" into a global exclusion). `plan --corrections`
-//! overlays those pins after the judge/backstops, so a human note survives a
-//! re-plan and the re-render. Notes that do not name a camera stay visible as
-//! unresolved instead of being guessed.
+//! `clipgen corrections` turns notes into hard source-time pins (camera /
+//! "avoid cam N") or window trims (start/end cues). `plan --corrections`
+//! trims the candidate and overlays the pins after the judge/backstops, so a
+//! human note survives a re-plan and the re-render. Notes that resolve to no
+//! correction stay visible as unresolved instead of being guessed.
 //!
-//! Scope: camera pins and avoid-cam only. Crop anchors and window-edge trims
-//! need the measured subject boxes and are a later slice.
+//! Camera pins, avoid-cam and source-window trims are deterministic; crop
+//! anchors and anchor measurement need measured subject boxes and are a later
+//! slice.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -52,6 +53,26 @@ pub struct Avoid {
     pub sources: Vec<String>,
 }
 
+/// A source-window trim from a timing note.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Window {
+    /// Asset the note's clock resolved to, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<u32>,
+    /// New source start, when a note moved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+    /// New source end, when a note moved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<f64>,
+    /// Sequence the window belongs to; `None` applies globally.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<u32>,
+    /// Case ids that produced the window.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+}
+
 /// The `corrections.json` document.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Corrections {
@@ -65,6 +86,9 @@ pub struct Corrections {
     /// Cameras a note asked to stay off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub avoid: Vec<Avoid>,
+    /// Source-window trims, one per sequence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<Window>,
     /// Note categories/ids with no deterministic correction.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unresolved: Vec<String>,
@@ -144,7 +168,16 @@ fn mentions_speaker(text: &str) -> bool {
 /// Only a hold/back-to-speaker note pins the face camera; a timing or avoid
 /// note that happens to mention the speaker is not a camera instruction.
 fn speaker_hold(text: &str) -> bool {
-    let negated = text.contains("don't stay")
+    let negated = text.contains("don't start")
+        || text.contains("dont start")
+        || text.contains("do not start")
+        || text.contains("don't open")
+        || text.contains("dont open")
+        || text.contains("do not open")
+        || text.contains("don't begin")
+        || text.contains("dont begin")
+        || text.contains("do not begin")
+        || text.contains("don't stay")
         || text.contains("dont stay")
         || text.contains("do not stay")
         || text.contains("don't hold")
@@ -209,6 +242,66 @@ fn first_avoid_cam(text: &str) -> Option<u32> {
     best.map(|(_, cam)| cam)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum WindowCue {
+    Start,
+    End,
+}
+
+fn window_cue(text: &str) -> Option<WindowCue> {
+    // "cut off"/"clipped" asks for MORE material past the flag; extending
+    // needs the phrase end, so those notes stay unresolved for now.
+    let negated = [
+        "don't trim",
+        "dont trim",
+        "do not trim",
+        "don't end",
+        "dont end",
+        "do not end",
+        "don't start",
+        "dont start",
+        "do not start",
+        "don't begin",
+        "dont begin",
+        "do not begin",
+        "don't open",
+        "dont open",
+        "do not open",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle));
+    if negated {
+        return None;
+    }
+    // A cut-off/clipped line asks for more material; mixing that with an edge
+    // cue is ambiguous, so leave the note unresolved rather than trim.
+    if ["cut off", "cut short", "clipped"]
+        .iter()
+        .any(|needle| text.contains(needle))
+    {
+        return None;
+    }
+    let start = [
+        "start with",
+        "start on",
+        "start at",
+        "begin with",
+        "begin on",
+        "open on",
+        "open with",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle));
+    let end = ["trim the end", "trim end", "end early", "ends early"]
+        .iter()
+        .any(|needle| text.contains(needle));
+    match (start, end) {
+        (true, false) => Some(WindowCue::Start),
+        (false, true) => Some(WindowCue::End),
+        _ => None,
+    }
+}
+
 fn avoid_note(text: &str) -> bool {
     text.contains("avoid cam")
         || text.contains("avoid camera")
@@ -217,7 +310,11 @@ fn avoid_note(text: &str) -> bool {
 }
 
 /// Map a case's anchor clock to `(source_start, source_end)` seconds.
-fn source_window(project: &Project, sequence: Option<u32>, note: &Note<'_>) -> Option<(f64, f64)> {
+fn source_window(
+    project: &Project,
+    sequence: Option<u32>,
+    note: &Note<'_>,
+) -> Option<(u32, f64, f64)> {
     let time = note.time_ms / 1000.0;
     if let Some(id) = note.clock.strip_prefix("source:") {
         let asset = id.parse::<u32>().ok()?;
@@ -226,7 +323,7 @@ fn source_window(project: &Project, sequence: Option<u32>, note: &Note<'_>) -> O
             .iter()
             .find(|media| media.id == asset)?
             .duration()?;
-        return Some((time, secs_f64(&duration)));
+        return Some((asset, time, secs_f64(&duration)));
     }
     if let Some(id) = note.clock.strip_prefix("group:") {
         let group = project
@@ -239,6 +336,7 @@ fn source_window(project: &Project, sequence: Option<u32>, note: &Note<'_>) -> O
             if time >= start && time < end {
                 let offset = time - start;
                 return Some((
+                    part.asset,
                     secs_f64(&part.file_start) + offset,
                     secs_f64(&part.file_start) + secs_f64(&part.duration),
                 ));
@@ -259,7 +357,11 @@ fn source_window(project: &Project, sequence: Option<u32>, note: &Note<'_>) -> O
                 && time < at + duration
             {
                 let offset = (time - at) * secs_f64(&clip.speed);
-                return Some((secs_f64(&clip.asset_in) + offset, secs_f64(&clip.asset_out)));
+                return Some((
+                    clip.asset,
+                    secs_f64(&clip.asset_in) + offset,
+                    secs_f64(&clip.asset_out),
+                ));
             }
             // Gaps consume timeline time too; advancing only past clips would
             // under-count every preceding gap.
@@ -277,6 +379,9 @@ pub fn corrections_from_cases(
     face_cam: u32,
 ) -> Corrections {
     let mut corrections = Corrections::default();
+    let mut window_start: Option<(f64, String)> = None;
+    let mut window_end: Option<(f64, String)> = None;
+    let mut window_asset: Option<u32> = None;
     for note in notes(cases, sequence) {
         let cams = named_cams(&note.text);
         if avoid_note(&note.text) {
@@ -300,10 +405,34 @@ pub fn corrections_from_cases(
             None
         };
         let Some(cam) = cam else {
+            if cams.is_empty()
+                && matches!(note.category, "timing" | "other")
+                && let Some(cue) = window_cue(&note.text)
+                && let Some((asset, at, _)) = source_window(project, sequence, &note)
+            {
+                if window_asset.is_some_and(|current| current != asset) {
+                    corrections.unresolved.push(note.category.to_string());
+                    continue;
+                }
+                window_asset = Some(asset);
+                match cue {
+                    WindowCue::Start => {
+                        if window_start.as_ref().is_none_or(|(value, _)| at < *value) {
+                            window_start = Some((at, note.id.to_string()));
+                        }
+                    }
+                    WindowCue::End => {
+                        if window_end.as_ref().is_none_or(|(value, _)| at > *value) {
+                            window_end = Some((at, note.id.to_string()));
+                        }
+                    }
+                }
+                continue;
+            }
             corrections.unresolved.push(note.category.to_string());
             continue;
         };
-        let Some((start, end)) = source_window(project, sequence, &note) else {
+        let Some((_, start, end)) = source_window(project, sequence, &note) else {
             corrections.unresolved.push(note.category.to_string());
             continue;
         };
@@ -316,6 +445,22 @@ pub fn corrections_from_cases(
                 sources: vec![note.id.to_string()],
             });
         }
+    }
+    if window_start.is_some() || window_end.is_some() {
+        let mut sources: Vec<String> = Vec::new();
+        if let Some((_, id)) = &window_start {
+            sources.push(id.clone());
+        }
+        if let Some((_, id)) = &window_end {
+            sources.push(id.clone());
+        }
+        corrections.windows.push(Window {
+            asset: window_asset,
+            start: window_start.map(|(value, _)| value),
+            end: window_end.map(|(value, _)| value),
+            sequence,
+            sources,
+        });
     }
     corrections.pins.sort_by(|left, right| {
         left.start
@@ -410,8 +555,10 @@ pub fn merge_corrections(file: &mut Corrections, mut fresh: Corrections) {
     let sequence = fresh.sequence;
     file.pins.retain(|pin| pin.sequence != sequence);
     file.avoid.retain(|avoid| avoid.sequence != sequence);
+    file.windows.retain(|window| window.sequence != sequence);
     file.pins.extend(fresh.pins);
     file.avoid.extend(fresh.avoid);
+    file.windows.extend(fresh.windows);
     file.pins.sort_by(|left, right| {
         left.start
             .total_cmp(&right.start)
@@ -427,6 +574,54 @@ pub fn merge_corrections(file: &mut Corrections, mut fresh: Corrections) {
     file.unresolved.dedup();
     file.sequence = sequence;
     coalesce(file);
+}
+
+/// Apply start/end trims to the candidate window, never below one frame.
+pub fn adjust_candidate(project: &Project, candidate: &mut Candidate, corrections: &Corrections) {
+    let active = (!project.sequences.is_empty()).then(|| project.active_id());
+    let specific = corrections
+        .windows
+        .iter()
+        .find(|window| window.sequence == active);
+    let global = corrections
+        .windows
+        .iter()
+        .find(|window| window.sequence.is_none());
+    let Some(window) = specific.or(global) else {
+        return;
+    };
+    if window.asset.is_some_and(|asset| asset != candidate.asset) {
+        return;
+    }
+    let Some(fps) = project.fps else {
+        return;
+    };
+    let mut start = secs_f64(&candidate.start);
+    let mut end = secs_f64(&candidate.end);
+    if let Some(value) = window.start
+        && value < end
+    {
+        start = value.max(0.0);
+    }
+    if let Some(value) = window.end
+        && value > start
+        && value < end
+    {
+        end = value;
+    }
+    let start = nle_core::grid_time(Some(&fps), start);
+    let end = nle_core::grid_time(Some(&fps), end);
+    let Some(frame) = nle_core::frames_to_seconds(1, fps) else {
+        return;
+    };
+    if end > start && end - start >= frame {
+        candidate.start = start;
+        candidate.end = end;
+        candidate
+            .words
+            .retain(|word| word.end > start && word.start < end);
+        candidate.refresh_rationale();
+    }
 }
 
 /// Overlay hard pins and avoid-cam on a finished angle plan.
@@ -528,3 +723,6 @@ pub(crate) fn apply(
 #[cfg(test)]
 #[path = "pins_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "window_tests.rs"]
+mod window_tests;

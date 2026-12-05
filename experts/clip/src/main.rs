@@ -75,7 +75,7 @@ enum Command {
         #[arg(long)]
         replace: bool,
     },
-    /// Turn feedback notes into hard camera pins and avoid-cam rules
+    /// Turn feedback notes into camera pins, avoid rules and window trims
     Corrections {
         #[command(flatten)]
         session: Session,
@@ -85,13 +85,13 @@ enum Command {
         /// Output path relative to the expert workspace
         #[arg(long, value_name = "PATH", default_value = "corrections.json")]
         output: PathBuf,
-        /// Face camera used for "stay on the speaker" notes
+        /// Face camera used for speaker-hold notes
         #[arg(long, default_value_t = 1)]
         face_cam: u32,
         /// Write the file; without it, print a dry run
         #[arg(long)]
         write: bool,
-        /// Replace the file instead of merging its pins
+        /// Replace the file instead of merging its entries
         #[arg(long)]
         replace: bool,
     },
@@ -244,8 +244,8 @@ struct Common {
     /// `directives.json` distilled from feedback, for the live judge
     #[arg(long, value_name = "FILE")]
     directives: Option<PathBuf>,
-    /// Hard camera pins/avoid notes (`corrections.json`); requires `--angles`
-    #[arg(long, value_name = "FILE", requires = "angles")]
+    /// Camera pins, avoid notes and window trims (`corrections.json`)
+    #[arg(long, value_name = "FILE")]
     corrections: Option<PathBuf>,
     /// Prepared contact-sheet image for a live `opencode` judge
     #[arg(

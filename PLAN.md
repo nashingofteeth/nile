@@ -38,8 +38,8 @@ clipped/filled spans (`clipgen plan --angles --angle-fixture --per-cam
 --frames`). A live judge consumes a prepared contact sheet through
 `opencode run` (`clipgen plan --angles --judge-sheet`); feedback cases distil
 into `directives.json` and hard camera pins (`clipgen directives`/`corrections`).
-Contact-sheet generation, crop anchoring/window-edge corrections, live model
-map/step parity and full clip/course ports remain.
+Contact-sheet generation, crop anchoring/anchor measurement, cut-off
+extension, live model map/step parity and full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
