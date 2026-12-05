@@ -12,8 +12,10 @@ use nle_core::{Project, Seconds};
 use serde::Deserialize;
 
 use crate::angles::{AngleSpan, session_part};
+use crate::backstops::apply_backstops;
 use crate::candidate::Candidate;
 use crate::error::Error;
+use crate::frames::FrameSet;
 use crate::variety::{VARIETY_MAX_HOLD, apply_cutaways, variety_cutaways};
 use crate::visual::PerCam;
 
@@ -147,23 +149,15 @@ fn asset_name(project: &Project, asset: u32) -> String {
         .unwrap_or_else(|| format!("asset {asset}"))
 }
 
-/// Turn a judge reply into angle spans with the deterministic default roles.
-pub fn plan_judged_angles(
-    project: &Project,
-    candidate: &Candidate,
-    reply: &JudgeReply,
-    _hold: Seconds,
-) -> Vec<AngleSpan> {
-    plan_judged_angles_with(project, candidate, reply, &PerCam::new(), [2, 3])
-}
-
-/// Turn a judge reply into angle spans, including the variety backstop.
-pub(crate) fn plan_judged_angles_with(
+/// The full judge planner, including the per-frame backstops.
+pub(crate) fn plan_judged_angles_full(
     project: &Project,
     candidate: &Candidate,
     reply: &JudgeReply,
     per_cam: &PerCam,
     work_cams: [u32; 2],
+    frames: &FrameSet,
+    face_cam: u32,
 ) -> Vec<AngleSpan> {
     let Some(fps) = project.fps else {
         return Vec::new();
@@ -257,6 +251,7 @@ pub(crate) fn plan_judged_angles_with(
         )
     };
     let filled = apply_cutaways(merged, &cutaways);
+    let filled = apply_backstops(filled, frames, &covering, per_cam, face_cam, work_cams);
 
     let mut spans: Vec<AngleSpan> = Vec::new();
     for (start, end, asset) in filled {
@@ -424,7 +419,7 @@ mod tests {
 
     #[test]
     fn judge_spans_clip_fill_and_merge() {
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &fixture(),
             &candidate(),
             &judge(&[(0.0, 4.0, 2), (6.0, 10.0, 1), (10.0, 16.0, 2)], None),
@@ -444,7 +439,7 @@ mod tests {
 
     #[test]
     fn best_cam_becomes_one_whole_window_span() {
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &fixture(),
             &candidate(),
             &judge(&[], Some(2)),
@@ -458,14 +453,14 @@ mod tests {
 
     #[test]
     fn unknown_cameras_and_empty_replies_fall_back() {
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &fixture(),
             &candidate(),
             &judge(&[(2.0, 6.0, 99)], None),
             Seconds::from_integer(4),
         );
         assert!(spans.is_empty(), "{spans:?}");
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &fixture(),
             &candidate(),
             &judge(&[], None),
@@ -503,14 +498,14 @@ mod tests {
     fn a_short_camera_falls_back_instead_of_truncating() {
         let mut project = fixture();
         project.media[1] = asset(2, "cam_b.mp4", 5);
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &project,
             &candidate(),
             &judge(&[(2.0, 14.0, 2)], None),
             Seconds::from_integer(4),
         );
         assert!(spans.is_empty(), "{spans:?}");
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &project,
             &candidate(),
             &judge(&[], Some(2)),
@@ -525,7 +520,7 @@ mod tests {
         project.media[1].probe.format.duration = Some("5.02".into());
         let mut short = candidate();
         short.end = Seconds::new(251, 50);
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &project,
             &short,
             &judge(&[(2.0, 5.02, 2)], None),
@@ -545,7 +540,7 @@ mod tests {
     fn an_interior_snap_gap_is_closed() {
         let mut project = fixture();
         project.media[1].probe.format.duration = Some("5.02".into());
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &project,
             &candidate(),
             &judge(&[(2.0, 5.02, 2), (5.02, 14.0, 1)], None),
@@ -565,7 +560,7 @@ mod tests {
         let project = fixture();
         let mut off_grid = candidate();
         off_grid.start = Seconds::new(202, 100);
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &project,
             &off_grid,
             &judge(&[(2.02, 14.0, 1)], None),
@@ -635,7 +630,7 @@ mod tests {
 
     #[test]
     fn variety_breaks_a_long_hold_on_a_usable_alternate() {
-        let spans = crate::judge::plan_judged_angles_with(
+        let spans = crate::plan::plan_judged_angles_with(
             &fixture(),
             &long_candidate(),
             &judge(&[(2.0, 20.0, 1)], None),
@@ -651,7 +646,7 @@ mod tests {
 
     #[test]
     fn variety_skips_a_short_hold_and_unusable_alternates() {
-        let short = plan_judged_angles(
+        let short = crate::plan::plan_judged_angles(
             &fixture(),
             &candidate(),
             &judge(&[(2.0, 14.0, 1)], None),
@@ -669,7 +664,7 @@ mod tests {
                 motion: 0.0,
             },
         )]);
-        let spans = crate::judge::plan_judged_angles_with(
+        let spans = crate::plan::plan_judged_angles_with(
             &fixture(),
             &long_candidate(),
             &judge(&[(2.0, 20.0, 1)], None),
@@ -707,7 +702,7 @@ mod tests {
 
     #[test]
     fn variety_treats_adjacent_same_camera_spans_as_one_hold() {
-        let spans = crate::judge::plan_judged_angles_with(
+        let spans = crate::plan::plan_judged_angles_with(
             &fixture(),
             &long_candidate(),
             &judge(&[(2.0, 11.0, 1), (11.0, 20.0, 1)], None),
@@ -720,7 +715,7 @@ mod tests {
 
     #[test]
     fn no_per_cam_keeps_the_judge_spans_whole() {
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &fixture(),
             &long_candidate(),
             &judge(&[(2.0, 20.0, 1)], None),
@@ -731,7 +726,7 @@ mod tests {
 
     #[test]
     fn variety_alternates_across_two_cameras() {
-        let spans = crate::judge::plan_judged_angles_with(
+        let spans = crate::plan::plan_judged_angles_with(
             &three_cam_fixture(),
             &long_span_candidate(47),
             &judge(&[(2.0, 47.0, 1)], None),
@@ -750,7 +745,7 @@ mod tests {
     fn variety_skips_unscored_cameras() {
         let mut per_cam = cams();
         per_cam.remove(&3);
-        let spans = crate::judge::plan_judged_angles_with(
+        let spans = crate::plan::plan_judged_angles_with(
             &three_cam_fixture(),
             &long_span_candidate(47),
             &judge(&[(2.0, 47.0, 1)], None),
@@ -789,7 +784,7 @@ mod tests {
             score: 1,
             rationale: "test".into(),
         };
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &project,
             &candidate,
             &judge(&[(22.0, 28.0, 2)], None),
@@ -819,7 +814,7 @@ mod tests {
     fn a_partial_camera_still_serves_its_judged_span() {
         let mut project = fixture();
         project.groups[1].parts[0] = part(2, 0, 0, 6);
-        let spans = plan_judged_angles(
+        let spans = crate::plan::plan_judged_angles(
             &project,
             &candidate(),
             &judge(&[(2.0, 6.0, 2), (6.0, 14.0, 1)], None),
@@ -833,7 +828,7 @@ mod tests {
 
     #[test]
     fn variety_prefers_non_work_cameras_when_leaving_a_work_shot() {
-        let spans = crate::judge::plan_judged_angles_with(
+        let spans = crate::plan::plan_judged_angles_with(
             &three_cam_fixture(),
             &long_span_candidate(47),
             &judge(&[(2.0, 47.0, 3)], None),
@@ -848,7 +843,7 @@ mod tests {
     fn variety_skips_a_camera_that_does_not_cover_the_candidate() {
         let mut project = three_cam_fixture();
         project.groups[2].parts[0] = part(3, 0, 0, 6);
-        let spans = crate::judge::plan_judged_angles_with(
+        let spans = crate::plan::plan_judged_angles_with(
             &project,
             &long_span_candidate(47),
             &judge(&[(2.0, 47.0, 1)], None),

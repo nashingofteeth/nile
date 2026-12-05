@@ -4,7 +4,7 @@
 //! and the sequence step is an `IntentSequence`; the kit sends both to nile,
 //! which owns the model writes and the undo batch.
 
-use nle_core::{Action, Intent, IntentExpectation, IntentScope, IntentSequence, Project};
+use nle_core::{Action, Intent, IntentExpectation, IntentScope, IntentSequence, Project, Seconds};
 use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +12,8 @@ use crate::angles::{AngleSpan, plan_angles};
 use crate::candidate::{Candidate, SelectOptions, select_candidate};
 use crate::crop_plan::{CropProvenance, crop_provenance, plan_crop_keys};
 use crate::error::Error;
-use crate::judge::{plan_judged_angles_with, read_judge_reply};
+use crate::frames::{FrameSet, read_frames};
+use crate::judge::{plan_judged_angles_full, read_judge_reply};
 use crate::source::{candidate_from_selection, read_selection};
 use crate::visual::{PerCam, read_per_cam};
 
@@ -119,12 +120,62 @@ pub(crate) fn planned_angles(
         Some(path) => read_per_cam(path)?,
         None => PerCam::new(),
     };
-    let judged = plan_judged_angles_with(project, candidate, &reply, &per_cam, options.work_cams);
+    let frames = match &options.frames {
+        Some(path) => read_frames(path)?,
+        None => FrameSet::new(),
+    };
+    let judged = plan_judged_angles_full(
+        project,
+        candidate,
+        &reply,
+        &per_cam,
+        options.work_cams,
+        &frames,
+        options.face_cam,
+    );
     if judged.is_empty() {
         Ok(plan_angles(project, candidate, options.angle_hold))
     } else {
         Ok(judged)
     }
+}
+
+/// Turn a judge reply into angle spans with the deterministic default roles.
+pub fn plan_judged_angles(
+    project: &Project,
+    candidate: &Candidate,
+    reply: &crate::judge::JudgeReply,
+    _hold: Seconds,
+) -> Vec<AngleSpan> {
+    plan_judged_angles_full(
+        project,
+        candidate,
+        reply,
+        &PerCam::new(),
+        [2, 3],
+        &FrameSet::new(),
+        1,
+    )
+}
+
+/// The judge planner with per-camera scores, without per-frame rows.
+#[cfg(test)]
+pub(crate) fn plan_judged_angles_with(
+    project: &Project,
+    candidate: &Candidate,
+    reply: &crate::judge::JudgeReply,
+    per_cam: &PerCam,
+    work_cams: [u32; 2],
+) -> Vec<AngleSpan> {
+    plan_judged_angles_full(
+        project,
+        candidate,
+        reply,
+        per_cam,
+        work_cams,
+        &FrameSet::new(),
+        1,
+    )
 }
 
 /// Read the expert's selection, treating an absent file as "no selection".
