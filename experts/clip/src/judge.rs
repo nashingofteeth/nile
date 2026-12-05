@@ -103,6 +103,7 @@ fn camera_assets(
     project: &Project,
     origin: Option<Seconds>,
     candidate: &Candidate,
+    require_coverage: bool,
 ) -> BTreeMap<u32, u32> {
     let mut out = BTreeMap::new();
     for group in &project.groups {
@@ -115,8 +116,9 @@ fn camera_assets(
             {
                 continue;
             }
-            if part.file_start > candidate.start
-                || part.file_end().is_some_and(|end| end < candidate.end)
+            if require_coverage
+                && (part.file_start > candidate.start
+                    || part.file_end().is_some_and(|end| end < candidate.end))
             {
                 continue;
             }
@@ -167,7 +169,8 @@ pub(crate) fn plan_judged_angles_with(
         return Vec::new();
     };
     let origin = session_part(project, candidate).map(|(origin, _)| origin);
-    let cams = camera_assets(project, origin, candidate);
+    let cams = camera_assets(project, origin, candidate, false);
+    let covering = camera_assets(project, origin, candidate, true);
     let direct = |cam: u32| -> Option<u32> {
         if cam == 0 {
             Some(candidate.asset)
@@ -248,7 +251,7 @@ pub(crate) fn plan_judged_angles_with(
             &merged,
             &candidate.words,
             per_cam,
-            &cams,
+            &covering,
             &work_cams,
             VARIETY_MAX_HOLD,
         )
@@ -595,6 +598,17 @@ mod tests {
     fn cams() -> std::collections::BTreeMap<u32, crate::visual::CamScore> {
         std::collections::BTreeMap::from([
             (
+                1,
+                crate::visual::CamScore {
+                    score: 0.4,
+                    sharp: 300.0,
+                    luma: 100.0,
+                    frames_with_face: 0,
+                    frames: 10,
+                    motion: 1.0,
+                },
+            ),
+            (
                 2,
                 crate::visual::CamScore {
                     score: 0.8,
@@ -799,5 +813,34 @@ mod tests {
             crate::plan::planned_angles(&fixture(), &candidate(), &options).expect("plan");
         let fallback = plan_angles(&fixture(), &candidate(), options.angle_hold);
         assert_eq!(planned, fallback);
+    }
+
+    #[test]
+    fn a_partial_camera_still_serves_its_judged_span() {
+        let mut project = fixture();
+        project.groups[1].parts[0] = part(2, 0, 0, 6);
+        let spans = plan_judged_angles(
+            &project,
+            &candidate(),
+            &judge(&[(2.0, 6.0, 2), (6.0, 14.0, 1)], None),
+            Seconds::from_integer(4),
+        );
+        assert_eq!(spans.len(), 2, "{spans:?}");
+        assert_eq!(spans[0].asset, 2, "{spans:?}");
+        assert_eq!(spans[0].end, Seconds::from_integer(6), "{spans:?}");
+        assert_eq!(spans[1].asset, 1, "{spans:?}");
+    }
+
+    #[test]
+    fn variety_prefers_non_work_cameras_when_leaving_a_work_shot() {
+        let spans = crate::judge::plan_judged_angles_with(
+            &three_cam_fixture(),
+            &long_span_candidate(47),
+            &judge(&[(2.0, 47.0, 3)], None),
+            &cams(),
+            [2, 3],
+        );
+        let assets: Vec<u32> = spans.iter().map(|span| span.asset).collect();
+        assert_eq!(assets, vec![3, 1, 3, 2, 3, 1, 3], "{spans:?}");
     }
 }

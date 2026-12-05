@@ -52,11 +52,11 @@ fn alternates(
     others
 }
 
-/// Snap a proposed cut to the nearest transcript pause within 1.5s.
 fn from_secs(value: f64) -> Seconds {
     Seconds::new((value * 1000.0).round() as i64, 1000)
 }
 
+/// Snap a proposed cut to the nearest transcript pause within 1.5s.
 fn pause_snap(words: &[nle_core::Word], at: f64) -> f64 {
     let mut best = at;
     let mut best_gap = 0.0;
