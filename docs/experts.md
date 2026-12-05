@@ -227,7 +227,7 @@ picker only when no selection exists or `--no-selection` is passed.
   frames, motion}}}`) or a bare camera map, validates it and prints the
   normalized map. The sidecar's `--faces` row list is a different shape and
   is refused rather than scored as empty. This is the per-camera input for
-  the visual angle judge; the live judge call is not ported yet.
+  the visual angle judge.
 
 - `clipgen plan --angles --angle-fixture FILE [--per-cam FILE]
   [--work-cams C1,C2] [--frames FILE] [--face-cam N]` uses a recorded
@@ -248,11 +248,28 @@ picker only when no selection exists or `--no-selection` is passed.
   that shows material, off-camera face holds re-angle to a work camera, and a
   work cutaway opening on an empty frame shifts to the first visible work
   frame (`--face-cam` defaults 1). A work span with no sampled rows is left
-  as planned: a gap is missing data, not an empty shot. The live judge call is
-  not ported yet.
+  as planned: a gap is missing data, not an empty shot.
 
-The candidate/scope is pinned by `scripts/clip-parity.py`; the live visual
-angle judge and the correction/re-render loop remain the next clip slices.
+- `clipgen plan --angles --judge-sheet IMAGE [--per-cam FILE]
+  [--frames FILE] [--work-cams C1,C2] [--face-cam N] [--judge-model M]
+  [--judge-bin PATH] [--judge-agent A] [--judge-timeout SECS]
+  [--directives FILE]` sends that
+  prepared contact sheet to `opencode run` and plans the reply exactly like a
+  fixture. With `--per-cam`, the sheet needs one row per scored usable camera;
+  without it, one row per `CAM n` group. Columns must be evenly spaced from the
+  candidate start. The expert checks neither and does not build the sheet
+  (ffmpeg stays out of experts). `opencode` is the only model transport (nile
+  keeps no HTTP stack); the default model is
+  `opencode-go/deepseek-v4.1-flash`, and `--judge-bin` replays a fake model in
+  tests. Active `directives.json` rules are appended to the prompt.
+  `--judge-sheet` and `--angle-fixture` are exclusive; `--per-cam`/`--frames`
+  require one of them. Only `best_cam` and `spans` are mapped:
+  `segments`-only replies are refused, and a reply with no camera falls back
+  to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
+  scored usable camera) it falls back without a model call.
+
+The candidate/scope is pinned by `scripts/clip-parity.py`; contact-sheet
+generation and the correction/re-render loop remain the next clip slices.
 
 ## Clip feedback cases
 

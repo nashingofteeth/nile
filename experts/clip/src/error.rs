@@ -78,9 +78,14 @@ pub enum Error {
     /// A review call or its ranking failed.
     #[error("review: {0}")]
     Review(String),
-    /// A model call did not finish before the deadline.
-    #[error("the miner did not finish within {0:?}")]
-    MinerTimeout(Duration),
+    /// A child process did not finish before the deadline.
+    #[error("{program} did not finish within {timeout:?}")]
+    ProcessTimeout {
+        /// The child that overran.
+        program: String,
+        /// The caller's deadline.
+        timeout: Duration,
+    },
     /// No transcript run produced a usable candidate.
     #[error("no transcript run covers a pooled video asset")]
     NoCandidate,

@@ -24,6 +24,7 @@ mod error;
 mod feedback;
 mod frames;
 mod judge;
+mod judge_live;
 mod miner;
 mod plan;
 mod plan_build;
@@ -51,6 +52,7 @@ pub use feedback::{
 };
 pub use frames::{FrameSet, read_frames};
 pub use judge::{JudgeReply, JudgeSegment, JudgeSpan, read_judge_reply};
+pub use judge_live::JudgeOptions;
 pub use miner::{
     FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
 };

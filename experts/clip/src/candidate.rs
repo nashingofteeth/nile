@@ -14,6 +14,7 @@ use nle_core::{Asset, Project, Seconds, Word, format_seconds};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
+use crate::judge_live::JudgeOptions;
 
 /// How a candidate was chosen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,8 +105,13 @@ pub struct SelectOptions {
     pub angles: bool,
     /// Longest hold on one camera before a cut.
     pub angle_hold: Seconds,
-    /// Judge reply fixture for `--angles`; `None` uses the deterministic plan.
+    /// Judge reply fixture for `--angles`; `None` uses the live call or the
+    /// deterministic plan.
     pub angle_fixture: Option<std::path::PathBuf>,
+    /// Live judge (contact sheet + `opencode`) for `--angles`.
+    pub judge: Option<JudgeOptions>,
+    /// Active human directives, appended to the live judge prompt.
+    pub directives: Vec<String>,
     /// CV per-camera scores for the judge/variety pass.
     pub per_cam: Option<std::path::PathBuf>,
     /// Per-frame CV rows for the gaze/work/cut-in backstops.
@@ -128,6 +134,8 @@ impl Default for SelectOptions {
             angles: false,
             angle_hold: Seconds::from_integer(8),
             angle_fixture: None,
+            judge: None,
+            directives: Vec::new(),
             per_cam: None,
             frames: None,
             face_cam: 1,
