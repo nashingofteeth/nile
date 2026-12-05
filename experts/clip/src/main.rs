@@ -496,18 +496,30 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
         Some(path) => Some(read_corrections(&path)?),
         None => None,
     };
-    if (common.per_cam.is_some() || common.frames.is_some())
+    if (common.per_cam.is_some() || (common.frames.is_some() && common.turns.is_none()))
         && common.angle_fixture.is_none()
         && common.judge_sheet.is_none()
     {
         return Err(clip_expert::Error::Invalid(
-            "--per-cam/--frames need --angle-fixture or --judge-sheet".into(),
+            "--per-cam/--frames need --angle-fixture or --judge-sheet (or --frames with --turns)"
+                .into(),
         )
         .into());
+    }
+    if common.turns.is_some() && common.frames.is_none() {
+        return Err(clip_expert::Error::Invalid(
+            "--turns needs --frames for mouth-activity samples".into(),
+        )
+        .into());
+    }
+    if !common.speaker_pin.is_empty() && common.turns.is_none() {
+        return Err(clip_expert::Error::Invalid("--speaker-pin needs --turns".into()).into());
     }
     options.per_cam = common.per_cam.clone();
     options.frames = common.frames.clone();
     options.face_cam = common.face_cam;
+    options.turns = common.turns.clone();
+    options.speaker_pins = parse_pins(&common.speaker_pin)?;
     let cams: Vec<u32> = common
         .work_cams
         .split(',')

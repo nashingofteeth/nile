@@ -10,9 +10,10 @@ use nle_core::{Project, Seconds, secs_f64};
 use nle_expert_kit::ExpertContext;
 
 use crate::candidate::Candidate;
-use crate::crop::{CropWindow, crop_keys};
+use crate::crop::{CropWindow, crop_keys_with_side};
 use crate::error::Error;
 use crate::plan::ClipPlan;
+use crate::speakers::Side;
 use nle_core::Action;
 use serde::{Deserialize, Serialize};
 
@@ -145,6 +146,15 @@ pub(crate) fn crop_effect_for(
 }
 
 /// Load the requested crop product, or an empty key list.
+/// Speaker-aware steering for the crop: a side plus the show seat it maps to.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct CropHint {
+    /// The dominant speaker's side, when confident.
+    pub side: Option<Side>,
+    /// That side's seat on the candidate camera, 0..1.
+    pub seat: Option<f64>,
+}
+
 pub(crate) fn plan_crop_keys(
     context: &mut ExpertContext,
     analysis: Option<&String>,
@@ -152,25 +162,57 @@ pub(crate) fn plan_crop_keys(
     project: &Project,
     crop: Option<(f64, f64)>,
     anchors: &[f64],
+    hint: CropHint,
 ) -> Result<Vec<CropKey>, Error> {
-    match analysis {
-        Some(hash) => crop_keys_for(context, hash, candidate, project, crop, anchors),
-        None => {
-            let Some((scale, shift_x)) = crop else {
-                return Ok(Vec::new());
-            };
-            let asset = project
-                .media
-                .iter()
-                .find(|asset| asset.id == candidate.asset)
-                .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
-            let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
-                asset: candidate.asset,
-            })?;
-            let base = adjusted_window(CropWindow::portrait_9x16(width, height), scale, shift_x);
-            Ok(vec![head_key(base)])
-        }
+    let keys = match analysis {
+        Some(hash) => crop_keys_for(context, hash, candidate, project, crop, anchors, hint.side)?,
+        None => match crop {
+            Some((scale, shift_x)) => {
+                let asset = project
+                    .media
+                    .iter()
+                    .find(|asset| asset.id == candidate.asset)
+                    .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
+                let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
+                    asset: candidate.asset,
+                })?;
+                let base =
+                    adjusted_window(CropWindow::portrait_9x16(width, height), scale, shift_x);
+                vec![head_key(base)]
+            }
+            None => Vec::new(),
+        },
+    };
+    // With no measured keys, a confident side and a show seat still place the
+    // window on the speaker instead of the centre. A manual crop nudge wins.
+    if keys.is_empty()
+        && crop.is_none()
+        && hint
+            .side
+            .is_some_and(|side| matches!(side, Side::Left | Side::Right))
+        && let Some(seat) = hint.seat
+    {
+        let asset = project
+            .media
+            .iter()
+            .find(|asset| asset.id == candidate.asset)
+            .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
+        let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
+            asset: candidate.asset,
+        })?;
+        return Ok(vec![head_key(window_at_seat(
+            CropWindow::portrait_9x16(width, height),
+            seat,
+        ))]);
     }
+    Ok(keys)
+}
+
+/// Shift a window so its centre sits on `seat` (0..1), clamped in frame.
+fn window_at_seat(base: CropWindow, seat: f64) -> CropWindow {
+    let mut out = base;
+    out.x = (seat * 100.0 - base.w / 2.0).clamp(0.0, 100.0 - base.w);
+    out
 }
 
 fn head_key(base: CropWindow) -> CropKey {
@@ -259,6 +301,7 @@ pub(crate) fn crop_keys_for(
     project: &Project,
     crop: Option<(f64, f64)>,
     anchors: &[f64],
+    side: Option<Side>,
 ) -> Result<Vec<CropKey>, Error> {
     let asset = project
         .media
@@ -280,7 +323,7 @@ pub(crate) fn crop_keys_for(
         Some((scale, shift_x)) => adjusted_window(default, scale, shift_x),
         None => default,
     };
-    let mut keys = crop_keys(&product, candidate.start, candidate.end, base);
+    let mut keys = crop_keys_with_side(&product, candidate.start, candidate.end, base, side);
     if let Some((_, shift_x)) = crop {
         if keys.is_empty() {
             return Ok(vec![head_key(base)]);
@@ -337,6 +380,15 @@ mod tests {
     use super::*;
     use nle_core::Asset;
     use nle_core::media::{RawFormat, RawProbe, RawStream};
+
+    #[test]
+    fn a_seat_centres_the_static_window() {
+        let base = CropWindow::portrait_9x16(1920, 1080);
+        let right = window_at_seat(base, 0.75);
+        assert!((right.x - (75.0 - base.w / 2.0)).abs() < 1e-9, "{right:?}");
+        let edge = window_at_seat(base, 1.0);
+        assert!((edge.x - (100.0 - base.w)).abs() < 1e-9, "{edge:?}");
+    }
 
     #[test]
     fn an_anchor_pins_the_nearest_measured_window() {

@@ -150,6 +150,12 @@ pub(crate) struct Common {
     /// Face camera for the gaze backstop (default 1)
     #[arg(long, default_value_t = 1)]
     pub(crate) face_cam: u32,
+    /// Diarized turns for the speaker-to-side map and speaker-aware crop
+    #[arg(long, value_name = "FILE")]
+    pub(crate) turns: Option<PathBuf>,
+    /// Pin a speaker's side for the crop (`SPEAKER=left|right|off`), repeatable
+    #[arg(long, value_name = "SPEAKER=SIDE")]
+    pub(crate) speaker_pin: Vec<String>,
     /// `directives.json` distilled from feedback, for the live judge
     #[arg(long, value_name = "FILE")]
     pub(crate) directives: Option<PathBuf>,
