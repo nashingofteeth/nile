@@ -15,12 +15,14 @@
 #![warn(missing_docs)]
 
 mod angles;
+mod backstops;
 mod candidate;
 mod crop;
 mod crop_plan;
 mod deliver;
 mod error;
 mod feedback;
+mod frames;
 mod judge;
 mod miner;
 mod plan;
@@ -47,13 +49,14 @@ pub use feedback::{
     Category, FeedbackSummary, Note, collect_notes, infer_category, live_annotation_keys,
     retire_removed_cases, sync_cases,
 };
-pub use judge::{JudgeReply, JudgeSegment, JudgeSpan, plan_judged_angles, read_judge_reply};
+pub use frames::{FrameSet, read_frames};
+pub use judge::{JudgeReply, JudgeSegment, JudgeSpan, read_judge_reply};
 pub use miner::{
     FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
 };
 pub use plan::{
-    ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, build_plan_with_crop, plan, preflight,
-    preflight_sequence, propose,
+    ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, build_plan_with_crop, plan,
+    plan_judged_angles, preflight, preflight_sequence, propose,
 };
 pub use review::{
     FixtureReviewer, OpencodeReviewer, ReviewOptions, ReviewReply, ReviewRequest, Reviewed,

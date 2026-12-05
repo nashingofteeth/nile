@@ -197,6 +197,12 @@ struct Common {
         requires = "per_cam"
     )]
     work_cams: String,
+    /// Per-frame CV rows for the gaze/work/cut-in backstops
+    #[arg(long, value_name = "FILE", requires = "angle_fixture")]
+    frames: Option<PathBuf>,
+    /// Face camera for the gaze backstop (default 1)
+    #[arg(long, default_value_t = 1, requires = "angle_fixture")]
+    face_cam: u32,
 }
 
 fn main() {
@@ -324,6 +330,8 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     options.angle_hold = time(&common.angle_hold)?;
     options.angle_fixture = common.angle_fixture.clone();
     options.per_cam = common.per_cam.clone();
+    options.frames = common.frames.clone();
+    options.face_cam = common.face_cam;
     let cams: Vec<u32> = common
         .work_cams
         .split(',')
