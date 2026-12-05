@@ -134,3 +134,15 @@ fn work_cams_requires_per_cam() {
         "the message names --per-cam: {stderr}"
     );
 }
+
+#[test]
+fn corrections_help_names_windows_and_merged_entries() {
+    let out = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .args(["corrections", "--help"])
+        .output()
+        .expect("spawn help");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("window"), "{text}");
+    assert!(text.contains("merging its entries"), "{text}");
+    assert!(text.contains("speaker-hold"), "{text}");
+}

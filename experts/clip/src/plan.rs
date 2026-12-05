@@ -83,12 +83,15 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
     } else {
         None
     };
-    let candidate = match selection {
+    let mut candidate = match selection {
         Some(selection) => {
             candidate_from_selection(&selection, &project, context.project_root(), &transcripts)?
         }
         None => select_candidate(&project, &transcripts, options)?,
     };
+    if let Some(corrections) = &options.corrections {
+        crate::pins::adjust_candidate(&project, &mut candidate, corrections);
+    }
     let keys = plan_crop_keys(
         context,
         options.crop_analysis.as_ref(),
