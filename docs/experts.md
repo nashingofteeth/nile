@@ -340,6 +340,15 @@ The loop is then `clipgen select` or `plan --directives directives.json`
 human approval, and `clipgen deliver`, which re-renders.
 This is the deterministic annotation path, not clipgen's mpv flag watcher.
 
+- `clipgen verify --frames FILE [--hands 2,3]` scores per-frame CV rows of a
+  rendered clip (`cam`, `t`, `faces[].x/w/yaw`, `vivid`/`subject`): a face row
+  passes when a face at least 8% wide is fully inside the 9:16 window (an
+  off-camera gaze is flagged separately), a hands row passes on visible work
+  and is unchecked when the detector sees neither. Failure times are
+  rendered-clip seconds, rounded to 0.1 s. It prints `checked`, `passed`,
+  `unchecked`, `failures` and `score`. Sampling the render,
+  crop-target/stability checks and brightness/duplicate scans stay external.
+
 ## Clip preflight
 
 `clip` derives a 9:16 sequence from a source sequence, so that source needs a

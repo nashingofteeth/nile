@@ -9,8 +9,8 @@ use clip_expert::{
     JudgeOptions, Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest,
     Selection, SelectionSource, TranscriptFixture, collect_notes, corrections_from_cases,
     distill_directives, live_annotation_keys, load_directives, merge_corrections, merge_rules,
-    pick_transcript, read_corrections, retire_removed_cases, select_words, sync_cases,
-    unresolved_categories,
+    pick_transcript, read_corrections, read_frames, retire_removed_cases, score_samples,
+    select_words, sync_cases, unresolved_categories,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -30,6 +30,15 @@ struct Cli {
 #[derive(Subcommand)]
 #[allow(clippy::large_enum_variant)] // parsed once at startup; one fat subcommand is fine
 enum Command {
+    /// Score framing from per-frame CV samples of a rendered clip
+    Verify {
+        /// Per-frame CV rows (`cam`, `t`, `faces`, `vivid`/`subject`)
+        #[arg(long, value_name = "FILE")]
+        frames: PathBuf,
+        /// Hands cameras, as C1,C2
+        #[arg(long, default_value = "2,3", value_name = "C1,C2")]
+        hands: String,
+    },
     /// Select a candidate and print the plan without proposing it
     Plan(Common),
     /// Select a candidate and propose the kit intent
@@ -285,6 +294,24 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     match cli.command {
+        Command::Verify { frames, hands } => {
+            let hands: Vec<u32> = hands
+                .split(',')
+                .map(|value| value.trim().parse::<u32>())
+                .collect::<Result<_, _>>()
+                .map_err(|_| {
+                    clip_expert::Error::Invalid("--hands expects two whole camera numbers".into())
+                })?;
+            if hands.len() != 2 || hands[0] == 0 || hands[1] == 0 || hands[0] == hands[1] {
+                return Err(clip_expert::Error::Invalid(
+                    "--hands expects two distinct non-zero cameras".into(),
+                )
+                .into());
+            }
+            let frames = read_frames(&frames)?;
+            let report = score_samples(&frames, [hands[0], hands[1]]);
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
         Command::Plan(common) => {
             let options = options(&common)?;
             let mut context = open(&common.session)?;
