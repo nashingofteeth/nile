@@ -237,12 +237,13 @@ picker only when no selection exists or `--no-selection` is passed.
   instead of the deterministic planner: source-time spans are clipped to the
   candidate and the camera asset, gap-filled with the previous camera,
   frame-snapped and merged; unknown cameras are dropped, and an empty or
-  non-covering reply falls back to `plan_angles`. With `--per-cam`, holds over
-  12s (fixed, independent of `--angle-hold`) are split into ~8s pieces at
-  transcript pauses, alternating to usable scored cameras (`--work-cams`
-  defaults 2,3; non-work cameras first when leaving a work shot); cameras
-  without a score are not used once scores are supplied. The gaze/work/
-  brightness backstops and the live judge call are not ported yet.
+  non-covering reply falls back to `plan_angles`. With a non-empty
+  `--per-cam`, holds over 12s (fixed, independent of `--angle-hold`) are split
+  into ~8s pieces at transcript pauses, alternating to usable scored cameras
+  (`--work-cams` requires `--per-cam`, defaults 2,3; non-work cameras first
+  when leaving a work shot); cameras without a score are not used once scores
+  are supplied. The gaze/work/brightness backstops and the live judge call
+  are not ported yet.
 
 The candidate/scope is pinned by `scripts/clip-parity.py`; the live visual
 angle judge, the gaze/work/brightness backstops and the correction/re-render

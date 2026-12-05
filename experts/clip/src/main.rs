@@ -194,7 +194,7 @@ struct Common {
         long,
         default_value = "2,3",
         value_name = "C1,C2",
-        requires = "angle_fixture"
+        requires = "per_cam"
     )]
     work_cams: String,
 }
