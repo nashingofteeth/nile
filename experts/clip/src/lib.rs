@@ -37,6 +37,7 @@ mod seed;
 mod select;
 mod selection;
 mod source;
+mod status;
 mod transcript;
 mod variety;
 mod verify;
@@ -80,6 +81,7 @@ pub use selection::{
     finalize, normalize_candidate,
 };
 pub use source::candidate_from_selection;
+pub use status::status;
 pub use transcript::{
     Line, Silence, annotate_transcript, annotated, chunk_text, full_quote, quote_coverage,
     quote_coverage_windows, silence_inside, snap_end, snap_start, transcript_lines,

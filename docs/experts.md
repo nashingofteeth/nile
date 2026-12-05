@@ -340,6 +340,12 @@ The loop is then `clipgen select` or `plan --directives directives.json`
 human approval, and `clipgen deliver`, which re-renders.
 This is the deterministic annotation path, not clipgen's mpv flag watcher.
 
+- `clipgen status` prints a read-only workspace summary: intents with state
+  counts, deliverables/reports, directives/corrections presence, case counts
+  and selection files. Batch assembly is not offered: an approved intent
+  applies against its own base revision, so delivering one makes the remaining
+  approved intents stale; re-propose and re-approve each next clip.
+
 - `clipgen verify --frames FILE [--hands 2,3]` scores per-frame CV rows of a
   rendered clip (`cam`, `t`, `faces[].x/w/yaw`, `vivid`/`subject`): a face row
   passes when a face at least 8% wide is fully inside the 9:16 window (an

@@ -146,3 +146,14 @@ fn corrections_help_names_windows_and_merged_entries() {
     assert!(text.contains("merging its entries"), "{text}");
     assert!(text.contains("speaker-hold"), "{text}");
 }
+
+#[test]
+fn status_help_is_the_read_only_summary() {
+    let out = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .args(["status", "--help"])
+        .output()
+        .expect("spawn help");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("read-only"), "{text}");
+    assert!(!text.contains("Deliver every"), "{text}");
+}
