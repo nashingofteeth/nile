@@ -268,8 +268,9 @@ picker only when no selection exists or `--no-selection` is passed.
   to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
   scored usable camera) it falls back without a model call.
 
-The candidate/scope is pinned by `scripts/clip-parity.py`; contact-sheet
-generation and the correction/re-render loop remain the next clip slices.
+The candidate/scope is pinned by `scripts/clip-parity.py`; the correction loop
+now distils feedback directives, while contact-sheet generation and pinned
+per-case camera/crop ops remain.
 
 ## Clip feedback cases
 
@@ -285,8 +286,22 @@ the project retires its case as `dismissed` with `data.retired`. Source anchors
 are keyed by their own asset/group clock, timeline anchors by the track-local
 timeline time; a dangling anchor is skipped. Expectation annotations are
 checks, not feedback, and are skipped.
-Correction ops and the re-render loop are not ported yet; this is the
-deterministic annotation path, not clipgen's mpv flag watcher.
+`clipgen directives [--sequence ID] [--output PATH] [--write]` distils the
+active angle cases into `directives.json` (`rules` with `status`, `rule`,
+`kind` and `sources`). Speaker-hold notes win ties, then work/show notes; each rule names
+its source case ids, and every case that did not feed a rule is listed as
+`unresolved` by category rather than guessed. Without `--write` it is a dry
+run; `--write` stores the file atomically in the expert workspace and merges
+rules by kind (the two angle directions replace each other, latest write wins)
+or text, unioning sources; writing another sequence does not drop the first's
+rules, a retired rule stays retired, and `--replace` overwrites instead.
+`--directives` tries an explicit path as given, then the workspace copy, and
+with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
+The loop is then `clipgen select` or `plan --directives directives.json` (the
+live judge treats the rules as authoritative), human approval, and
+`clipgen deliver`, which re-renders.
+Pinned per-case camera/crop ops and anchor measurement are not ported yet;
+this is the deterministic annotation path, not clipgen's mpv flag watcher.
 
 ## Clip preflight
 
