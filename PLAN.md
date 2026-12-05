@@ -45,9 +45,10 @@ subject-box product. **Parity audit (2026-12-05) — remaining:** clip: the
 (intent approval replaces it); rendered-clip sampling/crop-target verification
 (`clipgen verify --frames` scores the pure invariants); `clipgen status` covers
 inspection, but batch assembly is blocked by the intent base-revision CAS
-(deliver, re-propose and re-approve each next clip); show-level
-`speakers`/`subjects` maps (crop uses a subject-box product); the local Ollama
-judge mode; removal/selection ops in apply-feedback; or
+(deliver, re-propose and re-approve each next clip); `clipgen subjects` derives
+the show-level seats/work map, while crop still builds keys from the per-clip
+subject-box product (no speaker-side map to choose a seat yet); the local
+Ollama judge mode; removal/selection ops in apply-feedback; or
 `watch`/`deliverables`/`audit` commands. Course: `init`/`transcribe` are workspace inputs rather
 than commands, `materials`/`pickup-list`/`note` replace the `report` wrapper,
 and `map` has no `--concurrency`/`--no-steps` (steps are a separate run).

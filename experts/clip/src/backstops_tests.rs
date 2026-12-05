@@ -197,6 +197,7 @@ fn the_crop_window_follows_vivid_x_when_weighting_thirds() {
     for row in &mut rows {
         row.vivid = Some(Point {
             x: Some(0.1),
+            y: None,
             frac: None,
         });
     }
@@ -228,6 +229,7 @@ fn work_spans_without_samples_are_left_alone() {
                 let mut row = frame(3, t as f64);
                 row.material = Some(Point {
                     x: Some(0.5),
+                    y: None,
                     frac: Some(0.01),
                 });
                 row
@@ -277,6 +279,7 @@ fn brightness_does_not_shield_a_work_span_from_visibility() {
     for row in &mut cam3 {
         row.material = Some(Point {
             x: Some(0.5),
+            y: None,
             frac: Some(0.01),
         });
     }
@@ -303,6 +306,7 @@ fn short_work_spans_are_not_reangled() {
                 let mut row = frame(3, t as f64);
                 row.material = Some(Point {
                     x: Some(0.5),
+                    y: None,
                     frac: Some(0.01),
                 });
                 row
@@ -352,6 +356,7 @@ fn empty_work_frames_reangle_within_the_work_cameras() {
                 let mut row = frame(3, t as f64);
                 row.material = Some(Point {
                     x: Some(0.5),
+                    y: None,
                     frac: Some(0.01),
                 });
                 row
@@ -369,6 +374,7 @@ fn a_hands_cutaway_waits_for_the_work_to_arrive() {
     let mut visible = frame(2, 4.0);
     visible.vivid = Some(Point {
         x: Some(0.5),
+        y: None,
         frac: Some(0.01),
     });
     rows.push(visible);

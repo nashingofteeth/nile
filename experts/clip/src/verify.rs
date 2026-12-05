@@ -157,6 +157,7 @@ mod tests {
         let mut work = frame(2, 1.0);
         work.vivid = Some(Point {
             x: Some(0.5),
+            y: None,
             frac: Some(0.02),
         });
         let empty = frame(3, 2.0);
@@ -175,6 +176,7 @@ mod tests {
         let mut hidden = frame(1, 1.0);
         hidden.vivid = Some(Point {
             x: Some(0.5),
+            y: None,
             frac: Some(0.1),
         });
         frames.insert(1, vec![hidden]);
@@ -206,6 +208,7 @@ mod tests {
         let mut work = frame(2, 1.0);
         work.subject = Some(Point {
             x: Some(0.5),
+            y: None,
             frac: None,
         });
         frames.insert(2, vec![work]);
@@ -220,12 +223,14 @@ mod tests {
         let mut hands = frame(2, 1.0);
         hands.vivid = Some(Point {
             x: Some(f64::NAN),
+            y: None,
             frac: None,
         });
         frames.insert(2, vec![hands]);
         let mut face = frame(1, 2.0);
         face.subject = Some(Point {
             x: Some(f64::INFINITY),
+            y: None,
             frac: None,
         });
         frames.insert(1, vec![face]);

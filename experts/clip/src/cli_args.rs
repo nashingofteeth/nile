@@ -67,6 +67,19 @@ pub(crate) struct SelectCommand {
 }
 
 #[derive(clap::Args)]
+pub(crate) struct SubjectsCommand {
+    /// Per-frame CV rows (`cam`, `t`, `part`, `faces`, `vivid`)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) frames: PathBuf,
+    /// Face camera sampled for seats
+    #[arg(long, default_value_t = 1)]
+    pub(crate) face_cam: u32,
+    /// Hands cameras, as C1,C2
+    #[arg(long, default_value = "2,3", value_name = "C1,C2")]
+    pub(crate) hands: String,
+}
+
+#[derive(clap::Args)]
 pub(crate) struct Session {
     /// Project directory (it must contain nile.json or .nile/config.json)
     #[arg(long, value_name = "DIR")]

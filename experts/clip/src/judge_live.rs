@@ -469,6 +469,7 @@ mod tests {
             t: Some(t),
             material: Some(crate::frames::Point {
                 x: Some(0.5),
+                y: None,
                 frac: Some(0.01),
             }),
             ..Frame::default()

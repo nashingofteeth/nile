@@ -355,6 +355,15 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   `unchecked`, `failures` and `score`. Sampling the render,
   crop-target/stability checks and brightness/duplicate scans stay external.
 
+- `clipgen subjects --frames FILE [--face-cam 1] [--hands 2,3]` derives the
+  show-level map from the same CV rows: stable face seats for every sampled
+  camera (one `single` seat or a `left`/`right` pair, from variance-split
+  clustering that survives a bridged pair) and a `vivid` work timeline per
+  hands camera
+  (`part`, `t`, `x`, `y`). It prints `version`, `seats`, `work` and `samples`;
+  sampling the ISO files stays external. Crop consumption waits on the
+  speaker-side map that says which seat a turn belongs to.
+
 ## Clip preflight
 
 `clip` derives a 9:16 sequence from a source sequence, so that source needs a
