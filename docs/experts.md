@@ -227,8 +227,7 @@ picker only when no selection exists or `--no-selection` is passed.
   frames, motion}}}`) or a bare camera map, validates it and prints the
   normalized map. The sidecar's `--faces` row list is a different shape and
   is refused rather than scored as empty. This is the per-camera input for
-  the visual angle judge; the brightness backstop and the live judge call are
-  not ported yet.
+  the visual angle judge; the live judge call is not ported yet.
 
 - `clipgen plan --angles --angle-fixture FILE [--per-cam FILE]
   [--work-cams C1,C2] [--frames FILE] [--face-cam N]` uses a recorded
@@ -243,15 +242,17 @@ picker only when no selection exists or `--no-selection` is passed.
   (`--work-cams` requires `--per-cam`, defaults 2,3; non-work cameras first
   when leaving a work shot); cameras without a score are not used once scores
   are supplied. With `--frames` (rows of `cam`, `t`, `faces[].yaw`,
-  `vivid`/`subject`/`material`, `sharp`), unusable work spans re-angle to a
-  work camera that shows material, off-camera face holds re-angle to a work
-  camera, and a work cutaway opening on an empty frame shifts to the first
-  visible work frame (`--face-cam` defaults 1). The brightness backstop and
-  the live judge call are not ported yet.
+  `vivid`/`subject`/`material`, `sharp`, `luma3`; `luma3` must be three
+  finite numbers), a pumping crop window (luma sigma over 12) re-angles to the
+  steadiest covering camera, unusable work spans re-angle to a work camera
+  that shows material, off-camera face holds re-angle to a work camera, and a
+  work cutaway opening on an empty frame shifts to the first visible work
+  frame (`--face-cam` defaults 1). A work span with no sampled rows is left
+  as planned: a gap is missing data, not an empty shot. The live judge call is
+  not ported yet.
 
 The candidate/scope is pinned by `scripts/clip-parity.py`; the live visual
-angle judge, the brightness backstop and the correction/re-render loop remain
-the next clip slices.
+angle judge and the correction/re-render loop remain the next clip slices.
 
 ## Clip feedback cases
 
