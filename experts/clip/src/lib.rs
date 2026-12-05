@@ -32,6 +32,7 @@ mod select;
 mod selection;
 mod source;
 mod transcript;
+mod variety;
 mod visual;
 
 pub use angles::{AngleSpan, plan_angles};
