@@ -33,10 +33,10 @@ reports when no detector is installed, verified on the Berry example shoot by
 assertions); the Carnation candidate/scope is pinned by
 `scripts/clip-parity.py`, the clip per-camera CV input is read
 (`clipgen visual-score --per-cam`), and a judge reply fixture plus the
-variety backstop now plan clipped/filled spans (`clipgen plan --angles
---angle-fixture --per-cam`). The live visual angle judge, the gaze/work/
-brightness backstops, correction/re-render loops, live model map/step parity
-and full clip/course ports remain.
+variety and per-frame work/gaze/cut-in backstops now plan clipped/filled
+spans (`clipgen plan --angles --angle-fixture --per-cam --frames`). The live
+visual angle judge, the brightness backstop, correction/re-render loops, live
+model map/step parity and full clip/course ports remain.
 **Clipgen port is tabled** for the other-device handoff; see
 `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing

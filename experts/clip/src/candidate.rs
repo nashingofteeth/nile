@@ -108,6 +108,10 @@ pub struct SelectOptions {
     pub angle_fixture: Option<std::path::PathBuf>,
     /// CV per-camera scores for the judge/variety pass.
     pub per_cam: Option<std::path::PathBuf>,
+    /// Per-frame CV rows for the gaze/work/cut-in backstops.
+    pub frames: Option<std::path::PathBuf>,
+    /// Face camera number.
+    pub face_cam: u32,
     /// Two work camera numbers.
     pub work_cams: [u32; 2],
 }
@@ -125,6 +129,8 @@ impl Default for SelectOptions {
             angle_hold: Seconds::from_integer(8),
             angle_fixture: None,
             per_cam: None,
+            frames: None,
+            face_cam: 1,
             work_cams: [2, 3],
         }
     }
