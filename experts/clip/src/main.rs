@@ -186,6 +186,17 @@ struct Common {
     /// Judge reply fixture for --angles (`best_cam`/`spans`)
     #[arg(long, value_name = "FILE", requires = "angles")]
     angle_fixture: Option<PathBuf>,
+    /// CV per-camera scores for the judge/variety pass
+    #[arg(long, value_name = "FILE", requires = "angle_fixture")]
+    per_cam: Option<PathBuf>,
+    /// Work cameras for the variety backstop, as C1,C2
+    #[arg(
+        long,
+        default_value = "2,3",
+        value_name = "C1,C2",
+        requires = "per_cam"
+    )]
+    work_cams: String,
 }
 
 fn main() {
@@ -312,6 +323,26 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     options.angles = common.angles;
     options.angle_hold = time(&common.angle_hold)?;
     options.angle_fixture = common.angle_fixture.clone();
+    options.per_cam = common.per_cam.clone();
+    let cams: Vec<u32> = common
+        .work_cams
+        .split(',')
+        .map(|value| value.trim().parse::<u32>())
+        .collect::<Result<_, _>>()
+        .map_err(|_| {
+            clip_expert::Error::Invalid(format!(
+                "--work-cams expects two whole numbers, got {:?}",
+                common.work_cams
+            ))
+        })?;
+    if cams.len() != 2 || cams[0] == 0 || cams[1] == 0 || cams[0] == cams[1] {
+        return Err(clip_expert::Error::Invalid(format!(
+            "--work-cams expects two distinct non-zero cameras, got {:?}",
+            common.work_cams
+        ))
+        .into());
+    }
+    options.work_cams = [cams[0], cams[1]];
     Ok(options)
 }
 

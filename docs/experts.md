@@ -227,21 +227,27 @@ picker only when no selection exists or `--no-selection` is passed.
   frames, motion}}}`) or a bare camera map, validates it and prints the
   normalized map. The sidecar's `--faces` row list is a different shape and
   is refused rather than scored as empty. This is the per-camera input for
-  the visual angle judge; the judge and its variety/gaze/work backstops are
-  not ported yet.
+  the visual angle judge; the live judge call and the gaze/work/brightness
+  backstops are not ported yet.
 
-- `clipgen plan --angles --angle-fixture FILE` uses a recorded visual-angle
-  judge reply (`best_cam`/`spans`; `segments` is parsed but a segments-only
-  reply is refused because the fixture planner does not map live segment
-  indexes yet) instead of the deterministic planner: source-time spans are
-  clipped to the candidate and the camera asset, gap-filled with the previous
-  camera, frame-snapped and merged; unknown cameras are dropped, and an
-  empty or non-covering reply falls back to `plan_angles`. The gaze/work/
-  variety backstops and the live judge call are not ported yet.
+- `clipgen plan --angles --angle-fixture FILE [--per-cam FILE]
+  [--work-cams C1,C2]` uses a recorded visual-angle judge reply
+  (`best_cam`/`spans`; `segments` is parsed but a segments-only reply is
+  refused because the fixture planner does not map live segment indexes yet)
+  instead of the deterministic planner: source-time spans are clipped to the
+  candidate and the camera asset, gap-filled with the previous camera,
+  frame-snapped and merged; unknown cameras are dropped, and an empty or
+  non-covering reply falls back to `plan_angles`. With a non-empty
+  `--per-cam`, holds over 12s (fixed, independent of `--angle-hold`) are split
+  into ~8s pieces at transcript pauses, alternating to usable scored cameras
+  (`--work-cams` requires `--per-cam`, defaults 2,3; non-work cameras first
+  when leaving a work shot); cameras without a score are not used once scores
+  are supplied. The gaze/work/brightness backstops and the live judge call
+  are not ported yet.
 
 The candidate/scope is pinned by `scripts/clip-parity.py`; the live visual
-angle judge, its deterministic backstops and the correction/re-render loop
-remain the next clip slices.
+angle judge, the gaze/work/brightness backstops and the correction/re-render
+loop remain the next clip slices.
 
 ## Clip feedback cases
 
