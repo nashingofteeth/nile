@@ -38,6 +38,7 @@ mod select;
 mod selection;
 mod source;
 mod status;
+mod subjects;
 mod transcript;
 mod variety;
 mod verify;
@@ -82,6 +83,9 @@ pub use selection::{
 };
 pub use source::candidate_from_selection;
 pub use status::status;
+pub use subjects::{
+    Seats, Subjects, WorkSample, parse_hands, seats_from_frames, subjects_from_frames, work_at,
+};
 pub use transcript::{
     Line, Silence, annotate_transcript, annotated, chunk_text, full_quote, quote_coverage,
     quote_coverage_windows, silence_inside, snap_end, snap_start, transcript_lines,

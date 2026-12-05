@@ -17,6 +17,9 @@ pub struct Point {
     /// Horizontal centre 0..1.
     #[serde(default)]
     pub x: Option<f64>,
+    /// Vertical centre 0..1.
+    #[serde(default)]
+    pub y: Option<f64>,
     /// Area fraction (material/vivid boxes).
     #[serde(default)]
     pub frac: Option<f64>,
@@ -45,6 +48,9 @@ pub struct Frame {
     /// Source seconds.
     #[serde(default)]
     pub t: Option<f64>,
+    /// Recording part, when the media is split.
+    #[serde(default)]
+    pub part: Option<u32>,
     /// Laplacian focus.
     #[serde(default)]
     pub sharp: Option<f64>,

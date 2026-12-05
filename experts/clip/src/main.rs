@@ -6,14 +6,14 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 
 mod cli_args;
-use cli_args::{Common, SelectCommand, Session};
+use cli_args::{Common, SelectCommand, Session, SubjectsCommand};
 use clip_expert::{
     Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer,
     JudgeOptions, Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest,
     Selection, SelectionSource, TranscriptFixture, collect_notes, corrections_from_cases,
     distill_directives, live_annotation_keys, load_directives, merge_corrections, merge_rules,
-    pick_transcript, read_corrections, read_frames, retire_removed_cases, score_samples,
-    select_words, status, sync_cases, unresolved_categories,
+    parse_hands, pick_transcript, read_corrections, read_frames, retire_removed_cases,
+    score_samples, select_words, status, subjects_from_frames, sync_cases, unresolved_categories,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -42,6 +42,8 @@ enum Command {
         #[arg(long, default_value = "2,3", value_name = "C1,C2")]
         hands: String,
     },
+    /// Build a show-level seats/work map from per-frame CV samples
+    Subjects(SubjectsCommand),
     /// Select a candidate and print the plan without proposing it
     Plan(Common),
     /// Select a candidate and propose the kit intent
@@ -147,22 +149,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     match cli.command {
         Command::Verify { frames, hands } => {
-            let hands: Vec<u32> = hands
-                .split(',')
-                .map(|value| value.trim().parse::<u32>())
-                .collect::<Result<_, _>>()
-                .map_err(|_| {
-                    clip_expert::Error::Invalid("--hands expects two whole camera numbers".into())
-                })?;
-            if hands.len() != 2 || hands[0] == 0 || hands[1] == 0 || hands[0] == hands[1] {
+            let hands = parse_hands(&hands)?;
+            let frames = read_frames(&frames)?;
+            let report = score_samples(&frames, hands);
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::Subjects(SubjectsCommand {
+            frames,
+            face_cam,
+            hands,
+        }) => {
+            if face_cam == 0 {
                 return Err(clip_expert::Error::Invalid(
-                    "--hands expects two distinct non-zero cameras".into(),
+                    "--face-cam expects a non-zero camera".into(),
                 )
                 .into());
             }
+            let hands = parse_hands(&hands)?;
             let frames = read_frames(&frames)?;
-            let report = score_samples(&frames, [hands[0], hands[1]]);
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            let subjects = subjects_from_frames(&frames, face_cam, hands);
+            println!("{}", serde_json::to_string_pretty(&subjects)?);
         }
         Command::Plan(common) => {
             let options = options(&common)?;
