@@ -190,9 +190,20 @@ picker only when no selection exists or `--no-selection` is passed.
   schema/sampler compatibility, a `face` label, the asset name and its
   size/mtime; a wrong kind, another asset or a stale/offline product is a
   typed error, not a silent centre crop. Too few face frames or a wide
-  multi-person spread keeps the centre. Keys use smoothstep, stay in frame and
-  are aligned to the sequence frame grid; the plan records the product hash
-  and key count in `crop`. Vertical reframing is not ported yet.
+  multi-person spread keeps the centre unless a confident speaker side is
+  known (below). Keys use smoothstep, stay in frame and are aligned to the
+  sequence frame grid; the plan records the product hash and key count in
+  `crop`. Vertical reframing is not ported yet.
+- With `--turns FILE` (diarized `start`/`end`/`speaker` rows) and `--frames`
+  (faces carrying `mar`), `plan`/`propose` build the speaker-to-side map and
+  take the side with the most speaking time in the candidate window. Above the
+  confidence floor that side steers a multi-person window to the matching
+  seat; when the product has no usable faces, the seat for the candidate's
+  `CAM n` places the static window. `--subjects FILE` (from `clipgen subjects`)
+  supplies the show-level seats; without it they are derived from the same
+  `--frames`, so a clip-local sample gives clip-local seats.
+  `--speaker-pin SPK=SIDE` (repeatable) pins a side; off-screen/unknown
+  speakers and low confidence keep the centre or motion fallback.
 - With `--angles`, `plan`/`propose` use the base program clip that contains
   the selected window as the sync origin and alternate between the pool's
   cameras every `--angle-hold` seconds (default 8). The window must fit one
@@ -271,8 +282,9 @@ picker only when no selection exists or `--no-selection` is passed.
   keeps no HTTP stack); the default model is
   `opencode-go/deepseek-v4.1-flash`, and `--judge-bin` replays a fake model in
   tests. Active `directives.json` rules are appended to the prompt.
-  `--judge-sheet` and `--angle-fixture` are exclusive; `--per-cam`/`--frames`
-  require one of them. Only `best_cam` and `spans` are mapped:
+  `--judge-sheet` and `--angle-fixture` are exclusive; `--per-cam` requires
+  one of them, and `--frames` also works with `--turns` for speaker-aware
+  crop. Only `best_cam` and `spans` are mapped:
   `segments`-only replies are refused, and a reply with no camera falls back
   to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
   scored usable camera) it falls back without a model call.
@@ -361,8 +373,15 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   clustering that survives a bridged pair) and a `vivid` work timeline per
   hands camera
   (`part`, `t`, `x`, `y`). It prints `version`, `seats`, `work` and `samples`;
-  sampling the ISO files stays external. Crop consumption waits on the
-  speaker-side map that says which seat a turn belongs to.
+  sampling the ISO files stays external.
+
+- `clipgen speakers --frames FILE --turns FILE [--speaker-pin SPK=SIDE]` maps
+  each diarized speaker to `left`/`right`/`off`/`unknown` from mouth activity:
+  during a speaker's turns their side's MAR rises above its resting level while
+  the listener's stays near rest, and only turns covered by sampled frames
+  count. A fully pinned map is trusted outright; a partial pin overlays the
+  auto result without inflating its confidence. Turns take a JSON array or
+  JSONL (`start`, `end`, `speaker`).
 
 ## Clip preflight
 

@@ -141,6 +141,12 @@ pub struct SelectOptions {
     pub face_cam: u32,
     /// Two work camera numbers.
     pub work_cams: [u32; 2],
+    /// Diarized turns; with `--frames`, they steer the crop to a seat.
+    pub turns: Option<std::path::PathBuf>,
+    /// Manual speaker pins, `speaker -> left/right/off`.
+    pub speaker_pins: std::collections::BTreeMap<String, crate::speakers::Side>,
+    /// A show-level seats map; without it seats are derived from `--frames`.
+    pub subjects: Option<std::path::PathBuf>,
 }
 
 impl Default for SelectOptions {
@@ -162,6 +168,9 @@ impl Default for SelectOptions {
             frames: None,
             face_cam: 1,
             work_cams: [2, 3],
+            turns: None,
+            speaker_pins: std::collections::BTreeMap::new(),
+            subjects: None,
         }
     }
 }

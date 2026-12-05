@@ -157,3 +157,50 @@ fn status_help_is_the_read_only_summary() {
     assert!(text.contains("read-only"), "{text}");
     assert!(!text.contains("Deliver every"), "{text}");
 }
+
+#[test]
+fn turns_need_frames_and_pins_need_turns() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json");
+    let base = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_clipgen"))
+            .args([
+                "plan",
+                "--project",
+                dir.path().to_str().expect("a utf-8 temp path"),
+                "--manifest",
+                manifest.to_str().expect("a utf-8 manifest path"),
+            ])
+            .args(extra)
+            .output()
+            .expect("spawn clipgen plan")
+    };
+
+    let out = base(&["--turns", "/turns.jsonl"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("--turns needs --frames"), "{stderr}");
+
+    let out = base(&["--speaker-pin", "speaker_0=left"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("--speaker-pin/--subjects need --turns"),
+        "{stderr}"
+    );
+
+    let out = base(&["--subjects", "/subjects.json"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("--speaker-pin/--subjects need --turns"),
+        "{stderr}"
+    );
+
+    let out = base(&["--frames", "/frames.json", "--turns", "/turns.jsonl"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !stderr.contains("--angle-fixture or --judge-sheet"),
+        "--frames with --turns is the speaker path: {stderr}"
+    );
+}

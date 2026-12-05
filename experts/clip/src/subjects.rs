@@ -7,6 +7,7 @@
 //! --frames FILE` consumes the same per-frame CV rows as `verify`.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -252,6 +253,18 @@ pub fn subjects_from_frames(frames: &FrameSet, face_cam: u32, hands: [u32; 2]) -
         .map(Vec::len)
         .sum();
     subjects
+}
+
+/// Read a show-level map written by `clipgen subjects`.
+pub fn read_subjects(path: &Path) -> Result<Subjects, Error> {
+    let bytes = std::fs::read(path).map_err(|error| Error::Io {
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    })?;
+    serde_json::from_slice(&bytes).map_err(|error| Error::Json {
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    })
 }
 
 /// Parse the `--hands` camera list.

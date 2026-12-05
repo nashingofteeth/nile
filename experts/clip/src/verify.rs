@@ -132,6 +132,7 @@ mod tests {
             x: Some(x),
             w: Some(w),
             yaw,
+            ..Face::default()
         }
     }
 

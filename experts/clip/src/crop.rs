@@ -24,6 +24,8 @@ use nle_core::analysis::{
 };
 use nle_core::timeline::{CropKey, Ease};
 
+use crate::speakers::Side;
+
 /// A face smaller than this fraction of the frame width is a sliver.
 pub const MIN_FACE_W: f64 = 0.04;
 /// Fewer samples than this is not evidence for a crop move.
@@ -165,6 +167,17 @@ pub fn crop_keys(
     end: Seconds,
     base: CropWindow,
 ) -> Vec<CropKey> {
+    crop_keys_with_side(product, start, end, base, None)
+}
+
+/// Build the keyed crop, steering a multi-person frame to `side`.
+pub fn crop_keys_with_side(
+    product: &AnalysisProduct,
+    start: Seconds,
+    end: Seconds,
+    base: CropWindow,
+    side: Option<Side>,
+) -> Vec<CropKey> {
     if product.validate().is_err() {
         return Vec::new();
     }
@@ -222,7 +235,10 @@ pub fn crop_keys(
         if at < Seconds::from_integer(0) || at >= duration {
             continue;
         }
-        let choice = choose_crop_x(&faces, None, base.w, 1);
+        let hint = side
+            .filter(|side| matches!(side, Side::Left | Side::Right))
+            .map(Side::as_str);
+        let choice = choose_crop_x(&faces, hint, base.w, 1);
         keys.push(CropKey {
             at,
             x: choice.x,
@@ -419,6 +435,20 @@ mod tests {
         assert!(keys.windows(2).all(|pair| pair[0].at < pair[1].at));
         assert!(keys.iter().all(|key| key.at < Seconds::from_integer(5)));
         assert!(keys[0].x < 34.2, "a left face moves the window left");
+    }
+
+    #[test]
+    fn a_speaker_side_steers_the_window_between_two_people() {
+        let window = CropWindow::portrait_9x16(1920, 1080);
+        let product = product(&[(0.2, 0.08), (0.8, 0.08)]);
+        let start = Seconds::from_integer(0);
+        let end = Seconds::from_integer(5);
+        let centre = crop_keys(&product, start, end, window);
+        let left = crop_keys_with_side(&product, start, end, window, Some(Side::Left));
+        let right = crop_keys_with_side(&product, start, end, window, Some(Side::Right));
+        assert!(centre[0].x > 34.0 && centre[0].x < 35.0, "{centre:?}");
+        assert!(left[0].x < centre[0].x, "{left:?} vs {centre:?}");
+        assert!(right[0].x > centre[0].x, "{right:?} vs {centre:?}");
     }
 
     #[test]

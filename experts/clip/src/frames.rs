@@ -37,6 +37,9 @@ pub struct Face {
     /// Gaze yaw (large = looking off camera).
     #[serde(default)]
     pub yaw: Option<f64>,
+    /// Mouth-aspect ratio (speaking activity).
+    #[serde(default)]
+    pub mar: Option<f64>,
 }
 
 /// One sampled frame.

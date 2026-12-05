@@ -46,15 +46,14 @@ subject-box product. **Parity audit (2026-12-05) — remaining:** clip: the
 (`clipgen verify --frames` scores the pure invariants); `clipgen status` covers
 inspection, but batch assembly is blocked by the intent base-revision CAS
 (deliver, re-propose and re-approve each next clip); `clipgen subjects` derives
-the show-level seats/work map, while crop still builds keys from the per-clip
-subject-box product (no speaker-side map to choose a seat yet); the local
-Ollama judge mode; removal/selection ops in apply-feedback; or
-`watch`/`deliverables`/`audit` commands. Course: `init`/`transcribe` are workspace inputs rather
+the show-level seats/work map and `clipgen speakers` the speaker-to-side map;
+with `--turns`/`--frames` (and `--speaker-pin`) crop follows the dominant
+speaker's seat; the local Ollama judge mode; removal/selection ops in
+apply-feedback; or `watch`/`deliverables`/`audit` commands. Course: `init`/`transcribe` are workspace inputs rather
 than commands, `materials`/`pickup-list`/`note` replace the `report` wrapper,
 and `map` has no `--concurrency`/`--no-steps` (steps are a separate run).
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
-**Clipgen port is tabled** for the other-device handoff; see
-`docs/clipgen-port.md`. `nile mcp` and async job-event push are
+**Clipgen port is ongoing**; see `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
 how-to. Keep it in sync as milestones land.
 
@@ -496,9 +495,8 @@ trimming of a transition's own span (retime it with `x`/`X`,
 `~/clip-generator` (live-show ingest → transcript/CV mining → angle/crop
 planning → feedback cases → verification) merges into nile as a **domain
 toolkit** on top of the engine, not as a second pipeline. The engine work
-lands first so the merge is a port, not an integration. The port is tabled
-for the other-device handoff; `docs/clipgen-port.md` records the surface,
-gaps and a first vertical case.
+lands first so the merge is a port, not an integration. The port is ongoing;
+`docs/clipgen-port.md` records the surface, gaps and a first vertical case.
 
 **Merge-ready means:** one project with several sequences, source↔timeline
 time maps and first-class annotations; an analysis job runs through nile and

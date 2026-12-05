@@ -6,14 +6,15 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 
 mod cli_args;
-use cli_args::{Common, SelectCommand, Session, SubjectsCommand};
+use cli_args::{Common, SelectCommand, Session, SpeakersCommand, SubjectsCommand};
 use clip_expert::{
     Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer,
     JudgeOptions, Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest,
     Selection, SelectionSource, TranscriptFixture, collect_notes, corrections_from_cases,
     distill_directives, live_annotation_keys, load_directives, merge_corrections, merge_rules,
-    parse_hands, pick_transcript, read_corrections, read_frames, retire_removed_cases,
-    score_samples, select_words, status, subjects_from_frames, sync_cases, unresolved_categories,
+    parse_hands, parse_pins, pick_transcript, read_corrections, read_frames, read_turns,
+    retire_removed_cases, score_samples, select_words, speaker_side_map, status,
+    subjects_from_frames, sync_cases, unresolved_categories,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -44,6 +45,8 @@ enum Command {
     },
     /// Build a show-level seats/work map from per-frame CV samples
     Subjects(SubjectsCommand),
+    /// Build a show-level speaker-to-side map from diarization and face activity
+    Speakers(SpeakersCommand),
     /// Select a candidate and print the plan without proposing it
     Plan(Common),
     /// Select a candidate and propose the kit intent
@@ -153,6 +156,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let frames = read_frames(&frames)?;
             let report = score_samples(&frames, hands);
             println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::Speakers(SpeakersCommand {
+            frames,
+            turns,
+            speaker_pin,
+        }) => {
+            let pins = parse_pins(&speaker_pin)?;
+            let frames = read_frames(&frames)?;
+            let turns = read_turns(&turns)?;
+            let map = speaker_side_map(&turns, &frames, &pins);
+            println!("{}", serde_json::to_string_pretty(&map)?);
         }
         Command::Subjects(SubjectsCommand {
             frames,
@@ -482,18 +496,33 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
         Some(path) => Some(read_corrections(&path)?),
         None => None,
     };
-    if (common.per_cam.is_some() || common.frames.is_some())
+    if (common.per_cam.is_some() || (common.frames.is_some() && common.turns.is_none()))
         && common.angle_fixture.is_none()
         && common.judge_sheet.is_none()
     {
         return Err(clip_expert::Error::Invalid(
-            "--per-cam/--frames need --angle-fixture or --judge-sheet".into(),
+            "--per-cam/--frames need --angle-fixture or --judge-sheet (or --frames with --turns)"
+                .into(),
         )
         .into());
+    }
+    if common.turns.is_some() && common.frames.is_none() {
+        return Err(clip_expert::Error::Invalid(
+            "--turns needs --frames for mouth-activity samples".into(),
+        )
+        .into());
+    }
+    if (!common.speaker_pin.is_empty() || common.subjects.is_some()) && common.turns.is_none() {
+        return Err(
+            clip_expert::Error::Invalid("--speaker-pin/--subjects need --turns".into()).into(),
+        );
     }
     options.per_cam = common.per_cam.clone();
     options.frames = common.frames.clone();
     options.face_cam = common.face_cam;
+    options.turns = common.turns.clone();
+    options.speaker_pins = parse_pins(&common.speaker_pin)?;
+    options.subjects = common.subjects.clone();
     let cams: Vec<u32> = common
         .work_cams
         .split(',')

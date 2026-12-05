@@ -80,6 +80,19 @@ pub(crate) struct SubjectsCommand {
 }
 
 #[derive(clap::Args)]
+pub(crate) struct SpeakersCommand {
+    /// Per-frame CV rows (`cam`, `t`, `faces[].x/mar`)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) frames: PathBuf,
+    /// Diarized turns (JSON array or JSONL)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) turns: PathBuf,
+    /// Pin a speaker's side (`SPEAKER=left|right|off`), repeatable
+    #[arg(long, value_name = "SPEAKER=SIDE")]
+    pub(crate) speaker_pin: Vec<String>,
+}
+
+#[derive(clap::Args)]
 pub(crate) struct Session {
     /// Project directory (it must contain nile.json or .nile/config.json)
     #[arg(long, value_name = "DIR")]
@@ -137,6 +150,15 @@ pub(crate) struct Common {
     /// Face camera for the gaze backstop (default 1)
     #[arg(long, default_value_t = 1)]
     pub(crate) face_cam: u32,
+    /// Diarized turns for the speaker-to-side map and speaker-aware crop
+    #[arg(long, value_name = "FILE")]
+    pub(crate) turns: Option<PathBuf>,
+    /// Pin a speaker's side for the crop (`SPEAKER=left|right|off`), repeatable
+    #[arg(long, value_name = "SPEAKER=SIDE")]
+    pub(crate) speaker_pin: Vec<String>,
+    /// Show-level seats map from `clipgen subjects` (otherwise derived from `--frames`)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) subjects: Option<PathBuf>,
     /// `directives.json` distilled from feedback, for the live judge
     #[arg(long, value_name = "FILE")]
     pub(crate) directives: Option<PathBuf>,

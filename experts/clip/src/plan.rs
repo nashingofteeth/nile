@@ -4,19 +4,23 @@
 //! and the sequence step is an `IntentSequence`; the kit sends both to nile,
 //! which owns the model writes and the undo batch.
 
-use nle_core::{Action, Intent, IntentExpectation, IntentScope, IntentSequence, Project, Seconds};
+use nle_core::{
+    Action, Intent, IntentExpectation, IntentScope, IntentSequence, Project, Seconds, secs_f64,
+};
 use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
 use crate::angles::{AngleSpan, plan_angles};
 use crate::candidate::{Candidate, SelectOptions, select_candidate};
-use crate::crop_plan::{CropProvenance, crop_provenance, plan_crop_keys};
+use crate::crop_plan::{CropHint, CropProvenance, crop_provenance, plan_crop_keys};
 use crate::error::Error;
 use crate::frames::{FrameSet, read_frames};
 use crate::judge::{plan_judged_angles_full, read_judge_reply};
 use crate::judge_live::{judge_cameras, judge_prompt, run_live_judge};
 use crate::pins_apply::apply as apply_corrections;
 use crate::source::{candidate_from_selection, read_selection};
+use crate::speakers::{Side, dominant_side, read_turns, speaker_side_map};
+use crate::subjects::{Seats, Subjects, read_subjects, subjects_from_frames};
 use crate::visual::{PerCam, read_per_cam};
 
 /// The opaque payload schema carried by an intent.
@@ -102,6 +106,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         .as_ref()
         .map(|corrections| corrections.crop_anchors_for(active, candidate.asset))
         .unwrap_or_default();
+    let (side, seat) = planned_speaker_crop(&project, &candidate, options)?;
     let keys = plan_crop_keys(
         context,
         options.crop_analysis.as_ref(),
@@ -109,6 +114,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         &project,
         crop,
         &anchors,
+        CropHint { side, seat },
     )?;
     let angles = planned_angles(&project, &candidate, options)?;
     let mut plan = build_plan_with_angles(&project, candidate, angles, keys)?;
@@ -118,6 +124,75 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         plan.crop = Some(crop);
     }
     Ok(plan)
+}
+
+/// The speaker side for the candidate window and the matching show seat.
+///
+/// Both are `None` without `--turns`, below the confidence floor, or when the
+/// dominant turn is off screen. A seat also needs the candidate's camera to be
+/// named in a `CAM n` group.
+fn planned_speaker_crop(
+    project: &Project,
+    candidate: &Candidate,
+    options: &SelectOptions,
+) -> Result<(Option<Side>, Option<f64>), Error> {
+    let Some(path) = &options.turns else {
+        return Ok((None, None));
+    };
+    let turns = read_turns(path)?;
+    let frames = match &options.frames {
+        Some(path) => read_frames(path)?,
+        None => FrameSet::new(),
+    };
+    let map = speaker_side_map(&turns, &frames, &options.speaker_pins);
+    let side = dominant_side(
+        &turns,
+        &map,
+        secs_f64(&candidate.start),
+        secs_f64(&candidate.end),
+    );
+    let show = match &options.subjects {
+        Some(path) => Some(read_subjects(path)?),
+        None => None,
+    };
+    let seat = side
+        .and_then(|side| candidate_seat(project, candidate, &frames, options, side, show.as_ref()));
+    Ok((side, seat))
+}
+
+/// The candidate asset's show seat for `side`.
+fn candidate_seat(
+    project: &Project,
+    candidate: &Candidate,
+    frames: &FrameSet,
+    options: &SelectOptions,
+    side: Side,
+    show: Option<&Subjects>,
+) -> Option<f64> {
+    if !matches!(side, Side::Left | Side::Right) {
+        return None;
+    }
+    let derived;
+    let subjects = match show {
+        Some(show) => show,
+        None => {
+            derived = subjects_from_frames(frames, options.face_cam, options.work_cams);
+            &derived
+        }
+    };
+    let origin = crate::angles::session_part(project, candidate).map(|(origin, _)| origin);
+    let cams = crate::judge::camera_assets(project, origin, candidate, false);
+    let cam = cams
+        .iter()
+        .find_map(|(cam, asset)| (*asset == candidate.asset).then_some(*cam))?;
+    match subjects.seats.get(&cam)? {
+        Seats::Single { single } => Some(*single),
+        Seats::Pair { left, right } => match side {
+            Side::Left => Some(*left),
+            Side::Right => Some(*right),
+            _ => None,
+        },
+    }
 }
 
 /// Choose angle spans: judge fixture when present, deterministic fallback.
@@ -226,3 +301,7 @@ pub use crate::plan_build::{build_plan, build_plan_with_angles, build_plan_with_
 #[cfg(test)]
 #[path = "plan_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "plan_speaker_tests.rs"]
+mod speaker_tests;
