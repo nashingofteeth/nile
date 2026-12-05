@@ -17,6 +17,7 @@
 mod angles;
 mod backstops;
 mod candidate;
+mod corrections;
 mod crop;
 mod crop_plan;
 mod deliver;
@@ -40,6 +41,10 @@ mod visual;
 
 pub use angles::{AngleSpan, plan_angles};
 pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
+pub use corrections::{
+    Directive, DirectivesFile, distill_directives, load_directives, merge_rules,
+    unresolved_categories,
+};
 pub use crop::{CropChoice, CropWindow, Face, crop_keys, pick_crop_x};
 pub use crop_plan::CropProvenance;
 pub use deliver::{
