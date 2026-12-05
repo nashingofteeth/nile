@@ -144,6 +144,8 @@ pub struct OpencodeMiner {
     pub bin: PathBuf,
     /// Optional `provider/model` passed through.
     pub model: Option<String>,
+    /// Agent pinned for the call (`general` keeps plan-mode chatter out).
+    pub agent: String,
     /// Deadline for one chunk.
     pub timeout: Duration,
 }
@@ -154,6 +156,7 @@ impl OpencodeMiner {
         Self {
             bin: PathBuf::from("opencode"),
             model,
+            agent: "general".into(),
             timeout,
         }
     }
@@ -164,7 +167,6 @@ impl Miner for OpencodeMiner {
         let mut command = Command::new(&self.bin);
         command
             .arg("run")
-            .arg("--archived")
             .arg("--format")
             .arg("json")
             .arg("--title")
@@ -172,7 +174,8 @@ impl Miner for OpencodeMiner {
         if let Some(model) = &self.model {
             command.arg("--model").arg(model);
         }
-        command.arg(&request.ask);
+        command.arg("--agent").arg(&self.agent);
+        command.arg("--").arg(&request.ask);
         let stdout = run_with_timeout(command, self.timeout)?;
         parse_opencode(&stdout).map_err(Error::Mining)
     }
@@ -556,5 +559,96 @@ mod tests {
         let mut child = spawn_child(&mut command, "busy.sh").expect("spawn after retry");
         let status = child.wait().expect("wait");
         assert!(status.success());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_live_miner_pins_general_and_a_terminator() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bin = dir.path().join("opencode.sh");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\n\
+             [ \"$2\" = --format ] && [ \"$3\" = json ] || exit 3\n\
+             [ \"$8\" = --agent ] && [ \"$9\" = general ] || exit 4\n\
+             [ \"${10}\" = -- ] && [ \"${11}\" = --ask ] || exit 5\n\
+             printf '%s\\n' '{\"type\":\"text\",\"part\":{\"text\":\"{\\\"clips\\\":[{\\\"start\\\":0,\\\"end\\\":1,\\\"quote\\\":\\\"q\\\"}]}\"}}'\n",
+        )
+        .expect("script");
+        let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&bin, permissions).expect("chmod");
+        let mut miner = OpencodeMiner::new(Some("test/model".into()), Duration::from_secs(10));
+        miner.bin = bin;
+        let reply = miner
+            .mine(&MineRequest {
+                ask: "--ask".into(),
+                index: 0,
+                total: 1,
+            })
+            .expect("mine");
+        assert_eq!(reply.clips.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_default_miner_without_a_model_pins_general() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bin = dir.path().join("opencode.sh");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\n\
+             [ \"$6\" = --agent ] && [ \"$7\" = general ] || exit 3\n\
+             [ \"$8\" = -- ] && [ \"$9\" = --ask ] || exit 4\n\
+             printf '%s\\n' '{\"type\":\"text\",\"part\":{\"text\":\"{\\\"clips\\\":[{\\\"start\\\":0,\\\"end\\\":1}]}\"}}'\n",
+        )
+        .expect("script");
+        let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&bin, permissions).expect("chmod");
+        let mut miner = OpencodeMiner::new(None, Duration::from_secs(10));
+        miner.bin = bin;
+        let reply = miner
+            .mine(&MineRequest {
+                ask: "--ask".into(),
+                index: 0,
+                total: 1,
+            })
+            .expect("mine");
+        assert_eq!(reply.clips.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_custom_agent_is_passed() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bin = dir.path().join("opencode.sh");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\n\
+             [ \"$8\" = --agent ] && [ \"$9\" = build ] || exit 3\n\
+             printf '%s\\n' '{\"type\":\"text\",\"part\":{\"text\":\"{\\\"clips\\\":[{\\\"start\\\":0,\\\"end\\\":1}]}\"}}'\n",
+        )
+        .expect("script");
+        let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&bin, permissions).expect("chmod");
+        let mut miner = OpencodeMiner::new(Some("test/model".into()), Duration::from_secs(10));
+        miner.bin = bin;
+        miner.agent = "build".into();
+        let reply = miner
+            .mine(&MineRequest {
+                ask: "ask".into(),
+                index: 0,
+                total: 1,
+            })
+            .expect("mine");
+        assert_eq!(reply.clips.len(), 1);
     }
 }

@@ -149,8 +149,11 @@ picker only when no selection exists or `--no-selection` is passed.
   annotated with total-second timestamps and `[silence Ns]` marks. Chunks are
   overlapped (10 000/600 by default, overlap capped at half a chunk) so a
   sentence on a boundary is visible to at least one call.
-- The miner is `opencode run --archived --format json`; the prompt tells it not
-  to use tools and to answer with `{"clips":[...]}`. A chunk's reply is cached
+- The miner is `opencode run` with `--format json --title clipgen select
+  [--model M] --agent general -- <prompt>`; the prompt tells it not to use
+  tools and to answer with `{"clips":[...]}`. The
+  reviewer uses the same pinned agent; neither passes `--archived`, so their
+  sessions are visible. A chunk's reply is cached
   in the expert workspace under `cache/select/`, keyed by the miner label and
   the exact ask, so a repeated run makes no model call. `--no-cache` bypasses
   it.
