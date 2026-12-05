@@ -15,14 +15,14 @@ pub const VARIETY_MAX_HOLD: f64 = 12.0;
 /// Target length of one variety piece.
 pub const VARIETY_PIECE: f64 = 8.0;
 
-fn cam_usable(per_cam: &PerCam, cam: u32) -> bool {
+pub(crate) fn cam_usable(per_cam: &PerCam, cam: u32) -> bool {
     match per_cam.get(&cam) {
         None => true,
         Some(entry) => entry.luma >= 40.0 && entry.motion >= 0.1,
     }
 }
 
-fn cam_score(per_cam: &PerCam, cam: u32) -> f64 {
+pub(crate) fn cam_score(per_cam: &PerCam, cam: u32) -> f64 {
     per_cam.get(&cam).map(|entry| entry.score).unwrap_or(0.0)
 }
 
