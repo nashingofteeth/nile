@@ -80,6 +80,19 @@ pub(crate) struct SubjectsCommand {
 }
 
 #[derive(clap::Args)]
+pub(crate) struct SpeakersCommand {
+    /// Per-frame CV rows (`cam`, `t`, `faces[].x/mar`)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) frames: PathBuf,
+    /// Diarized turns (JSON array or JSONL)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) turns: PathBuf,
+    /// Pin a speaker's side (`SPEAKER=left|right|off`), repeatable
+    #[arg(long, value_name = "SPEAKER=SIDE")]
+    pub(crate) speaker_pin: Vec<String>,
+}
+
+#[derive(clap::Args)]
 pub(crate) struct Session {
     /// Project directory (it must contain nile.json or .nile/config.json)
     #[arg(long, value_name = "DIR")]

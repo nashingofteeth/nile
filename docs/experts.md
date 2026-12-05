@@ -361,8 +361,15 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   clustering that survives a bridged pair) and a `vivid` work timeline per
   hands camera
   (`part`, `t`, `x`, `y`). It prints `version`, `seats`, `work` and `samples`;
-  sampling the ISO files stays external. Crop consumption waits on the
-  speaker-side map that says which seat a turn belongs to.
+  sampling the ISO files stays external.
+
+- `clipgen speakers --frames FILE --turns FILE [--speaker-pin SPK=SIDE]` maps
+  each diarized speaker to `left`/`right`/`off`/`unknown` from mouth activity:
+  during a speaker's turns their side's MAR rises above its resting level while
+  the listener's stays near rest, and only turns covered by sampled frames
+  count. A fully pinned map is trusted outright; a partial pin overlays the
+  auto result without inflating its confidence. Turns take a JSON array or
+  JSONL (`start`, `end`, `speaker`).
 
 ## Clip preflight
 

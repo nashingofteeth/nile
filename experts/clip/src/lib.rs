@@ -37,6 +37,7 @@ mod seed;
 mod select;
 mod selection;
 mod source;
+mod speakers;
 mod status;
 mod subjects;
 mod transcript;
@@ -82,6 +83,10 @@ pub use selection::{
     finalize, normalize_candidate,
 };
 pub use source::candidate_from_selection;
+pub use speakers::{
+    CONFIDENCE_FLOOR, Side, SpeakerMap, Turn, dominant_side, parse_pins, read_turns,
+    speaker_side_map,
+};
 pub use status::status;
 pub use subjects::{
     Seats, Subjects, WorkSample, parse_hands, seats_from_frames, subjects_from_frames, work_at,

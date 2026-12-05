@@ -6,14 +6,15 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 
 mod cli_args;
-use cli_args::{Common, SelectCommand, Session, SubjectsCommand};
+use cli_args::{Common, SelectCommand, Session, SpeakersCommand, SubjectsCommand};
 use clip_expert::{
     Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer,
     JudgeOptions, Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest,
     Selection, SelectionSource, TranscriptFixture, collect_notes, corrections_from_cases,
     distill_directives, live_annotation_keys, load_directives, merge_corrections, merge_rules,
-    parse_hands, pick_transcript, read_corrections, read_frames, retire_removed_cases,
-    score_samples, select_words, status, subjects_from_frames, sync_cases, unresolved_categories,
+    parse_hands, parse_pins, pick_transcript, read_corrections, read_frames, read_turns,
+    retire_removed_cases, score_samples, select_words, speaker_side_map, status,
+    subjects_from_frames, sync_cases, unresolved_categories,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -44,6 +45,8 @@ enum Command {
     },
     /// Build a show-level seats/work map from per-frame CV samples
     Subjects(SubjectsCommand),
+    /// Build a show-level speaker-to-side map from diarization and face activity
+    Speakers(SpeakersCommand),
     /// Select a candidate and print the plan without proposing it
     Plan(Common),
     /// Select a candidate and propose the kit intent
@@ -153,6 +156,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let frames = read_frames(&frames)?;
             let report = score_samples(&frames, hands);
             println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::Speakers(SpeakersCommand {
+            frames,
+            turns,
+            speaker_pin,
+        }) => {
+            let pins = parse_pins(&speaker_pin)?;
+            let frames = read_frames(&frames)?;
+            let turns = read_turns(&turns)?;
+            let map = speaker_side_map(&turns, &frames, &pins);
+            println!("{}", serde_json::to_string_pretty(&map)?);
         }
         Command::Subjects(SubjectsCommand {
             frames,
