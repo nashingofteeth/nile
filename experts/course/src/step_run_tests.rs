@@ -274,3 +274,44 @@ fn a_cached_item_does_not_shift_the_next_fixture_index() {
     assert_eq!(two.verdicts["tools.floss"][0].status, StepStatus::Shown);
     assert_eq!(two.verdicts["tools.floss"][0].step, "dmc");
 }
+
+#[cfg(unix)]
+#[test]
+fn the_live_step_miner_parses_ndjson_verdicts() {
+    use crate::miner::OpencodeMiner;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let bin = dir.path().join("opencode.sh");
+    std::fs::write(
+        &bin,
+        "#!/bin/sh\n\
+         [ \"$1\" = run ] || exit 3\n\
+         [ \"$8\" = --agent ] && [ \"$9\" = general ] || exit 4\n\
+         printf '%s\\n' '{\"type\":\"text\",\"part\":{\"text\":\"{\\\"steps\\\":[{\\\"step\\\":\\\"cut\\\",\\\"status\\\":\\\"shown\\\",\\\"shoot\\\":\\\"s1\\\",\\\"start\\\":100,\\\"quote\\\":\\\"cut the template\\\"},{\\\"step\\\":\\\"clips\\\",\\\"status\\\":\\\"shown\\\",\\\"shoot\\\":\\\"s1\\\",\\\"start\\\":100,\\\"quote\\\":\\\"clip it\\\"},{\\\"step\\\":\\\"freezer\\\",\\\"status\\\":\\\"shown\\\",\\\"shoot\\\":\\\"s1\\\",\\\"start\\\":100,\\\"quote\\\":\\\"iron the freezer paper\\\"}]}\"}}'\n",
+    )
+    .expect("script");
+    let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&bin, permissions).expect("chmod");
+
+    let cache = dir.path().join("cache");
+    let mut miner = OpencodeMiner::new(Some("test/model".into()), Duration::from_secs(10));
+    miner.bin = bin;
+    let outcome = run_steps(
+        &catalog(),
+        &evidence(),
+        &segments(),
+        &options(&cache),
+        &mut miner,
+    )
+    .expect("steps");
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    assert_eq!(outcome.verdicts["skills.template"].len(), 3);
+    assert!(
+        outcome.verdicts["skills.template"]
+            .iter()
+            .all(|verdict| !verdict.ungrounded)
+    );
+}

@@ -48,6 +48,8 @@ pub struct OpencodeMiner {
     pub bin: PathBuf,
     /// Optional `provider/model`.
     pub model: Option<String>,
+    /// Agent pinned for the call (`general` keeps plan-mode chatter out).
+    pub agent: String,
     /// Deadline for one prompt.
     pub timeout: Duration,
 }
@@ -58,6 +60,7 @@ impl OpencodeMiner {
         Self {
             bin: PathBuf::from("opencode"),
             model,
+            agent: "general".into(),
             timeout,
         }
     }
@@ -72,7 +75,6 @@ impl Miner for OpencodeMiner {
         let mut command = Command::new(&self.bin);
         command
             .arg("run")
-            .arg("--archived")
             .arg("--format")
             .arg("json")
             .arg("--title")
@@ -80,7 +82,9 @@ impl Miner for OpencodeMiner {
         if let Some(model) = &self.model {
             command.arg("--model").arg(model);
         }
-        command.arg(prompt);
+        command.arg("--agent").arg(&self.agent);
+        // A prompt that begins with a dash must stay positional.
+        command.arg("--").arg(prompt);
         let stdout = run_with_timeout(command, self.timeout)?;
         parse_opencode(&stdout)
     }

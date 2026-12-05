@@ -3,6 +3,7 @@
 /.nile/
 /.review/
 /.worktrees/
+/.worktree-target/
 
 # Local secrets / credentials. Keep these out even though none are tracked.
 .env
