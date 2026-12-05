@@ -34,6 +34,9 @@ pub struct FrameSample {
     /// Whether the sidecar could run a face detector (`None` = not reported).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub faces_available: Option<bool>,
+    /// Whether the sidecar could measure mouth openness (`None` = not reported).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mouth_available: Option<bool>,
 }
 
 impl FrameSample {
@@ -48,11 +51,16 @@ impl FrameSample {
                 faces
                     .iter()
                     .filter_map(|face| {
-                        face.as_object()
-                            .and_then(|face| face.get("x"))
+                        let object = face.as_object()?;
+                        let x = object
+                            .get("x")
                             .and_then(serde_json::Value::as_f64)
-                            .filter(|x| x.is_finite())
-                            .map(|x| FaceBox { x: Some(x) })
+                            .filter(|x| x.is_finite())?;
+                        Some(FaceBox {
+                            x: Some(x),
+                            yaw: object.get("yaw").and_then(number).filter(|v| v.is_finite()),
+                            mar: object.get("mar").and_then(number).filter(|v| v.is_finite()),
+                        })
                     })
                     .collect()
             })
@@ -81,6 +89,10 @@ impl FrameSample {
                 .get("facesAvailable")
                 .or_else(|| object.get("faces_available"))
                 .and_then(serde_json::Value::as_bool),
+            mouth_available: object
+                .get("mouthAvailable")
+                .or_else(|| object.get("mouth_available"))
+                .and_then(serde_json::Value::as_bool),
         })
     }
 }
@@ -97,6 +109,12 @@ pub struct FaceBox {
     /// Horizontal position, when detected.
     #[serde(default)]
     pub x: Option<f64>,
+    /// Gaze yaw (large = looking off camera), when measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaw: Option<f64>,
+    /// Mouth-aspect ratio, when the landmark model was available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mar: Option<f64>,
 }
 
 /// Optical-flow magnitude.

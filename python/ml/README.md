@@ -13,9 +13,14 @@ Bring these over from the clipgen/course reference as needed:
   `visual_cv.py` is the course verifier's sparse sidecar: luma and temporal
   motion with the stdlib, optional OpenCV face boxes (YuNet when
   `--face-model` names an ONNX model, else Haar when OpenCV exposes
-  `CascadeClassifier`), and a PPM contact sheet. It reports
-  `facesAvailable: false` rather than zero faces when no detector backend is
-  installed.
+  `CascadeClassifier`), and a PPM contact sheet. YuNet rows carry a gaze
+  `yaw`; with `face_landmarker_68.onnx` beside the face model (or beside the
+  script, or `--landmark-model FILE` plus `onnxruntime`) each face also
+  carries a mouth-aspect `mar`, the speaker-side signal `clipgen speakers`
+  consumes. When the frames directory has `nile frames`' `manifest.json`, rows
+  also carry the source time `t`.
+  It reports `facesAvailable`/`mouthAvailable: false` rather than zeros when
+  the detector or landmark model is unavailable.
 - Audio liveness/clipping -> `analysis.audio` external product or levels.
 
 Rules:

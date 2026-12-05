@@ -77,9 +77,15 @@ pub fn run_cv(
         .get("facesAvailable")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(true);
+    let mouth_available = value
+        .get("mouthAvailable")
+        .and_then(serde_json::Value::as_bool);
     let mut frames: Vec<FrameSample> = rows.iter().filter_map(FrameSample::from_json).collect();
     for frame in &mut frames {
         frame.faces_available = Some(faces_available);
+        if frame.mouth_available.is_none() {
+            frame.mouth_available = mouth_available;
+        }
     }
     Ok(frames)
 }

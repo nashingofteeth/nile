@@ -36,6 +36,12 @@ cargo fmt --all --check                      # formatting is enforced
 ./scripts/docs-paths.sh                       # docs name only paths that exist
 ./scripts/version-check.sh --self-test
 ./scripts/version-check.sh                    # constants and their prose agree
+# Pure sidecar helpers; no OpenCV/model install needed.
+if command -v python3 >/dev/null; then
+  python3 -m unittest discover -s python/ml -p 'test_*.py'
+else
+  echo "python3 not installed — skipping sidecar unit tests" >&2
+fi
 if command -v shellcheck >/dev/null; then    # CI always has it
   shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session scripts/version-check.sh demo.sh
 else
