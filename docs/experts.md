@@ -250,6 +250,12 @@ picker only when no selection exists or `--no-selection` is passed.
   frame (`--face-cam` defaults 1). A work span with no sampled rows is left
   as planned: a gap is missing data, not an empty shot.
 
+- `nile sheet --asset ID --start T --end T [--cams 1,2] [--columns N]
+  [--width PX] [--height PX] [--cam CAM=FILE] --out IMAGE` builds the contact
+  sheet on the nile side (one row per camera, at most 12; one column per
+  sample), either from the project's `CAM n` groups or explicit `--cam` rows. The clip expert
+  never spawns ffmpeg; this is the image `--judge-sheet` consumes.
+
 - `clipgen plan --angles --judge-sheet IMAGE [--per-cam FILE]
   [--frames FILE] [--work-cams C1,C2] [--face-cam N] [--judge-model M]
   [--judge-bin PATH] [--judge-agent A] [--judge-timeout SECS]
@@ -268,9 +274,10 @@ picker only when no selection exists or `--no-selection` is passed.
   to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
   scored usable camera) it falls back without a model call.
 
-The candidate/scope is pinned by `scripts/clip-parity.py`; the correction loop
-now distils feedback directives, while contact-sheet generation and pinned
-per-case camera/crop ops remain.
+The candidate/scope is pinned by `scripts/clip-parity.py`; `nile sheet` now
+builds the live judge's contact sheet, and the correction loop distils feedback
+directives and applies camera pins/window trims. Crop anchors, cut-off
+extension and anchor measurement remain.
 
 ## Clip feedback cases
 

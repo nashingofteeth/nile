@@ -414,6 +414,36 @@ pub(crate) enum Cmd {
         #[arg(long, value_name = "FILE")]
         manifest: Option<PathBuf>,
     },
+    /// Write a contact-sheet image (one row per camera, one column per sample)
+    Sheet {
+        /// Anchor asset id (fixes the session origin for `CAM n` groups)
+        #[arg(long)]
+        asset: Option<u32>,
+        /// Source start (seconds or timecode; default 0)
+        #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
+        start: Option<String>,
+        /// Source end (default: the anchor asset's end)
+        #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
+        end: Option<String>,
+        /// Samples per camera row (default 3)
+        #[arg(long, default_value_t = 3)]
+        columns: u32,
+        /// Cell width in pixels (default 480)
+        #[arg(long, default_value_t = 480)]
+        width: u32,
+        /// Cell height in pixels (default 16:9 of --width)
+        #[arg(long)]
+        height: Option<u32>,
+        /// Explicit row as CAM=FILE (repeatable); otherwise use CAM n groups
+        #[arg(long, value_name = "CAM=FILE")]
+        cam: Vec<String>,
+        /// Restrict CAM n groups to these camera numbers, as 1,2
+        #[arg(long, value_name = "1,2", conflicts_with = "cam")]
+        cams: Option<String>,
+        /// Output image (.ppm, .png, .jpg, …)
+        #[arg(long, value_name = "FILE")]
+        out: PathBuf,
+    },
     /// Print the report written beside an exported file (output-relative)
     Report {
         /// The exported video (or its .report.json)
