@@ -89,7 +89,8 @@ pub use speakers::{
 };
 pub use status::status;
 pub use subjects::{
-    Seats, Subjects, WorkSample, parse_hands, seats_from_frames, subjects_from_frames, work_at,
+    Seats, Subjects, WorkSample, parse_hands, read_subjects, seats_from_frames,
+    subjects_from_frames, work_at,
 };
 pub use transcript::{
     Line, Silence, annotate_transcript, annotated, chunk_text, full_quote, quote_coverage,

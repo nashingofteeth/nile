@@ -184,7 +184,18 @@ fn turns_need_frames_and_pins_need_turns() {
     let out = base(&["--speaker-pin", "speaker_0=left"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
-    assert!(stderr.contains("--speaker-pin needs --turns"), "{stderr}");
+    assert!(
+        stderr.contains("--speaker-pin/--subjects need --turns"),
+        "{stderr}"
+    );
+
+    let out = base(&["--subjects", "/subjects.json"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("--speaker-pin/--subjects need --turns"),
+        "{stderr}"
+    );
 
     let out = base(&["--frames", "/frames.json", "--turns", "/turns.jsonl"]);
     let stderr = String::from_utf8_lossy(&out.stderr);

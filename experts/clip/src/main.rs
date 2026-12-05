@@ -512,14 +512,17 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
         )
         .into());
     }
-    if !common.speaker_pin.is_empty() && common.turns.is_none() {
-        return Err(clip_expert::Error::Invalid("--speaker-pin needs --turns".into()).into());
+    if (!common.speaker_pin.is_empty() || common.subjects.is_some()) && common.turns.is_none() {
+        return Err(
+            clip_expert::Error::Invalid("--speaker-pin/--subjects need --turns".into()).into(),
+        );
     }
     options.per_cam = common.per_cam.clone();
     options.frames = common.frames.clone();
     options.face_cam = common.face_cam;
     options.turns = common.turns.clone();
     options.speaker_pins = parse_pins(&common.speaker_pin)?;
+    options.subjects = common.subjects.clone();
     let cams: Vec<u32> = common
         .work_cams
         .split(',')

@@ -143,6 +143,12 @@ fn quantile(values: &[f64], p: f64, empty: f64) -> f64 {
     values[index]
 }
 
+fn assign(map: &mut BTreeMap<String, Side>, order: &mut Vec<String>, speaker: &str, side: Side) {
+    if map.insert(speaker.to_string(), side).is_none() {
+        order.push(speaker.to_string());
+    }
+}
+
 /// Build the speaker-to-side map.
 pub fn speaker_side_map(
     turns: &[Turn],
@@ -285,9 +291,12 @@ pub fn speaker_side_map(
         .filter(|stats| !is_off(stats) && !is_unknown(stats))
         .collect();
     let mut map: BTreeMap<String, Side> = BTreeMap::new();
+    let mut order: Vec<String> = Vec::new();
     if on_screen.len() == 1 {
-        map.insert(
-            on_screen[0].speaker.clone(),
+        assign(
+            &mut map,
+            &mut order,
+            &on_screen[0].speaker,
             if on_screen[0].lean >= 0.0 {
                 Side::Left
             } else {
@@ -303,15 +312,17 @@ pub fn speaker_side_map(
         } else {
             Side::Right
         };
-        map.insert(dominant.speaker.clone(), dominant_side);
+        assign(&mut map, &mut order, &dominant.speaker, dominant_side);
         let other_side = if dominant_side == Side::Left {
             Side::Right
         } else {
             Side::Left
         };
         for stats in &on_screen[1..] {
-            map.insert(
-                stats.speaker.clone(),
+            assign(
+                &mut map,
+                &mut order,
+                &stats.speaker,
                 if stats.spoken >= dominant.spoken * 0.1 {
                     other_side
                 } else if stats.lean >= 0.0 {
@@ -324,9 +335,9 @@ pub fn speaker_side_map(
     }
     for stats in &per_speaker {
         if is_off(stats) {
-            map.insert(stats.speaker.clone(), Side::Off);
+            assign(&mut map, &mut order, &stats.speaker, Side::Off);
         } else if is_unknown(stats) {
-            map.insert(stats.speaker.clone(), Side::Unknown);
+            assign(&mut map, &mut order, &stats.speaker, Side::Unknown);
         }
     }
 
@@ -337,7 +348,7 @@ pub fn speaker_side_map(
         if !side.is_pin() {
             continue;
         }
-        map.insert(speaker.clone(), *side);
+        assign(&mut map, &mut order, speaker, *side);
         applied.push(format!("{speaker}->{}", side.as_str()));
     }
 
@@ -350,7 +361,9 @@ pub fn speaker_side_map(
     };
     let basis = format!(
         "{} (MAR activity, one-to-one{}, conf {confidence:.2})",
-        map.iter()
+        order
+            .iter()
+            .filter_map(|speaker| map.get(speaker).map(|side| (speaker, side)))
             .map(|(speaker, side)| format!(
                 "{speaker}->{}{}",
                 side.as_str(),
@@ -380,7 +393,7 @@ pub fn dominant_side(turns: &[Turn], map: &SpeakerMap, start: f64, end: f64) -> 
     if map.confidence < CONFIDENCE_FLOOR {
         return None;
     }
-    let mut best: Option<(&str, f64)> = None;
+    let mut totals: Vec<(&str, f64)> = Vec::new();
     for turn in turns {
         if !turn.start.is_finite() || !turn.end.is_finite() || turn.end <= turn.start {
             continue;
@@ -389,8 +402,18 @@ pub fn dominant_side(turns: &[Turn], map: &SpeakerMap, start: f64, end: f64) -> 
         if overlap <= 0.0 {
             continue;
         }
-        if best.is_none_or(|(_, current)| overlap > current) {
-            best = Some((turn.speaker.as_str(), overlap));
+        match totals
+            .iter_mut()
+            .find(|(speaker, _)| *speaker == turn.speaker)
+        {
+            Some((_, total)) => *total += overlap,
+            None => totals.push((turn.speaker.as_str(), overlap)),
+        }
+    }
+    let mut best: Option<(&str, f64)> = None;
+    for (speaker, total) in totals {
+        if best.is_none_or(|(_, current)| total > current) {
+            best = Some((speaker, total));
         }
     }
     let (speaker, _) = best?;
@@ -580,6 +603,11 @@ mod tests {
             .map(|side| (side, ()))
             .collect();
         assert!(seats.contains_key(&Side::Left) && seats.contains_key(&Side::Right));
+        assert!(
+            map.basis.starts_with("speaker_1->"),
+            "assignment order follows speaking order: {}",
+            map.basis
+        );
     }
 
     #[test]
@@ -642,6 +670,28 @@ mod tests {
         assert_eq!(
             dominant_side(&[turn(0.0, 10.0, "speaker_0")], &low, 2.0, 4.0),
             None
+        );
+    }
+
+    #[test]
+    fn dominant_side_sums_speaking_time_per_speaker() {
+        let mut pins = BTreeMap::new();
+        pins.insert("speaker_0".to_string(), Side::Left);
+        pins.insert("speaker_1".to_string(), Side::Right);
+        let map = speaker_side_map(&[turn(0.0, 7.0, "speaker_0")], &frames(vec![]), &pins);
+        // Two short speaker_0 turns total 4 s; one speaker_1 turn is 3 s.
+        assert_eq!(
+            dominant_side(
+                &[
+                    turn(0.0, 2.0, "speaker_0"),
+                    turn(2.0, 4.0, "speaker_0"),
+                    turn(4.0, 7.0, "speaker_1"),
+                ],
+                &map,
+                0.0,
+                7.0
+            ),
+            Some(Side::Left)
         );
     }
 

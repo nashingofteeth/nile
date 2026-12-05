@@ -495,9 +495,8 @@ trimming of a transition's own span (retime it with `x`/`X`,
 `~/clip-generator` (live-show ingest → transcript/CV mining → angle/crop
 planning → feedback cases → verification) merges into nile as a **domain
 toolkit** on top of the engine, not as a second pipeline. The engine work
-lands first so the merge is a port, not an integration. The port is tabled
-for the other-device handoff; `docs/clipgen-port.md` records the surface,
-gaps and a first vertical case.
+lands first so the merge is a port, not an integration. The port is ongoing;
+`docs/clipgen-port.md` records the surface, gaps and a first vertical case.
 
 **Merge-ready means:** one project with several sequences, source↔timeline
 time maps and first-class annotations; an analysis job runs through nile and

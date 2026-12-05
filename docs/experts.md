@@ -198,10 +198,12 @@ picker only when no selection exists or `--no-selection` is passed.
   (faces carrying `mar`), `plan`/`propose` build the speaker-to-side map and
   take the side with the most speaking time in the candidate window. Above the
   confidence floor that side steers a multi-person window to the matching
-  seat; when the product has no usable faces, the show seat for the
-  candidate's `CAM n` places the static window. `--speaker-pin SPK=SIDE`
-  (repeatable) pins a side; off-screen/unknown speakers and low confidence
-  keep the centre or motion fallback.
+  seat; when the product has no usable faces, the seat for the candidate's
+  `CAM n` places the static window. `--subjects FILE` (from `clipgen subjects`)
+  supplies the show-level seats; without it they are derived from the same
+  `--frames`, so a clip-local sample gives clip-local seats.
+  `--speaker-pin SPK=SIDE` (repeatable) pins a side; off-screen/unknown
+  speakers and low confidence keep the centre or motion fallback.
 - With `--angles`, `plan`/`propose` use the base program clip that contains
   the selected window as the sync origin and alternate between the pool's
   cameras every `--angle-hold` seconds (default 8). The window must fit one

@@ -156,6 +156,9 @@ pub(crate) struct Common {
     /// Pin a speaker's side for the crop (`SPEAKER=left|right|off`), repeatable
     #[arg(long, value_name = "SPEAKER=SIDE")]
     pub(crate) speaker_pin: Vec<String>,
+    /// Show-level seats map from `clipgen subjects` (otherwise derived from `--frames`)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) subjects: Option<PathBuf>,
     /// `directives.json` distilled from feedback, for the live judge
     #[arg(long, value_name = "FILE")]
     pub(crate) directives: Option<PathBuf>,

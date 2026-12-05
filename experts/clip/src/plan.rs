@@ -20,7 +20,7 @@ use crate::judge_live::{judge_cameras, judge_prompt, run_live_judge};
 use crate::pins_apply::apply as apply_corrections;
 use crate::source::{candidate_from_selection, read_selection};
 use crate::speakers::{Side, dominant_side, read_turns, speaker_side_map};
-use crate::subjects::{Seats, subjects_from_frames};
+use crate::subjects::{Seats, Subjects, read_subjects, subjects_from_frames};
 use crate::visual::{PerCam, read_per_cam};
 
 /// The opaque payload schema carried by an intent.
@@ -151,7 +151,12 @@ fn planned_speaker_crop(
         secs_f64(&candidate.start),
         secs_f64(&candidate.end),
     );
-    let seat = side.and_then(|side| candidate_seat(project, candidate, &frames, options, side));
+    let show = match &options.subjects {
+        Some(path) => Some(read_subjects(path)?),
+        None => None,
+    };
+    let seat = side
+        .and_then(|side| candidate_seat(project, candidate, &frames, options, side, show.as_ref()));
     Ok((side, seat))
 }
 
@@ -162,11 +167,19 @@ fn candidate_seat(
     frames: &FrameSet,
     options: &SelectOptions,
     side: Side,
+    show: Option<&Subjects>,
 ) -> Option<f64> {
     if !matches!(side, Side::Left | Side::Right) {
         return None;
     }
-    let subjects = subjects_from_frames(frames, options.face_cam, options.work_cams);
+    let derived;
+    let subjects = match show {
+        Some(show) => show,
+        None => {
+            derived = subjects_from_frames(frames, options.face_cam, options.work_cams);
+            &derived
+        }
+    };
     let origin = crate::angles::session_part(project, candidate).map(|(origin, _)| origin);
     let cams = crate::judge::camera_assets(project, origin, candidate, false);
     let cam = cams

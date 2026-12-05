@@ -145,7 +145,6 @@ pub(crate) fn crop_effect_for(
     Ok(effect)
 }
 
-/// Load the requested crop product, or an empty key list.
 /// Speaker-aware steering for the crop: a side plus the show seat it maps to.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct CropHint {
@@ -155,6 +154,7 @@ pub(crate) struct CropHint {
     pub seat: Option<f64>,
 }
 
+/// Load the requested crop product, or an empty key list.
 pub(crate) fn plan_crop_keys(
     context: &mut ExpertContext,
     analysis: Option<&String>,
@@ -185,13 +185,7 @@ pub(crate) fn plan_crop_keys(
     };
     // With no measured keys, a confident side and a show seat still place the
     // window on the speaker instead of the centre. A manual crop nudge wins.
-    if keys.is_empty()
-        && crop.is_none()
-        && hint
-            .side
-            .is_some_and(|side| matches!(side, Side::Left | Side::Right))
-        && let Some(seat) = hint.seat
-    {
+    if keys.is_empty() && crop.is_none() {
         let asset = project
             .media
             .iter()
@@ -200,12 +194,24 @@ pub(crate) fn plan_crop_keys(
         let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
             asset: candidate.asset,
         })?;
-        return Ok(vec![head_key(window_at_seat(
-            CropWindow::portrait_9x16(width, height),
-            seat,
-        ))]);
+        if let Some(key) = static_seat_key(CropWindow::portrait_9x16(width, height), crop, hint) {
+            return Ok(vec![key]);
+        }
     }
     Ok(keys)
+}
+
+/// The static window at a confident speaker's seat, unless a crop nudge wins.
+fn static_seat_key(base: CropWindow, crop: Option<(f64, f64)>, hint: CropHint) -> Option<CropKey> {
+    if crop.is_some()
+        || !hint
+            .side
+            .is_some_and(|side| matches!(side, Side::Left | Side::Right))
+    {
+        return None;
+    }
+    let seat = hint.seat?;
+    Some(head_key(window_at_seat(base, seat)))
 }
 
 /// Shift a window so its centre sits on `seat` (0..1), clamped in frame.
@@ -380,6 +386,43 @@ mod tests {
     use super::*;
     use nle_core::Asset;
     use nle_core::media::{RawFormat, RawProbe, RawStream};
+
+    #[test]
+    fn the_static_seat_fallback_defers_to_a_crop_nudge() {
+        let base = CropWindow::portrait_9x16(1920, 1080);
+        let hint = CropHint {
+            side: Some(Side::Left),
+            seat: Some(0.3),
+        };
+        let key = static_seat_key(base, None, hint).expect("a seat key");
+        assert!((key.x - (30.0 - base.w / 2.0)).abs() < 1e-9, "{key:?}");
+        assert!(
+            static_seat_key(base, Some((1.0, 0.0)), hint).is_none(),
+            "a crop nudge wins"
+        );
+        assert!(
+            static_seat_key(
+                base,
+                None,
+                CropHint {
+                    side: None,
+                    seat: Some(0.3)
+                }
+            )
+            .is_none()
+        );
+        assert!(
+            static_seat_key(
+                base,
+                None,
+                CropHint {
+                    side: Some(Side::Right),
+                    seat: None
+                }
+            )
+            .is_none()
+        );
+    }
 
     #[test]
     fn a_seat_centres_the_static_window() {
