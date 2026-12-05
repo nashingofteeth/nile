@@ -1,4 +1,6 @@
 use super::*;
+use crate::angles::AngleSpan;
+use crate::pins_apply::apply;
 use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{Clip, Gap};
 use nle_core::{Asset, MediaGroup, MediaPart, Seconds};
@@ -187,6 +189,7 @@ fn a_pin_splits_and_overrides_the_plan() {
         windows: Vec::new(),
         cutoffs: Vec::new(),
         crops: Vec::new(),
+        crop_anchors: Vec::new(),
         unresolved: Vec::new(),
     };
     let out = apply(&project(), &candidate(), &spans, &corrections);
@@ -212,6 +215,7 @@ fn avoid_reangles_and_a_pin_wins_over_avoid() {
         windows: Vec::new(),
         cutoffs: Vec::new(),
         crops: Vec::new(),
+        crop_anchors: Vec::new(),
         unresolved: Vec::new(),
     };
     let out = apply(&project(), &candidate(), &spans, &avoided);
@@ -234,6 +238,7 @@ fn avoid_reangles_and_a_pin_wins_over_avoid() {
         windows: Vec::new(),
         cutoffs: Vec::new(),
         crops: Vec::new(),
+        crop_anchors: Vec::new(),
         unresolved: Vec::new(),
     };
     let out = apply(&project(), &candidate(), &spans, &pinned);
@@ -360,6 +365,7 @@ fn a_pin_that_ends_mid_span_is_bounded() {
         windows: Vec::new(),
         cutoffs: Vec::new(),
         crops: Vec::new(),
+        crop_anchors: Vec::new(),
         unresolved: Vec::new(),
     };
     let out = apply(&project(), &candidate(), &spans, &corrections);
@@ -457,6 +463,7 @@ fn writes_regenerate_one_sequence_and_keep_another() {
             windows: Vec::new(),
             cutoffs: Vec::new(),
             crops: Vec::new(),
+            crop_anchors: Vec::new(),
             unresolved: vec!["crop".into()],
         },
     );
@@ -504,6 +511,7 @@ fn pins_from_another_sequence_are_ignored() {
         windows: Vec::new(),
         cutoffs: Vec::new(),
         crops: Vec::new(),
+        crop_anchors: Vec::new(),
         unresolved: Vec::new(),
     };
     let spans = vec![span(1, 10.0, 20.0)];
@@ -574,6 +582,12 @@ fn writes_keep_another_sequences_cutoffs_and_crops() {
             sequence: Some(1),
             sources: vec!["a".into()],
         }],
+        crop_anchors: vec![CropAnchor {
+            at: 10.0,
+            asset: None,
+            sequence: Some(1),
+            sources: vec!["a".into()],
+        }],
         ..Corrections::default()
     };
     merge_corrections(
@@ -592,11 +606,22 @@ fn writes_keep_another_sequences_cutoffs_and_crops() {
                 sequence: Some(2),
                 sources: vec!["b".into()],
             }],
+            crop_anchors: vec![CropAnchor {
+                at: 20.0,
+                asset: None,
+                sequence: Some(2),
+                sources: vec!["b".into()],
+            }],
             ..Corrections::default()
         },
     );
     assert_eq!(file.cutoffs.len(), 2);
     assert_eq!(file.crops.len(), 2);
+    assert_eq!(
+        file.crop_anchors.len(),
+        2,
+        "both sequences' anchors survive"
+    );
 }
 
 #[test]
@@ -615,11 +640,54 @@ fn negated_and_ambiguous_crop_notes_are_unresolved() {
                 12_000.0,
             ),
             case_cat("d", "crop", "not the left side", "timeline", 13_000.0),
+            case_cat(
+                "e",
+                "crop",
+                "don't crop the subject here",
+                "timeline",
+                14_000.0,
+            ),
+            case_cat("f", "crop", "this is too tight", "timeline", 15_000.0),
         ],
         1,
     );
     assert!(corrections.crops.is_empty());
+    assert!(corrections.crop_anchors.is_empty());
     assert_eq!(corrections.unresolved, vec!["crop"]);
+}
+
+#[test]
+fn an_unresolvable_anchor_note_is_unresolved() {
+    let corrections = corrections_from_cases(
+        &project(),
+        Some(1),
+        &[case_cat(
+            "a",
+            "crop",
+            "crop the subject here",
+            "timeline",
+            70_000.0,
+        )],
+        1,
+    );
+    assert!(corrections.crop_anchors.is_empty());
+    assert_eq!(corrections.unresolved, vec!["crop"]);
+}
+
+#[test]
+fn crop_anchors_filter_by_asset_and_sequence() {
+    let corrections = Corrections {
+        crop_anchors: vec![CropAnchor {
+            at: 12.0,
+            asset: Some(2),
+            sequence: Some(2),
+            sources: Vec::new(),
+        }],
+        ..Corrections::default()
+    };
+    assert_eq!(corrections.crop_anchors_for(Some(2), 2), vec![12.0]);
+    assert!(corrections.crop_anchors_for(Some(1), 2).is_empty());
+    assert!(corrections.crop_anchors_for(Some(2), 1).is_empty());
 }
 
 #[test]
@@ -643,6 +711,54 @@ fn cutoffs_at_one_time_on_two_assets_both_survive() {
             .collect::<Vec<_>>(),
         vec![Some(2), Some(3)]
     );
+}
+
+#[test]
+fn a_crop_note_can_anchor_the_subject_at_its_time() {
+    let corrections = corrections_from_cases(
+        &project(),
+        Some(1),
+        &[case_cat(
+            "a",
+            "crop",
+            "crop the subject here",
+            "timeline",
+            12_000.0,
+        )],
+        1,
+    );
+    assert_eq!(corrections.crop_anchors.len(), 1);
+    assert_eq!(corrections.crop_anchors[0].at, 12.0);
+    assert_eq!(corrections.crop_anchors_for(Some(1), 1), vec![12.0]);
+    assert!(corrections.crop_anchors_for(Some(2), 1).is_empty());
+}
+
+#[test]
+fn writing_a_sequence_retracts_its_old_anchor() {
+    let mut file = Corrections {
+        crop_anchors: vec![CropAnchor {
+            at: 10.0,
+            asset: None,
+            sequence: Some(1),
+            sources: Vec::new(),
+        }],
+        ..Corrections::default()
+    };
+    merge_corrections(
+        &mut file,
+        Corrections {
+            sequence: Some(1),
+            crop_anchors: vec![CropAnchor {
+                at: 30.0,
+                asset: None,
+                sequence: Some(1),
+                sources: Vec::new(),
+            }],
+            ..Corrections::default()
+        },
+    );
+    assert_eq!(file.crop_anchors.len(), 1);
+    assert_eq!(file.crop_anchors[0].at, 30.0);
 }
 
 #[test]

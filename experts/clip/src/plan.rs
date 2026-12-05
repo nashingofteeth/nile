@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::frames::{FrameSet, read_frames};
 use crate::judge::{plan_judged_angles_full, read_judge_reply};
 use crate::judge_live::{judge_cameras, judge_prompt, run_live_judge};
-use crate::pins::apply as apply_corrections;
+use crate::pins_apply::apply as apply_corrections;
 use crate::source::{candidate_from_selection, read_selection};
 use crate::visual::{PerCam, read_per_cam};
 
@@ -97,12 +97,18 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         .corrections
         .as_ref()
         .and_then(|corrections| corrections.crop_for(active));
+    let anchors = options
+        .corrections
+        .as_ref()
+        .map(|corrections| corrections.crop_anchors_for(active, candidate.asset))
+        .unwrap_or_default();
     let keys = plan_crop_keys(
         context,
         options.crop_analysis.as_ref(),
         &candidate,
         &project,
         crop,
+        &anchors,
     )?;
     let angles = planned_angles(&project, &candidate, options)?;
     let mut plan = build_plan_with_angles(&project, candidate, angles, keys)?;

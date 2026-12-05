@@ -151,9 +151,10 @@ pub(crate) fn plan_crop_keys(
     candidate: &Candidate,
     project: &Project,
     crop: Option<(f64, f64)>,
+    anchors: &[f64],
 ) -> Result<Vec<CropKey>, Error> {
     match analysis {
-        Some(hash) => crop_keys_for(context, hash, candidate, project, crop),
+        Some(hash) => crop_keys_for(context, hash, candidate, project, crop, anchors),
         None => {
             let Some((scale, shift_x)) = crop else {
                 return Ok(Vec::new());
@@ -181,6 +182,51 @@ fn head_key(base: CropWindow) -> CropKey {
         h: base.h,
         ease: Ease::Linear,
     }
+}
+
+fn apply_anchors(
+    keys: &mut Vec<CropKey>,
+    anchors: &[f64],
+    start: Seconds,
+    end: Seconds,
+    base: CropWindow,
+) {
+    let start_s = secs_f64(&start);
+    let duration = secs_f64(&end) - start_s;
+    // Pin from the measured follow keys, not from anchors inserted earlier in
+    // this loop (otherwise a second anchor can copy the first one's x).
+    let measured = keys.clone();
+    for at in anchors {
+        let rel = at - start_s;
+        if rel < 0.0 || rel >= duration {
+            continue;
+        }
+        // The follow curve already measured the subject; pin its nearest
+        // sample at the note time instead of letting it drift away.
+        let Some(nearest) = measured
+            .iter()
+            .min_by(|left, right| {
+                (secs_f64(&left.at) - rel)
+                    .abs()
+                    .total_cmp(&(secs_f64(&right.at) - rel).abs())
+            })
+            .filter(|key| (secs_f64(&key.at) - rel).abs() <= 2.0)
+        else {
+            continue;
+        };
+        let x = nearest.x;
+        let at = Seconds::new((rel * 1000.0).round() as i64, 1000);
+        keys.retain(|key| key.at != at);
+        keys.push(CropKey {
+            at,
+            x,
+            y: base.y,
+            w: base.w,
+            h: base.h,
+            ease: Ease::Linear,
+        });
+    }
+    keys.sort_by(|left, right| secs_f64(&left.at).total_cmp(&secs_f64(&right.at)));
 }
 
 fn shift_keys(keys: &mut [CropKey], shift_x: f64) {
@@ -212,6 +258,7 @@ pub(crate) fn crop_keys_for(
     candidate: &Candidate,
     project: &Project,
     crop: Option<(f64, f64)>,
+    anchors: &[f64],
 ) -> Result<Vec<CropKey>, Error> {
     let asset = project
         .media
@@ -240,6 +287,7 @@ pub(crate) fn crop_keys_for(
         }
         shift_keys(&mut keys, shift_x);
     }
+    apply_anchors(&mut keys, anchors, candidate.start, candidate.end, base);
     Ok(keys)
 }
 
@@ -289,6 +337,116 @@ mod tests {
     use super::*;
     use nle_core::Asset;
     use nle_core::media::{RawFormat, RawProbe, RawStream};
+
+    #[test]
+    fn an_anchor_pins_the_nearest_measured_window() {
+        let mut keys = vec![
+            CropKey {
+                at: Seconds::from_integer(0),
+                x: 20.0,
+                y: 0.0,
+                w: 31.0,
+                h: 100.0,
+                ease: Ease::Linear,
+            },
+            CropKey {
+                at: Seconds::from_integer(10),
+                x: 60.0,
+                y: 0.0,
+                w: 31.0,
+                h: 100.0,
+                ease: Ease::Linear,
+            },
+        ];
+        let base = CropWindow {
+            x: 0.0,
+            y: 0.0,
+            w: 31.0,
+            h: 100.0,
+        };
+        apply_anchors(
+            &mut keys,
+            &[1.0],
+            Seconds::from_integer(0),
+            Seconds::from_integer(20),
+            base,
+        );
+        assert_eq!(keys.len(), 3);
+        let anchored = keys
+            .iter()
+            .find(|key| secs_f64(&key.at) == 1.0)
+            .expect("anchor");
+        assert_eq!(anchored.x, 20.0, "nearest measured x");
+    }
+
+    #[test]
+    fn anchors_use_measured_keys_and_respect_reach_and_duplicates() {
+        let mut keys = vec![
+            CropKey {
+                at: Seconds::from_integer(0),
+                x: 20.0,
+                y: 0.0,
+                w: 31.0,
+                h: 100.0,
+                ease: Ease::Linear,
+            },
+            CropKey {
+                at: Seconds::from_integer(3),
+                x: 60.0,
+                y: 0.0,
+                w: 31.0,
+                h: 100.0,
+                ease: Ease::Linear,
+            },
+        ];
+        let base = CropWindow {
+            x: 0.0,
+            y: 0.0,
+            w: 31.0,
+            h: 100.0,
+        };
+        apply_anchors(
+            &mut keys,
+            &[1.2, 1.6],
+            Seconds::from_integer(0),
+            Seconds::from_integer(10),
+            base,
+        );
+        let x_at = |at: f64| {
+            keys.iter()
+                .find(|key| (secs_f64(&key.at) - at).abs() < 1e-9)
+                .map(|key| key.x)
+        };
+        assert_eq!(x_at(1.2), Some(20.0));
+        assert_eq!(x_at(1.6), Some(60.0), "nearest measured, not the anchor");
+
+        let mut keys = vec![CropKey {
+            at: Seconds::from_integer(0),
+            x: 20.0,
+            y: 0.0,
+            w: 31.0,
+            h: 100.0,
+            ease: Ease::Linear,
+        }];
+        apply_anchors(
+            &mut keys,
+            &[5.0],
+            Seconds::from_integer(0),
+            Seconds::from_integer(10),
+            base,
+        );
+        assert_eq!(keys.len(), 1, "beyond the 2 s reach");
+
+        apply_anchors(
+            &mut keys,
+            &[0.0],
+            Seconds::from_integer(0),
+            Seconds::from_integer(10),
+            base,
+        );
+        assert_eq!(keys.len(), 1, "the head is replaced, not duplicated");
+        assert_eq!(keys[0].x, 20.0);
+    }
 
     #[test]
     fn a_crop_note_shift_moves_and_clamps_keys() {

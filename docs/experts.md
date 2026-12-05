@@ -279,8 +279,8 @@ picker only when no selection exists or `--no-selection` is passed.
 
 The candidate/scope is pinned by `scripts/clip-parity.py`; `nile sheet` now
 builds the live judge's contact sheet, and the correction loop distils feedback
-directives and applies camera pins, window trims, cut-off extensions and crop
-nudges. Measured crop anchors remain.
+directives and applies camera pins, window trims, cut-off extensions, crop
+nudges and measured crop anchors.
 
 ## Clip feedback cases
 
@@ -311,8 +311,8 @@ with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
   [--write] [--replace]` turns notes into hard source-time pins and window
   trims
   (`corrections.json`: `sequence`, `pins`, `avoid`, `windows`, `cutoffs`,
-  `crops`, `unresolved`; avoid/cutoff/crop entries carry `sequence` and
-  `sources`). A note naming one
+  `crops`, `crop_anchors`, `unresolved`; avoid/cutoff/crop entries carry
+  `sequence` and `sources`). A note naming one
   camera pins it from the note to the end of that clip; a "stay on the
   speaker/host" note pins the face camera; "avoid cam N" excludes it (the
   leftmost avoid phrase wins). A timing/other note ("start with…", "trim the
@@ -320,7 +320,11 @@ with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
   planning, never below one frame; a note whose clock asset is not the
   candidate does not apply. A cut-off/clipped note extends the end to the
   containing transcript word's end (a no-op when the picker's padding already
-  ends past that word). Notes naming several cameras ("cam 2 or 3"), mixing both
+  ends past that word). A crop note with "crop here", "anchor", "on the
+  subject" or "follow the subject" records a measured anchor at that source
+  time; with a `--crop-analysis` subject-box product the follow curve's
+  nearest measured x (within 2 s) is pinned there, without one the anchor is a
+  no-op. Scale/shift nudges apply independently. Notes naming several cameras ("cam 2 or 3"), mixing both
   timing directions, negating a cue, or resolving to no correction are listed
   as `unresolved`. `--corrections` resolves like `--directives` (caller path,
   then workspace, auto-load with no flag); `plan` trims the candidate first,
@@ -328,15 +332,13 @@ with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
   a pin wins over avoid, and avoid re-angles to the lowest non-excluded
   covering camera. Pins need `CAM n` project groups;
   entries are tagged with their sequence, so a write regenerates only that
-  sequence's pins/avoid/window/cutoff/crop (`--replace` drops every
-  sequence's entries).
+  sequence's pins/avoid/window/cutoff/crop/crop anchors (`--replace` drops
+  every sequence's entries).
 
 The loop is then `clipgen select` or `plan --directives directives.json`
 (`--corrections` too; the live judge treats the rules as authoritative),
 human approval, and `clipgen deliver`, which re-renders.
-Measured crop anchors (following a subject box) are not ported; crop notes
-only nudge the static/analysis-derived window. This is the deterministic
-annotation path, not clipgen's mpv flag watcher.
+This is the deterministic annotation path, not clipgen's mpv flag watcher.
 
 ## Clip preflight
 
