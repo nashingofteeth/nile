@@ -227,8 +227,8 @@ picker only when no selection exists or `--no-selection` is passed.
   frames, motion}}}`) or a bare camera map, validates it and prints the
   normalized map. The sidecar's `--faces` row list is a different shape and
   is refused rather than scored as empty. This is the per-camera input for
-  the visual angle judge; the live judge call and the gaze/work/brightness
-  backstops are not ported yet.
+  the visual angle judge; the brightness backstop and the live judge call are
+  not ported yet.
 
 - `clipgen plan --angles --angle-fixture FILE [--per-cam FILE]
   [--work-cams C1,C2] [--frames FILE] [--face-cam N]` uses a recorded

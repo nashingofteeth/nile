@@ -92,10 +92,16 @@ fn sharp_ref(rows: &[Frame]) -> Option<f64> {
     )
 }
 
-fn best_alternate(cams: &BTreeMap<u32, u32>, per_cam: &PerCam, exclude: u32) -> Option<u32> {
-    cams.keys()
+fn best_alternate(
+    cams: &BTreeMap<u32, u32>,
+    per_cam: &PerCam,
+    exclude: u32,
+    work_cams: [u32; 2],
+) -> Option<u32> {
+    work_cams
+        .iter()
         .copied()
-        .filter(|cam| *cam != exclude && cam_usable(per_cam, *cam))
+        .filter(|cam| *cam != exclude && cams.contains_key(cam) && cam_usable(per_cam, *cam))
         .max_by(|left, right| cam_score(per_cam, *left).total_cmp(&cam_score(per_cam, *right)))
 }
 
@@ -104,7 +110,7 @@ fn work_visibility(
     spans: Vec<(Seconds, Seconds, u32)>,
     frames: &FrameSet,
     cams: &BTreeMap<u32, u32>,
-    per_cam: &PerCam,
+    _per_cam: &PerCam,
     face_cam: u32,
     work_cams: [u32; 2],
 ) -> Vec<(Seconds, Seconds, u32)> {
@@ -120,6 +126,10 @@ fn work_visibility(
         }
         let start_s = nle_core::secs_f64(&start);
         let end_s = nle_core::secs_f64(&end);
+        if end_s - start_s < 1.2 {
+            out.push((start, end, asset));
+            continue;
+        }
         let rows = frames.get(&cam).map(Vec::as_slice).unwrap_or(&[]);
         if work_quality(rows, start_s, end_s, sharp_ref(rows)).3 {
             out.push((start, end, asset));
@@ -129,7 +139,6 @@ fn work_visibility(
             .iter()
             .copied()
             .filter(|candidate| *candidate != cam)
-            .filter(|candidate| cam_usable(per_cam, *candidate))
             .filter_map(|candidate| {
                 cams.get(&candidate)?;
                 let rows = frames.get(&candidate)?;
@@ -155,6 +164,7 @@ fn gaze_avoid(
     cams: &BTreeMap<u32, u32>,
     per_cam: &PerCam,
     face_cam: u32,
+    work_cams: [u32; 2],
 ) -> Vec<(Seconds, Seconds, u32)> {
     let mut out = Vec::with_capacity(spans.len());
     for (start, end, asset) in spans {
@@ -194,7 +204,9 @@ fn gaze_avoid(
             out.push((start, end, asset));
             continue;
         }
-        match best_alternate(cams, per_cam, face_cam).and_then(|cam| cams.get(&cam).copied()) {
+        match best_alternate(cams, per_cam, face_cam, work_cams)
+            .and_then(|cam| cams.get(&cam).copied())
+        {
             Some(asset) => out.push((start, end, asset)),
             None => out.push((start, end, asset)),
         }
@@ -265,8 +277,8 @@ pub(crate) fn apply_backstops(
     if frames.is_empty() {
         return spans;
     }
+    let spans = gaze_avoid(spans, frames, cams, per_cam, face_cam, work_cams);
     let spans = work_visibility(spans, frames, cams, per_cam, face_cam, work_cams);
-    let spans = gaze_avoid(spans, frames, cams, per_cam, face_cam);
     cut_in_gate(spans, frames, cams, work_cams)
 }
 
@@ -349,7 +361,14 @@ mod tests {
                 })
                 .collect(),
         );
-        let spans = gaze_avoid(vec![span(2, 10, 1)], &frames, &cams(), &per_cam(), 1);
+        let spans = gaze_avoid(
+            vec![span(2, 10, 1)],
+            &frames,
+            &cams(),
+            &per_cam(),
+            1,
+            [2, 3],
+        );
         assert_eq!(spans, vec![span(2, 10, 2)]);
     }
 
@@ -369,7 +388,81 @@ mod tests {
                 })
                 .collect(),
         );
-        let spans = gaze_avoid(vec![span(2, 10, 1)], &frames, &cams(), &per_cam(), 1);
+        let spans = gaze_avoid(
+            vec![span(2, 10, 1)],
+            &frames,
+            &cams(),
+            &per_cam(),
+            1,
+            [2, 3],
+        );
+        assert_eq!(spans, vec![span(2, 10, 1)]);
+    }
+
+    #[test]
+    fn gaze_prefers_a_work_camera_over_a_higher_scored_non_work_camera() {
+        let mut frames = FrameSet::new();
+        frames.insert(
+            1,
+            (2..10)
+                .map(|t| {
+                    let mut row = frame(1, t as f64);
+                    row.faces.push(Face {
+                        yaw: Some(0.3),
+                        ..Face::default()
+                    });
+                    row
+                })
+                .collect(),
+        );
+        let cams = BTreeMap::from([(1, 1), (2, 2), (3, 3), (4, 4)]);
+        let cam = |score| crate::visual::CamScore {
+            score,
+            sharp: 300.0,
+            luma: 100.0,
+            frames_with_face: 0,
+            frames: 10,
+            motion: 1.0,
+        };
+        let per_cam = BTreeMap::from([(2, cam(0.5)), (3, cam(0.4)), (4, cam(0.9))]);
+        let spans = gaze_avoid(vec![span(2, 10, 1)], &frames, &cams, &per_cam, 1, [2, 3]);
+        assert_eq!(spans, vec![span(2, 10, 2)]);
+    }
+
+    #[test]
+    fn short_work_spans_are_not_reangled() {
+        let mut frames = FrameSet::new();
+        frames.insert(2, (2..3).map(|t| frame(2, t as f64)).collect());
+        frames.insert(
+            3,
+            (2..3)
+                .map(|t| {
+                    let mut row = frame(3, t as f64);
+                    row.material = Some(Point {
+                        x: Some(0.5),
+                        frac: Some(0.01),
+                    });
+                    row
+                })
+                .collect(),
+        );
+        let spans = work_visibility(vec![span(2, 3, 2)], &frames, &cams(), &per_cam(), 1, [2, 3]);
+        assert_eq!(spans, vec![span(2, 3, 2)]);
+    }
+
+    #[test]
+    fn a_work_fallback_to_face_is_not_undone_by_gaze() {
+        let mut frames = FrameSet::new();
+        frames.insert(1, (2..10).map(|t| frame(1, t as f64)).collect());
+        frames.insert(2, (2..10).map(|t| frame(2, t as f64)).collect());
+        let spans = apply_backstops(
+            vec![span(2, 10, 2)],
+            &frames,
+            &cams(),
+            &per_cam(),
+            1,
+            [2, 3],
+        );
         assert_eq!(spans, vec![span(2, 10, 1)]);
     }
 
@@ -434,5 +527,109 @@ mod tests {
             [2, 3],
         );
         assert_eq!(out, spans);
+    }
+    use nle_core::media::{RawFormat, RawProbe, RawStream};
+    use nle_core::{Asset, MediaGroup, MediaPart, Project};
+
+    fn asset(id: u32, name: &str) -> Asset {
+        Asset {
+            id,
+            path: name.into(),
+            probe: RawProbe {
+                streams: vec![RawStream {
+                    index: 0,
+                    codec_type: Some("video".into()),
+                    width: Some(320),
+                    height: Some(240),
+                    r_frame_rate: Some("30/1".into()),
+                    ..RawStream::default()
+                }],
+                format: RawFormat {
+                    duration: Some("60".into()),
+                    ..RawFormat::default()
+                },
+            },
+        }
+    }
+
+    fn part(asset: u32) -> MediaPart {
+        MediaPart {
+            asset,
+            group_start: Seconds::from_integer(0),
+            file_start: Seconds::from_integer(0),
+            duration: Seconds::from_integer(60),
+        }
+    }
+
+    fn three_cam_fixture() -> Project {
+        let mut project = Project::new();
+        project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
+        for (id, name) in [(1, "a"), (2, "b"), (3, "c")] {
+            project.media.push(asset(id, name));
+        }
+        for cam in 1..=3 {
+            project
+                .groups
+                .push(MediaGroup::new(cam, format!("CAM {cam}"), vec![part(cam)]));
+        }
+        project
+    }
+
+    fn candidate() -> crate::candidate::Candidate {
+        crate::candidate::Candidate {
+            source: crate::candidate::CandidateSource::Selection,
+            asset: 1,
+            asset_name: "a".into(),
+            start: Seconds::from_integer(2),
+            end: Seconds::from_integer(14),
+            words: Vec::new(),
+            score: 1,
+            rationale: "test".into(),
+        }
+    }
+
+    #[test]
+    fn planned_angles_feeds_frames_into_the_backstops() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let judge_path = dir.path().join("judge.json");
+        std::fs::write(&judge_path, r#"{"spans":[{"start":2,"end":14,"cam":2}]}"#).expect("judge");
+        let per_cam_path = dir.path().join("per-cam.json");
+        std::fs::write(
+            &per_cam_path,
+            r#"{"per_cam":{
+              "2":{"score":0.5,"sharp":300,"luma":100,"frames_with_face":0,"frames":10,"motion":1},
+              "3":{"score":0.4,"sharp":300,"luma":100,"frames_with_face":0,"frames":10,"motion":1}
+            }}"#,
+        )
+        .expect("per-cam");
+        let frames_path = dir.path().join("frames.json");
+        let mut rows = Vec::new();
+        for second in 2..14 {
+            rows.push(serde_json::json!({"cam":2,"t":second,"material":null}));
+            rows.push(serde_json::json!({
+                "cam":3,
+                "t":second,
+                "material":{"x":0.5,"frac":0.01}
+            }));
+        }
+        std::fs::write(
+            &frames_path,
+            serde_json::json!({"frames": rows}).to_string(),
+        )
+        .expect("frames");
+        let options = crate::candidate::SelectOptions {
+            angles: true,
+            angle_fixture: Some(judge_path),
+            per_cam: Some(per_cam_path),
+            frames: Some(frames_path),
+            work_cams: [2, 3],
+            ..crate::candidate::SelectOptions::default()
+        };
+        let spans = crate::plan::planned_angles(&three_cam_fixture(), &candidate(), &options)
+            .expect("plan");
+        assert!(
+            spans.iter().any(|span| span.asset == 3),
+            "the empty work span should re-angle to CAM3: {spans:?}"
+        );
     }
 }
