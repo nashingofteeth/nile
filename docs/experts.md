@@ -242,12 +242,14 @@ picker only when no selection exists or `--no-selection` is passed.
   (`--work-cams` requires `--per-cam`, defaults 2,3; non-work cameras first
   when leaving a work shot); cameras without a score are not used once scores
   are supplied. With `--frames` (rows of `cam`, `t`, `faces[].yaw`,
-  `vivid`/`subject`/`material`, `sharp`, `luma3`), a pumping crop window
-  (luma sigma over 12) re-angles to the steadiest covering camera, unusable
-  work spans re-angle to a work camera that shows material, off-camera face
-  holds re-angle to a work camera, and a work cutaway opening on an empty
-  frame shifts to the first visible work frame (`--face-cam` defaults 1). The
-  live judge call is not ported yet.
+  `vivid`/`subject`/`material`, `sharp`, `luma3`; `luma3` must be three
+  finite numbers), a pumping crop window (luma sigma over 12) re-angles to the
+  steadiest covering camera, unusable work spans re-angle to a work camera
+  that shows material, off-camera face holds re-angle to a work camera, and a
+  work cutaway opening on an empty frame shifts to the first visible work
+  frame (`--face-cam` defaults 1). A work span with no sampled rows is left
+  as planned: a gap is missing data, not an empty shot. The live judge call is
+  not ported yet.
 
 The candidate/scope is pinned by `scripts/clip-parity.py`; the live visual
 angle judge and the correction/re-render loop remain the next clip slices.

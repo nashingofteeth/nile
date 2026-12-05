@@ -197,7 +197,7 @@ struct Common {
         requires = "per_cam"
     )]
     work_cams: String,
-    /// Per-frame CV rows for the gaze/work/cut-in backstops
+    /// Per-frame CV rows for the brightness/work/gaze/cut-in backstops
     #[arg(long, value_name = "FILE", requires = "angle_fixture")]
     frames: Option<PathBuf>,
     /// Face camera for the gaze backstop (default 1)
