@@ -264,3 +264,34 @@ fn a_failed_chunk_is_visible_and_the_others_still_work() {
     assert_eq!(outcome.errors[0].chunk, 0);
     assert!(outcome.hits.is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn the_live_miner_pins_general_and_parses_ndjson() {
+    use crate::miner::OpencodeMiner;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let bin = dir.path().join("opencode.sh");
+    std::fs::write(
+        &bin,
+        "#!/bin/sh\n\
+         [ \"$1\" = run ] || exit 3\n\
+         [ \"$2\" = --format ] && [ \"$3\" = json ] || exit 4\n\
+         [ \"$8\" = --agent ] && [ \"$9\" = general ] || exit 5\n\
+         printf '%s\\n' '{\"type\":\"text\",\"part\":{\"text\":\"{\\\"hits\\\":[{\\\"item\\\":\\\"tools.felt-types\\\",\\\"start\\\":0,\\\"end\\\":10,\\\"quote\\\":\\\"100% wool felt\\\",\\\"kind\\\":\\\"demo\\\",\\\"confidence\\\":0.9}],\\\"signals\\\":[]}\"}}'\n",
+    )
+    .expect("script");
+    let mut permissions = std::fs::metadata(&bin).expect("stat").permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&bin, permissions).expect("chmod");
+
+    let cache = dir.path().join("cache");
+    let mut miner = OpencodeMiner::new(Some("test/model".into()), Duration::from_secs(10));
+    miner.bin = bin;
+    let outcome = run_map(&catalog(), &transcript(), &options(&cache), &mut miner).expect("map");
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    assert_eq!(outcome.hits["tools.felt-types"].len(), 1);
+    assert_eq!(outcome.cached, 0);
+}
