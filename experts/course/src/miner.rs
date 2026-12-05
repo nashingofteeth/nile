@@ -7,7 +7,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -144,16 +144,37 @@ impl Miner for FixtureMiner {
 }
 
 /// Run a command with a deadline, draining both pipes on their own threads.
+fn spawn_child(command: &mut Command, program: &str) -> Result<Child, CourseError> {
+    // ETXTBSY can appear while a just-written script is still open for write.
+    let mut last = None;
+    for attempt in 0..50 {
+        match command.spawn() {
+            Ok(child) => return Ok(child),
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                last = Some(error);
+                if attempt < 49 {
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+            Err(error) => {
+                return Err(CourseError::Mining(format!("starting {program}: {error}")));
+            }
+        }
+    }
+    let error = last.expect("a busy executable error was recorded");
+    Err(CourseError::Mining(format!("starting {program}: {error}")))
+}
+
 pub(crate) fn run_with_timeout(
     mut command: Command,
     timeout: Duration,
 ) -> Result<Vec<u8>, CourseError> {
-    let mut child = command
+    let program = command.get_program().to_string_lossy().into_owned();
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| CourseError::Mining(format!("starting opencode: {error}")))?;
+        .stderr(Stdio::piped());
+    let mut child = spawn_child(&mut command, &program)?;
     let mut stdout = child
         .stdout
         .take()
