@@ -48,6 +48,9 @@ pub struct Frame {
     /// Laplacian focus.
     #[serde(default)]
     pub sharp: Option<f64>,
+    /// Mean luma of the left, centre and right thirds.
+    #[serde(default)]
+    pub luma3: Option<[f64; 3]>,
     /// Detected faces.
     #[serde(default)]
     pub faces: Vec<Face>,
@@ -125,7 +128,7 @@ mod tests {
         std::fs::write(
             &path,
             r#"{"frames":[
-              {"cam":2,"t":2.0,"sharp":10,"faces":[]},
+              {"cam":2,"t":2.0,"sharp":10,"luma3":[40,60,80],"faces":[]},
               {"cam":1,"t":3.0,"faces":[{"yaw":0.3}]},
               {"cam":1,"t":1.0,"faces":[]},
               {"cam":1,"faces":[]}
@@ -137,6 +140,7 @@ mod tests {
         assert_eq!(frames[&1].len(), 2);
         assert_eq!(frames[&1][0].t, Some(1.0));
         assert_eq!(frames[&2][0].t, Some(2.0));
+        assert_eq!(frames[&2][0].luma3, Some([40.0, 60.0, 80.0]));
     }
 
     #[test]
