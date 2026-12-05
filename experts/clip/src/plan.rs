@@ -92,11 +92,17 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
     if let Some(corrections) = &options.corrections {
         crate::pins::adjust_candidate(&project, &mut candidate, corrections);
     }
+    let active = (!project.sequences.is_empty()).then(|| project.active_id());
+    let crop = options
+        .corrections
+        .as_ref()
+        .and_then(|corrections| corrections.crop_for(active));
     let keys = plan_crop_keys(
         context,
         options.crop_analysis.as_ref(),
         &candidate,
         &project,
+        crop,
     )?;
     let angles = planned_angles(&project, &candidate, options)?;
     let mut plan = build_plan_with_angles(&project, candidate, angles, keys)?;
