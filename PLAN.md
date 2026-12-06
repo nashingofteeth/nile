@@ -40,22 +40,20 @@ clipped/filled spans (`clipgen plan --angles --angle-fixture --per-cam
 `nile sheet`; feedback cases distil into `directives.json` and hard camera
 pins/window trims, cut-off extension and crop nudges
 (`clipgen directives`/`corrections`), including measured crop anchors from a
-subject-box product. **Parity audit (2026-12-05) — remaining:** clip: the
-`transcribe` step stays external; no separate `reselect`, `review.md` gate
-(intent approval replaces it); rendered-clip sampling/crop-target verification
-(`clipgen verify --frames` scores the pure invariants); `clipgen status` covers
-inspection, but batch assembly is blocked by the intent base-revision CAS
-(deliver, re-propose and re-approve each next clip); `clipgen subjects` derives
-the show-level seats/work map and `clipgen speakers` the speaker-to-side map;
-with `--turns`/`--frames` (and `--speaker-pin`) crop follows the dominant
-speaker's seat; `clipgen audit` covers the plan-level checks and
-`deliverables` the render list; the local Ollama judge mode and the
-interactive `watch` remain. Course: `init`/`transcribe` are workspace inputs rather
-than commands; `report` wraps the two documents (and merges a note), `map`/`steps-run`
-take `--concurrency`, and `--no-steps` is structural (the step pass is
-`steps-run`).
+subject-box product. **Clipgen port (2026-12-06): the non-interactive surface is complete.**
+Clip: mining/selection, fixture/live judge, backstops, sheets, speaker-aware
+crop (`subjects`/`speakers`), directives/corrections with dismiss/drop,
+`verify`, `status`, `deliverables` and plan-level `audit`. Course:
+inventory/plan/outline, map/steps (both `--concurrency`), classify,
+verify/CV/audio, materials/pickup-list and the combined `report`.
+**Remaining:** the local Ollama transport and the interactive `watch`; batch
+`assemble` is blocked by the intent base-revision CAS (deliver, re-propose,
+re-approve); transcriber/diarization and the media probes behind
+`verify`/`audit` (crop stability, duplicates, pumping, rendered-vs-source)
+stay external; course `init`/`transcribe` are inputs and `--no-steps` is
+structural (the step pass is `steps-run`).
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
-**Clipgen port is ongoing**; see `docs/clipgen-port.md`. `nile mcp` and async job-event push are
+**Clipgen port handoff** is `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing
 how-to. Keep it in sync as milestones land.
 
