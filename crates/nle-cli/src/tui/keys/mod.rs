@@ -22,7 +22,7 @@ use super::motion::{
     cut_points, half_frame, next_clip_start, next_cut, next_gap_start, prev_clip_start, prev_cut,
     prev_gap_start,
 };
-use super::{App, Mode, Pending, is_fx, is_history, is_intents, is_jobs, is_pool};
+use super::{App, Mode, Pending, is_fx, is_history, is_intents, is_jobs, is_pool, is_watch};
 
 pub(crate) mod command;
 pub(crate) mod complete;
@@ -33,6 +33,8 @@ pub(crate) mod intent;
 pub(crate) mod jobs;
 pub(crate) mod pool;
 pub(crate) mod visual;
+pub(crate) mod watch;
+use self::watch::watch_key;
 
 pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     // Ctrl-C quits even in raw mode (no SIGINT is generated). One guard for
@@ -64,6 +66,8 @@ pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         history_key(app, player, key);
     } else if is_intents(app) {
         intent_key(app, player, key);
+    } else if is_watch(app) {
+        watch_key(app, player, key);
     } else {
         normal_key(app, player, key);
     }

@@ -273,6 +273,15 @@ rejects, `r` reloads, `j`/`k` (or ↑/↓) select, and `q`/Esc closes. The panel
 only touches the intent store; applying stays `nile intent apply ID` so a
 review cannot change the timeline by accident.
 
+`:watch` opens the review panel: every sequence with its duration and
+note/marker count, the active sequence's notes and markers, and a modal note
+line. `j`/`k` select,
+`enter` opens the selected sequence paused, `]`/`[` move to the next/previous
+sequence and autoplay, `space` toggles playback, `h`/`l` (or `←`/`→`) seek
+±5 s, `a` pauses and opens the note line, and `q`/Esc returns to the timeline.
+A saved note is an ordinary timeline annotation, so the clip expert's
+`clipgen feedback` command sees it; `:` leaves watch for the command line.
+
 ### Extend mode
 
 `e`/`E` arms the boundary under the playhead — a gap on the right is preferred.
@@ -297,6 +306,7 @@ The `:` line is the CLI grammar, flag for flag:
 :undo / :redo                 :purge
 :history / :hist              # read-only undo/redo log panel
 :intent / :intents            # expert-proposal review panel
+:watch                        # sequence review + note panel
 :track add video|audio        :track mute [N] / :track rm N
 :sequence [ls|N|use N]         :sequence add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]
 :sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]

@@ -25,6 +25,15 @@ pub(crate) struct IntentsState {
     pub sel: usize,
 }
 
+/// Watch/review panel state: the sequence-list cursor and the open note
+/// form. Notes are ordinary annotations; the mode only owns the cursor and
+/// the in-progress text.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WatchState {
+    pub sel: usize,
+    pub note: Option<String>,
+}
+
 /// History-review panel state: a snapshot of one sequence's log and the
 /// selected row. The snapshot is taken on open and on `r`; the panel never
 /// writes, so there is no live coupling to the stacks.

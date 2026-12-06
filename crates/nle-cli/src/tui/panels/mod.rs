@@ -15,8 +15,10 @@ use self::jobs::render_jobs;
 use self::pool::render_pool;
 use self::status::render_status;
 use self::timeline::{filmstrip_rows, render_timeline, track_has_audio};
+use self::watch::render_watch;
 use super::{
-    App, Mode, fx_state, is_fx, is_history, is_intents, is_jobs, is_pool, pool_strip_active,
+    App, Mode, fx_state, is_fx, is_history, is_intents, is_jobs, is_pool, is_watch,
+    pool_strip_active,
 };
 
 pub(super) mod fx;
@@ -27,6 +29,7 @@ pub(super) mod jobs;
 pub(super) mod pool;
 pub(super) mod status;
 pub(super) mod timeline;
+pub(super) mod watch;
 pub(crate) fn render(f: &mut Frame, app: &App) {
     // Size the timeline to show every track, then give what's left to the
     // info panel and the bottom panels. The bottom panels are dropped before
@@ -90,6 +93,8 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         render_history(f, info, app);
     } else if is_intents(app) {
         render_intents(f, info, app);
+    } else if is_watch(app) {
+        render_watch(f, info, app);
     } else {
         render_info(f, info, app);
     }
@@ -165,6 +170,16 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "history :undo :redo · :track add|rm · :sequence use|preset",
             "media   :import PATH|DIR · :add FILE · :media ls · :media rm N",
             "more    :show :seek :purge :detect :edl|otio-import :export :jobs :history :intent",
+        ];
+    }
+    if is_watch(app) {
+        if matches!(&app.mode, Mode::Watch(state) if state.note.is_some()) {
+            return vec!["note — type · enter save · esc cancel"];
+        }
+        return vec![
+            "watch — notes are timeline annotations; : drops to normal",
+            "space play · h/l or ←/→ ±5s · a note · ]/[ next/prev sequence",
+            "j/k select · enter open · q close",
         ];
     }
     if matches!(app.mode, Mode::Visual(_)) {
