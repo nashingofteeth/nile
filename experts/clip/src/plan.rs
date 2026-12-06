@@ -339,6 +339,10 @@ pub use crate::plan_build::{build_plan, build_plan_with_angles, build_plan_with_
 mod tests;
 
 #[cfg(test)]
+#[path = "plan_audio_tests.rs"]
+mod audio_tests;
+
+#[cfg(test)]
 #[path = "plan_speaker_tests.rs"]
 mod speaker_tests;
 
