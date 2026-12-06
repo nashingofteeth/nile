@@ -50,8 +50,9 @@ the show-level seats/work map and `clipgen speakers` the speaker-to-side map;
 with `--turns`/`--frames` (and `--speaker-pin`) crop follows the dominant
 speaker's seat; the local Ollama judge mode; or
 `watch`/`deliverables`/`audit` commands. Course: `init`/`transcribe` are workspace inputs rather
-than commands, `materials`/`pickup-list`/`note` replace the `report` wrapper,
-and `map` has no `--concurrency`/`--no-steps` (steps are a separate run).
+than commands; `report` wraps the two documents (and merges a note), `map`
+takes `--concurrency`, and `--no-steps` is structural (the step pass is
+`steps-run`).
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
 **Clipgen port is ongoing**; see `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing

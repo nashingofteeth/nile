@@ -1,0 +1,115 @@
+//! The project-free `course report` wrapper.
+
+use std::process::Command;
+
+#[test]
+fn report_writes_both_documents_and_merges_a_note() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let inventory = dir.path().join("inventory.json");
+    std::fs::write(
+        &inventory,
+        r#"{"shoots":[{"shoot":"s1","cameras":[{"number":1,"duration":"100/1","liveness":"live"}],"mics":[{"number":1}],"sync":{"aligned":true,"note":""}}]}"#,
+    )
+    .expect("inventory");
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{"tools.cutting":{"id":"tools.cutting","title":"Cutting felt","section":"Tools & Materials","expect":"cut felt","status":"missing","reasons":["not covered"],"hits":[]}}}"#,
+    )
+    .expect("coverage");
+    let verify = dir.path().join("verify.json");
+    std::fs::write(
+        &verify,
+        r#"{"items":{"tools.cutting":{"sheet":"evidence/tools.cutting/sheet.jpg"}}}"#,
+    )
+    .expect("verify");
+    let note = dir.path().join("notes/outline.md");
+    std::fs::create_dir_all(note.parent().expect("notes")).expect("notes dir");
+    std::fs::write(&note, "# My outline\n\nMy own text.\n").expect("note");
+
+    let out = dir.path().join("report");
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "report",
+            "--coverage",
+            coverage.to_str().expect("utf-8"),
+            "--inventory",
+            inventory.to_str().expect("utf-8"),
+            "--verify",
+            verify.to_str().expect("utf-8"),
+            "--out",
+            out.to_str().expect("utf-8"),
+            "--note",
+            note.to_str().expect("utf-8"),
+            "--generated-at",
+            "now",
+        ])
+        .output()
+        .expect("spawn course report");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    let materials = out.join("COURSE-MATERIALS.md");
+    let pickups = out.join("pickup-shoot-list.md");
+    assert_eq!(report["materials"], materials.display().to_string());
+    assert_eq!(report["pickup_list"], pickups.display().to_string());
+    assert_eq!(report["pickups"], 1);
+    let materials_text = std::fs::read_to_string(&materials).expect("materials");
+    assert!(materials_text.starts_with("# Felt Foundations"));
+    assert!(materials_text.contains("## Coverage"));
+    let pickup_text = std::fs::read_to_string(&pickups).expect("pickups");
+    assert!(pickup_text.contains("Cutting felt"), "{pickup_text}");
+    let note_text = std::fs::read_to_string(&note).expect("note");
+    assert!(note_text.contains("My own text."), "{note_text}");
+    assert!(note_text.contains("<!-- clipgen:begin -->"), "{note_text}");
+    assert!(note_text.contains("## Source Material"), "{note_text}");
+    assert!(
+        !note_text.starts_with("# Felt Foundations"),
+        "the note keeps its own title"
+    );
+}
+
+#[test]
+fn report_requires_an_output_directory() {
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["report", "--coverage", "/tmp/coverage.json"])
+        .output()
+        .expect("spawn course report");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--out"));
+}
+
+#[test]
+fn report_refuses_an_empty_out() {
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args(["report", "--coverage", "/tmp/coverage.json", "--out", ""])
+        .output()
+        .expect("spawn course report");
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("non-empty --out"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn report_audio_needs_inventory() {
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .args([
+            "report",
+            "--coverage",
+            "/tmp/coverage.json",
+            "--out",
+            "/tmp/report",
+            "--audio",
+            "/tmp/audio.json",
+        ])
+        .output()
+        .expect("spawn course report");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--inventory"));
+}

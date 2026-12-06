@@ -39,6 +39,11 @@ pub trait Miner {
     fn retry_delay(&self) -> Duration {
         Duration::ZERO
     }
+
+    /// A worker copy for concurrent calls, when the backend is stateless.
+    fn worker(&self) -> Option<Box<dyn Miner + Send>> {
+        None
+    }
 }
 
 /// `opencode run --format json`.
@@ -69,6 +74,10 @@ impl OpencodeMiner {
 impl Miner for OpencodeMiner {
     fn retry_delay(&self) -> Duration {
         Duration::from_secs(5)
+    }
+
+    fn worker(&self) -> Option<Box<dyn Miner + Send>> {
+        Some(Box::new(self.clone()))
     }
 
     fn map(&mut self, prompt: &str, title: &str, _chunk: usize) -> Result<MapReply, CourseError> {
@@ -125,6 +134,10 @@ impl FixtureMiner {
 }
 
 impl Miner for FixtureMiner {
+    fn worker(&self) -> Option<Box<dyn Miner + Send>> {
+        Some(Box::new(self.clone()))
+    }
+
     fn map(&mut self, _prompt: &str, _title: &str, chunk: usize) -> Result<MapReply, CourseError> {
         self.calls += 1;
         let reply = self.replies.get(chunk).cloned().ok_or_else(|| {

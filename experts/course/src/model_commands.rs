@@ -41,6 +41,7 @@ pub(crate) struct MapRunArgs {
     fixture: Option<PathBuf>,
     model: Option<String>,
     timeout: std::time::Duration,
+    concurrency: usize,
 }
 
 pub(crate) fn steps_run_args(args: &[String]) -> Result<StepsRunArgs, CourseError> {
@@ -248,9 +249,20 @@ pub(crate) fn map_args(args: &[String]) -> Result<MapRunArgs, CourseError> {
     let mut fixture = None;
     let mut model = None;
     let mut timeout = 300_u64;
+    let mut concurrency = 1;
     let mut index = 0;
     while index < args.len() {
-        if let Some(value) = take(args, &mut index, "--note")? {
+        if let Some(value) = take(args, &mut index, "--concurrency")? {
+            concurrency = value
+                .parse()
+                .ok()
+                .filter(|value| *value > 0)
+                .ok_or_else(|| {
+                    usage(format!(
+                        "--concurrency expects a positive number, got {value:?}"
+                    ))
+                })?;
+        } else if let Some(value) = take(args, &mut index, "--note")? {
             note = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--shoot")? {
             shoot = Some(value);
@@ -324,6 +336,7 @@ pub(crate) fn map_args(args: &[String]) -> Result<MapRunArgs, CourseError> {
         fixture,
         model,
         timeout: std::time::Duration::from_secs(timeout),
+        concurrency,
     })
 }
 
@@ -354,6 +367,7 @@ pub(crate) fn run_map_command(args: &MapRunArgs) -> Result<(), CourseError> {
         no_cache: args.no_cache,
         dry_run: args.dry_run,
         model: args.model.clone(),
+        concurrency: args.concurrency,
     };
     let outcome = course_expert::run_map(&note.items, lines, &options, miner.as_mut())?;
     if outcome.dry_run {
