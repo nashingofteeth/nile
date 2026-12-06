@@ -485,9 +485,11 @@ video clip to contain the candidate source window; a window across a cut, a
 mic gap, a missing mic clip, or more than one audio track holding material is
 `AudioMapping`/`AudioCoverage`/`AudioAmbiguous`, never silent, guessed or
 full-show audio. The applied clips are read back from a derived simulation,
-so off-grid rounding in the payload matches the exported sequence. A show
-without a separate audio track keeps the video's embedded audio path. The
-plan payload (`clip.plan/6`) and delivery report (`clip.report/4`) record the
+so off-grid rounding in the payload matches the exported sequence. When a
+mic is composed, the derived sequence's audio source is set to `tracks` so
+camera scratch audio is not mixed in; a show without a separate audio track
+inherits `mix` and keeps the embedded-audio path. The
+plan payload (`clip.plan/7`) and delivery report (`clip.report/4`) record the
 track, assets, source/timeline ranges and audio rate.
 
 ## Transcripts and diarization

@@ -818,3 +818,40 @@ fn sequence_fit_round_trips_through_the_server() {
     assert_eq!(listed["result"]["sequences"][0]["fit"], "cover");
     assert!(serve.finish().success(), "serve exits cleanly");
 }
+
+#[test]
+fn sequence_audio_source_round_trips_through_the_server() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+    let set = call(
+        &mut serve,
+        2,
+        "sequence.audio_source",
+        Some(json!({"base_revision": revision, "id": 1, "source": "tracks"})),
+    );
+    let after = set["result"]["revision"].as_u64().expect("revision");
+    assert_eq!(after, revision + 1);
+    assert_eq!(set["result"]["sequence"]["audio_source"], "tracks");
+    let event = serve.read();
+    assert_eq!(event["method"], "project.changed");
+    let event = serve.read();
+    assert_eq!(event["method"], "sequence.changed");
+
+    let show = call(&mut serve, 3, "project.show", None);
+    assert_eq!(show["result"]["sequences"][0]["audio_source"], "tracks");
+    let list = call(&mut serve, 4, "sequence.list", None);
+    assert_eq!(list["result"]["sequences"][0]["audio_source"], "tracks");
+
+    // A stale CAS token is refused and changes nothing.
+    let stale = call(
+        &mut serve,
+        5,
+        "sequence.audio_source",
+        Some(json!({"base_revision": revision, "id": 1, "source": "mix"})),
+    );
+    assert_eq!(stale["error"]["code"], -32001);
+}

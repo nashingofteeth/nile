@@ -81,11 +81,21 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         proposal.plan.audio.is_none(),
         "an embedded-audio show gets no audio actions"
     );
+    assert!(
+        matches!(
+            &proposal.plan.sequence_plan,
+            IntentSequence::Derive {
+                audio_source: None,
+                ..
+            }
+        ),
+        "the embedded path keeps the source's audio mode"
+    );
     assert_eq!(
         intent.payload["candidate"]["words"][0]["text"],
         Value::String("second".into())
     );
-    assert_eq!(intent.payload["schema"], "clip.plan/6");
+    assert_eq!(intent.payload["schema"], "clip.plan/7");
     let intent_id = intent.id;
     drop(context);
 
@@ -263,6 +273,16 @@ fn the_mic_loop_composes_only_the_candidate_audio() {
     assert_eq!(part.timeline_start, Seconds::from_integer(0));
     assert_eq!(part.timeline_end, plan.candidate.end - plan.candidate.start);
     assert_eq!(audio.track, 1, "the mic track the import added");
+    assert!(
+        matches!(
+            &plan.sequence_plan,
+            IntentSequence::Derive {
+                audio_source: Some(nle_core::AudioSource::Tracks),
+                ..
+            }
+        ),
+        "a mic clip keeps camera scratch audio out of the mix"
+    );
     assert!(
         plan.actions.iter().any(|action| matches!(
             action,

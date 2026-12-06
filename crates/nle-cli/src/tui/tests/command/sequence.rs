@@ -637,3 +637,22 @@ fn sequence_fit_sets_and_derives() {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
 }
+
+#[test]
+fn sequence_audio_source_sets_tracks_only() {
+    let path = temp_project_path("sequence-audio-source");
+    asset_project().save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+
+    assert!(cmd(&mut app, "sequence audio-source 1 tracks").contains("audio source tracks"));
+    assert_eq!(
+        app.project.active_sequence().audio_source,
+        nle_core::AudioSource::Tracks
+    );
+    assert!(cmd(&mut app, "sequence ls").contains("sound tracks"));
+    let unknown = cmd(&mut app, "sequence audio-source 1 both");
+    assert!(unknown.contains("unknown audio source"), "{unknown}");
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}

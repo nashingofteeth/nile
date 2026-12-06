@@ -430,6 +430,7 @@ nile sequence derive --from 1 --name "Feed" --canvas 4x5 --fit cover --fps 24
 nile sequence regenerate 2               # refresh the copy from #1's timeline
 nile sequence regenerate 2 --force       # same, discarding the copy's edits
 nile sequence fit 2 contain               # stretch|contain|cover
+nile sequence audio-source 2 tracks       # mix (default) | tracks only
 nile sequence preset 2 preview            # its default export tier
 nile sequence use 2                       # edits, undo and export follow it
 nile sequence audio --normalize           # -16 LUFS / -1.5 dBTP on the mix

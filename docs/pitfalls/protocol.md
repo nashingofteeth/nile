@@ -9,7 +9,7 @@ client/server, no async runtime. `nile serve` implements `Handler` on a
 `hello`, `project.show`, `timeline.edl`, `action.preview`, `action.apply`,
 `undo`, `redo`, `history.list`, `sequence.list`, `sequence.use`, `sequence.add`,
 `sequence.derive`, `sequence.regenerate`, `sequence.audio`, `sequence.preset`,
-`sequence.fit`,
+`sequence.fit`, `sequence.audio_source`,
 `media.list`, `media.add`, `playhead.set`,
 `annotation.list`, `annotation.check`, `analysis.add`, `analysis.detect`,
 `analysis.audio`, `analysis.run`, `analysis.list`, `analysis.get`,
@@ -42,8 +42,8 @@ is `batch: <child> · <child>…`, so clients can identify it without parsing
 each child.
 
 `action.preview` returns the outcome fields plus `diff` and `warnings`.
-`settings_changed` covers the sequence's name, fps, video, audio post, fit
-and export preset.
+`settings_changed` covers the sequence's name, fps, video, audio post, fit,
+audio source and export preset.
 The diff shape is:
 
 ```text
@@ -124,7 +124,7 @@ unknown or invalid key is a typed refusal, never an ignored override.
 Additive, so `PROTOCOL_VERSION` stays 5.
 `sequence.regenerate {base_revision, id, force?}` refreshes a `Derived`
 sequence from its current source: the same CAS/save/events path as derive,
-without switching. It reapplies the spec's fps/video/fit/preset; the target's
+without switching. It reapplies the spec's fps/video/fit/preset and any audio-source pin; the target's
 playhead clamps to the new timeline (emitting `playhead` when the target is
 active and moved). `manual_edits > 0` refuses unless `force` is set; force
 discards the target's edits and resets its undo stack. Annotations become
@@ -147,7 +147,9 @@ the reply show the setting without a `project.show`. Additive, so
 `PROTOCOL_VERSION` stays at 5.
 
 Every `SequenceSummary` carries the current `fit`, so `sequence.list` and the
-reply show the framing without a `project.show`.
+reply show the framing without a `project.show`. It also carries
+`audio_source` (`mix` or `tracks`), so a client can see whether a video
+clip's embedded sound joins the mix.
 Every `SequenceSummary` also carries `origin` and `manual_edits`, so a remote
 client can show provenance and the regeneration gate exactly as the local
 CLI/TUI do (`from #N`, `N manual edit(s)`). `origin` is a summary enum, not the

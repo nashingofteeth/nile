@@ -304,6 +304,7 @@ fn the_cli_lists_reviews_and_applies_one_intent() {
         fit: None,
         fps: None,
         preset: None,
+        audio_source: None,
         force: false,
     });
     intent.actions = vec![Action::Split { track: 0, at: 1.0 }];

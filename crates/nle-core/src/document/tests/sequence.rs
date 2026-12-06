@@ -364,3 +364,31 @@ fn filling_the_sequence_settings_bumps_the_revision_once() {
         "an already-filled sequence is not rewritten"
     );
 }
+
+#[test]
+fn setting_an_audio_source_bumps_once_and_a_same_value_pin_does_not() {
+    let mut doc = document();
+    let id = doc
+        .derive_sequence(1, "Copy", None, None)
+        .expect("derive a sequence");
+    let revision = doc.revision();
+    let edits = doc.project.sequence(id).unwrap().manual_edits;
+    let desc = doc
+        .set_audio_source(id, crate::AudioSource::Tracks)
+        .expect("set audio source");
+    assert!(desc.contains("audio source tracks"), "{desc}");
+    assert_eq!(doc.revision(), revision + 1);
+    assert_eq!(doc.project.sequence(id).unwrap().manual_edits, edits + 1);
+    assert_eq!(doc.depth(), 0, "a settings write is not an undo entry");
+
+    // The same value pins the derive spec but is not a model change.
+    doc.set_audio_source(id, crate::AudioSource::Tracks)
+        .expect("same source");
+    assert_eq!(doc.revision(), revision + 1, "the pin did not bump");
+    assert_eq!(doc.project.sequence(id).unwrap().manual_edits, edits + 1);
+    let origin = &doc.project.sequence(id).unwrap().origin;
+    let crate::SequenceOrigin::Derived { spec, .. } = origin else {
+        panic!("the copy is derived");
+    };
+    assert_eq!(spec["audio_source"], "tracks");
+}

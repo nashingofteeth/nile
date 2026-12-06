@@ -189,6 +189,34 @@ impl Session {
         }
     }
 
+    /// Set where one sequence's sound comes from.
+    pub fn set_audio_source(
+        &mut self,
+        id: u32,
+        source: nle_core::AudioSource,
+    ) -> Result<String, SessionError> {
+        match &mut self.backend {
+            Backend::Direct { document, .. } => {
+                document.set_audio_source(id, source).map_err(Into::into)
+            }
+            Backend::Remote(remote) => {
+                let revision = remote.revision;
+                let reply = remote
+                    .call(|client| client.set_audio_source(revision, id, source))
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                remote
+                    .refresh()
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                Ok(format!(
+                    "sequence #{} {} audio source {}",
+                    reply.sequence.id,
+                    reply.sequence.name,
+                    reply.sequence.audio_source.label()
+                ))
+            }
+        }
+    }
+
     /// Set one sequence's fit.
     pub fn set_fit(&mut self, id: u32, fit: Fit) -> Result<String, SessionError> {
         match &mut self.backend {

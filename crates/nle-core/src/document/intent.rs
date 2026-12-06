@@ -8,6 +8,7 @@
 //! *can* be reversed while leaving the created sequence in place.
 
 use super::{BatchOutcome, Document, PreviewOutcome};
+use crate::AudioSource;
 use crate::action::{Action, Outcome, Register};
 use crate::annotation::AnnotationKind;
 use crate::edit::EditError;
@@ -170,9 +171,14 @@ impl Document {
                 canvas,
                 fit,
                 preset,
+                audio_source,
             } => {
                 let video = canvas.map(|canvas| canvas.size()).or_else(|| video.clone());
-                Ok(self.add_sequence_with_fit(name.clone(), *fps, video, *preset, *fit)?)
+                let id = self.add_sequence_with_fit(name.clone(), *fps, video, *preset, *fit)?;
+                if let Some(source) = audio_source {
+                    self.apply_audio_source(id, *source)?;
+                }
+                Ok(id)
             }
             IntentSequence::Derive {
                 from,
@@ -182,18 +188,24 @@ impl Document {
                 fit,
                 fps,
                 preset,
+                audio_source,
                 ..
             } => {
                 let video = canvas.map(|canvas| canvas.size()).or_else(|| video.clone());
-                Ok(self.derive_sequence_with_fit(
-                    *from,
-                    name.clone(),
-                    *fps,
-                    video,
-                    *preset,
-                    *fit,
-                )?)
+                let id =
+                    self.derive_sequence_with_fit(*from, name.clone(), *fps, video, *preset, *fit)?;
+                if let Some(source) = audio_source {
+                    self.apply_audio_source(id, *source)?;
+                }
+                Ok(id)
             }
         }
+    }
+
+    /// Set a plan's sound source. The project setter records a derive
+    /// override in the origin spec, so regeneration keeps it.
+    fn apply_audio_source(&mut self, id: u32, source: AudioSource) -> Result<(), EditError> {
+        self.project.set_audio_source(id, source)?;
+        Ok(())
     }
 }

@@ -6,7 +6,10 @@
 //! itself lives in `crate::timeline`.
 
 use super::id::{next_id, take_id};
-use super::{Fit, PROJECT_VERSION, Project, ProjectError, Sequence, SequenceOrigin, VideoSettings};
+use super::{
+    AudioSource, Fit, PROJECT_VERSION, Project, ProjectError, Sequence, SequenceOrigin,
+    VideoSettings,
+};
 use crate::annotation::{Annotation, AnnotationKind};
 use crate::jobs::ExportPreset;
 use crate::time::{Seconds, grid_time, parse_rate, secs_f64};
@@ -259,6 +262,7 @@ impl Project {
         sequence.video = video.or(source.video);
         sequence.timeline = source.timeline;
         sequence.audio = source.audio;
+        sequence.audio_source = source.audio_source;
         sequence.export_preset = preset.unwrap_or(source.export_preset);
         sequence.fit = fit.unwrap_or(source.fit);
         // Sequence::new already has manual_edits = 0 and playhead = 0: a
@@ -322,6 +326,7 @@ impl Project {
             video,
             preset,
             fit,
+            audio_source,
         } = derive_overrides(id, &spec)?;
         if fps.is_some_and(|fps| fps <= Seconds::from_integer(0)) {
             return Err(ProjectError::NonPositiveFps(id));
@@ -345,6 +350,7 @@ impl Project {
         target.audio = source.audio;
         target.export_preset = preset.unwrap_or(source.export_preset);
         target.fit = fit.unwrap_or(source.fit);
+        target.audio_source = audio_source.unwrap_or(source.audio_source);
         target.manual_edits = 0;
         target.playhead = target.playhead.min(target.last_frame());
         let name = target.name.clone();
@@ -402,6 +408,31 @@ impl Project {
             .ok_or(ProjectError::SequenceNotFound(id))?;
         let changed = sequence.fit != fit;
         sequence.fit = fit;
+        Ok(changed)
+    }
+
+    /// Set where a sequence's sound comes from. Returns `false` when it
+    /// already had that source, so a no-op cannot bump the revision; a
+    /// derived sequence still pins the value in its origin spec.
+    pub fn set_audio_source(&mut self, id: u32, source: AudioSource) -> Result<bool, ProjectError> {
+        let sequence = self
+            .sequence_mut(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?;
+        let changed = sequence.audio_source != source;
+        if let SequenceOrigin::Derived { spec, .. } = &mut sequence.origin {
+            // Regeneration reads the spec, so a front-end edit must be
+            // recorded there too, not just in the live field. Record it even
+            // when the value is unchanged: setting the inherited value is how
+            // a caller pins it against a later source change.
+            if !spec.is_object() {
+                return Err(ProjectError::SequenceSpec(
+                    id,
+                    "the spec is not a JSON object".to_string(),
+                ));
+            }
+            spec["audio_source"] = serde_json::json!(source.label());
+        }
+        sequence.audio_source = source;
         Ok(changed)
     }
 
@@ -468,6 +499,7 @@ struct DeriveOverrides {
     video: Option<VideoSettings>,
     preset: Option<ExportPreset>,
     fit: Option<Fit>,
+    audio_source: Option<AudioSource>,
 }
 
 /// Read a derive spec's explicit overrides.
@@ -483,7 +515,7 @@ fn derive_overrides(id: u32, spec: &serde_json::Value) -> Result<DeriveOverrides
     })?;
     // A key this code does not read is a typo or a newer file, not something
     // to ignore: ignoring `"presett"` would silently drop the caller's choice.
-    const KNOWN: [&str; 5] = ["kind", "fps", "video", "preset", "fit"];
+    const KNOWN: [&str; 6] = ["kind", "fps", "video", "preset", "fit", "audio_source"];
     if let Some(key) = spec.keys().find(|key| !KNOWN.contains(&key.as_str())) {
         return Err(ProjectError::SequenceSpec(
             id,
@@ -532,10 +564,18 @@ fn derive_overrides(id: u32, spec: &serde_json::Value) -> Result<DeriveOverrides
                 .map_err(|e| ProjectError::SequenceSpec(id, format!("invalid fit: {e}")))
         })
         .transpose()?;
+    let audio_source: Option<AudioSource> = spec
+        .get("audio_source")
+        .map(|value| {
+            serde_json::from_value(value.clone())
+                .map_err(|e| ProjectError::SequenceSpec(id, format!("invalid audio source: {e}")))
+        })
+        .transpose()?;
     Ok(DeriveOverrides {
         fps,
         video,
         preset,
         fit,
+        audio_source,
     })
 }

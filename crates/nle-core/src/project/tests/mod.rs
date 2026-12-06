@@ -121,6 +121,7 @@ fn provenance() -> Provenance {
 
 mod annotation;
 mod asset;
+mod audio_source;
 mod diff;
 mod group;
 mod id;

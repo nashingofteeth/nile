@@ -24,7 +24,7 @@ use crate::subjects::{Seats, Subjects, read_subjects, subjects_from_frames};
 use crate::visual::{PerCam, read_per_cam};
 
 /// The opaque payload schema carried by an intent.
-pub const PLAN_SCHEMA: &str = "clip.plan/6";
+pub const PLAN_SCHEMA: &str = "clip.plan/7";
 
 /// A complete, reviewable proposal before it becomes an intent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

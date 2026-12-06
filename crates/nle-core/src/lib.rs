@@ -71,8 +71,8 @@ pub use jobs::{
 pub use media::{RawFormat, RawProbe, RawStream};
 pub use otio::{OtioClip, OtioDoc, OtioError, OtioItem, OtioTrack};
 pub use project::{
-    Asset, AudioSettings, CanvasPreset, Fit, Project, ProjectDiff, ProjectError, Sequence,
-    SequenceDiff, SequenceOrigin, TrackDiff, VideoSettings,
+    Asset, AudioSettings, AudioSource, CanvasPreset, Fit, Project, ProjectDiff, ProjectError,
+    Sequence, SequenceDiff, SequenceOrigin, TrackDiff, VideoSettings,
 };
 pub use provenance::{Actor, Provenance};
 pub use report::{

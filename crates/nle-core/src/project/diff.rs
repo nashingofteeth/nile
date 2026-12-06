@@ -54,7 +54,8 @@ impl ProjectDiff {
 pub struct SequenceDiff {
     /// The sequence's id.
     pub id: u32,
-    /// Name, fps, video, audio, fit or export-preset settings changed.
+    /// Name, fps, video, audio, fit, audio-source or export-preset settings
+    /// changed.
     pub settings_changed: bool,
     /// 0-based indices of tracks added at the end.
     pub tracks_added: Vec<usize>,
@@ -98,6 +99,7 @@ impl Project {
                             || before.video != after.video
                             || before.audio != after.audio
                             || before.fit != after.fit
+                            || before.audio_source != after.audio_source
                             || before.export_preset != after.export_preset,
                         ..Default::default()
                     };

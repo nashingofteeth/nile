@@ -13,8 +13,8 @@ use nle_core::state;
 use nle_core::time::{parse_signed_time, parse_time};
 use nle_core::timeline::{Clip, Segment, TrackKind};
 use nle_core::{
-    Action, Document, Project, Seconds, TimeMap, VideoSettings, format_seconds, frame_of,
-    track_label,
+    Action, AudioSource, Document, Project, Seconds, TimeMap, VideoSettings, format_seconds,
+    frame_of, track_label,
 };
 use nle_ffmpeg::probe;
 

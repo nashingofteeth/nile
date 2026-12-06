@@ -6,7 +6,7 @@
 
 use nle_core::timeline::Segment;
 use nle_core::{
-    Action, Anchor, CanvasPreset, Clip, ClipPoint, Expectation, ExportPreset, Fit,
+    Action, Anchor, AudioSource, CanvasPreset, Clip, ClipPoint, Expectation, ExportPreset, Fit,
     IntentExpectation, IntentRange, IntentScope, IntentSequence, Project, Seconds, TrackKind,
     frame_of, frame_to_seconds_nearest, secs_f64,
 };
@@ -195,7 +195,7 @@ pub fn build_plan_with_angles(
 
     let label = truncate(&candidate.label(), 48);
     let name = format!("clip: {label}");
-    let sequence_plan = match source_sequence {
+    let mut sequence_plan = match source_sequence {
         Some(from) => IntentSequence::Derive {
             from,
             name,
@@ -204,6 +204,7 @@ pub fn build_plan_with_angles(
             fit: Some(Fit::Cover),
             fps: None,
             preset: Some(ExportPreset::Preview),
+            audio_source: None,
             force: false,
         },
         None => IntentSequence::Create {
@@ -213,6 +214,7 @@ pub fn build_plan_with_angles(
             canvas: Some(CanvasPreset::Portrait9x16),
             fit: Some(Fit::Cover),
             preset: Some(ExportPreset::Preview),
+            audio_source: None,
         },
     };
     // The derived sequence copies the source timeline, so the base-video
@@ -239,6 +241,15 @@ pub fn build_plan_with_angles(
         _ => (None, Vec::new()),
     };
     actions.extend(follower_actions);
+    if audio.is_some() {
+        // The clip has its own mic: keep camera scratch audio out of the mix.
+        match &mut sequence_plan {
+            IntentSequence::Create { audio_source, .. }
+            | IntentSequence::Derive { audio_source, .. } => {
+                *audio_source = Some(AudioSource::Tracks);
+            }
+        }
+    }
 
     let target_sequence = source_sequence.unwrap_or(0);
     let mut ranges: Vec<IntentRange> = spans

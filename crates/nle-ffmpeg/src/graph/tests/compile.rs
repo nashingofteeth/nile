@@ -175,6 +175,37 @@ fn single_track_graph_has_no_overlay_or_amix() {
 }
 
 #[test]
+fn tracks_only_drops_video_embedded_audio() {
+    let mut p = project_with_two_clips();
+    p.audio = nle_core::AudioSettings {
+        normalize: true,
+        ..Default::default()
+    };
+    let mix = compile_export(&p).unwrap().graph;
+    assert!(
+        mix.contains("loudnorm"),
+        "the mixed programme has material to normalize: {mix}"
+    );
+
+    p.audio_source = nle_core::AudioSource::Tracks;
+    let plan = compile_export(&p).unwrap();
+    let g = &plan.graph;
+    assert!(
+        !g.contains("[0:a]"),
+        "the video clip's embedded audio is not read: {g}"
+    );
+    assert!(!g.contains("[1:a]"), "{g}");
+    assert!(
+        g.contains("anullsrc=r=48000:cl=stereo"),
+        "the silent track is padded: {g}"
+    );
+    assert!(
+        !g.contains("loudnorm"),
+        "audio post has no material to normalize: {g}"
+    );
+}
+
+#[test]
 fn two_video_tracks_composite_with_overlay() {
     let p = project_with_two_video_tracks();
     let plan = compile_export(&p).unwrap();
@@ -329,5 +360,53 @@ fn fit_modes_map_layers_to_the_canvas() {
     assert!(
         g.contains("color=black@0.0"),
         "an overlay's contain pad must be transparent: {g}"
+    );
+}
+
+#[test]
+fn a_tracks_only_transition_does_not_read_camera_audio() {
+    let mut p = project_with_two_clips();
+    let a = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip {
+            id: 1,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        Segment::Transition(Transition {
+            id: 3,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(2),
+                src_out: Seconds::from_integer(3),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+            },
+        }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset: a,
+            asset_in: Seconds::from_integer(1),
+            asset_out: Seconds::from_integer(3),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+    ];
+    p.audio_source = nle_core::AudioSource::Tracks;
+    let g = compile_export(&p).unwrap().graph;
+    assert!(!g.contains("[0:a]"), "no camera audio in the blend: {g}");
+    assert!(
+        g.contains("acrossfade=d="),
+        "the silent sides still blend: {g}"
     );
 }

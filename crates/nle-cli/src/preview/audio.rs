@@ -126,6 +126,7 @@ pub(super) fn audio_hash_for(project: &Project, version: u64) -> u64 {
     project.audio.normalize.hash(&mut h);
     pair(&project.audio.fade_in).hash(&mut h);
     pair(&project.audio.fade_out).hash(&mut h);
+    project.audio_source.hash(&mut h);
     for track in &project.timeline.tracks {
         format!("{:?}", track.kind).hash(&mut h);
         track.muted.hash(&mut h);

@@ -5,7 +5,7 @@ M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
 complete; structural pass complete** (module trees, docs lint, line budget,
 per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
-(project v24 / history v28), keyed-crop fit (report v2), the history log,
+(project v25 / history v28), keyed-crop fit (report v2), the history log,
 derived-sequence regeneration, ATEM switcher-log import, protocol analysis
 methods, external analysis products, `nile frames` evidence and optional
 crop-keyframe easing shipped.** **Expert foundation: manifests/capability
@@ -54,14 +54,14 @@ reads that transcript and the turns directly.
 The optional QA harnesses replay checked-in fixtures instead of executing the
 reference JS. Plans clear every non-base track and compose the candidate's
 show-clock mic window at zero, recorded in the plan payload and delivery
-report; a show without a separate audio track keeps the embedded-audio path.
+report; a mic plan also sets the derived sequence to `audio_source=tracks`,
+so camera scratch audio stays out. A show without a separate audio track
+inherits `mix` and keeps the embedded-audio path.
 **Remaining:** the local Ollama transport; batch `assemble` is
 blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
 vertical reframing is not ported (the crop stays full-height); the media
 probes behind `verify`/`audit` (crop stability, duplicates, pumping,
-rendered-vs-source) stay external; when camera media carries its own audio,
-the derived clip still mixes it with the separate mic (the sequence-level
-audio-source switch is the next export slice); transcribe still needs
+rendered-vs-source) stay external; transcribe still needs
 `--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
 needs richer `luma3`/`vivid`/`subject` rows and `--crop-analysis`; real-media
 parity harnesses are opt-in; course `init`/`transcribe` are inputs and
@@ -109,7 +109,7 @@ nile (process)                       mpv window (child)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v24, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v25, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
@@ -761,8 +761,8 @@ shared by the TUI and agents — with no clipgen code present.
   cache-backed numbered PPM stills plus a JSON manifest (exact times, indices,
   geometry, source signature), capped at 1000 frames / 256 MiB (the sampler ceiling) and refused
   before sampling; no wire method, no new image dependency.
-  Project v24/history v28 (v24 adds optional crop-keyframe
-  easing). ML stays out of process and out of the Rust dependency graph.
+  Project v25/history v28 (v25 adds the per-sequence audio source). ML stays
+  out of process and out of the Rust dependency graph.
 
 ### 7. Toolkit hooks (after the core)
 

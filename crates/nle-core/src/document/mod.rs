@@ -282,6 +282,31 @@ impl Document {
         Ok(format!("sequence #{id} {name} fit {}", fit.label()))
     }
 
+    /// Set where a sequence's sound comes from. A settings write like
+    /// `set_export_preset` (revision bump, `manual_edits`, no undo entry). A
+    /// same-value set on a derived sequence still pins its regenerate spec,
+    /// but does not bump the revision or manual-edit count.
+    pub fn set_audio_source(
+        &mut self,
+        id: u32,
+        source: crate::AudioSource,
+    ) -> Result<String, ProjectError> {
+        let name = self
+            .project
+            .sequence(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?
+            .name
+            .clone();
+        if self.project.set_audio_source(id, source)? {
+            self.project.bump_manual_edits_on(id);
+            self.project.bump_revision();
+        }
+        Ok(format!(
+            "sequence #{id} {name} audio source {}",
+            source.label()
+        ))
+    }
+
     /// Set a sequence's default export tier. A settings write like
     /// `add_sequence` (revision bump, `manual_edits`, no undo entry); a no-op
     /// changes nothing.

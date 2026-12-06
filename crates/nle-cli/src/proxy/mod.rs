@@ -57,7 +57,9 @@ pub enum ProxyError {
 /// - a clip whose picture **size** differs from the sequence's. The export
 ///   scales every clip to the sequence geometry (`scale=w:h,setsar=1`), while
 ///   mpv re-frames a raw file to *its* aspect (bars) — and the transition
-///   beside such a clip *is* scaled, so the framing would jump at the seam.
+///   beside such a clip *is* scaled, so the framing would jump at the seam;
+/// - a video clip whose embedded sound the sequence silences
+///   (`audio_source = tracks`). `edl://` would play that sound.
 pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
     match seg {
         Segment::Clip(c) => {
@@ -65,10 +67,27 @@ pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
                 || c.speed != Seconds::from_integer(1)
                 || project.fit != nle_core::Fit::Stretch
                 || off_geometry(project, c.asset)
+                || silenced_embedded_audio(project, c)
         }
         Segment::Transition(_) => true,
         Segment::Gap(_) => false,
     }
+}
+
+/// A tracks-only sequence drops a video clip's embedded sound; the monitor
+/// must render it rather than let `edl://` play the camera audio.
+fn silenced_embedded_audio(project: &Project, clip: &nle_core::Clip) -> bool {
+    project.audio_source == nle_core::AudioSource::Tracks
+        && project
+            .timeline
+            .tracks
+            .iter()
+            .filter(|track| track.kind == nle_core::TrackKind::Video)
+            .flat_map(|track| track.segments.iter())
+            .any(|segment| matches!(segment, Segment::Clip(c) if c.id == clip.id))
+        && project
+            .asset(clip.asset)
+            .is_some_and(|asset| asset.probe.has_audio())
 }
 
 /// Whether the asset's picture size differs from the sequence's, so `edl://`

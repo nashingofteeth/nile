@@ -28,6 +28,9 @@ pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u6
     project.audio.hash(&mut hasher);
     // …and the sequence fit, which changes the clip's scale/pad/crop.
     project.fit.hash(&mut hasher);
+    // …and the sound source, which decides whether a video clip's audio is
+    // rendered or replaced with silence.
+    project.audio_source.hash(&mut hasher);
     let mut assets: Vec<u32> = Vec::new();
     match seg {
         Segment::Clip(c) => assets.push(c.asset),
@@ -86,8 +89,8 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
 
 /// The cache key for a composite span: every sliced track (kinds, effects,
 /// transitions, speeds), the output geometry and rate, the sequence's audio
-/// post, and each asset the slice reads (path + mtime, so replacing a file
-/// invalidates).
+/// post and sound source, and each asset the slice reads (path + mtime, so
+/// replacing a file invalidates).
 pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> u64 {
     let mut hasher = DefaultHasher::new();
     RENDER_VERSION.hash(&mut hasher);
@@ -99,9 +102,11 @@ pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> 
     w.hash(&mut hasher);
     h.hash(&mut hasher);
     project.fps.hash(&mut hasher);
-    // The composite is the export graph too: fit and audio post included.
+    // The composite is the export graph too: fit, audio post and the sound
+    // source included.
     project.fit.hash(&mut hasher);
     project.audio.hash(&mut hasher);
+    project.audio_source.hash(&mut hasher);
     for track in tracks {
         for seg in &track.segments {
             hash_lut_files(seg, &mut hasher);

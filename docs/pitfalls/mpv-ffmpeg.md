@@ -70,6 +70,10 @@ just no longer drags the audio clock with it.
 
 ## Sequence audio post
 
+- **Audio source is per sequence.** `audio_source = tracks` drops a video
+  clip's embedded sound from the mix and disables the classic concat path; a
+  mic clip sets it so camera scratch audio does not join the programme.
+  `mix` keeps the historical behaviour.
 - **Settings belong to the sequence, the chain to the final mix.**
   `AudioSettings { normalize, fade_in, fade_out }` is applied once after the
   final `concat`/`amix`, so it shapes the programme, not each clip. The

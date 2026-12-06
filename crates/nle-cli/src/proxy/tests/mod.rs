@@ -561,6 +561,14 @@ fn span_hash_includes_audio_post_settings() {
     let mut fit = p.clone();
     fit.fit = nle_core::Fit::Contain;
     assert_ne!(span(&fit), plain, "fit is part of the key");
+
+    let mut tracks_only = p.clone();
+    tracks_only.audio_source = nle_core::AudioSource::Tracks;
+    assert_ne!(
+        span(&tracks_only),
+        plain,
+        "the sound source is part of the span key"
+    );
 }
 
 /// Write a cache entry of `len` bytes and stamp it `age` before `now`.
@@ -684,4 +692,60 @@ fn entry_names_are_narrow() {
     ] {
         assert!(!is_entry_name(no), "{no}");
     }
+}
+
+#[test]
+fn a_tracks_only_video_clip_with_audio_needs_a_proxy() {
+    let mut p = Project::new();
+    let (asset, _) = p
+        .add_asset(
+            "cam.mp4".into(),
+            nle_core::RawProbe {
+                streams: vec![
+                    nle_core::RawStream {
+                        index: 0,
+                        codec_type: Some("video".into()),
+                        width: Some(320),
+                        height: Some(240),
+                        ..Default::default()
+                    },
+                    nle_core::RawStream {
+                        index: 1,
+                        codec_type: Some("audio".into()),
+                        sample_rate: Some("48000".into()),
+                        channels: Some(2),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+        )
+        .expect("asset");
+    let video = Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ));
+    p.timeline.video_track_mut().unwrap().segments = vec![video.clone()];
+    assert!(!needs_proxy(&p, &video), "mix plays the source as-is");
+
+    p.audio_source = nle_core::AudioSource::Tracks;
+    assert!(
+        needs_proxy(&p, &video),
+        "edl would play the embedded camera audio the export silences"
+    );
+
+    let audio = p.timeline.add_track(TrackKind::Audio);
+    let mic = Segment::Clip(Clip::new(
+        2,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ));
+    p.timeline.tracks[audio].segments = vec![mic.clone()];
+    assert!(
+        !needs_proxy(&p, &mic),
+        "an audio track still plays directly"
+    );
 }
