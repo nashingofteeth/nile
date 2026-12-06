@@ -12,6 +12,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 
@@ -281,41 +282,73 @@ fn tile_row(
     Ok(out)
 }
 
-/// Write the sheet, converting a PPM intermediate for other extensions.
+/// Write the sheet through a sibling temp and one rename.
+///
+/// Writing the target directly would follow a symlink (or write through a
+/// hard link) the caller did not intend; a rename replaces the directory
+/// entry, so the outside inode is untouched. For other extensions the PPM
+/// intermediate is converted at a temp path with the target's own extension,
+/// then renamed in.
 fn write_image(out: &Path, ppm: &[u8]) -> Result<()> {
     if let Some(parent) = out.parent()
         && !parent.as_os_str().is_empty()
     {
         fs::create_dir_all(parent)?;
     }
-    let ppm_path = if out
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("ppm"))
-    {
-        out.to_path_buf()
-    } else {
-        out.with_extension("ppm.tmp")
+    let file_name = out
+        .file_name()
+        .with_context(|| format!("{} names no image file", out.display()))?;
+    let temp = temp_path(out, file_name);
+    let work = || -> Result<()> {
+        if out
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ppm"))
+        {
+            fs::write(&temp, ppm).with_context(|| format!("writing {}", temp.display()))?;
+        } else {
+            let intermediate = temp.with_extension("ppm");
+            fs::write(&intermediate, ppm)
+                .with_context(|| format!("writing {}", intermediate.display()))?;
+            let output = Command::new("ffmpeg")
+                .args(["-nostdin", "-v", "error", "-y", "-i"])
+                .arg(nle_ffmpeg::local_path_arg(&intermediate))
+                .args(["-frames:v", "1", "--"])
+                .arg(nle_ffmpeg::local_path_arg(&temp))
+                .output();
+            let _ = fs::remove_file(&intermediate);
+            let output = output.with_context(|| format!("converting {}", out.display()))?;
+            if !output.status.success() {
+                bail!(
+                    "ffmpeg convert: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
+        }
+        fs::rename(&temp, out)
+            .with_context(|| format!("replacing {} with {}", out.display(), temp.display()))?;
+        Ok(())
     };
-    fs::write(&ppm_path, ppm).with_context(|| format!("writing {}", ppm_path.display()))?;
-    if ppm_path == out {
-        return Ok(());
+    let result = work();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+        let _ = fs::remove_file(temp.with_extension("ppm"));
     }
-    let output = Command::new("ffmpeg")
-        .args(["-nostdin", "-v", "error", "-y", "-i"])
-        .arg(nle_ffmpeg::local_path_arg(&ppm_path))
-        .args(["-frames:v", "1", "--"])
-        .arg(nle_ffmpeg::local_path_arg(out))
-        .output();
-    // Remove the intermediate even when the spawn itself fails.
-    let _ = fs::remove_file(&ppm_path);
-    let output = output.with_context(|| format!("converting {}", out.display()))?;
-    if !output.status.success() {
-        bail!(
-            "ffmpeg convert: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+    result
+}
+
+/// A unique temp beside `out`, keeping the target's extension so ffmpeg
+/// infers the right encoder (`sheet.jpg` → `.<pid>.<n>.tmp.jpg`).
+fn temp_path(out: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let hit = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let mut name = std::ffi::OsString::from(".");
+    name.push(file_name);
+    name.push(format!(".{}.{hit}.tmp", std::process::id()));
+    if let Some(extension) = out.extension() {
+        name.push(".");
+        name.push(extension);
     }
-    Ok(())
+    out.with_file_name(name)
 }
 
 /// `nile sheet …`.
@@ -570,5 +603,44 @@ mod tests {
         assert_eq!(image_bytes(u32::MAX, u32::MAX, u32::MAX, 4), None);
         assert!(image_bytes(70_000, 70_000, 10, 1).is_some());
         assert!(image_bytes(70_000, 70_000, 10, 1).is_some_and(|bytes| bytes > MAX_SHEET_BYTES));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn writing_a_sheet_replaces_a_symlink_instead_of_its_target() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let outside = dir.path().join("outside.bin");
+        std::fs::write(&outside, b"keep").expect("outside");
+        let out = dir.path().join("sheet.ppm");
+        symlink(&outside, &out).expect("symlink");
+        let ppm = b"P6\n1 1\n255\nabc";
+
+        write_image(&out, ppm).expect("write");
+
+        assert_eq!(std::fs::read(&outside).expect("outside"), b"keep");
+        assert!(
+            !std::fs::symlink_metadata(&out)
+                .expect("out")
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read(&out).expect("out"), ppm);
+    }
+
+    #[test]
+    fn writing_a_sheet_breaks_a_hard_link() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let outside = dir.path().join("outside.bin");
+        std::fs::write(&outside, b"keep").expect("outside");
+        let out = dir.path().join("sheet.ppm");
+        std::fs::hard_link(&outside, &out).expect("hard link");
+        let ppm = b"P6\n1 1\n255\nabc";
+
+        write_image(&out, ppm).expect("write");
+
+        assert_eq!(std::fs::read(&outside).expect("outside"), b"keep");
+        assert_eq!(std::fs::read(&out).expect("out"), ppm);
     }
 }

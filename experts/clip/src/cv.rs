@@ -20,10 +20,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nle_core::{ArtifactRef, Asset, Project, Seconds, secs_f64};
-use nle_expert_kit::ExpertContext;
+use nle_expert_kit::{ExpertContext, ensure_dir_inside};
 use serde::Serialize;
 
 use crate::error::Error;
+use crate::frames::frames_from_bytes;
 
 /// Everything `clipgen cv` needs, already parsed and resolved by the caller.
 #[derive(Debug, Clone)]
@@ -158,13 +159,6 @@ pub fn cv(context: &mut ExpertContext, request: &CvRequest) -> Result<CvReport, 
             path: request.script.clone(),
         });
     }
-    relative_output(&request.out)?;
-    if let Some(sheet) = &request.sheet {
-        relative_output(sheet)?;
-    }
-    if let Some(dir) = &request.frames_dir {
-        relative_output(dir)?;
-    }
 
     let asset_path = asset_path(context.project_root(), asset);
     if !asset_path.is_file() {
@@ -172,27 +166,31 @@ pub fn cv(context: &mut ExpertContext, request: &CvRequest) -> Result<CvReport, 
     }
 
     let workspace = context.artifacts().root().to_path_buf();
+    let out_target = workspace_file(&workspace, &request.out)?;
+    let sheet_target = match &request.sheet {
+        Some(sheet) => Some(workspace_file(&workspace, sheet)?),
+        None => None,
+    };
+    if sheet_target.as_ref() == Some(&out_target) {
+        return Err(Error::Invalid(
+            "--sheet must not be the same path as --out".into(),
+        ));
+    }
     let keep = request.keep_frames || request.frames_dir.is_some();
     let (frames_dir, kept_name) = match (&request.frames_dir, request.keep_frames) {
         (Some(dir), _) => (
-            workspace.join(dir),
+            workspace_dir(&workspace, dir)?,
             Some(dir.to_string_lossy().into_owned()),
         ),
         (None, true) => {
             let dir = PathBuf::from("cv/frames");
             (
-                workspace.join(&dir),
+                workspace_dir(&workspace, &dir)?,
                 Some(dir.to_string_lossy().into_owned()),
             )
         }
-        (None, false) => (scratch_dir(&workspace), None),
+        (None, false) => (scratch_dir(&workspace)?, None),
     };
-    if let Some(name) = &kept_name {
-        std::fs::create_dir_all(workspace.join(name)).map_err(|error| Error::Io {
-            path: workspace.join(name),
-            detail: error.to_string(),
-        })?;
-    }
 
     // Every exit path cleans the scratch stills unless the caller kept them.
     let outcome = run_window(
@@ -203,7 +201,8 @@ pub fn cv(context: &mut ExpertContext, request: &CvRequest) -> Result<CvReport, 
         start,
         duration,
         &frames_dir,
-        &workspace,
+        &out_target,
+        sheet_target.as_deref(),
         kept_name,
     );
     if !keep {
@@ -221,7 +220,8 @@ fn run_window(
     start: Seconds,
     duration: Seconds,
     frames_dir: &Path,
-    workspace: &Path,
+    out_target: &Path,
+    sheet_target: Option<&Path>,
     kept_name: Option<String>,
 ) -> Result<CvReport, Error> {
     // 1. nile writes the PPMs and the manifest `visual_cv.py` reads for `t`.
@@ -287,33 +287,25 @@ fn run_window(
     if !faces_available && !request.allow_no_faces {
         return Err(Error::NoFaceDetector);
     }
-    let has_rows = value
-        .get("frames")
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|rows| !rows.is_empty());
-    if !has_rows {
-        return Err(Error::EmptyCvFrames);
-    }
 
-    // 3. Write through the store, then re-read with the planner's own reader:
-    // the contract is "the file plan accepts", not "the sidecar returned JSON".
+    // 3. Validate the serialized rows *before* writing: the contract is "the
+    // file plan accepts", and a bad sidecar must not replace a good artifact.
     let bytes = serde_json::to_vec(&value)
         .map_err(|error| Error::CvJson(format!("serializing the sidecar output: {error}")))?;
+    let rows: usize = frames_from_bytes(&bytes, out_target)?
+        .values()
+        .map(Vec::len)
+        .sum();
+    if rows == 0 {
+        return Err(Error::EmptyCvFrames);
+    }
     let artifact = context.artifacts().put("cv frames", &request.out, &bytes)?;
-    let written = workspace.join(&request.out);
-    let rows = match crate::read_frames(&written) {
-        Ok(frames) => frames.values().map(Vec::len).sum(),
-        Err(error) => {
-            let _ = std::fs::remove_file(&written);
-            return Err(error);
-        }
-    };
 
     // 4. The optional sheet is nile's job too, with an explicit one-asset row
-    // so it works without `CAM n` groups.
-    let sheet = match &request.sheet {
-        Some(sheet) => {
-            let image = workspace.join(sheet);
+    // so it works without `CAM n` groups. `sheet_target` is already the
+    // canonical parent's child and refused a symlink.
+    let sheet = match (sheet_target, &request.sheet) {
+        (Some(image), Some(sheet)) => {
             let row = format!("{}={}", request.cam, asset_path.display());
             let mut command = Command::new(&request.nile);
             command
@@ -330,23 +322,25 @@ fn run_window(
                 .arg("--width")
                 .arg("320")
                 .arg("--out")
-                .arg(&image);
+                .arg(image);
             run_tool(command, request.timeout)?;
-            let bytes = std::fs::metadata(&image)
+            let bytes = std::fs::metadata(image)
                 .map_err(|error| Error::Io {
-                    path: image.clone(),
+                    path: image.to_path_buf(),
                     detail: error.to_string(),
                 })?
                 .len();
             if bytes == 0 {
-                return Err(Error::MissingSheet { path: image });
+                return Err(Error::MissingSheet {
+                    path: image.to_path_buf(),
+                });
             }
             Some(CvSheet {
                 path: sheet.to_string_lossy().into_owned(),
                 bytes,
             })
         }
-        None => None,
+        _ => None,
     };
 
     let name = asset
@@ -419,9 +413,7 @@ pub fn window(
     Ok((start, duration))
 }
 
-/// Refuse a path that would leave the expert workspace. The artifact store
-/// repeats this check for the JSON; the sheet and kept frames go through nile
-/// directly, so they need it here.
+/// Refuse a path that would leave the expert workspace lexically.
 fn relative_output(path: &Path) -> Result<(), Error> {
     if path.as_os_str().is_empty()
         || path.is_absolute()
@@ -434,6 +426,55 @@ fn relative_output(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Resolve a workspace-relative file, creating its parent only inside the
+/// workspace and refusing a final symlink. `--sheet` is handed to `nile`
+/// directly, so this is the check that stops a pre-existing symlink from
+/// redirecting the write.
+fn workspace_file(workspace: &Path, path: &Path) -> Result<PathBuf, Error> {
+    relative_output(path)?;
+    let full = workspace.join(path);
+    let parent = full
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(workspace);
+    let parent = ensure_dir_inside(workspace, parent)?;
+    let name = full
+        .file_name()
+        .ok_or_else(|| Error::Invalid(format!("{} names no file", path.display())))?;
+    let target = parent.join(name);
+    if let Ok(metadata) = std::fs::symlink_metadata(&target) {
+        if metadata.file_type().is_symlink() {
+            return Err(Error::OutsideWorkspace(path.to_path_buf()));
+        }
+        if metadata.is_dir() {
+            return Err(Error::Io {
+                path: target,
+                detail: "is a directory".into(),
+            });
+        }
+    }
+    Ok(target)
+}
+
+/// Resolve a workspace-relative directory, refusing a final symlink before
+/// `create_dir_all` could follow it outside.
+fn workspace_dir(workspace: &Path, path: &Path) -> Result<PathBuf, Error> {
+    relative_output(path)?;
+    let full = workspace.join(path);
+    if let Ok(metadata) = std::fs::symlink_metadata(&full) {
+        if metadata.file_type().is_symlink() {
+            return Err(Error::OutsideWorkspace(path.to_path_buf()));
+        }
+        if !metadata.is_dir() {
+            return Err(Error::Io {
+                path: full,
+                detail: "is not a directory".into(),
+            });
+        }
+    }
+    Ok(ensure_dir_inside(workspace, &full)?)
+}
+
 fn asset_path(project_root: &Path, asset: &Asset) -> PathBuf {
     if asset.path.is_absolute() {
         asset.path.clone()
@@ -443,11 +484,27 @@ fn asset_path(project_root: &Path, asset: &Asset) -> PathBuf {
 }
 
 /// A unique scratch directory inside the workspace (never `/tmp`: state lives
-/// with the project, and cleanup is explicit).
-fn scratch_dir(workspace: &Path) -> PathBuf {
+/// with the project, and cleanup is explicit). `create_dir` refuses a
+/// pre-existing symlink instead of writing through it.
+fn scratch_dir(workspace: &Path) -> Result<PathBuf, Error> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let hit = COUNTER.fetch_add(1, Ordering::Relaxed);
-    workspace.join(format!(".cv-{}-{hit}", std::process::id()))
+    for _ in 0..16 {
+        let hit = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = workspace.join(format!(".cv-{}-{hit}", std::process::id()));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(Error::Io {
+                    path: dir,
+                    detail: error.to_string(),
+                });
+            }
+        }
+    }
+    Err(Error::Invalid(
+        "could not create a unique scratch frame directory".into(),
+    ))
 }
 
 /// Exact rational spelling for a report field.
@@ -512,15 +569,10 @@ fn run_tool(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Error> {
         }
         thread::sleep(Duration::from_millis(25));
     };
-    let receive = |rx: &mpsc::Receiver<Vec<u8>>| {
-        deadline
-            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
-            .map_or_else(|| rx.recv().ok(), |wait| rx.recv_timeout(wait).ok())
-            .unwrap_or_default()
-    };
-    let stdout = receive(&out_rx);
-    let stderr = receive(&err_rx);
     if !status.success() {
+        // The exit status is the useful failure; a timed-out stderr reader
+        // must not hide it.
+        let stderr = receive(&err_rx, deadline, timeout, &program).unwrap_or_default();
         let detail = String::from_utf8_lossy(&stderr).trim().to_string();
         return Err(Error::ToolFailed {
             program,
@@ -532,7 +584,30 @@ fn run_tool(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Error> {
             },
         });
     }
-    Ok(stdout)
+    // A successful child can still leave a grandchild holding stdout. Wait for
+    // the reader under the same deadline; an empty `Ok` would look like "the
+    // sidecar returned nothing" instead of naming the hung pipe.
+    receive(&out_rx, deadline, timeout, &program)
+}
+
+fn receive(
+    rx: &mpsc::Receiver<Vec<u8>>,
+    deadline: Option<Instant>,
+    timeout: Duration,
+    program: &str,
+) -> Result<Vec<u8>, Error> {
+    match deadline {
+        Some(deadline) => rx
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| Error::ProcessTimeout {
+                program: program.to_string(),
+                timeout,
+            }),
+        None => rx.recv().map_err(|_| Error::ToolStart {
+            program: program.to_string(),
+            detail: "the output reader stopped early".into(),
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -620,5 +695,20 @@ mod tests {
         for bad in ["/tmp/frames.json", "../frames.json", ""] {
             assert!(relative_output(Path::new(bad)).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_grandchild_holding_stdout_hits_the_deadline() {
+        let mut command = Command::new("sh");
+        command.arg("-c").arg("sleep 5 & exit 0");
+        let start = Instant::now();
+        let error = run_tool(command, Duration::from_millis(100))
+            .expect_err("the grandchild still holds the pipe");
+        assert!(matches!(error, Error::ProcessTimeout { .. }), "{error:?}");
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "a successful child's grandchild must not extend the deadline"
+        );
     }
 }
