@@ -66,3 +66,12 @@ fn project_diff_reports_fit() {
     );
     assert!(diff.sequences[0].tracks.is_empty());
 }
+
+#[test]
+fn project_diff_reports_the_audio_source() {
+    let before = sample_project();
+    let mut after = before.clone();
+    after.audio_source = AudioSource::Tracks;
+    let diff = before.diff(&after);
+    assert!(diff.sequences[0].settings_changed);
+}

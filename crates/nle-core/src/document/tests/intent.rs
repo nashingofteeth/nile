@@ -212,3 +212,24 @@ fn a_derived_audio_source_survives_regeneration() {
         "the derive spec keeps the source override"
     );
 }
+
+#[test]
+fn a_create_plan_applies_its_audio_source() {
+    let plan = IntentSequence::Create {
+        name: "Tracks".into(),
+        fps: Some(Seconds::from_integer(30)),
+        video: None,
+        canvas: None,
+        fit: None,
+        preset: None,
+        audio_source: Some(AudioSource::Tracks),
+    };
+    let mut doc = document();
+    let mut register = None;
+    doc.apply_intent(Some(&plan), 0, &[], &[], 0.0, &mut register)
+        .expect("plan only");
+    assert_eq!(
+        doc.project.active_sequence().audio_source,
+        AudioSource::Tracks
+    );
+}

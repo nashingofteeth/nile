@@ -137,9 +137,8 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             Ok(())
         }
         SequenceCmd::AudioSource { id, source } => {
-            let source: AudioSource = source.parse().map_err(anyhow::Error::msg)?;
             let mut doc = Document::new(Project::load(project_path)?);
-            let desc = doc.set_audio_source(*id, source)?;
+            let desc = doc.set_audio_source(*id, *source)?;
             doc.save(project_path)?;
             say!("✓ {desc}");
             Ok(())

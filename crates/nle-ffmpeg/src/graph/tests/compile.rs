@@ -177,6 +177,16 @@ fn single_track_graph_has_no_overlay_or_amix() {
 #[test]
 fn tracks_only_drops_video_embedded_audio() {
     let mut p = project_with_two_clips();
+    p.audio = nle_core::AudioSettings {
+        normalize: true,
+        ..Default::default()
+    };
+    let mix = compile_export(&p).unwrap().graph;
+    assert!(
+        mix.contains("loudnorm"),
+        "the mixed programme has material to normalize: {mix}"
+    );
+
     p.audio_source = nle_core::AudioSource::Tracks;
     let plan = compile_export(&p).unwrap();
     let g = &plan.graph;

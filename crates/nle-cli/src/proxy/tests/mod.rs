@@ -561,6 +561,14 @@ fn span_hash_includes_audio_post_settings() {
     let mut fit = p.clone();
     fit.fit = nle_core::Fit::Contain;
     assert_ne!(span(&fit), plain, "fit is part of the key");
+
+    let mut tracks_only = p.clone();
+    tracks_only.audio_source = nle_core::AudioSource::Tracks;
+    assert_ne!(
+        span(&tracks_only),
+        plain,
+        "the sound source is part of the span key"
+    );
 }
 
 /// Write a cache entry of `len` bytes and stamp it `age` before `now`.

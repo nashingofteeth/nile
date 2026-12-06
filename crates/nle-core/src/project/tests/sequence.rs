@@ -852,3 +852,16 @@ fn a_missing_audio_source_reads_as_mix() {
     let back: Project = serde_json::from_value(value).expect("a sequence without the field");
     assert_eq!(back.active_sequence().audio_source, AudioSource::Mix);
 }
+
+#[test]
+fn set_audio_source_on_a_derived_sequence_survives_forced_regeneration() {
+    let mut p = sample_project();
+    let id = p.derive_sequence(1, "Copy", None, None).expect("derive");
+    assert!(p.set_audio_source(id, AudioSource::Tracks).unwrap());
+    p.regenerate_sequence(id, true).expect("regenerate");
+    assert_eq!(
+        p.sequence(id).unwrap().audio_source,
+        AudioSource::Tracks,
+        "the front-end setter records the derive override"
+    );
+}

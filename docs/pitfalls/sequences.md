@@ -123,12 +123,13 @@ by `edl://`, so the monitor proxies it; the proxy hash includes the fit.
 - TUI: `:sequence ls`, `:sequence N`/`:sequence use N`, `:sequence add NAME
   [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset TIER]`,
   `:sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F]
-  [--fps RATE] [--preset TIER]`, `:sequence fit ID FIT`, `:sequence preset
-  ID TIER`, `:sequence regenerate ID [--force]`. Switching resets the active
+  [--fps RATE] [--preset TIER]`, `:sequence fit ID FIT`, `:sequence
+  audio-source ID mix|tracks`, `:sequence preset ID TIER`, `:sequence
+  regenerate ID [--force]`. Switching resets the active
   track (tracks are per sequence),
   adopts the target's stored playhead, saves the project, and rebuilds the
   monitor.
-- CLI: `nile sequence ls|add|use|derive|preset|regenerate|audio`; `--sequence N` on
+- CLI: `nile sequence ls|add|use|derive|preset|regenerate|audio|audio-source`; `--sequence N` on
   `show`, `edl` and `export` reads/renders that timeline without changing the
   stored active one.
   `show --json` always prints the whole project, so it refuses `--sequence`

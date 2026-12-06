@@ -13,7 +13,6 @@ use crate::action::{Action, Outcome, Register};
 use crate::annotation::AnnotationKind;
 use crate::edit::EditError;
 use crate::intent::{IntentExpectation, IntentSequence};
-use crate::project::SequenceOrigin;
 use crate::time::frame_of;
 
 impl Document {
@@ -177,7 +176,7 @@ impl Document {
                 let video = canvas.map(|canvas| canvas.size()).or_else(|| video.clone());
                 let id = self.add_sequence_with_fit(name.clone(), *fps, video, *preset, *fit)?;
                 if let Some(source) = audio_source {
-                    self.apply_audio_source(id, *source, false);
+                    self.apply_audio_source(id, *source);
                 }
                 Ok(id)
             }
@@ -196,25 +195,16 @@ impl Document {
                 let id =
                     self.derive_sequence_with_fit(*from, name.clone(), *fps, video, *preset, *fit)?;
                 if let Some(source) = audio_source {
-                    self.apply_audio_source(id, *source, true);
+                    self.apply_audio_source(id, *source);
                 }
                 Ok(id)
             }
         }
     }
 
-    /// Set a plan's sound source; a derive also records it in the origin spec
-    /// so regeneration keeps the override instead of resetting to the source.
-    fn apply_audio_source(&mut self, id: u32, source: AudioSource, record: bool) {
-        let Some(sequence) = self.project.sequence_mut(id) else {
-            return;
-        };
-        sequence.audio_source = source;
-        if !record {
-            return;
-        }
-        if let SequenceOrigin::Derived { spec, .. } = &mut sequence.origin {
-            spec["audio_source"] = serde_json::json!(source.label());
-        }
+    /// Set a plan's sound source. The project setter records a derive
+    /// override in the origin spec, so regeneration keeps it.
+    fn apply_audio_source(&mut self, id: u32, source: AudioSource) {
+        let _ = self.project.set_audio_source(id, source);
     }
 }

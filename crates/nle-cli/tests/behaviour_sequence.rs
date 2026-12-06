@@ -591,9 +591,14 @@ fn sequence_audio_source_sets_and_validates() {
     assert!(s.ok(&["sequence", "ls"]).contains("sound tracks"));
 
     let refused = s.run(&["sequence", "audio-source", "1", "both"]);
-    assert!(!refused.status.success());
+    assert_eq!(
+        refused.status.code(),
+        Some(2),
+        "clap parses the source like fit: {}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains("unknown audio source"),
+        String::from_utf8_lossy(&refused.stderr).contains("invalid value"),
         "{}",
         String::from_utf8_lossy(&refused.stderr)
     );

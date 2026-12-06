@@ -1,6 +1,6 @@
 use crate::cmd::export::QualityPreset;
 use clap::Subcommand;
-use nle_core::{CanvasPreset, Fit};
+use nle_core::{AudioSource, CanvasPreset, Fit};
 
 /// Sequence subcommands.
 #[derive(Debug, Subcommand)]
@@ -66,7 +66,7 @@ pub(crate) enum SequenceCmd {
         /// Sequence id (from `nile sequence ls`)
         id: u32,
         /// Sound source: mix (embedded video audio plus audio tracks) or tracks
-        source: String,
+        source: AudioSource,
     },
     /// Set a sequence's default export tier
     Preset {

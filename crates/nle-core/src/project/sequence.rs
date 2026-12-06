@@ -419,6 +419,11 @@ impl Project {
             .ok_or(ProjectError::SequenceNotFound(id))?;
         let changed = sequence.audio_source != source;
         sequence.audio_source = source;
+        if changed && let SequenceOrigin::Derived { spec, .. } = &mut sequence.origin {
+            // Regeneration reads the spec, so a front-end edit must be
+            // recorded there too, not just in the live field.
+            spec["audio_source"] = serde_json::json!(source.label());
+        }
         Ok(changed)
     }
 
