@@ -38,13 +38,26 @@ if [ -z "$wav" ] || [ ! -f "$wav" ]; then
 fi
 if [ -n "$outdir" ]; then
   mkdir -p "$outdir"
-  end="${NILE_FAKE_END:-1.0}"
-  printf '{"id":0,"start":0.0,"end":%s,"text":"hello","words":[{"w":"hello","start":0.0,"end":%s}]}\n' "$end" "$end" > "$outdir/transcript.jsonl"
-  echo "fake transcribe: wrote 1 segment"
+  if [ "${NILE_FAKE_BAD_JSON:-}" = "1" ]; then
+    printf 'not json\n' > "$outdir/transcript.jsonl"
+    echo "fake transcribe: wrote invalid json"
+  elif [ "${NILE_FAKE_MIXED:-}" = "1" ]; then
+    printf '{"id":0,"start":0.0,"end":1.0,"text":"hello gone","words":[{"w":"hello","start":0.0,"end":1.0},{"w":"gone","start":99.0,"end":100.0}]}\n' > "$outdir/transcript.jsonl"
+    echo "fake transcribe: wrote 1 valid and 1 invalid word"
+  else
+    end="${NILE_FAKE_END:-1.0}"
+    printf '{"id":0,"start":0.0,"end":%s,"text":"hello","words":[{"w":"hello","start":0.0,"end":%s}]}\n' "$end" "$end" > "$outdir/transcript.jsonl"
+    echo "fake transcribe: wrote 1 segment"
+  fi
 elif [ -n "$out" ]; then
   mkdir -p "$(dirname "$out")"
-  printf '{"start":0.0,"end":1.0,"speaker":"speaker_0"}\n' > "$out"
-  echo "fake diarize: wrote 1 turn"
+  if [ "${NILE_FAKE_NO_TURNS:-}" = "1" ]; then
+    : > "$out"
+    echo "fake diarize: wrote 0 turns"
+  else
+    printf '{"start":0.0,"end":1.0,"speaker":"speaker_0"}\n' > "$out"
+    echo "fake diarize: wrote 1 turn"
+  fi
 else
   echo "fake sidecar: missing --out-dir/--out" >&2
   exit 2
@@ -204,14 +217,181 @@ fn transcribe_refuses_words_past_the_asset() {
     assert!(!out.status.success(), "{}", merged(&out));
     let text = merged(&out);
     assert!(
-        text.contains("ends past the asset"),
-        "the refusal names the past-the-end word:\n{text}"
+        text.contains("dropped 1") && text.contains("no valid words"),
+        "the only word is dropped, leaving no valid words:\n{text}"
     );
     let state = nle_core::state::state_dir(&s.file(P));
     assert!(
         !state.join("analysis/transcripts").exists(),
         "a rejected transcript is not stored"
     );
+}
+
+#[test]
+fn transcribe_drops_invalid_words_with_a_count() {
+    let s = Sandbox::new();
+    s.base();
+    let fake = fake_sidecar(&s);
+    let log = s.file("fake-args.log");
+    let mut env = sidecar_env(&fake, &log);
+    env.push(("NILE_FAKE_MIXED", "1"));
+    let out = run_env(
+        &s,
+        &["transcribe", "--asset", "1", "--audio", "red.mp4"],
+        &env,
+    );
+    assert!(out.status.success(), "{}", merged(&out));
+    let text = merged(&out);
+    assert!(
+        text.contains("dropped 1"),
+        "the invalid token is reported, not fatal:\n{text}"
+    );
+    let hash = transcript_hash(&String::from_utf8_lossy(&out.stdout));
+    let state = nle_core::state::state_dir(&s.file(P));
+    let transcript: Value = serde_json::from_str(
+        &fs::read_to_string(state.join("analysis/transcripts").join(&hash))
+            .expect("the stored transcript"),
+    )
+    .expect("a transcript object");
+    let words = transcript["words"].as_array().expect("words");
+    assert_eq!(
+        words.len(),
+        1,
+        "only the valid word is stored: {transcript}"
+    );
+    assert_eq!(words[0]["text"], "hello");
+}
+
+#[test]
+fn an_invalid_sidecar_transcript_is_not_cached() {
+    let s = Sandbox::new();
+    s.base();
+    let fake = fake_sidecar(&s);
+    let log = s.file("fake-args.log");
+    let env = sidecar_env(&fake, &log);
+    let args = ["transcribe", "--asset", "1", "--audio", "red.mp4"];
+    let mut bad = env.clone();
+    bad.push(("NILE_FAKE_BAD_JSON", "1"));
+
+    let first = run_env(&s, &args, &bad);
+    assert!(!first.status.success(), "{}", merged(&first));
+    assert!(
+        merged(&first).contains("invalid transcript"),
+        "the parse failure is named:\n{}",
+        merged(&first)
+    );
+    let cache = nle_core::state::cache_dir(&s.file(P)).join("transcribe");
+    let cached: Vec<PathBuf> = fs::read_dir(&cache)
+        .expect("the transcribe cache")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
+        .collect();
+    assert!(cached.is_empty(), "a bad decode is not cached: {cached:?}");
+
+    let second = run_env(&s, &args, &env);
+    assert!(second.status.success(), "{}", merged(&second));
+    assert!(transcript_hash(&String::from_utf8_lossy(&second.stdout)).starts_with("t1-"));
+    let calls = fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| *line == "--out-dir")
+        .count();
+    assert_eq!(calls, 2, "the failed decode is retried, not served");
+}
+
+#[test]
+fn diarization_with_zero_turns_is_refused_and_keeps_the_previous_file() {
+    let s = Sandbox::new();
+    s.base();
+    let fake = fake_sidecar(&s);
+    let log = s.file("fake-args.log");
+    let env = sidecar_env(&fake, &log);
+    let args = [
+        "transcribe",
+        "--asset",
+        "1",
+        "--audio",
+        "red.mp4",
+        "--diarize",
+        "--diarization-out",
+        "turns.jsonl",
+    ];
+
+    let first = run_env(&s, &args, &env);
+    assert!(first.status.success(), "{}", merged(&first));
+    let previous = fs::read_to_string(s.file("turns.jsonl")).expect("the first turns file");
+    assert!(previous.contains("speaker_0"), "{previous}");
+
+    let mut zero = env.clone();
+    zero.push(("NILE_FAKE_NO_TURNS", "1"));
+    let second = run_env(&s, &args, &zero);
+    assert!(!second.status.success(), "{}", merged(&second));
+    assert!(
+        merged(&second).contains("produced no turns"),
+        "zero turns are a refusal:\n{}",
+        merged(&second)
+    );
+    assert_eq!(
+        fs::read_to_string(s.file("turns.jsonl")).expect("the previous turns file"),
+        previous,
+        "the previous turns file is untouched"
+    );
+}
+
+#[test]
+fn diarization_reruns_when_the_diarizer_script_or_audio_changes() {
+    let s = Sandbox::new();
+    s.base();
+    let fake = fake_sidecar(&s);
+    let log = s.file("fake-args.log");
+    let env = sidecar_env(&fake, &log);
+    let calls = |log: &Path| {
+        fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| *line == "--out")
+            .count()
+    };
+    let args = [
+        "transcribe",
+        "--asset",
+        "1",
+        "--audio",
+        "red.mp4",
+        "--diarize",
+    ];
+
+    let first = run_env(&s, &args, &env);
+    assert!(first.status.success(), "{}", merged(&first));
+    assert_eq!(calls(&log), 1, "the first run diarizes");
+
+    let second = run_env(&s, &args, &env);
+    assert!(second.status.success(), "{}", merged(&second));
+    assert_eq!(calls(&log), 1, "unchanged audio/script reuses the turns");
+
+    let mut changed = fs::read_to_string(&fake).expect("the fake script");
+    changed.push_str("\n# changed\n");
+    fs::write(&fake, changed).expect("rewrite the fake script");
+    let third = run_env(&s, &args, &env);
+    assert!(third.status.success(), "{}", merged(&third));
+    assert_eq!(calls(&log), 2, "a changed diarizer script reruns");
+
+    fs::copy(s.file("red.mp4"), s.file("red2.mp4")).expect("copy the audio");
+    let fourth = run_env(
+        &s,
+        &[
+            "transcribe",
+            "--asset",
+            "1",
+            "--audio",
+            "red2.mp4",
+            "--diarize",
+        ],
+        &env,
+    );
+    assert!(fourth.status.success(), "{}", merged(&fourth));
+    assert_eq!(calls(&log), 3, "a changed audio reruns");
 }
 
 #[test]
