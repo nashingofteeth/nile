@@ -387,6 +387,38 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         action: IntentCmd,
     },
+    /// Transcribe audio through the Python ML sidecars (ASR + diarization)
+    Transcribe {
+        /// Asset id (from `nile media ls`): the pooled video asset whose clock
+        /// and duration the words use
+        #[arg(long)]
+        asset: u32,
+        /// Audio source whose clock matches the asset (mic/show recording)
+        #[arg(long, value_name = "FILE")]
+        audio: PathBuf,
+        /// mlx-whisper model repo
+        #[arg(
+            long,
+            value_name = "REPO",
+            default_value = "mlx-community/whisper-large-v3-turbo"
+        )]
+        model: String,
+        /// Domain terms for the decoder's initial prompt
+        #[arg(long, value_name = "TEXT")]
+        glossary: Option<String>,
+        /// Spoken language code (e.g. en); default: let the model detect
+        #[arg(long, value_name = "CODE")]
+        language: Option<String>,
+        /// Also run the Nemotron diarizer on the same audio
+        #[arg(long)]
+        diarize: bool,
+        /// Turns JSONL path (default: `.nile/<stem>/analysis/turns-<hash>.jsonl`)
+        #[arg(long, value_name = "FILE", requires = "diarize")]
+        diarization_out: Option<PathBuf>,
+        /// Re-run the sidecars even when a cached transcript/turns exist
+        #[arg(long)]
+        force: bool,
+    },
     /// Write numbered PPM stills plus a JSON manifest for one source window
     Frames {
         /// Asset id (from `nile media ls`)

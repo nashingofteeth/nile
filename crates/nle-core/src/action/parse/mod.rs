@@ -52,6 +52,7 @@ pub const BOOL_FLAGS: &[&str] = &[
     "append",
     "black",
     "copy",
+    "diarize",
     "dry-run",
     "dump",
     "force",

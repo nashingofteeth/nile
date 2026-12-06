@@ -137,7 +137,10 @@ pub(super) fn is_entry_name(name: &str) -> bool {
     let Some((stem, ext)) = name.rsplit_once('.') else {
         return false;
     };
-    if !matches!(ext, "mp4" | "mkv" | "m4a" | "wave" | "json" | "rgb" | "raw") {
+    if !matches!(
+        ext,
+        "mp4" | "mkv" | "m4a" | "wave" | "wav" | "json" | "jsonl" | "rgb" | "raw"
+    ) {
         return false;
     }
     let (hash, pid) = match stem.split_once(".tmp-") {
