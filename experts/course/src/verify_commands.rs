@@ -162,8 +162,9 @@ fn verify_cache_key(args: &VerifyArgs) -> String {
             (default.display().to_string(), file_hash(&default))
         }
     };
+    let (landmark_path, landmark_hash) = landmark_model(args);
     format!(
-        "pad={}|fps={}|{}x{}|face={}|work={},{}|luma={}|motion={}|python={}|script={}={}|model={}={}",
+        "pad={}|fps={}|{}x{}|face={}|work={},{}|luma={}|motion={}|python={}|script={}={}|model={}={}|landmark={}={}",
         args.pad,
         args.fps,
         args.width,
@@ -177,8 +178,36 @@ fn verify_cache_key(args: &VerifyArgs) -> String {
         args.cv.script.display(),
         file_hash(&args.cv.script),
         model_path,
-        model_hash
+        model_hash,
+        landmark_path,
+        landmark_hash
     )
+}
+
+/// The landmark model the sidecar would discover, and its content hash.
+fn landmark_model(args: &VerifyArgs) -> (String, String) {
+    let script_default = args
+        .cv
+        .script
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("models")
+        .join("face_landmarker_68.onnx");
+    let path = match &args.cv.face_model {
+        Some(face) => {
+            let sibling = face
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join("face_landmarker_68.onnx");
+            if sibling.exists() {
+                sibling
+            } else {
+                script_default
+            }
+        }
+        None => script_default,
+    };
+    (path.display().to_string(), file_hash(&path))
 }
 
 /// FNV-1a over a file's bytes; `missing` when it cannot be read.
@@ -333,6 +362,23 @@ mod tests {
             verify_cache_key(&args(&script, None)),
             "changing the auto-discovered model must invalidate the cache"
         );
+    }
+
+    #[test]
+    fn the_cache_key_tracks_the_landmark_model() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let script = dir.path().join("visual_cv.py");
+        let model = dir.path().join("face.onnx");
+        let landmark = dir.path().join("face_landmarker_68.onnx");
+        std::fs::write(&script, b"script").expect("script");
+        std::fs::write(&model, b"model").expect("model");
+        let before = verify_cache_key(&args(&script, Some(&model)));
+        std::fs::write(&landmark, b"landmark-1").expect("landmark");
+        let with = verify_cache_key(&args(&script, Some(&model)));
+        assert_ne!(before, with, "an appearing landmark model must invalidate");
+        std::fs::write(&landmark, b"landmark-2").expect("landmark");
+        let changed = verify_cache_key(&args(&script, Some(&model)));
+        assert_ne!(with, changed, "changing the landmark must invalidate");
     }
 
     #[test]

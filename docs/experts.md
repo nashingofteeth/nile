@@ -195,8 +195,11 @@ picker only when no selection exists or `--no-selection` is passed.
   sequence frame grid; the plan records the product hash and key count in
   `crop`. Vertical reframing is not ported yet.
 - With `--turns FILE` (diarized `start`/`end`/`speaker` rows) and `--frames`
-  (faces carrying `mar`), `plan`/`propose` build the speaker-to-side map and
-  take the side with the most speaking time in the candidate window. Above the
+  (faces carrying `mar`; `python/ml/visual_cv.py` emits it when the
+  68-landmark model is present, and its `nile frames` manifest supplies each
+  row's `t`), `plan`/`propose` build the speaker-to-side map and take the side
+  with the most speaking time in the candidate window.
+  Above the
   confidence floor that side steers a multi-person window to the matching
   seat; when the product has no usable faces, the seat for the candidate's
   `CAM n` places the static window. `--subjects FILE` (from `clipgen subjects`)
@@ -530,7 +533,12 @@ lifecycle.
   `CascadeClassifier`, else reports `facesAvailable: false` and a "face
   detection unavailable" note instead of claiming zero faces. An explicit `--face-model` must exist and
   needs a detector backend; a bad path fails the CV call (a per-item error in
-  `course verify`, a non-zero exit in `verify-cv`).
+  `course verify`, a non-zero exit in `verify-cv`). With
+  `face_landmarker_68.onnx` beside the face model (or beside the script, or
+  `--landmark-model FILE` when running the sidecar directly) and
+  `onnxruntime`, each YuNet face also carries `mar` (inner-lip gap over mouth
+  width); the sidecar reports `mouthAvailable`, and `course verify-cv` keeps
+  each face's `yaw`/`mar`.
 - `course verify-cv --frames-dir DIR [--cam N] [--python BIN] [--script FILE]
   [--face-model FILE] [--sheet FILE] [--timeout N]` runs the Python visual
   sidecar over `nile frames` PPMs and prints the frame rows plus the visual

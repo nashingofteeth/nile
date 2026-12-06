@@ -9,6 +9,7 @@ fn live(cam: f64) -> FrameSample {
             mag: Some(1_200_000.0),
         }),
         faces_available: None,
+        mouth_available: None,
     }
 }
 
@@ -19,6 +20,7 @@ fn frozen(cam: f64) -> FrameSample {
         faces: Vec::new(),
         activity: Some(Activity { mag: Some(10.0) }),
         faces_available: None,
+        mouth_available: None,
     }
 }
 
@@ -29,6 +31,7 @@ fn black(cam: f64) -> FrameSample {
         faces: Vec::new(),
         activity: Some(Activity { mag: Some(0.0) }),
         faces_available: None,
+        mouth_available: None,
     }
 }
 
@@ -36,11 +39,15 @@ fn face() -> FrameSample {
     FrameSample {
         cam: Some(1.0),
         luma: Some(70.0),
-        faces: vec![FaceBox { x: Some(0.5) }],
+        faces: vec![FaceBox {
+            x: Some(0.5),
+            ..FaceBox::default()
+        }],
         activity: Some(Activity {
             mag: Some(1_000_000.0),
         }),
         faces_available: None,
+        mouth_available: None,
     }
 }
 
@@ -88,6 +95,7 @@ fn a_group_subject_box_is_not_evidence() {
         faces: Vec::new(),
         activity: Some(Activity { mag: Some(0.0) }),
         faces_available: None,
+        mouth_available: None,
     };
     let score = score_evidence(&[frame(), frame(), frame()], ScoreOptions::default());
     assert_eq!(score.verdict, VisualVerdict::Static);
@@ -101,6 +109,7 @@ fn the_first_frame_without_flow_is_not_frozen() {
         faces: Vec::new(),
         activity: None,
         faces_available: None,
+        mouth_available: None,
     };
     let score = score_evidence(
         &[no_flow, live(2.0), live(2.0), live(2.0)],
@@ -396,11 +405,15 @@ fn fractional_face_cam_keeps_its_label() {
     let frame = FrameSample {
         cam: Some(1.5),
         luma: Some(70.0),
-        faces: vec![FaceBox { x: Some(0.5) }],
+        faces: vec![FaceBox {
+            x: Some(0.5),
+            ..FaceBox::default()
+        }],
         activity: Some(Activity {
             mag: Some(1_000_000.0),
         }),
         faces_available: None,
+        mouth_available: None,
     };
     let score = score_evidence(
         &[frame],
@@ -426,6 +439,7 @@ fn missing_face_detection_is_named_not_counted_as_zero_faces() {
                 mag: Some(1_000_000.0),
             }),
             faces_available: Some(false),
+            mouth_available: None,
         },
         FrameSample {
             cam: Some(2.0),
@@ -435,6 +449,7 @@ fn missing_face_detection_is_named_not_counted_as_zero_faces() {
                 mag: Some(1_000_000.0),
             }),
             faces_available: Some(false),
+            mouth_available: None,
         },
     ];
     let score = score_evidence(&frames, ScoreOptions::default());
@@ -463,6 +478,7 @@ fn unavailable_faces_are_noted_even_without_a_face_cam() {
             mag: Some(1_000_000.0),
         }),
         faces_available: Some(false),
+        mouth_available: None,
     }];
     let score = score_evidence(&frames, ScoreOptions::default());
     assert!(!score.faces_available);
@@ -482,11 +498,15 @@ fn available_face_detection_still_reports_the_face() {
         FrameSample {
             cam: Some(1.0),
             luma: Some(70.0),
-            faces: vec![FaceBox { x: Some(0.5) }],
+            faces: vec![FaceBox {
+                x: Some(0.5),
+                ..FaceBox::default()
+            }],
             activity: Some(Activity {
                 mag: Some(1_000_000.0),
             }),
             faces_available: Some(true),
+            mouth_available: None,
         },
         FrameSample {
             cam: Some(2.0),
@@ -496,6 +516,7 @@ fn available_face_detection_still_reports_the_face() {
                 mag: Some(1_000_000.0),
             }),
             faces_available: Some(true),
+            mouth_available: None,
         },
     ];
     let score = score_evidence(&frames, ScoreOptions::default());
@@ -508,4 +529,17 @@ fn available_face_detection_still_reports_the_face() {
             .any(|note| note.contains("face on CAM1 in 1/1")),
         "{score:?}"
     );
+}
+
+#[test]
+fn mar_yaw_and_mouth_availability_survive_json() {
+    let frame = FrameSample::from_json(&serde_json::json!({
+        "cam": 1,
+        "faces": [{"x": 0.5, "yaw": 0.05, "mar": 0.12}],
+        "mouthAvailable": true
+    }))
+    .expect("frame");
+    assert_eq!(frame.faces[0].yaw, Some(0.05));
+    assert_eq!(frame.faces[0].mar, Some(0.12));
+    assert_eq!(frame.mouth_available, Some(true));
 }

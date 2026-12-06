@@ -8,8 +8,10 @@ Pure stdlib for luma/motion; face detection is optional. It prefers YuNet
 when `--face-model` names an ONNX model (or `models/
 face_detection_yunet_2023mar.onnx` sits beside this script), falls back to
 OpenCV 4's Haar cascade, and reports `facesAvailable: false` when neither
-backend is usable. A first frame in each camera group has no predecessor, so
-its activity is null.
+backend is usable. YuNet rows also carry a gaze `yaw`; with a 68-landmark
+regressor (`--landmark-model`, or `models/face_landmarker_68.onnx` beside the
+script) each face gets a mouth-aspect `mar` for speaker-side inference. A
+first frame in each camera group has no predecessor, so its activity is null.
 """
 import argparse
 import json
@@ -105,7 +107,154 @@ def face_detector(model=None):
     return None
 
 
-def face_boxes(path, width, height, detector):
+# FaceFusion ffhq_512 warp template (5 points): aligns YuNet's landmarks
+# before the 5->68 regressor.
+FFHQ512 = (
+    (0.37691676, 0.46864664),
+    (0.62285697, 0.46912813),
+    (0.50123859, 0.61331904),
+    (0.39308822, 0.72541100),
+    (0.61150205, 0.72490465),
+)
+
+
+def landmark_path(model=None, face_model=None):
+    """Where the landmark model should live, explicit or discovered."""
+    if model is not None:
+        return model
+    if face_model is not None:
+        sibling = os.path.join(
+            os.path.dirname(os.path.abspath(face_model)),
+            "face_landmarker_68.onnx",
+        )
+        if os.path.exists(sibling):
+            return sibling
+    return os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "models",
+        "face_landmarker_68.onnx",
+    )
+
+
+def landmark_model(model=None, face_model=None):
+    """ONNX session for the 5->68 landmark regressor, or None when absent.
+
+    Without an explicit path, look beside the face model first (clipgen keeps
+    the pair together), then beside this script.
+    """
+    explicit = model is not None
+    try:
+        import onnxruntime
+    except Exception as error:
+        if explicit:
+            raise ValueError(
+                "--landmark-model needs onnxruntime (onnxruntime is not installed)"
+            ) from error
+        return None
+    model = landmark_path(model, face_model)
+    if not os.path.exists(model):
+        if explicit:
+            raise ValueError(f"landmark model not found: {model}")
+        return None
+    try:
+        return onnxruntime.InferenceSession(
+            model, providers=["CPUExecutionProvider"]
+        )
+    except Exception as error:
+        if explicit:
+            raise ValueError(f"landmark model failed to load: {error}") from error
+        return None
+
+
+def mouth_ratio(p68):
+    """Inner-lip gap over mouth width from 68 landmarks."""
+    width = abs(float(p68[54][0]) - float(p68[48][0]))
+    if width < 1e-6:
+        return None
+    return abs(float(p68[66][1]) - float(p68[62][1])) / width
+
+
+def has_mouth_signal(backend, landmarks):
+    """MAR needs YuNet's five landmarks; Haar boxes carry no mouth signal."""
+    return landmarks is not None and backend == "yunet"
+
+
+def rational_seconds(value):
+    """A nile manifest time (`"30000/1001"`) as seconds."""
+    if isinstance(value, str):
+        numerator, separator, denominator = value.partition("/")
+        if separator:
+            return float(numerator) / float(denominator)
+    return float(value)
+
+
+def manifest_times(frames_dir):
+    """Per-file source times from `nile frames`' manifest, when present."""
+    path = os.path.join(frames_dir, "manifest.json")
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        times = {}
+        for frame in data.get("frames", []):
+            name = frame.get("file")
+            time = frame.get("time")
+            if not name or time is None:
+                continue
+            times[name] = rational_seconds(time)
+        return times
+    except Exception:
+        return {}
+
+
+def mouth_aspect_ratio(session, lm5):
+    """MAR from YuNet's 5 landmarks, aligned to the ffhq_512 template.
+
+    The regressor expects normalized [0,1] coordinates, not 512-pixel space:
+    feeding pixels returns garbage landmarks. Align in pixels (so RANSAC's
+    threshold is meaningful), divide back to [0,1], then infer.
+    """
+    import cv2
+    import numpy as np
+
+    warp = np.array(FFHQ512, dtype=np.float32) * 512
+    matrix = cv2.estimateAffinePartial2D(
+        lm5.astype(np.float32), warp, method=cv2.RANSAC, ransacReprojThreshold=100
+    )[0]
+    if matrix is None:
+        return None
+    aligned = (
+        cv2.transform(lm5.reshape(1, -1, 2).astype(np.float32), matrix).reshape(-1, 2)
+        / 512.0
+    )
+    p68 = session.run(
+        None, {"input": aligned.reshape(1, 5, 2).astype(np.float32)}
+    )[0][0]
+    return mouth_ratio(p68)
+
+
+def yunet_face(row, width, height, mar=None):
+    """One YuNet row as a normalized face box, with yaw and optional MAR."""
+    x, y, w, h = (float(row[0]), float(row[1]), float(row[2]), float(row[3]))
+    face = {
+        "x": round((x + w / 2) / width, 4),
+        "y": round((y + h / 2) / height, 4),
+        "w": round(w / width, 4),
+        "h": round(h / height, 4),
+    }
+    # Gaze proxy: the nose offset from the eye midpoint, over the face width.
+    if len(row) >= 14 and w > 1e-6:
+        right_eye_x, left_eye_x, nose_x = float(row[4]), float(row[6]), float(row[8])
+        face["yaw"] = round(
+            (nose_x - (right_eye_x + left_eye_x) / 2) / w, 4
+        )
+    if mar is not None:
+        face["mar"] = round(float(mar), 4)
+    return face
+
+
+def face_boxes(path, width, height, detector, landmarks=None):
     if detector is None:
         return []
     backend, model = detector
@@ -119,15 +268,21 @@ def face_boxes(path, width, height, detector):
         _, faces = model.detect(image)
         if faces is None:
             return []
-        return [
-            {
-                "x": round(float(x + w / 2) / width, 4),
-                "y": round(float(y + h / 2) / height, 4),
-                "w": round(float(w) / width, 4),
-                "h": round(float(h) / height, 4),
-            }
-            for (x, y, w, h, *_rest) in faces
-        ]
+        out = []
+        for row in faces:
+            mar = None
+            if landmarks is not None and len(row) >= 14:
+                import numpy as np
+
+                try:
+                    mar = mouth_aspect_ratio(
+                        landmarks,
+                        np.array(row[4:14], dtype=np.float32).reshape(5, 2),
+                    )
+                except Exception:
+                    mar = None
+            out.append(yunet_face(row, width, height, mar))
+        return out
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     faces = model.detectMultiScale(
         gray, scaleFactor=1.1, minNeighbors=4, minSize=(24, 24)
@@ -189,12 +344,24 @@ def main():
     parser.add_argument("--cam", type=int)
     parser.add_argument("--faces", action="store_true")
     parser.add_argument("--face-model")
+    parser.add_argument("--landmark-model")
     args = parser.parse_args()
     if args.face_model and not args.faces:
         parser.error("--face-model needs --faces")
+    if args.landmark_model and not args.faces:
+        parser.error("--landmark-model needs --faces")
 
     detector = face_detector(args.face_model) if args.faces else None
     faces_available = detector is not None if args.faces else None
+    landmarks = (
+        landmark_model(args.landmark_model, args.face_model)
+        if args.faces
+        else None
+    )
+    mouth_ready = has_mouth_signal(
+        detector[0] if detector else None, landmarks
+    )
+    times = manifest_times(args.frames_dir)
 
     files = sorted(
         os.path.join(args.frames_dir, name)
@@ -216,15 +383,18 @@ def main():
             diff = sum(abs(a - b) for a, b in zip(rows, prior)) / len(rows)
             activity = {"mag": round(diff * 10000.0, 1)}
         previous[group] = rows
-        frames.append({
+        row = {
             "file": name,
             "cam": cam,
             "luma": luma,
             "activity": activity,
-            "faces": face_boxes(path, width, height, detector)
+            "faces": face_boxes(path, width, height, detector, landmarks)
             if args.faces
             else [],
-        })
+        }
+        if name in times:
+            row["t"] = times[name]
+        frames.append(row)
         picks.append((name, path))
 
     if args.sheet:
@@ -234,6 +404,7 @@ def main():
             "frames": frames,
             "facesAvailable": faces_available,
             "faceBackend": detector[0] if detector else None,
+            "mouthAvailable": mouth_ready,
         },
         separators=(",", ":"),
     )

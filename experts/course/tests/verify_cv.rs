@@ -269,9 +269,13 @@ frame = lambda cam, faces: {
     "faces": faces,
 }
 print(json.dumps({
-    "frames": [frame(1, [{"x": 0.5}] if has_model else []), frame(2, [])],
+    "frames": [
+        frame(1, [{"x": 0.5, "yaw": 0.05, "mar": 0.12}] if has_model else []),
+        frame(2, []),
+    ],
     "facesAvailable": has_model,
     "faceBackend": "fake" if has_model else None,
+    "mouthAvailable": has_model,
 }))
 "#,
     )
@@ -327,4 +331,7 @@ print(json.dumps({
     let report: serde_json::Value = serde_json::from_slice(&with.stdout).expect("json");
     assert_eq!(report["score"]["facesAvailable"], true);
     assert_eq!(report["score"]["faceShare"], 1.0);
+    assert_eq!(report["frames"][0]["faces"][0]["yaw"], 0.05);
+    assert_eq!(report["frames"][0]["faces"][0]["mar"], 0.12);
+    assert_eq!(report["frames"][0]["mouthAvailable"], true);
 }
