@@ -33,6 +33,9 @@ Port status:
   `merge-hits`, `classify-map`, `map`, `steps-run`, `verify-plan`,
   `verify-score`, `verify-cv`, `verify`, audio scan/verify/coverage,
   `pickups`, `pickup-list`, `materials`, `report`, `note`, transcript.
+- Optional QA (`scripts/clip-speaker-media.py`, `course-parity.py`) replays
+  checked-in fixtures captured from the verified reference runs; normal runs
+  do not execute the reference JS.
 - Remaining: the interactive `watch` TUI and a local Ollama transport. Batch
   `assemble` is blocked by the intent base-revision CAS (deliver, re-propose
   and re-approve); transcriber/diarization and the media probes behind
@@ -42,7 +45,8 @@ Port status:
 Baseline: `main` at `48d3901` (expert foundation + follow-ups) — project
 **24** / history **28**, protocol **5**, render report **2**, analysis sidecar
 **4**, product **2**, job **1**. Clipgen reference is `e590b41`; the local
-checkout is `e1c02d0`, and `clipgen/edl.js` is unchanged between them. Check
+checkout is `212d1c6`, and `clipgen/edl.js` is unchanged between them. The
+checked-in QA fixtures record `clipgen@212d1c6`. Check
 `git log`/`scripts/version-check.sh` before relying on a hash.
 
 ## 1. Ground rules

@@ -2,9 +2,10 @@
 """Optional real-material parity check for the course expert.
 
 Compares the Rust course commands against the clipgen reference analysis for
-the felt-foundations shoot. The harness needs a local clipgen checkout, its
-reference analysis, transcripts and (for the audio check) verify.json; run it
-manually, never in the install gate.
+the felt-foundations shoot. The harness needs the reference analysis,
+transcripts and (for the audio check) verify.json, plus the checked-in
+fixtures recorded from the reference; it never executes the reference JS.
+Run it manually, never in the install gate.
 
     CLIPGEN=~/clip-generator scripts/course-parity.py
     CLIPGEN_ANALYSIS=/path/to/analysis scripts/course-parity.py
@@ -17,11 +18,11 @@ that binary as-is; `--no-build` reuses the default binary as-is.
 
 Covered:
   * outline fields and the full step report (catalog, scope, briefs, insert
-    reasons) against the clipgen JS
+    reasons) against `fixtures/course-steps.json`
   * pickup shoot list Markdown
   * coverage classification replayed from the reference hits, signals, step
     evidence and visuals
-  * per-shoot audio clipping verdicts from verify.json
+  * per-shoot audio clipping verdicts from `fixtures/course-audio.json`
   * the materials mic cells and clipping summary rendered from that map
 
 Intentional differences:
@@ -41,6 +42,10 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+STEPS_FIXTURE = FIXTURES / "course-steps.json"
+AUDIO_FIXTURE = FIXTURES / "course-audio.json"
 
 FIELDS = (
     "id",
@@ -121,8 +126,19 @@ def run(args: list[str], **kwargs) -> subprocess.CompletedProcess:
     return result
 
 
-def node_module(source: str) -> str:
-    return run(["node", "--input-type=module", "-e", source]).stdout
+def fixture_cases(path: Path, env: str, shape: type) -> object | None:
+    """Load a versioned fixture, or None when an unset default is absent."""
+    if not path.is_file():
+        if os.environ.get(env) is not None:
+            fail(f"{env} not found: {path}")
+        return None
+    fixture = load(path)
+    if fixture.get("version") != 1:
+        fail(f"{path} has unsupported version {fixture.get('version')!r}")
+    cases = fixture.get("cases")
+    if not isinstance(cases, shape):
+        fail(f"{path} must carry a cases {shape.__name__}")
+    return cases
 
 
 def build_binary(root: Path) -> None:
@@ -132,7 +148,7 @@ def build_binary(root: Path) -> None:
     run(["cargo", "build", "-q", "-p", "course-expert"], cwd=root)
 
 
-def outline_and_steps(binary: Path, analysis: Path, clipgen: Path, note: Path) -> None:
+def outline_and_steps(binary: Path, analysis: Path, note: Path) -> None:
     reference = load(analysis / "outline.json")
     outline = json.loads(run([str(binary), "outline", "--note", str(note)]).stdout)
     if len(reference["items"]) != len(outline["items"]):
@@ -143,22 +159,11 @@ def outline_and_steps(binary: Path, analysis: Path, clipgen: Path, note: Path) -
                 fail(f"outline {want['id']}.{field} differs")
     print("course-parity: outline matches")
 
-    steps_js = clipgen / "clipgen" / "lib" / "course" / "steps.js"
-    source = (
-        "import fs from 'fs';\n"
-        "import { pathToFileURL } from 'url';\n"
-        f"const {{stepsFor, scopeFor, briefFor, insertReasonFor}} = "
-        f"await import(pathToFileURL({json.dumps(str(steps_js))}).href);\n"
-        f"const outline=JSON.parse(fs.readFileSync({json.dumps(str(analysis / 'outline.json'))},'utf8'));\n"
-        "console.log(JSON.stringify(outline.items.map((item)=>({\n"
-        "  id: item.id,\n"
-        "  steps: stepsFor(item),\n"
-        "  scope: scopeFor(item),\n"
-        "  brief: briefFor(item.id, item),\n"
-        "  insertReason: insertReasonFor(item.id, item),\n"
-        "}))));\n"
-    )
-    expected = json.loads(node_module(source))
+    fixture = Path(os.environ.get("COURSE_STEPS_FIXTURE", STEPS_FIXTURE)).expanduser()
+    expected = fixture_cases(fixture, "COURSE_STEPS_FIXTURE", list)
+    if expected is None:
+        skip_section(f"steps ({fixture} missing)")
+        return
     actual = json.loads(run([str(binary), "steps", "--note", str(note)]).stdout)
     if len(expected) != len(actual):
         fail(f"steps item count {len(actual)} != {len(expected)}")
@@ -293,14 +298,15 @@ def coverage_replay(
     print("course-parity: coverage classification matches")
 
 
-def audio(binary: Path, analysis: Path, clipgen: Path, tmp: Path) -> None:
+def audio(binary: Path, analysis: Path, tmp: Path) -> None:
     verify_path = analysis / "verify.json"
-    inventory_js = clipgen / "clipgen" / "lib" / "course" / "inventory.js"
+    fixture = Path(os.environ.get("COURSE_AUDIO_FIXTURE", AUDIO_FIXTURE)).expanduser()
     if not verify_path.is_file():
         skip_section("audio (verify.json missing)")
         return
-    if not inventory_js.is_file():
-        skip_section(f"audio ({inventory_js} missing)")
+    expected_cases = fixture_cases(fixture, "COURSE_AUDIO_FIXTURE", dict)
+    if expected_cases is None:
+        skip_section(f"audio ({fixture} missing)")
         return
     audio_map = load(verify_path).get("audio") or {}
     if not audio_map:
@@ -325,25 +331,10 @@ def audio(binary: Path, analysis: Path, clipgen: Path, tmp: Path) -> None:
                 ]
             ).stdout
         )
-        source = (
-            "import fs from 'fs';\n"
-            "import { pathToFileURL } from 'url';\n"
-            f"const {{groupClipEvents, clipEventsInTakes, clipVerdict}} = "
-            f"await import(pathToFileURL({json.dumps(str(inventory_js))}).href);\n"
-            f"const coverage=JSON.parse(fs.readFileSync({json.dumps(str(analysis / 'coverage.json'))},'utf8'));\n"
-            f"const seconds=JSON.parse(fs.readFileSync({json.dumps(str(seconds_file))},'utf8'));\n"
-            f"const shoot={json.dumps(shoot)};\n"
-            "const takes=Object.values(coverage.items ?? {}).flatMap((x)=>[\n"
-            "  ...(x.hits ?? []).filter((h)=>h.shoot===shoot && (h.kind==='teach'||h.kind==='demo'))\n"
-            "    .map((h)=>({item:x.id,title:x.title,start:h.start,end:h.end})),\n"
-            "  ...(x.stepResult?.evidence ?? []).filter((s)=>s.shoot===shoot)\n"
-            "    .map((s)=>({item:x.id,title:x.title,start:s.start,end:s.end ?? s.start + 10})),\n"
-            "]);\n"
-            "const events=groupClipEvents(seconds);\n"
-            "const inTakes=clipEventsInTakes(events,takes);\n"
-            "console.log(JSON.stringify({events,inTakeEvents:inTakes,clipping:clipVerdict(events,inTakes)}));\n"
-        )
-        expected = json.loads(node_module(source))
+        expected = expected_cases.get(shoot)
+        if expected is None:
+            skip_section(f"audio {shoot} (fixture missing)")
+            continue
         for field in ("events", "inTakeEvents", "clipping"):
             if actual.get(field) != expected.get(field):
                 fail(f"audio {shoot}.{field} differs")
@@ -470,13 +461,10 @@ def main() -> None:
         if override
         else root / "target" / "debug" / "course"
     )
-    steps_js = clipgen / "clipgen" / "lib" / "course" / "steps.js"
-
     required = (
         analysis / "outline.json",
         analysis / "coverage.json",
         analysis / "course.json",
-        steps_js,
     )
     missing = [str(path) for path in required if not path.is_file()]
     if not (analysis / "transcripts").is_dir():
@@ -496,10 +484,10 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
-        outline_and_steps(binary, analysis, clipgen, Path(note))
+        outline_and_steps(binary, analysis, Path(note))
         pickup_list(binary, analysis)
         coverage_replay(binary, analysis, Path(note), tmp)
-        audio(binary, analysis, clipgen, tmp)
+        audio(binary, analysis, tmp)
         materials_audio(binary, analysis, tmp)
     if SKIPPED:
         sys.stdout.flush()
