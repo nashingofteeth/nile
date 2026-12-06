@@ -20,7 +20,7 @@ Current architecture:
 - A plan that derives from a sequence clears every non-base track (overlays
   and programme audio) so the derived duration is the candidate's; with a
   separate audio track it pastes only the candidate's show-clock mic window.
-  The plan payload (`clip.plan/6`) and delivery report (`clip.report/4`) name
+  The plan payload (`clip.plan/7`) and delivery report (`clip.report/4`) name
   the audio parts. A single base clip must cover the candidate for the
   mapping; a gap or a window across a cut is a typed refusal, not wrong or
   silent audio.
@@ -57,8 +57,8 @@ Port status:
 - Remaining: a local Ollama transport; batch `assemble` is blocked by the
   intent base-revision CAS (deliver, re-propose and re-approve); vertical
   reframing is not ported; the media probes behind `verify`/`audit` stay
-  external; camera embedded audio still mixes with a separate mic until the
-  sequence-level audio-source switch lands; transcribe still needs
+  external; a mic plan sets the derived sequence to `audio_source=tracks`
+  (mix/tracks is a per-sequence setting); transcribe still needs
   `--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
   needs richer luma/vivid rows and `--crop-analysis`; real-media parity
   harnesses are opt-in; course `init`/`transcribe` are workspace inputs and
@@ -96,7 +96,7 @@ checked-in QA fixtures record `clipgen@212d1c6`. Check
 
 | Contract | Version |
 |---|---|
-| `nile.json` / project | **24** |
+| `nile.json` / project | **25** |
 | Undo sidecar | **28** |
 | JSON-RPC protocol (`nle-protocol`) | **5** |
 | Analysis sidecar (NDJSON, host↔analyzer) | **4** |

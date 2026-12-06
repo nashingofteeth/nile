@@ -196,6 +196,7 @@ impl TwoSequences {
             fit: None,
             fps: None,
             preset: None,
+            audio_source: None,
             force: false,
         });
         Self { project, intent }

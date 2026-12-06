@@ -2,12 +2,12 @@
 
 `Project { media, sequences, active }` holds one or more editable timelines.
 The media pool is shared; `fps`, `video`, `timeline`, `playhead` and `audio`
-belong to a `Sequence`. Project files are v24 (v11 added sequences, v12 media
+belong to a `Sequence`. Project files are v25 (v11 added sequences, v12 media
 groups, v13 annotations, v14 clip-relative timeline anchors, v15 crop windows,
 v16 crop keyframes, v17 render expectations, v18 audio post, v19 subject-box
 checks, v20 per-sequence export presets, v21 chapter marker titles, v22
-sequence fit modes, v23 crop origins, v24 optional crop-keyframe easing);
-older files are rejected, never migrated.
+sequence fit modes, v23 crop origins, v24 optional crop-keyframe easing, v25
+the sequence audio source); older files are rejected, never migrated.
 
 ## One active sequence, one undo stack
 
@@ -65,6 +65,21 @@ older files are rejected, never migrated.
   first, so a refused save leaves the in-memory document untouched.
 - `asset_usage` spans every sequence: removing a pool asset must stay refused
   while any timeline uses it.
+
+## Where the sound comes from
+
+`Sequence::audio_source` is a setting, like fit and the export preset:
+`Mix` (the default) sums every unmuted track's audio, including a video
+clip's embedded sound; `Tracks` uses audio tracks only, so camera scratch
+sound stays out of a clip that has its own mic. Export and proxy both read it;
+`Tracks` also disables the classic single-video concat path, which cannot
+silence embedded audio. The clip plan sets it on the derived sequence only
+when it composes a separate mic; a show without one inherits `Mix`.
+
+`Document::set_audio_source` bumps the revision and the sequence's manual-edit
+count but records no undo entry (a settings write, like `set_fit`). A derived
+sequence records the override in its origin spec, so `sequence regenerate`
+keeps it instead of resetting to the source.
 
 ## Inserting into a rate-less sequence
 
