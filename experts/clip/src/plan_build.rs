@@ -466,7 +466,6 @@ fn compose_followers(
         let frames = end_frame - previous;
         let start = frame_to_seconds_nearest(previous, fps);
         let end = frame_to_seconds_nearest(end_frame, fps);
-        previous = end_frame;
         if frames <= 0 {
             // A sub-frame sliver has no whole frame to paste; the next part
             // starts where this one would have ended, so no hole is left.
@@ -485,6 +484,7 @@ fn compose_followers(
         if span <= Seconds::from_integer(0) {
             continue;
         }
+        previous = end_frame;
         let speed = (source_end - source_start) / span;
         let id = u32::try_from(kept)
             .ok()
