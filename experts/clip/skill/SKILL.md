@@ -27,6 +27,15 @@ ported. The interactive reviewer is nile's `:watch` TUI mode.
 - **Feedback** (`clipgen feedback`): convert note/marker annotations to cases,
   categorise the text, reopen a case within 250 ms, and mark annotation-owned
   cases addressed when the note is resolved; never overwrite a human dismissal.
+- **CV evidence** (`clipgen cv`): sample one pooled video window with `nile
+  frames`, run `python/ml/visual_cv.py --frames-dir` (OpenCV YuNet, else Haar;
+  an explicit `--face-model` must load), and write the per-frame rows the
+  planner reads (`--frames`, and the same rows feed `subjects`/`speakers`).
+  `--sheet` tiles a contact sheet through `nile sheet`. A sidecar that reports
+  `facesAvailable:false` is refused unless `--allow-no-faces`; scratch PPMs
+  are removed unless `--keep-frames`/`--frames-dir` names a home for them.
+  `--cv-script`/`CLIPGEN_CV_SCRIPT` and `--python`/`CLIPGEN_PYTHON` pin the
+  sidecar, `NILE_BIN` (or `--nile`) the engine.
 - **Crop**: the default is a centre 9:16 crop. `--crop-analysis HASH` reads a
   fresh `subject_boxes` product for this asset, votes per half second and
   emits smoothstep keyed pans clamped to the window and frame grid; no faces
@@ -85,6 +94,11 @@ clipgen seed --project . --jsonl /show/.clipgen/transcript.jsonl --asset cam_a.m
 
 # 3. Mine a reviewable selection (model call; records nothing in the project).
 clipgen select --project . --asset cam_a.mp4 --prompt "best self-contained tips"
+
+# 3b. CV evidence for a window (rows for --frames/subjects/speakers).
+clipgen cv --project . --asset cam_a.mp4 --start 0 --duration 6 --fps 2 \
+  --out cv/frames.json --cam 1
+#    Paths are workspace-relative; the planner reads experts/clip/cv/frames.json.
 
 # 4. Propose; the expert only proposes. It plans from the selection above.
 clipgen propose --project .
