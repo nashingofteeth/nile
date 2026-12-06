@@ -204,3 +204,25 @@ fn turns_need_frames_and_pins_need_turns() {
         "--frames with --turns is the speaker path: {stderr}"
     );
 }
+
+#[test]
+fn feedback_help_lists_dismissal_and_case_selection() {
+    for (command, needles) in [
+        ("feedback", &["--dismiss", "--reopen"]),
+        ("directives", &["--case", "--drop-case"]),
+        ("corrections", &["--case", "--drop-case"]),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+            .args([command, "--help"])
+            .output()
+            .expect("spawn help");
+        assert!(out.status.success(), "{command} help");
+        let text = String::from_utf8_lossy(&out.stdout);
+        for needle in needles {
+            assert!(
+                text.contains(needle),
+                "{command} help lacks {needle}: {text}"
+            );
+        }
+    }
+}

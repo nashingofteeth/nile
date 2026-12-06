@@ -731,11 +731,10 @@ fn coalesce(corrections: &mut Corrections) {
 /// One workspace file serves every sequence, so a write regenerates the
 /// written sequence's entries and keeps the others. `--replace` regenerates
 /// from scratch (the caller passes an empty file).
-pub fn merge_corrections(file: &mut Corrections, mut fresh: Corrections) {
-    coalesce(&mut fresh);
+pub fn merge_corrections(file: &mut Corrections, fresh: Corrections) {
+    let sequence = fresh.sequence;
     // Regenerating one sequence replaces that sequence's entries, so editing a
     // note from "use cam 3" to "use cam 2" (or to avoid) retracts the old pin.
-    let sequence = fresh.sequence;
     file.pins.retain(|pin| pin.sequence != sequence);
     file.avoid.retain(|avoid| avoid.sequence != sequence);
     file.windows.retain(|window| window.sequence != sequence);
@@ -743,6 +742,12 @@ pub fn merge_corrections(file: &mut Corrections, mut fresh: Corrections) {
     file.crops.retain(|crop| crop.sequence != sequence);
     file.crop_anchors
         .retain(|anchor| anchor.sequence != sequence);
+    extend_corrections(file, fresh);
+}
+
+pub(crate) fn extend_corrections(file: &mut Corrections, mut fresh: Corrections) {
+    coalesce(&mut fresh);
+    let sequence = fresh.sequence;
     file.pins.extend(fresh.pins);
     file.avoid.extend(fresh.avoid);
     file.windows.extend(fresh.windows);

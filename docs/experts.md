@@ -317,7 +317,12 @@ resolved; a human `dismissed` case is never overwritten. A note deleted from
 the project retires its case as `dismissed` with `data.retired`. Source anchors
 are keyed by their own asset/group clock, timeline anchors by the track-local
 timeline time; a dangling anchor is skipped. Expectation annotations are
-checks, not feedback, and are skipped.
+checks, not feedback, and are skipped. `--dismiss CASE` moves a case to
+`dismissed` (kept in the registry, excluded from directives/corrections and
+never reopened by a sync); `--reopen CASE` returns it to `open` and clears a
+`retired` mark (a case whose note is gone is retired again by the next sync).
+The two lists are one batch: every id is checked, and a missing id or the same
+id in both lists changes nothing.
 `clipgen directives [--sequence ID] [--output PATH] [--write]` distils the
 active angle cases into `directives.json` (`rules` with `status`, `rule`,
 `kind` and `sources`). Speaker-hold notes win ties, then work/show notes; each rule names
@@ -327,6 +332,10 @@ run; `--write` stores the file atomically in the expert workspace and merges
 rules by kind (the two angle directions replace each other, latest write wins)
 or text, unioning sources; writing another sequence does not drop the first's
 rules, a retired rule stays retired, and `--replace` overwrites instead.
+`--case ID` (repeatable) re-distils only those cases, and `--drop-case ID`
+removes that case's provenance from the file's rules; a rule left with no
+sources is dropped, while a hand-written rule with no provenance stays. An
+unselected case's rules in the same write are kept.
 `--directives` tries an explicit path as given, then the workspace copy, and
 with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
 - `clipgen corrections [--sequence ID] [--output PATH] [--face-cam N]
@@ -334,7 +343,11 @@ with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
   trims
   (`corrections.json`: `sequence`, `pins`, `avoid`, `windows`, `cutoffs`,
   `crops`, `crop_anchors`, `unresolved`; avoid/cutoff/crop entries carry
-  `sequence` and `sources`). A note naming one
+  `sequence` and `sources`). `--case ID` re-distils only those cases' entries
+  and keeps the other cases' entries in that sequence; `--drop-case ID`
+  removes that case's provenance from every entry; an entry left with no
+  sources is dropped, while a hand-written one stays. A drop id with no
+  matching provenance is a no-op. A note naming one
   camera pins it from the note to the end of that clip; a "stay on the
   speaker/host" note pins the face camera; "avoid cam N" excludes it (the
   leftmost avoid phrase wins). A timing/other note ("start with…", "trim the
