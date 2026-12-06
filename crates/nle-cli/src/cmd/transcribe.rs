@@ -20,7 +20,6 @@
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use nle_core::Seconds;
@@ -168,19 +167,22 @@ pub(crate) fn cmd_transcribe(project_path: &Path, args: TranscribeArgs<'_>) -> R
             None => default_turns_path(project_path, &hash),
         };
         let key = turns_key(&audio, diarizer);
-        let marker = (!explicit).then(|| turns_marker_path(project_path, key));
+        // The marker is shared by every producer of this turns path (the
+        // transcript hash), not by the audio key: A→B→A with identical words
+        // must see that B last wrote the file and rerun A.
+        let marker = (!explicit).then(|| turns_marker_path(project_path, &hash));
         let reuse = !explicit
             && !args.force
             && is_nonempty(&out)
             && marker
                 .as_ref()
-                .is_some_and(|marker| turns_marker_matches(marker, key));
+                .is_some_and(|marker| turns_marker_matches(marker, key, &hash, &out));
         if reuse {
             say_err!("transcribe: reusing cached diarization (--force to redo)");
         } else {
             let count = run_diarize(&python, diarizer, &wav, &out)?;
             if let Some(marker) = &marker {
-                remember_turns_key(marker, key)?;
+                remember_turns_marker(marker, key, &hash, &out)?;
             }
             say_err!(
                 "transcribe: {count} diarization turn(s) -> {}",
@@ -205,109 +207,8 @@ pub(crate) fn transcribe_cache_dir(project_path: &Path) -> PathBuf {
     nle_core::state::cache_dir(project_path).join("transcribe")
 }
 
-/// Prune old sidecar work (the 16 kHz proxy, its JSONL and the turns marker)
-/// plus the staging temp files a killed run leaves behind. Everything here is
-/// derived and re-created on demand, so age is the only criterion.
-pub(crate) fn prune(
-    project_path: &Path,
-    max_age: Duration,
-    dry_run: bool,
-) -> Result<crate::proxy::PruneReport> {
-    let dir = transcribe_cache_dir(project_path);
-    let now = SystemTime::now();
-    let mut report = crate::proxy::prune_at(&dir, max_age, now, dry_run)?;
-    prune_temps(&dir, max_age, now, dry_run, &mut report)?;
-    Ok(report)
-}
-
-/// A killed sidecar leaves a `NamedTempFile` (`.wav-….tmp`) or a staging
-/// directory (`.transcribe-…`). `prune_at` only understands flat cache entries,
-/// so sweep these two shapes here — the same idea as the analysis sampler's
-/// `staging/<pid>-<seq>/` sweep.
-fn prune_temps(
-    dir: &Path,
-    max_age: Duration,
-    now: SystemTime,
-    dry_run: bool,
-    report: &mut crate::proxy::PruneReport,
-) -> Result<()> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if !is_transcribe_temp(name) {
-            continue;
-        }
-        // Never follow a link out of the cache; a link is not our temp.
-        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
-            continue;
-        };
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        let bytes = if meta.file_type().is_dir() {
-            dir_size(&entry.path())
-        } else {
-            meta.len()
-        };
-        let age = meta
-            .modified()
-            .ok()
-            .and_then(|modified| now.duration_since(modified).ok())
-            .unwrap_or_default();
-        if age <= max_age {
-            report.kept += 1;
-            report.kept_bytes += bytes;
-            continue;
-        }
-        if !dry_run {
-            let removed = if meta.file_type().is_dir() {
-                std::fs::remove_dir_all(entry.path())
-            } else {
-                std::fs::remove_file(entry.path())
-            };
-            if removed.is_err() {
-                report.failed += 1;
-                continue;
-            }
-        }
-        report.removed += 1;
-        report.bytes += bytes;
-    }
-    Ok(())
-}
-
-/// Exactly the two crash shapes `tempfile` leaves in this cache.
-fn is_transcribe_temp(name: &str) -> bool {
-    let wav = name
-        .strip_prefix(".wav-")
-        .and_then(|rest| rest.strip_suffix(".tmp"))
-        .is_some_and(|stem| !stem.is_empty());
-    let stage = name
-        .strip_prefix(".transcribe-")
-        .is_some_and(|rest| !rest.is_empty());
-    wav || stage
-}
-
-/// Bytes in one staging directory, plain files only (never through a link).
-fn dir_size(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let meta = std::fs::symlink_metadata(entry.path()).ok()?;
-            meta.file_type().is_file().then_some(meta.len())
-        })
-        .sum()
-}
-
+mod cache;
+pub(crate) use cache::prune;
 /// The stable key for one sidecar run. It covers everything that changes the
 /// bytes the sidecar writes: the audio's identity, the decoder options, and
 /// the sidecar file itself.
@@ -358,19 +259,40 @@ fn file_fingerprint(path: &Path) -> String {
     text
 }
 
-/// The marker that records which audio/diarizer produced the default turns.
-/// It lives in the disposable cache: a missing marker reruns the diarizer.
-fn turns_marker_path(project_path: &Path, key: u64) -> PathBuf {
-    transcribe_cache_dir(project_path).join(format!("{key:016x}.json"))
+/// The marker that records which audio/diarizer last wrote a default turns
+/// path. It is keyed by the transcript hash (so every audio sharing the path
+/// shares one marker) and its payload names the key, hash and path. It lives
+/// in the disposable cache: a missing marker reruns the diarizer.
+fn turns_marker_path(project_path: &Path, transcript_hash: &str) -> PathBuf {
+    let name = fnv1a64(transcript_hash.as_bytes());
+    transcribe_cache_dir(project_path).join(format!("{name:016x}.json"))
 }
 
-fn turns_marker_matches(path: &Path, key: u64) -> bool {
-    std::fs::read_to_string(path).is_ok_and(|text| text.trim() == format!("{key:016x}"))
+fn turns_marker_matches(path: &Path, key: u64, transcript_hash: &str, turns: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return false;
+    };
+    let key = format!("{key:016x}");
+    let turns = turns.display().to_string();
+    value["version"].as_u64() == Some(u64::from(TURNS_VERSION))
+        && value["key"].as_str() == Some(key.as_str())
+        && value["transcript"].as_str() == Some(transcript_hash)
+        && value["turns"].as_str() == Some(turns.as_str())
 }
 
-fn remember_turns_key(path: &Path, key: u64) -> Result<()> {
-    std::fs::write(path, format!("{key:016x}\n"))
-        .with_context(|| format!("recording the diarization key in {}", path.display()))
+fn remember_turns_marker(path: &Path, key: u64, transcript_hash: &str, turns: &Path) -> Result<()> {
+    let value = serde_json::json!({
+        "version": TURNS_VERSION,
+        "key": format!("{key:016x}"),
+        "transcript": transcript_hash,
+        "turns": turns.display().to_string(),
+    });
+    let bytes = serde_json::to_vec(&value).context("encoding the diarization marker")?;
+    std::fs::write(path, bytes)
+        .with_context(|| format!("recording the diarization marker in {}", path.display()))
 }
 
 /// Drop words that cannot be true of the clock asset. This is the sidecar's
@@ -782,159 +704,4 @@ struct SidecarTurn {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn set_modified(path: &Path, time: SystemTime) {
-        let file = std::fs::File::open(path).expect("open for set_times");
-        file.set_times(std::fs::FileTimes::new().set_modified(time))
-            .expect("set modified time");
-    }
-
-    #[test]
-    fn sidecar_says_and_words_are_exact_milliseconds() {
-        assert_eq!(
-            exact_seconds(1.0, "start").unwrap(),
-            Seconds::from_integer(1)
-        );
-        assert_eq!(
-            exact_seconds(1.2345, "end").unwrap(),
-            Seconds::new(1235, 1000)
-        );
-        assert!(exact_seconds(f64::NAN, "end").is_err());
-        assert!(exact_seconds(f64::INFINITY, "end").is_err());
-    }
-
-    #[test]
-    fn invalid_words_are_filtered_with_a_count() {
-        let duration = Seconds::from_integer(5);
-        let at = |start: i64, end: i64, text: &str| Word {
-            text: text.to_string(),
-            start: Seconds::new(start, 1),
-            end: Seconds::new(end, 1),
-        };
-        let (kept, dropped) = filter_words(
-            vec![
-                at(1, 2, "good"),
-                at(2, 2, "zero-width"),
-                at(-2, -1, "negative"),
-                at(4, 9, "past-the-end"),
-            ],
-            duration,
-        );
-        assert_eq!(kept.len(), 1, "only the valid word survives");
-        assert_eq!(kept[0].text, "good");
-        assert_eq!(dropped, 3);
-    }
-
-    #[test]
-    fn the_work_key_moves_with_the_decoder_options_and_sources() {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let audio = dir.path().join("mic.m4a");
-        let script = dir.path().join("transcribe.py");
-        std::fs::write(&audio, b"audio").unwrap();
-        std::fs::write(&script, b"script").unwrap();
-        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let t1 = t0 + Duration::from_secs(100);
-        set_modified(&audio, t0);
-        set_modified(&script, t0);
-
-        let base = work_key(&audio, "m", Some("DMC"), Some("en"), &script);
-        assert_eq!(
-            base,
-            work_key(&audio, "m", Some("DMC"), Some("en"), &script)
-        );
-        assert_ne!(
-            base,
-            work_key(&audio, "m2", Some("DMC"), Some("en"), &script)
-        );
-        assert_ne!(base, work_key(&audio, "m", None, Some("en"), &script));
-        assert_ne!(base, work_key(&audio, "m", Some("DMC"), None, &script));
-
-        // A different audio path with the same bytes and mtime.
-        let other_audio = dir.path().join("mic2.m4a");
-        std::fs::copy(&audio, &other_audio).unwrap();
-        set_modified(&other_audio, t0);
-        assert_ne!(
-            base,
-            work_key(&other_audio, "m", Some("DMC"), Some("en"), &script)
-        );
-
-        // A changed audio size (mtime held equal).
-        std::fs::write(&audio, b"audio!").unwrap();
-        set_modified(&audio, t0);
-        assert_ne!(
-            base,
-            work_key(&audio, "m", Some("DMC"), Some("en"), &script)
-        );
-        std::fs::write(&audio, b"audio").unwrap();
-        set_modified(&audio, t0);
-
-        // A changed audio mtime (size held equal).
-        set_modified(&audio, t1);
-        assert_ne!(
-            base,
-            work_key(&audio, "m", Some("DMC"), Some("en"), &script)
-        );
-        set_modified(&audio, t0);
-
-        // A different script path with the same bytes and mtime.
-        let other_script = dir.path().join("transcribe2.py");
-        std::fs::copy(&script, &other_script).unwrap();
-        set_modified(&other_script, t0);
-        assert_ne!(
-            base,
-            work_key(&audio, "m", Some("DMC"), Some("en"), &other_script)
-        );
-
-        // A changed script size (mtime held equal).
-        std::fs::write(&script, b"script!").unwrap();
-        set_modified(&script, t0);
-        assert_ne!(
-            base,
-            work_key(&audio, "m", Some("DMC"), Some("en"), &script)
-        );
-        std::fs::write(&script, b"script").unwrap();
-        set_modified(&script, t0);
-
-        // A changed script mtime (size held equal).
-        set_modified(&script, t1);
-        assert_ne!(
-            base,
-            work_key(&audio, "m", Some("DMC"), Some("en"), &script)
-        );
-        set_modified(&script, t0);
-        assert_eq!(
-            base,
-            work_key(&audio, "m", Some("DMC"), Some("en"), &script)
-        );
-    }
-
-    #[test]
-    fn crashed_sidecar_temps_age_out() {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let project = dir.path().join("p.json");
-        let cache = transcribe_cache_dir(&project);
-        std::fs::create_dir_all(&cache).unwrap();
-
-        let old_wav = cache.join(".wav-dead.tmp");
-        std::fs::write(&old_wav, b"x").unwrap();
-        let old_stage = cache.join(".transcribe-dead");
-        std::fs::create_dir(&old_stage).unwrap();
-        std::fs::write(old_stage.join("transcript.jsonl"), b"{}").unwrap();
-        let young = cache.join(".wav-live.tmp");
-        std::fs::write(&young, b"y").unwrap();
-
-        let now = SystemTime::now();
-        let old = now - Duration::from_secs(31 * 24 * 3600);
-        set_modified(&old_wav, old);
-        set_modified(&old_stage, old);
-
-        let report = prune(&project, Duration::from_secs(30 * 24 * 3600), false).unwrap();
-        assert!(!old_wav.exists(), "an old WAV temp is swept");
-        assert!(!old_stage.exists(), "an old stage directory is swept");
-        assert!(young.exists(), "a young temp is kept");
-        assert!(report.removed >= 2, "{report:?}");
-        assert!(report.bytes > 0, "{report:?}");
-    }
-}
+mod tests;

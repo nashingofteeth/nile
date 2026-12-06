@@ -78,8 +78,10 @@ pub fn prune(
 /// Scope is strict: only `<hash>.<ext>` (and a crashed write's
 /// `<hash>.tmp-<token>.<ext>`) are candidates, for the extensions the
 /// per-project caches use — `.mp4` proxies, `.mkv` export chunks, `.m4a`
-/// audio masters, `.wave` waveforms, `.json` keyframe lists and sampler
-/// metadata, `.rgb` thumbnails and `.raw` sampled buffers. The black filler
+/// audio masters, `.wave` waveforms, `.wav` transcribe proxies, `.json`
+/// keyframe lists, sampler metadata and transcribe turns markers, `.jsonl`
+/// transcribe sidecar output, `.rgb` thumbnails and `.raw` sampled buffers.
+/// The black filler
 /// files live in a sibling directory (`nle/black/`) and are never touched;
 /// neither is any other file that happens to share the directory.
 pub fn prune_at(

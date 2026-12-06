@@ -55,7 +55,8 @@ elif [ -n "$out" ]; then
     : > "$out"
     echo "fake diarize: wrote 0 turns"
   else
-    printf '{"start":0.0,"end":1.0,"speaker":"speaker_0"}\n' > "$out"
+    spk="${NILE_FAKE_SPK:-0}"
+    printf '{"start":0.0,"end":1.0,"speaker":"speaker_%s"}\n' "$spk" > "$out"
     echo "fake diarize: wrote 1 turn"
   fi
 else
@@ -345,7 +346,10 @@ fn diarization_reruns_when_the_diarizer_script_or_audio_changes() {
     s.base();
     let fake = fake_sidecar(&s);
     let log = s.file("fake-args.log");
-    let env = sidecar_env(&fake, &log);
+    let mut env_a = sidecar_env(&fake, &log);
+    env_a.push(("NILE_FAKE_SPK", "A"));
+    let mut env_b = sidecar_env(&fake, &log);
+    env_b.push(("NILE_FAKE_SPK", "B"));
     let calls = |log: &Path| {
         fs::read_to_string(log)
             .unwrap_or_default()
@@ -353,7 +357,7 @@ fn diarization_reruns_when_the_diarizer_script_or_audio_changes() {
             .filter(|line| *line == "--out")
             .count()
     };
-    let args = [
+    let args_a = [
         "transcribe",
         "--asset",
         "1",
@@ -361,37 +365,66 @@ fn diarization_reruns_when_the_diarizer_script_or_audio_changes() {
         "red.mp4",
         "--diarize",
     ];
+    let args_b = [
+        "transcribe",
+        "--asset",
+        "1",
+        "--audio",
+        "red2.mp4",
+        "--diarize",
+    ];
 
-    let first = run_env(&s, &args, &env);
+    let first = run_env(&s, &args_a, &env_a);
     assert!(first.status.success(), "{}", merged(&first));
+    let hash = transcript_hash(&String::from_utf8_lossy(&first.stdout));
+    let turns = nle_core::state::state_dir(&s.file(P))
+        .join("analysis")
+        .join(format!("turns-{hash}.jsonl"));
+    assert!(
+        fs::read_to_string(&turns)
+            .expect("the first turns file")
+            .contains("speaker_A")
+    );
     assert_eq!(calls(&log), 1, "the first run diarizes");
 
-    let second = run_env(&s, &args, &env);
+    let second = run_env(&s, &args_a, &env_a);
     assert!(second.status.success(), "{}", merged(&second));
     assert_eq!(calls(&log), 1, "unchanged audio/script reuses the turns");
 
+    // A changed sidecar script invalidates the default turns.
     let mut changed = fs::read_to_string(&fake).expect("the fake script");
     changed.push_str("\n# changed\n");
     fs::write(&fake, changed).expect("rewrite the fake script");
-    let third = run_env(&s, &args, &env);
+    let third = run_env(&s, &args_a, &env_a);
     assert!(third.status.success(), "{}", merged(&third));
     assert_eq!(calls(&log), 2, "a changed diarizer script reruns");
-
-    fs::copy(s.file("red.mp4"), s.file("red2.mp4")).expect("copy the audio");
-    let fourth = run_env(
-        &s,
-        &[
-            "transcribe",
-            "--asset",
-            "1",
-            "--audio",
-            "red2.mp4",
-            "--diarize",
-        ],
-        &env,
+    assert!(
+        fs::read_to_string(&turns)
+            .expect("the script-changed turns file")
+            .contains("speaker_A")
     );
-    assert!(fourth.status.success(), "{}", merged(&fourth));
-    assert_eq!(calls(&log), 3, "a changed audio reruns");
+
+    // A→B→A: both audios give the same words/transcript hash, but B's turns
+    // must not be reused by A's marker when A runs again.
+    fs::copy(s.file("red.mp4"), s.file("red2.mp4")).expect("copy the audio");
+    let b = run_env(&s, &args_b, &env_b);
+    assert!(b.status.success(), "{}", merged(&b));
+    assert_eq!(calls(&log), 3, "the second audio reruns");
+    assert!(
+        fs::read_to_string(&turns)
+            .expect("B's turns file")
+            .contains("speaker_B")
+    );
+
+    let a_again = run_env(&s, &args_a, &env_a);
+    assert!(a_again.status.success(), "{}", merged(&a_again));
+    assert_eq!(
+        calls(&log),
+        4,
+        "A after B reruns; it does not reuse B's turns"
+    );
+    let text = fs::read_to_string(&turns).expect("A's restored turns file");
+    assert!(text.contains("speaker_A"), "A's turns are restored: {text}");
 }
 
 #[test]
