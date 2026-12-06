@@ -133,7 +133,11 @@ pub fn compile_export(project: &Project) -> Result<ExportPlan, CompileError> {
             .iter()
             .any(|s| matches!(s, Segment::Transition(_)))
     });
-    if video_count <= 1 && audio_count == 0 && !has_transition {
+    if video_count <= 1
+        && audio_count == 0
+        && !has_transition
+        && project.audio_source == nle_core::AudioSource::Mix
+    {
         return compile_single_video(project);
     }
     compile_multi_track(project)

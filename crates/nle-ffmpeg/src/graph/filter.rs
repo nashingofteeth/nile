@@ -5,7 +5,7 @@
 //! byte-identical fast path depends on that), and `audio_post_chain` is empty
 //! unless the sequence opts in and the programme has audio material.
 
-use nle_core::timeline::Segment;
+use nle_core::timeline::{Segment, TrackKind};
 use nle_core::{AudioSettings, Fit, Project, Seconds, format_seconds};
 
 /// The step that maps a clip layer onto the canvas.
@@ -94,15 +94,16 @@ fn trim_f64(v: f64) -> String {
     }
 }
 
-/// Does any unmuted track hold a source with an audio stream? A video-only
-/// programme is padded with silence, and `loudnorm` errors on a fully digital
-/// silent input, so audio post is skipped when there is nothing to shape.
-pub(super) fn has_audio_material(project: &Project) -> bool {
+/// Does any contributing track hold a source with an audio stream? A
+/// video-only programme is padded with silence, and `loudnorm` errors on a
+/// fully digital silent input, so audio post is skipped when there is nothing
+/// to shape. `tracks_only` ignores video-track sound, matching export.
+pub(super) fn has_audio_material(project: &Project, tracks_only: bool) -> bool {
     project
         .timeline
         .tracks
         .iter()
-        .filter(|track| !track.muted)
+        .filter(|track| !track.muted && (!tracks_only || track.kind == TrackKind::Audio))
         .flat_map(|track| track.segments.iter())
         .any(|segment| match segment {
             Segment::Clip(clip) => project
@@ -165,7 +166,10 @@ pub fn audio_post_filter(project: &Project) -> Option<String> {
     let chain = audio_post_chain(
         &project.audio,
         project.timeline.end(),
-        has_audio_material(project),
+        has_audio_material(
+            project,
+            project.audio_source == nle_core::AudioSource::Tracks,
+        ),
     );
     let chain = chain.strip_prefix(',').unwrap_or(&chain);
     (!chain.is_empty()).then(|| chain.to_string())

@@ -110,7 +110,7 @@ pub(super) fn compile_single_video(project: &Project) -> Result<ExportPlan, Comp
 
     // Emit the graph.
     let duration = track.end();
-    let audio_post = audio_post_chain(&project.audio, duration, has_audio_material(project));
+    let audio_post = audio_post_chain(&project.audio, duration, has_audio_material(project, false));
     let mut graph = String::new();
     for (i, piece) in pieces.iter().enumerate() {
         match piece {
@@ -222,7 +222,12 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
         return Err(CompileError::NoVideoTrack);
     }
 
-    let audio_post = audio_post_chain(&project.audio, total, has_audio_material(project));
+    let tracks_only = project.audio_source == nle_core::AudioSource::Tracks;
+    let audio_post = audio_post_chain(
+        &project.audio,
+        total,
+        has_audio_material(project, tracks_only),
+    );
     let mut graph = String::new();
     let mut input_of: HashMap<u32, usize> = HashMap::new();
     let mut inputs: Vec<PathBuf> = Vec::new();
@@ -397,7 +402,7 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
                         }
                         v_labels.push(format!("[v{ti}_{idx}]"));
                     }
-                    if asset.probe.has_audio() {
+                    if asset.probe.has_audio() && (!tracks_only || !is_video) {
                         graph.push_str(&format!(
                             "[{input}:a]atrim=start={src_start}:duration={src_dur},asetpts=PTS-STARTPTS{atempo},\
                              aformat=sample_rates={rate}:channel_layouts={layout}[a{ti}_{idx}];\n",

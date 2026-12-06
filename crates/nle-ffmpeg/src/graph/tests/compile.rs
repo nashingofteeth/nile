@@ -175,6 +175,27 @@ fn single_track_graph_has_no_overlay_or_amix() {
 }
 
 #[test]
+fn tracks_only_drops_video_embedded_audio() {
+    let mut p = project_with_two_clips();
+    p.audio_source = nle_core::AudioSource::Tracks;
+    let plan = compile_export(&p).unwrap();
+    let g = &plan.graph;
+    assert!(
+        !g.contains("[0:a]"),
+        "the video clip's embedded audio is not read: {g}"
+    );
+    assert!(!g.contains("[1:a]"), "{g}");
+    assert!(
+        g.contains("anullsrc=r=48000:cl=stereo"),
+        "the silent track is padded: {g}"
+    );
+    assert!(
+        !g.contains("loudnorm"),
+        "audio post has no material to normalize: {g}"
+    );
+}
+
+#[test]
 fn two_video_tracks_composite_with_overlay() {
     let p = project_with_two_video_tracks();
     let plan = compile_export(&p).unwrap();
