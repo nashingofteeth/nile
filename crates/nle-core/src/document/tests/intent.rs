@@ -233,3 +233,26 @@ fn a_create_plan_applies_its_audio_source() {
         AudioSource::Tracks
     );
 }
+
+#[test]
+fn a_derive_plan_pins_an_inherited_audio_source() {
+    let mut doc = document();
+    doc.project
+        .set_audio_source(1, AudioSource::Tracks)
+        .unwrap();
+    let mut plan = plan_derive();
+    let IntentSequence::Derive { audio_source, .. } = &mut plan else {
+        unreachable!();
+    };
+    *audio_source = Some(AudioSource::Tracks);
+    let mut register = None;
+    doc.apply_intent(Some(&plan), 1, &[], &[], 0.0, &mut register)
+        .expect("plan only");
+    let target = doc.project.active_id();
+    doc.project.set_audio_source(1, AudioSource::Mix).unwrap();
+    doc.regenerate_sequence(target, true).expect("regenerate");
+    assert_eq!(
+        doc.project.sequence(target).unwrap().audio_source,
+        AudioSource::Tracks
+    );
+}

@@ -157,6 +157,7 @@ Reads do not need CAS.
 | Media | `media.list`, `media.add` (removal is the `AssetRm` action) |
 | Annotations/checks | `annotation.list`, `annotation.check` |
 | History | `history.list` (per-sequence undo/redo, actor + timestamp) |
+| Sequences | `sequence.list`, `sequence.use`, `sequence.add`, `sequence.derive`, `sequence.regenerate`, `sequence.audio`, `sequence.preset`, `sequence.fit`, `sequence.audio_source` |
 | Analysis | `analysis.add`, `analysis.detect`, `analysis.audio`, `analysis.run`, `analysis.list`, `analysis.get` |
 | Jobs | `job.submit|list|get|cancel|remove|prune` (no batch wire call; `nile job batch` loops submits) |
 

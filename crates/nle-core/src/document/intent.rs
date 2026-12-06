@@ -176,7 +176,7 @@ impl Document {
                 let video = canvas.map(|canvas| canvas.size()).or_else(|| video.clone());
                 let id = self.add_sequence_with_fit(name.clone(), *fps, video, *preset, *fit)?;
                 if let Some(source) = audio_source {
-                    self.apply_audio_source(id, *source);
+                    self.apply_audio_source(id, *source)?;
                 }
                 Ok(id)
             }
@@ -195,7 +195,7 @@ impl Document {
                 let id =
                     self.derive_sequence_with_fit(*from, name.clone(), *fps, video, *preset, *fit)?;
                 if let Some(source) = audio_source {
-                    self.apply_audio_source(id, *source);
+                    self.apply_audio_source(id, *source)?;
                 }
                 Ok(id)
             }
@@ -204,7 +204,8 @@ impl Document {
 
     /// Set a plan's sound source. The project setter records a derive
     /// override in the origin spec, so regeneration keeps it.
-    fn apply_audio_source(&mut self, id: u32, source: AudioSource) {
-        let _ = self.project.set_audio_source(id, source);
+    fn apply_audio_source(&mut self, id: u32, source: AudioSource) -> Result<(), EditError> {
+        self.project.set_audio_source(id, source)?;
+        Ok(())
     }
 }

@@ -418,12 +418,20 @@ impl Project {
             .sequence_mut(id)
             .ok_or(ProjectError::SequenceNotFound(id))?;
         let changed = sequence.audio_source != source;
-        sequence.audio_source = source;
-        if changed && let SequenceOrigin::Derived { spec, .. } = &mut sequence.origin {
+        if let SequenceOrigin::Derived { spec, .. } = &mut sequence.origin {
             // Regeneration reads the spec, so a front-end edit must be
-            // recorded there too, not just in the live field.
+            // recorded there too, not just in the live field. Record it even
+            // when the value is unchanged: setting the inherited value is how
+            // a caller pins it against a later source change.
+            if !spec.is_object() {
+                return Err(ProjectError::SequenceSpec(
+                    id,
+                    "the spec is not a JSON object".to_string(),
+                ));
+            }
             spec["audio_source"] = serde_json::json!(source.label());
         }
+        sequence.audio_source = source;
         Ok(changed)
     }
 
