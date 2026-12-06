@@ -93,6 +93,34 @@ pub(crate) struct SpeakersCommand {
 }
 
 #[derive(clap::Args)]
+pub(crate) struct AuditCommand {
+    /// Plan JSON printed by `clipgen plan`
+    #[arg(long, value_name = "FILE")]
+    pub(crate) plan: PathBuf,
+    /// Words JSON (`w`/`text`, `start`, `end`)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) words: Option<PathBuf>,
+    /// Show seats map from `clipgen subjects`
+    #[arg(long, value_name = "FILE")]
+    pub(crate) subjects: Option<PathBuf>,
+    /// Face camera for the seat check
+    #[arg(long, default_value_t = 1)]
+    pub(crate) face_cam: u32,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct DeliverablesCommand {
+    #[command(flatten)]
+    pub(crate) session: Session,
+    /// Workspace-relative collection directory
+    #[arg(long, value_name = "PATH")]
+    pub(crate) out: Option<PathBuf>,
+    /// Remove stale `.mp4` files from the collection directory
+    #[arg(long)]
+    pub(crate) prune: bool,
+}
+
+#[derive(clap::Args)]
 pub(crate) struct Session {
     /// Project directory (it must contain nile.json or .nile/config.json)
     #[arg(long, value_name = "DIR")]

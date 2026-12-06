@@ -381,6 +381,21 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   applies against its own base revision, so delivering one makes the remaining
   approved intents stale; re-propose and re-approve each next clip.
 
+- `clipgen audit --plan FILE [--words FILE] [--subjects FILE] [--face-cam N]`
+  audits one plan: entry/exit lead/tail, words clipped at the window edges and
+  sentence-onset checks (needs `--words`), crop windows spanning an angle cut
+  or a sliver, scaled windows, and CAM1 windows that miss every seat from
+  `--subjects`. Camera checks need `CAM n` in the asset names; each pasted
+  angle's static or keyed window is audited inside its own span. It prints
+  `findings`, `entry_exit`, `crop_windows` and `checked`. Duplicate-frame,
+  pumping and rendered-vs-source probes need media sampling and stay
+  external.
+- `clipgen deliverables [--out PATH] [--prune]` reads `reports/intent-*.json`
+  and lists each recorded output (exists/bytes). `--out` collects the existing
+  renders as `intent-N.mp4` in a workspace-relative folder (hard link, else
+  copy), refusing a report outside the workspace; `--prune` removes stale
+  `.mp4` files in that folder only.
+
 - `clipgen verify --frames FILE [--hands 2,3]` scores per-frame CV rows of a
   rendered clip (`cam`, `t`, `faces[].x/w/yaw`, `vivid`/`subject`): a face row
   passes when a face at least 8% wide is fully inside the 9:16 window (an

@@ -5,8 +5,11 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
+mod audit_command;
 mod cli_args;
-use cli_args::{Common, SelectCommand, Session, SpeakersCommand, SubjectsCommand};
+use cli_args::{
+    Common, DeliverablesCommand, SelectCommand, Session, SpeakersCommand, SubjectsCommand,
+};
 use clip_expert::{
     Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer,
     JudgeOptions, Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest,
@@ -136,6 +139,10 @@ enum Command {
         #[command(flatten)]
         session: Session,
     },
+    /// Audit a plan's entry/exit words, crop windows and seat framing
+    Audit(cli_args::AuditCommand),
+    /// List delivered renders, optionally collect them into a clean folder
+    Deliverables(DeliverablesCommand),
     /// Apply an approved intent, export it, check it, and write the report
     Deliver {
         #[command(flatten)]
@@ -392,6 +399,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::Status { session } => {
             let mut context = open(&session)?;
             println!("{}", serde_json::to_string_pretty(&status(&mut context)?)?);
+        }
+        Command::Audit(command) => audit_command::run(&command)?,
+        Command::Deliverables(DeliverablesCommand {
+            session,
+            out,
+            prune,
+        }) => {
+            let mut context = open(&session)?;
+            let report = clip_expert::deliverables(&mut context, out.as_deref(), prune)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
         Command::Deliver {
             session,

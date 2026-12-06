@@ -48,8 +48,9 @@ inspection, but batch assembly is blocked by the intent base-revision CAS
 (deliver, re-propose and re-approve each next clip); `clipgen subjects` derives
 the show-level seats/work map and `clipgen speakers` the speaker-to-side map;
 with `--turns`/`--frames` (and `--speaker-pin`) crop follows the dominant
-speaker's seat; the local Ollama judge mode; or
-`watch`/`deliverables`/`audit` commands. Course: `init`/`transcribe` are workspace inputs rather
+speaker's seat; `clipgen audit` covers the plan-level checks and
+`deliverables` the render list; the local Ollama judge mode and the
+interactive `watch` remain. Course: `init`/`transcribe` are workspace inputs rather
 than commands; `report` wraps the two documents (and merges a note), `map`/`steps-run`
 take `--concurrency`, and `--no-steps` is structural (the step pass is
 `steps-run`).
