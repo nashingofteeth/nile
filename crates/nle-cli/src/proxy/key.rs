@@ -28,6 +28,9 @@ pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u6
     project.audio.hash(&mut hasher);
     // …and the sequence fit, which changes the clip's scale/pad/crop.
     project.fit.hash(&mut hasher);
+    // …and the sound source, which decides whether a video clip's audio is
+    // rendered or replaced with silence.
+    project.audio_source.hash(&mut hasher);
     let mut assets: Vec<u32> = Vec::new();
     match seg {
         Segment::Clip(c) => assets.push(c.asset),

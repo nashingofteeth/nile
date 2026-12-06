@@ -100,3 +100,15 @@ fn a_continuous_audio_master_is_cached() {
         "an active audio setting needs the continuous master"
     );
 }
+
+#[test]
+fn the_audio_master_key_includes_the_audio_source() {
+    let mut p = Project::new();
+    let mix = audio_hash(&p);
+    p.audio_source = nle_core::AudioSource::Tracks;
+    assert_ne!(
+        mix,
+        audio_hash(&p),
+        "the master changes when camera audio is silenced"
+    );
+}

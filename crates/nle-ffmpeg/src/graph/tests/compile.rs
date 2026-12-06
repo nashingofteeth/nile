@@ -352,3 +352,51 @@ fn fit_modes_map_layers_to_the_canvas() {
         "an overlay's contain pad must be transparent: {g}"
     );
 }
+
+#[test]
+fn a_tracks_only_transition_does_not_read_camera_audio() {
+    let mut p = project_with_two_clips();
+    let a = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip {
+            id: 1,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        Segment::Transition(Transition {
+            id: 3,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(2),
+                src_out: Seconds::from_integer(3),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+            },
+        }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset: a,
+            asset_in: Seconds::from_integer(1),
+            asset_out: Seconds::from_integer(3),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+    ];
+    p.audio_source = nle_core::AudioSource::Tracks;
+    let g = compile_export(&p).unwrap().graph;
+    assert!(!g.contains("[0:a]"), "no camera audio in the blend: {g}");
+    assert!(
+        g.contains("acrossfade=d="),
+        "the silent sides still blend: {g}"
+    );
+}

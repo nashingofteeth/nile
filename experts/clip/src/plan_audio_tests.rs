@@ -367,7 +367,7 @@ fn an_old_plan_schema_is_named_before_missing_fields() {
     let error = crate::audit_file(&path, None, None, 1).expect_err("old schema");
     let text = error.to_string();
     assert!(
-        text.contains("clip.plan/5") && text.contains("clip.plan/6"),
+        text.contains("clip.plan/5") && text.contains(crate::plan::PLAN_SCHEMA),
         "{text}"
     );
 }

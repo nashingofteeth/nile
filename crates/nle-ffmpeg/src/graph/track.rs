@@ -320,7 +320,7 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
                                      format=yuva420p[{v}];\n",
                                     setpts = video_setpts(&speed)
                                 ));
-                                if asset.probe.has_audio() {
+                                if asset.probe.has_audio() && (!tracks_only || !is_video) {
                                     graph.push_str(&format!(
                                         "[{input}:a]atrim=start={src_start}:duration={src_dur},\
                                          asetpts=PTS-STARTPTS{atempo},aformat=sample_rates={rate}:\
