@@ -93,6 +93,71 @@ pub(crate) struct SpeakersCommand {
 }
 
 #[derive(clap::Args)]
+pub(crate) struct CvCommand {
+    #[command(flatten)]
+    pub(crate) session: Session,
+    /// Pooled video asset (matched by file name)
+    #[arg(long, value_name = "NAME")]
+    pub(crate) asset: String,
+    /// Source start (seconds or timecode; default 0)
+    #[arg(long, value_name = "TIME", default_value = "0")]
+    pub(crate) start: String,
+    /// Source window length (default: from --start to the asset's end)
+    #[arg(long, value_name = "TIME")]
+    pub(crate) duration: Option<String>,
+    /// Sampling rate (default 2)
+    #[arg(long, value_name = "RATE", default_value = "2")]
+    pub(crate) fps: String,
+    /// Per-frame JSON, relative to the expert workspace
+    #[arg(long, value_name = "PATH")]
+    pub(crate) out: PathBuf,
+    /// Optional contact sheet, relative to the expert workspace
+    #[arg(long, value_name = "PATH")]
+    pub(crate) sheet: Option<PathBuf>,
+    /// Camera number stamped on each row (`--work-cam` is an alias)
+    #[arg(
+        long,
+        visible_alias = "work-cam",
+        default_value_t = 1,
+        value_name = "N"
+    )]
+    pub(crate) cam: u32,
+    /// Sample width in pixels
+    #[arg(long, default_value_t = 320)]
+    pub(crate) width: u32,
+    /// Sample height in pixels
+    #[arg(long, default_value_t = 180)]
+    pub(crate) height: u32,
+    /// ONNX face model for `visual_cv.py`
+    #[arg(long, value_name = "FILE")]
+    pub(crate) face_model: Option<PathBuf>,
+    /// ONNX landmark model for mouth activity
+    #[arg(long, value_name = "FILE")]
+    pub(crate) landmark_model: Option<PathBuf>,
+    /// Python interpreter (default: $CLIPGEN_PYTHON, else python3)
+    #[arg(long, value_name = "BIN")]
+    pub(crate) python: Option<PathBuf>,
+    /// `visual_cv.py` (default: $CLIPGEN_CV_SCRIPT, else the repo sidecar)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) cv_script: Option<PathBuf>,
+    /// `nile` binary for frames/sheet (default: $NILE_BIN, else nile)
+    #[arg(long, value_name = "BIN")]
+    pub(crate) nile: Option<PathBuf>,
+    /// Deadline for each child process, in seconds
+    #[arg(long, default_value_t = 900)]
+    pub(crate) timeout: u64,
+    /// Keep the PPM frames at this workspace-relative path
+    #[arg(long, value_name = "PATH")]
+    pub(crate) frames_dir: Option<PathBuf>,
+    /// Keep the PPM frames under `cv/frames`
+    #[arg(long)]
+    pub(crate) keep_frames: bool,
+    /// Accept luma/motion rows when the sidecar reports no face detector
+    #[arg(long)]
+    pub(crate) allow_no_faces: bool,
+}
+
+#[derive(clap::Args)]
 pub(crate) struct AuditCommand {
     /// Plan JSON printed by `clipgen plan`
     #[arg(long, value_name = "FILE")]
@@ -217,4 +282,136 @@ pub(crate) struct Common {
     /// Deadline for the live judge, in seconds
     #[arg(long, default_value_t = 480, value_name = "SECS")]
     pub(crate) judge_timeout: u64,
+}
+
+#[derive(clap::Subcommand)]
+#[allow(clippy::large_enum_variant)] // parsed once at startup; one fat subcommand is fine
+pub(crate) enum Command {
+    /// Score framing from per-frame CV samples of a rendered clip
+    Verify {
+        /// Per-frame CV rows (`cam`, `t`, `faces`, `vivid`/`subject`)
+        #[arg(long, value_name = "FILE")]
+        frames: PathBuf,
+        /// Hands cameras, as C1,C2
+        #[arg(long, default_value = "2,3", value_name = "C1,C2")]
+        hands: String,
+    },
+    /// Build a show-level seats/work map from per-frame CV samples
+    Subjects(SubjectsCommand),
+    /// Build a show-level speaker-to-side map from diarization and face activity
+    Speakers(SpeakersCommand),
+    /// Sample one pooled video window into the per-frame CV rows plan reads
+    Cv(CvCommand),
+    /// Select a candidate and print the plan without proposing it
+    Plan(Common),
+    /// Select a candidate and propose the kit intent
+    Propose(Common),
+    /// Store a checked-in transcript fixture through analysis.add
+    Seed {
+        #[command(flatten)]
+        session: Session,
+        /// Transcript fixture JSON (asset file name + timed words)
+        #[arg(long, value_name = "FILE", conflicts_with = "jsonl")]
+        transcript: Option<PathBuf>,
+        /// clipgen `transcript.jsonl` (show-level lines with words)
+        #[arg(long, value_name = "FILE")]
+        jsonl: Option<PathBuf>,
+        /// Pooled asset the JSONL times belong to (required with --jsonl)
+        #[arg(long, value_name = "NAME", requires = "jsonl")]
+        asset: Option<String>,
+    },
+    /// Mine candidates from a stored transcript with a model or a fixture
+    Select(SelectCommand),
+    /// Turn note/marker annotations into feedback cases
+    Feedback {
+        #[command(flatten)]
+        session: Session,
+        /// Sequence id (default: the active sequence)
+        #[arg(long)]
+        sequence: Option<u32>,
+        /// Dismiss a case id, keeping it out of directives/corrections
+        #[arg(long, value_name = "CASE")]
+        dismiss: Vec<String>,
+        /// Reopen a dismissed case id
+        #[arg(long, value_name = "CASE")]
+        reopen: Vec<String>,
+    },
+    /// Distil feedback cases into directives for the next select/plan
+    Directives {
+        #[command(flatten)]
+        session: Session,
+        /// Sequence id (default: the active sequence)
+        #[arg(long)]
+        sequence: Option<u32>,
+        /// Output path relative to the expert workspace
+        #[arg(long, value_name = "PATH", default_value = "directives.json")]
+        output: PathBuf,
+        /// Write the file; without it, print a dry run
+        #[arg(long)]
+        write: bool,
+        /// Replace the file instead of merging its rules
+        #[arg(long)]
+        replace: bool,
+        /// Distil only these case ids (repeatable; default all)
+        #[arg(long, value_name = "CASE")]
+        case: Vec<String>,
+        /// Drop these case ids' provenance from the file's rules
+        #[arg(long, value_name = "CASE")]
+        drop_case: Vec<String>,
+    },
+    /// Turn notes into camera pins, avoid rules, window trims, cut-offs, crop nudges and anchors
+    Corrections {
+        #[command(flatten)]
+        session: Session,
+        /// Sequence id (default: the active sequence)
+        #[arg(long)]
+        sequence: Option<u32>,
+        /// Output path relative to the expert workspace
+        #[arg(long, value_name = "PATH", default_value = "corrections.json")]
+        output: PathBuf,
+        /// Face camera used for speaker-hold notes
+        #[arg(long, default_value_t = 1)]
+        face_cam: u32,
+        /// Write the file; without it, print a dry run
+        #[arg(long)]
+        write: bool,
+        /// Replace the file instead of merging its entries
+        #[arg(long)]
+        replace: bool,
+        /// Distil only these case ids (repeatable; default all)
+        #[arg(long, value_name = "CASE")]
+        case: Vec<String>,
+        /// Drop these case ids' provenance from the file's entries
+        #[arg(long, value_name = "CASE")]
+        drop_case: Vec<String>,
+    },
+    /// Print a read-only summary of intents, deliverables, corrections and cases
+    Status {
+        #[command(flatten)]
+        session: Session,
+    },
+    /// Audit a plan's entry/exit words, crop windows and seat framing
+    Audit(AuditCommand),
+    /// List delivered renders, optionally collect them into a clean folder
+    Deliverables(DeliverablesCommand),
+    /// Apply an approved intent, export it, check it, and write the report
+    Deliver {
+        #[command(flatten)]
+        session: Session,
+        /// The intent id from `clipgen propose`
+        #[arg(long)]
+        intent: u64,
+        /// Output path relative to the expert workspace
+        #[arg(long, value_name = "PATH")]
+        output: Option<PathBuf>,
+        /// Seconds to wait for the render job
+        #[arg(long, default_value_t = 300)]
+        timeout: u64,
+    },
+    /// Validate and print a sidecar per-camera score document
+    VisualScore {
+        /// JSON file with `{"per_cam":…}` or a bare camera map
+        #[arg(long, value_name = "FILE")]
+        per_cam: PathBuf,
+    },
 }

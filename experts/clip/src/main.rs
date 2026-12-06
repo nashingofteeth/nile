@@ -3,12 +3,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use clap::Parser;
 
 mod audit_command;
 mod cli_args;
+mod cv_command;
 use cli_args::{
-    Common, DeliverablesCommand, SelectCommand, Session, SpeakersCommand, SubjectsCommand,
+    Command, Common, DeliverablesCommand, SelectCommand, Session, SpeakersCommand, SubjectsCommand,
 };
 use clip_expert::{
     Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer,
@@ -33,136 +34,6 @@ use nle_expert_kit::{ArtifactStore, ExpertContext, Manifest};
 struct Cli {
     #[command(subcommand)]
     command: Command,
-}
-
-#[derive(Subcommand)]
-#[allow(clippy::large_enum_variant)] // parsed once at startup; one fat subcommand is fine
-enum Command {
-    /// Score framing from per-frame CV samples of a rendered clip
-    Verify {
-        /// Per-frame CV rows (`cam`, `t`, `faces`, `vivid`/`subject`)
-        #[arg(long, value_name = "FILE")]
-        frames: PathBuf,
-        /// Hands cameras, as C1,C2
-        #[arg(long, default_value = "2,3", value_name = "C1,C2")]
-        hands: String,
-    },
-    /// Build a show-level seats/work map from per-frame CV samples
-    Subjects(SubjectsCommand),
-    /// Build a show-level speaker-to-side map from diarization and face activity
-    Speakers(SpeakersCommand),
-    /// Select a candidate and print the plan without proposing it
-    Plan(Common),
-    /// Select a candidate and propose the kit intent
-    Propose(Common),
-    /// Store a checked-in transcript fixture through analysis.add
-    Seed {
-        #[command(flatten)]
-        session: Session,
-        /// Transcript fixture JSON (asset file name + timed words)
-        #[arg(long, value_name = "FILE", conflicts_with = "jsonl")]
-        transcript: Option<PathBuf>,
-        /// clipgen `transcript.jsonl` (show-level lines with words)
-        #[arg(long, value_name = "FILE")]
-        jsonl: Option<PathBuf>,
-        /// Pooled asset the JSONL times belong to (required with --jsonl)
-        #[arg(long, value_name = "NAME", requires = "jsonl")]
-        asset: Option<String>,
-    },
-    /// Mine candidates from a stored transcript with a model or a fixture
-    Select(SelectCommand),
-    /// Turn note/marker annotations into feedback cases
-    Feedback {
-        #[command(flatten)]
-        session: Session,
-        /// Sequence id (default: the active sequence)
-        #[arg(long)]
-        sequence: Option<u32>,
-        /// Dismiss a case id, keeping it out of directives/corrections
-        #[arg(long, value_name = "CASE")]
-        dismiss: Vec<String>,
-        /// Reopen a dismissed case id
-        #[arg(long, value_name = "CASE")]
-        reopen: Vec<String>,
-    },
-    /// Distil feedback cases into directives for the next select/plan
-    Directives {
-        #[command(flatten)]
-        session: Session,
-        /// Sequence id (default: the active sequence)
-        #[arg(long)]
-        sequence: Option<u32>,
-        /// Output path relative to the expert workspace
-        #[arg(long, value_name = "PATH", default_value = "directives.json")]
-        output: PathBuf,
-        /// Write the file; without it, print a dry run
-        #[arg(long)]
-        write: bool,
-        /// Replace the file instead of merging its rules
-        #[arg(long)]
-        replace: bool,
-        /// Distil only these case ids (repeatable; default all)
-        #[arg(long, value_name = "CASE")]
-        case: Vec<String>,
-        /// Drop these case ids' provenance from the file's rules
-        #[arg(long, value_name = "CASE")]
-        drop_case: Vec<String>,
-    },
-    /// Turn notes into camera pins, avoid rules, window trims, cut-offs, crop nudges and anchors
-    Corrections {
-        #[command(flatten)]
-        session: Session,
-        /// Sequence id (default: the active sequence)
-        #[arg(long)]
-        sequence: Option<u32>,
-        /// Output path relative to the expert workspace
-        #[arg(long, value_name = "PATH", default_value = "corrections.json")]
-        output: PathBuf,
-        /// Face camera used for speaker-hold notes
-        #[arg(long, default_value_t = 1)]
-        face_cam: u32,
-        /// Write the file; without it, print a dry run
-        #[arg(long)]
-        write: bool,
-        /// Replace the file instead of merging its entries
-        #[arg(long)]
-        replace: bool,
-        /// Distil only these case ids (repeatable; default all)
-        #[arg(long, value_name = "CASE")]
-        case: Vec<String>,
-        /// Drop these case ids' provenance from the file's entries
-        #[arg(long, value_name = "CASE")]
-        drop_case: Vec<String>,
-    },
-    /// Print a read-only summary of intents, deliverables, corrections and cases
-    Status {
-        #[command(flatten)]
-        session: Session,
-    },
-    /// Audit a plan's entry/exit words, crop windows and seat framing
-    Audit(cli_args::AuditCommand),
-    /// List delivered renders, optionally collect them into a clean folder
-    Deliverables(DeliverablesCommand),
-    /// Apply an approved intent, export it, check it, and write the report
-    Deliver {
-        #[command(flatten)]
-        session: Session,
-        /// The intent id from `clipgen propose`
-        #[arg(long)]
-        intent: u64,
-        /// Output path relative to the expert workspace
-        #[arg(long, value_name = "PATH")]
-        output: Option<PathBuf>,
-        /// Seconds to wait for the render job
-        #[arg(long, default_value_t = 300)]
-        timeout: u64,
-    },
-    /// Validate and print a sidecar per-camera score document
-    VisualScore {
-        /// JSON file with `{"per_cam":…}` or a bare camera map
-        #[arg(long, value_name = "FILE")]
-        per_cam: PathBuf,
-    },
 }
 
 fn main() {
@@ -209,6 +80,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let frames = read_frames(&frames)?;
             let subjects = subjects_from_frames(&frames, face_cam, hands);
             println!("{}", serde_json::to_string_pretty(&subjects)?);
+        }
+        Command::Cv(command) => {
+            let mut context = open(&command.session)?;
+            let request = cv_command::request(&command)?;
+            let report = clip_expert::cv(&mut context, &request)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
         Command::Plan(common) => {
             let options = options(&common)?;

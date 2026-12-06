@@ -86,6 +86,54 @@ pub enum Error {
         /// The caller's deadline.
         timeout: Duration,
     },
+    /// A child tool could not be started (a missing interpreter, for example).
+    #[error("starting {program}: {detail}")]
+    ToolStart {
+        /// The program that failed to start.
+        program: String,
+        /// The operating-system error.
+        detail: String,
+    },
+    /// A child tool ran but exited non-zero.
+    #[error("{program} failed ({status}): {detail}")]
+    ToolFailed {
+        /// The program that failed.
+        program: String,
+        /// Its exit status.
+        status: String,
+        /// Its stderr (trimmed), or a short note when it wrote none.
+        detail: String,
+    },
+    /// The CV sidecar script is not where the caller (or the build) put it.
+    #[error("visual_cv script not found: {path} (pass --cv-script or set CLIPGEN_CV_SCRIPT)")]
+    MissingCvScript {
+        /// The path that was tried.
+        path: PathBuf,
+    },
+    /// `nile frames` left no usable evidence directory or manifest.
+    #[error("nile frames wrote no frame evidence in {path}")]
+    MissingCvFrames {
+        /// The directory that was sampled.
+        path: PathBuf,
+    },
+    /// The sidecar emitted a document this build cannot read.
+    #[error("visual_cv output: {0}")]
+    CvJson(String),
+    /// The sidecar reported no face detector, so the rows cannot answer a
+    /// crop/speaker question.
+    #[error(
+        "visual_cv found no face detector (facesAvailable:false); install OpenCV's YuNet/Haar backend or pass --face-model (use --allow-no-faces only for luma/motion-only rows)"
+    )]
+    NoFaceDetector,
+    /// The sidecar produced no rows for the sampled window.
+    #[error("visual_cv returned no per-frame rows for the sampled window")]
+    EmptyCvFrames,
+    /// `nile sheet` returned successfully but left no image.
+    #[error("nile sheet wrote no image at {path}")]
+    MissingSheet {
+        /// The image path the caller asked for.
+        path: PathBuf,
+    },
     /// No transcript run produced a usable candidate.
     #[error("no transcript run covers a pooled video asset")]
     NoCandidate,

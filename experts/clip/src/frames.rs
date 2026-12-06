@@ -83,7 +83,13 @@ pub fn read_frames(path: &Path) -> Result<FrameSet, Error> {
         path: path.to_path_buf(),
         detail: error.to_string(),
     })?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error| Error::Json {
+    frames_from_bytes(&bytes, path)
+}
+
+/// Validate a serialized per-frame document without writing it first, so a
+/// caller can refuse a bad sidecar before replacing a good artifact.
+pub(crate) fn frames_from_bytes(bytes: &[u8], path: &Path) -> Result<FrameSet, Error> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|error| Error::Json {
         path: path.to_path_buf(),
         detail: error.to_string(),
     })?;
