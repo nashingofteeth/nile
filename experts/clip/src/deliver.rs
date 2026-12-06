@@ -17,10 +17,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::candidate::{Candidate, CandidateSource};
 use crate::error::Error;
-use crate::plan::{ClipPlan, PLAN_SCHEMA, preflight_sequence};
+use crate::plan::{ClipPlan, PLAN_SCHEMA, PlannedAudio, preflight_sequence};
 
 /// The report artifact's schema.
-pub const REPORT_SCHEMA: &str = "clip.report/2";
+pub const REPORT_SCHEMA: &str = "clip.report/4";
 
 /// One completed delivery, from applied intent to retained report.
 #[derive(Debug, Clone)]
@@ -59,6 +59,9 @@ pub struct DeliveryReport {
     /// The candidate carried in the intent payload, when it parses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate: Option<Candidate>,
+    /// The audio segment composed under the clip, when the plan recorded one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<PlannedAudio>,
     /// How the candidate was chosen.
     pub selection: String,
     /// The durable render record (snapshot revision, report path, output).
@@ -148,10 +151,9 @@ pub fn deliver(
         .clone()
         .unwrap_or_else(|| RenderReport::sidecar_path(&job.output));
     let checks = context.annotation_check(render_report, Some(sequence), Vec::new())?;
-    let candidate = serde_json::from_value::<ClipPlan>(applied.intent.payload.clone())
-        .ok()
-        .filter(|plan| plan.schema == PLAN_SCHEMA)
-        .map(|plan| plan.candidate);
+    let plan = plan_from_payload(&applied.intent.payload)?;
+    let candidate = plan.as_ref().map(|plan| plan.candidate.clone());
+    let audio = plan.and_then(|plan| plan.audio);
     let method = selection_label(candidate.as_ref());
     let report = DeliveryReport {
         schema: REPORT_SCHEMA.into(),
@@ -161,6 +163,7 @@ pub fn deliver(
         sequence,
         base_revision: applied.intent.base_revision,
         candidate,
+        audio,
         selection: method.into(),
         job: job.clone(),
         checks: checks.clone(),
@@ -182,6 +185,29 @@ pub fn deliver(
         output,
         report,
     })
+}
+
+/// Read a clip plan from an intent payload, refusing a stale schema.
+///
+/// A payload without a `schema` key is not a clip plan (another expert's
+/// intent); a payload that names one must parse and be current. Silently
+/// dropping it would write a report with no candidate or audio.
+fn plan_from_payload(payload: &serde_json::Value) -> Result<Option<ClipPlan>, Error> {
+    let Some(schema) = payload.get("schema") else {
+        return Ok(None);
+    };
+    // Name a stale version before deserializing: it can miss a new required
+    // field, and a missing-field error hides the real problem.
+    if schema.as_str() != Some(PLAN_SCHEMA) {
+        return Err(Error::Invalid(format!(
+            "intent payload is {} not {}",
+            schema.as_str().unwrap_or("an unknown schema"),
+            PLAN_SCHEMA
+        )));
+    }
+    let plan: ClipPlan = serde_json::from_value(payload.clone())
+        .map_err(|error| Error::Invalid(format!("intent payload is not a clip plan: {error}")))?;
+    Ok(Some(plan))
 }
 
 /// Poll `job.get` until the job reaches a terminal state or `timeout` expires.
@@ -322,6 +348,26 @@ mod tests {
             !outside.join("new").exists(),
             "confine created {} outside the workspace",
             outside.join("new").display()
+        );
+    }
+
+    #[test]
+    fn a_stale_plan_payload_is_refused_not_dropped() {
+        let error = plan_from_payload(&serde_json::json!({"schema": "clip.plan/5"}))
+            .expect_err("a stale plan");
+        let text = error.to_string();
+        assert!(
+            text.contains("clip.plan/5") && text.contains(PLAN_SCHEMA),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_payload_without_a_schema_is_not_a_clip_plan() {
+        assert!(
+            plan_from_payload(&serde_json::json!({"candidate": "fixture"}))
+                .expect("not a plan")
+                .is_none()
         );
     }
 }

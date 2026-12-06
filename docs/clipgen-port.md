@@ -17,6 +17,13 @@ Current architecture:
   the protocol. Clip mining (`select`), JSONL transcript ingest, the chunk
   cache and selection-driven `plan`/`propose` are ported; the deterministic
   run picker is the `--no-selection` fallback.
+- A plan that derives from a sequence clears every non-base track (overlays
+  and programme audio) so the derived duration is the candidate's; with a
+  separate audio track it pastes only the candidate's show-clock mic window.
+  The plan payload (`clip.plan/6`) and delivery report (`clip.report/4`) name
+  the audio parts. A single base clip must cover the candidate for the
+  mapping; a gap or a window across a cut is a typed refusal, not wrong or
+  silent audio.
 - Intents live in `.nile/<stem>/intents/`; approval policy in
   `.nile/<stem>/approval.json`; approve/skip stay human/local and out of MCP.
 - The real-show material is `~/261014_Carnation` (46 min, 8 cams,
@@ -43,11 +50,12 @@ Port status:
 - Remaining: a local Ollama transport; batch `assemble` is blocked by the
   intent base-revision CAS (deliver, re-propose and re-approve); vertical
   reframing is not ported; transcriber/diarization and the media probes behind
-  `verify`/`audit` stay external; real-media parity harnesses are opt-in;
-  course `init`/`transcribe` are workspace inputs and `--no-steps` is
-  structural (`steps-run`).
+  `verify`/`audit` stay external; camera embedded audio still mixes with a
+  separate mic until a per-sequence audio-source switch lands; real-media
+  parity harnesses are opt-in; course `init`/`transcribe` are workspace inputs
+  and `--no-steps` is structural (`steps-run`).
 
-Baseline: `main` at `5f4772ad` (watch mode + audit follow-ups) — project
+Baseline: `main` at `c32bc35` (watch mode, audit and report-note follow-ups) — project
 **24** / history **28**, protocol **5**, render report **2**, analysis sidecar
 **4**, product **2**, job **1**. Clipgen reference is `e590b41`; the local
 checkout is `212d1c6`, and `clipgen/edl.js` is unchanged between them. The

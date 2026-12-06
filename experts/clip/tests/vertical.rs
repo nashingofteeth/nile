@@ -65,7 +65,7 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     assert_eq!(intent.state, IntentState::Proposed);
     assert_eq!(intent.expert, "clip");
     assert_eq!(intent.expectations.len(), 1);
-    assert_eq!(intent.actions.len(), 3, "{:?}", intent.actions);
+    assert_eq!(intent.actions.len(), 4, "{:?}", intent.actions);
     assert_eq!(
         intent.scope.ranges.len(),
         2,
@@ -77,11 +77,15 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     ));
     assert_eq!(proposal.plan.candidate.label(), "second take is better");
     assert_eq!(proposal.plan.candidate.asset, seeded.asset);
+    assert!(
+        proposal.plan.audio.is_none(),
+        "an embedded-audio show gets no audio actions"
+    );
     assert_eq!(
         intent.payload["candidate"]["words"][0]["text"],
         Value::String("second".into())
     );
-    assert_eq!(intent.payload["schema"], "clip.plan/4");
+    assert_eq!(intent.payload["schema"], "clip.plan/6");
     let intent_id = intent.id;
     drop(context);
 
@@ -134,7 +138,7 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     let report_file = workspace.join(&delivery.artifact.path);
     let report: Value = serde_json::from_slice(&std::fs::read(&report_file).expect("read report"))
         .expect("parse report");
-    assert_eq!(report["schema"], "clip.report/2");
+    assert_eq!(report["schema"], "clip.report/4");
     assert_eq!(report["intent"], intent_id);
     assert_eq!(report["candidate"]["words"][0]["text"], "second");
     assert_eq!(
@@ -174,32 +178,33 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     assert_eq!(clips[0].effects, vec![planned_crop]);
     assert!(matches!(clips[0].effects[0], Effect::Crop { .. }));
 
-    // The base track is the master sequence: deleting its old material must
-    // ripple the same span out of the overlay track added by the fixture. The
-    // overlay only partly overlaps that span, so a track-clearing bug cannot
-    // pass: the clip's 4–6 s tail survives with its own source window.
+    // A clip is the base window plus its sound, not the show's overlays: the
+    // source's second video track is cleared, so the derived duration is the
+    // candidate's, not the material that followed it.
     let overlay = target
         .timeline
         .tracks
         .get(1)
-        .expect("the derived copy keeps both video tracks");
-    let surviving: Vec<_> = overlay
-        .segments
-        .iter()
-        .filter_map(|segment| match segment {
-            Segment::Clip(clip) => Some(clip),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        surviving.len(),
-        1,
-        "the overlay's tail survived the master ripple: {:?}",
+        .expect("the derived copy keeps the track");
+    assert!(
+        overlay.segments.is_empty(),
+        "the overlay is cleared: {:?}",
         overlay.segments
     );
-    assert_eq!(surviving[0].asset, cam_b);
-    assert_eq!(surviving[0].asset_in, Seconds::from_integer(4));
-    assert_eq!(surviving[0].asset_out, Seconds::from_integer(6));
+    assert!(
+        target
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|track| &track.segments)
+            .all(|segment| !matches!(segment, Segment::Clip(clip) if clip.asset == cam_b)),
+        "no show overlay material survives in the clip"
+    );
+    assert_eq!(
+        target.timeline.end(),
+        proposal.plan.candidate.end - proposal.plan.candidate.start,
+        "the derived sequence is the candidate duration"
+    );
 
     let expectations: Vec<_> = project
         .annotations
@@ -233,6 +238,100 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     // (`nile.json`, `.nile/`) is the engine's, not the expert's.
     let after = common::snapshot(&root);
     check_workspace(&before, &after, &root, &workspace);
+}
+
+#[test]
+fn the_mic_loop_composes_only_the_candidate_audio() {
+    let show = common::Show::new_atem_mic();
+    let mut context = show.open();
+    let fixture = TranscriptFixture {
+        asset: "cam_a.mp4".into(),
+        words: vec![Word {
+            text: "opening".into(),
+            start: Seconds::new(1, 2),
+            end: Seconds::new(3, 2),
+        }],
+    };
+    seed_transcript(&mut context, &fixture).expect("seed a one-word transcript");
+    let proposal = propose(&mut context, &SelectOptions::default()).expect("propose");
+    let plan = &proposal.plan;
+    let audio = plan.audio.as_ref().expect("the mic is planned");
+    assert_eq!(audio.parts.len(), 1, "{:?}", audio.parts);
+    let part = &audio.parts[0];
+    assert_eq!(part.source_start, plan.candidate.start);
+    assert_eq!(part.source_end, plan.candidate.end);
+    assert_eq!(part.timeline_start, Seconds::from_integer(0));
+    assert_eq!(part.timeline_end, plan.candidate.end - plan.candidate.start);
+    assert_eq!(audio.track, 1, "the mic track the import added");
+    assert!(
+        plan.actions.iter().any(|action| matches!(
+            action,
+            Action::DeleteRange { track, start: 0, .. } if *track == audio.track
+        )),
+        "the whole derived mic track is cleared: {:?}",
+        plan.actions
+    );
+    assert!(
+        plan.actions.iter().any(|action| matches!(
+            action,
+            Action::Paste { track, at, segment: Some(Segment::Clip(clip)), .. }
+                if *track == audio.track
+                    && *at == 0.0
+                    && clip.asset == part.asset
+                    && clip.asset_in == part.source_start
+                    && clip.asset_out == part.source_end
+        )),
+        "the candidate mic window is pasted at zero: {:?}",
+        plan.actions
+    );
+    let intent_id = proposal.intent.id;
+    drop(context);
+
+    show.approve(intent_id);
+    let mut context = show.open();
+    let delivery = deliver(&mut context, intent_id, None, Duration::from_secs(180))
+        .expect("deliver the mic clip");
+    assert!(delivery.output.is_file(), "{:?}", delivery.output);
+
+    let project = context.show().expect("the delivered project");
+    let sequence = project
+        .sequence(delivery.sequence)
+        .expect("the delivered sequence");
+    let video_end = sequence.timeline.tracks[plan.track].end();
+    let expected = plan.candidate.end - plan.candidate.start;
+    assert_eq!(video_end, expected, "the video is the candidate window");
+    assert_eq!(
+        sequence.timeline.end(),
+        expected,
+        "the derived sequence is the candidate duration"
+    );
+    let mic = &sequence.timeline.tracks[audio.track];
+    assert_eq!(mic.end(), expected, "the mic track is not the whole show");
+    let clip = match mic.segments.as_slice() {
+        [Segment::Clip(clip)] => clip,
+        other => panic!("the derived mic is one clip, got {other:?}"),
+    };
+    assert_eq!(clip.asset, part.asset);
+    assert_eq!(clip.asset_in, part.source_start);
+    assert_eq!(clip.asset_out, part.source_end);
+    assert_eq!(
+        clip.id,
+        plan.clip_id + 1,
+        "the audio id follows the video paste"
+    );
+
+    let report_file = context.workspace().join(&delivery.artifact.path);
+    let report: Value = serde_json::from_slice(&std::fs::read(&report_file).expect("read report"))
+        .expect("parse report");
+    assert_eq!(report["schema"], "clip.report/4");
+    assert_eq!(report["audio"]["parts"][0]["timeline_start"], "0/1");
+
+    let seconds = nle_core::secs_f64(&expected);
+    let exported = common::duration_seconds(&delivery.output);
+    assert!(
+        (exported - seconds).abs() < 0.1,
+        "export {exported} s, expected {seconds} s"
+    );
 }
 
 fn check_workspace(

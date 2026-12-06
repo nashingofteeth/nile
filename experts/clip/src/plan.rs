@@ -24,7 +24,7 @@ use crate::subjects::{Seats, Subjects, read_subjects, subjects_from_frames};
 use crate::visual::{PerCam, read_per_cam};
 
 /// The opaque payload schema carried by an intent.
-pub const PLAN_SCHEMA: &str = "clip.plan/4";
+pub const PLAN_SCHEMA: &str = "clip.plan/6";
 
 /// A complete, reviewable proposal before it becomes an intent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,6 +37,10 @@ pub struct ClipPlan {
     pub brief: String,
     /// The chosen transcript run.
     pub candidate: Candidate,
+    /// The mic segment composed under the clip, when the source sequence has
+    /// a separate audio track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<PlannedAudio>,
     /// The crop product and why the pan was shaped this way, when requested.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<CropProvenance>,
@@ -60,6 +64,43 @@ pub struct ClipPlan {
     pub actions: Vec<Action>,
     /// One expectation attached when the intent applies.
     pub expectation: IntentExpectation,
+}
+
+/// The audio composed under the clip in the derived sequence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlannedAudio {
+    /// 0-based audio track in the derived sequence.
+    pub track: usize,
+    /// One timeline-contiguous piece per whole-frame overlap; a single-part
+    /// mic is one part, a split mic contributes one part per overlapping
+    /// clip. Together the parts tile `[0, candidate duration)`; a sub-frame
+    /// sliver has no whole frame and is folded into the next boundary.
+    pub parts: Vec<PlannedAudioPart>,
+}
+
+/// One source-audio piece placed under the clip.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlannedAudioPart {
+    /// Pooled mic asset.
+    pub asset: u32,
+    /// Mic file name for the brief/report.
+    pub asset_name: String,
+    /// Source start in the mic asset.
+    #[serde(with = "nle_core::time::rational_ser")]
+    pub source_start: Seconds,
+    /// Source end in the mic asset.
+    #[serde(with = "nle_core::time::rational_ser")]
+    pub source_end: Seconds,
+    /// Timeline start in the derived sequence.
+    #[serde(with = "nle_core::time::rational_ser")]
+    pub timeline_start: Seconds,
+    /// Timeline end in the derived sequence.
+    #[serde(with = "nle_core::time::rational_ser")]
+    pub timeline_end: Seconds,
+    /// Playback rate relative to the mic source. A base clip at 2× is pasted
+    /// at 1×, so the mic is retimed by the same factor to stay in sync.
+    #[serde(with = "nle_core::time::rational_ser")]
+    pub speed: Seconds,
 }
 
 /// An intent plus the plan that produced it.
@@ -301,6 +342,10 @@ pub use crate::plan_build::{build_plan, build_plan_with_angles, build_plan_with_
 #[cfg(test)]
 #[path = "plan_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "plan_audio_tests.rs"]
+mod audio_tests;
 
 #[cfg(test)]
 #[path = "plan_speaker_tests.rs"]

@@ -1,0 +1,373 @@
+//! Plan tests for the derived clip's follower tracks and mic composition.
+
+use super::tests::{candidate, project_with_pasted_clip};
+use super::*;
+use nle_core::media::{RawFormat, RawProbe, RawStream};
+use nle_core::timeline::Segment;
+use nle_core::{Action, Asset, Clip, Project, Seconds, TrackKind};
+
+/// The pasted video fixture plus a mic split into two contiguous parts.
+fn project_with_split_mic() -> Project {
+    let mut project = project_with_pasted_clip();
+    for (id, path) in [(2, "mic_1.wav"), (3, "mic_2.wav")] {
+        project.media.push(Asset {
+            id,
+            path: path.into(),
+            probe: RawProbe {
+                streams: vec![RawStream {
+                    index: 0,
+                    codec_type: Some("audio".into()),
+                    sample_rate: Some("48000".into()),
+                    channels: Some(2),
+                    ..RawStream::default()
+                }],
+                format: RawFormat {
+                    duration: Some("30".into()),
+                    ..RawFormat::default()
+                },
+            },
+        });
+    }
+    let audio_track = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    let mut document = nle_core::Document::new(project);
+    let mut register = None;
+    for (id, asset, at, start, end) in [
+        (
+            2,
+            2,
+            0.0,
+            Seconds::from_integer(10),
+            Seconds::from_integer(11),
+        ),
+        (
+            3,
+            3,
+            1.0,
+            Seconds::from_integer(20),
+            Seconds::from_integer(21),
+        ),
+    ] {
+        document
+            .edit(
+                &Action::Paste {
+                    track: audio_track,
+                    at,
+                    ripple: false,
+                    segment: Some(Segment::Clip(Clip::new(id, asset, start, end))),
+                },
+                0.0,
+                &mut register,
+            )
+            .expect("paste a mic part");
+    }
+    document.project().clone()
+}
+
+#[test]
+fn a_split_mic_contributes_one_part_per_overlapping_clip() {
+    let project = project_with_split_mic();
+    let plan = build_plan(&project, candidate()).expect("plan");
+    let audio = plan.audio.as_ref().expect("the split mic is planned");
+    assert_eq!(
+        audio.track, 2,
+        "the fixture's empty video track stays in place"
+    );
+    let parts: Vec<_> = audio
+        .parts
+        .iter()
+        .map(|part| {
+            (
+                part.asset,
+                part.source_start,
+                part.source_end,
+                part.timeline_start,
+                part.timeline_end,
+            )
+        })
+        .collect();
+    assert_eq!(
+        parts,
+        vec![
+            (
+                2,
+                Seconds::from_integer(10),
+                Seconds::from_integer(11),
+                Seconds::from_integer(0),
+                Seconds::from_integer(1),
+            ),
+            (
+                3,
+                Seconds::from_integer(20),
+                Seconds::from_integer(21),
+                Seconds::from_integer(1),
+                Seconds::from_integer(2),
+            ),
+        ],
+        "each part keeps its own source clock and derived offset"
+    );
+    let pastes: Vec<_> = plan
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::Paste {
+                at,
+                segment: Some(Segment::Clip(clip)),
+                ..
+            } if clip.asset == 2 || clip.asset == 3 => {
+                Some((clip.asset, *at, clip.asset_in, clip.asset_out))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        pastes,
+        vec![
+            (2, 0.0, Seconds::from_integer(10), Seconds::from_integer(11)),
+            (3, 1.0, Seconds::from_integer(20), Seconds::from_integer(21)),
+        ]
+    );
+}
+
+#[test]
+fn a_candidate_outside_its_base_clip_is_refused_not_guessed() {
+    let mut outside = candidate();
+    outside.start = Seconds::from_integer(0);
+    let error = build_plan(&project_with_split_mic(), outside).expect_err("no covering clip");
+    assert!(matches!(error, Error::AudioMapping), "{error:?}");
+}
+
+#[test]
+fn a_mic_gap_under_the_candidate_is_refused() {
+    let mut project = project_with_split_mic();
+    let audio = project
+        .active_sequence()
+        .timeline
+        .tracks
+        .iter()
+        .position(|track| track.kind == TrackKind::Audio)
+        .expect("the audio track");
+    // Replace the second part's head with a gap, leaving a silent hole.
+    project.active_sequence_mut().timeline.tracks[audio].segments[1] =
+        Segment::Gap(nle_core::timeline::Gap {
+            duration: Seconds::new(1, 2),
+        });
+    let error = build_plan(&project, candidate()).expect_err("a silent hole");
+    assert!(
+        matches!(error, Error::AudioCoverage { track } if track == audio),
+        "{error:?}"
+    );
+}
+
+fn applied(project: &Project, plan: &ClipPlan) -> Project {
+    let mut document = nle_core::Document::new(project.clone());
+    let mut register = None;
+    document
+        .apply_intent(
+            Some(&plan.sequence_plan),
+            plan.target_sequence,
+            &plan.actions,
+            &[],
+            0.0,
+            &mut register,
+        )
+        .expect("apply the plan");
+    document.project().clone()
+}
+
+fn with_base_speed(project: &mut Project, speed: Seconds) {
+    let Segment::Clip(clip) = &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
+    else {
+        panic!("the fixture base is a clip");
+    };
+    clip.speed = speed;
+}
+
+#[test]
+fn a_speed_conformed_base_retimes_the_mic_to_the_same_length() {
+    let mut project = project_with_split_mic();
+    with_base_speed(&mut project, Seconds::from_integer(2));
+    let plan = build_plan(&project, candidate()).expect("plan");
+    let audio = plan.audio.as_ref().expect("the mic is planned");
+    assert_eq!(audio.parts.len(), 1, "{:?}", audio.parts);
+    let part = &audio.parts[0];
+    assert_eq!(part.speed, Seconds::new(1, 2));
+    assert_eq!(part.source_start, Seconds::from_integer(10));
+    assert_eq!(part.source_end, Seconds::from_integer(11));
+    assert_eq!(part.timeline_start, Seconds::from_integer(0));
+    assert_eq!(part.timeline_end, Seconds::from_integer(2));
+
+    let applied = applied(&project, &plan);
+    let sequence = applied.active_sequence();
+    assert_eq!(
+        sequence.timeline.tracks[plan.track].end(),
+        Seconds::from_integer(2)
+    );
+    let mic = &sequence.timeline.tracks[audio.track];
+    assert_eq!(mic.end(), Seconds::from_integer(2));
+}
+
+#[test]
+fn an_off_grid_candidate_reports_the_applied_mic_ranges() {
+    let project = project_with_split_mic();
+    let mut off_grid = candidate();
+    off_grid.start = Seconds::new(51, 100);
+    let plan = build_plan(&project, off_grid).expect("plan");
+    let audio = plan.audio.as_ref().expect("the mic is planned");
+    assert_eq!(audio.parts.len(), 2, "{:?}", audio.parts);
+
+    let applied = applied(&project, &plan);
+    let sequence = applied.active_sequence();
+    let mic = &sequence.timeline.tracks[audio.track];
+    let video_end = sequence.timeline.tracks[plan.track].end();
+    for (index, part) in audio.parts.iter().enumerate() {
+        let Segment::Clip(clip) = &mic.segments[index] else {
+            panic!("the applied mic is clips: {:?}", mic.segments);
+        };
+        assert_eq!(clip.asset, part.asset);
+        assert_eq!(clip.asset_in, part.source_start);
+        assert_eq!(clip.asset_out, part.source_end);
+        assert_eq!(clip.speed, part.speed);
+        assert_eq!(mic.start_of(index), part.timeline_start);
+        assert_eq!(mic.start_of(index) + clip.duration(), part.timeline_end);
+    }
+    assert_eq!(
+        audio.parts.last().expect("a part").timeline_end,
+        video_end,
+        "the reported mic covers the applied video"
+    );
+}
+
+#[test]
+fn two_audio_tracks_are_refused_not_guessed() {
+    let mut project = project_with_split_mic();
+    let second = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[second]
+        .segments
+        .push(Segment::Clip(Clip::new(
+            20,
+            2,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )));
+    let error = build_plan(&project, candidate()).expect_err("two mic tracks");
+    assert!(
+        matches!(error, Error::AudioAmbiguous { tracks: 2 }),
+        "{error:?}"
+    );
+}
+
+fn project_with_three_part_conformed_mic() -> Project {
+    let mut project = project_with_pasted_clip();
+    project.media.push(Asset {
+        id: 2,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("30".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    let Segment::Clip(base) = &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
+    else {
+        panic!("the base is a clip");
+    };
+    base.asset_in = Seconds::from_integer(0);
+    base.asset_out = Seconds::from_integer(3);
+    base.speed = Seconds::new(5, 4);
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    let track = &mut project.active_sequence_mut().timeline.tracks[audio];
+    for (id, start, end) in [
+        (2, Seconds::from_integer(0), Seconds::new(25, 30)),
+        (3, Seconds::new(25, 30), Seconds::new(50, 30)),
+        (4, Seconds::new(50, 30), Seconds::new(90, 30)),
+    ] {
+        track
+            .segments
+            .push(Segment::Clip(Clip::new(id, 2, start, end)));
+    }
+    project
+}
+
+#[test]
+fn a_conformed_base_with_a_three_part_mic_is_not_refused() {
+    let project = project_with_three_part_conformed_mic();
+    let mut source = candidate();
+    source.start = Seconds::from_integer(1);
+    source.end = Seconds::from_integer(3);
+    let plan = build_plan(&project, source).expect("the mic covers the window");
+    let audio = plan.audio.as_ref().expect("the mic is planned");
+    assert_eq!(audio.parts.len(), 3, "{:?}", audio.parts);
+    let applied = applied(&project, &plan);
+    let sequence = applied.active_sequence();
+    let video_end = sequence.timeline.tracks[plan.track].end();
+    assert_eq!(video_end, Seconds::from_integer(2));
+    assert_eq!(sequence.timeline.tracks[audio.track].end(), video_end);
+    assert_eq!(audio.parts.last().expect("a part").timeline_end, video_end);
+}
+
+#[test]
+fn a_sub_frame_head_overlap_is_dropped_not_pasted_alone() {
+    let mut project = project_with_split_mic();
+    let audio = project
+        .active_sequence()
+        .timeline
+        .tracks
+        .iter()
+        .position(|track| track.kind == TrackKind::Audio)
+        .expect("the audio track");
+    let Segment::Clip(head) = &project.active_sequence().timeline.tracks[audio].segments[0] else {
+        panic!("the fixture mic starts with a clip");
+    };
+    let (id, asset_in, asset_out) = (head.id, head.asset_in, head.asset_out);
+    project.active_sequence_mut().timeline.tracks[audio].segments[0] =
+        Segment::Clip(Clip::new(id, 2, asset_in, asset_out + Seconds::new(1, 300)));
+    let mut source = candidate();
+    source.start = Seconds::new(3, 2);
+    source.end = Seconds::new(5, 2);
+    let plan = build_plan(&project, source).expect("the sliver is dropped");
+    let audio = plan.audio.as_ref().expect("the mic is planned");
+    assert_eq!(audio.parts.len(), 1, "{:?}", audio.parts);
+    assert_eq!(audio.parts[0].timeline_start, Seconds::from_integer(0));
+    assert_eq!(audio.parts[0].timeline_end, Seconds::from_integer(1));
+    let pastes = plan
+        .actions
+        .iter()
+        .filter(|action| matches!(action, Action::Paste { track, .. } if *track == audio.track))
+        .count();
+    assert_eq!(pastes, audio.parts.len(), "actions and parts agree");
+    let applied = applied(&project, &plan);
+    assert_eq!(
+        applied.active_sequence().timeline.tracks[audio.track].end(),
+        Seconds::from_integer(1)
+    );
+}
+
+#[test]
+fn an_old_plan_schema_is_named_before_missing_fields() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("plan.json");
+    std::fs::write(&path, br#"{"schema":"clip.plan/5"}"#).expect("write an old plan");
+    let error = crate::audit_file(&path, None, None, 1).expect_err("old schema");
+    let text = error.to_string();
+    assert!(
+        text.contains("clip.plan/5") && text.contains("clip.plan/6"),
+        "{text}"
+    );
+}

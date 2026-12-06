@@ -12,7 +12,7 @@ use nle_core::{
 
 /// An empty project with one video track and a base clip pasted into it.
 /// The engine adopts the inserted clip's probed rate.
-fn project_with_pasted_clip() -> Project {
+pub(super) fn project_with_pasted_clip() -> Project {
     let mut project = Project::new();
     project.media.push(Asset {
         id: 1,

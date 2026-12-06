@@ -48,13 +48,18 @@ review mode. Course:
 inventory/plan/outline, map/steps (both `--concurrency`), classify,
 verify/CV/audio, materials/pickup-list and the combined `report`.
 The optional QA harnesses replay checked-in fixtures instead of executing the
-reference JS. **Remaining:** the local Ollama transport; batch `assemble` is
+reference JS. Plans clear every non-base track and compose the candidate's
+show-clock mic window at zero, recorded in the plan payload and delivery
+report; a show without a separate audio track keeps the embedded-audio path.
+**Remaining:** the local Ollama transport; batch `assemble` is
 blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
 vertical reframing is not ported (the crop stays full-height); transcriber/
 diarization and the media probes behind `verify`/`audit` (crop stability,
-duplicates, pumping, rendered-vs-source) stay external; real-media parity
-harnesses are opt-in; course `init`/`transcribe` are inputs and `--no-steps`
-is structural (the step pass is `steps-run`).
+duplicates, pumping, rendered-vs-source) stay external; when camera media
+carries its own audio, the derived clip still mixes it with the separate mic
+(a per-sequence "audio from tracks only" switch is the next export slice);
+real-media parity harnesses are opt-in; course `init`/`transcribe` are inputs
+and `--no-steps` is structural (the step pass is `steps-run`).
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
 **Clipgen port handoff** is `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing

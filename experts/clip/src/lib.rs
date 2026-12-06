@@ -77,8 +77,8 @@ pub use miner::{
 pub use pins::{Corrections, Pin, corrections_from_cases, merge_corrections, read_corrections};
 pub use pins_remove::{drop_case_sources, merge_selected_corrections};
 pub use plan::{
-    ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, build_plan_with_crop, plan,
-    plan_judged_angles, preflight, preflight_sequence, propose,
+    ClipPlan, PLAN_SCHEMA, PlanProposal, PlannedAudio, PlannedAudioPart, build_plan,
+    build_plan_with_crop, plan, plan_judged_angles, preflight, preflight_sequence, propose,
 };
 pub use review::{
     FixtureReviewer, OpencodeReviewer, ReviewOptions, ReviewReply, ReviewRequest, Reviewed,

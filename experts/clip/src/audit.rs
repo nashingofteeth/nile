@@ -73,18 +73,26 @@ pub fn audit_file(
         detail: error.to_string(),
     })?;
     let plan_path = plan;
-    let plan: ClipPlan = serde_json::from_slice(&bytes).map_err(|error| Error::Json {
+    // Check the version before deserializing: a stale payload can miss a new
+    // required field, and "missing field speed" is a worse error than "this
+    // is an older plan schema".
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error| Error::Json {
         path: plan_path.to_path_buf(),
         detail: error.to_string(),
     })?;
-    if plan.schema != crate::plan::PLAN_SCHEMA {
+    let schema = value.get("schema").and_then(serde_json::Value::as_str);
+    if schema != Some(crate::plan::PLAN_SCHEMA) {
         return Err(Error::Invalid(format!(
             "{} is {} not {}",
             plan_path.display(),
-            plan.schema,
+            schema.unwrap_or("missing its schema"),
             crate::plan::PLAN_SCHEMA
         )));
     }
+    let plan: ClipPlan = serde_json::from_value(value).map_err(|error| Error::Json {
+        path: plan_path.to_path_buf(),
+        detail: error.to_string(),
+    })?;
     let words = match words {
         Some(path) => read_words(path)?,
         None => Vec::new(),

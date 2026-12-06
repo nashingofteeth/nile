@@ -101,6 +101,39 @@ impl Show {
         Self { dir }
     }
 
+    /// The ATEM show with a separate programme-audio track, the import shape
+    /// a real two-cam show uses (cameras plus one mic file).
+    pub fn new_atem_mic() -> Self {
+        let dir = tempfile::tempdir().expect("a temp project");
+        generate_video_media(dir.path(), 6);
+        for (from, to) in [("cam_a.mp4", "cam_a_02.mp4"), ("cam_b.mp4", "cam_b_02.mp4")] {
+            std::fs::copy(dir.path().join(from), dir.path().join(to))
+                .expect("copy the second-part media");
+        }
+        generate_audio(dir.path(), "mic.wav", 8);
+        let log = atem_log();
+        let log = log.to_string_lossy();
+        let out = Command::new(nile_bin())
+            .current_dir(dir.path())
+            .args([
+                "--project",
+                "nile.json",
+                "import-atem",
+                &log,
+                "--media",
+                ".",
+                "--audio",
+                "mic.wav",
+                "--fps",
+                "30",
+                "--force",
+            ])
+            .output()
+            .expect("spawn nile import-atem");
+        assert_ok(&out, "nile import-atem --audio");
+        Self { dir }
+    }
+
     fn with_seconds(seconds: u32) -> Self {
         let dir = tempfile::tempdir().expect("a temp project");
         generate_media(dir.path(), seconds);
@@ -212,6 +245,62 @@ fn generate_media(dir: &Path, seconds: u32) {
     gen_av(dir, "cam_b.mp4", "green", "660", seconds);
 }
 
+/// Picture-only cameras: a show whose sound comes from the separate mic, so
+/// the clip's exported audio is unambiguously that mic.
+fn generate_video_media(dir: &Path, seconds: u32) {
+    gen_video(dir, "cam_a.mp4", "red", seconds);
+    gen_video(dir, "cam_b.mp4", "green", seconds);
+}
+
+fn gen_video(dir: &Path, name: &str, color: &str, seconds: u32) {
+    let picture = format!("color=c={color}:s=320x240:d={seconds}:r=30");
+    let path = dir.join(name);
+    let out = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &picture,
+            "-an",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            path.to_str().expect("a UTF-8 path"),
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert_ok(&out, "ffmpeg fixture video");
+}
+
+fn generate_audio(dir: &Path, name: &str, seconds: u32) {
+    let tone = format!("sine=frequency=220:duration={seconds}");
+    let path = dir.join(name);
+    let out = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &tone,
+            "-c:a",
+            "pcm_s16le",
+            path.to_str().expect("a UTF-8 path"),
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert_ok(&out, "ffmpeg fixture audio");
+}
+
 fn gen_av(dir: &Path, name: &str, color: &str, freq: &str, seconds: u32) {
     let picture = format!("color=c={color}:s=320x240:d={seconds}:r=30");
     let tone = format!("sine=frequency={freq}:duration={seconds}");
@@ -255,6 +344,32 @@ fn assert_ok(out: &Output, what: &str) {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+/// Container duration in seconds (ffprobe `format=duration`).
+pub fn duration_seconds(path: &Path) -> f64 {
+    let out = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            path.to_str().expect("a UTF-8 path"),
+        ])
+        .output()
+        .expect("spawn ffprobe");
+    assert!(
+        out.status.success(),
+        "ffprobe duration {} failed:\n{}",
+        path.display(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .expect("ffprobe printed a duration")
 }
 
 /// Every regular file under `root` with its length and mtime.
