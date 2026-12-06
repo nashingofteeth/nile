@@ -8,7 +8,7 @@ use nle_core::timeline::Segment;
 use nle_core::{
     Action, Anchor, CanvasPreset, Clip, ClipPoint, Expectation, ExportPreset, Fit,
     IntentExpectation, IntentRange, IntentScope, IntentSequence, Project, Seconds, TrackKind,
-    secs_f64,
+    frame_of, frame_to_seconds_nearest, secs_f64,
 };
 
 use crate::candidate::SelectOptions;
@@ -371,7 +371,13 @@ fn compose_followers(
     base_track: usize,
     first_id: u32,
 ) -> Result<(Option<PlannedAudio>, Vec<Action>), Error> {
-    let lengths = simulated_track_lengths(project, plan, video_actions)?;
+    let simulated = simulated_project(project, plan, video_actions)?;
+    let lengths: Vec<usize> = simulated
+        .timeline
+        .tracks
+        .iter()
+        .map(|track| track.segments.len())
+        .collect();
     let mut actions = Vec::new();
     for index in 0..sequence.timeline.tracks.len() {
         if index == base_track {
@@ -410,6 +416,12 @@ fn compose_followers(
         });
     }
     let (timeline_start, timeline_end, base_speed) = candidate_timeline(sequence, candidate)?;
+    let fps = simulated.fps.ok_or(Error::NoBaseRate)?;
+    let video_end = simulated
+        .timeline
+        .track(base_track)
+        .map_or_else(|| Seconds::from_integer(0), |track| track.end());
+    let total_frames = frame_of(Some(&fps), secs_f64(&video_end));
     let audio_track = &sequence.timeline.tracks[audio_index];
     let mut wanted = Vec::new();
     let mut cursor = timeline_start;
@@ -429,31 +441,67 @@ fn compose_followers(
             return Err(Error::AudioCoverage { track: audio_index });
         }
         wanted.push((
-            clip.asset,
-            clip.source_at(from - seg_start),
-            clip.source_at(to - seg_start),
-            (from - timeline_start) * base_speed,
+            clip.clone(),
+            seg_start,
+            seg_end,
             (to - timeline_start) * base_speed,
-            clip.speed / base_speed,
         ));
         cursor = to;
     }
     if wanted.is_empty() || cursor < timeline_end {
         return Err(Error::AudioCoverage { track: audio_index });
     }
-    for (index, (asset, source_start, source_end, _, _, speed)) in wanted.iter().enumerate() {
-        let id = u32::try_from(index)
+
+    // Round every part boundary cumulatively on the derived grid: the parts
+    // then tile the pasted video exactly, so `clamp_to_media` has nothing to
+    // re-round and adjacent parts cannot open a one-frame gap.
+    let mut previous = 0i64;
+    let mut kept = 0usize;
+    for (index, (clip, seg_start, seg_end, raw_end)) in wanted.iter().enumerate() {
+        let mut end_frame = frame_of(Some(&fps), secs_f64(raw_end));
+        if index + 1 == wanted.len() {
+            end_frame = total_frames;
+        }
+        let end_frame = end_frame.clamp(previous, total_frames);
+        let frames = end_frame - previous;
+        let start = frame_to_seconds_nearest(previous, fps);
+        let end = frame_to_seconds_nearest(end_frame, fps);
+        previous = end_frame;
+        if frames <= 0 {
+            // A sub-frame sliver has no whole frame to paste; the next part
+            // starts where this one would have ended, so no hole is left.
+            continue;
+        }
+        let show_start = timeline_start + start / base_speed;
+        let show_end = timeline_start + end / base_speed;
+        let from = show_start.max(*seg_start);
+        let to = show_end.min(*seg_end);
+        if to <= from {
+            continue;
+        }
+        let source_start = clip.source_at(from - *seg_start);
+        let source_end = clip.source_at(to - *seg_start);
+        let span = end - start;
+        if span <= Seconds::from_integer(0) {
+            continue;
+        }
+        let speed = (source_end - source_start) / span;
+        let id = u32::try_from(kept)
             .ok()
-            .and_then(|index| first_id.checked_add(index))
+            .and_then(|offset| first_id.checked_add(offset))
             .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
-        let mut segment = Clip::new(id, *asset, *source_start, *source_end);
-        segment.speed = *speed;
+        let mut segment = Clip::new(id, clip.asset, source_start, source_end);
+        segment.speed = speed;
         actions.push(Action::Paste {
             track: audio_index,
-            at: secs_f64(&wanted[index].3),
+            at: secs_f64(&start),
             ripple: false,
             segment: Some(Segment::Clip(segment)),
         });
+        kept += 1;
+    }
+    if kept == 0 {
+        return Err(Error::AudioCoverage { track: audio_index });
     }
 
     // The engine clamps every pasted clip to whole frames, so the planned
@@ -545,27 +593,6 @@ fn simulated_project(
         document.edit(action, 0.0, &mut register)?;
     }
     Ok(document.project().clone())
-}
-
-/// Every track's segment count after the video actions, on a derived copy.
-///
-/// A base-video paste/delete shifts, splits and trims the followers through
-/// the sequence sync, so the plan cannot count source segments: it replays
-/// the video actions on a clone and clears exactly what survives.
-fn simulated_track_lengths(
-    project: &Project,
-    plan: &IntentSequence,
-    video_actions: &[Action],
-) -> Result<Vec<usize>, Error> {
-    if matches!(plan, IntentSequence::Create { .. }) {
-        return Ok(Vec::new());
-    }
-    Ok(simulated_project(project, plan, video_actions)?
-        .timeline
-        .tracks
-        .iter()
-        .map(|track| track.segments.len())
-        .collect())
 }
 
 fn next_id_after_delete(project: &Project, track: usize, existing: usize) -> Result<u32, Error> {

@@ -20,7 +20,7 @@ use crate::error::Error;
 use crate::plan::{ClipPlan, PLAN_SCHEMA, PlannedAudio, preflight_sequence};
 
 /// The report artifact's schema.
-pub const REPORT_SCHEMA: &str = "clip.report/3";
+pub const REPORT_SCHEMA: &str = "clip.report/4";
 
 /// One completed delivery, from applied intent to retained report.
 #[derive(Debug, Clone)]

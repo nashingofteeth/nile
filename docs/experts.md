@@ -472,7 +472,7 @@ mic gap, a missing mic clip, or more than one audio track holding material is
 full-show audio. The applied clips are read back from a derived simulation,
 so off-grid rounding in the payload matches the exported sequence. A show
 without a separate audio track keeps the video's embedded audio path. The
-plan payload (`clip.plan/5`) and delivery report (`clip.report/3`) record the
+plan payload (`clip.plan/6`) and delivery report (`clip.report/4`) record the
 track, assets, source/timeline ranges and audio rate.
 
 ## Course expert

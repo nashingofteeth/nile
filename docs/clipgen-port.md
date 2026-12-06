@@ -20,7 +20,7 @@ Current architecture:
 - A plan that derives from a sequence clears every non-base track (overlays
   and programme audio) so the derived duration is the candidate's; with a
   separate audio track it pastes only the candidate's show-clock mic window.
-  The plan payload (`clip.plan/5`) and delivery report (`clip.report/3`) name
+  The plan payload (`clip.plan/6`) and delivery report (`clip.report/4`) name
   the audio parts. A single base clip must cover the candidate for the
   mapping; a gap or a window across a cut is a typed refusal, not wrong or
   silent audio.

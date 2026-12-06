@@ -112,7 +112,7 @@ set `NILE_BIN` to it. `clipgen deliver` puts its output and report under
 
 ## Reading the report
 
-`reports/intent-<id>.json` (`clip.report/3`) carries the candidate, the
+`reports/intent-<id>.json` (`clip.report/4`) carries the candidate, the
 audio segment composed under the clip, the
 intent's base revision, the durable job record (snapshot revision, output and
 report paths), and the full `CheckReport`. A failed check is still written:

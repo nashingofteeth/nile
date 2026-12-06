@@ -24,7 +24,7 @@ use crate::subjects::{Seats, Subjects, read_subjects, subjects_from_frames};
 use crate::visual::{PerCam, read_per_cam};
 
 /// The opaque payload schema carried by an intent.
-pub const PLAN_SCHEMA: &str = "clip.plan/5";
+pub const PLAN_SCHEMA: &str = "clip.plan/6";
 
 /// A complete, reviewable proposal before it becomes an intent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,9 +71,10 @@ pub struct ClipPlan {
 pub struct PlannedAudio {
     /// 0-based audio track in the derived sequence.
     pub track: usize,
-    /// One timeline-contiguous piece per source audio clip; a single-part
+    /// One timeline-contiguous piece per whole-frame overlap; a single-part
     /// mic is one part, a split mic contributes one part per overlapping
-    /// clip. Together the parts cover `[0, candidate duration)`.
+    /// clip. Together the parts tile `[0, candidate duration)`; a sub-frame
+    /// sliver has no whole frame and is folded into the next boundary.
     pub parts: Vec<PlannedAudioPart>,
 }
 

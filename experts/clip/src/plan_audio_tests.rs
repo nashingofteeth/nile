@@ -261,3 +261,113 @@ fn two_audio_tracks_are_refused_not_guessed() {
         "{error:?}"
     );
 }
+
+fn project_with_three_part_conformed_mic() -> Project {
+    let mut project = project_with_pasted_clip();
+    project.media.push(Asset {
+        id: 2,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("30".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    let Segment::Clip(base) = &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
+    else {
+        panic!("the base is a clip");
+    };
+    base.asset_in = Seconds::from_integer(0);
+    base.asset_out = Seconds::from_integer(3);
+    base.speed = Seconds::new(5, 4);
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    let track = &mut project.active_sequence_mut().timeline.tracks[audio];
+    for (id, start, end) in [
+        (2, Seconds::from_integer(0), Seconds::new(25, 30)),
+        (3, Seconds::new(25, 30), Seconds::new(50, 30)),
+        (4, Seconds::new(50, 30), Seconds::new(90, 30)),
+    ] {
+        track
+            .segments
+            .push(Segment::Clip(Clip::new(id, 2, start, end)));
+    }
+    project
+}
+
+#[test]
+fn a_conformed_base_with_a_three_part_mic_is_not_refused() {
+    let project = project_with_three_part_conformed_mic();
+    let mut source = candidate();
+    source.start = Seconds::from_integer(1);
+    source.end = Seconds::from_integer(3);
+    let plan = build_plan(&project, source).expect("the mic covers the window");
+    let audio = plan.audio.as_ref().expect("the mic is planned");
+    assert_eq!(audio.parts.len(), 3, "{:?}", audio.parts);
+    let applied = applied(&project, &plan);
+    let sequence = applied.active_sequence();
+    let video_end = sequence.timeline.tracks[plan.track].end();
+    assert_eq!(video_end, Seconds::from_integer(2));
+    assert_eq!(sequence.timeline.tracks[audio.track].end(), video_end);
+    assert_eq!(audio.parts.last().expect("a part").timeline_end, video_end);
+}
+
+#[test]
+fn a_sub_frame_head_overlap_is_dropped_not_pasted_alone() {
+    let mut project = project_with_split_mic();
+    let audio = project
+        .active_sequence()
+        .timeline
+        .tracks
+        .iter()
+        .position(|track| track.kind == TrackKind::Audio)
+        .expect("the audio track");
+    let Segment::Clip(head) = &project.active_sequence().timeline.tracks[audio].segments[0] else {
+        panic!("the fixture mic starts with a clip");
+    };
+    let (id, asset_in, asset_out) = (head.id, head.asset_in, head.asset_out);
+    project.active_sequence_mut().timeline.tracks[audio].segments[0] =
+        Segment::Clip(Clip::new(id, 2, asset_in, asset_out + Seconds::new(1, 300)));
+    let mut source = candidate();
+    source.start = Seconds::new(3, 2);
+    source.end = Seconds::new(5, 2);
+    let plan = build_plan(&project, source).expect("the sliver is dropped");
+    let audio = plan.audio.as_ref().expect("the mic is planned");
+    assert_eq!(audio.parts.len(), 1, "{:?}", audio.parts);
+    assert_eq!(audio.parts[0].timeline_start, Seconds::from_integer(0));
+    assert_eq!(audio.parts[0].timeline_end, Seconds::from_integer(1));
+    let pastes = plan
+        .actions
+        .iter()
+        .filter(|action| matches!(action, Action::Paste { track, .. } if *track == audio.track))
+        .count();
+    assert_eq!(pastes, audio.parts.len(), "actions and parts agree");
+    let applied = applied(&project, &plan);
+    assert_eq!(
+        applied.active_sequence().timeline.tracks[audio.track].end(),
+        Seconds::from_integer(1)
+    );
+}
+
+#[test]
+fn an_old_plan_schema_is_named_before_missing_fields() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("plan.json");
+    std::fs::write(&path, br#"{"schema":"clip.plan/5"}"#).expect("write an old plan");
+    let error = crate::audit_file(&path, None, None, 1).expect_err("old schema");
+    let text = error.to_string();
+    assert!(
+        text.contains("clip.plan/5") && text.contains("clip.plan/6"),
+        "{text}"
+    );
+}
