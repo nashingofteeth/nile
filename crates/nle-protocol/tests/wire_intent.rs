@@ -28,6 +28,7 @@ fn intent_calls_round_trip_and_apply_returns_the_outcome() {
             canvas: None,
             fit: None,
             preset: None,
+            audio_source: None,
         }),
         payload: json!({"candidate": 2}),
         actions: vec![Action::Split { track: 0, at: 1.0 }],

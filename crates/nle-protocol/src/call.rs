@@ -19,8 +19,8 @@ use nle_core::analysis::{
 };
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
-    Action, Actor, Annotation, ArtifactRef, AudioSettings, CanvasPreset, CheckReport, Fit,
-    HistoryEntry, Intent, IntentExpectation, IntentScope, IntentSequence, Project, Seconds,
+    Action, Actor, Annotation, ArtifactRef, AudioSettings, AudioSource, CanvasPreset, CheckReport,
+    Fit, HistoryEntry, Intent, IntentExpectation, IntentScope, IntentSequence, Project, Seconds,
     Sequence, VideoSettings,
 };
 use serde::{Deserialize, Serialize};
@@ -201,6 +201,16 @@ wire_catalog! {
             /// The new fit mode.
             fit: Fit,
         } = "sequence.fit";
+        /// Set where a sequence's sound comes from; a model write guarded by
+        /// CAS.
+        SequenceAudioSource {
+            /// The revision the caller builds the change on (the CAS token).
+            base_revision: u64,
+            /// The sequence whose sound source changes.
+            id: u32,
+            /// `mix` (embedded video sound plus audio tracks) or `tracks`.
+            source: AudioSource,
+        } = "sequence.audio_source";
         /// The media pool, summarized for a client.
         MediaList = "media.list";
         /// Probe and add files to the shared media pool as one undo step.
@@ -715,7 +725,8 @@ impl Reply {
                 | Call::SequenceRegenerate { .. }
                 | Call::SequenceAudio { .. }
                 | Call::SequencePreset { .. }
-                | Call::SequenceFit { .. },
+                | Call::SequenceFit { .. }
+                | Call::SequenceAudioSource { .. },
             ) => serde_json::to_value(sequence).map_err(|e| {
                 RpcError::internal(format!("sequence reply is not serializable: {e}"))
             }),
@@ -811,7 +822,10 @@ impl Reply {
             | Call::SequenceRegenerate { .. }
             | Call::SequenceAudio { .. }
             | Call::SequencePreset { .. }
-            | Call::SequenceFit { .. } => serde_json::from_value(result).map(Reply::Sequence),
+            | Call::SequenceFit { .. }
+            | Call::SequenceAudioSource { .. } => {
+                serde_json::from_value(result).map(Reply::Sequence)
+            }
             Call::MediaList | Call::MediaAdd { .. } => {
                 serde_json::from_value(result).map(Reply::Media)
             }
@@ -1080,6 +1094,9 @@ pub struct SequenceSummary {
     /// How clips are fitted to the canvas; missing reads as stretch.
     #[serde(default)]
     pub fit: Fit,
+    /// Where the sequence's sound comes from; missing reads as mixed.
+    #[serde(default)]
+    pub audio_source: AudioSource,
     /// The sequence's playhead, in exact rational seconds.
     #[serde(with = "nle_core::time::rational_ser")]
     pub playhead: Seconds,
@@ -1107,6 +1124,7 @@ impl SequenceSummary {
             audio: sequence.audio,
             preset: sequence.export_preset,
             fit: sequence.fit,
+            audio_source: sequence.audio_source,
             playhead: sequence.playhead,
             clips,
         }

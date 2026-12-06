@@ -20,7 +20,7 @@ pub(crate) fn sequence_command(
     player: &dyn Mpv,
     f: &mut action::Flags,
 ) -> Option<String> {
-    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]|derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]|regenerate ID [--force]|fit ID FIT|preset ID TIER|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
+    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]|derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]|regenerate ID [--force]|fit ID FIT|audio-source ID mix|tracks|preset ID TIER|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
     const AUDIO_USAGE: &str =
         "usage: :sequence audio [--normalize [BOOL]] [--fade-in S] [--fade-out S]";
     let parse_preset = |f: &mut action::Flags| -> Result<Option<nle_core::ExportPreset>, String> {
@@ -60,8 +60,13 @@ pub(crate) fn sequence_command(
                     } else {
                         format!(" · fit {}", sequence.fit.label())
                     };
+                    let sound = if sequence.audio_source == nle_core::AudioSource::Tracks {
+                        " · sound tracks".to_string()
+                    } else {
+                        String::new()
+                    };
                     format!(
-                        "{mark}#{} {} · {}{origin}{edits}{fit}",
+                        "{mark}#{} {} · {}{origin}{edits}{fit}{sound}",
                         sequence.id,
                         sequence.name,
                         sequence.export_preset.label()
@@ -116,6 +121,34 @@ pub(crate) fn sequence_command(
                     Some(desc)
                 }
                 Err(e) => Some(format!("fit failed: {e}")),
+            }
+        }
+        Some("audio-source") => {
+            let Some(id) = f.positional() else {
+                return Some(USAGE.to_string());
+            };
+            let id = match id.parse::<u32>() {
+                Ok(id) => id,
+                Err(_) => return Some(format!("sequence id expects a number, got {id:?}")),
+            };
+            let Some(source) = f.positional() else {
+                return Some(USAGE.to_string());
+            };
+            let source = match source.parse::<nle_core::AudioSource>() {
+                Ok(source) => source,
+                Err(e) => return Some(e),
+            };
+            if let Err(e) = f.finish(USAGE) {
+                return Some(e.to_string());
+            }
+            match app.project.set_audio_source(id, source) {
+                Ok(desc) => {
+                    if !persist_and_refresh(app, player) {
+                        return None;
+                    }
+                    Some(desc)
+                }
+                Err(e) => Some(format!("audio source failed: {e}")),
             }
         }
         Some("preset") => {

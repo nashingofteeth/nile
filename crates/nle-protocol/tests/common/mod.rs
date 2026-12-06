@@ -169,6 +169,25 @@ impl Handler for Fake {
                     sequence: summary(*id, "Sequence 2"),
                 }))
             }
+            Call::SequenceAudioSource {
+                base_revision,
+                id,
+                source,
+            } => {
+                self.check(*base_revision)?;
+                self.revision += 1;
+                let mut sequence = summary(*id, "Sequence 2");
+                sequence.audio_source = *source;
+                self.events.push(Event::SequenceChanged {
+                    active: 1,
+                    revision: self.revision,
+                });
+                Ok(Reply::Sequence(SequenceReply {
+                    revision: self.revision,
+                    active: 1,
+                    sequence,
+                }))
+            }
             Call::SequenceRegenerate {
                 base_revision,
                 id,
@@ -550,6 +569,7 @@ pub fn summary(id: u32, name: &str) -> SequenceSummary {
         audio: AudioSettings::default(),
         preset: ExportPreset::Balanced,
         fit: nle_core::Fit::Stretch,
+        audio_source: nle_core::AudioSource::Mix,
         playhead: Seconds::new(3, 2),
         clips: 2,
     }
@@ -641,6 +661,11 @@ pub fn all_calls() -> Vec<Call> {
             base_revision: 0,
             id: 2,
             fit: nle_core::Fit::Contain,
+        },
+        Call::SequenceAudioSource {
+            base_revision: 0,
+            id: 2,
+            source: nle_core::AudioSource::Tracks,
         },
         Call::MediaList,
         Call::MediaAdd {
@@ -739,6 +764,7 @@ pub fn all_calls() -> Vec<Call> {
                 canvas: None,
                 fit: None,
                 preset: None,
+                audio_source: None,
             }),
             payload: serde_json::json!({"candidate": 2}),
             actions: vec![Action::Undo],

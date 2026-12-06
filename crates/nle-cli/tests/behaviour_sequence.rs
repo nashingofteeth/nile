@@ -579,3 +579,22 @@ fn sequence_fit_round_trips_and_derives() {
     let bad = s.run(&["sequence", "fit", "1", "zoom"]);
     assert_eq!(bad.status.code(), Some(2), "{}", merged(&bad));
 }
+
+#[test]
+fn sequence_audio_source_sets_and_validates() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["sequence", "audio-source", "1", "tracks"]);
+    let json: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert_eq!(json["sequences"][0]["audio_source"], "tracks");
+    assert!(s.ok(&["sequence", "ls"]).contains("sound tracks"));
+
+    let refused = s.run(&["sequence", "audio-source", "1", "both"]);
+    assert!(!refused.status.success());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("unknown audio source"),
+        "{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+}

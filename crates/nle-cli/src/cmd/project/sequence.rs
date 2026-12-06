@@ -54,8 +54,13 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                 } else {
                     format!(" · fit {}", sequence.fit.label())
                 };
+                let sound = if sequence.audio_source == AudioSource::Tracks {
+                    " · sound tracks".to_string()
+                } else {
+                    String::new()
+                };
                 say!(
-                    "{mark} #{:<2} {:<20} {fps:<12} {video:<11} {clips} clip(s) · preset {}{audio}{origin}{edits}{fit}",
+                    "{mark} #{:<2} {:<20} {fps:<12} {video:<11} {clips} clip(s) · preset {}{audio}{origin}{edits}{fit}{sound}",
                     sequence.id,
                     sequence.name,
                     sequence.export_preset.label()
@@ -127,6 +132,14 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
         SequenceCmd::Fit { id, fit } => {
             let mut doc = Document::new(Project::load(project_path)?);
             let desc = doc.set_fit(*id, *fit)?;
+            doc.save(project_path)?;
+            say!("✓ {desc}");
+            Ok(())
+        }
+        SequenceCmd::AudioSource { id, source } => {
+            let source: AudioSource = source.parse().map_err(anyhow::Error::msg)?;
+            let mut doc = Document::new(Project::load(project_path)?);
+            let desc = doc.set_audio_source(*id, source)?;
             doc.save(project_path)?;
             say!("✓ {desc}");
             Ok(())

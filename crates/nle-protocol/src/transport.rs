@@ -19,7 +19,8 @@ use std::path::PathBuf;
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
-    Action, AudioSettings, CanvasPreset, CheckReport, Fit, Project, Seconds, VideoSettings,
+    Action, AudioSettings, AudioSource, CanvasPreset, CheckReport, Fit, Project, Seconds,
+    VideoSettings,
 };
 use serde_json::Value;
 
@@ -522,6 +523,23 @@ impl<R: BufRead, W: Write> Client<R, W> {
             base_revision,
             id,
             fit,
+        })? {
+            Reply::Sequence(reply) => Ok(reply),
+            other => Err(ClientError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Set where a sequence's sound comes from.
+    pub fn set_audio_source(
+        &mut self,
+        base_revision: u64,
+        id: u32,
+        source: AudioSource,
+    ) -> Result<SequenceReply, ClientError> {
+        match self.call(Call::SequenceAudioSource {
+            base_revision,
+            id,
+            source,
         })? {
             Reply::Sequence(reply) => Ok(reply),
             other => Err(ClientError::UnexpectedReply(other.kind())),

@@ -61,6 +61,13 @@ pub(crate) enum SequenceCmd {
         /// Fit mode: stretch, contain, cover
         fit: Fit,
     },
+    /// Set where a sequence's sound comes from
+    AudioSource {
+        /// Sequence id (from `nile sequence ls`)
+        id: u32,
+        /// Sound source: mix (embedded video audio plus audio tracks) or tracks
+        source: String,
+    },
     /// Set a sequence's default export tier
     Preset {
         /// Sequence id (from `nile sequence ls`)

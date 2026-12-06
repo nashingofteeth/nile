@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use nle_core::analysis::{AnalysisError, Transcript, TranscriptStore, Word};
-use nle_core::{AudioSettings, ExportPreset, Fit, Seconds};
+use nle_core::{AudioSettings, AudioSource, ExportPreset, Fit, Seconds};
 use nle_protocol::{
     AnalysisHash, AnnotationList, Event, Reply, RpcError, SequenceList, SequenceReply,
     SequenceSummary,
@@ -256,6 +256,38 @@ impl ServeHandler {
         self.check_revision(base_revision)?;
         self.session
             .set_export_preset(id, preset)
+            .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+        self.save_or_poison(true, false)?;
+        let revision = self.session.revision();
+        let active = self.session.project().active_id();
+        let sequence = SequenceSummary::of(
+            self.session
+                .project()
+                .sequence(id)
+                .expect("the sequence was just configured"),
+        );
+        self.events.push(Event::ProjectChanged { revision });
+        self.events
+            .push(Event::SequenceChanged { active, revision });
+        Ok(Reply::Sequence(SequenceReply {
+            revision,
+            active,
+            sequence,
+        }))
+    }
+
+    /// Set where a sequence's sound comes from. A model write like
+    /// `sequence.fit`: CAS, revision bump, save.
+    pub(super) fn sequence_audio_source(
+        &mut self,
+        base_revision: u64,
+        id: u32,
+        source: AudioSource,
+    ) -> Result<Reply, RpcError> {
+        self.ensure_writable()?;
+        self.check_revision(base_revision)?;
+        self.session
+            .set_audio_source(id, source)
             .map_err(|e| RpcError::invalid_params(e.to_string()))?;
         self.save_or_poison(true, false)?;
         let revision = self.session.revision();

@@ -235,6 +235,11 @@ impl Handler for ServeHandler {
                 id,
                 fit,
             } => self.sequence_fit(*base_revision, *id, *fit),
+            Call::SequenceAudioSource {
+                base_revision,
+                id,
+                source,
+            } => self.sequence_audio_source(*base_revision, *id, *source),
             Call::MediaList => Ok(Reply::Media(self.media_list())),
             Call::MediaAdd {
                 base_revision,
