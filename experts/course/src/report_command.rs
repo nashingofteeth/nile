@@ -5,6 +5,7 @@
 //! block into a note the human owns.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use course_expert::PickupItem;
@@ -128,6 +129,12 @@ pub(crate) fn report_args(args: &[String]) -> Result<ReportArgs, CourseError> {
             "report --audio needs --inventory FILE for the mic table".into(),
         ));
     }
+    if note
+        .as_ref()
+        .is_some_and(|path| path.as_os_str().is_empty())
+    {
+        return Err(crate::usage("--note needs a non-empty path".into()));
+    }
     Ok(ReportArgs {
         coverage: coverage.ok_or_else(|| crate::usage("report needs --coverage FILE".into()))?,
         inventory,
@@ -142,8 +149,95 @@ pub(crate) fn report_args(args: &[String]) -> Result<ReportArgs, CourseError> {
     })
 }
 
+fn resolved(path: &Path) -> PathBuf {
+    // Follow symlinks even when the final target does not exist: `fs::write`
+    // will create it, so a dangling `safe.md -> .nile/notes.md` is state.
+    let mut current = path.to_path_buf();
+    for _ in 0..8 {
+        if let Ok(canonical) = std::fs::canonicalize(&current) {
+            return canonical;
+        }
+        let Ok(target) = std::fs::read_link(&current) else {
+            break;
+        };
+        current = if target.is_absolute() {
+            target
+        } else {
+            current
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .join(target)
+        };
+    }
+    let parent = current
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    match (std::fs::canonicalize(parent), current.file_name()) {
+        (Ok(parent), Some(name)) => parent.join(name),
+        _ => current,
+    }
+}
+
+fn is_state_name(name: &OsStr) -> bool {
+    name.to_string_lossy().eq_ignore_ascii_case("nile.json")
+}
+
+fn is_state_component(component: &std::path::Component<'_>) -> bool {
+    component
+        .as_os_str()
+        .to_string_lossy()
+        .eq_ignore_ascii_case(".nile")
+}
+
+/// Refuse project state and the inputs this command already read.
+fn guard_output(path: &Path, label: &str, inputs: &[&Path]) -> Result<(), CourseError> {
+    let target = resolved(path);
+    if target.file_name().is_some_and(is_state_name)
+        || target
+            .components()
+            .any(|component| is_state_component(&component))
+    {
+        return Err(CourseError::Invalid(format!(
+            "{label} must not be nile project state: {}",
+            path.display()
+        )));
+    }
+    for input in inputs {
+        if resolved(input) == target {
+            return Err(CourseError::Invalid(format!(
+                "{label} must not overwrite an input file: {}",
+                path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Write `COURSE-MATERIALS.md` and `pickup-shoot-list.md`, merging a note.
 pub(crate) fn run_report(args: &ReportArgs) -> Result<(), CourseError> {
+    let mut inputs = vec![args.coverage.as_path()];
+    for path in [&args.inventory, &args.verify, &args.audio]
+        .into_iter()
+        .flatten()
+    {
+        inputs.push(path.as_path());
+    }
+    guard_output(&args.out, "--out", &inputs)?;
+    let materials_path = args.out.join("COURSE-MATERIALS.md");
+    let pickup_path = args.out.join("pickup-shoot-list.md");
+    guard_output(&materials_path, "materials output", &inputs)?;
+    guard_output(&pickup_path, "pickup output", &inputs)?;
+    if let Some(note) = &args.note {
+        guard_output(note, "--note", &inputs)?;
+        if note.is_dir() {
+            return Err(CourseError::Invalid(format!(
+                "--note must be a file: {}",
+                note.display()
+            )));
+        }
+    }
     let parts = materials_parts(
         &args.coverage,
         args.inventory.as_ref(),
@@ -169,8 +263,6 @@ pub(crate) fn run_report(args: &ReportArgs) -> Result<(), CourseError> {
     let pickup_markdown = course_expert::render_pickup_build(&build);
 
     std::fs::create_dir_all(&args.out).map_err(|error| CourseError::io(&args.out, error))?;
-    let materials_path = args.out.join("COURSE-MATERIALS.md");
-    let pickup_path = args.out.join("pickup-shoot-list.md");
     std::fs::write(&materials_path, &markdown)
         .map_err(|error| CourseError::io(&materials_path, error))?;
     std::fs::write(&pickup_path, &pickup_markdown)

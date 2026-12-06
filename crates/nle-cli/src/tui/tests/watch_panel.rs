@@ -5,6 +5,9 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
 use nle_core::AnnotationKind;
+use nle_core::annotation::Anchor;
+use nle_core::timeline::Segment as TimelineSegment;
+use nle_core::{Clip, Seconds};
 
 use super::super::keys::handle_key;
 use super::super::panels::hints_for;
@@ -207,4 +210,107 @@ fn the_sequence_list_scrolls_to_the_selection() {
     press(&mut app, &player, KeyCode::Char('G'));
     let text = grid(&app, 50, 8);
     assert!(text.contains("#20"), "the last row is visible: {text}");
+}
+
+#[test]
+fn an_active_audio_track_does_not_swallow_the_note() {
+    let mut project = asset_project();
+    let probe = RawProbe {
+        streams: vec![RawStream {
+            index: 0,
+            codec_type: Some("audio".into()),
+            codec_name: Some("aac".into()),
+            ..RawStream::default()
+        }],
+        format: RawFormat {
+            duration: Some("10".into()),
+            ..RawFormat::default()
+        },
+    };
+    let (audio_asset, _) = project
+        .add_asset("/media/audio.m4a".into(), probe)
+        .expect("audio asset");
+    project.timeline.tracks.push(Track {
+        kind: TrackKind::Audio,
+        muted: false,
+        segments: vec![TimelineSegment::Clip(Clip {
+            id: 99,
+            asset: audio_asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(3),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })],
+    });
+    let mut app = App::new(project, temp_project_path("watch-audio"));
+    app.playhead = 1.0;
+    app.active_track = 1;
+    app.loaded = true;
+    let player = FakeMpv::new();
+    cmd(&mut app, "watch");
+    press(&mut app, &player, KeyCode::Char('a'));
+    press(&mut app, &player, KeyCode::Char('x'));
+    press(&mut app, &player, KeyCode::Enter);
+    assert!(
+        matches!(&app.mode, Mode::Watch(state) if state.note.is_none()),
+        "the note was submitted: {:?} ({})",
+        app.mode,
+        app.message
+    );
+    let note = app
+        .project
+        .annotations_for(app.project.active_id())
+        .last()
+        .expect("the note");
+    assert!(matches!(note.kind, AnnotationKind::Note { .. }));
+    let Anchor::Timeline { start, .. } = &note.anchor else {
+        panic!("timeline anchor");
+    };
+    assert_eq!(
+        start.clip, 1,
+        "the note anchors to the video clip, not the audio clip"
+    );
+}
+
+#[test]
+fn a_failed_note_keeps_its_text() {
+    let mut project = asset_project();
+    project.timeline.tracks = vec![Track {
+        kind: TrackKind::Audio,
+        muted: false,
+        segments: Vec::new(),
+    }];
+    let mut app = App::new(project, temp_project_path("watch-no-video"));
+    app.loaded = true;
+    let player = FakeMpv::new();
+    cmd(&mut app, "watch");
+    press(&mut app, &player, KeyCode::Char('a'));
+    for character in "keep me".chars() {
+        press(&mut app, &player, KeyCode::Char(character));
+    }
+    press(&mut app, &player, KeyCode::Enter);
+    assert!(
+        matches!(&app.mode, Mode::Watch(state) if state.note.as_deref() == Some("keep me")),
+        "a failed note is restored, not lost: {:?}",
+        app.mode
+    );
+}
+
+#[test]
+fn a_note_on_a_video_gap_is_restored() {
+    let mut app = watch_app();
+    app.loaded = true;
+    app.playhead = 3.5; // the fixture's gap on the video track
+    let player = FakeMpv::new();
+    cmd(&mut app, "watch");
+    press(&mut app, &player, KeyCode::Char('a'));
+    for character in "gap".chars() {
+        press(&mut app, &player, KeyCode::Char(character));
+    }
+    press(&mut app, &player, KeyCode::Enter);
+    assert!(
+        matches!(&app.mode, Mode::Watch(state) if state.note.as_deref() == Some("gap")),
+        "a failed anchor restores the text: {:?}",
+        app.mode
+    );
 }

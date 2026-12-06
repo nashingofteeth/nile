@@ -20,7 +20,7 @@
     "project": "read-write",
     "analysis": "read-write",
     "render": true,
-    "network": [],
+    "network": ["opencode"],
     "state": "experts/clip"
   },
   "inputs": ["brief", "project", "constraints", "taste"],

@@ -43,16 +43,18 @@ pins/window trims, cut-off extension and crop nudges
 subject-box product. **Clipgen port (2026-12-06): the non-interactive surface is complete.**
 Clip: mining/selection, fixture/live judge, backstops, sheets, speaker-aware
 crop (`subjects`/`speakers`), directives/corrections with dismiss/drop,
-`verify`, `status`, `deliverables` and plan-level `audit`. Course:
+`verify`, `status`, `deliverables`, plan-level `audit`, and the TUI `:watch`
+review mode. Course:
 inventory/plan/outline, map/steps (both `--concurrency`), classify,
 verify/CV/audio, materials/pickup-list and the combined `report`.
 The optional QA harnesses replay checked-in fixtures instead of executing the
-reference JS. **Remaining:** the local Ollama transport and the interactive `watch`; batch
-`assemble` is blocked by the intent base-revision CAS (deliver, re-propose,
-re-approve); transcriber/diarization and the media probes behind
-`verify`/`audit` (crop stability, duplicates, pumping, rendered-vs-source)
-stay external; course `init`/`transcribe` are inputs and `--no-steps` is
-structural (the step pass is `steps-run`).
+reference JS. **Remaining:** the local Ollama transport; batch `assemble` is
+blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
+vertical reframing is not ported (the crop stays full-height); transcriber/
+diarization and the media probes behind `verify`/`audit` (crop stability,
+duplicates, pumping, rendered-vs-source) stay external; real-media parity
+harnesses are opt-in; course `init`/`transcribe` are inputs and `--no-steps`
+is structural (the step pass is `steps-run`).
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
 **Clipgen port handoff** is `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing

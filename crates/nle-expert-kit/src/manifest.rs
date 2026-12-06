@@ -90,7 +90,8 @@ pub struct Permissions {
     /// May submit render jobs.
     #[serde(default)]
     pub render: bool,
-    /// Named network providers; empty means no network.
+    /// Named external model transports (e.g. `opencode`); empty means no
+    /// network-capable backend.
     #[serde(default)]
     pub network: Vec<String>,
     /// State directory, relative to the project root.

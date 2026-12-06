@@ -37,13 +37,17 @@ Port status:
   checked-in fixtures captured from the verified reference runs; normal runs
   do not execute the reference JS. Reference paths are explicit (no home
   default); regeneration is in `scripts/fixtures/README.md`.
-- Remaining: the interactive `watch` TUI and a local Ollama transport. Batch
-  `assemble` is blocked by the intent base-revision CAS (deliver, re-propose
-  and re-approve); transcriber/diarization and the media probes behind
-  `verify`/`audit` stay external; course `init`/`transcribe` are workspace
-  inputs and `--no-steps` is structural (`steps-run`).
+- The interactive reviewer is nile's `:watch` TUI mode, not a clipgen command:
+  it lists sequences, plays one in the monitor, and writes ordinary timeline
+  annotations for `clipgen feedback`.
+- Remaining: a local Ollama transport; batch `assemble` is blocked by the
+  intent base-revision CAS (deliver, re-propose and re-approve); vertical
+  reframing is not ported; transcriber/diarization and the media probes behind
+  `verify`/`audit` stay external; real-media parity harnesses are opt-in;
+  course `init`/`transcribe` are workspace inputs and `--no-steps` is
+  structural (`steps-run`).
 
-Baseline: `main` at `48d3901` (expert foundation + follow-ups) — project
+Baseline: `main` at `015e9e86` (watch/review mode) — project
 **24** / history **28**, protocol **5**, render report **2**, analysis sidecar
 **4**, product **2**, job **1**. Clipgen reference is `e590b41`; the local
 checkout is `212d1c6`, and `clipgen/edl.js` is unchanged between them. The
@@ -181,24 +185,21 @@ returned on the terminal event / record.
 | Angle/crop planning | Sequences, `sequence derive`, `sequence regenerate`, `AddEffect` crop/scale/offset, keyed crop with optional easing, undo | Snapshot derive and regeneration exist; a 9x16/crop preset policy stays in the toolkit. |
 | Cases/expectations | Catalog actions `AnnotationAddAt` with an `AnnotationKind::Expectation`; `annotation.check` | Ready. `subject-in-frame` is source-product based; `words-complete` uses a transcript. |
 | Verification | `annotation.check` returns `CheckReport` (pass/fail/unverifiable); `nile report` | Ready. Check does not write. |
-| Review/provenance | History actors/labels, annotation status/resolve | History is available in the model; a review UI is not built. |
+| Review/provenance | History actors/labels, annotation status/resolve; nile's `:watch` TUI | History/provenance is in the model; `:watch` supplies the interactive review and writes ordinary annotations. |
 | Batch rendering | `nile job batch --output-dir DIR`; loop `job.submit` | CLI batch exists (one submit per sequence, one revision); no batch wire call. The queue is one-at-a-time. |
 
 ## 6. Remaining gaps after the port
 
-1. **Interactive review (`watch`) is not ported.** The clip expert has the
-   annotation/case/feedback loop and `deliver`; live mpv playback with a note
-   form remains clipgen-only.
-2. **Local Ollama is not a transport.** `opencode run` is the only model
+1. **Local Ollama is not a transport.** `opencode run` is the only model
    boundary; nile keeps no HTTP stack. A local model needs an explicit
    transport decision (CLI or a minimal client) before it is added.
-3. **Batch assembly is blocked by the intent CAS.** An approved intent applies
+2. **Batch assembly is blocked by the intent CAS.** An approved intent applies
    against its base revision; delivering one makes the others stale, so
    approved clips are delivered/re-proposed one at a time.
-4. **Media probes stay external.** `verify` scores supplied CV frames and
+3. **Media probes stay external.** `verify` scores supplied CV frames and
    `audit` checks the plan; duplicate-frame, pumping and rendered-vs-source
    scans need sampling of the rendered file.
-5. **Angle/crop policy is toolkit-side.** `sequence derive` snapshots a
+4. **Angle/crop policy is toolkit-side.** `sequence derive` snapshots a
    sequence and `sequence regenerate` refreshes it (recorded fps/video/preset,
    manual-edit gate); neither applies a 9x16/crop preset. Decide the policy and
    compile it to effects/actions in the toolkit. Do not build a parallel
@@ -222,10 +223,10 @@ nile owns the editable project and the deliverables: sequences, effects,
 notes/markers, expectations and checks, history/provenance, render reports and
 analysis products/transcripts.
 
-The toolkit owns planning and review: selection/candidates, prompts, judge
-records, edit plans and corrections (compiled into nile actions/effects), the
-case registry (`open`/`addressed`/`unresolved`/`dismissed`), evidence frames
-and the review UI.
+The toolkit owns planning: selection/candidates, prompts, judge records, edit
+plans and corrections (compiled into nile actions/effects), the case registry
+(`open`/`addressed`/`unresolved`/`dismissed`) and evidence frames. The human
+review surface is nile's `:watch` TUI; approval stays in nile.
 
 Status mapping: `open` ↔ an open annotation; `addressed` ↔ a passing check
 acknowledged in the toolkit; `unresolved` ↔ an open note/expectation;

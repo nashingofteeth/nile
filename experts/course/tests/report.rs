@@ -113,3 +113,99 @@ fn report_audio_needs_inventory() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--inventory"));
 }
+
+#[test]
+fn report_refuses_project_state_and_inputs() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let coverage = dir.path().join("coverage.json");
+    std::fs::write(
+        &coverage,
+        r#"{"items":{"tools.cutting":{"id":"tools.cutting","title":"Cutting felt","section":"Tools & Materials","expect":"cut felt","status":"missing","reasons":[],"hits":[]}}}"#,
+    )
+    .expect("coverage");
+    let project = dir.path().join("nile.json");
+    std::fs::write(&project, "project").expect("project");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_course"))
+            .current_dir(dir.path())
+            .args(["report", "--coverage", coverage.to_str().expect("utf-8")])
+            .args(args)
+            .output()
+            .expect("spawn course report")
+    };
+
+    let out = run(&["--out", "out", "--note", project.to_str().expect("utf-8")]);
+    assert!(!out.status.success());
+    assert_eq!(
+        std::fs::read_to_string(&project).expect("project"),
+        "project"
+    );
+    let out = run(&["--out", ".nile/report"]);
+    assert!(!out.status.success());
+    let out = run(&["--out", "out", "--note", ".nile/notes.md"]);
+    assert!(!out.status.success());
+    let out = run(&["--out", "out", "--note", coverage.to_str().expect("utf-8")]);
+    assert!(!out.status.success());
+    assert_eq!(
+        std::fs::read_to_string(&coverage).expect("coverage"),
+        r#"{"items":{"tools.cutting":{"id":"tools.cutting","title":"Cutting felt","section":"Tools & Materials","expect":"cut felt","status":"missing","reasons":[],"hits":[]}}}"#
+    );
+
+    let out = dir.path().join("derived");
+    std::fs::create_dir_all(&out).expect("derived");
+    let inside = out.join("COURSE-MATERIALS.md");
+    std::fs::write(&inside, "coverage").expect("inside coverage");
+    let report = Command::new(env!("CARGO_BIN_EXE_course"))
+        .current_dir(dir.path())
+        .args([
+            "report",
+            "--coverage",
+            inside.to_str().expect("utf-8"),
+            "--out",
+            "derived",
+        ])
+        .output()
+        .expect("spawn course report");
+    assert!(!report.status.success());
+    assert_eq!(
+        std::fs::read_to_string(&inside).expect("inside"),
+        "coverage"
+    );
+
+    let out = run(&["--out", "empty", "--note", ""]);
+    assert!(!out.status.success());
+    assert!(!dir.path().join("empty").exists());
+    let out = run(&["--out", "dot", "--note", "."]);
+    assert!(!out.status.success());
+    assert!(!dir.path().join("dot").exists());
+
+    let entries = || {
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>()
+    };
+    let out = run(&["--out", ".NILE/report"]);
+    assert!(!out.status.success());
+    assert!(!entries().contains(&std::ffi::OsString::from(".NILE")));
+    let out = run(&["--out", "case", "--note", "NILE.JSON"]);
+    assert!(!out.status.success());
+    assert!(!entries().contains(&std::ffi::OsString::from("NILE.JSON")));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        std::fs::create_dir_all(dir.path().join(".nile")).expect("state dir");
+        symlink(".nile/notes.md", dir.path().join("safe.md")).expect("dangling symlink");
+        let out = run(&["--out", "links", "--note", "safe.md"]);
+        assert!(!out.status.success());
+        assert!(!dir.path().join(".nile/notes.md").exists());
+        symlink("nile.json", dir.path().join("safe2.md")).expect("state symlink");
+        let out = run(&["--out", "links", "--note", "safe2.md"]);
+        assert!(!out.status.success());
+        assert_eq!(
+            std::fs::read_to_string(&project).expect("project"),
+            "project"
+        );
+    }
+}

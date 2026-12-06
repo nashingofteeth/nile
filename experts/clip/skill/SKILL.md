@@ -2,9 +2,9 @@
 
 The clip expert turns a show transcript into reviewable social clips. Selection
 is model-driven (`clipgen select`) and falls back to a deterministic run picker
-for `plan`/`propose`; subject crops, deterministic angle cuts and
-annotation-driven feedback cases are ported, while CV, correction loops and
-parity remain.
+for `plan`/`propose`; speaker-aware crops, angle cuts, feedback corrections,
+verification, audit, deliverables and the fixture-backed parity harnesses are
+ported. The interactive reviewer is nile's `:watch` TUI mode.
 
 ## What it owns
 
@@ -119,6 +119,6 @@ the report is evidence, not a gate that hides bad renders.
 
 ## Next slices
 
-Port the crop/angle planners and CV evidence, and carry case state
-(`open`/`addressed`/`unresolved`/`dismissed`) over the same kit stores. Keep
-approval outside the expert.
+A local Ollama transport beside `opencode`, real-media parity as an explicit
+gate, and vertical reframing (the crop is still full-height). Approval stays
+outside the expert.

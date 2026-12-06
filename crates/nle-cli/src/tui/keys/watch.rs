@@ -6,10 +6,11 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use nle_core::AnnotationKind;
 use nle_core::action::Action;
+use nle_core::timeline::TrackKind;
 
 use crate::mpv::Mpv;
 
-use super::super::actions::{run_action, select_sequence};
+use super::super::actions::{clip_under, run_action, select_sequence};
 use super::super::state::WatchState;
 use super::super::{App, Mode};
 
@@ -132,17 +133,55 @@ fn note_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     let Some(text) = submit else {
         return;
     };
-    let text = text.trim();
+    let text = text.trim().to_string();
     if text.is_empty() {
         return;
     }
+    let Some(track) = note_track(app) else {
+        if let Mode::Watch(state) = &mut app.mode {
+            state.note = Some(text);
+        }
+        app.fail("watch needs a video track for a note");
+        return;
+    };
     let action = Action::AnnotationAddAt {
-        track: app.active(),
+        track,
         at: app.playhead,
         to: None,
-        kind: AnnotationKind::Note {
-            text: text.to_string(),
-        },
+        kind: AnnotationKind::Note { text: text.clone() },
     };
-    run_action(app, player, &action);
+    if !run_action(app, player, &action)
+        && let Mode::Watch(state) = &mut app.mode
+    {
+        // Keep the text: a failed anchor must not silently discard the note.
+        state.note = Some(text);
+    }
+}
+
+/// The video track a note should anchor to: the active video track with a
+/// clip under the playhead, else any such video track, else the first video
+/// track. Audio tracks never own a feedback note.
+fn note_track(app: &App) -> Option<usize> {
+    let tracks = &app.project.timeline.tracks;
+    let has_clip = |index: usize| clip_under(&app.project, app.playhead, index).is_some();
+    let active = app.active();
+    if tracks
+        .get(active)
+        .is_some_and(|track| track.kind == TrackKind::Video)
+        && has_clip(active)
+    {
+        return Some(active);
+    }
+    if let Some(index) = tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, track)| track.kind == TrackKind::Video)
+        .find(|(index, _)| has_clip(*index))
+        .map(|(index, _)| index)
+    {
+        return Some(index);
+    }
+    tracks
+        .iter()
+        .position(|track| track.kind == TrackKind::Video)
 }
