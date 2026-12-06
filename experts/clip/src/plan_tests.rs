@@ -54,7 +54,7 @@ fn project_with_pasted_clip() -> Project {
     document.project().clone()
 }
 
-fn project_with_video() -> Project {
+pub(super) fn project_with_video() -> Project {
     project_with_pasted_clip()
 }
 
@@ -340,7 +340,7 @@ fn a_selection_without_words_or_past_the_asset_is_refused() {
     assert!(matches!(error, Error::StaleSelection { .. }), "{error:?}");
 }
 
-fn candidate() -> Candidate {
+pub(super) fn candidate() -> Candidate {
     Candidate {
         source: CandidateSource::Deterministic,
         asset: 1,

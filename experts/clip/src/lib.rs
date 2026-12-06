@@ -15,12 +15,14 @@
 #![warn(missing_docs)]
 
 mod angles;
+mod audit;
 mod backstops;
 mod candidate;
 mod corrections;
 mod crop;
 mod crop_plan;
 mod deliver;
+mod deliverables;
 mod error;
 mod feedback;
 mod frames;
@@ -47,6 +49,9 @@ mod verify;
 mod visual;
 
 pub use angles::{AngleSpan, plan_angles};
+pub use audit::{
+    AuditReport, EntryExit, Word, audit_file, audit_plan, entry_exit_report, read_words,
+};
 pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
 pub use corrections::{
     Directive, DirectivesFile, distill_directives, drop_rule_sources, load_directives, merge_rules,
@@ -57,6 +62,7 @@ pub use crop_plan::CropProvenance;
 pub use deliver::{
     Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, report_path, wait_for_job,
 };
+pub use deliverables::{DeliverablesReport, Delivered, deliverables};
 pub use error::Error;
 pub use feedback::{
     Category, FeedbackSummary, Note, collect_notes, infer_category, live_annotation_keys,

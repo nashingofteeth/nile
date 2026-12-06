@@ -305,3 +305,7 @@ mod tests;
 #[cfg(test)]
 #[path = "plan_speaker_tests.rs"]
 mod speaker_tests;
+
+#[cfg(test)]
+#[path = "plan_audit_tests.rs"]
+mod audit_tests;
