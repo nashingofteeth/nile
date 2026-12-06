@@ -42,6 +42,7 @@ fn options(cache: &std::path::Path) -> StepOptions {
         model: Some("test/model".into()),
         max_chars: 24_000,
         selected: None,
+        concurrency: 1,
     }
 }
 
@@ -313,5 +314,123 @@ fn the_live_step_miner_parses_ndjson_verdicts() {
         outcome.verdicts["skills.template"]
             .iter()
             .all(|verdict| !verdict.ungrounded)
+    );
+}
+
+#[derive(Clone)]
+struct SlowStepMiner {
+    in_flight: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    max_in_flight: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    fail_once: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    barrier: std::sync::Arc<std::sync::Barrier>,
+}
+
+impl SlowStepMiner {
+    fn new(fail_once: bool) -> Self {
+        Self {
+            in_flight: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            max_in_flight: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            calls: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            fail_once: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(fail_once)),
+            barrier: std::sync::Arc::new(std::sync::Barrier::new(2)),
+        }
+    }
+}
+
+impl Miner for SlowStepMiner {
+    fn worker(&self) -> Option<Box<dyn Miner + Send>> {
+        Some(Box::new(self.clone()))
+    }
+
+    fn map(&mut self, _prompt: &str, _title: &str, _chunk: usize) -> Result<MapReply, CourseError> {
+        use std::sync::atomic::Ordering;
+        let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_in_flight.fetch_max(now, Ordering::SeqCst);
+        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        if call < 2 {
+            // Both first calls must be inside `map` before either leaves.
+            self.barrier.wait();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        if self.fail_once.swap(false, Ordering::SeqCst) {
+            return Err(CourseError::Mining("once".into()));
+        }
+        Ok(MapReply {
+            answer: serde_json::json!({"steps": []}),
+            ..MapReply::default()
+        })
+    }
+}
+
+fn two_item_fixture(dir: &std::path::Path) -> std::path::PathBuf {
+    let chunks: Vec<serde_json::Value> = (0..16)
+        .map(|_| serde_json::json!({"answer": {"steps": []}}))
+        .collect();
+    let path = dir.join("steps.json");
+    std::fs::write(&path, serde_json::json!({ "chunks": chunks }).to_string()).expect("fixture");
+    path
+}
+
+#[test]
+fn concurrent_items_run_together_and_retry_once() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut options = options(&dir.path().join("cache"));
+    options.concurrency = 2;
+    let mut miner = SlowStepMiner::new(true);
+    let outcome = run_steps(
+        &catalog(),
+        &two_item_evidence(),
+        &two_item_segments(),
+        &options,
+        &mut miner,
+    )
+    .expect("steps");
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    assert_eq!(
+        miner
+            .max_in_flight
+            .load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "both items were in flight"
+    );
+    assert_eq!(
+        miner.calls.load(std::sync::atomic::Ordering::SeqCst),
+        3,
+        "two prefetched calls plus one retry"
+    );
+}
+
+#[test]
+fn concurrent_step_cache_hits_make_no_calls() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = two_item_fixture(dir.path());
+    let mut options = options(&dir.path().join("cache"));
+    let mut first = FixtureMiner::load(&path).expect("miner");
+    run_steps(
+        &catalog(),
+        &two_item_evidence(),
+        &two_item_segments(),
+        &options,
+        &mut first,
+    )
+    .expect("first steps");
+
+    options.concurrency = 2;
+    let mut miner = SlowStepMiner::new(false);
+    let outcome = run_steps(
+        &catalog(),
+        &two_item_evidence(),
+        &two_item_segments(),
+        &options,
+        &mut miner,
+    )
+    .expect("cached steps");
+    assert_eq!(outcome.cached, 2);
+    assert_eq!(
+        miner.calls.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "cache hits made no model call"
     );
 }

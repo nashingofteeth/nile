@@ -330,6 +330,7 @@ struct SlowMiner {
     max_in_flight: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     fail_once: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    barrier: std::sync::Arc<std::sync::Barrier>,
 }
 
 impl SlowMiner {
@@ -339,6 +340,7 @@ impl SlowMiner {
             max_in_flight: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             calls: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             fail_once: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(fail_once)),
+            barrier: std::sync::Arc::new(std::sync::Barrier::new(2)),
         }
     }
 
@@ -360,7 +362,11 @@ impl Miner for SlowMiner {
         use std::sync::atomic::Ordering;
         let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
         self.max_in_flight.fetch_max(now, Ordering::SeqCst);
-        self.calls.fetch_add(1, Ordering::SeqCst);
+        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        if call < 2 {
+            // Both first calls must be inside `map` before either leaves.
+            self.barrier.wait();
+        }
         std::thread::sleep(std::time::Duration::from_millis(20));
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         if chunk == 1 && self.fail_once.swap(false, Ordering::SeqCst) {

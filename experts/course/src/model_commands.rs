@@ -22,6 +22,7 @@ pub(crate) struct StepsRunArgs {
     model: Option<String>,
     timeout: std::time::Duration,
     max_chars: usize,
+    concurrency: usize,
 }
 
 #[derive(Debug)]
@@ -56,9 +57,20 @@ pub(crate) fn steps_run_args(args: &[String]) -> Result<StepsRunArgs, CourseErro
     let mut model = None;
     let mut timeout = 300_u64;
     let mut max_chars = 24_000;
+    let mut concurrency = 1;
     let mut index = 0;
     while index < args.len() {
-        if let Some(value) = take(args, &mut index, "--note")? {
+        if let Some(value) = take(args, &mut index, "--concurrency")? {
+            concurrency = value
+                .parse()
+                .ok()
+                .filter(|value| *value > 0)
+                .ok_or_else(|| {
+                    usage(format!(
+                        "--concurrency expects a positive number, got {value:?}"
+                    ))
+                })?;
+        } else if let Some(value) = take(args, &mut index, "--note")? {
             note = Some(PathBuf::from(value));
         } else if let Some(value) = take(args, &mut index, "--coverage")? {
             coverage = Some(PathBuf::from(value));
@@ -110,6 +122,7 @@ pub(crate) fn steps_run_args(args: &[String]) -> Result<StepsRunArgs, CourseErro
         model,
         timeout: std::time::Duration::from_secs(timeout),
         max_chars,
+        concurrency,
     })
 }
 
@@ -178,6 +191,7 @@ pub(crate) fn run_steps_run(args: &StepsRunArgs) -> Result<(), CourseError> {
         model: args.model.clone(),
         max_chars: args.max_chars,
         selected: Some(selected_ids),
+        concurrency: args.concurrency,
     };
     let outcome = course_expert::run_steps(
         &note.items,
