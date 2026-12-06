@@ -15,7 +15,7 @@ use crate::candidate::SelectOptions;
 use crate::candidate::{Candidate, CandidateSource, timeline_fps};
 use crate::crop_plan::crop_effect_for;
 use crate::error::Error;
-use crate::plan::{ClipPlan, PLAN_SCHEMA, PlanProposal, plan};
+use crate::plan::{ClipPlan, PLAN_SCHEMA, PlanProposal, PlannedAudio, PlannedAudioPart, plan};
 use crate::preflight::preflight;
 use nle_expert_kit::ExpertContext;
 
@@ -215,6 +215,30 @@ pub fn build_plan_with_angles(
             preset: Some(ExportPreset::Preview),
         },
     };
+    // The derived sequence copies the source timeline, so the base-video
+    // delete cannot be relied on to remove a full-track mic clip (the sync
+    // skips it). Clear the derived audio track explicitly and paste only the
+    // candidate's show-clock window; `simulated_audio_len` reads the length
+    // the video actions leave behind, so the clear covers every segment.
+    let (audio, audio_actions) = match source {
+        Some(sequence) if source_sequence.is_some() => {
+            let first_id = u32::try_from(spans.len())
+                .ok()
+                .and_then(|count| clip_id.checked_add(count))
+                .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
+            compose_audio(
+                project,
+                sequence,
+                &candidate,
+                &sequence_plan,
+                &actions,
+                first_id,
+            )?
+        }
+        _ => (None, Vec::new()),
+    };
+    actions.extend(audio_actions);
+
     let target_sequence = source_sequence.unwrap_or(0);
     let mut ranges: Vec<IntentRange> = spans
         .iter()
@@ -275,6 +299,7 @@ pub fn build_plan_with_angles(
         title,
         brief,
         candidate,
+        audio,
         crop: None,
         angles,
         source_sequence,
@@ -286,6 +311,178 @@ pub fn build_plan_with_angles(
         actions,
         expectation,
     })
+}
+
+/// Map the candidate's source window onto the source sequence's timeline.
+///
+/// The candidate names source time on the video asset; the audio track is in
+/// show (timeline) time. One base-video clip must contain the whole window so
+/// the mapping is exact across a speed change too.
+fn candidate_timeline(
+    sequence: &nle_core::Sequence,
+    candidate: &Candidate,
+) -> Result<(Seconds, Seconds), Error> {
+    let track = sequence
+        .timeline
+        .tracks
+        .iter()
+        .find(|track| track.kind == TrackKind::Video)
+        .ok_or(Error::AudioMapping)?;
+    for (index, segment) in track.segments.iter().enumerate() {
+        let Segment::Clip(clip) = segment else {
+            continue;
+        };
+        if clip.asset != candidate.asset
+            || clip.asset_in > candidate.start
+            || clip.asset_out < candidate.end
+        {
+            continue;
+        }
+        let base = track.start_of(index);
+        return Ok((
+            base + clip.timeline_offset_of(candidate.start),
+            base + clip.timeline_offset_of(candidate.end),
+        ));
+    }
+    Err(Error::AudioMapping)
+}
+
+/// Build the audio clear/paste actions and the payload that records them.
+fn compose_audio(
+    project: &Project,
+    sequence: &nle_core::Sequence,
+    candidate: &Candidate,
+    plan: &IntentSequence,
+    video_actions: &[Action],
+    first_id: u32,
+) -> Result<(Option<PlannedAudio>, Vec<Action>), Error> {
+    let Some(audio_index) = sequence
+        .timeline
+        .tracks
+        .iter()
+        .position(|track| track.kind == TrackKind::Audio)
+    else {
+        // No separate audio track: the video's embedded audio already travels
+        // with the pasted clip, so the old behaviour is unchanged.
+        return Ok((None, Vec::new()));
+    };
+    let (timeline_start, timeline_end) = candidate_timeline(sequence, candidate)?;
+    let audio_track = &sequence.timeline.tracks[audio_index];
+    let mut parts = Vec::new();
+    let mut cursor = timeline_start;
+    for (index, segment) in audio_track.segments.iter().enumerate() {
+        let Segment::Clip(clip) = segment else {
+            continue;
+        };
+        let seg_start = audio_track.start_of(index);
+        let seg_end = seg_start + clip.duration();
+        if seg_end <= cursor || seg_start >= timeline_end {
+            continue;
+        }
+        let from = seg_start.max(cursor);
+        let to = seg_end.min(timeline_end);
+        if from > cursor {
+            // A gap in the source audio: refuse rather than ship a silent hole.
+            return Err(Error::AudioCoverage { track: audio_index });
+        }
+        let asset_name = project
+            .media
+            .iter()
+            .find(|asset| asset.id == clip.asset)
+            .map(|asset| {
+                asset
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| asset.path.to_string_lossy().into_owned())
+            })
+            .unwrap_or_else(|| format!("asset {}", clip.asset));
+        parts.push(PlannedAudioPart {
+            asset: clip.asset,
+            asset_name,
+            source_start: clip.source_at(from - seg_start),
+            source_end: clip.source_at(to - seg_start),
+            timeline_start: from - timeline_start,
+            timeline_end: to - timeline_start,
+        });
+        cursor = to;
+    }
+    if parts.is_empty() || cursor < timeline_end {
+        return Err(Error::AudioCoverage { track: audio_index });
+    }
+    let segment_count = simulated_audio_len(project, plan, video_actions, audio_index)?;
+    let mut actions = Vec::new();
+    if segment_count > 0 {
+        actions.push(Action::DeleteRange {
+            track: audio_index,
+            start: 0,
+            end: segment_count - 1,
+        });
+    }
+    for (index, part) in parts.iter().enumerate() {
+        let id = u32::try_from(index)
+            .ok()
+            .and_then(|index| first_id.checked_add(index))
+            .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
+        actions.push(Action::Paste {
+            track: audio_index,
+            at: secs_f64(&part.timeline_start),
+            ripple: false,
+            segment: Some(Segment::Clip(Clip::new(
+                id,
+                part.asset,
+                part.source_start,
+                part.source_end,
+            ))),
+        });
+    }
+    Ok((
+        Some(PlannedAudio {
+            track: audio_index,
+            parts,
+        }),
+        actions,
+    ))
+}
+
+/// The audio track length after the video actions, on a derived copy.
+///
+/// A base-video paste/delete shifts and trims the other tracks through the
+/// sequence sync, so the plan cannot count source segments: it replays the
+/// video actions on a clone and clears exactly what survives.
+fn simulated_audio_len(
+    project: &Project,
+    plan: &IntentSequence,
+    video_actions: &[Action],
+    audio: usize,
+) -> Result<usize, Error> {
+    let IntentSequence::Derive {
+        from,
+        name,
+        video,
+        canvas,
+        fit,
+        fps,
+        preset,
+        ..
+    } = plan
+    else {
+        return Ok(0);
+    };
+    let video = canvas.map(|canvas| canvas.size()).or_else(|| video.clone());
+    let mut clone = project.clone();
+    let id = clone.derive_sequence_with_fit(*from, name.clone(), *fps, video, *preset, *fit)?;
+    let mut document = nle_core::Document::new(clone);
+    document.select_sequence(id)?;
+    let mut register = None;
+    for action in video_actions {
+        document.edit(action, 0.0, &mut register)?;
+    }
+    Ok(document
+        .project()
+        .timeline
+        .track(audio)
+        .map_or(0, |track| track.segments.len()))
 }
 
 fn next_id_after_delete(project: &Project, track: usize, existing: usize) -> Result<u32, Error> {

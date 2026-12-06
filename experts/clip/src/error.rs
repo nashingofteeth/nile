@@ -111,6 +111,15 @@ pub enum Error {
     /// The project has no sequence to derive from or create a clip in.
     #[error("the project has no sequence")]
     NoSequence,
+    /// The candidate cannot be mapped onto the source sequence's audio track.
+    #[error("the candidate is not inside a base video clip; cannot map its audio")]
+    AudioMapping,
+    /// The source sequence's audio track has no clip covering the candidate.
+    #[error("audio track {track} does not cover the candidate window")]
+    AudioCoverage {
+        /// 0-based audio track.
+        track: usize,
+    },
     /// The sequence has no frame rate yet, so a derive inherits `None` and the
     /// intent's export has no grid to render on. A pasted video clip or an
     /// explicit sequence fps fills it; audio-only material does not.

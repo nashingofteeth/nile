@@ -17,10 +17,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::candidate::{Candidate, CandidateSource};
 use crate::error::Error;
-use crate::plan::{ClipPlan, PLAN_SCHEMA, preflight_sequence};
+use crate::plan::{ClipPlan, PLAN_SCHEMA, PlannedAudio, preflight_sequence};
 
 /// The report artifact's schema.
-pub const REPORT_SCHEMA: &str = "clip.report/2";
+pub const REPORT_SCHEMA: &str = "clip.report/3";
 
 /// One completed delivery, from applied intent to retained report.
 #[derive(Debug, Clone)]
@@ -59,6 +59,9 @@ pub struct DeliveryReport {
     /// The candidate carried in the intent payload, when it parses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate: Option<Candidate>,
+    /// The audio segment composed under the clip, when the plan recorded one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<PlannedAudio>,
     /// How the candidate was chosen.
     pub selection: String,
     /// The durable render record (snapshot revision, report path, output).
@@ -148,10 +151,11 @@ pub fn deliver(
         .clone()
         .unwrap_or_else(|| RenderReport::sidecar_path(&job.output));
     let checks = context.annotation_check(render_report, Some(sequence), Vec::new())?;
-    let candidate = serde_json::from_value::<ClipPlan>(applied.intent.payload.clone())
+    let plan = serde_json::from_value::<ClipPlan>(applied.intent.payload.clone())
         .ok()
-        .filter(|plan| plan.schema == PLAN_SCHEMA)
-        .map(|plan| plan.candidate);
+        .filter(|plan| plan.schema == PLAN_SCHEMA);
+    let candidate = plan.as_ref().map(|plan| plan.candidate.clone());
+    let audio = plan.and_then(|plan| plan.audio);
     let method = selection_label(candidate.as_ref());
     let report = DeliveryReport {
         schema: REPORT_SCHEMA.into(),
@@ -161,6 +165,7 @@ pub fn deliver(
         sequence,
         base_revision: applied.intent.base_revision,
         candidate,
+        audio,
         selection: method.into(),
         job: job.clone(),
         checks: checks.clone(),

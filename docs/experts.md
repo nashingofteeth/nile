@@ -455,6 +455,20 @@ outside the asset (reporting the count), so a real ASR transcript's few invalid
 tokens do not sink an otherwise usable transcript. It accepts the expert
 fixture shape or a clipgen `transcript.jsonl` (`--jsonl` + `--asset`).
 
+## Clip audio
+
+`clipgen plan`/`propose` compile the 9:16 derive from the active sequence:
+paste the candidate, delete the old base span, crop, and then compose the
+sound. When the source sequence has a separate audio track, the copied mic
+track is cleared and only the candidate's show-clock window is pasted at
+timeline zero (every overlapping mic part, trimmed at the window edges, not
+one paste per camera angle). The mapping needs one base video clip to contain
+the candidate source window; a window across a cut, a mic gap, or a missing
+mic clip is `AudioMapping`/`AudioCoverage`, never silent or full-show audio.
+A show without a separate audio track keeps the video's embedded audio path
+unchanged. The plan payload (`clip.plan/5`) and delivery report
+(`clip.report/3`) record the track, assets and source/timeline ranges.
+
 ## Course expert
 
 `experts/course` (`course-expert`, binary `course`) is the read-only

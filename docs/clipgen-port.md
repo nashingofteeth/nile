@@ -17,6 +17,11 @@ Current architecture:
   the protocol. Clip mining (`select`), JSONL transcript ingest, the chunk
   cache and selection-driven `plan`/`propose` are ported; the deterministic
   run picker is the `--no-selection` fallback.
+- A plan that derives from a sequence with a separate audio track clears that
+  copied track and pastes only the candidate's show-clock mic window; the plan
+  payload (`clip.plan/5`) and delivery report (`clip.report/3`) name the audio
+  parts. A single base clip must cover the candidate for the mapping; a gap or
+  a window across a cut is a typed refusal, not wrong or silent audio.
 - Intents live in `.nile/<stem>/intents/`; approval policy in
   `.nile/<stem>/approval.json`; approve/skip stay human/local and out of MCP.
 - The real-show material is `~/261014_Carnation` (46 min, 8 cams,
@@ -47,7 +52,7 @@ Port status:
   course `init`/`transcribe` are workspace inputs and `--no-steps` is
   structural (`steps-run`).
 
-Baseline: `main` at `5f4772ad` (watch mode + audit follow-ups) — project
+Baseline: `main` at `c32bc35` (watch mode, audit and report-note follow-ups) — project
 **24** / history **28**, protocol **5**, render report **2**, analysis sidecar
 **4**, product **2**, job **1**. Clipgen reference is `e590b41`; the local
 checkout is `212d1c6`, and `clipgen/edl.js` is unchanged between them. The
