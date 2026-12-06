@@ -215,7 +215,9 @@ picker only when no selection exists or `--no-selection` is passed.
   reports the run as unverified and exits 2 unless `--allow-skip`. The
   whole-show reference map is reported, not asserted, because a short window
   can disagree with it.
-  Explicit env paths (binary, models, Python, fixture) fail when missing; bad
+  The default detector models live beside the sidecar in its `models/`
+  directory; explicit env
+  paths (binary, models, Python, fixture) fail when missing; bad
   media/models skip unless
   `--allow-skip`.
 - With `--angles`, `plan`/`propose` use the base program clip that contains

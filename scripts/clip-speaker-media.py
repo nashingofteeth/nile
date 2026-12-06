@@ -28,9 +28,10 @@ Environment:
   CLIP_SPEAKER_FIXTURE checked-in same-window map fixture
                        (default scripts/fixtures/clip-speaker-map.json)
   --no-build           do not rebuild clipgen before running
-  CLIP_FACE_MODEL      YuNet ONNX model (default the clipgen sidecar models)
+  CLIP_FACE_MODEL      YuNet ONNX model (default python/ml/models/…; copy it
+                       there or point at the reference model explicitly)
   CLIP_LANDMARK_MODEL  68-landmark ONNX model (default beside the face model)
-  CLIP_PYTHON          Python with cv2/onnxruntime (default ~/clip-generator/.venv/bin/python)
+  CLIP_PYTHON          Python with cv2/onnxruntime (default python3)
   CLIPGEN_BIN          clipgen binary (default target/debug/clipgen)
 
 Missing media/models/Python exits 2; `--allow-skip` exits 0.
@@ -145,13 +146,19 @@ def main() -> None:
     ).expanduser()
     if os.environ.get("CLIP_REFERENCE_MAP") is not None and not reference_map.is_file():
         fail(f"CLIP_REFERENCE_MAP not found: {reference_map}")
-    models, _ = input_path(
-        "CLIP_FACE_MODEL",
-        "~/clip-generator/sidecars/models/face_detection_yunet_2023mar.onnx",
-        "file",
-        args.allow_skip,
-        "face model",
-    )
+    face_model_env = os.environ.get("CLIP_FACE_MODEL")
+    models = Path(
+        face_model_env
+        if face_model_env is not None
+        else root / "python" / "ml" / "models" / "face_detection_yunet_2023mar.onnx"
+    ).expanduser()
+    if not models.is_file():
+        if face_model_env is not None:
+            fail(f"CLIP_FACE_MODEL not found: {models}")
+        skip(
+            f"no face model at {models}; set CLIP_FACE_MODEL or copy the models",
+            args.allow_skip,
+        )
     landmark, _ = input_path(
         "CLIP_LANDMARK_MODEL",
         models.parent / "face_landmarker_68.onnx",
@@ -166,8 +173,7 @@ def main() -> None:
             fail(f"CLIP_PYTHON not found: {python}")
         explicit_python = True
     else:
-        venv = Path("~/clip-generator/.venv/bin/python").expanduser()
-        python = venv if venv.is_file() else Path(shutil.which("python3") or "python3")
+        python = Path(shutil.which("python3") or "python3")
         explicit_python = False
     if shutil.which(str(python)) is None:
         skip(f"no Python at {python}", args.allow_skip)

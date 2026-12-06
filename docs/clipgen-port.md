@@ -35,7 +35,8 @@ Port status:
   `pickups`, `pickup-list`, `materials`, `report`, `note`, transcript.
 - Optional QA (`scripts/clip-speaker-media.py`, `course-parity.py`) replays
   checked-in fixtures captured from the verified reference runs; normal runs
-  do not execute the reference JS.
+  do not execute the reference JS. Reference paths are explicit (no home
+  default); regeneration is in `scripts/fixtures/README.md`.
 - Remaining: the interactive `watch` TUI and a local Ollama transport. Batch
   `assemble` is blocked by the intent base-revision CAS (deliver, re-propose
   and re-approve); transcriber/diarization and the media probes behind

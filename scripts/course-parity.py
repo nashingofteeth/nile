@@ -10,6 +10,8 @@ Run it manually, never in the install gate.
     CLIPGEN=~/clip-generator scripts/course-parity.py
     CLIPGEN_ANALYSIS=/path/to/analysis scripts/course-parity.py
 
+There is no home-directory default: point at the reference explicitly.
+
 Missing reference material exits 2 by default so an automated caller cannot
 mistake a skip for a pass; pass `--allow-skip` to exit 0 instead. Sections
 whose artifacts are absent (pickup sheet, verify/visuals, audio) are skipped
@@ -451,10 +453,16 @@ def main() -> None:
             )
 
     root = Path(__file__).resolve().parent.parent
-    clipgen = Path(os.environ.get("CLIPGEN", Path.home() / "clip-generator")).expanduser()
-    analysis = Path(
-        os.environ.get("CLIPGEN_ANALYSIS", clipgen / "analysis" / "felt-foundations")
-    ).expanduser()
+    clipgen_env = os.environ.get("CLIPGEN")
+    analysis_env = os.environ.get("CLIPGEN_ANALYSIS")
+    if analysis_env:
+        analysis = Path(analysis_env).expanduser()
+    elif clipgen_env:
+        analysis = (
+            Path(clipgen_env).expanduser() / "analysis" / "felt-foundations"
+        )
+    else:
+        skip("set CLIPGEN or CLIPGEN_ANALYSIS to the reference checkout/analysis")
     override = os.environ.get("NILE_COURSE_BIN")
     binary = (
         Path(override).expanduser()
