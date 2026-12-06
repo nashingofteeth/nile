@@ -207,6 +207,13 @@ picker only when no selection exists or `--no-selection` is passed.
   `--frames`, so a clip-local sample gives clip-local seats.
   `--speaker-pin SPK=SIDE` (repeatable) pins a side; off-screen/unknown
   speakers and low confidence keep the centre or motion fallback.
+  `scripts/clip-speaker-media.py` runs the whole path on the Carnation clip
+  frames (sidecar `mar` -> `clipgen speakers`/`subjects`) and asserts
+  same-window parity with clipgen's `speakerSideMap` when its lib and node are
+  present; the whole-show reference map is reported, not asserted, because a
+  short window can disagree with it. Explicit env paths (binary, models,
+  Python, parity lib) fail when missing; bad media/models skip unless
+  `--allow-skip`.
 - With `--angles`, `plan`/`propose` use the base program clip that contains
   the selected window as the sync origin and alternate between the pool's
   cameras every `--angle-hold` seconds (default 8). The window must fit one
