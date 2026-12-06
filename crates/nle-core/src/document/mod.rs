@@ -283,8 +283,9 @@ impl Document {
     }
 
     /// Set where a sequence's sound comes from. A settings write like
-    /// `set_export_preset` (revision bump, `manual_edits`, no undo entry); a
-    /// no-op changes nothing.
+    /// `set_export_preset` (revision bump, `manual_edits`, no undo entry). A
+    /// same-value set on a derived sequence still pins its regenerate spec,
+    /// but does not bump the revision or manual-edit count.
     pub fn set_audio_source(
         &mut self,
         id: u32,

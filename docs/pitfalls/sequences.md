@@ -77,9 +77,10 @@ silence embedded audio. The clip plan sets it on the derived sequence only
 when it composes a separate mic; a show without one inherits `Mix`.
 
 `Document::set_audio_source` bumps the revision and the sequence's manual-edit
-count but records no undo entry (a settings write, like `set_fit`). A derived
-sequence records the override in its origin spec, so `sequence regenerate`
-keeps it instead of resetting to the source.
+count on a real change but records no undo entry (a settings write, like
+`set_fit`). A derived sequence records the override in its origin spec, so
+`sequence regenerate` keeps it instead of resetting to the source; a
+same-value set still pins that spec key without a revision bump.
 
 ## Inserting into a rate-less sequence
 

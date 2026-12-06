@@ -147,7 +147,9 @@ the reply show the setting without a `project.show`. Additive, so
 `PROTOCOL_VERSION` stays at 5.
 
 Every `SequenceSummary` carries the current `fit`, so `sequence.list` and the
-reply show the framing without a `project.show`.
+reply show the framing without a `project.show`. It also carries
+`audio_source` (`mix` or `tracks`), so a client can see whether a video
+clip's embedded sound joins the mix.
 Every `SequenceSummary` also carries `origin` and `manual_edits`, so a remote
 client can show provenance and the regeneration gate exactly as the local
 CLI/TUI do (`from #N`, `N manual edit(s)`). `origin` is a summary enum, not the

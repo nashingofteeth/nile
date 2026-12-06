@@ -412,7 +412,8 @@ impl Project {
     }
 
     /// Set where a sequence's sound comes from. Returns `false` when it
-    /// already had that source, so a no-op cannot bump the revision.
+    /// already had that source, so a no-op cannot bump the revision; a
+    /// derived sequence still pins the value in its origin spec.
     pub fn set_audio_source(&mut self, id: u32, source: AudioSource) -> Result<bool, ProjectError> {
         let sequence = self
             .sequence_mut(id)
