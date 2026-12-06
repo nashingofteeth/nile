@@ -41,3 +41,19 @@ fn a_path_like_judge_bin_is_absolute_but_a_bare_name_is_not() {
     assert!(resolved.is_absolute(), "{resolved:?}");
     assert!(resolved.ends_with("bin/judge"), "{resolved:?}");
 }
+
+#[test]
+fn case_selection_keeps_only_known_ids() {
+    let cases = vec![
+        nle_expert_kit::Case::new("a", "A", nle_expert_kit::CaseState::Open),
+        nle_expert_kit::Case::new("b", "B", nle_expert_kit::CaseState::Open),
+    ];
+    assert_eq!(choose_cases(cases.clone(), &[]).expect("all").len(), 2);
+    let one = choose_cases(cases.clone(), &["b".into()]).expect("one");
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].id, "b");
+    assert!(
+        choose_cases(cases, &["missing".into()]).is_err(),
+        "a typo must not silently distil nothing"
+    );
+}

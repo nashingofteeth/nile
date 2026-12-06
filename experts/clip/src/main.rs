@@ -11,10 +11,11 @@ use clip_expert::{
     Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer,
     JudgeOptions, Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest,
     Selection, SelectionSource, TranscriptFixture, collect_notes, corrections_from_cases,
-    distill_directives, live_annotation_keys, load_directives, merge_corrections, merge_rules,
-    parse_hands, parse_pins, pick_transcript, read_corrections, read_frames, read_turns,
-    retire_removed_cases, score_samples, select_words, speaker_side_map, status,
-    subjects_from_frames, sync_cases, unresolved_categories,
+    distill_directives, drop_case_sources, drop_rule_sources, live_annotation_keys,
+    load_directives, merge_corrections, merge_rules, merge_selected_corrections, parse_hands,
+    parse_pins, pick_transcript, read_corrections, read_frames, read_turns, retire_removed_cases,
+    score_samples, select_words, set_case_states, speaker_side_map, status, subjects_from_frames,
+    sync_cases, unresolved_categories,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -74,6 +75,12 @@ enum Command {
         /// Sequence id (default: the active sequence)
         #[arg(long)]
         sequence: Option<u32>,
+        /// Dismiss a case id, keeping it out of directives/corrections
+        #[arg(long, value_name = "CASE")]
+        dismiss: Vec<String>,
+        /// Reopen a dismissed case id
+        #[arg(long, value_name = "CASE")]
+        reopen: Vec<String>,
     },
     /// Distil feedback cases into directives for the next select/plan
     Directives {
@@ -91,6 +98,12 @@ enum Command {
         /// Replace the file instead of merging its rules
         #[arg(long)]
         replace: bool,
+        /// Distil only these case ids (repeatable; default all)
+        #[arg(long, value_name = "CASE")]
+        case: Vec<String>,
+        /// Drop these case ids' provenance from the file's rules
+        #[arg(long, value_name = "CASE")]
+        drop_case: Vec<String>,
     },
     /// Turn notes into camera pins, avoid rules, window trims, cut-offs, crop nudges and anchors
     Corrections {
@@ -111,6 +124,12 @@ enum Command {
         /// Replace the file instead of merging its entries
         #[arg(long)]
         replace: bool,
+        /// Distil only these case ids (repeatable; default all)
+        #[arg(long, value_name = "CASE")]
+        case: Vec<String>,
+        /// Drop these case ids' provenance from the file's entries
+        #[arg(long, value_name = "CASE")]
+        drop_case: Vec<String>,
     },
     /// Print a read-only summary of intents, deliverables, corrections and cases
     Status {
@@ -228,7 +247,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", serde_json::to_string_pretty(&result)?);
         }
         Command::Select(command) => run_select(command)?,
-        Command::Feedback { session, sequence } => {
+        Command::Feedback {
+            session,
+            sequence,
+            dismiss,
+            reopen,
+        } => {
             let mut context = open(&session)?;
             let project = context.show()?;
             let sequence =
@@ -244,6 +268,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let live = live_annotation_keys(&project, sequence);
             let mut summary = sync_cases(context.cases(), &notes)?;
             summary.retired = retire_removed_cases(context.cases(), sequence, &live)?;
+            (summary.dismissed, summary.reopened) =
+                set_case_states(context.cases(), &dismiss, &reopen)?;
             println!("{}", serde_json::to_string_pretty(&summary)?);
         }
         Command::Directives {
@@ -252,6 +278,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             output,
             write,
             replace,
+            case,
+            drop_case,
         } => {
             let mut context = open(&session)?;
             let project = context.show()?;
@@ -266,7 +294,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             relative_output(&output)
                 .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
-            let cases = context.cases().list()?;
+            let cases = choose_cases(context.cases().list()?, &case)?;
             let rules = distill_directives(&cases, sequence);
             let unresolved = unresolved_categories(&cases, sequence);
             // One workspace file serves every sequence, so a write merges by
@@ -285,8 +313,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 })?
             };
             merge_rules(&mut file, rules);
+            let dropped = drop_rule_sources(&mut file, &case_set(&drop_case));
             let mut report = serde_json::json!({
                 "unresolved": unresolved,
+                "dropped": dropped,
                 "written": write,
                 "replaced": replace,
                 "output": output,
@@ -307,6 +337,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             face_cam,
             write,
             replace,
+            case,
+            drop_case,
         } => {
             let mut context = open(&session)?;
             let project = context.show()?;
@@ -321,7 +353,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             relative_output(&output)
                 .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
-            let cases = context.cases().list()?;
+            let cases = choose_cases(context.cases().list()?, &case)?;
             let fresh = corrections_from_cases(&project, sequence, &cases, face_cam);
             // One workspace file serves every sequence; a write regenerates
             // the written sequence's pins unless the caller drops everything.
@@ -336,9 +368,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     detail: error.to_string(),
                 })?
             };
-            merge_corrections(&mut corrections, fresh);
+            if case.is_empty() {
+                merge_corrections(&mut corrections, fresh);
+            } else {
+                merge_selected_corrections(&mut corrections, fresh, &case_set(&case));
+            }
+            let dropped = drop_case_sources(&mut corrections, &case_set(&drop_case));
             let mut report = serde_json::json!({
                 "corrections": corrections,
+                "dropped": dropped,
                 "written": write,
                 "replaced": replace,
                 "output": output,
@@ -381,6 +419,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+/// Keep only the selected case ids; an empty selection keeps every case.
+fn choose_cases(
+    cases: Vec<nle_expert_kit::Case>,
+    selected: &[String],
+) -> Result<Vec<nle_expert_kit::Case>, clip_expert::Error> {
+    if selected.is_empty() {
+        return Ok(cases);
+    }
+    let wanted: std::collections::BTreeSet<&str> = selected.iter().map(String::as_str).collect();
+    let known: std::collections::BTreeSet<&str> =
+        cases.iter().map(|case| case.id.as_str()).collect();
+    if let Some(missing) = selected.iter().find(|id| !known.contains(id.as_str())) {
+        return Err(clip_expert::Error::Invalid(format!(
+            "case {missing:?} is not in the registry"
+        )));
+    }
+    Ok(cases
+        .into_iter()
+        .filter(|case| wanted.contains(case.id.as_str()))
+        .collect())
+}
+
+fn case_set(ids: &[String]) -> std::collections::BTreeSet<String> {
+    ids.iter().cloned().collect()
 }
 
 fn open(session: &Session) -> Result<ExpertContext, Box<dyn std::error::Error>> {

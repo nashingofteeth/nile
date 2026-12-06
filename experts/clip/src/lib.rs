@@ -29,6 +29,7 @@ mod judge_live;
 mod miner;
 mod pins;
 mod pins_apply;
+mod pins_remove;
 mod plan;
 mod plan_build;
 mod preflight;
@@ -48,7 +49,7 @@ mod visual;
 pub use angles::{AngleSpan, plan_angles};
 pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
 pub use corrections::{
-    Directive, DirectivesFile, distill_directives, load_directives, merge_rules,
+    Directive, DirectivesFile, distill_directives, drop_rule_sources, load_directives, merge_rules,
     unresolved_categories,
 };
 pub use crop::{CropChoice, CropWindow, Face, crop_keys, pick_crop_x};
@@ -59,7 +60,7 @@ pub use deliver::{
 pub use error::Error;
 pub use feedback::{
     Category, FeedbackSummary, Note, collect_notes, infer_category, live_annotation_keys,
-    retire_removed_cases, sync_cases,
+    retire_removed_cases, set_case_states, sync_cases,
 };
 pub use frames::{FrameSet, read_frames};
 pub use judge::{JudgeReply, JudgeSegment, JudgeSpan, read_judge_reply};
@@ -68,6 +69,7 @@ pub use miner::{
     FixtureMiner, MineReply, MineRequest, Miner, ModelTime, OpencodeMiner, RawClip, RawMoment,
 };
 pub use pins::{Corrections, Pin, corrections_from_cases, merge_corrections, read_corrections};
+pub use pins_remove::{drop_case_sources, merge_selected_corrections};
 pub use plan::{
     ClipPlan, PLAN_SCHEMA, PlanProposal, build_plan, build_plan_with_crop, plan,
     plan_judged_angles, preflight, preflight_sequence, propose,

@@ -767,3 +767,47 @@ fn empty_corrections_leave_the_plan_alone() {
     let out = apply(&project(), &candidate(), &spans, &Corrections::default());
     assert_eq!(out, spans);
 }
+
+#[test]
+fn selecting_cases_keeps_other_cases_entries() {
+    use crate::pins_remove::merge_selected_corrections;
+    use std::collections::BTreeSet;
+    let mut file = Corrections::default();
+    file.pins.push(Pin {
+        start: 0.0,
+        end: 1.0,
+        cam: 2,
+        sequence: Some(1),
+        sources: vec!["a".into()],
+    });
+    file.avoid.push(Avoid {
+        cam: 2,
+        sequence: Some(1),
+        sources: vec!["b".into()],
+    });
+    let fresh = Corrections {
+        sequence: Some(1),
+        pins: vec![Pin {
+            start: 2.0,
+            end: 3.0,
+            cam: 3,
+            sequence: Some(1),
+            sources: vec!["a".into()],
+        }],
+        ..Corrections::default()
+    };
+    merge_selected_corrections(&mut file, fresh, &BTreeSet::from(["a".to_string()]));
+    assert_eq!(file.pins.len(), 1);
+    assert_eq!(file.pins[0].cam, 3, "the selected case was re-distilled");
+    assert_eq!(file.avoid.len(), 1, "the unselected case survives");
+    assert_eq!(file.avoid[0].sources, vec!["b".to_string()]);
+
+    // A selected case that now yields nothing retracts only its own entry.
+    let fresh = Corrections {
+        sequence: Some(1),
+        ..Corrections::default()
+    };
+    merge_selected_corrections(&mut file, fresh, &BTreeSet::from(["a".to_string()]));
+    assert!(file.pins.is_empty());
+    assert_eq!(file.avoid.len(), 1);
+}

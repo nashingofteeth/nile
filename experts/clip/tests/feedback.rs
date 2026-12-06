@@ -173,3 +173,77 @@ fn annotations_become_one_reopened_case() {
         String::from_utf8_lossy(&unknown.stderr)
     );
 }
+
+fn clipgen(root: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .current_dir(root)
+        .args(args)
+        .args([
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+        ])
+        .env("NILE_BIN", common::nile_bin())
+        .output()
+        .expect("spawn clipgen")
+}
+
+#[test]
+fn selecting_a_case_keeps_the_other_cases_correction() {
+    let show = common::Show::new();
+    let root = show.root();
+    add_note(root, "use cam 2 for this moment", "1");
+    add_note(root, "avoid cam 2", "2");
+    let feedback = clipgen(root, &["feedback"]);
+    assert!(
+        feedback.status.success(),
+        "feedback: {}",
+        String::from_utf8_lossy(&feedback.stderr)
+    );
+
+    let all = clipgen(root, &["corrections", "--write"]);
+    assert!(
+        all.status.success(),
+        "corrections: {}",
+        String::from_utf8_lossy(&all.stderr)
+    );
+    let path = root.join("experts/clip/corrections.json");
+    let before: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("corrections file")).expect("json");
+    let pin_case = before["pins"][0]["sources"][0]
+        .as_str()
+        .expect("the pin's case")
+        .to_string();
+    let avoid_case = before["avoid"][0]["sources"][0]
+        .as_str()
+        .expect("the avoid's case")
+        .to_string();
+    assert_ne!(pin_case, avoid_case);
+
+    // Re-distilling one case must not retract the other's avoid entry.
+    let one = clipgen(root, &["corrections", "--case", &pin_case, "--write"]);
+    assert!(
+        one.status.success(),
+        "corrections --case: {}",
+        String::from_utf8_lossy(&one.stderr)
+    );
+    let after: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("corrections file")).expect("json");
+    assert!(
+        after["pins"]
+            .as_array()
+            .expect("pins")
+            .iter()
+            .any(|pin| pin["sources"][0] == pin_case),
+        "{after}"
+    );
+    assert!(
+        after["avoid"]
+            .as_array()
+            .expect("avoid")
+            .iter()
+            .any(|avoid| avoid["sources"][0] == avoid_case),
+        "the unselected avoid entry survived: {after}"
+    );
+}

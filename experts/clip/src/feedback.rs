@@ -189,6 +189,10 @@ pub struct FeedbackSummary {
     pub notes: usize,
     /// Annotation cases retired because the note is gone.
     pub retired: usize,
+    /// Cases dismissed by `--dismiss`.
+    pub dismissed: usize,
+    /// Cases reopened by `--reopen`.
+    pub reopened: usize,
 }
 
 /// Collect note/marker annotations (expectations are checks, not feedback).
@@ -332,6 +336,53 @@ pub fn sync_cases(store: &CaseStore, notes: &[Note]) -> Result<FeedbackSummary, 
         }
     }
     Ok(summary)
+}
+
+/// Dismiss and reopen cases in one batch.
+///
+/// Every id is validated before any write, and reopening clears the `retired`
+/// mark, so a manual dismissal can re-enter the loop. The two sets may not
+/// overlap.
+pub fn set_case_states(
+    store: &CaseStore,
+    dismiss: &[String],
+    reopen: &[String],
+) -> Result<(usize, usize), Error> {
+    if let Some(id) = dismiss.iter().find(|id| reopen.contains(id)) {
+        return Err(Error::Invalid(format!(
+            "case {id:?} cannot be both dismissed and reopened"
+        )));
+    }
+    let mut changes: Vec<(Case, CaseState)> = Vec::new();
+    for (ids, state) in [(dismiss, CaseState::Dismissed), (reopen, CaseState::Open)] {
+        for id in ids {
+            changes.push((store.get(id)?, state));
+        }
+    }
+    let (mut dismissed, mut reopened) = (0, 0);
+    for (mut case, state) in changes {
+        let mut changed = false;
+        if state == CaseState::Open
+            && let Some(object) = case.data.as_object_mut()
+            && object.remove("retired").is_some()
+        {
+            changed = true;
+        }
+        if case.state != state {
+            case.state = state;
+            changed = true;
+        }
+        if !changed {
+            continue;
+        }
+        store.update(case)?;
+        match state {
+            CaseState::Dismissed => dismissed += 1,
+            CaseState::Open => reopened += 1,
+            _ => {}
+        }
+    }
+    Ok((dismissed, reopened))
 }
 
 /// Retire annotation cases whose note key no longer exists in the project.
@@ -544,6 +595,56 @@ mod tests {
             store.list().expect("cases")[0].state,
             CaseState::Dismissed,
             "a human dismissal stays"
+        );
+    }
+
+    #[test]
+    fn dismissing_and_reopening_is_one_atomic_batch() {
+        let project = fixture(vec![note(7, "crop is too tight", AnnotationStatus::Open)]);
+        let notes = collect_notes(&project, None);
+        let (_dir, store) = store();
+        sync_cases(&store, &notes).expect("sync");
+        let id = store.list().expect("cases")[0].id.clone();
+
+        assert_eq!(
+            set_case_states(&store, std::slice::from_ref(&id), &[]).expect("dismiss"),
+            (1, 0)
+        );
+        assert_eq!(store.get(&id).expect("case").state, CaseState::Dismissed);
+        assert_eq!(
+            set_case_states(&store, &[], std::slice::from_ref(&id)).expect("reopen"),
+            (0, 1)
+        );
+        assert_eq!(store.get(&id).expect("case").state, CaseState::Open);
+
+        // One bad id in either list must leave the whole batch alone.
+        assert!(set_case_states(&store, std::slice::from_ref(&id), &["missing".into()]).is_err());
+        assert_eq!(
+            store.get(&id).expect("case").state,
+            CaseState::Open,
+            "a bad id must not change an earlier one"
+        );
+        assert!(
+            set_case_states(&store, std::slice::from_ref(&id), std::slice::from_ref(&id)).is_err(),
+            "one case cannot be both dismissed and reopened"
+        );
+    }
+
+    #[test]
+    fn reopening_clears_the_retired_mark() {
+        let (_dir, store) = store();
+        let mut case = Case::new("retired", "Retired", CaseState::Dismissed);
+        case.data = serde_json::json!({"source": "annotation", "retired": true});
+        store.add(case).expect("case");
+        assert_eq!(
+            set_case_states(&store, &[], &["retired".into()]).expect("reopen"),
+            (0, 1)
+        );
+        let case = store.get("retired").expect("case");
+        assert_eq!(case.state, CaseState::Open);
+        assert!(
+            case.data.get("retired").is_none(),
+            "the retired filter must not hide a reopened case"
         );
     }
 

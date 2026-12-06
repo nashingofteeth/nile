@@ -6,6 +6,7 @@
 //! module is the deterministic middle link: no model, no ffmpeg, no guessing.
 //! Notes whose intent is ambiguous are left out rather than invented.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use nle_expert_kit::{Case, CaseState};
@@ -68,6 +69,22 @@ pub fn merge_rules(file: &mut DirectivesFile, rules: Vec<Directive>) {
             None => file.rules.push(rule),
         }
     }
+}
+
+/// Drop a case's provenance from every rule; a rule left with no sources goes.
+pub fn drop_rule_sources(file: &mut DirectivesFile, cases: &BTreeSet<String>) -> usize {
+    if cases.is_empty() {
+        return 0;
+    }
+    let before = file.rules.len();
+    file.rules.retain_mut(|rule| {
+        if rule.sources.is_empty() {
+            return true;
+        }
+        rule.sources.retain(|source| !cases.contains(source));
+        !rule.sources.is_empty()
+    });
+    before - file.rules.len()
 }
 
 /// The `directives.json` document.
@@ -402,6 +419,37 @@ mod tests {
         assert_eq!(file.rules.len(), 1);
         assert_eq!(file.rules[0].rule, "hold");
         assert_eq!(file.rules[0].sources, vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn dropping_a_case_keeps_rules_with_other_sources() {
+        let mut file = DirectivesFile {
+            rules: vec![
+                Directive {
+                    status: "active".into(),
+                    rule: "only one".into(),
+                    kind: String::new(),
+                    sources: vec!["case_a".into()],
+                },
+                Directive {
+                    status: "active".into(),
+                    rule: "shared".into(),
+                    kind: String::new(),
+                    sources: vec!["case_a".into(), "case_b".into()],
+                },
+                Directive {
+                    status: "active".into(),
+                    rule: "hand written".into(),
+                    kind: String::new(),
+                    sources: Vec::new(),
+                },
+            ],
+        };
+        let dropped = drop_rule_sources(&mut file, &BTreeSet::from(["case_a".to_string()]));
+        assert_eq!(dropped, 1);
+        assert_eq!(file.rules.len(), 2);
+        assert_eq!(file.rules[0].sources, vec!["case_b".to_string()]);
+        assert!(file.rules[1].sources.is_empty());
     }
 
     #[test]
