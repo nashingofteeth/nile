@@ -6,6 +6,8 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
 
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +53,8 @@ pub struct MapOptions {
     pub dry_run: bool,
     /// Optional model label for cache provenance.
     pub model: Option<String>,
+    /// Model calls in flight (1 is sequential).
+    pub concurrency: usize,
 }
 
 /// The merged mapping result.
@@ -115,6 +119,7 @@ pub fn run_map(
             warnings: Vec::new(),
         });
     }
+    let mut prefetched = prefetch(&chunks, items, options, miner)?;
     let mut hits = Vec::new();
     let mut signals = Vec::new();
     let mut stats = SanitizeStats::default();
@@ -156,27 +161,52 @@ pub fn run_map(
                 chunk.index + 1,
                 count
             );
-            let mut attempt = 0;
-            loop {
-                attempt += 1;
-                match miner.map(&prompt, &title, chunk.index) {
-                    Ok(reply) => break reply,
-                    Err(error) if attempt == 1 => {
-                        let _ = error;
-                        let delay = miner.retry_delay();
-                        if !delay.is_zero() {
-                            std::thread::sleep(delay);
+            match prefetched.remove(&chunk.index) {
+                Some(Ok(reply)) => reply,
+                Some(Err(_)) => {
+                    // One sequential retry after a concurrent failure.
+                    let delay = miner.retry_delay();
+                    if !delay.is_zero() {
+                        std::thread::sleep(delay);
+                    }
+                    match miner.map(&prompt, &title, chunk.index) {
+                        Ok(reply) => reply,
+                        Err(error) => {
+                            errors.push(MapFailure {
+                                chunk: chunk.index,
+                                error: error.to_string(),
+                            });
+                            MapReply {
+                                answer: serde_json::Value::Null,
+                                ..MapReply::default()
+                            }
                         }
                     }
-                    Err(error) => {
-                        errors.push(MapFailure {
-                            chunk: chunk.index,
-                            error: error.to_string(),
-                        });
-                        break MapReply {
-                            answer: serde_json::Value::Null,
-                            ..MapReply::default()
-                        };
+                }
+                None => {
+                    let mut attempt = 0;
+                    loop {
+                        attempt += 1;
+                        match miner.map(&prompt, &title, chunk.index) {
+                            Ok(reply) => break reply,
+                            Err(error) if attempt == 1 => {
+                                let _ = error;
+                                let delay = miner.retry_delay();
+                                if !delay.is_zero() {
+                                    std::thread::sleep(delay);
+                                }
+                            }
+                            Err(error) => {
+                                errors.push(MapFailure {
+                                    chunk: chunk.index,
+                                    error: error.to_string(),
+                                });
+                                break MapReply {
+                                    answer: serde_json::Value::Null,
+                                    ..MapReply::default()
+                                };
+                            }
+                        }
                     }
                 }
             }
@@ -273,6 +303,88 @@ pub(crate) fn read_cache(path: &Path, hash: u64) -> Option<CacheEntry> {
 
 fn is_model_answer(value: &serde_json::Value) -> bool {
     value.is_object()
+}
+
+/// Answer the uncached chunks concurrently, preserving chunk indices.
+fn prefetch(
+    chunks: &[crate::map::Chunk],
+    items: &[OutlineItem],
+    options: &MapOptions,
+    miner: &mut dyn Miner,
+) -> Result<BTreeMap<usize, Result<MapReply, String>>, CourseError> {
+    if options.concurrency <= 1 {
+        return Ok(BTreeMap::new());
+    }
+    let count = chunks.len();
+    let mut jobs: Vec<(usize, String, String)> = Vec::new();
+    for chunk in chunks {
+        let prompt = build_map_prompt(items, chunk, count, &options.shoot);
+        let hash = prompt_hash(&prompt);
+        let path = cache_path(&options.cache, &options.shoot, hash);
+        let cached = if options.no_cache {
+            None
+        } else {
+            read_cache(&path, hash)
+                .filter(|entry| is_map_answer(&entry.answer))
+                .or_else(|| {
+                    read_cache(
+                        &legacy_cache_path(&options.cache, &options.shoot, chunk.index, hash),
+                        hash,
+                    )
+                    .filter(|entry| is_map_answer(&entry.answer))
+                })
+        };
+        if cached.is_none() {
+            jobs.push((
+                chunk.index,
+                prompt,
+                format!(
+                    "nile course map {} {}/{}",
+                    options.shoot,
+                    chunk.index + 1,
+                    count
+                ),
+            ));
+        }
+    }
+    if jobs.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut workers: Vec<Box<dyn Miner + Send>> = (0..options.concurrency.min(jobs.len()))
+        .filter_map(|_| miner.worker())
+        .collect();
+    if workers.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let next = AtomicUsize::new(0);
+    let (sender, receiver) = mpsc::channel();
+    let mut prefetched = BTreeMap::new();
+    std::thread::scope(|scope| {
+        for mut worker in workers.drain(..) {
+            let sender = sender.clone();
+            let jobs = &jobs;
+            let next = &next;
+            scope.spawn(move || {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(job) = jobs.get(index) else {
+                        break;
+                    };
+                    let result = worker
+                        .map(&job.1, &job.2, job.0)
+                        .map_err(|error| error.to_string());
+                    if sender.send((job.0, result)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(sender);
+        for (index, result) in receiver {
+            prefetched.insert(index, result);
+        }
+    });
+    Ok(prefetched)
 }
 
 fn is_map_answer(value: &serde_json::Value) -> bool {

@@ -501,8 +501,9 @@ lifecycle.
   `items.<id>.visual` is used. It runs without a project.
 - `course map --shoot NAME --transcript FILE [--note FILE] [--duration N]
   [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID]
-  [--timeout N] [--dry-run] [--no-cache]` runs the outline-mapping model end to
-  end: chunk the transcript, call `opencode run` once per uncached prompt, merge
+  [--timeout N] [--concurrency N] [--dry-run] [--no-cache]` runs the
+  outline-mapping model end to end: chunk the transcript, call `opencode run`
+  once per uncached prompt, merge
   the answers, classify every item and emit the coverage map plus cache/error
   counts. The cache key is the prompt hash and defaults to
   `experts/course/cache/map`; `--miner fixture` replays answers offline.
@@ -510,8 +511,12 @@ lifecycle.
   a warning rather than a lost answer. The child runs `opencode run --format
   json --agent general`, so plan-mode chatter cannot replace the JSON (the
   calls create visible `opencode` sessions; `--archived` is not passed, matching
-  clipgen); a fake `opencode` script covers the NDJSON transport in tests. It
-  runs without a project.
+  clipgen); a fake `opencode` script covers the NDJSON transport in tests.
+  `--concurrency N` (default 1, unlike clipgen's 3; pass 3 for parity) runs
+  up to N uncached model calls at once
+  through worker copies of the miner; cache reads/writes and the merged output
+  stay in chunk order. The reference's `--no-steps` is structural here: `map`
+  never runs the step pass, which is `steps-run`. It runs without a project.
 - `course steps-run --coverage FILE --transcript FILE [--note FILE]
   [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID]
   [--timeout N] [--max-chars N] [--dry-run] [--no-cache]` runs the per-item
@@ -615,6 +620,12 @@ lifecycle.
   order, grouped checkboxes, briefs, re-record lines and capture notes. Sheet
   links default to the `evidence` prefix. It prints `{markdown}` JSON and
   writes no files.
+- `course report --coverage FILE --out DIR [--inventory FILE] [--verify FILE]
+  [--audio FILE] [--evidence-prefix TEXT] [--generated-at TEXT]
+  [--note FILE]` writes the pair of human documents: `COURSE-MATERIALS.md`
+  and `pickup-shoot-list.md` under `--out` (`--audio` requires `--inventory`). With `--note`, the materials block
+  is merged into that markdown between the clipgen markers, preserving front
+  matter and the human's own text. It prints the paths and pickup totals.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.

@@ -30,6 +30,7 @@ fn options(cache: &Path) -> MapOptions {
         no_cache: false,
         dry_run: false,
         model: Some("test/model".into()),
+        concurrency: 1,
     }
 }
 
@@ -294,4 +295,117 @@ fn the_live_miner_pins_general_and_parses_ndjson() {
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
     assert_eq!(outcome.hits["tools.felt-types"].len(), 1);
     assert_eq!(outcome.cached, 0);
+}
+
+#[test]
+fn concurrent_chunks_match_the_sequential_outcome() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let cache = dir.path().join("cache");
+    let path = fixture(
+        dir.path(),
+        r#"[{"answer":{"hits":[{"item":"tools.felt-types","start":0,"end":10,"quote":"100% wool felt","kind":"demo","confidence":0.9}],"signals":[]}},{"answer":{"hits":[],"signals":[]}}]"#,
+    );
+    let mut options = options(&cache);
+    options.max_chars = 8;
+    options.overlap = 0;
+    let mut sequential = FixtureMiner::load(&path).expect("miner");
+    let expected =
+        run_map(&catalog(), &transcript(), &options, &mut sequential).expect("sequential map");
+    assert_eq!(expected.chunks, 2);
+
+    let _ = std::fs::remove_dir_all(&cache);
+    let mut concurrent = FixtureMiner::load(&path).expect("miner");
+    options.concurrency = 2;
+    let actual =
+        run_map(&catalog(), &transcript(), &options, &mut concurrent).expect("concurrent map");
+    assert_eq!(actual.hits, expected.hits);
+    assert_eq!(actual.signals, expected.signals);
+    assert_eq!(actual.errors, expected.errors);
+    assert_eq!(actual.cached, 0);
+}
+
+#[derive(Clone)]
+struct SlowMiner {
+    in_flight: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    max_in_flight: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    fail_once: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl SlowMiner {
+    fn new(fail_once: bool) -> Self {
+        Self {
+            in_flight: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            max_in_flight: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            calls: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            fail_once: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(fail_once)),
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn max_in_flight(&self) -> usize {
+        self.max_in_flight.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl Miner for SlowMiner {
+    fn worker(&self) -> Option<Box<dyn Miner + Send>> {
+        Some(Box::new(self.clone()))
+    }
+
+    fn map(&mut self, _prompt: &str, _title: &str, chunk: usize) -> Result<MapReply, CourseError> {
+        use std::sync::atomic::Ordering;
+        let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_in_flight.fetch_max(now, Ordering::SeqCst);
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        if chunk == 1 && self.fail_once.swap(false, Ordering::SeqCst) {
+            return Err(CourseError::Mining("once".into()));
+        }
+        Ok(MapReply {
+            answer: serde_json::json!({"hits": [], "signals": []}),
+            ..MapReply::default()
+        })
+    }
+}
+
+#[test]
+fn concurrent_workers_run_together_and_retry_once() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let cache = dir.path().join("cache");
+    let mut options = options(&cache);
+    options.max_chars = 8;
+    options.overlap = 0;
+    options.concurrency = 2;
+    let mut miner = SlowMiner::new(true);
+    let outcome = run_map(&catalog(), &transcript(), &options, &mut miner).expect("map");
+    assert_eq!(outcome.chunks, 2);
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    assert_eq!(miner.max_in_flight(), 2, "both chunks were in flight");
+    assert_eq!(miner.calls(), 3, "two prefetched calls plus one retry");
+}
+
+#[test]
+fn concurrent_cache_hits_make_no_calls() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let cache = dir.path().join("cache");
+    let path = fixture(
+        dir.path(),
+        r#"[{"answer":{"hits":[],"signals":[]}},{"answer":{"hits":[],"signals":[]}}]"#,
+    );
+    let mut options = options(&cache);
+    options.max_chars = 8;
+    options.overlap = 0;
+    let mut first = FixtureMiner::load(&path).expect("miner");
+    run_map(&catalog(), &transcript(), &options, &mut first).expect("first map");
+
+    options.concurrency = 3;
+    let mut miner = SlowMiner::new(false);
+    let outcome = run_map(&catalog(), &transcript(), &options, &mut miner).expect("cached map");
+    assert_eq!(outcome.cached, 2);
+    assert_eq!(miner.calls(), 0, "cache hits made no model call");
 }

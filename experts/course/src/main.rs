@@ -7,6 +7,7 @@ mod audio_commands;
 mod commands;
 mod cv_commands;
 mod model_commands;
+mod report_command;
 mod verify_commands;
 
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ use cv_commands::{VerifyCvArgs, run_verify_cv, verify_cv_args};
 use model_commands::{
     MapRunArgs, StepsRunArgs, map_args, run_map_command, run_steps_run, steps_run_args,
 };
+use report_command::{report_args, run_report};
 use verify_commands::{VerifyArgs, run_verify, verify_args};
 
 const USAGE: &str = "\
@@ -58,8 +60,9 @@ usage:
   course pickups --coverage FILE [--evidence-prefix TEXT]
   course pickup-list --coverage FILE [--evidence-prefix TEXT]
   course materials --coverage FILE [--verify FILE] [--inventory FILE [--audio FILE]] [--evidence-prefix TEXT] [--generated-at TEXT]
+  course report --coverage FILE --out DIR [--verify FILE] [--inventory FILE [--audio FILE]] [--evidence-prefix TEXT] [--generated-at TEXT] [--note FILE]
   course steps-run --coverage FILE --transcript FILE [--note FILE] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--max-chars N] [--dry-run] [--no-cache]
-  course map --shoot NAME --transcript FILE [--note FILE] [--duration N] [--max-chars N] [--overlap N] [--cap N] [--signal-cap N] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--dry-run] [--no-cache]
+  course map --shoot NAME --transcript FILE [--note FILE] [--duration N] [--max-chars N] [--overlap N] [--cap N] [--signal-cap N] [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID] [--timeout N] [--concurrency N] [--dry-run] [--no-cache]
   course [--project DIR] transcript add --mic 'S1/MIC 1' [--part N] --words FILE
   course [--project DIR] transcript list
   course [--project DIR] transcript get --hash t1-...
@@ -88,6 +91,7 @@ enum Command {
     Pickups(PickupsArgs),
     PickupList(PickupsArgs),
     Materials(MaterialsArgs),
+    Report(crate::report_command::ReportArgs),
     Map(MapRunArgs),
     StepsRun(StepsRunArgs),
     Transcript(TranscriptCommand),
@@ -246,6 +250,10 @@ fn run() -> Result<(), CourseError> {
         run_materials(args)?;
         return Ok(());
     }
+    if let Command::Report(args) = &parsed.command {
+        run_report(args)?;
+        return Ok(());
+    }
     if let Command::Map(args) = &parsed.command {
         run_map_command(args)?;
         return Ok(());
@@ -275,6 +283,7 @@ fn run() -> Result<(), CourseError> {
         | Command::Pickups(_)
         | Command::PickupList(_)
         | Command::Materials(_)
+        | Command::Report(_)
         | Command::Map(_)
         | Command::StepsRun(_)
         | Command::VerifyScore(_)
@@ -349,6 +358,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Parsed, CourseError> {
         "pickups" => Command::Pickups(pickups_args(&words[1..])?),
         "pickup-list" => Command::PickupList(pickup_list_args(&words[1..])?),
         "materials" => Command::Materials(materials_args(&words[1..])?),
+        "report" => Command::Report(report_args(&words[1..])?),
         "map" => Command::Map(map_args(&words[1..])?),
         "steps-run" => Command::StepsRun(steps_run_args(&words[1..])?),
         "transcript" => Command::Transcript(transcript_args(&words[1..])?),
