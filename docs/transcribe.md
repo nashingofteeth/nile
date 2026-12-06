@@ -72,10 +72,13 @@ glossary + language + the sidecar file's size/mtime. `--force` bypasses the
 hit. A bad JSONL is never renamed into the cache, and a cached file that stops
 parsing is re-decoded.
 
-The default turns-reuse marker is `<turns-key>.json`, where the key covers the
-audio fingerprint, the diarizer script and the diarizer model. A changed audio,
-sidecar or model leaves no matching marker and reruns the diarizer; a pruned
-marker does too (safe, only slower).
+The default turns-reuse marker is a cache entry named by the transcript hash.
+It records the transcript hash, the audio/diarizer key and the turns path, and
+reuse requires all three to match. That binds the marker to the exact file it
+describes: in an A→B→A sequence where two audio files produce identical words
+(the same turns path), B overwrites the marker, so A reruns instead of
+reusing B's turns. A changed audio, sidecar or model, or a pruned marker,
+reruns safely (only slower).
 
 `nile cache prune` sweeps the cache with the other caches (`transcribe: …` in
 the prune line), including crashed `.wav-*.tmp` files and `.transcribe-*`
@@ -91,7 +94,8 @@ staging directories left by a killed run. `analysis/` is never swept.
 - Turns are a plain JSONL product beside the transcripts:
   `turns-t1-<16 hex>.jsonl`, one `{start,end,speaker}` per line. An explicit
   `--diarization-out` is written every run (the user named it); the default
-  path is reused only when its marker matches and the file is non-empty.
+  path is reused only when its marker matches the current key, transcript hash
+  and path, and the file is non-empty.
 - Neither write bumps the project revision or goes through undo history.
 
 ## Errors
@@ -109,6 +113,15 @@ staging directories left by a killed run. `analysis/` is never swept.
 - a decode/file with no valid words or no turns: a refusal that stores/writes
   nothing (a previous turns file survives).
 
+## Known limits
+
+- The diarizer writes its temp file beside the destination (for the default,
+  under `analysis/`). A killed run can leave a `turns-*.jsonl` temp there;
+  `nile cache prune` sweeps only the disposable cache, not `analysis/`.
+- Turns are shape-validated (`{start,end,speaker}`) but not bounded by the
+  asset duration. A mic longer than the video clock can produce turns past the
+  video end; words are asset-bounded, turns are not.
+
 ## Tests
 
 `crates/nle-cli/tests/behaviour_transcribe.rs` runs the built binary with a
@@ -124,11 +137,12 @@ fake shell sidecar selected through `NILE_PYTHON`/`NILE_TRANSCRIBE`:
   words is refused and stores nothing;
 - proves an invalid sidecar JSONL is not cached and is retried on the next run;
 - proves zero diarization turns are refused and keep the previous turns file;
-- proves the default turns are rerun when the audio or diarizer script changes;
+- proves the default turns are rerun when the audio or diarizer script changes,
+  including A→B→A with identical words (B must not be reused by A's marker);
 - proves an audio-only `--asset` is refused before the sidecar log exists;
 - proves the sidecar cache is reused until `--force`;
 - proves crashed `.wav-*.tmp`/`.transcribe-*` temps age out under
-  `nile cache prune` (unit test in `cmd/transcribe.rs`).
+  `nile cache prune` (unit test in `cmd/transcribe/tests.rs`).
 
 The Python sidecars are not executed by the Rust tests (no model download);
 `python/ml/README.md` has the manual install/run commands.
