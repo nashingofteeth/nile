@@ -160,3 +160,104 @@ fn a_mic_gap_under_the_candidate_is_refused() {
         "{error:?}"
     );
 }
+
+fn applied(project: &Project, plan: &ClipPlan) -> Project {
+    let mut document = nle_core::Document::new(project.clone());
+    let mut register = None;
+    document
+        .apply_intent(
+            Some(&plan.sequence_plan),
+            plan.target_sequence,
+            &plan.actions,
+            &[],
+            0.0,
+            &mut register,
+        )
+        .expect("apply the plan");
+    document.project().clone()
+}
+
+fn with_base_speed(project: &mut Project, speed: Seconds) {
+    let Segment::Clip(clip) = &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
+    else {
+        panic!("the fixture base is a clip");
+    };
+    clip.speed = speed;
+}
+
+#[test]
+fn a_speed_conformed_base_retimes_the_mic_to_the_same_length() {
+    let mut project = project_with_split_mic();
+    with_base_speed(&mut project, Seconds::from_integer(2));
+    let plan = build_plan(&project, candidate()).expect("plan");
+    let audio = plan.audio.as_ref().expect("the mic is planned");
+    assert_eq!(audio.parts.len(), 1, "{:?}", audio.parts);
+    let part = &audio.parts[0];
+    assert_eq!(part.speed, Seconds::new(1, 2));
+    assert_eq!(part.source_start, Seconds::from_integer(10));
+    assert_eq!(part.source_end, Seconds::from_integer(11));
+    assert_eq!(part.timeline_start, Seconds::from_integer(0));
+    assert_eq!(part.timeline_end, Seconds::from_integer(2));
+
+    let applied = applied(&project, &plan);
+    let sequence = applied.active_sequence();
+    assert_eq!(
+        sequence.timeline.tracks[plan.track].end(),
+        Seconds::from_integer(2)
+    );
+    let mic = &sequence.timeline.tracks[audio.track];
+    assert_eq!(mic.end(), Seconds::from_integer(2));
+}
+
+#[test]
+fn an_off_grid_candidate_reports_the_applied_mic_ranges() {
+    let project = project_with_split_mic();
+    let mut off_grid = candidate();
+    off_grid.start = Seconds::new(51, 100);
+    let plan = build_plan(&project, off_grid).expect("plan");
+    let audio = plan.audio.as_ref().expect("the mic is planned");
+    assert_eq!(audio.parts.len(), 2, "{:?}", audio.parts);
+
+    let applied = applied(&project, &plan);
+    let sequence = applied.active_sequence();
+    let mic = &sequence.timeline.tracks[audio.track];
+    let video_end = sequence.timeline.tracks[plan.track].end();
+    for (index, part) in audio.parts.iter().enumerate() {
+        let Segment::Clip(clip) = &mic.segments[index] else {
+            panic!("the applied mic is clips: {:?}", mic.segments);
+        };
+        assert_eq!(clip.asset, part.asset);
+        assert_eq!(clip.asset_in, part.source_start);
+        assert_eq!(clip.asset_out, part.source_end);
+        assert_eq!(clip.speed, part.speed);
+        assert_eq!(mic.start_of(index), part.timeline_start);
+        assert_eq!(mic.start_of(index) + clip.duration(), part.timeline_end);
+    }
+    assert_eq!(
+        audio.parts.last().expect("a part").timeline_end,
+        video_end,
+        "the reported mic covers the applied video"
+    );
+}
+
+#[test]
+fn two_audio_tracks_are_refused_not_guessed() {
+    let mut project = project_with_split_mic();
+    let second = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[second]
+        .segments
+        .push(Segment::Clip(Clip::new(
+            20,
+            2,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )));
+    let error = build_plan(&project, candidate()).expect_err("two mic tracks");
+    assert!(
+        matches!(error, Error::AudioAmbiguous { tracks: 2 }),
+        "{error:?}"
+    );
+}

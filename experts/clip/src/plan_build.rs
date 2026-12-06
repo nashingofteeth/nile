@@ -317,12 +317,14 @@ pub fn build_plan_with_angles(
 /// Map the candidate's source window onto the source sequence's timeline.
 ///
 /// The candidate names source time on the video asset; the audio track is in
-/// show (timeline) time. One base-video clip must contain the whole window so
-/// the mapping is exact across a speed change too.
+/// show (timeline) time. One base-video clip must contain the whole window.
+/// The base clip's speed is returned because the derive pastes the source
+/// span at 1x: the derived duration is the source span, while the mic window
+/// is the shorter show span.
 fn candidate_timeline(
     sequence: &nle_core::Sequence,
     candidate: &Candidate,
-) -> Result<(Seconds, Seconds), Error> {
+) -> Result<(Seconds, Seconds, Seconds), Error> {
     let track = sequence
         .timeline
         .tracks
@@ -339,10 +341,14 @@ fn candidate_timeline(
         {
             continue;
         }
+        if clip.speed <= Seconds::from_integer(0) {
+            return Err(Error::AudioMapping);
+        }
         let base = track.start_of(index);
         return Ok((
             base + clip.timeline_offset_of(candidate.start),
             base + clip.timeline_offset_of(candidate.end),
+            clip.speed,
         ));
     }
     Err(Error::AudioMapping)
@@ -380,17 +386,32 @@ fn compose_followers(
             });
         }
     }
-    let Some(audio_index) = sequence
+    let audio_tracks: Vec<usize> = sequence
         .timeline
         .tracks
         .iter()
-        .position(|track| track.kind == TrackKind::Audio)
-    else {
+        .enumerate()
+        .filter(|(_, track)| {
+            track.kind == TrackKind::Audio
+                && track
+                    .segments
+                    .iter()
+                    .any(|segment| matches!(segment, Segment::Clip(_)))
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let Some(&audio_index) = audio_tracks.first() else {
+        // No mic material: the video's embedded audio travels with the clip.
         return Ok((None, actions));
     };
-    let (timeline_start, timeline_end) = candidate_timeline(sequence, candidate)?;
+    if audio_tracks.len() > 1 {
+        return Err(Error::AudioAmbiguous {
+            tracks: audio_tracks.len(),
+        });
+    }
+    let (timeline_start, timeline_end, base_speed) = candidate_timeline(sequence, candidate)?;
     let audio_track = &sequence.timeline.tracks[audio_index];
-    let mut parts = Vec::new();
+    let mut wanted = Vec::new();
     let mut cursor = timeline_start;
     for (index, segment) in audio_track.segments.iter().enumerate() {
         let Segment::Clip(clip) = segment else {
@@ -407,47 +428,62 @@ fn compose_followers(
             // A gap in the source audio: refuse rather than ship a silent hole.
             return Err(Error::AudioCoverage { track: audio_index });
         }
-        let asset_name = project
-            .media
-            .iter()
-            .find(|asset| asset.id == clip.asset)
-            .map(|asset| {
-                asset
-                    .path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| asset.path.to_string_lossy().into_owned())
-            })
-            .unwrap_or_else(|| format!("asset {}", clip.asset));
-        parts.push(PlannedAudioPart {
-            asset: clip.asset,
-            asset_name,
-            source_start: clip.source_at(from - seg_start),
-            source_end: clip.source_at(to - seg_start),
-            timeline_start: from - timeline_start,
-            timeline_end: to - timeline_start,
-        });
+        wanted.push((
+            clip.asset,
+            clip.source_at(from - seg_start),
+            clip.source_at(to - seg_start),
+            (from - timeline_start) * base_speed,
+            (to - timeline_start) * base_speed,
+            clip.speed / base_speed,
+        ));
         cursor = to;
     }
-    if parts.is_empty() || cursor < timeline_end {
+    if wanted.is_empty() || cursor < timeline_end {
         return Err(Error::AudioCoverage { track: audio_index });
     }
-    for (index, part) in parts.iter().enumerate() {
+    for (index, (asset, source_start, source_end, _, _, speed)) in wanted.iter().enumerate() {
         let id = u32::try_from(index)
             .ok()
             .and_then(|index| first_id.checked_add(index))
             .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
+        let mut segment = Clip::new(id, *asset, *source_start, *source_end);
+        segment.speed = *speed;
         actions.push(Action::Paste {
             track: audio_index,
-            at: secs_f64(&part.timeline_start),
+            at: secs_f64(&wanted[index].3),
             ripple: false,
-            segment: Some(Segment::Clip(Clip::new(
-                id,
-                part.asset,
-                part.source_start,
-                part.source_end,
-            ))),
+            segment: Some(Segment::Clip(segment)),
         });
+    }
+
+    // The engine clamps every pasted clip to whole frames, so the planned
+    // source/timeline numbers are not necessarily the applied ones. Replay
+    // the whole batch on a derived copy and report the clips it lands; the
+    // payload then describes the sequence that will be exported.
+    let mut applied_actions = video_actions.to_vec();
+    applied_actions.extend(actions.iter().cloned());
+    let applied = simulated_project(project, plan, &applied_actions)?;
+    let Some(audio_track) = applied.timeline.track(audio_index) else {
+        return Err(Error::AudioCoverage { track: audio_index });
+    };
+    let mut parts = Vec::new();
+    for (index, segment) in audio_track.segments.iter().enumerate() {
+        let Segment::Clip(clip) = segment else {
+            return Err(Error::AudioCoverage { track: audio_index });
+        };
+        let start = audio_track.start_of(index);
+        parts.push(PlannedAudioPart {
+            asset: clip.asset,
+            asset_name: asset_name(&applied, clip.asset),
+            source_start: clip.asset_in,
+            source_end: clip.asset_out,
+            timeline_start: start,
+            timeline_end: start + clip.duration(),
+            speed: clip.speed,
+        });
+    }
+    if parts.is_empty() {
+        return Err(Error::AudioCoverage { track: audio_index });
     }
     Ok((
         Some(PlannedAudio {
@@ -456,6 +492,59 @@ fn compose_followers(
         }),
         actions,
     ))
+}
+
+/// A pooled asset's file name, for a brief or report.
+fn asset_name(project: &Project, id: u32) -> String {
+    project
+        .media
+        .iter()
+        .find(|asset| asset.id == id)
+        .map(|asset| {
+            asset
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| asset.path.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| format!("asset {id}"))
+}
+
+/// Replay `actions` on a derived clone and return the resulting project.
+///
+/// The derive copies the source timeline; the base-video actions then shift,
+/// split and trim the followers through the sequence sync. Replaying is the
+/// only way to know the applied segment counts and whole-frame-clamped ranges.
+fn simulated_project(
+    project: &Project,
+    plan: &IntentSequence,
+    actions: &[Action],
+) -> Result<Project, Error> {
+    let IntentSequence::Derive {
+        from,
+        name,
+        video,
+        canvas,
+        fit,
+        fps,
+        preset,
+        ..
+    } = plan
+    else {
+        return Err(Error::Invalid(
+            "audio composition needs a derived sequence".into(),
+        ));
+    };
+    let video = canvas.map(|canvas| canvas.size()).or_else(|| video.clone());
+    let mut clone = project.clone();
+    let id = clone.derive_sequence_with_fit(*from, name.clone(), *fps, video, *preset, *fit)?;
+    let mut document = nle_core::Document::new(clone);
+    document.select_sequence(id)?;
+    let mut register = None;
+    for action in actions {
+        document.edit(action, 0.0, &mut register)?;
+    }
+    Ok(document.project().clone())
 }
 
 /// Every track's segment count after the video actions, on a derived copy.
@@ -468,30 +557,10 @@ fn simulated_track_lengths(
     plan: &IntentSequence,
     video_actions: &[Action],
 ) -> Result<Vec<usize>, Error> {
-    let IntentSequence::Derive {
-        from,
-        name,
-        video,
-        canvas,
-        fit,
-        fps,
-        preset,
-        ..
-    } = plan
-    else {
+    if matches!(plan, IntentSequence::Create { .. }) {
         return Ok(Vec::new());
-    };
-    let video = canvas.map(|canvas| canvas.size()).or_else(|| video.clone());
-    let mut clone = project.clone();
-    let id = clone.derive_sequence_with_fit(*from, name.clone(), *fps, video, *preset, *fit)?;
-    let mut document = nle_core::Document::new(clone);
-    document.select_sequence(id)?;
-    let mut register = None;
-    for action in video_actions {
-        document.edit(action, 0.0, &mut register)?;
     }
-    Ok(document
-        .project()
+    Ok(simulated_project(project, plan, video_actions)?
         .timeline
         .tracks
         .iter()

@@ -96,6 +96,10 @@ pub struct PlannedAudioPart {
     /// Timeline end in the derived sequence.
     #[serde(with = "nle_core::time::rational_ser")]
     pub timeline_end: Seconds,
+    /// Playback rate relative to the mic source. A base clip at 2× is pasted
+    /// at 1×, so the mic is retimed by the same factor to stay in sync.
+    #[serde(with = "nle_core::time::rational_ser")]
+    pub speed: Seconds,
 }
 
 /// An intent plus the plan that produced it.

@@ -50,9 +50,10 @@ Port status:
 - Remaining: a local Ollama transport; batch `assemble` is blocked by the
   intent base-revision CAS (deliver, re-propose and re-approve); vertical
   reframing is not ported; transcriber/diarization and the media probes behind
-  `verify`/`audit` stay external; real-media parity harnesses are opt-in;
-  course `init`/`transcribe` are workspace inputs and `--no-steps` is
-  structural (`steps-run`).
+  `verify`/`audit` stay external; camera embedded audio still mixes with a
+  separate mic until a per-sequence audio-source switch lands; real-media
+  parity harnesses are opt-in; course `init`/`transcribe` are workspace inputs
+  and `--no-steps` is structural (`steps-run`).
 
 Baseline: `main` at `c32bc35` (watch mode, audit and report-note follow-ups) — project
 **24** / history **28**, protocol **5**, render report **2**, analysis sidecar

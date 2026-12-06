@@ -120,6 +120,13 @@ pub enum Error {
         /// 0-based audio track.
         track: usize,
     },
+    /// More than one audio track carries material; picking one would be a
+    /// guess, so the plan is refused.
+    #[error("{tracks} audio tracks carry material; a clip needs one mic track")]
+    AudioAmbiguous {
+        /// How many audio tracks hold clips.
+        tracks: usize,
+    },
     /// The sequence has no frame rate yet, so a derive inherits `None` and the
     /// intent's export has no grid to render on. A pasted video clip or an
     /// explicit sequence fps fills it; audio-only material does not.

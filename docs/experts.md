@@ -464,12 +464,16 @@ mic, not the show's overlays or the whole programme audio, so the derived
 duration is the candidate's. When the source sequence has a separate audio
 track, only the candidate's show-clock window is pasted at timeline zero
 (every overlapping mic part, trimmed at the window edges, not one paste per
-camera angle). The mapping needs one base video clip to contain the candidate
-source window; a window across a cut, a mic gap, or a missing mic clip is
-`AudioMapping`/`AudioCoverage`, never silent or full-show audio. A show
+camera angle). A base clip at non-1x speed retimes the mic by the same factor
+so the sound stays as long as the pasted picture. The mapping needs one base
+video clip to contain the candidate source window; a window across a cut, a
+mic gap, a missing mic clip, or more than one audio track holding material is
+`AudioMapping`/`AudioCoverage`/`AudioAmbiguous`, never silent, guessed or
+full-show audio. The applied clips are read back from a derived simulation,
+so off-grid rounding in the payload matches the exported sequence. A show
 without a separate audio track keeps the video's embedded audio path. The
 plan payload (`clip.plan/5`) and delivery report (`clip.report/3`) record the
-track, assets and source/timeline ranges.
+track, assets, source/timeline ranges and audio rate.
 
 ## Course expert
 
