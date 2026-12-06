@@ -1,9 +1,10 @@
 # Clipgen port handoff
 
-Status: **active in the monorepo**. The foundation is merged; the clip and
-course experts live in `experts/` and use `crates/nle-expert-kit`. This note
-starts with the current architecture, then keeps the historical protocol
-handoff for the surface the port builds against.
+Status: **non-interactive port complete (2026-12-06), active maintenance.**
+The clip and course experts live in `experts/` and use
+`crates/nle-expert-kit`. This note starts with the current architecture and
+the shipped command surface, then keeps the historical protocol handoff for
+the foundation the port builds against.
 
 Current architecture:
 
@@ -21,6 +22,22 @@ Current architecture:
 - The real-show material is `~/261014_Carnation` (46 min, 8 cams,
   `.clipgen` manifest/transcript/selection). Course ingest is ISO/group based;
   the `.drp` switcher edit is optional.
+
+Port status:
+
+- `clipgen`: `select`, `seed`, `plan`/`propose`, `deliver`, `feedback`,
+  `directives`, `corrections`, `visual-score`, `verify`, `subjects`,
+  `speakers`, `status`, `deliverables`, `audit`, angle judge
+  (fixture/contact-sheet), backstops and corrections.
+- `course`: `inventory`, `plan`, `outline`, `steps`, `map-prompts`,
+  `merge-hits`, `classify-map`, `map`, `steps-run`, `verify-plan`,
+  `verify-score`, `verify-cv`, `verify`, audio scan/verify/coverage,
+  `pickups`, `pickup-list`, `materials`, `report`, `note`, transcript.
+- Remaining: the interactive `watch` TUI and a local Ollama transport. Batch
+  `assemble` is blocked by the intent base-revision CAS (deliver, re-propose
+  and re-approve); transcriber/diarization and the media probes behind
+  `verify`/`audit` stay external; course `init`/`transcribe` are workspace
+  inputs and `--no-steps` is structural (`steps-run`).
 
 Baseline: `main` at `48d3901` (expert foundation + follow-ups) — project
 **24** / history **28**, protocol **5**, render report **2**, analysis sidecar
@@ -162,9 +179,21 @@ returned on the terminal event / record.
 | Review/provenance | History actors/labels, annotation status/resolve | History is available in the model; a review UI is not built. |
 | Batch rendering | `nile job batch --output-dir DIR`; loop `job.submit` | CLI batch exists (one submit per sequence, one revision); no batch wire call. The queue is one-at-a-time. |
 
-## 6. Gaps to decide before porting
+## 6. Remaining gaps after the port
 
-1. **Angle/crop policy is toolkit-side.** `sequence derive` snapshots a
+1. **Interactive review (`watch`) is not ported.** The clip expert has the
+   annotation/case/feedback loop and `deliver`; live mpv playback with a note
+   form remains clipgen-only.
+2. **Local Ollama is not a transport.** `opencode run` is the only model
+   boundary; nile keeps no HTTP stack. A local model needs an explicit
+   transport decision (CLI or a minimal client) before it is added.
+3. **Batch assembly is blocked by the intent CAS.** An approved intent applies
+   against its base revision; delivering one makes the others stale, so
+   approved clips are delivered/re-proposed one at a time.
+4. **Media probes stay external.** `verify` scores supplied CV frames and
+   `audit` checks the plan; duplicate-frame, pumping and rendered-vs-source
+   scans need sampling of the rendered file.
+5. **Angle/crop policy is toolkit-side.** `sequence derive` snapshots a
    sequence and `sequence regenerate` refreshes it (recorded fps/video/preset,
    manual-edit gate); neither applies a 9x16/crop preset. Decide the policy and
    compile it to effects/actions in the toolkit. Do not build a parallel
@@ -199,7 +228,7 @@ acknowledged in the toolkit; `unresolved` ↔ an open note/expectation;
 `PlanSpan`/`CropPlan`/`AnglePlan`/`Directive` kinds — do not add clipgen
 concepts to the model.
 
-## 8. A safe first vertical case
+## 8. The first vertical case (historical)
 
 Use the checked-in 2-cam fixture, not a real show:
 
@@ -266,19 +295,17 @@ fixture/CLI patterns.
 | `crates/nle-cli/src/serve/`, `jobs/` | Socket/lock, RPC handlers, job queue |
 | `crates/nle-cli/tests/behaviour_*.rs` | Fixture-backed end-to-end patterns |
 
-## 11. Handoff questions for `muta`
+## 11. Settled handoff questions
 
-1. Where does the clipgen checkout live, and is its detector available on the
-   nile host? The wire takes only an allowlist key (`NILE_ANALYZER_ALLOW`,
-   `bundled` always available); decide which keys the host configures.
-2. Does the port need a crop/9x16 preset, or is `sequence derive`/
-   `sequence regenerate` plus toolkit-added effects enough? Angle/crop policy
-   is toolkit-side; decide before the first code slice.
-3. Does the toolkit want a polling helper, or is `nile job watch` enough?
-   `nile job batch` exists; the wire still has no batch call and job events are
-   one-way notifications.
-4. Will the toolkit write only through `nile serve`, or also need CLI-only
-   import/analysis on the same host? Keep one writer per project.
+1. **Detector host.** Analyzers run as executable children named by an
+   allowlist key (`NILE_ANALYZER_ALLOW`); the clip/course CV sidecars are
+   external Python, not a Rust dependency.
+2. **Crop/9x16 policy.** It is toolkit-side: `sequence derive` plus
+   `AddEffect` crop/scale/offset and keyed crops; no preset in `nle-core`.
+3. **Polling.** `nile job watch`/`job batch` and the job wire calls are
+   enough; the wire has no batch submit by design.
+4. **Writers.** One writer per project: `nile serve` owns socket/lock; the
+   CLI takes the shell hand-off when no server is live.
 
 Compile plans and cases into nile actions/effects; do not build a parallel
 timeline in the toolkit.
