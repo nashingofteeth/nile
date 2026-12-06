@@ -33,6 +33,7 @@ mod analysis_client;
 mod intent_client;
 mod intent_summary;
 mod replies;
+mod sequence_summary;
 
 pub mod call;
 pub mod error;
@@ -42,8 +43,7 @@ pub mod transport;
 
 pub use call::{
     AnalysisKind, AnalysisListReply, AnalysisRecord, AnalysisSummary, AnnotationList, Call, Hello,
-    HistoryList, METHODS, MediaAsset, MediaList, Outcome, PROTOCOL_VERSION, Reply, SequenceList,
-    SequenceOriginSummary, SequenceReply, SequenceSummary,
+    HistoryList, METHODS, MediaAsset, MediaList, Outcome, PROTOCOL_VERSION, Reply, SequenceReply,
 };
 pub use error::{ClientError, ServerError};
 pub use event::{EVENTS, Event};
@@ -56,4 +56,5 @@ pub use rpc::{
     INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, Id, METHOD_NOT_FOUND, Notification,
     PARSE_ERROR, REVISION_CONFLICT, Request, Response, RevisionConflict, RpcError, Version,
 };
+pub use sequence_summary::{SequenceList, SequenceOriginSummary, SequenceSummary};
 pub use transport::{Client, Handler, MAX_LINE, SequenceSettings, Server};
