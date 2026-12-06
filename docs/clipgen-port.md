@@ -47,15 +47,24 @@ Port status:
 - The interactive reviewer is nile's `:watch` TUI mode, not a clipgen command:
   it lists sequences, plays one in the monitor, and writes ordinary timeline
   annotations for `clipgen feedback`.
+- `nile transcribe --asset <video> --audio <file> [--diarize]` owns the ASR
+  path: a 16 kHz mono proxy, Python sidecars (`python/ml/transcribe.py`,
+  `diarize.py`), words on the video asset clock, `t1-…` transcript storage,
+  turns JSONL and `cache/transcribe` reuse. Details: `docs/transcribe.md`.
+- `clipgen cv` samples one asset/window through `nile frames`, runs
+  `python/ml/visual_cv.py` and writes planner rows plus an optional
+  `nile sheet` contact sheet.
 - Remaining: a local Ollama transport; batch `assemble` is blocked by the
   intent base-revision CAS (deliver, re-propose and re-approve); vertical
-  reframing is not ported; transcriber/diarization and the media probes behind
-  `verify`/`audit` stay external; camera embedded audio still mixes with a
-  separate mic until a per-sequence audio-source switch lands; real-media
-  parity harnesses are opt-in; course `init`/`transcribe` are workspace inputs
-  and `--no-steps` is structural (`steps-run`).
+  reframing is not ported; the media probes behind `verify`/`audit` stay
+  external; camera embedded audio still mixes with a separate mic until the
+  sequence-level audio-source switch lands; transcribe still needs
+  `--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
+  needs richer luma/vivid rows and `--crop-analysis`; real-media parity
+  harnesses are opt-in; course `init`/`transcribe` are workspace inputs and
+  `--no-steps` is structural (`steps-run`).
 
-Baseline: `main` at `c32bc35` (watch mode, audit and report-note follow-ups) — project
+Baseline: `main` at `5fbfee6` (clip audio, CV and transcribe) — project
 **24** / history **28**, protocol **5**, render report **2**, analysis sidecar
 **4**, product **2**, job **1**. Clipgen reference is `e590b41`; the local
 checkout is `212d1c6`, and `clipgen/edl.js` is unchanged between them. The

@@ -407,6 +407,21 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   copy), refusing a report outside the workspace; `--prune` removes stale
   `.mp4` files in that folder only.
 
+- `clipgen cv --project DIR --asset NAME --start T [--duration D] [--fps R]
+  --out PATH [--sheet PATH] [--cam N] [--width N] [--height N]
+  [--face-model FILE] [--landmark-model FILE] [--python BIN]
+  [--cv-script FILE] [--nile BIN] [--frames-dir PATH | --keep-frames]
+  [--allow-no-faces]` samples one pooled video window through `nile frames`,
+  runs `python/ml/visual_cv.py --frames-dir` (YuNet, else Haar; an explicit
+  `--face-model` must load), and writes the per-frame rows `plan --frames`,
+  `subjects` and `speakers` read. `--out`/`--sheet` are workspace-relative;
+  the sheet goes through `nile sheet`. A sidecar reporting
+  `facesAvailable:false` is refused unless `--allow-no-faces`; scratch PPMs
+  are deleted unless kept. Rows carry `cam`, `t`, `luma`, `activity` and
+  `faces` (`x`/`w`/`yaw`/`mar` with the landmark model); the sidecar does not
+  emit clipgen's `luma3`/`sharp`/`vivid`/`subject`, so those backstops leave
+  the plan alone. One invocation stamps one camera; run it per camera or use
+  `subjects` for the show map.
 - `clipgen verify --frames FILE [--hands 2,3]` scores per-frame CV rows of a
   rendered clip (`cam`, `t`, `faces[].x/w/yaw`, `vivid`/`subject`): a face row
   passes when a face at least 8% wide is fully inside the 9:16 window (an
@@ -474,6 +489,31 @@ so off-grid rounding in the payload matches the exported sequence. A show
 without a separate audio track keeps the video's embedded audio path. The
 plan payload (`clip.plan/6`) and delivery report (`clip.report/4`) record the
 track, assets, source/timeline ranges and audio rate.
+
+## Transcripts and diarization
+
+`nile transcribe --asset <pooled video> --audio <file> [--model REPO]
+[--glossary TEXT] [--language CODE] [--diarize] [--diarization-out FILE]
+[--force]` runs the Python ML sidecars. It extracts a 16 kHz mono proxy,
+runs `python/ml/transcribe.py` (chunked mlx-whisper with word timestamps,
+quiet-cut chunking and the glossary prompt), validates words against the
+**video asset's** clock/duration, stores the transcript as `t1-…` and prints
+the hash. Invalid ASR tokens are dropped with a count; an all-invalid decode
+is refused. `--diarize` runs `python/ml/diarize.py` on the same audio and
+writes `{start,end,speaker}` JSONL to `analysis/turns-<hash>.jsonl` (or
+`--diarization-out`), printing the path. Sidecar work is cached under
+`cache/transcribe` and re-run when the audio, script, model or options
+change; `--force` bypasses it. Run it once before an expert session:
+
+```sh
+nile --project nile.json transcribe --asset CAM1.mp4 --audio MIC1.wav --diarize
+```
+
+The clip expert reads the stored transcript directly and takes the turns file
+as `--turns`. `seed --jsonl` remains for imported/legacy transcripts. Known
+limits: turns are shape-validated but not duration-bounded; `--ranges` is a
+direct-script option; there is no serve/job variant yet. Full install and
+sidecar details are in `docs/transcribe.md`.
 
 ## Course expert
 

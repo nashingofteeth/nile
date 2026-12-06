@@ -41,25 +41,31 @@ clipped/filled spans (`clipgen plan --angles --angle-fixture --per-cam
 pins/window trims, cut-off extension and crop nudges
 (`clipgen directives`/`corrections`), including measured crop anchors from a
 subject-box product. **Clipgen port (2026-12-06): the non-interactive surface is complete.**
-Clip: mining/selection, fixture/live judge, backstops, sheets, speaker-aware
-crop (`subjects`/`speakers`), directives/corrections with dismiss/drop,
-`verify`, `status`, `deliverables`, plan-level `audit`, and the TUI `:watch`
-review mode. Course:
+Clip: mining/selection, fixture/live judge, backstops, sheets, `cv` frame
+sampling, speaker-aware crop (`subjects`/`speakers`), directives/corrections
+with dismiss/drop, `verify`, `status`, `deliverables`, plan-level `audit`, and
+the TUI `:watch` review mode. Course:
 inventory/plan/outline, map/steps (both `--concurrency`), classify,
 verify/CV/audio, materials/pickup-list and the combined `report`.
+`nile transcribe` ports the ASR/diarization sidecars (`python/ml/transcribe.py`,
+`diarize.py`): a 16 kHz mono proxy, word timings on the video asset's clock,
+`t1-…` transcript storage, turns JSONL, and sidecar caching. The clip expert
+reads that transcript and the turns directly.
 The optional QA harnesses replay checked-in fixtures instead of executing the
 reference JS. Plans clear every non-base track and compose the candidate's
 show-clock mic window at zero, recorded in the plan payload and delivery
 report; a show without a separate audio track keeps the embedded-audio path.
 **Remaining:** the local Ollama transport; batch `assemble` is
 blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
-vertical reframing is not ported (the crop stays full-height); transcriber/
-diarization and the media probes behind `verify`/`audit` (crop stability,
-duplicates, pumping, rendered-vs-source) stay external; when camera media
-carries its own audio, the derived clip still mixes it with the separate mic
-(a per-sequence "audio from tracks only" switch is the next export slice);
-real-media parity harnesses are opt-in; course `init`/`transcribe` are inputs
-and `--no-steps` is structural (the step pass is `steps-run`).
+vertical reframing is not ported (the crop stays full-height); the media
+probes behind `verify`/`audit` (crop stability, duplicates, pumping,
+rendered-vs-source) stay external; when camera media carries its own audio,
+the derived clip still mixes it with the separate mic (the sequence-level
+audio-source switch is the next export slice); transcribe still needs
+`--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
+needs richer `luma3`/`vivid`/`subject` rows and `--crop-analysis`; real-media
+parity harnesses are opt-in; course `init`/`transcribe` are inputs and
+`--no-steps` is structural (the step pass is `steps-run`).
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
 **Clipgen port handoff** is `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing

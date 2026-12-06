@@ -455,6 +455,9 @@ nile annotation check --report final.mp4   # video or .report.json
 nile annotation check --report final.mp4 --sequence 2 --id 3 --json
 # exit 0 pass · 1 fail or unverifiable · 2 error
 nile analysis import --asset 1 take.json    # prints the t1-… transcript hash
+nile transcribe --asset 1 --audio mic.wav --diarize
+# 16 kHz mono proxy -> python/ml sidecars; words use asset 1's clock, prints
+# t1-…, and --diarize writes turns JSONL (cache/transcribe reused; --force)
 nile analysis analyze --asset 1 --duration 1 --fps 5 --width 32 --height 24
 # samples the source window, runs the bundled mean-luma analyzer as a child
 # process, and prints the a1-… product hash (stored under analysis/products/)
