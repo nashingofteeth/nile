@@ -216,28 +216,29 @@ pub fn build_plan_with_angles(
         },
     };
     // The derived sequence copies the source timeline, so the base-video
-    // delete cannot be relied on to remove a full-track mic clip (the sync
-    // skips it). Clear the derived audio track explicitly and paste only the
-    // candidate's show-clock window; `simulated_audio_len` reads the length
-    // the video actions leave behind, so the clear covers every segment.
-    let (audio, audio_actions) = match source {
+    // delete cannot be relied on to remove a full-track follower (the sync
+    // skips it). Clear every non-base track explicitly, then compose only the
+    // candidate's show-clock mic window: a clip is the base picture plus its
+    // sound, not the show's overlays or the whole programme audio.
+    let (audio, follower_actions) = match source {
         Some(sequence) if source_sequence.is_some() => {
             let first_id = u32::try_from(spans.len())
                 .ok()
                 .and_then(|count| clip_id.checked_add(count))
                 .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
-            compose_audio(
+            compose_followers(
                 project,
                 sequence,
                 &candidate,
                 &sequence_plan,
                 &actions,
+                track,
                 first_id,
             )?
         }
         _ => (None, Vec::new()),
     };
-    actions.extend(audio_actions);
+    actions.extend(follower_actions);
 
     let target_sequence = source_sequence.unwrap_or(0);
     let mut ranges: Vec<IntentRange> = spans
@@ -347,24 +348,45 @@ fn candidate_timeline(
     Err(Error::AudioMapping)
 }
 
-/// Build the audio clear/paste actions and the payload that records them.
-fn compose_audio(
+/// Clear every follower track and compose the candidate's mic window.
+///
+/// A derived clip is self-contained: the base video window plus the chosen
+/// audio. The source's overlay tracks would otherwise keep material past the
+/// clip (and composite over the crop), so they are cleared with the audio;
+/// a separate audio track is then rebuilt from the candidate's show-clock
+/// window. A show without an audio track keeps its embedded audio and still
+/// drops the overlays.
+fn compose_followers(
     project: &Project,
     sequence: &nle_core::Sequence,
     candidate: &Candidate,
     plan: &IntentSequence,
     video_actions: &[Action],
+    base_track: usize,
     first_id: u32,
 ) -> Result<(Option<PlannedAudio>, Vec<Action>), Error> {
+    let lengths = simulated_track_lengths(project, plan, video_actions)?;
+    let mut actions = Vec::new();
+    for index in 0..sequence.timeline.tracks.len() {
+        if index == base_track {
+            continue;
+        }
+        let len = lengths.get(index).copied().unwrap_or(0);
+        if len > 0 {
+            actions.push(Action::DeleteRange {
+                track: index,
+                start: 0,
+                end: len - 1,
+            });
+        }
+    }
     let Some(audio_index) = sequence
         .timeline
         .tracks
         .iter()
         .position(|track| track.kind == TrackKind::Audio)
     else {
-        // No separate audio track: the video's embedded audio already travels
-        // with the pasted clip, so the old behaviour is unchanged.
-        return Ok((None, Vec::new()));
+        return Ok((None, actions));
     };
     let (timeline_start, timeline_end) = candidate_timeline(sequence, candidate)?;
     let audio_track = &sequence.timeline.tracks[audio_index];
@@ -410,15 +432,6 @@ fn compose_audio(
     if parts.is_empty() || cursor < timeline_end {
         return Err(Error::AudioCoverage { track: audio_index });
     }
-    let segment_count = simulated_audio_len(project, plan, video_actions, audio_index)?;
-    let mut actions = Vec::new();
-    if segment_count > 0 {
-        actions.push(Action::DeleteRange {
-            track: audio_index,
-            start: 0,
-            end: segment_count - 1,
-        });
-    }
     for (index, part) in parts.iter().enumerate() {
         let id = u32::try_from(index)
             .ok()
@@ -445,17 +458,16 @@ fn compose_audio(
     ))
 }
 
-/// The audio track length after the video actions, on a derived copy.
+/// Every track's segment count after the video actions, on a derived copy.
 ///
-/// A base-video paste/delete shifts and trims the other tracks through the
-/// sequence sync, so the plan cannot count source segments: it replays the
-/// video actions on a clone and clears exactly what survives.
-fn simulated_audio_len(
+/// A base-video paste/delete shifts, splits and trims the followers through
+/// the sequence sync, so the plan cannot count source segments: it replays
+/// the video actions on a clone and clears exactly what survives.
+fn simulated_track_lengths(
     project: &Project,
     plan: &IntentSequence,
     video_actions: &[Action],
-    audio: usize,
-) -> Result<usize, Error> {
+) -> Result<Vec<usize>, Error> {
     let IntentSequence::Derive {
         from,
         name,
@@ -467,7 +479,7 @@ fn simulated_audio_len(
         ..
     } = plan
     else {
-        return Ok(0);
+        return Ok(Vec::new());
     };
     let video = canvas.map(|canvas| canvas.size()).or_else(|| video.clone());
     let mut clone = project.clone();
@@ -481,8 +493,10 @@ fn simulated_audio_len(
     Ok(document
         .project()
         .timeline
-        .track(audio)
-        .map_or(0, |track| track.segments.len()))
+        .tracks
+        .iter()
+        .map(|track| track.segments.len())
+        .collect())
 }
 
 fn next_id_after_delete(project: &Project, track: usize, existing: usize) -> Result<u32, Error> {

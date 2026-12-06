@@ -65,7 +65,7 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     assert_eq!(intent.state, IntentState::Proposed);
     assert_eq!(intent.expert, "clip");
     assert_eq!(intent.expectations.len(), 1);
-    assert_eq!(intent.actions.len(), 3, "{:?}", intent.actions);
+    assert_eq!(intent.actions.len(), 4, "{:?}", intent.actions);
     assert_eq!(
         intent.scope.ranges.len(),
         2,
@@ -178,32 +178,33 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     assert_eq!(clips[0].effects, vec![planned_crop]);
     assert!(matches!(clips[0].effects[0], Effect::Crop { .. }));
 
-    // The base track is the master sequence: deleting its old material must
-    // ripple the same span out of the overlay track added by the fixture. The
-    // overlay only partly overlaps that span, so a track-clearing bug cannot
-    // pass: the clip's 4–6 s tail survives with its own source window.
+    // A clip is the base window plus its sound, not the show's overlays: the
+    // source's second video track is cleared, so the derived duration is the
+    // candidate's, not the material that followed it.
     let overlay = target
         .timeline
         .tracks
         .get(1)
-        .expect("the derived copy keeps both video tracks");
-    let surviving: Vec<_> = overlay
-        .segments
-        .iter()
-        .filter_map(|segment| match segment {
-            Segment::Clip(clip) => Some(clip),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        surviving.len(),
-        1,
-        "the overlay's tail survived the master ripple: {:?}",
+        .expect("the derived copy keeps the track");
+    assert!(
+        overlay.segments.is_empty(),
+        "the overlay is cleared: {:?}",
         overlay.segments
     );
-    assert_eq!(surviving[0].asset, cam_b);
-    assert_eq!(surviving[0].asset_in, Seconds::from_integer(4));
-    assert_eq!(surviving[0].asset_out, Seconds::from_integer(6));
+    assert!(
+        target
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|track| &track.segments)
+            .all(|segment| !matches!(segment, Segment::Clip(clip) if clip.asset == cam_b)),
+        "no show overlay material survives in the clip"
+    );
+    assert_eq!(
+        target.timeline.end(),
+        proposal.plan.candidate.end - proposal.plan.candidate.start,
+        "the derived sequence is the candidate duration"
+    );
 
     let expectations: Vec<_> = project
         .annotations
@@ -299,6 +300,11 @@ fn the_mic_loop_composes_only_the_candidate_audio() {
     let video_end = sequence.timeline.tracks[plan.track].end();
     let expected = plan.candidate.end - plan.candidate.start;
     assert_eq!(video_end, expected, "the video is the candidate window");
+    assert_eq!(
+        sequence.timeline.end(),
+        expected,
+        "the derived sequence is the candidate duration"
+    );
     let mic = &sequence.timeline.tracks[audio.track];
     assert_eq!(mic.end(), expected, "the mic track is not the whole show");
     let clip = match mic.segments.as_slice() {
