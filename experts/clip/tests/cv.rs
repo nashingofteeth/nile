@@ -38,7 +38,7 @@ fn fake_cv(dir: &Path) -> PathBuf {
     let path = dir.join("visual_cv.py");
     std::fs::write(
         &path,
-        r#"import argparse, json, os
+        r#"import argparse, json, os, sys
 p = argparse.ArgumentParser()
 p.add_argument("--frames-dir", required=True)
 p.add_argument("--out", default="-")
@@ -48,6 +48,10 @@ p.add_argument("--faces", action="store_true")
 p.add_argument("--face-model")
 p.add_argument("--landmark-model")
 a = p.parse_args()
+argv_path = os.environ.get("FAKE_CV_ARGV")
+if argv_path:
+    with open(argv_path, "w", encoding="utf-8") as handle:
+        json.dump(sys.argv[1:], handle)
 with open(os.path.join(a.frames_dir, "manifest.json"), encoding="utf-8") as handle:
     manifest = json.load(handle)
 times = {}
@@ -55,12 +59,13 @@ for frame in manifest.get("frames", []):
     num, den = frame["time"].split("/")
     times[frame["file"]] = float(num) / float(den)
 no_faces = os.environ.get("FAKE_CV_NO_FACES") == "1"
+invalid = os.environ.get("FAKE_CV_INVALID") == "1"
 frames = []
 for name in sorted(os.listdir(a.frames_dir)):
     if not (name.startswith("frame") and name.endswith(".ppm")):
         continue
     row = {"file": name, "cam": a.cam, "luma": 50.0, "activity": None, "faces": []}
-    if name in times:
+    if name in times and not invalid:
         row["t"] = times[name]
     if a.faces and not no_faces:
         row["faces"] = [{"x": 0.4, "y": 0.4, "w": 0.12, "h": 0.2, "yaw": 0.01, "mar": 0.2}]
@@ -342,5 +347,335 @@ fn a_bad_asset_window_or_script_is_refused_before_frames_spawn() {
     assert!(
         !Path::new(sentinel).exists(),
         "frames was spawned without a sidecar"
+    );
+}
+
+#[test]
+fn an_invalid_sidecar_keeps_the_previous_frames_artifact() {
+    let show = common::Show::new();
+    let scripts = tempfile::tempdir().expect("script dir");
+    let script = fake_cv(scripts.path());
+    let workspace = workspace(&show);
+    std::fs::create_dir_all(workspace.join("cv")).expect("cv dir");
+    let target = workspace.join("cv/frames.json");
+    let previous = br#"{"frames":[{"cam":1,"t":1.0}]}"#;
+    std::fs::write(&target, previous).expect("previous frames");
+
+    let out = run(
+        &show,
+        &[
+            "--asset",
+            "cam_a.mp4",
+            "--start",
+            "0",
+            "--duration",
+            "1",
+            "--fps",
+            "2",
+            "--out",
+            "cv/frames.json",
+            "--cv-script",
+            script.to_str().expect("utf-8 script"),
+        ],
+        &[("FAKE_CV_INVALID", "1")],
+    );
+
+    assert!(!out.status.success(), "an untimed row is not usable");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("source time"), "{stderr}");
+    assert_eq!(
+        std::fs::read(&target).expect("previous frames"),
+        previous,
+        "a bad sidecar must not replace a good artifact"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn the_sidecar_receives_models_and_the_python_override() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let show = common::Show::new();
+    let scripts = tempfile::tempdir().expect("script dir");
+    let script = fake_cv(scripts.path());
+    let face = scripts.path().join("face.onnx");
+    let landmark = scripts.path().join("landmark.onnx");
+    std::fs::write(&face, b"face").expect("face model");
+    std::fs::write(&landmark, b"landmark").expect("landmark model");
+    let argv_file = scripts.path().join("argv.json");
+    let python_sentinel = scripts.path().join("python-used");
+    let python = scripts.path().join("python-recorder.sh");
+    std::fs::write(
+        &python,
+        "#!/bin/sh\ntouch \"$FAKE_PY_SENTINEL\"\nexec python3 \"$@\"\n",
+    )
+    .expect("python wrapper");
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).expect("executable");
+
+    let out = run(
+        &show,
+        &[
+            "--asset",
+            "cam_a.mp4",
+            "--start",
+            "0",
+            "--duration",
+            "1",
+            "--fps",
+            "2",
+            "--out",
+            "cv/args.json",
+            "--cam",
+            "2",
+            "--cv-script",
+            script.to_str().expect("utf-8 script"),
+            "--face-model",
+            face.to_str().expect("utf-8 face"),
+            "--landmark-model",
+            landmark.to_str().expect("utf-8 landmark"),
+            "--python",
+            python.to_str().expect("utf-8 python"),
+        ],
+        &[
+            ("FAKE_CV_ARGV", argv_file.to_str().expect("utf-8 argv")),
+            (
+                "FAKE_PY_SENTINEL",
+                python_sentinel.to_str().expect("utf-8 sentinel"),
+            ),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        python_sentinel.is_file(),
+        "--python must select the interpreter"
+    );
+    let argv: Vec<String> =
+        serde_json::from_slice(&std::fs::read(&argv_file).expect("argv")).expect("argv json");
+    let forwards = |flag: &str, value: &str| {
+        argv.windows(2)
+            .any(|pair| pair[0] == flag && pair[1] == value)
+    };
+    assert!(
+        forwards("--face-model", face.to_str().expect("utf-8 face")),
+        "{argv:?}"
+    );
+    assert!(
+        forwards(
+            "--landmark-model",
+            landmark.to_str().expect("utf-8 landmark")
+        ),
+        "{argv:?}"
+    );
+}
+
+#[test]
+fn sheet_may_not_overwrite_the_frames_output() {
+    let show = common::Show::new();
+    let scripts = tempfile::tempdir().expect("script dir");
+    let script = fake_cv(scripts.path());
+    let out = run(
+        &show,
+        &[
+            "--asset",
+            "cam_a.mp4",
+            "--start",
+            "0",
+            "--duration",
+            "1",
+            "--fps",
+            "2",
+            "--out",
+            "cv/same.json",
+            "--sheet",
+            "cv/same.json",
+            "--cv-script",
+            script.to_str().expect("utf-8 script"),
+        ],
+        &[],
+    );
+    assert!(!out.status.success(), "the sheet would overwrite the rows");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("same path"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!workspace(&show).join("cv/same.json").exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn a_symlinked_frames_dir_or_sheet_cannot_escape_the_workspace() {
+    use std::os::unix::fs::symlink;
+
+    let show = common::Show::new();
+    let scripts = tempfile::tempdir().expect("script dir");
+    let script = fake_cv(scripts.path());
+    let outside = tempfile::tempdir().expect("outside");
+    std::fs::write(outside.path().join("secret.txt"), b"keep").expect("secret");
+    let workspace = workspace(&show);
+    std::fs::create_dir_all(&workspace).expect("workspace");
+
+    // A final symlink for the frame directory.
+    let evil_dir = workspace.join("evil-frames");
+    symlink(outside.path(), &evil_dir).expect("frames symlink");
+    let out = run(
+        &show,
+        &[
+            "--asset",
+            "cam_a.mp4",
+            "--start",
+            "0",
+            "--duration",
+            "1",
+            "--fps",
+            "2",
+            "--out",
+            "cv/frames.json",
+            "--frames-dir",
+            "evil-frames",
+            "--cv-script",
+            script.to_str().expect("utf-8 script"),
+        ],
+        &[],
+    );
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("must stay inside"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!outside.path().join("manifest.json").exists());
+
+    // A symlinked parent has the same problem.
+    let evil_parent = workspace.join("evil-parent");
+    symlink(outside.path(), &evil_parent).expect("parent symlink");
+    let out = run(
+        &show,
+        &[
+            "--asset",
+            "cam_a.mp4",
+            "--start",
+            "0",
+            "--duration",
+            "1",
+            "--fps",
+            "2",
+            "--out",
+            "cv/frames.json",
+            "--frames-dir",
+            "evil-parent/frames",
+            "--cv-script",
+            script.to_str().expect("utf-8 script"),
+        ],
+        &[],
+    );
+    assert!(!out.status.success());
+    assert!(!outside.path().join("frames").exists());
+
+    // A final sheet symlink must not be followed.
+    let target = outside.path().join("sheet.jpg");
+    std::fs::write(&target, b"keep").expect("outside sheet");
+    let evil_sheet = workspace.join("evil-sheet.jpg");
+    symlink(&target, &evil_sheet).expect("sheet symlink");
+    let out = run(
+        &show,
+        &[
+            "--asset",
+            "cam_a.mp4",
+            "--start",
+            "0",
+            "--duration",
+            "1",
+            "--fps",
+            "2",
+            "--out",
+            "cv/frames.json",
+            "--sheet",
+            "evil-sheet.jpg",
+            "--cv-script",
+            script.to_str().expect("utf-8 script"),
+        ],
+        &[],
+    );
+    assert!(!out.status.success());
+    assert_eq!(
+        std::fs::read(&target).expect("outside sheet"),
+        b"keep",
+        "a symlinked sheet target must survive"
+    );
+}
+
+#[test]
+fn the_real_sidecar_rows_parse_without_a_required_cv2() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../python/ml/visual_cv.py");
+    if !script.is_file() {
+        eprintln!("skip: {} is absent", script.display());
+        return;
+    }
+    let python = std::env::var_os("PYTHON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("python3"));
+    let available = Command::new(&python)
+        .arg("--version")
+        .output()
+        .map(|out| out.status.success())
+        .unwrap_or(false);
+    if !available {
+        eprintln!("skip: {} is not available", python.display());
+        return;
+    }
+    let show = common::Show::new();
+    let out = run(
+        &show,
+        &[
+            "--asset",
+            "cam_a.mp4",
+            "--start",
+            "0",
+            "--duration",
+            "1",
+            "--fps",
+            "2",
+            "--out",
+            "cv/real.json",
+            "--allow-no-faces",
+            "--cv-script",
+            script.to_str().expect("utf-8 script"),
+            "--python",
+            python.to_str().expect("utf-8 python"),
+        ],
+        &[],
+    );
+    assert!(
+        out.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("report json");
+    assert!(report["rows"].as_u64().unwrap_or(0) > 0, "{report}");
+    assert!(report["faces_available"].is_boolean(), "{report}");
+
+    let frames = workspace(&show).join("cv/real.json");
+    let verify = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .current_dir(show.root())
+        .args([
+            "verify",
+            "--frames",
+            frames.to_str().expect("utf-8"),
+            "--hands",
+            "3,4",
+        ])
+        .env("NILE_BIN", common::nile_bin())
+        .output()
+        .expect("spawn clipgen verify");
+    assert!(
+        verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verify.stderr)
     );
 }
