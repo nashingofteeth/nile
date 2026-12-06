@@ -1,0 +1,601 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "tools.felt-types",
+      "steps": [
+        {
+          "id": "compare",
+          "label": "compare synthetic/acrylic, wool blend and 100% wool",
+          "need": "explained",
+          "keywords": [
+            "wool",
+            "acrylic",
+            "synthetic",
+            "blend"
+          ]
+        },
+        {
+          "id": "fray",
+          "label": "no fraying when cut (cut edge)",
+          "need": "explained",
+          "keywords": [
+            "fray"
+          ]
+        },
+        {
+          "id": "thickness",
+          "label": "thickness / weave (felted, not woven)",
+          "need": "explained",
+          "keywords": [
+            "thick",
+            "weave",
+            "woven",
+            "felted",
+            "compressed"
+          ]
+        },
+        {
+          "id": "swatches",
+          "label": "side-by-side swatches of the felt types on camera",
+          "need": "shown",
+          "optional": true,
+          "keywords": [
+            "wool",
+            "acrylic",
+            "feel"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "tools.floss",
+      "steps": [
+        {
+          "id": "dmc",
+          "label": "DMC floss / skein basics",
+          "need": "explained",
+          "keywords": [
+            "dmc",
+            "skein",
+            "floss"
+          ]
+        },
+        {
+          "id": "separate",
+          "label": "separating the strands",
+          "need": "shown",
+          "keywords": [
+            "strand",
+            "split",
+            "separat"
+          ]
+        },
+        {
+          "id": "wax",
+          "label": "thread wax",
+          "need": "shown",
+          "keywords": [
+            "wax"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "tools.needles",
+      "steps": [
+        {
+          "id": "sizes",
+          "label": "needle sizes / choosing a needle",
+          "need": "explained",
+          "keywords": [
+            "size",
+            "clover",
+            "embroidery needle"
+          ]
+        },
+        {
+          "id": "thread",
+          "label": "threading a needle without a threader",
+          "need": "shown",
+          "keywords": [
+            "thread a needle",
+            "threading",
+            "lick"
+          ]
+        },
+        {
+          "id": "threader",
+          "label": "using a needle threader",
+          "need": "shown",
+          "keywords": [
+            "threader"
+          ]
+        },
+        {
+          "id": "sizes-closeup",
+          "label": "needle sizes side by side on camera",
+          "need": "shown",
+          "optional": true,
+          "keywords": [
+            "size",
+            "clover"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "tools.cutting",
+      "steps": [
+        {
+          "id": "scissors",
+          "label": "scissors (large / detail) cutting felt",
+          "need": "shown",
+          "keywords": [
+            "scissor"
+          ]
+        },
+        {
+          "id": "snips",
+          "label": "thread snips",
+          "need": "explained",
+          "keywords": [
+            "snip"
+          ]
+        },
+        {
+          "id": "pinking",
+          "label": "pinking shears",
+          "need": "shown",
+          "keywords": [
+            "pinking"
+          ]
+        },
+        {
+          "id": "machine",
+          "label": "cutting machine",
+          "need": "explained",
+          "keywords": [
+            "cricut",
+            "cutting machine",
+            "silhouette"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "tools.glue",
+      "steps": [
+        {
+          "id": "layers",
+          "label": "glue to hold layers / appliqu\u00e9 pieces",
+          "need": "shown",
+          "keywords": [
+            "glue"
+          ]
+        },
+        {
+          "id": "compare",
+          "label": "hot glue vs tacky glue",
+          "need": "explained",
+          "keywords": [
+            "hot glue",
+            "tacky"
+          ]
+        },
+        {
+          "id": "finishing",
+          "label": "finishing touches with glue",
+          "need": "explained",
+          "keywords": [
+            "dot of glue",
+            "come loose",
+            "secure"
+          ]
+        },
+        {
+          "id": "compare-visual",
+          "label": "the two glues compared side by side on camera",
+          "need": "shown",
+          "optional": true,
+          "hint": "both glues shown together in one shot \u2014 B-roll counts, the narration comes from the existing lesson; naming them a minute apart, or showing only one, is not a comparison",
+          "keywords": [
+            "hot glue",
+            "tacky"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": [
+        "Put the two bottles on the table together: Eileen's tacky glue and the hot glue gun, with one piece glued by each \u2014 an appliqu\u00e9 held with tacky glue, a frog arm held with hot glue.",
+        "Say what each is for in one line: tacky glue is thick, sits on top of the felt and holds a piece in place while you stitch; hot glue is for structural joins that have to stay put.",
+        "Show the trade-off: a dab of tacky glue near the stitch line makes the needle hard to push through and can stain the felt edge, so keep it small and central.",
+        "Do not shoot hot glue being applied. The gap is the comparison, not the technique."
+      ],
+      "insertReason": "Both glues are explained, but each is shown on a different piece a minute apart \u2014 they are never next to each other, which is what the outline asks for."
+    },
+    {
+      "id": "stitch.start",
+      "steps": [
+        {
+          "id": "knot",
+          "label": "start with a knot",
+          "need": "shown",
+          "keywords": [
+            "knot"
+          ]
+        },
+        {
+          "id": "anchor",
+          "label": "start with an anchor",
+          "need": "shown",
+          "keywords": [
+            "anchor"
+          ]
+        }
+      ],
+      "scope": "Threading the needle is taught in the Needles lesson; do NOT judge threading here.",
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "stitch.running",
+      "steps": [
+        {
+          "id": "running",
+          "label": "running stitch worked on camera",
+          "need": "shown",
+          "keywords": [
+            "running stitch"
+          ]
+        },
+        {
+          "id": "seed",
+          "label": "seed stitch worked on camera",
+          "need": "shown",
+          "keywords": [
+            "seed"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "stitch.double-running",
+      "steps": [
+        {
+          "id": "double",
+          "label": "double running stitch (second pass fills the gaps)",
+          "need": "shown",
+          "keywords": [
+            "double run",
+            "running back"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "stitch.whip-applique",
+      "steps": [
+        {
+          "id": "applique",
+          "label": "appliqu\u00e9 stitch around a shape",
+          "need": "shown",
+          "keywords": [
+            "appliqu"
+          ]
+        },
+        {
+          "id": "whip",
+          "label": "whip stitch along an edge",
+          "need": "shown",
+          "keywords": [
+            "whip"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "stitch.back",
+      "steps": [
+        {
+          "id": "back",
+          "label": "back stitch line worked on camera",
+          "need": "shown",
+          "keywords": [
+            "back stitch",
+            "backstitch"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "stitch.blanket",
+      "steps": [
+        {
+          "id": "blanket",
+          "label": "blanket stitch along an edge",
+          "need": "shown",
+          "keywords": [
+            "blanket"
+          ]
+        },
+        {
+          "id": "width",
+          "label": "stitch width / spacing",
+          "need": "explained",
+          "keywords": [
+            "width",
+            "spacing",
+            "apart",
+            "distance"
+          ]
+        }
+      ],
+      "scope": "Finishing the thread end is its own lesson (Ending a stitch); do not judge it here.",
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "stitch.french-knot",
+      "steps": [
+        {
+          "id": "knot",
+          "label": "French knot worked on camera",
+          "need": "shown",
+          "keywords": [
+            "french knot",
+            "wrap"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "stitch.satin",
+      "steps": [
+        {
+          "id": "satin",
+          "label": "satin stitch fill worked on camera",
+          "need": "shown",
+          "keywords": [
+            "satin"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "stitch.stem",
+      "steps": [
+        {
+          "id": "stem",
+          "label": "stem stitch explained and worked on camera",
+          "need": "shown",
+          "keywords": [
+            "stem stitch",
+            "stem"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "stitch.end",
+      "steps": [
+        {
+          "id": "end",
+          "label": "finish a stitch: knot or anchor, hide the tail",
+          "need": "shown",
+          "keywords": [
+            "end a stitch",
+            "finish",
+            "tail",
+            "knot"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "skills.template",
+      "steps": [
+        {
+          "id": "cut",
+          "label": "cut out the paper template",
+          "need": "shown",
+          "keywords": [
+            "template",
+            "pattern"
+          ]
+        },
+        {
+          "id": "clips",
+          "label": "hold the template with clips",
+          "need": "shown",
+          "keywords": [
+            "clip"
+          ]
+        },
+        {
+          "id": "freezer",
+          "label": "freezer paper: print or trace, then iron on",
+          "need": "shown",
+          "keywords": [
+            "freezer",
+            "iron"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "skills.construction",
+      "steps": [
+        {
+          "id": "order",
+          "label": "order of operations for a 3D piece",
+          "need": "explained",
+          "keywords": [
+            "order",
+            "first",
+            "before you",
+            "construct"
+          ]
+        },
+        {
+          "id": "layering",
+          "label": "layering pieces",
+          "need": "explained",
+          "keywords": [
+            "layer"
+          ]
+        },
+        {
+          "id": "hide-back",
+          "label": "hiding the back (stitches/knots inside)",
+          "need": "explained",
+          "hint": "counts from any lesson when the presenter says the work is turned so the seams/stitch underside face inside, or hides the threads between the layers",
+          "keywords": [
+            "hide",
+            "back side",
+            "inside"
+          ]
+        }
+      ],
+      "scope": "This is the lesson that turns cut pieces into a 3D stuffy: the order of assembly, how many pieces make the shape, and keeping the inside tidy. Count only a DEDICATED explanation of the order and the layering: template prep and stitch demos inside other lessons do not count for those two.",
+      "brief": [
+        "Work from pieces that are already cut: the front panel flat, the back panel beside it, and the finished carrot (2 layers, stuffed) and radish (4 panels) as the two layering cases.",
+        "Order: appliqu\u00e9 and face details go on the front panel while it is still flat, then front and back are joined leaving a gap, then stuff, then close by stitching over the stuffing.",
+        "Say where safety eyes sit in that order and point to the Safety eyes lesson instead of re-teaching it (it is already covered at S3 01:39:04).",
+        "Layering: show both shapes side by side \u2014 two layers stitched and stuffed versus four panels joined into a round form \u2014 and say which edges join.",
+        "Hiding the back is already taught (S2 00:55:27 \u2014 the stitch underside is hidden inside the work), so just tie it into the order: which side faces out and where the opening hides. Do not re-teach it, and leave tail-hiding to Ending a stitch (S3 01:21:24)."
+      ],
+      "insertReason": null
+    },
+    {
+      "id": "skills.safety-eyes",
+      "steps": [
+        {
+          "id": "hole",
+          "label": "make a small hole",
+          "need": "shown",
+          "keywords": [
+            "hole",
+            "poke"
+          ]
+        },
+        {
+          "id": "insert",
+          "label": "insert the eye and press the washer",
+          "need": "shown",
+          "keywords": [
+            "washer",
+            "back piece",
+            "safety eye"
+          ]
+        },
+        {
+          "id": "options",
+          "label": "eye options (felt / stitched / safety)",
+          "need": "explained",
+          "keywords": [
+            "eye"
+          ]
+        },
+        {
+          "id": "glue",
+          "label": "adding glue",
+          "need": "explained",
+          "keywords": [
+            "glue"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    },
+    {
+      "id": "skills.stuffing",
+      "steps": [
+        {
+          "id": "tool",
+          "label": "stuffing tool / chopstick",
+          "need": "shown",
+          "keywords": [
+            "chopstick",
+            "tool",
+            "tweezer"
+          ]
+        },
+        {
+          "id": "amount",
+          "label": "how much stuffing",
+          "need": "explained",
+          "keywords": [
+            "how much",
+            "corners",
+            "too much"
+          ]
+        },
+        {
+          "id": "close",
+          "label": "stitch over the stuffing / close the opening",
+          "need": "shown",
+          "keywords": [
+            "close",
+            "closing"
+          ]
+        },
+        {
+          "id": "beans",
+          "label": "beans / pellets for weight",
+          "need": "explained",
+          "keywords": [
+            "bean",
+            "pellet",
+            "weight"
+          ]
+        }
+      ],
+      "scope": null,
+      "brief": null,
+      "insertReason": null
+    }
+  ],
+  "reference": "clipgen@212d1c6"
+}

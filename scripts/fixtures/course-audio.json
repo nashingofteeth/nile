@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "cases": {
+    "261103_Felt_Foundations": {
+      "events": [
+        {
+          "start": 927,
+          "end": 928,
+          "seconds": 1
+        },
+        {
+          "start": 1301,
+          "end": 1303,
+          "seconds": 2
+        },
+        {
+          "start": 1674,
+          "end": 1675,
+          "seconds": 1
+        },
+        {
+          "start": 2989,
+          "end": 2990,
+          "seconds": 1
+        },
+        {
+          "start": 3645,
+          "end": 3646,
+          "seconds": 1
+        },
+        {
+          "start": 4145,
+          "end": 4146,
+          "seconds": 1
+        },
+        {
+          "start": 4647,
+          "end": 4648,
+          "seconds": 1
+        }
+      ],
+      "inTakeEvents": [
+        {
+          "start": 4145,
+          "end": 4146,
+          "seconds": 1,
+          "take": {
+            "item": "tools.glue",
+            "title": "Using glue",
+            "start": 4135.3,
+            "end": 4197.5
+          }
+        }
+      ],
+      "clipping": {
+        "verdict": "check",
+        "seconds": 8,
+        "events": 7,
+        "inTakes": 1,
+        "note": "8s clipped in 7 event(s); 1 inside a lesson take \u2014 listen before using that take"
+      }
+    },
+    "261104_Felt_Foundations_2": {
+      "events": [
+        {
+          "start": 6147,
+          "end": 6148,
+          "seconds": 1
+        }
+      ],
+      "inTakeEvents": [],
+      "clipping": {
+        "verdict": "ok",
+        "seconds": 1,
+        "events": 1,
+        "inTakes": 0,
+        "note": "1s clipped in 1 event(s), none inside a lesson take"
+      }
+    },
+    "261105_Felt_Foundations_3": {
+      "events": [
+        {
+          "start": 2923,
+          "end": 2924,
+          "seconds": 1
+        },
+        {
+          "start": 7141,
+          "end": 7142,
+          "seconds": 1
+        }
+      ],
+      "inTakeEvents": [],
+      "clipping": {
+        "verdict": "ok",
+        "seconds": 2,
+        "events": 2,
+        "inTakes": 0,
+        "note": "2s clipped in 2 event(s), none inside a lesson take"
+      }
+    },
+    "261106_Felt_Foundations_4": {
+      "events": [
+        {
+          "start": 514,
+          "end": 515,
+          "seconds": 1
+        }
+      ],
+      "inTakeEvents": [],
+      "clipping": {
+        "verdict": "ok",
+        "seconds": 1,
+        "events": 1,
+        "inTakes": 0,
+        "note": "1s clipped in 1 event(s), none inside a lesson take"
+      }
+    },
+    "261119_Felt_Foundations_5": {
+      "events": [
+        {
+          "start": 367,
+          "end": 368,
+          "seconds": 1
+        },
+        {
+          "start": 524,
+          "end": 525,
+          "seconds": 1
+        },
+        {
+          "start": 578,
+          "end": 579,
+          "seconds": 1
+        },
+        {
+          "start": 617,
+          "end": 618,
+          "seconds": 1
+        },
+        {
+          "start": 2502,
+          "end": 2503,
+          "seconds": 1
+        }
+      ],
+      "inTakeEvents": [],
+      "clipping": {
+        "verdict": "ok",
+        "seconds": 5,
+        "events": 5,
+        "inTakes": 0,
+        "note": "5s clipped in 5 event(s), none inside a lesson take"
+      }
+    }
+  },
+  "reference": "clipgen@212d1c6"
+}

@@ -208,11 +208,15 @@ picker only when no selection exists or `--no-selection` is passed.
   `--speaker-pin SPK=SIDE` (repeatable) pins a side; off-screen/unknown
   speakers and low confidence keep the centre or motion fallback.
   `scripts/clip-speaker-media.py` runs the whole path on the Carnation clip
-  frames (sidecar `mar` -> `clipgen speakers`/`subjects`) and asserts
-  same-window parity with clipgen's `speakerSideMap` when its lib and node are
-  present; the whole-show reference map is reported, not asserted, because a
-  short window can disagree with it. Explicit env paths (binary, models,
-  Python, parity lib) fail when missing; bad media/models skip unless
+  frames (sidecar `mar` -> `clipgen speakers`/`subjects`) and asserts the
+  same-window map against a checked-in fixture recorded from the verified
+  reference run (keyed by media, clip, fps, stride and the diarization hash);
+  no reference JS is executed. A non-default key or changed diarization
+  reports the run as unverified and exits 2 unless `--allow-skip`. The
+  whole-show reference map is reported, not asserted, because a short window
+  can disagree with it.
+  Explicit env paths (binary, models, Python, fixture) fail when missing; bad
+  media/models skip unless
   `--allow-skip`.
 - With `--angles`, `plan`/`propose` use the base program clip that contains
   the selected window as the sync origin and alternate between the pool's
@@ -651,7 +655,10 @@ lifecycle.
   `NILE_COURSE_BIN`): the outline fields and full step report, the pickup
   sheet, audio clipping per shoot and the materials mic cells/clipping
   summary, and the coverage statuses replayed from the reference hits,
-  signals, step evidence and visuals. It needs the local clipgen checkout and
+  signals, step evidence and visuals. The steps/audio expectations come from
+  checked-in fixtures (`COURSE_STEPS_FIXTURE`/`COURSE_AUDIO_FIXTURE`, both
+  versioned; an explicitly named missing fixture is fatal), so the reference
+  JS is not executed; it still needs the reference analysis and
   transcripts, so it is run by hand, not by `scripts/check.sh`; a missing
   section artifact (pickup sheet, verify/visuals, audio) skips that section
   and exits 2 unless `--allow-skip` is passed, and `--no-build` reuses the

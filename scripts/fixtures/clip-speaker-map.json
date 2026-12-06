@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "media": "261014_Carnation",
+      "clip": "clip_01",
+      "fps": 4,
+      "stride": 4,
+      "side_map": {
+        "speaker_0": "right",
+        "speaker_1": "left",
+        "speaker_2": "unknown"
+      },
+      "confidence": 1.0,
+      "turns_sha256": "1eec5e8853e7555b36038273f35640e99c72b7a9fa570282bc63622fb98b406e"
+    }
+  ],
+  "reference": "clipgen@212d1c6"
+}

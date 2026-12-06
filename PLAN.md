@@ -46,7 +46,8 @@ crop (`subjects`/`speakers`), directives/corrections with dismiss/drop,
 `verify`, `status`, `deliverables` and plan-level `audit`. Course:
 inventory/plan/outline, map/steps (both `--concurrency`), classify,
 verify/CV/audio, materials/pickup-list and the combined `report`.
-**Remaining:** the local Ollama transport and the interactive `watch`; batch
+The optional QA harnesses replay checked-in fixtures instead of executing the
+reference JS. **Remaining:** the local Ollama transport and the interactive `watch`; batch
 `assemble` is blocked by the intent base-revision CAS (deliver, re-propose,
 re-approve); transcriber/diarization and the media probes behind
 `verify`/`audit` (crop stability, duplicates, pumping, rendered-vs-source)

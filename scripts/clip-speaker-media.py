@@ -4,9 +4,11 @@
 Exercises the whole speaker path on the reference's already-extracted clip
 frames: convert each camera's JPGs to PPM with a `nile frames`-shaped
 manifest, run nile's sidecar for `mar`, feed the rows to `clipgen speakers`
-with the show's diarization turns, and compare the map with the reference
-`.clipgen/speakers.json`. `clipgen subjects` runs on the same rows for seats
-and work. Nothing here is a gate; it proves the port on real footage.
+with the show's diarization turns, and compare the map with a checked-in
+fixture recorded from the verified reference run (and note the whole-show
+`.clipgen/speakers.json` map). `clipgen subjects` runs on the same rows for
+seats and work. No reference JS is executed. Nothing here is a gate; it proves
+the port on real footage.
 
     scripts/clip-speaker-media.py
     scripts/clip-speaker-media.py --no-build
@@ -23,9 +25,8 @@ Environment:
   CLIP_TURNS           diarization JSONL (default <media>/.clipgen/diarization.jsonl)
   CLIP_FRAMES          clip frames (default <media>/.clipgen/frames/<clip>)
   CLIP_REFERENCE_MAP   whole-show reference map (default <media>/.clipgen/speakers.json)
-  CLIPGEN_LIB          clipgen crop.js for same-window parity
-                       (default ~/clip-generator/clipgen/lib/crop.js; node is
-                       required for that check, otherwise it is skipped)
+  CLIP_SPEAKER_FIXTURE checked-in same-window map fixture
+                       (default scripts/fixtures/clip-speaker-map.json)
   --no-build           do not rebuild clipgen before running
   CLIP_FACE_MODEL      YuNet ONNX model (default the clipgen sidecar models)
   CLIP_LANDMARK_MODEL  68-landmark ONNX model (default beside the face model)
@@ -37,6 +38,7 @@ Missing media/models/Python exits 2; `--allow-skip` exits 0.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -94,12 +96,6 @@ def input_path(
     return path, False
 
 
-def read_turns(path: Path) -> list[dict]:
-    """Turns as a JSON array or JSONL, the same shapes `clipgen` accepts."""
-    text = path.read_text(encoding="utf-8")
-    if text.lstrip().startswith("["):
-        return json.loads(text)
-    return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
 def selected_frames(frames: Path, fps: float, stride: int) -> list[dict]:
@@ -175,11 +171,14 @@ def main() -> None:
         explicit_python = False
     if shutil.which(str(python)) is None:
         skip(f"no Python at {python}", args.allow_skip)
-    clipgen_lib = Path(
-        os.environ.get("CLIPGEN_LIB", "~/clip-generator/clipgen/lib/crop.js")
+    fixture_path = Path(
+        os.environ.get(
+            "CLIP_SPEAKER_FIXTURE",
+            Path(__file__).resolve().parent / "fixtures" / "clip-speaker-map.json",
+        )
     ).expanduser()
-    if os.environ.get("CLIPGEN_LIB") is not None and not clipgen_lib.is_file():
-        fail(f"CLIPGEN_LIB not found: {clipgen_lib}")
+    if os.environ.get("CLIP_SPEAKER_FIXTURE") is not None and not fixture_path.is_file():
+        fail(f"CLIP_SPEAKER_FIXTURE not found: {fixture_path}")
     sidecar = root / "python" / "ml" / "visual_cv.py"
     clipgen_override = os.environ.get("CLIPGEN_BIN")
     clipgen = Path(
@@ -303,50 +302,51 @@ def main() -> None:
                 )
         else:
             print(f"  note: no whole-show map at {reference_map}")
-        if clipgen_lib.is_file() and shutil.which("node") is not None:
-            turns_json = work / "turns.json"
-            turns_json.write_text(json.dumps(read_turns(turns)), encoding="utf-8")
-            script = (
-                "import fs from 'node:fs';"
-                "import { speakerSideMap } from "
-                + json.dumps(str(clipgen_lib))
-                + ";"
-                "const frames = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));"
-                "const turns = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));"
-                "const by = {};"
-                "for (const f of frames.frames) (by[f.cam] ??= []).push({t: f.t, faces: f.faces});"
-                "console.log(JSON.stringify(speakerSideMap(turns, by)));"
+        case = None
+        parity_verified = False
+        turns_hash = hashlib.sha256(turns.read_bytes()).hexdigest()
+        if fixture_path.is_file():
+            fixture = load(fixture_path)
+            if fixture.get("version") != 1:
+                fail(f"{fixture_path} has unsupported version {fixture.get('version')!r}")
+            cases = fixture.get("cases")
+            if not isinstance(cases, list):
+                fail(f"{fixture_path} must carry a cases array")
+            if any(not isinstance(entry, dict) for entry in cases):
+                fail(f"{fixture_path} cases must be objects")
+            case = next(
+                (
+                    entry
+                    for entry in cases
+                    if entry.get("media") == media.name
+                    and entry.get("clip") == clip
+                    and entry.get("fps") == fps
+                    and entry.get("stride") == stride
+                    and entry.get("turns_sha256") == turns_hash
+                ),
+                None,
             )
-            reference = json.loads(
-                run(
-                    [
-                        "node",
-                        "--input-type=module",
-                        "-e",
-                        script,
-                        str(frames_json),
-                        str(turns_json),
-                    ]
-                ).stdout
-            )
-            if speakers.get("side_map") != reference.get("map"):
+        if case is not None:
+            if speakers.get("side_map") != case.get("side_map"):
                 fail(
-                    "same-window map differs from clipgen: "
-                    f"{speakers.get('side_map')} != {reference.get('map')}"
+                    "same-window map differs from the checked-in fixture: "
+                    f"{speakers.get('side_map')} != {case.get('side_map')}"
                 )
             if abs(
                 float(speakers.get("confidence") or 0)
-                - float(reference.get("confidence") or 0)
+                - float(case.get("confidence") or 0)
             ) > 1e-9:
                 fail(
-                    "same-window confidence differs from clipgen: "
-                    f"{speakers.get('confidence')} != {reference.get('confidence')}"
+                    "same-window confidence differs from the checked-in fixture: "
+                    f"{speakers.get('confidence')} != {case.get('confidence')}"
                 )
-            print("  same-window clipgen parity: map and confidence agree")
+            parity_verified = True
+            print("  checked-in speaker fixture: map and confidence agree")
         else:
             print(
-                "  note: same-window parity skipped "
-                "(set CLIPGEN_LIB and install node)"
+                "  note: no checked-in speaker fixture for "
+                f"{media.name}/{clip} at fps {fps}, stride {stride}, "
+                f"turns {turns_hash[:12]}; exact parity skipped"
             )
 
         subjects = json.loads(
@@ -375,6 +375,10 @@ def main() -> None:
         print(f"  whole-show sides matched: {matched}")
         print(f"  seats: {json.dumps(subjects.get('seats'), sort_keys=True)}")
         print(f"  work cams: {sorted(subjects.get('work', {}))}")
+        if not parity_verified:
+            print("  note: exact speaker parity was not verified")
+            if not args.allow_skip:
+                raise SystemExit(2)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
