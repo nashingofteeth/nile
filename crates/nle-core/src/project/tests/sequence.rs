@@ -52,7 +52,7 @@ fn last_frame_falls_back_to_the_end_when_the_inset_is_unrepresentable() {
 
 #[test]
 fn a_new_project_has_one_root_sequence() {
-    assert_eq!(PROJECT_VERSION, 24);
+    assert_eq!(PROJECT_VERSION, 25);
     let p = Project::new();
     assert_eq!(p.revision, 0);
     assert_eq!(p.sequences.len(), 1);
@@ -813,4 +813,42 @@ fn a_missing_export_preset_reads_as_balanced() {
         ExportPreset::Balanced,
         "#[serde(default)] keeps an older hand-written sequence readable"
     );
+}
+
+#[test]
+fn a_derive_copies_the_audio_source() {
+    let mut p = sample_project();
+    assert!(p.set_audio_source(1, AudioSource::Tracks).unwrap());
+    let copy = p.derive_sequence(1, "Copy", None, None).expect("derive");
+    assert_eq!(
+        p.sequence(copy).unwrap().audio_source,
+        AudioSource::Tracks,
+        "the snapshot carries the sound source"
+    );
+}
+
+#[test]
+fn set_audio_source_reports_a_real_change() {
+    let mut p = sample_project();
+    assert_eq!(p.active_sequence().audio_source, AudioSource::Mix);
+    assert!(p.set_audio_source(1, AudioSource::Tracks).unwrap());
+    assert!(!p.set_audio_source(1, AudioSource::Tracks).unwrap());
+    assert!(matches!(
+        p.set_audio_source(99, AudioSource::Tracks),
+        Err(ProjectError::SequenceNotFound(99))
+    ));
+}
+
+#[test]
+fn a_missing_audio_source_reads_as_mix() {
+    let p = sample_project();
+    let mut value = serde_json::to_value(&p).expect("project json");
+    for sequence in value["sequences"].as_array_mut().expect("sequences") {
+        sequence
+            .as_object_mut()
+            .expect("sequence object")
+            .remove("audio_source");
+    }
+    let back: Project = serde_json::from_value(value).expect("a sequence without the field");
+    assert_eq!(back.active_sequence().audio_source, AudioSource::Mix);
 }

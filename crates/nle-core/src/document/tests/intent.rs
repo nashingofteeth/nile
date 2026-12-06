@@ -1,6 +1,7 @@
 //! Applying an intent's typed work: sequence plan first, then one undo batch.
 
 use super::*;
+use crate::AudioSource;
 use crate::TrackKind;
 use crate::annotation::{Anchor, ClipPoint};
 use crate::expect::Expectation;
@@ -15,6 +16,7 @@ fn plan_derive() -> IntentSequence {
         fit: None,
         fps: None,
         preset: None,
+        audio_source: None,
         force: false,
     }
 }
@@ -171,5 +173,42 @@ fn a_no_plan_intent_targets_its_recorded_sequence() {
     assert_eq!(
         doc.project.sequence(second).unwrap().timeline.tracks.len(),
         2
+    );
+}
+
+#[test]
+fn a_sequence_plan_applies_its_audio_source() {
+    let mut plan = plan_derive();
+    let IntentSequence::Derive { audio_source, .. } = &mut plan else {
+        unreachable!();
+    };
+    *audio_source = Some(AudioSource::Tracks);
+    let mut doc = document();
+    let mut register = None;
+    doc.apply_intent(Some(&plan), 1, &[], &[], 0.0, &mut register)
+        .expect("plan only");
+    assert_eq!(
+        doc.project.active_sequence().audio_source,
+        AudioSource::Tracks
+    );
+}
+
+#[test]
+fn a_derived_audio_source_survives_regeneration() {
+    let mut plan = plan_derive();
+    let IntentSequence::Derive { audio_source, .. } = &mut plan else {
+        unreachable!();
+    };
+    *audio_source = Some(AudioSource::Tracks);
+    let mut doc = document();
+    let mut register = None;
+    doc.apply_intent(Some(&plan), 1, &[], &[], 0.0, &mut register)
+        .expect("plan only");
+    let target = doc.project.active_id();
+    doc.regenerate_sequence(target, true).expect("regenerate");
+    assert_eq!(
+        doc.project.sequence(target).unwrap().audio_source,
+        AudioSource::Tracks,
+        "the derive spec keeps the source override"
     );
 }

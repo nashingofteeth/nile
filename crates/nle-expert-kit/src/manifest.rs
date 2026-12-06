@@ -343,7 +343,7 @@ mod tests {
     fn hello(protocol: u32, methods: &[&str]) -> Hello {
         Hello {
             protocol,
-            project_version: 24,
+            project_version: nle_core::project::PROJECT_VERSION,
             revision: 1,
             depth: 0,
             active: 1,

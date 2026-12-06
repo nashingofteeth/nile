@@ -20,7 +20,7 @@ use crate::action::Action;
 use crate::annotation::Anchor;
 use crate::expect::Expectation;
 use crate::jobs::ExportPreset;
-use crate::project::Fit;
+use crate::project::{AudioSource, Fit};
 use crate::project::{CanvasPreset, VideoSettings};
 use crate::provenance::Actor;
 use crate::state::state_dir;
@@ -112,6 +112,9 @@ pub enum IntentSequence {
         /// Default export tier.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         preset: Option<ExportPreset>,
+        /// Where the new sequence's sound comes from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio_source: Option<AudioSource>,
     },
     /// Snapshot a sequence into a new one.
     Derive {
@@ -138,6 +141,9 @@ pub enum IntentSequence {
         /// Export-tier override.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         preset: Option<ExportPreset>,
+        /// Sound-source override.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio_source: Option<AudioSource>,
         /// Regenerate even when the copy has manual edits.
         #[serde(default)]
         force: bool,

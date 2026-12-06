@@ -19,6 +19,7 @@ use crate::timemap::TimeMapError;
 
 mod annotation;
 mod asset;
+mod audio_source;
 mod canvas;
 mod diff;
 mod fit;
@@ -28,6 +29,7 @@ mod io;
 mod sequence;
 mod validate;
 
+pub use audio_source::AudioSource;
 pub use canvas::CanvasPreset;
 pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 pub use fit::Fit;
@@ -50,8 +52,9 @@ pub use fit::Fit;
 /// v20 adds the per-sequence default export preset; v21 adds an optional
 /// chapter title to marker annotations; v22 adds the sequence fit mode;
 /// v23 adds the crop origin a split/trim-in advances instead of rewriting
-/// keys; v24 adds optional crop-keyframe easing.
-pub const PROJECT_VERSION: u32 = 24;
+/// keys; v24 adds optional crop-keyframe easing; v25 adds the per-sequence
+/// audio source (mixed tracks or audio tracks only).
+pub const PROJECT_VERSION: u32 = 25;
 
 /// Everything that can make a project file or edit invalid.
 #[derive(Debug, Error)]
@@ -317,6 +320,10 @@ pub struct Sequence {
     /// Loudness/fade treatment of the mixed programme. Off/zero by default.
     #[serde(default)]
     pub audio: AudioSettings,
+    /// Which tracks contribute sound: the full mix (embedded video audio
+    /// plus audio tracks) or audio tracks only.
+    #[serde(default)]
+    pub audio_source: AudioSource,
     /// The default quality tier this sequence renders at. An explicit
     /// `--preset` still wins; missing reads as balanced.
     #[serde(default)]
@@ -343,6 +350,7 @@ impl Sequence {
             video: None,
             timeline: Timeline::new(),
             audio: AudioSettings::default(),
+            audio_source: AudioSource::default(),
             export_preset: ExportPreset::default(),
             fit: Fit::Stretch,
             playhead: Seconds::from_integer(0),
