@@ -172,6 +172,20 @@ fn report_refuses_project_state_and_inputs() {
         "coverage"
     );
 
+    let out = run(&["--out", "notes", "--note", "notes/COURSE-MATERIALS.md"]);
+    assert!(!out.status.success());
+    assert!(!dir.path().join("notes").exists());
+    let out = run(&["--out", "notes2", "--note", "notes2/pickup-shoot-list.md"]);
+    assert!(!out.status.success());
+    assert!(!dir.path().join("notes2").exists());
+    let out = run(&["--out", "notes3", "--note", "notes3"]);
+    assert!(!out.status.success());
+    assert!(!dir.path().join("notes3").exists());
+    let link = dir.path().join("coverage-link.md");
+    std::fs::hard_link(&coverage, &link).expect("hard link");
+    let out = run(&["--out", "links2", "--note", "coverage-link.md"]);
+    assert!(!out.status.success());
+
     let out = run(&["--out", "empty", "--note", ""]);
     assert!(!out.status.success());
     assert!(!dir.path().join("empty").exists());

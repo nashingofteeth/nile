@@ -180,6 +180,20 @@ fn resolved(path: &Path) -> PathBuf {
     }
 }
 
+#[cfg(unix)]
+fn same_file(left: &Path, right: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::metadata(left), std::fs::metadata(right)) {
+        (Ok(left), Ok(right)) => left.dev() == right.dev() && left.ino() == right.ino(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn same_file(_left: &Path, _right: &Path) -> bool {
+    false
+}
+
 fn is_state_name(name: &OsStr) -> bool {
     name.to_string_lossy().eq_ignore_ascii_case("nile.json")
 }
@@ -205,7 +219,7 @@ fn guard_output(path: &Path, label: &str, inputs: &[&Path]) -> Result<(), Course
         )));
     }
     for input in inputs {
-        if resolved(input) == target {
+        if resolved(input) == target || same_file(path, input) {
             return Err(CourseError::Invalid(format!(
                 "{label} must not overwrite an input file: {}",
                 path.display()
@@ -231,6 +245,18 @@ pub(crate) fn run_report(args: &ReportArgs) -> Result<(), CourseError> {
     guard_output(&pickup_path, "pickup output", &inputs)?;
     if let Some(note) = &args.note {
         guard_output(note, "--note", &inputs)?;
+        for (label, other) in [
+            ("--out", &args.out),
+            ("materials output", &materials_path),
+            ("pickup output", &pickup_path),
+        ] {
+            if resolved(note) == resolved(other) || same_file(note, other) {
+                return Err(CourseError::Invalid(format!(
+                    "--note must not overwrite the {label}: {}",
+                    note.display()
+                )));
+            }
+        }
         if note.is_dir() {
             return Err(CourseError::Invalid(format!(
                 "--note must be a file: {}",

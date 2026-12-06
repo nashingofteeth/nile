@@ -651,9 +651,12 @@ lifecycle.
 - `course report --coverage FILE --out DIR [--inventory FILE] [--verify FILE]
   [--audio FILE] [--evidence-prefix TEXT] [--generated-at TEXT]
   [--note FILE]` writes the pair of human documents: `COURSE-MATERIALS.md`
-  and `pickup-shoot-list.md` under `--out` (`--audio` requires `--inventory`). With `--note`, the materials block
-  is merged into that markdown between the clipgen markers, preserving front
-  matter and the human's own text. It prints the paths and pickup totals.
+  and `pickup-shoot-list.md` under `--out` (`--audio` requires `--inventory`).
+  With `--note`, the materials block is merged into that markdown between the
+  clipgen markers, preserving front matter and the human's own text.
+  `--out`/`--note` are refused when they resolve to project state, an input,
+  the output directory, or either generated document (hard links included).
+  It prints the paths and pickup totals.
 - `course plan` writes `inventory.json`, `coverage.json`, `pickups.json`,
   `outline.md`, `report.md` and `artifacts.json` under `experts/course/` only.
   The planner is deterministic: no clock, no unordered map iteration.
