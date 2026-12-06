@@ -81,6 +81,11 @@ pub(crate) fn is_intents(app: &App) -> bool {
     matches!(app.mode, Mode::Intents(_))
 }
 
+/// Whether the watch/review panel owns the info area.
+pub(crate) fn is_watch(app: &App) -> bool {
+    matches!(app.mode, Mode::Watch(_))
+}
+
 /// A copy of the panel state: the handlers mutate `app` (and call
 /// `run_action`), so a `&mut FxState` borrow would collide with the rest.
 pub(crate) fn fx_state(app: &App) -> Option<&FxState> {
