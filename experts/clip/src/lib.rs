@@ -21,6 +21,7 @@ mod candidate;
 mod corrections;
 mod crop;
 mod crop_plan;
+mod cv;
 mod deliver;
 mod deliverables;
 mod error;
@@ -59,6 +60,9 @@ pub use corrections::{
 };
 pub use crop::{CropChoice, CropWindow, Face, crop_keys, pick_crop_x};
 pub use crop_plan::CropProvenance;
+pub use cv::{
+    CvAsset, CvReport, CvRequest, CvSheet, CvWindow, cv, default_cv_script, resolve_asset, window,
+};
 pub use deliver::{
     Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, report_path, wait_for_job,
 };
