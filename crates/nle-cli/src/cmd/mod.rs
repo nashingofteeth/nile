@@ -35,6 +35,7 @@ pub(crate) mod media;
 pub(crate) mod project;
 pub(crate) mod schedule;
 pub(crate) mod sheet;
+pub(crate) mod transcribe;
 
 /// A CLI time: seconds or timecode, optionally negative (an extend target
 /// can reach back past time 0).

@@ -309,6 +309,30 @@ fn main() -> Result<()> {
                 },
             );
         }
+        Cmd::Transcribe {
+            asset,
+            audio,
+            model,
+            glossary,
+            language,
+            diarize,
+            diarization_out,
+            force,
+        } => {
+            return cmd::transcribe::cmd_transcribe(
+                &project,
+                cmd::transcribe::TranscribeArgs {
+                    asset: *asset,
+                    audio,
+                    model,
+                    glossary: glossary.as_deref(),
+                    language: language.as_deref(),
+                    diarize: *diarize,
+                    diarization_out: diarization_out.as_deref(),
+                    force: *force,
+                },
+            );
+        }
         Cmd::Sheet {
             asset,
             start,

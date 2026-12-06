@@ -1,0 +1,20 @@
+# Python ML sidecars for nile. These packages are never linked by the Rust
+# binary: nile starts a child process and reads its files.
+#
+# Install into a virtualenv (Apple Silicon for mlx-whisper):
+#   python3 -m venv .venv
+#   . .venv/bin/activate
+#   pip install -r python/ml/requirements.txt
+#
+# ASR (nile transcribe): mlx-whisper is Apple-Silicon only. On other platforms
+# use a whisper CLI/another ASR and `nile analysis import` instead.
+mlx-whisper>=0.4.0
+numpy>=1.26.0
+soundfile>=0.12.0
+
+# Diarization (nile transcribe --diarize). transformers must be a recent build
+# that knows the nemotron3_diarization architecture (release builds may lag;
+# install from source if needed):
+#   pip install git+https://github.com/huggingface/transformers.git
+transformers>=5.18
+torch>=2.4
