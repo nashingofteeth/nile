@@ -25,7 +25,7 @@ expert starts and refuses a capability mismatch.
     "project": "read-write",
     "analysis": "read-write",
     "render": true,
-    "network": [],
+    "network": ["opencode"],
     "state": "experts/clip"
   },
   "inputs": ["brief", "project", "constraints", "taste"],
@@ -37,7 +37,9 @@ expert starts and refuses a capability mismatch.
 }
 ```
 
-`requires` accepts exact methods or a `<prefix>.*` wildcard. `state` must be `experts/<name>` or a
+`network` names the external model transport (`opencode run`), not a provider;
+fixture and offline runs still work. `requires` accepts exact methods or a
+`<prefix>.*` wildcard. `state` must be `experts/<name>` or a
 subdirectory of it, and stay relative; `entrypoints.skill` must be a
 relative path without `..`. `approval.skip_by` accepts only `human`/`policy`.
 `protocol.min` is checked against the server's `hello.protocol`, and every

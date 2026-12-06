@@ -2,7 +2,7 @@
   "schema": "nile.expert/1",
   "name": "course",
   "version": "0.1.0",
-  "description": "Read-only course shoot inventory, transcripts and coverage planning",
+  "description": "Course shoot inventory, mapping, step coverage, visual/audio verification and pickup reports",
   "entrypoints": { "cli": "course", "skill": "skill/SKILL.md" },
   "protocol": {
     "min": 5,
@@ -12,12 +12,12 @@
     "project": "read-only",
     "analysis": "read-write",
     "render": false,
-    "network": [],
+    "network": ["opencode"],
     "state": "experts/course"
   },
-  "inputs": ["project", "switcher-log", "frames", "transcripts"],
-  "outputs": ["inventory", "outline", "coverage", "pickups", "report"],
-  "models": {},
+  "inputs": ["project", "switcher-log", "frames", "transcripts", "outline-note"],
+  "outputs": ["inventory", "outline", "coverage", "pickups", "materials", "pickup-list", "audio", "verify", "report"],
+  "models": { "map": "configured", "steps": "configured" },
   "approval": { "default": "required", "skippable": false },
   "acceptance": ["tests/course.rs"],
   "tests": ["cargo test -p course-expert"]

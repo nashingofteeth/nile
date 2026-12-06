@@ -33,6 +33,18 @@ fn manifest_is_valid_and_declares_a_read_only_project() {
     );
     assert_eq!(manifest.entrypoints.cli, "course");
     assert_eq!(manifest.entrypoints.skill, "skill/SKILL.md");
+    assert!(
+        manifest
+            .permissions
+            .network
+            .iter()
+            .any(|provider| provider == "opencode"),
+        "the map/steps runner calls opencode"
+    );
+    assert_eq!(
+        manifest.models.get("map").and_then(|value| value.as_str()),
+        Some("configured")
+    );
 }
 
 #[test]

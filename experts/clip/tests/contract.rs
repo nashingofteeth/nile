@@ -117,6 +117,18 @@ fn the_manifest_is_valid_and_requires_the_slice_methods() {
             .any(|method| method == "intent.*")
     );
     assert!(manifest.permissions.render);
+    assert!(
+        manifest
+            .permissions
+            .network
+            .iter()
+            .any(|provider| provider == "opencode"),
+        "the miner/judge call opencode"
+    );
+    assert!(
+        manifest.models.get("miner").is_some(),
+        "the manifest declares its model roles"
+    );
 }
 
 #[test]
