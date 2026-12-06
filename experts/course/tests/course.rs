@@ -817,3 +817,29 @@ fn mic_health_reads_the_part_file_window() {
         Seconds::from_integer(20)
     );
 }
+
+#[test]
+fn help_and_skill_list_the_model_flags() {
+    let output = Command::new(env!("CARGO_BIN_EXE_course"))
+        .arg("--help")
+        .output()
+        .expect("run course --help");
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    for command in ["course map ", "course steps-run "] {
+        let line = text
+            .lines()
+            .find(|line| line.trim_start().starts_with(command))
+            .unwrap_or_else(|| panic!("{command} in {text}"));
+        assert!(line.contains("--concurrency"), "{line}");
+    }
+    let skill = include_str!("../skill/SKILL.md");
+    for command in ["course map ", "course steps-run "] {
+        let line = skill
+            .lines()
+            .find(|line| line.trim_start().starts_with(command))
+            .unwrap_or_else(|| panic!("{command} in SKILL.md"));
+        assert!(line.contains("--concurrency"), "{line}");
+    }
+    assert!(skill.contains("course report"), "SKILL.md lists report");
+}

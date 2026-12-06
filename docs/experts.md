@@ -519,9 +519,11 @@ lifecycle.
   never runs the step pass, which is `steps-run`. It runs without a project.
 - `course steps-run --coverage FILE --transcript FILE [--note FILE]
   [--cache DIR] [--miner opencode|fixture] [--fixture FILE] [--model ID]
-  [--timeout N] [--max-chars N] [--dry-run] [--no-cache]` runs the per-item
-  step judge over excerpts from every take, applies grounded verdicts to an
-  existing coverage map and recomputes counts. The cache defaults to
+  [--timeout N] [--max-chars N] [--concurrency N] [--dry-run] [--no-cache]`
+  runs the per-item step judge over excerpts from every take, applies grounded
+  verdicts to an existing coverage map and recomputes counts.
+  `--concurrency N` (default 1) runs uncached item calls through worker miners
+  while verdicts merge in item order; a failure retries once. The cache defaults to
   `experts/course/cache/steps`; failures are reported in `stepErrors` and do not
   hide the other items. In fixture mode, answers follow outline item order.
   The live child pins `--agent general` like the map runner. It runs without a

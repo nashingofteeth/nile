@@ -6,6 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
 
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +44,8 @@ pub struct StepOptions {
     pub max_chars: usize,
     /// Optional coverage subset; indices stay in the full outline.
     pub selected: Option<BTreeSet<String>>,
+    /// Model calls in flight (1 is sequential).
+    pub concurrency: usize,
 }
 
 /// The step-pass result.
@@ -73,6 +77,7 @@ pub fn run_steps(
     options: &StepOptions,
     miner: &mut dyn Miner,
 ) -> Result<StepOutcome, CourseError> {
+    let mut prefetched = prefetch(items, evidence, segments, options, miner)?;
     let mut verdicts = BTreeMap::new();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
@@ -129,30 +134,58 @@ pub fn run_steps(
         } else {
             let index = item_index;
             let title = format!("nile course steps {}", item.id);
-            let mut attempt = 0;
-            loop {
-                attempt += 1;
-                match miner.map(&prompt, &title, index) {
-                    Ok(reply) => break (reply, false),
-                    Err(error) if attempt == 1 => {
-                        let _ = error;
-                        let delay = miner.retry_delay();
-                        if !delay.is_zero() {
-                            std::thread::sleep(delay);
+            match prefetched.remove(&index) {
+                Some(Ok(reply)) => (reply, false),
+                Some(Err(_)) => {
+                    // One sequential retry after a concurrent failure.
+                    let delay = miner.retry_delay();
+                    if !delay.is_zero() {
+                        std::thread::sleep(delay);
+                    }
+                    match miner.map(&prompt, &title, index) {
+                        Ok(reply) => (reply, false),
+                        Err(error) => {
+                            errors.push(StepFailure {
+                                item: item.id.clone(),
+                                error: error.to_string(),
+                            });
+                            (
+                                MapReply {
+                                    answer: serde_json::Value::Null,
+                                    ..MapReply::default()
+                                },
+                                false,
+                            )
                         }
                     }
-                    Err(error) => {
-                        errors.push(StepFailure {
-                            item: item.id.clone(),
-                            error: error.to_string(),
-                        });
-                        break (
-                            MapReply {
-                                answer: serde_json::Value::Null,
-                                ..MapReply::default()
-                            },
-                            false,
-                        );
+                }
+                None => {
+                    let mut attempt = 0;
+                    loop {
+                        attempt += 1;
+                        match miner.map(&prompt, &title, index) {
+                            Ok(reply) => break (reply, false),
+                            Err(error) if attempt == 1 => {
+                                let _ = error;
+                                let delay = miner.retry_delay();
+                                if !delay.is_zero() {
+                                    std::thread::sleep(delay);
+                                }
+                            }
+                            Err(error) => {
+                                errors.push(StepFailure {
+                                    item: item.id.clone(),
+                                    error: error.to_string(),
+                                });
+                                break (
+                                    MapReply {
+                                        answer: serde_json::Value::Null,
+                                        ..MapReply::default()
+                                    },
+                                    false,
+                                );
+                            }
+                        }
                     }
                 }
             }
@@ -201,6 +234,90 @@ pub fn run_steps(
         warnings,
         dry_run: options.dry_run,
     })
+}
+
+/// Answer the uncached items concurrently, preserving item indices.
+fn prefetch(
+    items: &[OutlineItem],
+    evidence: &BTreeMap<String, Evidence>,
+    segments: &BTreeMap<String, Vec<TranscriptLine>>,
+    options: &StepOptions,
+    miner: &mut dyn Miner,
+) -> Result<BTreeMap<usize, Result<MapReply, String>>, CourseError> {
+    if options.concurrency <= 1 || options.dry_run {
+        return Ok(BTreeMap::new());
+    }
+    let mut jobs: Vec<(usize, String, String)> = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        if let Some(selected) = &options.selected
+            && !selected.contains(&item.id)
+        {
+            continue;
+        }
+        let steps = steps_for(item);
+        let evidence = evidence.get(&item.id).cloned().unwrap_or_default();
+        let excerpts = build_excerpts(
+            &evidence.hits,
+            &steps,
+            segments,
+            ExcerptOptions {
+                max_chars: options.max_chars,
+                ..ExcerptOptions::default()
+            },
+        );
+        if excerpts.text.is_empty() {
+            continue;
+        }
+        let prompt = build_step_prompt(item, &steps, &excerpts.text, scope_for(item).as_deref());
+        let hash = prompt_hash(&prompt);
+        let path = cache_path(&options.cache, &item.id, hash);
+        if !options.no_cache
+            && read_cache(&path, hash)
+                .filter(|entry| is_step_answer(&entry.answer))
+                .is_some()
+        {
+            continue;
+        }
+        jobs.push((index, prompt, format!("nile course steps {}", item.id)));
+    }
+    if jobs.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut workers: Vec<Box<dyn Miner + Send>> = (0..options.concurrency.min(jobs.len()))
+        .filter_map(|_| miner.worker())
+        .collect();
+    if workers.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let next = AtomicUsize::new(0);
+    let (sender, receiver) = mpsc::channel();
+    let mut prefetched = BTreeMap::new();
+    std::thread::scope(|scope| {
+        for mut worker in workers.drain(..) {
+            let sender = sender.clone();
+            let jobs = &jobs;
+            let next = &next;
+            scope.spawn(move || {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(job) = jobs.get(index) else {
+                        break;
+                    };
+                    let result = worker
+                        .map(&job.1, &job.2, job.0)
+                        .map_err(|error| error.to_string());
+                    if sender.send((job.0, result)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(sender);
+        for (index, result) in receiver {
+            prefetched.insert(index, result);
+        }
+    });
+    Ok(prefetched)
 }
 
 fn is_step_answer(value: &serde_json::Value) -> bool {
