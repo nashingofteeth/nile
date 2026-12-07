@@ -66,15 +66,15 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   (`CropKeysWouldBeLost`) — add a key, or clear the effect first.
 - **Height snapping respects `y`.** A key chooses the nearest rung that fits
   below `y`; no fitting rung is `CropKeyHeight`, not a corrupt timeline.
-- **Passes are frame-aligned and concatenated**, cropped/padded back to the
-  **source** canvas with `overlay`, then mapped onto the output by the
-  sequence fit (`fit_chain`: the same `scale`/`pad`/`crop` every ordinary clip
-  gets). `Stretch` stays the byte-identical plain `scale`; `contain` pads the
-  keyed canvas (transparent on an overlay) and `cover` centre-crops it, so a
-  keyed crop no longer stretches a `contain`/`cover` sequence. The renderer
-  runs `fps` before `crop`, so expression frame `n` is the project frame
-  lattice; `crop` and `overlay` share the same expression and constant frame
-  offset. Authored keys land on the action frame grid, so a cut does not add
+- **Passes are frame-aligned and concatenated**. Each pass crops its moving
+  window and maps that **window** directly onto the output with the sequence
+  fit (`fit_chain`: the same `scale`/`pad`/`crop` every ordinary clip gets);
+  it is never placed back on the source canvas, which a `cover` fit would
+  centre-crop and turn an off-centre pan into black. `Stretch` stays the plain
+  `scale`; `contain` pads the window (transparent on an overlay) and `cover`
+  centre-crops it. The renderer runs `fps` before `crop`, so expression frame
+  `n` is the project frame lattice; every pass uses the same expression and
+  constant frame offset. Authored keys land on the action frame grid, so a cut does not add
   or drop a boundary frame. Proxy hashes serialize the clip, so origin and
   key list are part of the cache key (`RENDER_VERSION` 7→8 moved for this
   graph change).

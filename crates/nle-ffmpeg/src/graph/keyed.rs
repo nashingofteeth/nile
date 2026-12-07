@@ -263,8 +263,6 @@ pub(super) fn keyed_crop_video(
             format!("[{base}]")
         };
         let span = pass.end - pass.start;
-        let render_dur = pass.render_end - pass.render_start;
-        let dur_s = format_seconds(&render_dur);
         // The authored frame at this pass's local zero. It is zero for a
         // pass wholly after the cut, and the cut's frame offset for the pass
         // straddling it; the expression then evaluates the same authored line
@@ -287,39 +285,23 @@ pub(super) fn keyed_crop_video(
         let cap_y = (canvas.1 as f64 * (100.0 - pass.h) / 100.0).max(0.0);
         let xexpr = move_expr(px0, px1, span, offset, fps, cap_x, "n", pass.ease);
         let yexpr = move_expr(py0, py1, span, offset, fps, cap_y, "n", pass.ease);
-        // overlay counts its main input from 1; `crop` counts from 0. The
-        // same authored frame is therefore `n-1` in the overlay domain.
-        let oxexpr = move_expr(px0, px1, span, offset, fps, cap_x, "(n-1)", pass.ease);
-        let oyexpr = move_expr(py0, py1, span, offset, fps, cap_y, "(n-1)", pass.ease);
-        let c = format!("{label}_c{i}");
-        let bg = format!("{label}_g{i}");
         let q = if n == 1 {
             label.to_string()
         } else {
             format!("{label}_q{i}")
         };
+        let fmt = if alpha { "yuva420p" } else { "yuv420p" };
         // `fps` runs before `crop` so expression frame `n` counts project
-        // frames (the same lattice as the un-cut render), not source frames;
-        // the overlay background uses that same lattice.
+        // frames (the same lattice as the un-cut render), not source frames.
+        // The cropped window *is* the output picture: scale/pad it directly,
+        // never place it back on the source canvas (a `cover` sequence then
+        // centre-crops that canvas and turns an off-centre pan to black).
         graph.push_str(&format!(
             "{source}trim=start={}:end={},setpts=PTS-STARTPTS,fps={fps_s},\
-             format=yuva420p,crop={pw}:{ph}:{xexpr}:{yexpr}[{c}];\n",
-            format_seconds(&pass.render_start),
-            format_seconds(&pass.render_end)
-        ));
-        graph.push_str(&format!(
-            "color=c=black:s={}x{}:r={fps_s}:d={dur_s},format=yuva420p,\
-             colorchannelmixer=rr=0:gg=0:bb=0:aa=0[{bg}];\n",
-            canvas.0, canvas.1
-        ));
-        let fmt = if alpha { "yuva420p" } else { "yuv420p" };
-        // The pass crops and places the window on the *source* canvas; the
-        // sequence fit then maps that canvas onto the output, exactly like
-        // the ordinary effect chain. `Stretch` is the byte-identical
-        // `scale=w:h` it has always emitted.
-        graph.push_str(&format!(
-            "[{bg}][{c}]overlay=x='{oxexpr}':y='{oyexpr}':format=auto,\
+             format=yuva420p,crop={pw}:{ph}:{xexpr}:{yexpr},\
              {},setsar=1,format={fmt}[{q}];\n",
+            format_seconds(&pass.render_start),
+            format_seconds(&pass.render_end),
             fit_chain(out.0, out.1, fit, transparent)
         ));
         q_labels.push(format!("[{q}]"));

@@ -92,7 +92,10 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
     let graph = compile_export(&p).unwrap().graph;
     assert!(graph.contains("split=2"), "{graph}");
     assert!(graph.contains("crop="), "{graph}");
-    assert!(graph.contains("overlay="), "{graph}");
+    assert!(
+        !graph.contains("overlay="),
+        "the window is the output, not a canvas layer: {graph}"
+    );
     assert!(graph.contains("concat=n=2:v=1:a=0[v0]"), "{graph}");
     assert!(
         graph.contains("((30-n)*"),
@@ -477,9 +480,8 @@ fn a_transition_side_applies_the_neighbours_effects() {
     );
 }
 
-/// The keyed pass crops and places its window on the source canvas, then the
-/// same sequence fit maps that canvas onto the output as every ordinary clip.
-/// `Stretch` stays the byte-identical plain `scale`.
+/// The keyed pass crops its window and the sequence fit maps that window
+/// directly onto the output. `Stretch` stays the plain `scale`.
 #[test]
 fn a_keyed_crop_honours_the_sequence_fit() {
     let mut p = Project::new();
@@ -525,8 +527,8 @@ fn a_keyed_crop_honours_the_sequence_fit() {
     p.fit = nle_core::Fit::Stretch;
     let stretch = compile_export(&p).unwrap().graph;
     assert!(
-        stretch.contains("overlay=") && stretch.contains("scale=320:180,setsar=1,format=yuv420p"),
-        "stretch stays the historical plain scale: {stretch}"
+        stretch.contains("scale=320:180,setsar=1,format=yuv420p"),
+        "stretch scales the cropped window: {stretch}"
     );
     assert!(
         !stretch.contains("force_original_aspect_ratio"),
