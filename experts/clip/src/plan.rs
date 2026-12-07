@@ -240,6 +240,58 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     // or a subject-box product still takes precedence over motion.
     let speaker_side = hint.side;
     let speaker_segments = hint.segments.clone();
+    // Lock work cameras onto the worker whose hands move most over the whole
+    // candidate: a per-span or per-frame choice flips between two people.
+    let work_side = {
+        let start = secs_f64(&candidate.start);
+        let end = secs_f64(&candidate.end);
+        let close_up_cams: Vec<u32> = motion_frames
+            .iter()
+            .filter_map(|(cam, rows)| {
+                let fracs: Vec<f64> = rows
+                    .iter()
+                    .filter_map(|row| row.material.as_ref().and_then(|point| point.frac))
+                    .collect();
+                (!fracs.is_empty() && fracs.iter().sum::<f64>() / fracs.len() as f64 > 0.08)
+                    .then_some(*cam)
+            })
+            .collect();
+        let mut left = 0.0;
+        let mut right = 0.0;
+        for row in motion_frames.values().flatten() {
+            let Some(t) = row.t else { continue };
+            if t < start || t > end || row.cam == Some(options.face_cam) {
+                continue;
+            }
+            if close_up_cams.contains(&row.cam.unwrap_or(0)) {
+                continue; // close-up: left/right clusters are not workers
+            }
+            let (Some(left_x), Some(right_x), Some(motion_x)) = (
+                row.material_left.as_ref().and_then(|point| point.x),
+                row.material_right.as_ref().and_then(|point| point.x),
+                row.motion.as_ref().and_then(|point| point.x),
+            ) else {
+                continue;
+            };
+            let weight = row
+                .motion
+                .as_ref()
+                .and_then(|point| point.frac)
+                .unwrap_or(0.0);
+            if (left_x - motion_x).abs() <= (right_x - motion_x).abs() {
+                left += weight;
+            } else {
+                right += weight;
+            }
+        }
+        if right > left * 1.05 {
+            Some(crate::speakers::Side::Right)
+        } else if left > right * 1.05 {
+            Some(crate::speakers::Side::Left)
+        } else {
+            None
+        }
+    };
     let motion = options.crop_motion && options.crop_analysis.is_none() && crop.is_none();
     let keys = if !motion && !spliced {
         plan_crop_keys(
@@ -278,9 +330,11 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                     {
                         // Only the face camera cares about the speaker's
                         // side; work cameras follow the moving hands.
-                        let side_hint = (Some(cam) == Some(options.face_cam))
-                            .then_some(speaker_side)
-                            .flatten();
+                        let side_hint = if Some(cam) == Some(options.face_cam) {
+                            speaker_side
+                        } else {
+                            work_side
+                        };
                         crate::crop_plan::motion_keys_for(
                             &motion_frames,
                             Some(cam),

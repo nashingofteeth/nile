@@ -285,11 +285,64 @@ pub(crate) fn motion_keys_for(
 ) -> Vec<CropKey> {
     let start = secs_f64(&window_start);
     let end = secs_f64(&window_end);
+    // Work cameras lock onto the worker whose hands move most over the span;
+    // per-frame nearest-cluster picks flip between two people. The face
+    // camera keeps the per-turn speaker side instead.
+    let locked = if side.is_none() {
+        let mut left = 0.0;
+        let mut right = 0.0;
+        let rows: Vec<&crate::frames::Frame> = match cam {
+            Some(cam) => frames
+                .get(&cam)
+                .map(|rows| rows.iter().collect())
+                .unwrap_or_default(),
+            None => frames.values().flatten().collect(),
+        };
+        for row in rows {
+            let Some(t) = row.t else { continue };
+            if t < start || t > end {
+                continue;
+            }
+            let (Some(left_x), Some(right_x), Some(motion_x)) = (
+                row.material_left.as_ref().and_then(|point| point.x),
+                row.material_right.as_ref().and_then(|point| point.x),
+                row.motion.as_ref().and_then(|point| point.x),
+            ) else {
+                continue;
+            };
+            let weight = row
+                .motion
+                .as_ref()
+                .and_then(|point| point.frac)
+                .unwrap_or(0.0);
+            if (left_x - motion_x).abs() <= (right_x - motion_x).abs() {
+                left += weight;
+            } else {
+                right += weight;
+            }
+        }
+        if right > left * 1.2 {
+            Some(Side::Right)
+        } else if left > right * 1.2 {
+            Some(Side::Left)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let mut best: Option<(u32, Vec<(f64, f64)>)> = None;
     for (camera, rows) in frames {
         if cam.is_some_and(|want| want != *camera) {
             continue;
         }
+        let close_up = {
+            let fracs: Vec<f64> = rows
+                .iter()
+                .filter_map(|row| row.material.as_ref().and_then(|point| point.frac))
+                .collect();
+            !fracs.is_empty() && fracs.iter().sum::<f64>() / fracs.len() as f64 > 0.08
+        };
         let samples: Vec<(f64, f64)> = rows
             .iter()
             .filter_map(|row| {
@@ -327,15 +380,22 @@ pub(crate) fn motion_keys_for(
                     (None, Some(_), _) => row.material_right.as_ref(),
                     _ => row.material.as_ref(),
                 };
-                let material = match turn_side {
+                let effective = turn_side.or(locked);
+                let material = match effective {
                     Some(Side::Left) => row.material_left.as_ref().or(row.material.as_ref()),
                     Some(Side::Right) => row.material_right.as_ref().or(row.material.as_ref()),
                     _ => nearest,
                 };
-                let x = material
-                    .and_then(|point| point.x)
-                    .or_else(|| row.vivid.as_ref().and_then(|point| point.x))
-                    .or_else(|| row.motion.as_ref().and_then(|point| point.x))?;
+                let x = if close_up {
+                    motion_x
+                        .or_else(|| material.and_then(|point| point.x))
+                        .or_else(|| row.vivid.as_ref().and_then(|point| point.x))?
+                } else {
+                    material
+                        .and_then(|point| point.x)
+                        .or_else(|| row.vivid.as_ref().and_then(|point| point.x))
+                        .or(motion_x)?
+                };
                 x.is_finite().then_some((t, x.clamp(0.0, 1.0)))
             })
             .collect();
@@ -996,6 +1056,46 @@ mod camera_tests {
     }
 
     #[test]
+    fn a_close_up_camera_follows_motion_not_material_clusters() {
+        let mut frames = FrameSet::new();
+        frames.insert(
+            3,
+            (0..4)
+                .map(|index| Frame {
+                    cam: Some(3),
+                    t: Some(index as f64),
+                    material: Some(Point {
+                        x: Some(0.9),
+                        y: Some(0.5),
+                        frac: Some(0.2),
+                    }),
+                    motion: Some(Point {
+                        x: Some(0.2),
+                        y: Some(0.5),
+                        frac: None,
+                    }),
+                    ..Frame::default()
+                })
+                .collect(),
+        );
+        let keys = motion_keys_for(
+            &frames,
+            Some(3),
+            Some(Side::Right),
+            &[],
+            Seconds::from_integer(0),
+            Seconds::from_integer(4),
+            1920,
+            1080,
+        );
+        let base = CropWindow::portrait_9x16(1920, 1080);
+        assert!(
+            (keys.last().expect("tail").x - (20.0 - base.w / 2.0)).abs() < 0.5,
+            "a close-up follows motion: {keys:?}"
+        );
+    }
+
+    #[test]
     fn material_center_wins_over_motion() {
         let mut frames = FrameSet::new();
         frames.insert(
@@ -1007,7 +1107,7 @@ mod camera_tests {
                     material: Some(Point {
                         x: Some(0.9),
                         y: Some(0.5),
-                        frac: Some(0.2),
+                        frac: Some(0.02),
                     }),
                     motion: Some(Point {
                         x: Some(0.1),
