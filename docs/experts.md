@@ -238,7 +238,10 @@ picker only when no selection exists or `--no-selection` is passed.
   1× base clip. When a media group part exists for the candidate, its session
   offset pins the eligible cameras (off-air parts are extrapolated from their
   own offset); a group-less EDL/OTIO project falls back to every pooled camera
-  that covers the window. Each span stays inside its asset. The plan clears the program first, pastes the spans in order and
+  that covers the window. Each span stays inside its asset. A **composite**
+  does not alternate by hold: each moment is walked over the imported program
+  and keeps the camera that was live, with a program gap filled by the mined
+  camera. The plan clears the program first, pastes the spans in order and
   records them in `angles`; fewer than two usable cameras keeps the single
   angle. This is the deterministic cut slice; visual angle quality is not
   ported yet.
@@ -437,8 +440,10 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   (`x`/`y`/`frac`), the centroid of changed pixels across consecutive
   samples. `plan --crop-motion --frames FILE` uses that centroid to pan the
   9:16 window with the work (hands, tools) instead of a static centre crop;
-  a manual crop nudge or `--crop-analysis` still wins, and a composite keeps
-  the static crop. `--out`/`--sheet` are workspace-relative;
+  a manual crop nudge or `--crop-analysis` still wins. On a composite (or an
+  angle cut) the keys are rebuilt per pasted span from that span's own camera
+  rows, so a close-up pans while a wide host shot stays centred; a face
+  camera is not panned by hand motion. `--out`/`--sheet` are workspace-relative;
   the sheet goes through `nile sheet`. The optional backend is
   `python/ml/requirements-cv.txt` plus the YuNet and 68-landmark ONNX models;
   pass `--face-model`/`--landmark-model` when they are not beside the script.

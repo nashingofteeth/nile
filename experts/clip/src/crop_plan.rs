@@ -257,10 +257,32 @@ pub(crate) fn motion_keys(
     width: u32,
     height: u32,
 ) -> Vec<CropKey> {
-    let start = secs_f64(&candidate.start);
-    let end = secs_f64(&candidate.end);
+    motion_keys_for(
+        frames,
+        candidate.camera_number(),
+        candidate.start,
+        candidate.end,
+        width,
+        height,
+    )
+}
+
+/// Motion keys for one source window (a monent of a composite or an angle).
+pub(crate) fn motion_keys_for(
+    frames: &crate::frames::FrameSet,
+    cam: Option<u32>,
+    window_start: Seconds,
+    window_end: Seconds,
+    width: u32,
+    height: u32,
+) -> Vec<CropKey> {
+    let start = secs_f64(&window_start);
+    let end = secs_f64(&window_end);
     let mut best: Option<(u32, Vec<(f64, f64)>)> = None;
-    for (cam, rows) in frames {
+    for (camera, rows) in frames {
+        if cam.is_some_and(|want| want != *camera) {
+            continue;
+        }
         let samples: Vec<(f64, f64)> = rows
             .iter()
             .filter_map(|row| {
@@ -276,7 +298,7 @@ pub(crate) fn motion_keys(
             .as_ref()
             .is_none_or(|(_, current)| samples.len() > current.len())
         {
-            best = Some((*cam, samples));
+            best = Some((*camera, samples));
         }
     }
     let Some((_, mut samples)) = best else {
@@ -870,5 +892,57 @@ mod tests {
         assert_eq!(y, 0.0);
         assert!((w - 31.640_625).abs() < 1e-9, "w was {w}");
         assert_eq!(h, 100.0);
+    }
+}
+
+#[cfg(test)]
+mod camera_tests {
+    use super::*;
+    use crate::frames::{Frame, FrameSet, Point};
+
+    #[test]
+    fn motion_keys_can_pick_one_camera_from_a_merged_sheet() {
+        let mut frames = FrameSet::new();
+        frames.insert(
+            1,
+            (0..8)
+                .map(|index| Frame {
+                    cam: Some(1),
+                    t: Some(index as f64),
+                    motion: Some(Point {
+                        x: Some(0.1),
+                        y: Some(0.5),
+                        frac: None,
+                    }),
+                    ..Frame::default()
+                })
+                .collect(),
+        );
+        frames.insert(
+            2,
+            (0..4)
+                .map(|index| Frame {
+                    cam: Some(2),
+                    t: Some(index as f64 * 2.0),
+                    motion: Some(Point {
+                        x: Some(0.9),
+                        y: Some(0.5),
+                        frac: None,
+                    }),
+                    ..Frame::default()
+                })
+                .collect(),
+        );
+        let keys = motion_keys_for(
+            &frames,
+            Some(2),
+            Seconds::from_integer(0),
+            Seconds::from_integer(10),
+            1920,
+            1080,
+        );
+        assert!(!keys.is_empty());
+        let base = CropWindow::portrait_9x16(1920, 1080);
+        assert!((keys.last().expect("tail").x - (100.0 - base.w)).abs() < 0.5);
     }
 }

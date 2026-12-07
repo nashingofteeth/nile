@@ -37,6 +37,115 @@ pub struct AngleSpan {
     pub end: Seconds,
 }
 
+/// Angle spans that follow the live program cut inside every composite moment.
+///
+/// A composite is planned from the switched program timeline, not one ISO:
+/// each moment is walked over the base track, and the camera that was live is
+/// kept. Gaps in the program (graphics/stills) fall back to the candidate's
+/// own camera over the same source window. Adjacent spans on one asset merge.
+pub fn program_angles(project: &Project, candidate: &Candidate) -> Vec<AngleSpan> {
+    let Some(fps) = project.fps else {
+        return Vec::new();
+    };
+    let Some(track) = project
+        .timeline
+        .tracks
+        .iter()
+        .find(|track| track.kind == TrackKind::Video)
+    else {
+        return Vec::new();
+    };
+    let offset = show_offset(project, candidate.asset).unwrap_or(Seconds::from_integer(0));
+    let mut spans: Vec<AngleSpan> = Vec::new();
+    for (start, end) in candidate.spans() {
+        let show_start = start + offset;
+        let show_end = end + offset;
+        let mut cursor = show_start;
+        let mut at = Seconds::from_integer(0);
+        for segment in &track.segments {
+            let segment_start = at;
+            let segment_end = at + segment.duration();
+            at = segment_end;
+            if segment_end <= cursor || segment_start >= show_end {
+                continue;
+            }
+            let from = segment_start.max(cursor);
+            let to = segment_end.min(show_end);
+            if to <= from {
+                continue;
+            }
+            match segment {
+                Segment::Clip(clip) => {
+                    let span_start = clip.source_at(from - segment_start);
+                    let span_end = clip.source_at(to - segment_start);
+                    push_angle(project, &mut spans, clip.asset, span_start, span_end);
+                }
+                Segment::Gap(_) | Segment::Transition(_) => {
+                    push_angle(
+                        project,
+                        &mut spans,
+                        candidate.asset,
+                        from - offset,
+                        to - offset,
+                    );
+                }
+            }
+            cursor = to;
+            if cursor >= show_end {
+                break;
+            }
+        }
+        if cursor < show_end {
+            push_angle(
+                project,
+                &mut spans,
+                candidate.asset,
+                cursor - offset,
+                show_end - offset,
+            );
+        }
+    }
+    spans
+        .into_iter()
+        .filter_map(|mut span| {
+            span.start = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&span.start));
+            span.end = nle_core::grid_time(Some(&fps), nle_core::secs_f64(&span.end));
+            (span.end > span.start).then_some(span)
+        })
+        .collect()
+}
+
+fn push_angle(
+    project: &Project,
+    spans: &mut Vec<AngleSpan>,
+    asset: u32,
+    start: Seconds,
+    end: Seconds,
+) {
+    if end <= start {
+        return;
+    }
+    if let Some(last) = spans.last_mut()
+        && last.asset == asset
+        && last.end == start
+    {
+        last.end = end;
+        return;
+    }
+    spans.push(AngleSpan {
+        asset,
+        asset_name: project
+            .media
+            .iter()
+            .find(|media| media.id == asset)
+            .and_then(|media| media.path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("asset {asset}")),
+        start,
+        end,
+    });
+}
+
 /// Plan alternating camera spans for `candidate`, or none when unavailable.
 ///
 /// The candidate must sit inside one base-track clip at 1×. When a media
@@ -425,6 +534,48 @@ mod tests {
             score: 1,
             rationale: "test".into(),
         }
+    }
+
+    #[test]
+    fn a_composite_follows_the_live_cut_inside_each_moment() {
+        let mut project = fixture();
+        project.active_sequence_mut().timeline.tracks[0].segments = vec![
+            Segment::Clip(Clip::new(
+                1,
+                1,
+                Seconds::from_integer(0),
+                Seconds::from_integer(10),
+            )),
+            Segment::Clip(Clip::new(
+                2,
+                2,
+                Seconds::from_integer(10),
+                Seconds::from_integer(20),
+            )),
+        ];
+        let mut candidate = candidate();
+        candidate.start = Seconds::from_integer(1);
+        candidate.end = Seconds::from_integer(15);
+        candidate.moments = vec![
+            crate::candidate::CandidateMoment {
+                start: Seconds::from_integer(1),
+                end: Seconds::from_integer(5),
+            },
+            crate::candidate::CandidateMoment {
+                start: Seconds::from_integer(11),
+                end: Seconds::from_integer(15),
+            },
+        ];
+        let spans = program_angles(&project, &candidate);
+        assert_eq!(spans.len(), 2, "{spans:?}");
+        assert_eq!(
+            (spans[0].asset, spans[0].start, spans[0].end),
+            (1, Seconds::from_integer(1), Seconds::from_integer(5))
+        );
+        assert_eq!(
+            (spans[1].asset, spans[1].start, spans[1].end),
+            (2, Seconds::from_integer(11), Seconds::from_integer(15))
+        );
     }
 
     #[test]

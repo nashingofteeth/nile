@@ -757,3 +757,51 @@ fn a_composite_splices_the_moments_and_their_audio() {
         "the gap between moments is not in the audio"
     );
 }
+
+#[test]
+fn a_composite_uses_one_crop_track_per_span() {
+    let project = project_with_split_mic();
+    let mut candidate = candidate();
+    candidate.start = Seconds::new(1, 2);
+    candidate.end = Seconds::from_integer(2);
+    candidate.moments = vec![
+        crate::candidate::CandidateMoment {
+            start: Seconds::new(1, 2),
+            end: Seconds::from_integer(1),
+        },
+        crate::candidate::CandidateMoment {
+            start: Seconds::new(3, 2),
+            end: Seconds::from_integer(2),
+        },
+    ];
+    let key = |x: f64| nle_core::timeline::CropKey {
+        at: Seconds::from_integer(0),
+        x,
+        y: 0.0,
+        w: 31.640_625,
+        h: 100.0,
+        ease: nle_core::timeline::Ease::Linear,
+    };
+    let span_keys = vec![vec![key(10.0)], vec![key(40.0)]];
+    let plan = crate::plan_build::build_plan_with_span_keys_aspect(
+        &project,
+        candidate,
+        Vec::new(),
+        Vec::new(),
+        &span_keys,
+        Aspect::Portrait,
+    )
+    .expect("a portrait composite plan");
+    let xs: Vec<f64> = plan
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::AddEffect {
+                effect: nle_core::timeline::Effect::Crop { keys, .. },
+                ..
+            } => Some(keys[0].x),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(xs, vec![10.0, 40.0], "{:?}", plan.actions);
+}

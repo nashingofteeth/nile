@@ -67,6 +67,23 @@ pub fn build_plan_with_angles_aspect(
     crop_keys: Vec<nle_core::timeline::CropKey>,
     aspect: Aspect,
 ) -> Result<ClipPlan, Error> {
+    build_plan_with_span_keys_aspect(project, candidate, angles, crop_keys, &[], aspect)
+}
+
+/// Build a plan where every pasted span can carry its own crop keys.
+///
+/// `span_keys[i]` is authored against span `i` (0 = the span's first frame);
+/// an empty entry falls back to the single `crop_keys` on the candidate's
+/// first span. This is how a composite keeps a per-moment motion pan while a
+/// judged angle cut keeps its own framing.
+pub fn build_plan_with_span_keys_aspect(
+    project: &Project,
+    candidate: Candidate,
+    angles: Vec<crate::angles::AngleSpan>,
+    crop_keys: Vec<nle_core::timeline::CropKey>,
+    span_keys: &[Vec<nle_core::timeline::CropKey>],
+    aspect: Aspect,
+) -> Result<ClipPlan, Error> {
     preflight(project)?;
     let asset = project
         .media
@@ -121,7 +138,9 @@ pub fn build_plan_with_angles_aspect(
     // `next_clip_id` reads the active sequence; a project with no sequences
     // has no stored ids at all, so the new track starts at one.
     let spliced = !candidate.moments.is_empty();
-    let spans: Vec<crate::angles::AngleSpan> = if spliced {
+    let spans: Vec<crate::angles::AngleSpan> = if !angles.is_empty() {
+        angles.clone()
+    } else if spliced {
         candidate
             .spans()
             .map(|(start, end)| crate::angles::AngleSpan {
@@ -131,15 +150,13 @@ pub fn build_plan_with_angles_aspect(
                 end,
             })
             .collect()
-    } else if angles.is_empty() {
+    } else {
         vec![crate::angles::AngleSpan {
             asset: candidate.asset,
             asset_name: candidate.asset_name.clone(),
             start: candidate.start,
             end: candidate.end,
         }]
-    } else {
-        angles.clone()
     };
     let multi = spans.len() > 1;
     let clip_id = if multi {
@@ -197,8 +214,12 @@ pub fn build_plan_with_angles_aspect(
             .and_then(|media| media.video_size())
             .unwrap_or((width, height));
         let first = index == 0 && span.asset == candidate.asset;
-        let mut keys = if first { crop_keys.clone() } else { Vec::new() };
-        if first {
+        let mut keys = span_keys.get(index).cloned().unwrap_or_default();
+        let from_single = keys.is_empty() && first;
+        if from_single {
+            keys = crop_keys.clone();
+        }
+        if from_single {
             // The span may start a fraction of a frame away from the mined
             // window; shift the authored keys onto the span and clamp the head.
             let shift = candidate.start - span.start;

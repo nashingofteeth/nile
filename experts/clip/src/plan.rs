@@ -197,50 +197,106 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         .map(|corrections| corrections.crop_anchors_for(active, candidate.asset))
         .unwrap_or_default();
     let hint = planned_speaker_crop(&project, &candidate, options)?;
-    let keys = if options.crop_motion
-        && options.crop_analysis.is_none()
-        && crop.is_none()
-        && candidate.moments.is_empty()
-    {
-        let frames = match &options.frames {
-            Some(path) => read_frames(path)?,
-            None => FrameSet::new(),
-        };
-        let asset = project
-            .media
-            .iter()
-            .find(|asset| asset.id == candidate.asset)
-            .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
-        let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
+    let spliced = !candidate.moments.is_empty();
+    let angles = if spliced {
+        if options.angles {
+            // The judge models one moment's sheet; a composite follows the
+            // imported program's cuts inside each moment instead.
+            crate::angles::program_angles(&project, &candidate)
+        } else {
+            Vec::new()
+        }
+    } else {
+        planned_angles(&project, &candidate, options)?
+    };
+    let motion_frames = if options.crop_motion && options.frames.is_some() {
+        options
+            .frames
+            .as_ref()
+            .map(|path| read_frames(path))
+            .transpose()?
+            .unwrap_or_default()
+    } else {
+        FrameSet::new()
+    };
+    let (source_width, source_height) = project
+        .media
+        .iter()
+        .find(|asset| asset.id == candidate.asset)
+        .and_then(|asset| asset.video_size())
+        .ok_or_else(|| Error::NoVideoAsset {
             asset: candidate.asset,
         })?;
-        crate::crop_plan::motion_keys(&frames, &candidate, width, height)
+    let keys =
+        if options.crop_motion && options.crop_analysis.is_none() && crop.is_none() && !spliced {
+            crate::crop_plan::motion_keys(&motion_frames, &candidate, source_width, source_height)
+        } else if spliced {
+            Vec::new()
+        } else {
+            plan_crop_keys(
+                context,
+                options.crop_analysis.as_ref(),
+                &candidate,
+                &project,
+                crop,
+                &anchors,
+                hint,
+            )?
+        };
+    let span_keys: Vec<Vec<nle_core::timeline::CropKey>> = if spliced && options.crop_motion {
+        let spans: Vec<crate::angles::AngleSpan> = if angles.is_empty() {
+            candidate
+                .spans()
+                .map(|(start, end)| crate::angles::AngleSpan {
+                    asset: candidate.asset,
+                    asset_name: candidate.asset_name.clone(),
+                    start,
+                    end,
+                })
+                .collect()
+        } else {
+            angles.clone()
+        };
+        spans
+            .iter()
+            .map(|span| {
+                match crate::candidate::camera_number(&span.asset_name) {
+                    // A wide/face camera follows the speaker, not hand motion;
+                    // pan only work cameras (and the mined camera).
+                    Some(cam)
+                        if options.work_cams.contains(&cam)
+                            || Some(cam) == candidate.camera_number() =>
+                    {
+                        crate::crop_plan::motion_keys_for(
+                            &motion_frames,
+                            Some(cam),
+                            span.start,
+                            span.end,
+                            source_width,
+                            source_height,
+                        )
+                    }
+                    _ => Vec::new(),
+                }
+            })
+            .collect()
     } else {
-        plan_crop_keys(
-            context,
-            options.crop_analysis.as_ref(),
-            &candidate,
-            &project,
-            crop,
-            &anchors,
-            hint,
-        )?
+        Vec::new()
     };
-    let angles = planned_angles(&project, &candidate, options)?;
-    // The landscape deliverable never needs the crop, so compute the keys
-    // once and give them only to the portrait plan.
-    let landscape = crate::plan_build::build_plan_with_angles_aspect(
+    let landscape = crate::plan_build::build_plan_with_span_keys_aspect(
         &project,
         candidate.clone(),
         angles.clone(),
         Vec::new(),
+        &span_keys,
         Aspect::Landscape,
     )?;
-    let mut portrait = crate::plan_build::build_plan_with_angles_aspect(
+    let mut portrait = crate::plan_build::build_plan_with_span_keys_aspect(
         &project,
         candidate,
         angles,
         keys,
+        &span_keys,
         Aspect::Portrait,
     )?;
     if let Some(hash) = options.crop_analysis.as_ref() {
