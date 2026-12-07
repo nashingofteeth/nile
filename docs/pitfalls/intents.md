@@ -15,7 +15,10 @@ methods.
   active. The actions and expectations are grouped as one undo entry
   (`Document::apply_intent`); sequence creation is a `sequence.add`-style
   model write, not an undoable one, so undo leaves the new sequence in place.
-  Sequence operations stay out of the `Action` catalog.
+  Sequence operations stay out of the `Action` catalog. An optional
+  `alternate: IntentWork` runs a second plan/action set under the same
+  approval and CAS check (dual-aspect clips); the primary stays active and
+  each sequence keeps its own undo stack.
 - **Apply needs approval or a skip.** A new intent is `Proposed`; `approve`
   accepts only `Actor::Human`; `skip` accepts a human when the policy allows
   it, or a matching `Actor::Policy(id)` whose policy exists and names the same

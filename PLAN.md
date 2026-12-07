@@ -56,7 +56,9 @@ reference JS. Plans clear every non-base track and compose the candidate's
 show-clock mic window at zero, recorded in the plan payload and delivery
 report; a mic plan also sets the derived sequence to `audio_source=tracks`,
 so camera scratch audio stays out. A show without a separate audio track
-inherits `mix` and keeps the embedded-audio path.
+inherits `mix` and keeps the embedded-audio path. One dual-aspect intent now
+carries the 9:16 primary and the source-aspect alternate; one approval
+applies both and `deliver` renders both files.
 **Remaining:** the local Ollama transport; batch `assemble` is
 blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
 vertical reframing is not ported (the crop stays full-height); the media

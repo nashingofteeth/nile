@@ -20,8 +20,9 @@ Current architecture:
 - A plan that derives from a sequence clears every non-base track (overlays
   and programme audio) so the derived duration is the candidate's; with a
   separate audio track it pastes only the candidate's show-clock mic window.
-  The plan payload (`clip.plan/7`) and delivery report (`clip.report/4`) name
-  the audio parts. A single base clip must cover the candidate for the
+  The plan payload (`clip.plan/8`) and delivery report (`clip.report/5`) name
+  the aspect and audio parts; one intent carries the 9:16 primary and the
+  source-aspect alternate. A single base clip must cover the candidate for the
   mapping; a gap or a window across a cut is a typed refusal, not wrong or
   silent audio.
 - Intents live in `.nile/<stem>/intents/`; approval policy in
