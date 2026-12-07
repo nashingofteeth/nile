@@ -82,8 +82,8 @@ probes behind `verify`/`audit` (crop stability, duplicates, pumping,
 rendered-vs-source) stay external; transcribe still needs
 `--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
 needs richer `luma3`/`vivid`/`subject` rows and `--crop-analysis`; the intent
-review panel still shows only the primary plan/actions (the alternate is
-applied but not inspectable there); a dual apply needs one undo per aspect;
+review panel and `nile intent show` report the primary and alternate work; a
+dual apply needs one undo per aspect;
 real-media parity harnesses are opt-in; course `init`/`transcribe` are inputs
 and `--no-steps` is structural (the step pass is `steps-run`).
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.

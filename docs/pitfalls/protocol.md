@@ -273,7 +273,10 @@ for project writes.
 
 `intent.list {sequence?}` and `intent.get {id}` read the store beside the
 project; `intent.list` filters on the recorded target sequence and both are
-plain reads (no revision bump, save, history entry or event).
+plain reads (no revision bump, save, history entry or event). Each list row
+carries the primary counts plus an optional `alternate` `{sequence_plan,
+actions, expectations}` block (omitted when there is none; additive, so the
+protocol version stays 5), so a panel can show both aspects without a get.
 `intent.propose {expert, expert_version, sequence, title, brief?, scope?,
 sequence_plan?, payload?, actions?, expectations?, alternate?, artifacts?,
 base_revision}`

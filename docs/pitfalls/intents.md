@@ -40,5 +40,7 @@ methods.
   proposing actor as `Agent("<name>/<version>")` from `intent.propose`; apply
   records the acting actor in history.
 - **The panel reviews; the CLI applies.** `:intent` lists and writes only the
-  store (approve/skip/reject). `nile intent apply` owns the project write so a
-  review key cannot change the timeline by accident.
+  store (approve/skip/reject). The selected row reports the primary and
+  alternate counts; `nile intent show` prints both action lists and payloads.
+  `nile intent apply` owns the project write so a review key cannot change the
+  timeline by accident.
