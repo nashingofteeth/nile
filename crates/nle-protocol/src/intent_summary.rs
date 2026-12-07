@@ -58,6 +58,9 @@ pub struct IntentSummary {
 /// batch also edits another sequence and how much work it carries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IntentWorkSummary {
+    /// Target sequence (zero only when `sequence_plan` creates one).
+    #[serde(default)]
+    pub sequence: u32,
     /// Whether this work creates or derives a sequence first.
     #[serde(default)]
     pub sequence_plan: bool,
@@ -85,6 +88,7 @@ impl From<&Intent> for IntentSummary {
             expectations: intent.expectations.len(),
             artifacts: intent.artifacts.len(),
             alternate: intent.alternate.as_ref().map(|work| IntentWorkSummary {
+                sequence: work.sequence,
                 sequence_plan: work.sequence_plan.is_some(),
                 actions: work.actions.len(),
                 expectations: work.expectations.len(),

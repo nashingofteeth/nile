@@ -82,15 +82,20 @@ pub(crate) fn render_intents(f: &mut Frame, area: Rect, app: &App) {
             Style::default().fg(Color::DarkGray),
         )));
         if let Some(alternate) = &intent.alternate {
-            let sequence = if alternate.sequence_plan {
+            let target = if alternate.sequence == 0 {
+                "new sequence".to_string()
+            } else {
+                format!("seq {}", alternate.sequence)
+            };
+            let plan = if alternate.sequence_plan {
                 " · sequence step"
             } else {
                 ""
             };
             rows.push(Line::from(Span::styled(
                 format!(
-                    "  alternate: {} action(s) · {} expectation(s){}",
-                    alternate.actions, alternate.expectations, sequence
+                    "  alternate: {target} · {} action(s) · {} expectation(s){plan}",
+                    alternate.actions, alternate.expectations
                 ),
                 Style::default().fg(Color::DarkGray),
             )));

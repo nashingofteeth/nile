@@ -37,8 +37,18 @@ pub(crate) fn cmd_intent(project_path: &Path, action: &IntentCmd) -> Result<()> 
                     .alternate
                     .as_ref()
                     .map(|work| {
+                        let target = if work.sequence == 0 {
+                            "new".to_string()
+                        } else {
+                            format!("seq {}", work.sequence)
+                        };
+                        let plan = if work.sequence_plan {
+                            " · sequence step"
+                        } else {
+                            ""
+                        };
                         format!(
-                            " · alt {} action(s)/{} expectation(s)",
+                            " · alt {target}: {} action(s), {} expectation(s){plan}",
                             work.actions, work.expectations
                         )
                     })
@@ -146,7 +156,12 @@ fn print_intent(intent: &Intent) {
         say!("  expectations: {}", intent.expectations.len());
     }
     if let Some(work) = &intent.alternate {
-        say!("  alternate:");
+        let target = if work.sequence == 0 {
+            "new sequence".to_string()
+        } else {
+            format!("sequence {}", work.sequence)
+        };
+        say!("  alternate ({target}):");
         if let Some(plan) = &work.sequence_plan {
             say!(
                 "    plan: {}",

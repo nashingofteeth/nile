@@ -133,7 +133,7 @@ fn the_panel_shows_the_alternate_work() {
     let text = grid(&app, 100, 12);
     assert!(text.contains("16:9"), "{text}");
     assert!(
-        text.contains("alternate: 1 action(s) · 0 expectation(s) · sequence step"),
+        text.contains("alternate: new sequence · 1 action(s) · 0 expectation(s) · sequence step"),
         "{text}"
     );
 }

@@ -115,14 +115,22 @@ fn the_summary_reports_the_alternate_counts_without_changing_old_json() {
     assert_eq!(
         summary.alternate,
         Some(IntentWorkSummary {
+            sequence: 2,
             sequence_plan: false,
             actions: 1,
             expectations: 0,
         })
     );
 
-    // An intent without alternate work keeps the old JSON shape, and a
-    // reader without the field still defaults to none.
+    // The alternate block round-trips, and an intent without alternate work
+    // keeps the old JSON shape.
+    let with_alternate = serde_json::to_value(&summary).expect("summary json");
+    assert_eq!(with_alternate["alternate"]["sequence"], 2);
+    assert_eq!(with_alternate["alternate"]["actions"], 1);
+    let decoded: nle_protocol::IntentSummary =
+        serde_json::from_value(with_alternate).expect("alternate summary");
+    assert_eq!(decoded.alternate, summary.alternate);
+
     let plain = serde_json::to_value(nle_protocol::IntentSummary::from(&sample_intent(3)))
         .expect("summary json");
     assert!(
