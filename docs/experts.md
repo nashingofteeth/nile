@@ -483,10 +483,12 @@ duration is the candidate's. When the source sequence has a separate audio
 track, only the candidate's show-clock window is pasted at timeline zero
 (every overlapping mic part, trimmed at the window edges, not one paste per
 camera angle). A base clip at non-1x speed retimes the mic by the same factor
-so the sound stays as long as the pasted picture. The mapping needs one base
-video clip to contain the candidate source window; a window across a cut, a
-mic gap, a missing mic clip, or more than one audio track holding material is
-`AudioMapping`/`AudioCoverage`/`AudioAmbiguous`, never silent, guessed or
+so the sound stays as long as the pasted picture. The mapping normally needs
+one base video clip to contain the candidate source window. A window across a
+show cut falls back to the camera/mic session clock when the mic track starts
+at zero on its own clock (the ATEM import case); a mic offset or non-1x rate,
+a mic gap, a missing mic clip, or more than one audio track holding material
+is `AudioMapping`/`AudioCoverage`/`AudioAmbiguous`, never silent, guessed or
 full-show audio. The applied clips are read back from a derived simulation,
 so off-grid rounding in the payload matches the exported sequence. When a
 mic is composed, the derived sequence's audio source is set to `tracks` so
