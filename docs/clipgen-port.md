@@ -48,7 +48,9 @@ Port status:
   default); regeneration is in `scripts/fixtures/README.md`.
 - Real Berry acceptance (2026-12-06): CAM 1/MIC 1 transcribed and diarized
   (`t1-7574e0755e83f0fd`), one 52.458 s clip mined, both aspects rendered and
-  checked. The run used only nile/clipgen; the old checkout stayed untouched.
+  checked. YuNet + the 68-landmark model produced face/MAR rows for every
+  sampled frame (the centred presenter maps to no left/right seat). The run
+  used only nile/clipgen; the old checkout stayed untouched.
 - The interactive reviewer is nile's `:watch` TUI mode, not a clipgen command:
   it lists sequences, plays one in the monitor, and writes ordinary timeline
   annotations for `clipgen feedback`.

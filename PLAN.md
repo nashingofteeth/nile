@@ -61,8 +61,9 @@ carries the 9:16 primary and the source-aspect alternate; one approval
 applies both and `deliver` renders both files (there is no primary-only
 apply, since the intent is marked applied once). **Real Berry acceptance
 (2026-12-06):** CAM 1/MIC 1, `t1-7574e0755e83f0fd`, 52.458 s clip, 9:16 and
-16:9 renders with AAC mic audio, both checks pass, no
-`~/clip-generator` runtime use.
+16:9 renders with AAC mic audio, both checks pass, and YuNet/68-landmark CV
+rows cover 104/104 sampled frames (the centred presenter leaves the speaker
+side unknown, so the crop stays centred); no `~/clip-generator` runtime use.
 **Remaining:** the local Ollama transport; batch `assemble` is
 blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
 vertical reframing is not ported (the crop stays full-height); the media
