@@ -260,6 +260,41 @@ pub(crate) fn session_part<'a>(
     None
 }
 
+/// The show-timeline offset (`group_start - file_start`) shared by an asset's
+/// parts, or `None` when the parts disagree.
+///
+/// One asset is one continuous recording: a later ATEM part starts at zero in
+/// its own file but sits later in the show, so every part must agree. A
+/// candidate may also sit in an off-air gap with no containing part, which is
+/// why the offset comes from the asset's parts rather than [`session_part`].
+/// Group-less EDL/OTIO projects start at show zero.
+pub(crate) fn show_offset(project: &Project, asset: u32) -> Option<Seconds> {
+    if project.groups.is_empty() {
+        return Some(Seconds::from_integer(0));
+    }
+    match asset_part_offsets(project, asset).as_slice() {
+        [offset] => Some(*offset),
+        _ => None,
+    }
+}
+
+/// Distinct show-timeline offsets across one asset's parts.
+pub(crate) fn asset_part_offsets(project: &Project, asset: u32) -> Vec<Seconds> {
+    let mut offsets = Vec::new();
+    for part in project
+        .groups
+        .iter()
+        .flat_map(|group| &group.parts)
+        .filter(|part| part.asset == asset)
+    {
+        let offset = part.group_start - part.file_start;
+        if !offsets.contains(&offset) {
+            offsets.push(offset);
+        }
+    }
+    offsets
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

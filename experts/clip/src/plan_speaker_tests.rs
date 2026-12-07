@@ -126,3 +126,135 @@ fn a_show_subjects_map_wins_over_the_clip_frames() {
         "the show map's seat, not the clip frames'"
     );
 }
+
+#[test]
+fn a_two_person_exchange_holds_then_ramps_before_the_next_turn() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (frames, _) = write_inputs(dir.path());
+    let turns = dir.path().join("turns-two.jsonl");
+    std::fs::write(
+        &turns,
+        "{\"start\":10,\"end\":15,\"speaker\":\"speaker_a\"}\n\
+         {\"start\":15,\"end\":20,\"speaker\":\"speaker_b\"}\n",
+    )
+    .expect("turns");
+    let options = SelectOptions {
+        frames: Some(frames),
+        turns: Some(turns),
+        speaker_pins: crate::speakers::parse_pins(&[
+            "speaker_a=left".into(),
+            "speaker_b=right".into(),
+        ])
+        .expect("pins"),
+        ..SelectOptions::default()
+    };
+    let hint = planned_speaker_crop(&project(), &candidate(2, "cam2.mp4"), &options).expect("crop");
+    assert_eq!(
+        hint.timeline,
+        vec![
+            (Seconds::from_integer(0), 0.2),
+            (Seconds::new(9, 2), 0.2),
+            (Seconds::from_integer(5), 0.55),
+        ],
+        "the outgoing seat holds to 4.5 s, then the window arrives on the newcomer"
+    );
+}
+
+#[test]
+fn turns_use_the_show_clock_of_an_offset_part() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (frames, _) = write_inputs(dir.path());
+    let turns = dir.path().join("turns-offset.jsonl");
+    std::fs::write(
+        &turns,
+        "{\"start\":40,\"end\":45,\"speaker\":\"speaker_a\"}\n\
+         {\"start\":45,\"end\":50,\"speaker\":\"speaker_b\"}\n",
+    )
+    .expect("turns");
+    let mut project = project();
+    // CAM 2's part starts at show 30 s but at zero in its own file.
+    project.groups[1].parts[0].group_start = Seconds::from_integer(30);
+    let options = SelectOptions {
+        frames: Some(frames),
+        turns: Some(turns),
+        speaker_pins: crate::speakers::parse_pins(&[
+            "speaker_a=left".into(),
+            "speaker_b=right".into(),
+        ])
+        .expect("pins"),
+        ..SelectOptions::default()
+    };
+    let hint = planned_speaker_crop(&project, &candidate(2, "cam2.mp4"), &options).expect("crop");
+    assert_eq!(
+        hint.timeline,
+        vec![
+            (Seconds::from_integer(0), 0.2),
+            (Seconds::new(9, 2), 0.2),
+            (Seconds::from_integer(5), 0.55),
+        ],
+        "show-time turns map back through the part offset"
+    );
+}
+
+#[test]
+fn hostile_turn_order_and_zero_length_turns_are_ignored() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (frames, _) = write_inputs(dir.path());
+    let turns = dir.path().join("turns-hostile.jsonl");
+    std::fs::write(
+        &turns,
+        "{\"start\":15,\"end\":20,\"speaker\":\"speaker_b\"}\n\
+         {\"start\":10,\"end\":10,\"speaker\":\"speaker_a\"}\n\
+         {\"start\":10,\"end\":15,\"speaker\":\"speaker_a\"}\n",
+    )
+    .expect("turns");
+    let options = SelectOptions {
+        frames: Some(frames),
+        turns: Some(turns),
+        speaker_pins: crate::speakers::parse_pins(&[
+            "speaker_a=left".into(),
+            "speaker_b=right".into(),
+        ])
+        .expect("pins"),
+        ..SelectOptions::default()
+    };
+    let hint = planned_speaker_crop(&project(), &candidate(2, "cam2.mp4"), &options).expect("crop");
+    assert_eq!(
+        hint.timeline,
+        vec![
+            (Seconds::from_integer(0), 0.2),
+            (Seconds::new(9, 2), 0.2),
+            (Seconds::from_integer(5), 0.55),
+        ],
+        "turns are sorted and a zero-length turn emits nothing"
+    );
+}
+
+#[test]
+fn a_shared_start_picks_the_longer_turn() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (frames, _) = write_inputs(dir.path());
+    let turns = dir.path().join("turns-overlap.jsonl");
+    std::fs::write(
+        &turns,
+        "{\"start\":10,\"end\":12,\"speaker\":\"speaker_a\"}\n\
+         {\"start\":10,\"end\":15,\"speaker\":\"speaker_b\"}\n",
+    )
+    .expect("turns");
+    let options = SelectOptions {
+        frames: Some(frames),
+        turns: Some(turns),
+        speaker_pins: crate::speakers::parse_pins(&[
+            "speaker_a=left".into(),
+            "speaker_b=right".into(),
+        ])
+        .expect("pins"),
+        ..SelectOptions::default()
+    };
+    let hint = planned_speaker_crop(&project(), &candidate(2, "cam2.mp4"), &options).expect("crop");
+    assert_eq!(
+        hint.timeline,
+        vec![(Seconds::from_integer(0), 0.55)],
+        "the longer shared-start turn owns the first frame"
+    );
+}

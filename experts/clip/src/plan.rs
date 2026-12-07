@@ -234,11 +234,15 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     })
 }
 
-/// The speaker side for the candidate window and the matching show seat.
+/// The speaker side for the candidate window, the matching show seat, and the
+/// per-turn seat timeline.
 ///
-/// Both are `None` without `--turns`, below the confidence floor, or when the
-/// dominant turn is off screen. A seat also needs the candidate's camera to be
-/// named in a `CAM n` group.
+/// All are empty without `--turns`, below the confidence floor, or when the
+/// dominant turn is off screen; a seat also needs the candidate's camera to be
+/// named in a `CAM n` group. Diarized turns are on the mic/show clock while
+/// the candidate window is on the camera file clock, so both are mapped
+/// through the asset's shared part offset; parts that disagree leave the crop
+/// unsteered rather than pan to the wrong seat.
 fn planned_speaker_crop(
     project: &Project,
     candidate: &Candidate,
@@ -247,7 +251,19 @@ fn planned_speaker_crop(
     let Some(path) = &options.turns else {
         return Ok(CropHint::default());
     };
-    let turns = read_turns(path)?;
+    let Some(offset) = crate::angles::show_offset(project, candidate.asset) else {
+        return Ok(CropHint::default());
+    };
+    // Diarized turns are on the mic/show clock; the frames and the candidate
+    // are on the camera file clock. Shift the turns once so both the side map
+    // (which aligns turn windows with sampled faces) and the pan timeline read
+    // the same clock.
+    let offset = secs_f64(&offset);
+    let mut turns = read_turns(path)?;
+    for turn in &mut turns {
+        turn.start -= offset;
+        turn.end -= offset;
+    }
     let frames = match &options.frames {
         Some(path) => read_frames(path)?,
         None => FrameSet::new(),
@@ -266,32 +282,68 @@ fn planned_speaker_crop(
     let seat_for =
         |side: Side| candidate_seat(project, candidate, &frames, options, side, show.as_ref());
     let seat = side.and_then(seat_for);
-    let mut timeline = Vec::new();
+
+    // A key is the *destination* of its move, so a key at each turn's start
+    // would pan away during that turn. Hold the outgoing seat until a short
+    // ramp before the boundary, then arrive on the newcomer's first frame:
+    // the window stays on whoever is talking, and a hold key plus a ramp key
+    // makes the move end exactly at the turn.
+    let max_ramp = Seconds::new(1, 2);
+    let min_gap = Seconds::new(1, 24);
+    // Diarizers emit sub-100 ms fragments around overlaps and the tail; a
+    // window that flashes to them is worse than ignoring them.
+    let min_turn = 0.1;
+    let mut changes: Vec<(Seconds, Seconds, f64)> = Vec::new();
     if side.is_some() {
         for turn in &turns {
-            if !turn.start.is_finite() || !turn.end.is_finite() {
+            if !turn.start.is_finite() || !turn.end.is_finite() || turn.end <= turn.start {
                 continue;
             }
-            if turn.end <= secs_f64(&candidate.start) || turn.start >= secs_f64(&candidate.end) {
+            let start = turn.start.max(secs_f64(&candidate.start));
+            let end = turn.end.min(secs_f64(&candidate.end));
+            if end - start < min_turn {
                 continue;
             }
             let Some(turn_side) = map.side_map.get(&turn.speaker).copied() else {
                 continue;
             };
+            if !matches!(turn_side, Side::Left | Side::Right) {
+                continue;
+            }
             let Some(turn_seat) = seat_for(turn_side) else {
                 continue;
             };
-            let at = Seconds::from_integer(0).max(Seconds::from_integer(0));
-            let at = at
-                + Seconds::from_integer(0)
-                + seconds_from_f64(turn.start.max(secs_f64(&candidate.start)))
-                - candidate.start;
-            if timeline
-                .last()
-                .is_none_or(|(_, previous): &(Seconds, f64)| *previous != turn_seat)
-            {
-                timeline.push((at, turn_seat));
+            changes.push((
+                seconds_from_f64(start) - candidate.start,
+                seconds_from_f64(end) - candidate.start,
+                turn_seat,
+            ));
+        }
+    }
+
+    // At one shared start the longer turn owns the frame; a stable sort would
+    // otherwise let the diarizer's file order pick a listener.
+    changes.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    let mut timeline = Vec::new();
+    if let Some(&(_, _, first_seat)) = changes.first() {
+        timeline.push((Seconds::from_integer(0), first_seat));
+        let mut current = first_seat;
+        let mut previous_at = Seconds::from_integer(0);
+        for &(at, _, turn_seat) in &changes[1..] {
+            if turn_seat == current {
+                continue; // the same seat holds through this turn
             }
+            if at <= previous_at {
+                continue; // overlapping/tied turns: the first window wins
+            }
+            let gap = at - previous_at;
+            if gap >= min_gap + min_gap {
+                let ramp = (gap / Seconds::from_integer(2)).min(max_ramp);
+                timeline.push((at - ramp, current));
+            }
+            timeline.push((at, turn_seat));
+            current = turn_seat;
+            previous_at = at;
         }
     }
     Ok(CropHint {

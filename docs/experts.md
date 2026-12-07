@@ -202,9 +202,18 @@ picker only when no selection exists or `--no-selection` is passed.
   row's `t`), `plan`/`propose` build the speaker-to-side map and take the side
   with the most speaking time in the candidate window.
   Above the
-  confidence floor that side steers a multi-person window to the matching
-  seat; when the product has no usable faces, the seat for the candidate's
-  `CAM n` places the static window. `--subjects FILE` (from `clipgen subjects`)
+  confidence floor a per-turn timeline pans the window seat by seat: each
+  boundary gets a hold key on the outgoing seat and a ramp key that arrives
+  on the newcomer's first frame, so the window stays on whoever is talking,
+  and a run of one seat coalesces; zero-length and sub-100 ms fragments are
+  ignored, and the longer turn owns a shared start. Without a usable turn
+  timeline the dominant side still places a static window; when the product
+  has no usable faces, the seat for the candidate's `CAM n` places the static
+  window.
+  Turns are on the mic/show clock, so they map through the asset's shared
+  `group_start - file_start` part offset (zero for a group-less project);
+  parts that disagree leave the crop unsteered rather than panning to the
+  wrong seat. `--subjects FILE` (from `clipgen subjects`)
   supplies the show-level seats; without it they are derived from the same
   `--frames`, so a clip-local sample gives clip-local seats.
   `--speaker-pin SPK=SIDE` (repeatable) pins a side; off-screen/unknown

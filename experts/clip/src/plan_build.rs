@@ -417,44 +417,15 @@ fn session_clock_window(
     if mic.asset_in != Seconds::from_integer(0) || mic.speed != Seconds::from_integer(1) {
         return Err(Error::AudioMapping);
     }
-    let offset = if project.groups.is_empty() {
-        // No group data: a single-camera project starts at show zero.
-        Seconds::from_integer(0)
-    } else {
-        // One asset is one continuous recording, so every part of it must
-        // agree on the show offset. A candidate may sit in an off-air gap;
-        // the shared offset still maps its source clock.
-        let offsets = asset_part_offsets(project, candidate.asset);
-        match offsets.as_slice() {
-            [offset] => *offset,
-            _ => return Err(Error::AudioMapping),
-        }
-    };
+    // One asset is one continuous recording, so every part of it must agree
+    // on the show offset; a candidate may sit in an off-air gap and the
+    // shared offset still maps its source clock.
+    let offset = crate::angles::show_offset(project, candidate.asset).ok_or(Error::AudioMapping)?;
     Ok((
         candidate.start + offset,
         candidate.end + offset,
         Seconds::from_integer(1),
     ))
-}
-
-/// Distinct show-timeline offsets (`group_start - file_start`) across one
-/// asset's parts. A later ATEM part starts at zero in its own file but sits
-/// later in the show. One offset means the recording shares one clock; zero
-/// or multiple offsets cannot be mapped safely.
-fn asset_part_offsets(project: &Project, asset: u32) -> Vec<Seconds> {
-    let mut offsets = Vec::new();
-    for part in project
-        .groups
-        .iter()
-        .flat_map(|group| &group.parts)
-        .filter(|part| part.asset == asset)
-    {
-        let offset = part.group_start - part.file_start;
-        if !offsets.contains(&offset) {
-            offsets.push(offset);
-        }
-    }
-    offsets
 }
 
 /// Clear every follower track and compose the candidate's mic window.
