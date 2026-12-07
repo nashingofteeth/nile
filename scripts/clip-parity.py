@@ -427,6 +427,44 @@ def cam_number(name: str | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def selection_meta(clip: dict) -> dict:
+    """A reference meta shape derived from one legacy selection clip."""
+    segments = []
+    for span in clip.get("edit_plan") or []:
+        start = float(span.get("start") or 0)
+        end = float(span.get("end") or 0)
+        if end <= start:
+            continue
+        segments.append(
+            {
+                "kind": "cam",
+                "cam": span.get("cam"),
+                "src_in": start,
+                "duration": end - start,
+                "crop_x": span.get("crop_x"),
+            }
+        )
+    if not segments:
+        for window in clip.get("crop_windows") or []:
+            start = float(window.get("from") or 0)
+            end = float(window.get("to") or 0)
+            if end <= start:
+                continue
+            segments.append(
+                {
+                    "kind": "cam",
+                    "cam": window.get("cam"),
+                    "src_in": start,
+                    "duration": end - start,
+                    "crop_x": window.get("crop_x"),
+                }
+            )
+    return {
+        "approved_window": {"start": clip.get("start"), "end": clip.get("end")},
+        "segments": segments,
+    }
+
+
 def reference_spans(meta: dict) -> list[dict]:
     """The applied reference edit: source in, duration, cam and crop centre."""
     spans = []
@@ -620,9 +658,16 @@ def main() -> None:
         fail("reference selection has no single-span clip")
     clip_id = selected.get("id")
     meta_path = media / "clips" / clip_id / "meta.json"
-    if not meta_path.is_file():
-        skip(f"no reference clip meta at {meta_path}", args.allow_skip)
-    meta = load(meta_path)
+    if meta_path.is_file():
+        meta = load(meta_path)
+    else:
+        # A selection-only reference (no assembled clip) still carries the
+        # edit plan/crop windows; compare against those.
+        meta = selection_meta(selected)
+        print(
+            f"clip-parity: no {meta_path}; using the selection's edit_plan",
+            file=sys.stderr,
+        )
     approved = meta.get("approved_window") or {}
     # Both are reference artifacts; a millisecond of drift is a real mismatch.
     for field in ("start", "end"):

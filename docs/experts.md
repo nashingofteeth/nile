@@ -273,7 +273,10 @@ picker only when no selection exists or `--no-selection` is passed.
   `CLIPGEN_BIN`). Camera spans and crop windows are compared against the
   reference clip's applied `segments`: the harness reports camera-time
   overlap and the mean crop-centre difference (the plan's crop x+w/2 against
-  the reference `crop_x`), and the plan must still yield at least two
+  the reference `crop_x`). When the show has no assembled `clips/<id>/meta.json`,
+  the harness derives the reference spans from the legacy selection's
+  `edit_plan`/`crop_windows`, so a selection-only show can be compared; the
+  plan must still yield at least two
   contiguous in-window spans. The Rust planner is the deterministic
   alternate-by-asset slice. Missing media exits 2 unless `--allow-skip`;
   `--rebuild` recreates the QA project after the same marker/home/media guard.
