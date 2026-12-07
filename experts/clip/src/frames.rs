@@ -72,6 +72,12 @@ pub struct Frame {
     /// Pale material region.
     #[serde(default)]
     pub material: Option<Point>,
+    /// Material region on the left half, when a second worker is present.
+    #[serde(default)]
+    pub material_left: Option<Point>,
+    /// Material region on the right half.
+    #[serde(default)]
+    pub material_right: Option<Point>,
     /// Motion centroid of the changed pixels (hands, tools, moving work).
     #[serde(default)]
     pub motion: Option<Point>,

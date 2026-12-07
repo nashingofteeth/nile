@@ -535,6 +535,7 @@ def main() -> None:
     parser.add_argument("--frames")
     parser.add_argument("--directives")
     parser.add_argument("--fixture")
+    parser.add_argument("--turns")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -660,6 +661,8 @@ def main() -> None:
         plan_args.extend(["--directives", str(Path(args.directives).expanduser())])
     if args.fixture:
         plan_args.extend(["--angle-fixture", str(Path(args.fixture).expanduser())])
+    if args.turns:
+        plan_args.extend(["--turns", str(Path(args.turns).expanduser())])
     plan = json.loads(run(plan_args).stdout)
     # `plan` prints a dual-aspect pair; the reference comparison is the
     # 9:16 (portrait) plan, which carries the candidate and source scope.

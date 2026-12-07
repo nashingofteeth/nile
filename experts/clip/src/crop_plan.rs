@@ -151,6 +151,8 @@ pub(crate) fn crop_effect_for(
 pub(crate) struct CropHint {
     /// The dominant speaker's side, when confident.
     pub side: Option<Side>,
+    /// Diarized turn windows (camera clock) with the side of that speaker.
+    pub segments: Vec<(Seconds, Seconds, Side)>,
     /// That side's seat on the candidate camera, 0..1.
     pub seat: Option<f64>,
     /// Candidate-relative key times and the seat each move *arrives* at, in
@@ -261,6 +263,8 @@ pub(crate) fn motion_keys(
     motion_keys_for(
         frames,
         candidate.camera_number(),
+        None,
+        &[],
         candidate.start,
         candidate.end,
         width,
@@ -272,6 +276,8 @@ pub(crate) fn motion_keys(
 pub(crate) fn motion_keys_for(
     frames: &crate::frames::FrameSet,
     cam: Option<u32>,
+    side: Option<Side>,
+    segments: &[(Seconds, Seconds, Side)],
     window_start: Seconds,
     window_end: Seconds,
     width: u32,
@@ -294,9 +300,39 @@ pub(crate) fn motion_keys_for(
                 // Follow the work itself: warm/material region first (hands
                 // and pale strips), then a vivid object, then the raw motion
                 // centroid as the last resort.
-                let x = row
-                    .material
-                    .as_ref()
+                // Follow the speaker who is talking at this sample; the
+                // dominant side is only the fallback outside a mapped turn.
+                let turn_side = segments
+                    .iter()
+                    .find(|(start, end, _)| t >= secs_f64(start) && t < secs_f64(end))
+                    .map(|(_, _, side)| *side)
+                    .or(side);
+                let motion_x = row.motion.as_ref().and_then(|point| point.x);
+                // On a work camera follow the hands that are moving: pick
+                // the material cluster nearest the motion centroid. The
+                // speaker's side is only meaningful on the face camera.
+                let nearest = match (
+                    row.material_left.as_ref().and_then(|point| point.x),
+                    row.material_right.as_ref().and_then(|point| point.x),
+                    motion_x,
+                ) {
+                    (Some(left), Some(right), Some(motion)) => {
+                        if (left - motion).abs() <= (right - motion).abs() {
+                            row.material_left.as_ref()
+                        } else {
+                            row.material_right.as_ref()
+                        }
+                    }
+                    (Some(_), None, _) => row.material_left.as_ref(),
+                    (None, Some(_), _) => row.material_right.as_ref(),
+                    _ => row.material.as_ref(),
+                };
+                let material = match turn_side {
+                    Some(Side::Left) => row.material_left.as_ref().or(row.material.as_ref()),
+                    Some(Side::Right) => row.material_right.as_ref().or(row.material.as_ref()),
+                    _ => nearest,
+                };
+                let x = material
                     .and_then(|point| point.x)
                     .or_else(|| row.vivid.as_ref().and_then(|point| point.x))
                     .or_else(|| row.motion.as_ref().and_then(|point| point.x))?;
@@ -586,6 +622,7 @@ mod tests {
         let hint = CropHint {
             side: Some(Side::Left),
             seat: Some(0.3),
+            segments: Vec::new(),
             timeline: Vec::new(),
         };
         let key = seat_keys(base, None, hint.clone()).expect("a seat key")[0].clone();
@@ -601,6 +638,7 @@ mod tests {
                 CropHint {
                     side: None,
                     seat: Some(0.3),
+                    segments: Vec::new(),
                     timeline: Vec::new(),
                 }
             )
@@ -613,6 +651,7 @@ mod tests {
                 CropHint {
                     side: Some(Side::Right),
                     seat: None,
+                    segments: Vec::new(),
                     timeline: Vec::new(),
                 }
             )
@@ -626,6 +665,7 @@ mod tests {
         let hint = CropHint {
             side: Some(Side::Left),
             seat: Some(0.3),
+            segments: Vec::new(),
             timeline: vec![
                 (Seconds::from_integer(0), 0.3),
                 (Seconds::from_integer(10), 0.7),
@@ -910,6 +950,52 @@ mod camera_tests {
     use crate::frames::{Frame, FrameSet, Point};
 
     #[test]
+    fn the_moving_side_wins_on_a_work_camera() {
+        use crate::frames::Point;
+        let mut frames = FrameSet::new();
+        frames.insert(
+            2,
+            (0..4)
+                .map(|index| Frame {
+                    cam: Some(2),
+                    t: Some(index as f64),
+                    material_left: Some(Point {
+                        x: Some(0.2),
+                        y: Some(0.5),
+                        frac: Some(0.2),
+                    }),
+                    material_right: Some(Point {
+                        x: Some(0.8),
+                        y: Some(0.5),
+                        frac: Some(0.1),
+                    }),
+                    motion: Some(Point {
+                        x: Some(0.7),
+                        y: Some(0.5),
+                        frac: None,
+                    }),
+                    ..Frame::default()
+                })
+                .collect(),
+        );
+        let keys = motion_keys_for(
+            &frames,
+            Some(2),
+            None,
+            &[],
+            Seconds::from_integer(0),
+            Seconds::from_integer(4),
+            1920,
+            1080,
+        );
+        let base = CropWindow::portrait_9x16(1920, 1080);
+        assert!(
+            (keys.last().expect("tail").x - (80.0 - base.w / 2.0)).abs() < 0.5,
+            "the moving right hand drives the crop: {keys:?}"
+        );
+    }
+
+    #[test]
     fn material_center_wins_over_motion() {
         let mut frames = FrameSet::new();
         frames.insert(
@@ -935,6 +1021,8 @@ mod camera_tests {
         let keys = motion_keys_for(
             &frames,
             Some(2),
+            None,
+            &[],
             Seconds::from_integer(0),
             Seconds::from_integer(4),
             1920,
@@ -983,6 +1071,8 @@ mod camera_tests {
         let keys = motion_keys_for(
             &frames,
             Some(2),
+            None,
+            &[],
             Seconds::from_integer(0),
             Seconds::from_integer(10),
             1920,

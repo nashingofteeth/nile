@@ -238,6 +238,8 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     // Motion keys are authored per pasted span, so an angle cut keeps the
     // close-up panning while the wide host shot stays centred. A manual crop
     // or a subject-box product still takes precedence over motion.
+    let speaker_side = hint.side;
+    let speaker_segments = hint.segments.clone();
     let motion = options.crop_motion && options.crop_analysis.is_none() && crop.is_none();
     let keys = if !motion && !spliced {
         plan_crop_keys(
@@ -274,9 +276,16 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                         if options.work_cams.contains(&cam)
                             || Some(cam) == candidate.camera_number() =>
                     {
+                        // Only the face camera cares about the speaker's
+                        // side; work cameras follow the moving hands.
+                        let side_hint = (Some(cam) == Some(options.face_cam))
+                            .then_some(speaker_side)
+                            .flatten();
                         crate::crop_plan::motion_keys_for(
                             &motion_frames,
                             Some(cam),
+                            side_hint,
+                            &speaker_segments,
                             span.start,
                             span.end,
                             source_width,
@@ -401,6 +410,7 @@ fn planned_speaker_crop(
     // window that flashes to them is worse than ignoring them.
     let min_overlap = 0.1;
     let mut spans: Vec<(Seconds, Seconds, f64)> = Vec::new();
+    let mut side_segments: Vec<(Seconds, Seconds, Side)> = Vec::new();
     if side.is_some() {
         for turn in &turns {
             if !turn.start.is_finite() || !turn.end.is_finite() || turn.end <= turn.start {
@@ -420,6 +430,7 @@ fn planned_speaker_crop(
             let Some(turn_seat) = seat_for(turn_side) else {
                 continue;
             };
+            side_segments.push((seconds_from_f64(start), seconds_from_f64(end), turn_side));
             spans.push((
                 seconds_from_f64(start) - candidate.start,
                 seconds_from_f64(end) - candidate.start,
@@ -484,6 +495,7 @@ fn planned_speaker_crop(
     }
     Ok(CropHint {
         side,
+        segments: side_segments,
         seat,
         timeline,
     })

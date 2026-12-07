@@ -59,18 +59,22 @@ def luma_rows(width, height, pixels):
     return rows
 
 
-def _region_from_columns(counts, ys, width, height, samples):
-    if not counts or samples <= 0:
+def _region_from_columns(counts, ys, width, height, samples, lo=0, hi=None):
+    hi = width if hi is None else hi
+    if not counts or samples <= 0 or hi <= lo:
         return None
     window = max(3, (width // 20) | 1)
     half = window // 2
     smooth = [
-        sum(counts[max(0, x - half):min(width, x + half + 1)]) for x in range(width)
+        sum(counts[max(lo, x - half):min(hi, x + half + 1)]) for x in range(width)
     ]
     peak = max(smooth) if smooth else 0
     if peak <= 0:
         return None
     hot = [x for x, value in enumerate(smooth) if value > peak * 0.35]
+    if not hot:
+        return None
+    hot = [x for x in hot if lo <= x < hi]
     if not hot:
         return None
     runs = []
@@ -125,8 +129,14 @@ def work_regions(width, height, pixels, step=2):
                 vivid_cols[x] += 1
                 vivid_ys[x] += y
     material = _region_from_columns(warm_cols, warm_ys, width, height, samples)
+    material_left = _region_from_columns(
+        warm_cols, warm_ys, width, height, samples, 0, width // 2
+    )
+    material_right = _region_from_columns(
+        warm_cols, warm_ys, width, height, samples, width // 2, width
+    )
     vivid = _region_from_columns(vivid_cols, vivid_ys, width, height, samples)
-    return vivid, material
+    return vivid, material, material_left, material_right
 
 
 def motion_centroid(rows, prior, width, height, threshold=12.0):
@@ -478,7 +488,7 @@ def main():
             activity = {"mag": round(diff * 10000.0, 1)}
             motion = motion_centroid(rows, prior, width, height)
         previous[group] = rows
-        vivid, material = work_regions(width, height, pixels)
+        vivid, material, material_left, material_right = work_regions(width, height, pixels)
         row = {
             "file": name,
             "cam": cam,
@@ -487,6 +497,8 @@ def main():
             "motion": motion,
             "vivid": vivid,
             "material": material,
+            "material_left": material_left,
+            "material_right": material_right,
             "faces": face_boxes(path, width, height, detector, landmarks)
             if args.faces
             else [],
