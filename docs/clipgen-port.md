@@ -55,8 +55,9 @@ Port status:
   `t1-6a175ad957a5a582`, a 43.292 s window in scratch project
   `~/nile-carnation`. The speaker map is speaker_0=right, speaker_1/2=left
   (confidence 1.0); the portrait crop pans on the per-turn hold/ramp keys
-  (25 keys) while the 16:9 alternate keeps the source, and both renders pass
-  `cam` with AAC mic audio (right at 0.1/6.7/42.9 s, left at 2/20 s).
+  (33 keys, with a short interjection returning to the open turn) while the
+  16:9 alternate keeps the source, and both renders pass `cam` with AAC mic
+  audio (right at 1.5/6.7/42.9 s, left at 3/20 s).
 - The interactive reviewer is nile's `:watch` TUI mode, not a clipgen command:
   it lists sequences, plays one in the monitor, and writes ordinary timeline
   annotations for `clipgen feedback`.

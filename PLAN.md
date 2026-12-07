@@ -65,12 +65,13 @@ apply, since the intent is marked applied once). **Real Berry acceptance
 rows cover 104/104 sampled frames (the centred presenter leaves the speaker
 side unknown, so the crop stays centred); no `~/clip-generator` runtime use.
 **Real Carnation two-person acceptance (2026-12-06):** CAM 1/MIC 1,
-`t1-6a175ad957a5a582`, a 43.292 s window (2727.5–2770.79 s of source 1);
+`t1-6a175ad957a5a582`, a 43.292 s window (2727.5–2770.79 s on asset 1);
 `clipgen speakers` maps speaker_0 right and speaker_1/2 left at confidence
-1.0. The portrait plan pans the 9:16 window on the diarized turns (25 keys,
-a hold key plus a ramp key at each boundary), the 16:9 alternate keeps the
-source, and both renders pass the `cam` check with AAC mic audio. Sampled
-frames keep the right speaker at 0.1/6.7/42.9 s and the left at 2/20 s.
+1.0. The portrait plan pans the 9:16 window on the diarized turns (33 keys,
+a hold key plus a ramp key at each boundary; a short interjection returns to
+the still-open turn), the 16:9 alternate keeps the source, and both renders
+pass the `cam` check with AAC mic audio. Sampled frames keep the right
+speaker at 1.5/6.7/42.9 s and the left at 3/20 s.
 The wide camera is the slate, so the pan is proven on CAM 1 only;
 `subject-in-frame` remains the window-level CV check (cover stays
 unverifiable), and `--angles` still applies the keyed crop to the first span.

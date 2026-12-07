@@ -199,23 +199,22 @@ picker only when no selection exists or `--no-selection` is passed.
 - With `--turns FILE` (diarized `start`/`end`/`speaker` rows) and `--frames`
   (faces carrying `mar`; `python/ml/visual_cv.py` emits it when the
   68-landmark model is present, and its `nile frames` manifest supplies each
-  row's `t`), `plan`/`propose` build the speaker-to-side map and take the side
-  with the most speaking time in the candidate window.
-  Above the
+  row's `t`), `plan`/`propose` build the speaker-to-side map and take the
+  side with the most speaking time in the candidate window. Above the
   confidence floor a per-turn timeline pans the window seat by seat: each
   boundary gets a hold key on the outgoing seat and a ramp key that arrives
-  on the newcomer's first frame, so the window stays on whoever is talking,
+  on the newcomer's first frame, so the window stays on whoever is talking.
+  A short interjection returns to the still-open longer turn when it ends,
   and a run of one seat coalesces; zero-length and sub-100 ms fragments are
   ignored, and the longer turn owns a shared start. Without a usable turn
   timeline the dominant side still places a static window; when the product
-  has no usable faces, the seat for the candidate's `CAM n` places the static
-  window.
-  Turns are on the mic/show clock, so they map through the asset's shared
-  `group_start - file_start` part offset (zero for a group-less project);
-  parts that disagree leave the crop unsteered rather than panning to the
-  wrong seat. `--subjects FILE` (from `clipgen subjects`)
-  supplies the show-level seats; without it they are derived from the same
-  `--frames`, so a clip-local sample gives clip-local seats.
+  has no usable faces, the seat for the candidate's `CAM n` places the
+  static window. Turns are on the mic/show clock, so they map through the
+  asset's shared `group_start - file_start` part offset (zero for a
+  group-less project); parts that disagree leave the crop unsteered rather
+  than panning to the wrong seat. `--subjects FILE` (from `clipgen
+  subjects`) supplies the show-level seats; without it they are derived from
+  the same `--frames`, so a clip-local sample gives clip-local seats.
   `--speaker-pin SPK=SIDE` (repeatable) pins a side; off-screen/unknown
   speakers and low confidence keep the centre or motion fallback.
   `scripts/clip-speaker-media.py` runs the whole path on the Carnation clip

@@ -108,8 +108,7 @@ pub(super) fn check_work_in_frame(
         // Static geometry is exact integer source pixels under stretch/contain.
         // Only `cover` re-samples it, and its error is the fit's **canvas**
         // rounding — not a source pixel — so this path gets one canvas pixel
-        // of slack. The keyed path keeps one source pixel for its fractional
-        // x/y.
+        // of slack.
         let (tol_x, tol_y) = match (fit, ctx.report.canvas.as_ref()) {
             (Fit::Cover, Some(canvas)) => (
                 100.0 / f64::from(canvas.width),
