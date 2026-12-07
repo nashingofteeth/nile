@@ -268,6 +268,7 @@ pub(crate) fn judge_prompt(
          If the speech describes work but NO work camera actually shows it (empty table, hands out of frame), stay on the speaker — never cut to an empty work shot. \
          When a demonstration ends and the next beat is conversational, enter the speaker shot at the first speech pause rather than holding the work shot. \
          Also avoid CAM {face_cam} holds where the speaking host is looking off to the side (at the monitor beside the camera — visible in the sheet) while talking generally; prefer a work camera for that span. \
+         Camera roles: if one row is a tighter close-up of the hands and another is a wide/overhead view of the table, use the close-up for detailed handwork (folding, clipping, cutting) and the wide/overhead only for layout or when the whole table genuinely matters. Do not hold the overhead view for a close-up beat. \
          When a camera's brightness is UNSTABLE, weigh that against what it shows. \
          {keep_live} {min_spans}\
          {human}\
@@ -513,6 +514,7 @@ mod tests {
             prompt.contains("The live cut inside this clip is: CAM 1"),
             "{prompt}"
         );
+        assert!(prompt.contains("Camera roles:"), "{prompt}");
         assert!(
             prompt.contains("return at least 2 contiguous spans"),
             "a 10 s moment must ask for multiple spans: {prompt}"
