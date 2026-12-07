@@ -648,17 +648,18 @@ fn an_off_air_window_uses_the_asset_shared_offset() {
 }
 
 #[test]
-fn a_group_less_trimmed_base_uses_the_clip_origin_for_the_mic_clock() {
+fn a_group_less_off_base_candidate_uses_the_clip_origin_for_the_mic_clock() {
     let mut project = project_with_pasted_clip();
     project.media[0].probe.format.duration = Some("10".into());
     let Segment::Clip(base) = &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
     else {
         panic!("the base is a clip");
     };
-    // The camera file starts at 2 s but sits at show zero: source 5–7 is
-    // 3–5 on the mic's zero-based show clock.
+    // The base clip is 2–4 at show zero, so the candidate 5–7 is off the
+    // base track; its file clock still shifts by the base origin -2, putting
+    // the mic window at 3–5 on the zero-based show clock.
     base.asset_in = Seconds::from_integer(2);
-    base.asset_out = Seconds::from_integer(10);
+    base.asset_out = Seconds::from_integer(4);
     project.media.push(Asset {
         id: 2,
         path: "mic.wav".into(),

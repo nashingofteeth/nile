@@ -290,9 +290,9 @@ fn planned_speaker_crop(
     // makes the move end exactly at the turn.
     let max_ramp = Seconds::new(1, 2);
     let min_gap = Seconds::new(1, 24);
-    // Diarizers emit sub-100 ms fragments around overlaps and the tail; a
+    // Diarizers emit sub-100 ms overlaps around the window head/tail; a
     // window that flashes to them is worse than ignoring them.
-    let min_turn = 0.1;
+    let min_overlap = 0.1;
     let mut spans: Vec<(Seconds, Seconds, f64)> = Vec::new();
     if side.is_some() {
         for turn in &turns {
@@ -301,7 +301,7 @@ fn planned_speaker_crop(
             }
             let start = turn.start.max(secs_f64(&candidate.start));
             let end = turn.end.min(secs_f64(&candidate.end));
-            if end - start < min_turn {
+            if end - start < min_overlap {
                 continue;
             }
             let Some(turn_side) = map.side_map.get(&turn.speaker).copied() else {
@@ -337,7 +337,7 @@ fn planned_speaker_crop(
         let active = spans
             .iter()
             .filter(|(start, end, _)| *start <= at && at < *end)
-            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.total_cmp(&b.2)));
         let Some(&(_, _, turn_seat)) = active else {
             continue;
         };
@@ -346,16 +346,24 @@ fn planned_speaker_crop(
         }
     }
     let mut timeline = Vec::new();
-    if let Some(&(_, first_seat)) = changes.first() {
-        timeline.push((Seconds::from_integer(0), first_seat));
-        let mut current = first_seat;
+    if let Some(&(first_at, first_seat)) = changes.first() {
+        // A silent head has no speaker to hold: use the dominant/static seat
+        // until the first turn starts instead of pre-rolling a later
+        // interjection across the whole gap.
+        let head_seat = if first_at > Seconds::from_integer(0) {
+            seat.unwrap_or(first_seat)
+        } else {
+            first_seat
+        };
+        timeline.push((Seconds::from_integer(0), head_seat));
+        let mut current = head_seat;
         let mut previous_at = Seconds::from_integer(0);
-        for &(at, turn_seat) in &changes[1..] {
+        for &(at, turn_seat) in &changes {
+            if at <= previous_at {
+                continue; // the first change at zero
+            }
             if turn_seat == current {
                 continue; // the same seat holds through this turn
-            }
-            if at <= previous_at {
-                continue; // overlapping/tied turns: the first window wins
             }
             let gap = at - previous_at;
             if gap >= min_gap + min_gap {
