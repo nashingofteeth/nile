@@ -4,7 +4,7 @@
 //! the keyed crop when it is the selected candidate window; later spans keep
 //! the static centre crop until a per-angle crop planner lands.
 
-use nle_core::timeline::Segment;
+use nle_core::timeline::{Segment, Track};
 use nle_core::{
     Action, Anchor, AudioSource, CanvasPreset, Clip, ClipPoint, Expectation, ExportPreset, Fit,
     IntentExpectation, IntentRange, IntentScope, IntentSequence, Project, Seconds, TrackKind,
@@ -676,17 +676,32 @@ fn simulated_project(
 /// The source end the pasted clip actually gets after whole-frame clamping.
 /// The expectation anchor must not name a source time the clip no longer
 /// contains (an off-grid selection end did exactly that on the first real
-/// two-person run).
+/// two-person run). Run the engine's own clamp on the one clip rather than
+/// copying it: the media-end floor (rounding up would pass EOF, so it falls
+/// back a frame) and the exact frame grid are easy to get subtly wrong.
 fn applied_span_end(project: &Project, asset: u32, start: Seconds, end: Seconds) -> Seconds {
     let Some(media) = project.media.iter().find(|media| media.id == asset) else {
         return end;
     };
-    let mut end = media.duration().map_or(end, |duration| end.min(duration));
-    if let Some(fps) = timeline_fps(project, media) {
-        let frames = frame_of(Some(&fps), secs_f64(&(end - start)));
-        end = start + frame_to_seconds_nearest(frames, fps);
+    let Some(fps) = timeline_fps(project, media) else {
+        return end;
+    };
+    let media = |id: u32| {
+        project
+            .media
+            .iter()
+            .find(|media| media.id == id)
+            .and_then(|media| media.duration())
+    };
+    let mut track = Track::new(TrackKind::Video);
+    track
+        .segments
+        .push(Segment::Clip(Clip::new(1, asset, start, end)));
+    nle_core::clamp_to_media(&mut track, &media, fps);
+    match track.segments.first() {
+        Some(Segment::Clip(clip)) => clip.asset_out,
+        _ => end,
     }
-    end
 }
 
 fn next_id_after_delete(project: &Project, track: usize, existing: usize) -> Result<u32, Error> {

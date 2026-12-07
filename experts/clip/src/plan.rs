@@ -515,3 +515,7 @@ mod speaker_tests;
 #[cfg(test)]
 #[path = "plan_audit_tests.rs"]
 mod audit_tests;
+
+#[cfg(test)]
+#[path = "plan_anchor_tests.rs"]
+mod anchor_tests;
