@@ -398,6 +398,78 @@ fn candidate_timeline(
     Err(Error::AudioMapping)
 }
 
+/// A camera recording that shares the show clock with the mic: when the
+/// edited base track cuts away from the candidate asset, no single base clip
+/// contains the window. If the mic track starts at zero on its own clock, map
+/// the candidate through its camera part's `group_start - file_start` offset
+/// (zero for part 0) and use that interval on the mic's clock.
+fn session_clock_window(
+    project: &Project,
+    audio_track: &nle_core::Track,
+    candidate: &Candidate,
+) -> Result<(Seconds, Seconds, Seconds), Error> {
+    let Some(Segment::Clip(mic)) = audio_track.segments.first() else {
+        return Err(Error::AudioMapping);
+    };
+    if mic.asset_in != Seconds::from_integer(0) || mic.speed != Seconds::from_integer(1) {
+        return Err(Error::AudioMapping);
+    }
+    let offset = if project.groups.is_empty() {
+        // No group data: a single-camera project starts at show zero.
+        Seconds::from_integer(0)
+    } else {
+        let start =
+            unique_part_offset(project, candidate, candidate.start)?.ok_or(Error::AudioMapping)?;
+        if let Some(end) = unique_part_offset(project, candidate, candidate.end)?
+            && end != start
+        {
+            // The window crosses two parts with different show offsets; the
+            // source clock is not a single interval.
+            return Err(Error::AudioMapping);
+        }
+        // One asset is one continuous recording: an end in an off-air gap
+        // keeps the start part's offset.
+        start
+    };
+    Ok((
+        candidate.start + offset,
+        candidate.end + offset,
+        Seconds::from_integer(1),
+    ))
+}
+
+/// The show-timeline offset of the one camera part holding `source` time: a
+/// later ATEM part starts at zero in its own file but sits later in the show.
+/// `None` means no part covers the time; more than one distinct offset is an
+/// ambiguity and refuses rather than guessing.
+fn unique_part_offset(
+    project: &Project,
+    candidate: &Candidate,
+    source: Seconds,
+) -> Result<Option<Seconds>, Error> {
+    let mut offsets = Vec::new();
+    for part in project
+        .groups
+        .iter()
+        .flat_map(|group| &group.parts)
+        .filter(|part| {
+            part.asset == candidate.asset
+                && part.file_start <= source
+                && source < part.file_start + part.duration
+        })
+    {
+        let offset = part.group_start - part.file_start;
+        if !offsets.contains(&offset) {
+            offsets.push(offset);
+        }
+    }
+    match offsets.as_slice() {
+        [] => Ok(None),
+        [offset] => Ok(Some(*offset)),
+        _ => Err(Error::AudioMapping),
+    }
+}
+
 /// Clear every follower track and compose the candidate's mic window.
 ///
 /// A derived clip is self-contained: the base video window plus the chosen
@@ -459,14 +531,18 @@ fn compose_followers(
             tracks: audio_tracks.len(),
         });
     }
-    let (timeline_start, timeline_end, base_speed) = candidate_timeline(sequence, candidate)?;
+    let audio_track = &sequence.timeline.tracks[audio_index];
+    let (timeline_start, timeline_end, base_speed) = match candidate_timeline(sequence, candidate) {
+        Ok(mapped) => mapped,
+        Err(Error::AudioMapping) => session_clock_window(project, audio_track, candidate)?,
+        Err(error) => return Err(error),
+    };
     let fps = simulated.fps.ok_or(Error::NoBaseRate)?;
     let video_end = simulated
         .timeline
         .track(base_track)
         .map_or_else(|| Seconds::from_integer(0), |track| track.end());
     let total_frames = frame_of(Some(&fps), secs_f64(&video_end));
-    let audio_track = &sequence.timeline.tracks[audio_index];
     let mut wanted = Vec::new();
     let mut cursor = timeline_start;
     for (index, segment) in audio_track.segments.iter().enumerate() {

@@ -132,7 +132,7 @@ fn a_split_mic_contributes_one_part_per_overlapping_clip() {
 }
 
 #[test]
-fn a_candidate_outside_its_base_clip_is_refused_not_guessed() {
+fn a_candidate_outside_its_base_clip_is_refused_when_the_mic_does_not_start_at_zero() {
     let mut outside = candidate();
     outside.start = Seconds::from_integer(0);
     let error = build_plan(&project_with_split_mic(), outside).expect_err("no covering clip");
@@ -370,4 +370,229 @@ fn an_old_plan_schema_is_named_before_missing_fields() {
         text.contains("clip.plan/5") && text.contains(crate::plan::PLAN_SCHEMA),
         "{text}"
     );
+}
+
+#[test]
+fn a_window_across_a_base_cut_uses_the_mic_session_clock() {
+    let mut project = project_with_pasted_clip();
+    project.media[0].probe.format.duration = Some("10".into());
+    let Segment::Clip(base) = &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
+    else {
+        panic!("the base is a clip");
+    };
+    base.asset_in = Seconds::from_integer(0);
+    base.asset_out = Seconds::from_integer(2);
+    project.media.push(Asset {
+        id: 2,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("10".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[audio].segments = vec![Segment::Clip(Clip::new(
+        2,
+        2,
+        Seconds::from_integer(0),
+        Seconds::from_integer(10),
+    ))];
+    let mut outside = candidate();
+    outside.start = Seconds::from_integer(5);
+    outside.end = Seconds::from_integer(7);
+    let plan = build_plan(&project, outside).expect("the mic shares the session clock");
+    let part = &plan.audio.as_ref().expect("audio").parts[0];
+    assert_eq!(part.source_start, Seconds::from_integer(5));
+    assert_eq!(part.source_end, Seconds::from_integer(7));
+    assert_eq!(part.timeline_start, Seconds::from_integer(0));
+    assert_eq!(part.timeline_end, Seconds::from_integer(2));
+
+    let applied = applied(&project, &plan);
+    let mic = &applied.active_sequence().timeline.tracks[part_track(&plan)];
+    assert_eq!(mic.end(), Seconds::from_integer(2));
+    let Segment::Clip(clip) = &mic.segments[0] else {
+        panic!("the applied mic is a clip");
+    };
+    assert_eq!(clip.asset_in, Seconds::from_integer(5));
+    assert_eq!(clip.asset_out, Seconds::from_integer(7));
+}
+
+fn part_track(plan: &ClipPlan) -> usize {
+    plan.audio.as_ref().expect("audio").track
+}
+
+#[test]
+fn a_window_in_a_later_part_uses_the_part_offset() {
+    let mut project = project_with_pasted_clip();
+    // Replace the base with a gap + CAM part 2 (source 0..4) and put the part
+    // at show time 30: a candidate at source 5–7 is off the base track.
+    project.media[0].probe.format.duration = Some("10".into());
+    project.media[0].id = 1;
+    project.active_sequence_mut().timeline.tracks[0].segments = vec![
+        Segment::Gap(nle_core::timeline::Gap {
+            duration: Seconds::from_integer(30),
+        }),
+        Segment::Clip(Clip::new(
+            1,
+            1,
+            Seconds::from_integer(0),
+            Seconds::from_integer(4),
+        )),
+    ];
+    project.groups.push(nle_core::MediaGroup {
+        id: 1,
+        name: "CAM 2".into(),
+        parts: vec![nle_core::MediaPart {
+            asset: 1,
+            group_start: Seconds::from_integer(32),
+            file_start: Seconds::from_integer(2),
+            duration: Seconds::from_integer(8),
+        }],
+    });
+    project.media.push(Asset {
+        id: 3,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("100".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[audio].segments = vec![Segment::Clip(Clip::new(
+        3,
+        3,
+        Seconds::from_integer(0),
+        Seconds::from_integer(100),
+    ))];
+    let mut candidate = candidate();
+    candidate.asset = 1;
+    candidate.start = Seconds::from_integer(5);
+    candidate.end = Seconds::from_integer(7);
+    let plan = build_plan(&project, candidate).expect("the part offset maps the mic");
+    let part = &plan.audio.as_ref().expect("audio").parts[0];
+    assert_eq!(part.source_start, Seconds::from_integer(35));
+    assert_eq!(part.source_end, Seconds::from_integer(37));
+    assert_eq!(part.timeline_start, Seconds::from_integer(0));
+    assert_eq!(part.timeline_end, Seconds::from_integer(2));
+}
+
+#[test]
+fn a_grouped_asset_without_a_part_is_refused() {
+    let mut project = project_with_pasted_clip();
+    project.media.push(Asset {
+        id: 2,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("100".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    project.groups.push(nle_core::MediaGroup {
+        id: 1,
+        name: "CAM 2".into(),
+        parts: vec![nle_core::MediaPart {
+            asset: 2,
+            group_start: Seconds::from_integer(0),
+            file_start: Seconds::from_integer(0),
+            duration: Seconds::from_integer(10),
+        }],
+    });
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[audio].segments = vec![Segment::Clip(Clip::new(
+        2,
+        2,
+        Seconds::from_integer(0),
+        Seconds::from_integer(100),
+    ))];
+    let mut candidate = candidate();
+    candidate.start = Seconds::from_integer(5);
+    candidate.end = Seconds::from_integer(7);
+    let error = build_plan(&project, candidate).expect_err("asset 1 has no part");
+    assert!(matches!(error, Error::AudioMapping), "{error:?}");
+}
+
+#[test]
+fn two_part_offsets_for_one_asset_are_refused_not_guessed() {
+    let mut project = project_with_pasted_clip();
+    project.media[0].probe.format.duration = Some("10".into());
+    for (id, group_start) in [(1, 0), (2, 30)] {
+        project.groups.push(nle_core::MediaGroup {
+            id,
+            name: format!("CAM {id}"),
+            parts: vec![nle_core::MediaPart {
+                asset: 1,
+                group_start: Seconds::from_integer(group_start),
+                file_start: Seconds::from_integer(0),
+                duration: Seconds::from_integer(10),
+            }],
+        });
+    }
+    project.media.push(Asset {
+        id: 3,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("100".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[audio].segments = vec![Segment::Clip(Clip::new(
+        3,
+        3,
+        Seconds::from_integer(0),
+        Seconds::from_integer(100),
+    ))];
+    let mut candidate = candidate();
+    candidate.start = Seconds::from_integer(5);
+    candidate.end = Seconds::from_integer(7);
+    let error = build_plan(&project, candidate).expect_err("two offsets");
+    assert!(matches!(error, Error::AudioMapping), "{error:?}");
 }

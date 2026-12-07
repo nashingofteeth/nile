@@ -22,9 +22,10 @@ Current architecture:
   separate audio track it pastes only the candidate's show-clock mic window.
   The plan payload (`clip.plan/8`) and delivery report (`clip.report/5`) name
   the aspect and audio parts; one intent carries the 9:16 primary and the
-  source-aspect alternate. A single base clip must cover the candidate for the
-  mapping; a gap or a window across a cut is a typed refusal, not wrong or
-  silent audio.
+  source-aspect alternate. A single base clip normally covers the candidate;
+  a window across a cut maps through the camera/mic session clock when the
+  mic track starts at zero, else it is a typed refusal—not wrong or silent
+  audio.
 - Intents live in `.nile/<stem>/intents/`; approval policy in
   `.nile/<stem>/approval.json`; approve/skip stay human/local and out of MCP.
 - The real-show material is `~/261014_Carnation` (46 min, 8 cams,
