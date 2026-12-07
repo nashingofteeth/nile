@@ -2,7 +2,8 @@
 
 Runtime report artifacts land here through the kit's `ArtifactStore`:
 `intent-<id>.json` for the 9:16 primary and `intent-<id>-16x9.json` for the
-source-aspect alternate. They are evidence for one delivery: aspect,
+source-aspect alternate (an unusual same-aspect pair falls back to
+`intent-<id>-alt.json`). They are evidence for one delivery: aspect,
 candidate, applied intent, render job record and the `annotation.check`
 verdicts.
 

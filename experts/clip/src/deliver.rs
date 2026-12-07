@@ -82,8 +82,8 @@ pub fn apply_approved(context: &mut ExpertContext, intent_id: u64) -> Result<Int
     Ok(context.apply_intent(intent_id)?)
 }
 
-/// Apply an approved intent, export its sequence, check the report, and write
-/// `reports/intent-<id>.json` through the artifact store.
+/// Apply an approved intent, export every aspect, check each report, and write
+/// the per-aspect report paths through the artifact store.
 ///
 /// `output` is relative to the expert workspace (or absolute inside it); an
 /// escaping path is refused before nile is asked to render.
@@ -117,11 +117,6 @@ fn deliver_inner(
     let workspace = context.workspace().to_path_buf();
     let primary_aspect = primary_plan.as_ref().map(|plan| plan.aspect);
     let alternate_aspect = alternate_plan.as_ref().map(|plan| plan.aspect);
-    if render_alternate && alternate_aspect.is_some() && alternate_aspect == primary_aspect {
-        return Err(Error::Invalid(
-            "both plans use the same aspect; their reports would collide".into(),
-        ));
-    }
     let primary_path = match output {
         Some(path) => path,
         None => default_output(intent_id, primary_aspect),
@@ -206,15 +201,16 @@ fn deliver_inner(
     Ok(Deliveries { primary, alternate })
 }
 
-/// Apply and render the primary deliverable only. The alternate is still
-/// created by the same intent apply, but its render is left to `deliver_all`.
+/// Apply and render both aspects, returning the primary for callers that use
+/// the single-deliverable shape. There is no primary-only apply: marking the
+/// intent applied makes the alternate unreachable later.
 pub fn deliver(
     context: &mut ExpertContext,
     intent_id: u64,
     output: Option<PathBuf>,
     timeout: Duration,
 ) -> Result<Delivery, Error> {
-    Ok(deliver_inner(context, intent_id, output, timeout, false)?.primary)
+    Ok(deliver_all(context, intent_id, output, timeout)?.primary)
 }
 
 /// The two deliverables a dual-aspect intent renders; a single-aspect intent

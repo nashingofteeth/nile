@@ -298,3 +298,34 @@ fn combine(primary: BatchOutcome, second: BatchOutcome) -> BatchOutcome {
         warnings,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_primary_playhead_wins_over_the_alternate() {
+        let primary = BatchOutcome {
+            outcome: Outcome {
+                desc: "primary".into(),
+                changed: true,
+                playhead: Some(10),
+            },
+            warnings: Vec::new(),
+        };
+        let alternate = BatchOutcome {
+            outcome: Outcome {
+                desc: "alternate".into(),
+                changed: true,
+                playhead: Some(99),
+            },
+            warnings: Vec::new(),
+        };
+        let combined = combine(primary, alternate);
+        assert_eq!(
+            combined.outcome.playhead,
+            Some(10),
+            "the primary is active, so its frame is the cursor"
+        );
+    }
+}
