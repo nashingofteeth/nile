@@ -687,6 +687,8 @@ def main() -> None:
                 f"meta approved_window {approved[field]}"
             )
     fixture = selection_fixture(reference, asset, program.name, transcript_hash)
+    # Plan the required reference clip, not whichever clip happens to be first.
+    fixture["clips"] = [clip for clip in fixture["clips"] if clip["id"] == clip_id]
     selections = qa / "experts" / "clip" / "selections"
     selections.mkdir(parents=True, exist_ok=True)
     (selections / "reference.json").write_text(
