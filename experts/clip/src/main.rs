@@ -96,12 +96,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::Propose(common) => {
             let options = options(&common)?;
             let mut context = open(&common.session)?;
-            let proposal = clip_expert::propose(&mut context, &options)?;
+            let proposals = clip_expert::propose(&mut context, &options)?;
             println!(
                 "{}",
                 serde_json::to_string_pretty(&serde_json::json!({
-                    "intent": proposal.intent,
-                    "plan": proposal.plan,
+                    "intent": proposals.intent,
+                    "landscape": proposals.landscape,
+                    "portrait": proposals.portrait,
                 }))?
             );
         }
@@ -294,13 +295,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             timeout,
         } => {
             let mut context = open(&session)?;
-            let delivery =
-                clip_expert::deliver(&mut context, intent, output, Duration::from_secs(timeout))?;
+            let deliveries = clip_expert::deliver_all(
+                &mut context,
+                intent,
+                output,
+                Duration::from_secs(timeout),
+            )?;
+            let primary = &deliveries.primary;
+            let alternate = deliveries.alternate.as_ref();
             println!(
                 "{}",
                 serde_json::to_string_pretty(&serde_json::json!({
-                    "artifact": delivery.artifact,
-                    "report": delivery.report,
+                    "primary": {
+                        "artifact": primary.artifact,
+                        "report": primary.report,
+                    },
+                    "alternate": alternate.map(|delivery| serde_json::json!({
+                        "artifact": delivery.artifact,
+                        "report": delivery.report,
+                    })),
                 }))?
             );
         }

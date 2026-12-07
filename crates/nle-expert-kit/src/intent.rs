@@ -26,6 +26,7 @@ pub struct IntentDraft {
     payload: Value,
     actions: Vec<Action>,
     expectations: Vec<IntentExpectation>,
+    alternate: Option<nle_core::IntentWork>,
     artifacts: Vec<ArtifactRef>,
     base_revision: u64,
 }
@@ -43,6 +44,7 @@ impl IntentDraft {
             payload: Value::Null,
             actions: Vec::new(),
             expectations: Vec::new(),
+            alternate: None,
             artifacts: Vec::new(),
             base_revision,
         }
@@ -99,6 +101,13 @@ impl IntentDraft {
         self
     }
 
+    /// Attach a second piece of typed work, applied with this intent under
+    /// the same approval and CAS check.
+    pub fn alternate(mut self, work: nle_core::IntentWork) -> Self {
+        self.alternate = Some(work);
+        self
+    }
+
     /// Append one artifact reference.
     pub fn artifact(mut self, artifact: ArtifactRef) -> Self {
         self.artifacts.push(artifact);
@@ -135,6 +144,7 @@ impl IntentDraft {
             payload: self.payload,
             actions: self.actions,
             expectations: self.expectations,
+            alternate: self.alternate.map(Box::new),
             artifacts: self.artifacts,
             base_revision: self.base_revision,
         }

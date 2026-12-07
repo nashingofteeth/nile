@@ -95,7 +95,7 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         intent.payload["candidate"]["words"][0]["text"],
         Value::String("second".into())
     );
-    assert_eq!(intent.payload["schema"], "clip.plan/7");
+    assert_eq!(intent.payload["schema"], "clip.plan/8");
     let intent_id = intent.id;
     drop(context);
 
@@ -148,7 +148,7 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     let report_file = workspace.join(&delivery.artifact.path);
     let report: Value = serde_json::from_slice(&std::fs::read(&report_file).expect("read report"))
         .expect("parse report");
-    assert_eq!(report["schema"], "clip.report/4");
+    assert_eq!(report["schema"], "clip.report/5");
     assert_eq!(report["intent"], intent_id);
     assert_eq!(report["candidate"]["words"][0]["text"], "second");
     assert_eq!(
@@ -343,7 +343,7 @@ fn the_mic_loop_composes_only_the_candidate_audio() {
     let report_file = context.workspace().join(&delivery.artifact.path);
     let report: Value = serde_json::from_slice(&std::fs::read(&report_file).expect("read report"))
         .expect("parse report");
-    assert_eq!(report["schema"], "clip.report/4");
+    assert_eq!(report["schema"], "clip.report/5");
     assert_eq!(report["audio"]["parts"][0]["timeline_start"], "0/1");
 
     let seconds = nle_core::secs_f64(&expected);
@@ -441,4 +441,116 @@ fn the_fixture_angle_loop_proposes_applies_and_delivers() {
         }),
         "every angle has its own crop"
     );
+}
+
+#[test]
+fn one_intent_proposes_and_delivers_both_aspects() {
+    let show = common::Show::new();
+    let mut context = show.open();
+    show.seed(&mut context);
+    let proposals = propose(&mut context, &SelectOptions::default()).expect("propose");
+    let intent = &proposals.intent;
+    assert_eq!(intent.expectations.len(), 1, "primary work only");
+    let alternate = intent.alternate.as_ref().expect("the 16:9 alternate");
+    assert_eq!(intent.payload["schema"], "clip.plan/8");
+    assert_eq!(intent.payload["aspect"], "9x16");
+    assert_eq!(alternate.payload["schema"], "clip.plan/8");
+    assert_eq!(alternate.payload["aspect"], "16x9");
+    assert!(
+        proposals.portrait.actions.iter().any(|action| matches!(
+            action,
+            Action::AddEffect {
+                effect: Effect::Crop { .. },
+                ..
+            }
+        )),
+        "the portrait plan crops"
+    );
+    assert!(
+        !proposals
+            .landscape
+            .actions
+            .iter()
+            .any(|action| matches!(action, Action::AddEffect { .. })),
+        "the source-aspect plan adds no crop"
+    );
+    assert!(
+        matches!(
+            proposals.landscape.sequence_plan,
+            IntentSequence::Derive {
+                canvas: None,
+                fit: None,
+                ..
+            }
+        ),
+        "landscape inherits the source canvas and fit"
+    );
+    let source_video = context
+        .show()
+        .expect("the source project")
+        .active_sequence()
+        .video
+        .clone();
+    let intent_id = intent.id;
+    drop(context);
+
+    show.approve(intent_id);
+    let mut context = show.open();
+    let deliveries =
+        clip_expert::deliver_all(&mut context, intent_id, None, Duration::from_secs(180))
+            .expect("deliver both aspects");
+    let alternate = deliveries.alternate.as_ref().expect("the 16:9 file");
+    assert_eq!(
+        deliveries.primary.report.aspect,
+        Some(clip_expert::Aspect::Portrait)
+    );
+    assert_eq!(
+        alternate.report.aspect,
+        Some(clip_expert::Aspect::Landscape)
+    );
+    assert_eq!(
+        deliveries
+            .primary
+            .output
+            .file_name()
+            .and_then(|name| name.to_str()),
+        Some(format!("intent-{intent_id}-9x16.mp4").as_str())
+    );
+    assert_eq!(
+        alternate.output.file_name().and_then(|name| name.to_str()),
+        Some(format!("intent-{intent_id}-16x9.mp4").as_str())
+    );
+    assert!(deliveries.primary.output.is_file());
+    assert!(alternate.output.is_file());
+    assert_eq!(
+        deliveries.primary.artifact.path,
+        clip_expert::report_path(intent_id)
+    );
+    assert_eq!(
+        alternate.artifact.path,
+        clip_expert::report_path_for(intent_id, Some(clip_expert::Aspect::Landscape))
+    );
+    assert_eq!(deliveries.primary.checks.summary.fail, 0);
+    assert_eq!(alternate.checks.summary.fail, 0);
+    let listed = clip_expert::deliverables(&mut context, None, false).expect("list deliverables");
+    assert_eq!(listed.clips.len(), 2, "{:?}", listed.clips);
+    assert_eq!(
+        listed
+            .clips
+            .iter()
+            .filter_map(|clip| clip.aspect.as_deref())
+            .collect::<Vec<_>>(),
+        vec!["16x9", "9x16"]
+    );
+
+    let project = context.show().expect("the applied project");
+    let portrait = project
+        .sequence(deliveries.primary.sequence)
+        .expect("the portrait sequence");
+    assert_eq!(portrait.video, Some(CanvasPreset::Portrait9x16.size()));
+    let landscape = project
+        .sequence(alternate.sequence)
+        .expect("the landscape sequence");
+    assert_eq!(landscape.video, source_video);
+    assert_eq!(landscape.fit, Fit::Stretch);
 }

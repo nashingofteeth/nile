@@ -10,17 +10,17 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord, JobState};
-use nle_core::{ArtifactRef, CheckReport, RenderReport};
+use nle_core::{ArtifactRef, CheckReport, Project, RenderReport};
 use nle_expert_kit::ExpertContext;
 use nle_protocol::IntentApplied;
 use serde::{Deserialize, Serialize};
 
 use crate::candidate::{Candidate, CandidateSource};
 use crate::error::Error;
-use crate::plan::{ClipPlan, PLAN_SCHEMA, PlannedAudio, preflight_sequence};
+use crate::plan::{Aspect, ClipPlan, PLAN_SCHEMA, PlannedAudio, preflight_sequence};
 
 /// The report artifact's schema.
-pub const REPORT_SCHEMA: &str = "clip.report/4";
+pub const REPORT_SCHEMA: &str = "clip.report/5";
 
 /// One completed delivery, from applied intent to retained report.
 #[derive(Debug, Clone)]
@@ -59,6 +59,9 @@ pub struct DeliveryReport {
     /// The candidate carried in the intent payload, when it parses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate: Option<Candidate>,
+    /// The deliverable aspect, when the payload is a clip plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aspect: Option<Aspect>,
     /// The audio segment composed under the clip, when the plan recorded one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<PlannedAudio>,
@@ -79,53 +82,205 @@ pub fn apply_approved(context: &mut ExpertContext, intent_id: u64) -> Result<Int
     Ok(context.apply_intent(intent_id)?)
 }
 
-/// Apply an approved intent, export its sequence, check the report, and write
-/// `reports/intent-<id>.json` through the artifact store.
+/// Apply an approved intent, export every aspect, check each report, and write
+/// the per-aspect report paths through the artifact store.
 ///
 /// `output` is relative to the expert workspace (or absolute inside it); an
 /// escaping path is refused before nile is asked to render.
+pub fn deliver_all(
+    context: &mut ExpertContext,
+    intent_id: u64,
+    output: Option<PathBuf>,
+    timeout: Duration,
+) -> Result<Deliveries, Error> {
+    deliver_inner(context, intent_id, output, timeout, true)
+}
+
+fn deliver_inner(
+    context: &mut ExpertContext,
+    intent_id: u64,
+    output: Option<PathBuf>,
+    timeout: Duration,
+    render_alternate: bool,
+) -> Result<Deliveries, Error> {
+    let intent = context.intent(intent_id)?;
+    let primary_plan = plan_from_payload(&intent.payload)?;
+    let alternate_plan = match &intent.alternate {
+        Some(work) => plan_from_payload(&work.payload)?,
+        None => None,
+    };
+    if intent.alternate.is_some() && alternate_plan.is_none() {
+        return Err(Error::Invalid(
+            "the alternate intent work does not carry a clip plan".into(),
+        ));
+    }
+    let workspace = context.workspace().to_path_buf();
+    let primary_aspect = primary_plan.as_ref().map(|plan| plan.aspect);
+    let alternate_aspect = alternate_plan.as_ref().map(|plan| plan.aspect);
+    let primary_path = match output {
+        Some(path) => path,
+        None => default_output(intent_id, primary_aspect),
+    };
+    let primary_output = confine(&workspace, primary_path)?;
+    let alternate_output = if render_alternate {
+        alternate_aspect
+            .map(|aspect| {
+                let path = sibling_output(&primary_output, aspect);
+                confine(&workspace, path)
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    for path in std::iter::once(&primary_output).chain(alternate_output.as_ref()) {
+        if std::fs::symlink_metadata(path).is_ok() {
+            return Err(Error::OutputExists(path.clone()));
+        }
+    }
+
+    let project = context.show()?;
+    preflight_plan(&project, &intent.sequence_plan, intent.sequence)?;
+    if let Some(work) = &intent.alternate {
+        preflight_plan(&project, &work.sequence_plan, work.sequence)?;
+    }
+
+    let applied = apply_approved(context, intent_id)?;
+    let mut ids = applied.sequences.iter().copied();
+    // A plan creates a sequence; an in-place work item names its existing
+    // target. Only the plan-bearing sides advance the created-id iterator.
+    let primary_sequence = if intent.sequence_plan.is_some() {
+        ids.next().unwrap_or(context.sequences()?.active)
+    } else {
+        intent.sequence
+    };
+    let alternate_sequence = if !render_alternate {
+        None
+    } else if let Some(work) = &intent.alternate {
+        if work.sequence_plan.is_some() {
+            ids.next()
+        } else {
+            Some(work.sequence)
+        }
+    } else {
+        None
+    };
+
+    let primary_report = report_path_for(intent_id, primary_aspect);
+    let primary = render_one(
+        context,
+        &applied,
+        primary_sequence,
+        primary_plan.as_ref(),
+        primary_output,
+        primary_report.clone(),
+        timeout,
+    )?;
+    let alternate = match (alternate_plan.as_ref(), alternate_sequence) {
+        (Some(plan), Some(sequence)) if render_alternate => {
+            let mut report = report_path_for(intent_id, alternate_aspect);
+            if report == primary_report {
+                report = format!("reports/intent-{intent_id}-alt.json");
+            }
+            Some(render_one(
+                context,
+                &applied,
+                sequence,
+                Some(plan),
+                alternate_output.expect("an alternate aspect has an output"),
+                report,
+                timeout,
+            )?)
+        }
+        (Some(_), None) if render_alternate => {
+            return Err(Error::Invalid(
+                "the intent did not create its alternate sequence".into(),
+            ));
+        }
+        _ => None,
+    };
+    Ok(Deliveries { primary, alternate })
+}
+
+/// Apply and render both aspects, returning the primary for callers that use
+/// the single-deliverable shape. There is no primary-only apply: marking the
+/// intent applied makes the alternate unreachable later.
 pub fn deliver(
     context: &mut ExpertContext,
     intent_id: u64,
     output: Option<PathBuf>,
     timeout: Duration,
 ) -> Result<Delivery, Error> {
-    // Refuse an escaping output before the intent touches the project: a bad
-    // path must not leave an applied edit behind.
-    let workspace = context.workspace().to_path_buf();
-    let path =
-        output.unwrap_or_else(|| PathBuf::from(format!("deliverables/intent-{intent_id}.mp4")));
-    let output = confine(&workspace, path)?;
-    // Preflight the destination before the intent applies: a render that
-    // would replace an existing (or dangling) deliverable must not leave an
-    // applied edit behind.
-    if std::fs::symlink_metadata(&output).is_ok() {
-        return Err(Error::OutputExists(output));
-    }
+    Ok(deliver_all(context, intent_id, output, timeout)?.primary)
+}
 
-    // An intent's export needs its source sequence's rate: a derive inherits
-    // `fps` from `Derive.from`, and a no-plan intent edits `sequence` in
-    // place. Neither is necessarily the active sequence. Without a rate the
-    // apply would land and the export would fail with "add a clip first";
-    // refuse before the intent touches the project. A derive with an explicit
-    // fps override does not need the source rate.
-    let intent = context.intent(intent_id)?;
-    let project = context.show()?;
-    match &intent.sequence_plan {
+/// The two deliverables a dual-aspect intent renders; a single-aspect intent
+/// has `alternate: None`.
+#[derive(Debug, Clone)]
+pub struct Deliveries {
+    /// The primary (portrait, for the clip expert) deliverable.
+    pub primary: Delivery,
+    /// The alternate (landscape) deliverable.
+    pub alternate: Option<Delivery>,
+}
+
+fn default_output(intent_id: u64, aspect: Option<Aspect>) -> PathBuf {
+    match aspect {
+        Some(aspect) => PathBuf::from(format!(
+            "deliverables/intent-{intent_id}-{}.mp4",
+            aspect.label()
+        )),
+        None => PathBuf::from(format!("deliverables/intent-{intent_id}.mp4")),
+    }
+}
+
+/// A sibling deliverable for the other aspect, used when `--out` names the
+/// primary file: `clip.mp4` -> `clip-16x9.mp4`.
+fn sibling_output(primary: &Path, aspect: Aspect) -> PathBuf {
+    let stem = primary
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "deliverable".into());
+    // The default primary name already carries its own aspect; replace it
+    // rather than stacking a second one.
+    let stem = [Aspect::Portrait, Aspect::Landscape]
+        .into_iter()
+        .find_map(|known| {
+            stem.strip_suffix(&format!("-{}", known.label()))
+                .map(str::to_owned)
+        })
+        .unwrap_or(stem);
+    let candidate = primary.with_file_name(format!("{stem}-{}.mp4", aspect.label()));
+    if candidate == primary {
+        return primary.with_file_name(format!("{stem}-{}-alt.mp4", aspect.label()));
+    }
+    candidate
+}
+
+fn preflight_plan(
+    project: &Project,
+    plan: &Option<nle_core::IntentSequence>,
+    sequence: u32,
+) -> Result<(), Error> {
+    match plan {
         Some(nle_core::IntentSequence::Derive {
             from: _,
             fps: Some(_),
             ..
-        }) => {}
-        Some(nle_core::IntentSequence::Derive { from, .. }) => {
-            preflight_sequence(&project, *from)?;
-        }
-        _ => preflight_sequence(&project, intent.sequence)?,
+        }) => Ok(()),
+        Some(nle_core::IntentSequence::Derive { from, .. }) => preflight_sequence(project, *from),
+        _ => preflight_sequence(project, sequence),
     }
+}
 
-    let applied = apply_approved(context, intent_id)?;
-    let sequences = context.sequences()?;
-    let sequence = sequences.active;
+fn render_one(
+    context: &mut ExpertContext,
+    applied: &IntentApplied,
+    sequence: u32,
+    plan: Option<&ClipPlan>,
+    output: PathBuf,
+    report_path: String,
+    timeout: Duration,
+) -> Result<Delivery, Error> {
     let job = context.submit_job(
         output.clone(),
         sequence,
@@ -151,9 +306,9 @@ pub fn deliver(
         .clone()
         .unwrap_or_else(|| RenderReport::sidecar_path(&job.output));
     let checks = context.annotation_check(render_report, Some(sequence), Vec::new())?;
-    let plan = plan_from_payload(&applied.intent.payload)?;
-    let candidate = plan.as_ref().map(|plan| plan.candidate.clone());
-    let audio = plan.and_then(|plan| plan.audio);
+    let candidate = plan.map(|plan| plan.candidate.clone());
+    let audio = plan.and_then(|plan| plan.audio.clone());
+    let aspect = plan.map(|plan| plan.aspect);
     let method = selection_label(candidate.as_ref());
     let report = DeliveryReport {
         schema: REPORT_SCHEMA.into(),
@@ -163,6 +318,7 @@ pub fn deliver(
         sequence,
         base_revision: applied.intent.base_revision,
         candidate,
+        aspect,
         audio,
         selection: method.into(),
         job: job.clone(),
@@ -173,11 +329,9 @@ pub fn deliver(
     let mut bytes = serde_json::to_vec_pretty(&report)
         .map_err(|error| Error::Invalid(format!("serializing the delivery report: {error}")))?;
     bytes.push(b'\n');
-    let artifact = context
-        .artifacts()
-        .put("report", report_path(intent_id), &bytes)?;
+    let artifact = context.artifacts().put("report", report_path, &bytes)?;
     Ok(Delivery {
-        applied,
+        applied: applied.clone(),
         sequence,
         job,
         checks,
@@ -232,6 +386,17 @@ pub fn wait_for_job(
 /// The workspace-relative report path for an intent.
 pub fn report_path(intent_id: u64) -> String {
     format!("reports/intent-{intent_id}.json")
+}
+
+/// The report path for one aspect. Portrait keeps the established name;
+/// another aspect adds its label so both reports can coexist.
+pub fn report_path_for(intent_id: u64, aspect: Option<Aspect>) -> String {
+    match aspect {
+        Some(aspect) if aspect != Aspect::Portrait => {
+            format!("reports/intent-{intent_id}-{}.json", aspect.label())
+        }
+        _ => report_path(intent_id),
+    }
 }
 
 fn confine(workspace: &Path, path: PathBuf) -> Result<PathBuf, Error> {
@@ -359,6 +524,19 @@ mod tests {
         assert!(
             text.contains("clip.plan/5") && text.contains(PLAN_SCHEMA),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn a_named_output_never_collides_with_its_alternate() {
+        let primary = PathBuf::from("deliverables/take-16x9.mp4");
+        let alternate = sibling_output(&primary, Aspect::Landscape);
+        assert_ne!(alternate, primary);
+        assert!(
+            alternate
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().ends_with("-alt.mp4")),
+            "{alternate:?}"
         );
     }
 

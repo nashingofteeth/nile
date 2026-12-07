@@ -472,9 +472,12 @@ fixture shape or a clipgen `transcript.jsonl` (`--jsonl` + `--asset`).
 
 ## Clip audio
 
-`clipgen plan`/`propose` compile the 9:16 derive from the active sequence:
-paste the candidate, delete the old base span, crop, clear every non-base
-track, and then compose the sound. A clip is the base picture window plus its
+`clipgen plan`/`propose` compile **both** aspects from one candidate: the
+9:16 crop is the primary intent work and the source-aspect deliverable is the
+intent's alternate. One approval/CAS transaction creates both sequences;
+`clipgen deliver` renders both files and reports. Each aspect pastes the
+candidate, deletes the old base span, clears every non-base track, and then
+composes the sound; only the portrait plan adds crop effects. A clip is the base picture window plus its
 mic, not the show's overlays or the whole programme audio, so the derived
 duration is the candidate's. When the source sequence has a separate audio
 track, only the candidate's show-clock window is pasted at timeline zero
@@ -489,8 +492,14 @@ so off-grid rounding in the payload matches the exported sequence. When a
 mic is composed, the derived sequence's audio source is set to `tracks` so
 camera scratch audio is not mixed in; a show without a separate audio track
 inherits `mix` and keeps the embedded-audio path. The
-plan payload (`clip.plan/7`) and delivery report (`clip.report/4`) record the
-track, assets, source/timeline ranges and audio rate.
+plan payload (`clip.plan/8`) and delivery report (`clip.report/5`) record the
+aspect, track, assets, source/timeline ranges and audio rate. Deliverables
+default to `deliverables/intent-<id>-9x16.mp4` and `-16x9.mp4`; the portrait
+report keeps `reports/intent-<id>.json`, the landscape one is
+`reports/intent-<id>-16x9.json`. The intent review surface currently lists
+only the primary plan/actions; approve the brief for both. Undo after a dual
+apply reverses the active (primary) aspect only, so reverse the alternate
+separately.
 
 ## Transcripts and diarization
 

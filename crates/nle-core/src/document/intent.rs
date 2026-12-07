@@ -12,7 +12,7 @@ use crate::AudioSource;
 use crate::action::{Action, Outcome, Register};
 use crate::annotation::AnnotationKind;
 use crate::edit::EditError;
-use crate::intent::{IntentExpectation, IntentSequence};
+use crate::intent::{IntentExpectation, IntentSequence, IntentWork};
 use crate::time::frame_of;
 
 impl Document {
@@ -30,10 +30,56 @@ impl Document {
         from: f64,
         register: &mut Option<Register>,
     ) -> Result<BatchOutcome, EditError> {
+        self.apply_intent_with_alternate(
+            plan,
+            sequence,
+            actions,
+            expectations,
+            None,
+            from,
+            register,
+        )
+    }
+
+    /// Apply an intent plus an optional second piece of work under one
+    /// rollback. The alternate is how a dual-aspect clip gets both sequences
+    /// from one approval/CAS check; each piece still groups its own actions on
+    /// its sequence's undo stack.
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_intent_with_alternate(
+        &mut self,
+        plan: Option<&IntentSequence>,
+        sequence: u32,
+        actions: &[Action],
+        expectations: &[IntentExpectation],
+        alternate: Option<&IntentWork>,
+        from: f64,
+        register: &mut Option<Register>,
+    ) -> Result<BatchOutcome, EditError> {
         let project = self.project.clone();
         let histories = self.histories.clone();
         let saved_register = register.clone();
-        match self.apply_intent_inner(plan, sequence, actions, expectations, from, register) {
+        let primary = self
+            .apply_intent_inner(plan, sequence, actions, expectations, from, register)
+            .and_then(|primary| {
+                let Some(work) = alternate else {
+                    return Ok(primary);
+                };
+                let primary_sequence = self.project.active_id();
+                let second = self.apply_intent_inner(
+                    work.sequence_plan.as_ref(),
+                    work.sequence,
+                    &work.actions,
+                    &work.expectations,
+                    from,
+                    register,
+                )?;
+                // Leave the primary aspect active; the caller still knows the
+                // alternate id (and its report/render targets it explicitly).
+                self.select_sequence(primary_sequence)?;
+                Ok(combine(primary, second))
+            });
+        match primary {
             Ok(outcome) => Ok(outcome),
             Err(error) => {
                 self.project = project;
@@ -56,14 +102,38 @@ impl Document {
         from: f64,
         register: &mut Option<Register>,
     ) -> Result<PreviewOutcome, EditError> {
-        let before = self.project.clone();
-        let mut document = Document::with_histories(before.clone(), self.histories.clone());
-        let mut preview_register = register.clone();
-        let batch = document.apply_intent(
+        self.preview_intent_with_alternate(
             plan,
             sequence,
             actions,
             expectations,
+            None,
+            from,
+            register,
+        )
+    }
+
+    /// Preview the primary work and an optional alternate against a copy.
+    #[allow(clippy::too_many_arguments)]
+    pub fn preview_intent_with_alternate(
+        &mut self,
+        plan: Option<&IntentSequence>,
+        sequence: u32,
+        actions: &[Action],
+        expectations: &[IntentExpectation],
+        alternate: Option<&IntentWork>,
+        from: f64,
+        register: &mut Option<Register>,
+    ) -> Result<PreviewOutcome, EditError> {
+        let before = self.project.clone();
+        let mut document = Document::with_histories(before.clone(), self.histories.clone());
+        let mut preview_register = register.clone();
+        let batch = document.apply_intent_with_alternate(
+            plan,
+            sequence,
+            actions,
+            expectations,
+            alternate,
             from,
             &mut preview_register,
         )?;
@@ -207,5 +277,55 @@ impl Document {
     fn apply_audio_source(&mut self, id: u32, source: AudioSource) -> Result<(), EditError> {
         self.project.set_audio_source(id, source)?;
         Ok(())
+    }
+}
+
+/// Fold a primary and alternate batch into one outcome. The primary stays
+/// active, so its playhead wins; warnings concatenate.
+fn combine(primary: BatchOutcome, second: BatchOutcome) -> BatchOutcome {
+    let mut descs = vec![primary.outcome.desc, second.outcome.desc];
+    descs.retain(|desc| !desc.is_empty());
+    let mut warnings = primary.warnings;
+    warnings.extend(second.warnings);
+    BatchOutcome {
+        outcome: Outcome {
+            desc: descs.join(" · "),
+            changed: primary.outcome.changed || second.outcome.changed,
+            // The primary is active again; an alternate frame belongs to a
+            // different sequence rate and must not become the cursor.
+            playhead: primary.outcome.playhead,
+        },
+        warnings,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_primary_playhead_wins_over_the_alternate() {
+        let primary = BatchOutcome {
+            outcome: Outcome {
+                desc: "primary".into(),
+                changed: true,
+                playhead: Some(10),
+            },
+            warnings: Vec::new(),
+        };
+        let alternate = BatchOutcome {
+            outcome: Outcome {
+                desc: "alternate".into(),
+                changed: true,
+                playhead: Some(99),
+            },
+            warnings: Vec::new(),
+        };
+        let combined = combine(primary, alternate);
+        assert_eq!(
+            combined.outcome.playhead,
+            Some(10),
+            "the primary is active, so its frame is the cursor"
+        );
     }
 }

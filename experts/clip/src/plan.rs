@@ -24,7 +24,53 @@ use crate::subjects::{Seats, Subjects, read_subjects, subjects_from_frames};
 use crate::visual::{PerCam, read_per_cam};
 
 /// The opaque payload schema carried by an intent.
-pub const PLAN_SCHEMA: &str = "clip.plan/7";
+pub const PLAN_SCHEMA: &str = "clip.plan/8";
+
+/// Which deliverable a plan renders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Aspect {
+    /// The source sequence's aspect, uncropped.
+    #[serde(rename = "16x9")]
+    Landscape,
+    /// The 9:16 deliverable, keyed or centre-cropped.
+    #[default]
+    #[serde(rename = "9x16")]
+    Portrait,
+}
+
+impl Aspect {
+    /// The file/label spelling: `16x9` or `9x16`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Landscape => "16x9",
+            Self::Portrait => "9x16",
+        }
+    }
+}
+
+/// A dual-aspect proposal: one landscape and one portrait plan from the same
+/// candidate, crop analysis and angle cut.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlanPair {
+    /// The source-aspect plan.
+    pub landscape: ClipPlan,
+    /// The 9:16 plan.
+    pub portrait: ClipPlan,
+}
+
+/// One dual-aspect intent and the two plans it carries. The portrait plan is
+/// the primary intent work; the landscape plan is the alternate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProposalPair {
+    /// The stored intent (portrait primary, landscape alternate).
+    pub intent: Intent,
+    /// The source-aspect plan.
+    pub landscape: ClipPlan,
+    /// The 9:16 plan.
+    pub portrait: ClipPlan,
+    /// The primary plan (same as `portrait`), for single-aspect callers.
+    pub plan: ClipPlan,
+}
 
 /// A complete, reviewable proposal before it becomes an intent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,6 +83,9 @@ pub struct ClipPlan {
     pub brief: String,
     /// The chosen transcript run.
     pub candidate: Candidate,
+    /// Which deliverable this plan renders.
+    #[serde(default)]
+    pub aspect: Aspect,
     /// The mic segment composed under the clip, when the source sequence has
     /// a separate audio track.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -119,7 +168,7 @@ pub use crate::preflight::{preflight, preflight_sequence};
 /// A mined `selections/selection.json` wins over the deterministic picker: it
 /// is the expert's editorial output, while the picker is the no-model fallback.
 /// `SelectOptions::use_selection` (CLI `--no-selection`) forces the fallback.
-pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<ClipPlan, Error> {
+pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<PlanPair, Error> {
     let project = context.show()?;
     preflight(&project)?;
     let transcripts = context.transcripts()?;
@@ -158,13 +207,31 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Clip
         CropHint { side, seat },
     )?;
     let angles = planned_angles(&project, &candidate, options)?;
-    let mut plan = build_plan_with_angles(&project, candidate, angles, keys)?;
+    // The landscape deliverable never needs the crop, so compute the keys
+    // once and give them only to the portrait plan.
+    let landscape = crate::plan_build::build_plan_with_angles_aspect(
+        &project,
+        candidate.clone(),
+        angles.clone(),
+        Vec::new(),
+        Aspect::Landscape,
+    )?;
+    let mut portrait = crate::plan_build::build_plan_with_angles_aspect(
+        &project,
+        candidate,
+        angles,
+        keys,
+        Aspect::Portrait,
+    )?;
     if let Some(hash) = options.crop_analysis.as_ref() {
-        let crop = crop_provenance(hash, &plan);
-        plan.brief = format!("{} Crop: {}.", plan.brief, crop.basis);
-        plan.crop = Some(crop);
+        let crop = crop_provenance(hash, &portrait);
+        portrait.brief = format!("{} Crop: {}.", portrait.brief, crop.basis);
+        portrait.crop = Some(crop);
     }
-    Ok(plan)
+    Ok(PlanPair {
+        landscape,
+        portrait,
+    })
 }
 
 /// The speaker side for the candidate window and the matching show seat.
@@ -337,7 +404,10 @@ pub(crate) fn plan_judged_angles_with(
 }
 
 /// Read the expert's selection, treating an absent file as "no selection".
-pub use crate::plan_build::{build_plan, build_plan_with_angles, build_plan_with_crop, propose};
+pub use crate::plan_build::{
+    build_plan, build_plan_aspect, build_plan_with_angles, build_plan_with_angles_aspect,
+    build_plan_with_crop, propose,
+};
 
 #[cfg(test)]
 #[path = "plan_tests.rs"]

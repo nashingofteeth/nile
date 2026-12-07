@@ -56,16 +56,21 @@ reference JS. Plans clear every non-base track and compose the candidate's
 show-clock mic window at zero, recorded in the plan payload and delivery
 report; a mic plan also sets the derived sequence to `audio_source=tracks`,
 so camera scratch audio stays out. A show without a separate audio track
-inherits `mix` and keeps the embedded-audio path.
+inherits `mix` and keeps the embedded-audio path. One dual-aspect intent now
+carries the 9:16 primary and the source-aspect alternate; one approval
+applies both and `deliver` renders both files (there is no primary-only
+apply, since the intent is marked applied once).
 **Remaining:** the local Ollama transport; batch `assemble` is
 blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
 vertical reframing is not ported (the crop stays full-height); the media
 probes behind `verify`/`audit` (crop stability, duplicates, pumping,
 rendered-vs-source) stay external; transcribe still needs
 `--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
-needs richer `luma3`/`vivid`/`subject` rows and `--crop-analysis`; real-media
-parity harnesses are opt-in; course `init`/`transcribe` are inputs and
-`--no-steps` is structural (the step pass is `steps-run`).
+needs richer `luma3`/`vivid`/`subject` rows and `--crop-analysis`; the intent
+review panel still shows only the primary plan/actions (the alternate is
+applied but not inspectable there); a dual apply needs one undo per aspect;
+real-media parity harnesses are opt-in; course `init`/`transcribe` are inputs
+and `--no-steps` is structural (the step pass is `steps-run`).
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
 **Clipgen port handoff** is `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing

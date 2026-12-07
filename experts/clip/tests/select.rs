@@ -270,16 +270,16 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
         String::from_utf8_lossy(&plan.stderr)
     );
     let plan: Value = serde_json::from_slice(&plan.stdout).expect("plan json");
-    assert_eq!(plan["candidate"]["start"], "0/1");
-    assert_eq!(plan["candidate"]["end"], "5/1");
-    assert_eq!(plan["candidate"]["rationale"], "the whole take");
+    assert_eq!(plan["portrait"]["candidate"]["start"], "0/1");
+    assert_eq!(plan["portrait"]["candidate"]["end"], "5/1");
+    assert_eq!(plan["portrait"]["candidate"]["rationale"], "the whole take");
     assert!(
-        plan["brief"]
+        plan["portrait"]["brief"]
             .as_str()
             .expect("a brief")
             .contains("mined selection"),
         "the brief names the real provenance: {}",
-        plan["brief"]
+        plan["portrait"]["brief"]
     );
 
     // `--no-selection` restores the deterministic run picker.
@@ -425,18 +425,23 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
         String::from_utf8_lossy(&crop_plan.stderr)
     );
     let crop_plan: Value = serde_json::from_slice(&crop_plan.stdout).expect("crop plan json");
-    assert_eq!(crop_plan["crop"]["analysis"], hash);
-    assert!(crop_plan["crop"]["keys"].as_u64().expect("keys") > 0);
+    assert_eq!(crop_plan["portrait"]["crop"]["analysis"], hash);
     assert!(
-        crop_plan["brief"]
+        crop_plan["portrait"]["crop"]["keys"]
+            .as_u64()
+            .expect("keys")
+            > 0
+    );
+    assert!(
+        crop_plan["portrait"]["brief"]
             .as_str()
             .expect("brief")
             .contains("Crop:"),
         "{}",
-        crop_plan["brief"]
+        crop_plan["portrait"]["brief"]
     );
     assert!(
-        serde_json::to_string(&crop_plan["actions"])
+        serde_json::to_string(&crop_plan["portrait"]["actions"])
             .expect("actions json")
             .contains("\"keys\""),
         "the crop action carries keys"

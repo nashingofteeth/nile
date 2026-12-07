@@ -51,6 +51,7 @@ impl ServeHandler {
         payload: serde_json::Value,
         actions: Vec<nle_core::Action>,
         expectations: Vec<nle_core::IntentExpectation>,
+        alternate: Option<nle_core::IntentWork>,
         artifacts: Vec<nle_core::ArtifactRef>,
         base_revision: u64,
     ) -> Result<Reply, RpcError> {
@@ -76,6 +77,7 @@ impl ServeHandler {
         intent.payload = payload;
         intent.actions = actions;
         intent.expectations = expectations;
+        intent.alternate = alternate;
         intent.artifacts = artifacts;
         let stored = self.intent_store().create(intent).map_err(intent_rpc)?;
         Ok(Reply::Intent(stored))
@@ -163,10 +165,25 @@ impl ServeHandler {
         let current = secs_f64(&before);
         let track = self.active_track();
         let anchor = playhead::edit_anchor(self.session.project(), current, track);
+        let known_sequences: Vec<u32> = self
+            .session
+            .project()
+            .sequences
+            .iter()
+            .map(|sequence| sequence.id)
+            .collect();
         let batch = self
             .session
             .apply_intent_plan(&intent, current)
             .map_err(session_rpc)?;
+        let sequences: Vec<u32> = self
+            .session
+            .project()
+            .sequences
+            .iter()
+            .map(|sequence| sequence.id)
+            .filter(|id| !known_sequences.contains(id))
+            .collect();
         let mut outcome = batch.outcome;
         if !batch.warnings.is_empty() {
             outcome.desc = format!("{} — {}", outcome.desc, batch.warnings.join("; "));
@@ -206,6 +223,7 @@ impl ServeHandler {
         let wire = self.wire_outcome(outcome, revision, playhead);
         Ok(Reply::IntentApply(IntentApplied {
             intent,
+            sequences,
             outcome: wire,
         }))
     }

@@ -401,10 +401,11 @@ pub(crate) enum Command {
         /// The intent id from `clipgen propose`
         #[arg(long)]
         intent: u64,
-        /// Output path relative to the expert workspace
+        /// Primary output path relative to the workspace (the alternate is a
+        /// sibling with its aspect)
         #[arg(long, value_name = "PATH")]
         output: Option<PathBuf>,
-        /// Seconds to wait for the render job
+        /// Seconds to wait for each render job (a dual delivery can wait 2×)
         #[arg(long, default_value_t = 300)]
         timeout: u64,
     },

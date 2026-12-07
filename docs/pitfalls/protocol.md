@@ -275,7 +275,8 @@ for project writes.
 project; `intent.list` filters on the recorded target sequence and both are
 plain reads (no revision bump, save, history entry or event).
 `intent.propose {expert, expert_version, sequence, title, brief?, scope?,
-sequence_plan?, payload?, actions?, expectations?, artifacts?, base_revision}`
+sequence_plan?, payload?, actions?, expectations?, alternate?, artifacts?,
+base_revision}`
 stores a `Proposed` intent. The server constructs
 `Actor::Agent("<expert>/<version>")` from the request — never from a client
 string — and takes `default_required` from `.nile/<stem>/approval.json`.
@@ -293,14 +294,20 @@ expectations on a clone and returns the same `preview` shape as
 `action.preview` (outcome + `diff` + `warnings`); it writes nothing. A plan
 whose action batch cannot simulate refuses with its typed error.
 
-`intent.apply {id, base_revision}` is the only project write. Both the request
+`intent.apply {id, base_revision}` is the only project write. Its reply also
+carries `sequences` (every sequence the apply created, in apply order) so a
+dual-aspect client can render both. A primary without a plan is not in the
+list; it names its existing sequence in `sequence`. Both the request
 token and the intent's own `base_revision` must equal the live revision; either
 mismatch is `-32001` with `{expected, actual}`. The intent must be approved or
 skipped (`may_apply`), then the sequence plan (`create`/`derive`) runs first,
 its new sequence becomes the target, and the actions plus expectations form
-one undo entry on that sequence's stack. Sequence creation itself is not
-undoable anywhere in nile, so one undo reverses the actions and expectations
-while leaving the created sequence. Apply bumps the revision, saves project
+one undo entry on that sequence's stack. An optional `alternate` work item
+(its own plan/actions/expectations/payload) runs after the primary, so a
+dual-aspect intent creates both sequences under one CAS check; the primary is
+selected again afterwards. Sequence creation itself is not undoable anywhere
+in nile, so one undo reverses the active sequence's actions and expectations
+while leaving both created sequences. Apply bumps the revision, saves project
 and history, emits `project.changed` (and `sequence.changed` when a plan ran,
 plus `playhead` when the cursor moved), and only then marks the intent
 `applied` in the store. If that final store write fails, the project is
