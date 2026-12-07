@@ -435,6 +435,9 @@ def selection_meta(clip: dict) -> dict:
         end = float(span.get("end") or 0)
         if end <= start:
             continue
+        end = min(end, float(clip.get("end") or end))
+        if end <= start:
+            continue
         segments.append(
             {
                 "kind": "cam",
