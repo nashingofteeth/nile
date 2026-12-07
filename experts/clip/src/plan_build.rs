@@ -403,6 +403,7 @@ fn candidate_timeline(
 /// contains the window. If the mic track starts at zero on its own clock, the
 /// candidate's source time is the same real-world interval the mic recorded.
 fn session_clock_window(
+    project: &Project,
     audio_track: &nle_core::Track,
     candidate: &Candidate,
 ) -> Result<(Seconds, Seconds, Seconds), Error> {
@@ -412,7 +413,43 @@ fn session_clock_window(
     if mic.asset_in != Seconds::from_integer(0) || mic.speed != Seconds::from_integer(1) {
         return Err(Error::AudioMapping);
     }
-    Ok((candidate.start, candidate.end, Seconds::from_integer(1)))
+    let Some(offset) = camera_part_offset(project, candidate, candidate.start) else {
+        return Err(Error::AudioMapping);
+    };
+    // One asset is one continuous recording: the part's show offset carries
+    // across an on-air gap, so the end needs no separate part lookup.
+    Ok((
+        candidate.start + offset,
+        candidate.end + offset,
+        Seconds::from_integer(1),
+    ))
+}
+
+/// The show-timeline offset of the camera part holding `source` time: a later
+/// ATEM part starts at zero in its own file but sits later in the show.
+fn camera_part_offset(
+    project: &Project,
+    candidate: &Candidate,
+    source: Seconds,
+) -> Option<Seconds> {
+    project
+        .groups
+        .iter()
+        .flat_map(|group| &group.parts)
+        .find(|part| {
+            part.asset == candidate.asset
+                && part.file_start <= source
+                && source < part.file_start + part.duration
+        })
+        .map(|part| part.group_start - part.file_start)
+        .or_else(|| {
+            // A single-camera project with no group is its own part at zero.
+            (!project
+                .groups
+                .iter()
+                .any(|group| group.parts.iter().any(|part| part.asset == candidate.asset)))
+            .then(|| Seconds::from_integer(0))
+        })
 }
 
 /// Clear every follower track and compose the candidate's mic window.
@@ -479,7 +516,7 @@ fn compose_followers(
     let audio_track = &sequence.timeline.tracks[audio_index];
     let (timeline_start, timeline_end, base_speed) = match candidate_timeline(sequence, candidate) {
         Ok(mapped) => mapped,
-        Err(Error::AudioMapping) => session_clock_window(audio_track, candidate)?,
+        Err(Error::AudioMapping) => session_clock_window(project, audio_track, candidate)?,
         Err(error) => return Err(error),
     };
     let fps = simulated.fps.ok_or(Error::NoBaseRate)?;
