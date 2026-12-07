@@ -713,9 +713,10 @@ shared by the TUI and agents — with no clipgen code present.
   (project v24, history v28): `--ease linear|smoothstep` shapes the move
   ending at a key, linear stays byte-identical, and the renderer expands the
   same authored frame lattice. The keyed pass graph
-  maps its source canvas through the sequence fit (`contain`/`cover`), so a
-  keyed crop is letterboxed or centre-cropped exactly like an ordinary clip;
-  `RENDER_VERSION` 8 abandons older proxies. **Audio post** is
+  scales/pads its crop window directly onto the output through the sequence
+  fit (`contain`/`cover`), so a portrait window fills the deliverable instead
+  of being centre-cropped out of a source canvas; `RENDER_VERSION` 9 abandons
+  older proxies. **Audio post** is
   per-sequence
   `AudioSettings` (project v18, history v24): `nile sequence audio --normalize/--fade-in/--fade-out`,
   with TUI and `sequence.audio` parity; one-pass `loudnorm` at -16 LUFS/

@@ -32,10 +32,11 @@ pub use render::{proxy_for, proxy_for_with};
 /// normalize — not only its JSON fields. The hash moves, old renders are
 /// abandoned, and a stale proxy can't be served by the new compiler.
 ///
-/// 7→8: a keyed crop's pass graph now maps the source canvas through the
-/// sequence fit, so the same clip JSON renders differently under
-/// `contain`/`cover`.
-const RENDER_VERSION: u64 = 8;
+/// 7→8: a keyed crop's pass graph started honouring the sequence fit.
+/// 8→9: it now scales/pads the crop window directly onto the output instead
+/// of placing the window on the source canvas, so an off-centre pan no longer
+/// goes black under `cover`.
+const RENDER_VERSION: u64 = 9;
 
 #[derive(Debug, Error)]
 pub enum ProxyError {

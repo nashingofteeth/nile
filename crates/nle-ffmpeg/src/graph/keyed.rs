@@ -1,11 +1,11 @@
-//! Keyed-crop formatting: one or more crop passes, each padded onto the
-//! canvas and overlaid back at its own x/y.
+//! Keyed-crop formatting: one or more crop passes, each window scaled/padded
+//! directly onto the output with the sequence fit.
 //!
-//! The pass plan is nle-core's `crop_passes`, the same one the CV checks
-//! sample, so a head ramp or size step cannot drift between render and
+//! The pass plan is nle-core's `crop_passes`, and `subject-in-frame` samples
+//! the same one, so a head ramp or size step cannot drift between render and
 //! verification. x/y ramps keep fractional pixels and round before crop
 //! truncates; the pass's own size caps its travel so a shrinking next key
-//! cannot slide the window off the canvas.
+//! cannot slide the window off the source frame.
 
 use nle_core::Seconds;
 use nle_core::format_seconds;
@@ -34,11 +34,10 @@ pub(super) fn keyed_crop(clip: &Clip) -> Option<&Effect> {
 ///
 /// A pass keeps the starting key's `w`/`h` while x/y move toward a differently
 /// sized next key, so the raw interpolation can run past `100 - w`/`100 - h`;
-/// the crop filter would clamp its own source rect but `overlay` places the
-/// padded layer at the raw x/y, sliding it off the canvas. Clamp here so the
-/// rendered frame is pinned exactly like the window the model writes back and
-/// the CV checks sample (both run `clamp_crop_window`; a raw `crop_passes`
-/// window is *not* the rendered one).
+/// the crop filter would clamp its own source rect, but the model must agree
+/// with what was rendered. Clamp here so the frame is pinned exactly like the
+/// window the model writes back and `subject-in-frame` samples (both run
+/// `clamp_crop_window`; a raw `crop_passes` window is *not* the rendered one).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn move_expr(
     a: f64,
