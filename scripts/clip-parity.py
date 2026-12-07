@@ -400,13 +400,17 @@ def compare(plan: dict, meta: dict, program_name: str, fps: float) -> list[str]:
     for ref in reference:
         if ref["center"] is None:
             continue
-        middle = (ref["start"] + ref["end"]) / 2
         for span in planned:
             if span["cam"] != ref["cam"] or span["center"] is None:
                 continue
-            if span["start"] <= middle < span["end"]:
-                crop_diffs.append(abs(span["center"] - ref["center"]))
-                break
+            low = max(ref["start"], span["start"])
+            high = min(ref["end"], span["end"])
+            if high <= low:
+                continue
+            # Compare at the middle of the actual camera-matched overlap, not
+            # the reference span's midpoint (which may fall on another camera).
+            middle = (low + high) / 2
+            crop_diffs.append(abs(span["center"] - ref["center"]))
     with_crop = sum(1 for span in reference if span["center"] is not None)
     if with_crop:
         if crop_diffs:
@@ -470,6 +474,28 @@ def selection_meta(clip: dict) -> dict:
 
 def reference_spans(meta: dict) -> list[dict]:
     """The applied reference edit: source in, duration, cam and crop centre."""
+    windows = meta.get("crop_windows") or []
+    if windows:
+        spans = []
+        approved_end = (meta.get("approved_window") or {}).get("end")
+        for window in windows:
+            start = float(window.get("from") or 0)
+            end = float(window.get("to") or 0)
+            if approved_end is not None:
+                end = min(end, float(approved_end))
+            if window.get("cam") is None or end <= start:
+                continue
+            centre = window.get("crop_x")
+            spans.append(
+                {
+                    "cam": int(window["cam"]),
+                    "start": start,
+                    "end": end,
+                    "center": float(centre) if centre is not None else None,
+                }
+            )
+        if spans:
+            return spans
     spans = []
     segments = meta.get("segments") or []
     for segment in segments:
