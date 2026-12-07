@@ -303,6 +303,9 @@ pub fn build_plan_with_angles_aspect(
         });
     }
     let scope = IntentScope { ranges };
+    // The pasted span is clamped to whole frames; the anchor must name the
+    // clip's applied source range or apply refuses an off-grid selection end.
+    let anchor_end = applied_span_end(project, spans[0].asset, spans[0].start, spans[0].end);
     let expectation = IntentExpectation {
         anchor: Anchor::Timeline {
             start: ClipPoint {
@@ -311,7 +314,7 @@ pub fn build_plan_with_angles_aspect(
             },
             end: ClipPoint {
                 clip: clip_id,
-                source: spans[0].end,
+                source: anchor_end,
             },
         },
         expect: Expectation::Cam {
@@ -697,6 +700,22 @@ fn simulated_project(
         document.edit(action, 0.0, &mut register)?;
     }
     Ok(document.project().clone())
+}
+
+/// The source end the pasted clip actually gets after whole-frame clamping.
+/// The expectation anchor must not name a source time the clip no longer
+/// contains (an off-grid selection end did exactly that on the first real
+/// two-person run).
+fn applied_span_end(project: &Project, asset: u32, start: Seconds, end: Seconds) -> Seconds {
+    let Some(media) = project.media.iter().find(|media| media.id == asset) else {
+        return end;
+    };
+    let mut end = media.duration().map_or(end, |duration| end.min(duration));
+    if let Some(fps) = timeline_fps(project, media) {
+        let frames = frame_of(Some(&fps), secs_f64(&(end - start)));
+        end = start + frame_to_seconds_nearest(frames, fps);
+    }
+    end
 }
 
 fn next_id_after_delete(project: &Project, track: usize, existing: usize) -> Result<u32, Error> {
