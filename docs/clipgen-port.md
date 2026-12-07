@@ -57,7 +57,7 @@ Port status:
   (confidence 1.0); the portrait crop pans on the per-turn hold/ramp keys
   (33 keys, with a short interjection returning to the open turn) while the
   16:9 alternate keeps the source, and both renders pass `cam` with AAC mic
-  audio (right at 1.5/6.7/42.9 s, left at 3/20 s).
+  audio (right at 1.5/6.7/42.9 s, left at 0.5/20 s).
 - The interactive reviewer is nile's `:watch` TUI mode, not a clipgen command:
   it lists sequences, plays one in the monitor, and writes ordinary timeline
   annotations for `clipgen feedback`.

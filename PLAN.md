@@ -71,7 +71,7 @@ side unknown, so the crop stays centred); no `~/clip-generator` runtime use.
 a hold key plus a ramp key at each boundary; a short interjection returns to
 the still-open turn), the 16:9 alternate keeps the source, and both renders
 pass the `cam` check with AAC mic audio. Sampled frames keep the right
-speaker at 1.5/6.7/42.9 s and the left at 3/20 s.
+speaker at 1.5/6.7/42.9 s and the left at 0.5/20 s.
 The wide camera is the slate, so the pan is proven on CAM 1 only;
 `subject-in-frame` remains the window-level CV check (cover stays
 unverifiable), and `--angles` still applies the keyed crop to the first span.
