@@ -18,3 +18,6 @@ soundfile>=0.12.0
 #   pip install git+https://github.com/huggingface/transformers.git
 transformers>=5.18
 torch>=2.4
+# transformers' diarization audio loader (`load_audio`) needs soxr (and
+# soundfile above); without it `nile transcribe --diarize` fails after ASR.
+soxr>=0.5

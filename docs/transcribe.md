@@ -104,6 +104,8 @@ staging directories left by a killed run. `analysis/` is never swept.
   refusal before any child process;
 - no probed asset duration: refused, because words cannot be validated;
 - missing Python or a bad interpreter: "install Python 3 or set NILE_PYTHON";
+- `transformers`' diarization loader needs `soundfile` and `soxr`; both are in
+  `python/ml/requirements.txt`;
 - sidecar nonzero exit: names the install command and the model; Python's own
   message/traceback is on stderr;
 - missing sidecar script: names `NILE_TRANSCRIBE`/`NILE_DIARIZE` and the

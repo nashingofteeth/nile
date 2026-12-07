@@ -33,7 +33,8 @@ python3 -m venv .venv
 python -m pip install -r python/ml/requirements.txt
 ```
 
-If the released `transformers` does not yet know the
+`soxr` is required by `transformers`' audio loader for diarization; it is in
+`requirements.txt`. If the released `transformers` does not yet know the
 `nemotron3_diarization` architecture, install it from source:
 
 ```sh
