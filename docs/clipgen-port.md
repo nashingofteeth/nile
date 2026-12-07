@@ -46,6 +46,9 @@ Port status:
   checked-in fixtures captured from the verified reference runs; normal runs
   do not execute the reference JS. Reference paths are explicit (no home
   default); regeneration is in `scripts/fixtures/README.md`.
+- Real Berry acceptance (2026-12-06): CAM 1/MIC 1 transcribed and diarized
+  (`t1-7574e0755e83f0fd`), one 52.458 s clip mined, both aspects rendered and
+  checked. The run used only nile/clipgen; the old checkout stayed untouched.
 - The interactive reviewer is nile's `:watch` TUI mode, not a clipgen command:
   it lists sequences, plays one in the monitor, and writes ordinary timeline
   annotations for `clipgen feedback`.
@@ -66,7 +69,7 @@ Port status:
   harnesses are opt-in; course `init`/`transcribe` are workspace inputs and
   `--no-steps` is structural (`steps-run`).
 
-Baseline: `main` at `8bc473a` (clip audio, CV, transcribe, audio source and dual aspect) — project
+Baseline: `main` at `8ce864d` (Berry run + cut-crossing audio) — project
 **24** / history **28**, protocol **5**, render report **2**, analysis sidecar
 **4**, product **2**, job **1**. Clipgen reference is `e590b41`; the local
 checkout is `212d1c6`, and `clipgen/edl.js` is unchanged between them. The
