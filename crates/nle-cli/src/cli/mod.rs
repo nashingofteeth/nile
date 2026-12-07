@@ -422,8 +422,11 @@ pub(crate) enum Cmd {
     /// Write numbered PPM stills plus a JSON manifest for one source window
     Frames {
         /// Asset id (from `nile media ls`)
-        #[arg(long)]
-        asset: u32,
+        #[arg(long, required_unless_present = "file", conflicts_with = "file")]
+        asset: Option<u32>,
+        /// Sample a file directly (a rendered clip, not a pooled asset)
+        #[arg(long, value_name = "FILE", required_unless_present = "asset")]
+        file: Option<PathBuf>,
         /// Source start (seconds or timecode; default 0)
         #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
         start: Option<String>,

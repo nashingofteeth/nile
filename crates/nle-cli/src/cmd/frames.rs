@@ -41,7 +41,8 @@ pub(crate) const MAX_EVIDENCE_BYTES: u64 =
 
 /// `nile frames --asset N …` arguments, already parsed by clap.
 pub(crate) struct FramesArgs<'a> {
-    pub(crate) asset: u32,
+    pub(crate) asset: Option<u32>,
+    pub(crate) file: Option<&'a Path>,
     pub(crate) start: Option<&'a str>,
     pub(crate) duration: Option<&'a str>,
     pub(crate) fps: Option<&'a str>,
@@ -54,10 +55,16 @@ pub(crate) struct FramesArgs<'a> {
 /// Write one source window's stills and manifest; print the manifest path.
 pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()> {
     let project = Project::load(project_path)?;
-    let media = project
-        .asset(args.asset)
-        .with_context(|| format!("asset #{} is not in the media pool", args.asset))?;
-    let source = analysis::AnalysisSource::from_asset(media, project.fps);
+    let source = match (args.asset, args.file) {
+        (Some(id), None) => {
+            let media = project
+                .asset(id)
+                .with_context(|| format!("asset #{id} is not in the media pool"))?;
+            analysis::AnalysisSource::from_asset(media, project.fps)
+        }
+        (None, Some(path)) => analysis::AnalysisSource::from_file(path, project.fps)?,
+        _ => bail!("pass exactly one of --asset or --file"),
+    };
     let spec = analysis::frame_spec(
         &source,
         parse_opt_time(args.start, "--start")?,
@@ -71,7 +78,7 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
     let cache = SampleCache::new(analysis::sample_cache_dir(project_path));
     let (sample, entry) = cache
         .frames_entry(&spec)
-        .with_context(|| format!("sampling asset #{}", args.asset))?;
+        .with_context(|| format!("sampling {}", source.path.display()))?;
     let meta: SampleMeta = serde_json::from_slice(
         &fs::read(entry.meta_path())
             .with_context(|| format!("reading {}", entry.meta_path().display()))?,

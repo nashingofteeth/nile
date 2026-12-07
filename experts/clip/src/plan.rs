@@ -200,9 +200,17 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     let spliced = !candidate.moments.is_empty();
     let angles = if spliced {
         if options.angles {
-            // The judge models one moment's sheet; a composite follows the
-            // imported program's cuts inside each moment instead.
-            crate::angles::program_angles(&project, &candidate)
+            if options.judge.is_some() && options.moment_judges.is_empty() {
+                return Err(Error::Invalid(
+                    "a composite needs one --judge-sheet per moment; pass one sheet per moment or omit it to follow the program cuts".into(),
+                ));
+            }
+            let judged = planned_angles(&project, &candidate, options)?;
+            if judged.is_empty() {
+                crate::angles::program_angles(&project, &candidate)
+            } else {
+                judged
+            }
         } else {
             Vec::new()
         }
@@ -508,10 +516,43 @@ pub(crate) fn planned_angles(
     if !options.angles {
         return Ok(Vec::new());
     }
-    // Composite candidates splice their own moments; the angle judge models
-    // the envelope, so it is only used for a single-span pick.
-    if !candidate.moments.is_empty() {
-        return Ok(Vec::new());
+    // Composite candidates judge each moment against its own sheet; with no
+    // per-moment judges the planner falls back to the imported program cuts.
+    if candidate.moments.len() > 1 {
+        if options.moment_judges.is_empty() {
+            return Ok(Vec::new());
+        }
+        if options.moment_judges.len() != candidate.moments.len() {
+            return Err(Error::Invalid(format!(
+                "a composite needs one --judge-sheet per moment ({}), got {}; omit --judge-sheet to follow the program cuts",
+                candidate.moments.len(),
+                options.moment_judges.len()
+            )));
+        }
+        let mut out = Vec::new();
+        for (index, moment) in candidate.moments.iter().enumerate() {
+            let mut span_candidate = candidate.clone();
+            span_candidate.moments.clear();
+            span_candidate.start = moment.start;
+            span_candidate.end = moment.end;
+            span_candidate.words = candidate
+                .words
+                .iter()
+                .filter(|word| word.end > moment.start && word.start < moment.end)
+                .cloned()
+                .collect();
+            let mut span_options = options.clone();
+            span_options.moment_judges.clear();
+            span_options.judge = Some(options.moment_judges[index].clone());
+            let judged = planned_angles(project, &span_candidate, &span_options)?;
+            if judged.is_empty() {
+                // One unjudgeable moment falls back to the programme for the
+                // whole composite rather than shipping a half-cut clip.
+                return Ok(Vec::new());
+            }
+            out.extend(judged);
+        }
+        return Ok(out);
     }
     let per_cam = match &options.per_cam {
         Some(path) => read_per_cam(path)?,

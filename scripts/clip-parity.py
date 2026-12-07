@@ -508,6 +508,10 @@ def main() -> None:
             ]
         ).stdout
     )
+    # `plan` prints a dual-aspect pair; the reference comparison is the
+    # 9:16 (portrait) plan, which carries the candidate and source scope.
+    if "candidate" not in plan:
+        plan = plan.get("portrait") or plan.get("landscape") or plan
     notes = compare(plan, meta, program.name, fps)
     for note in notes:
         print(f"clip-parity: {note}", file=sys.stderr)

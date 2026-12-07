@@ -957,4 +957,72 @@ mod tests {
             "{prompt}"
         );
     }
+    #[cfg(unix)]
+    #[test]
+    fn a_composite_judges_each_moment_with_its_own_sheet() {
+        let first = tempfile::tempdir().expect("first dir");
+        let second = tempfile::tempdir().expect("second dir");
+        let options = SelectOptions {
+            angles: true,
+            moment_judges: vec![
+                fake_judge(
+                    first.path(),
+                    r#"{"best_cam":null,"spans":[{"start":0,"end":5,"cam":3}]}"#,
+                ),
+                fake_judge(second.path(), r#"{"best_cam":1}"#),
+            ],
+            ..SelectOptions::default()
+        };
+        let mut candidate = candidate();
+        candidate.start = Seconds::from_integer(10);
+        candidate.end = Seconds::from_integer(25);
+        candidate.moments = vec![
+            crate::candidate::CandidateMoment {
+                start: Seconds::from_integer(10),
+                end: Seconds::from_integer(15),
+            },
+            crate::candidate::CandidateMoment {
+                start: Seconds::from_integer(20),
+                end: Seconds::from_integer(25),
+            },
+        ];
+        let spans = crate::plan::planned_angles(&project(), &candidate, &options).expect("plan");
+        assert_eq!(spans.len(), 2, "{spans:?}");
+        assert_eq!(
+            (spans[0].asset, spans[0].start, spans[0].end),
+            (3, Seconds::from_integer(10), Seconds::from_integer(15))
+        );
+        assert_eq!(
+            (spans[1].asset, spans[1].start, spans[1].end),
+            (1, Seconds::from_integer(20), Seconds::from_integer(25))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_composite_with_the_wrong_number_of_sheets_is_refused() {
+        let dir = tempfile::tempdir().expect("dir");
+        let options = SelectOptions {
+            angles: true,
+            moment_judges: vec![fake_judge(dir.path(), r#"{"best_cam":1}"#)],
+            ..SelectOptions::default()
+        };
+        let mut candidate = candidate();
+        candidate.moments = vec![
+            crate::candidate::CandidateMoment {
+                start: Seconds::from_integer(10),
+                end: Seconds::from_integer(15),
+            },
+            crate::candidate::CandidateMoment {
+                start: Seconds::from_integer(20),
+                end: Seconds::from_integer(25),
+            },
+        ];
+        let error = crate::plan::planned_angles(&project(), &candidate, &options)
+            .expect_err("one sheet cannot judge two moments");
+        assert!(
+            error.to_string().contains("one --judge-sheet per moment"),
+            "{error}"
+        );
+    }
 }

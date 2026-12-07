@@ -244,9 +244,11 @@ picker only when no selection exists or `--no-selection` is passed.
   offset pins the eligible cameras (off-air parts are extrapolated from their
   own offset); a group-less EDL/OTIO project falls back to every pooled camera
   that covers the window. Each span stays inside its asset. A **composite**
-  does not alternate by hold: each moment is walked over the imported program
-  and keeps the camera that was live, with a program gap filled by the mined
-  camera. The plan clears the program first, pastes the spans in order and
+  does not alternate by hold: with one `--judge-sheet` per moment the live
+  judge picks each moment's spans; without per-moment sheets each moment is
+  walked over the imported program and keeps the camera that was live, with a
+  program gap filled by the mined camera. The plan clears the program first,
+  pastes the spans in order and
   records them in `angles`; fewer than two usable cameras keeps the single
   angle. This is the deterministic cut slice; visual angle quality is not
   ported yet.
@@ -308,12 +310,15 @@ picker only when no selection exists or `--no-selection` is passed.
   sample), either from the project's `CAM n` groups or explicit `--cam` rows. The clip expert
   never spawns ffmpeg; this is the image `--judge-sheet` consumes.
 
-- `clipgen plan --angles --judge-sheet IMAGE [--judge-cams C1,C2,...]
-  [--per-cam FILE] [--frames FILE] [--work-cams C1,C2] [--face-cam N]
-  [--judge-model M] [--judge-bin PATH] [--judge-agent A]
-  [--judge-timeout SECS] [--directives FILE]` sends that
+- `clipgen plan --angles --judge-sheet IMAGE [--judge-sheet IMAGE ...]
+  [--judge-cams C1,C2,...] [--per-cam FILE] [--frames FILE]
+  [--work-cams C1,C2] [--face-cam N] [--judge-model M] [--judge-bin PATH]
+  [--judge-agent A] [--judge-timeout SECS] [--directives FILE]` sends that
   prepared contact sheet to `opencode run` and plans the reply exactly like a
-  fixture. With `--per-cam`, the sheet needs one row per scored usable camera;
+  fixture. Repeat `--judge-sheet` once per composite moment (order matters);
+  a count mismatch is refused, and a single-span pick takes one sheet. Without
+  sheets a composite follows the imported program cuts. With `--per-cam`, the
+  sheet needs one row per scored usable camera;
   without it, one row per `CAM n` group. Columns must be evenly spaced from the
   candidate start. `--judge-cams` narrows the judged rows to those cameras:
   the prompt names only them and a reply naming any other camera is dropped,
@@ -419,15 +424,19 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   applies against its own base revision, so delivering one makes the remaining
   approved intents stale; re-propose and re-approve each next clip.
 
-- `clipgen audit --plan FILE [--words FILE] [--subjects FILE] [--face-cam N]`
+- `clipgen audit --plan FILE [--words FILE] [--subjects FILE] [--face-cam N]
+  [--rendered FILE [--source FILE --source-start T] [--probe-fps R]
+  [--project FILE] [--nile BIN]]`
   audits one plan: entry/exit lead/tail, words clipped at the window edges and
   sentence-onset checks (needs `--words`), crop windows spanning an angle cut
   or a sliver, scaled windows, and CAM1 windows that miss every seat from
   `--subjects`. Camera checks need `CAM n` in the asset names; each pasted
   angle's static or keyed window is audited inside its own span. It prints
-  `findings`, `entry_exit`, `crop_windows` and `checked`. Duplicate-frame,
-  pumping and rendered-vs-source probes need media sampling and stay
-  external.
+  `findings`, `entry_exit`, `crop_windows` and `checked`. With `--rendered`,
+  `nile frames --file` samples the export and the audit adds a `media` object:
+  duplicate-frame runs, pumping measured **inside each shot** (cut points come
+  from the plan's video pastes), and, when `--source`/`--source-start` are
+  given, the mean absolute luma difference against the source window.
 - `clipgen deliverables [--out PATH] [--prune]` reads `reports/intent-*.json`
   and lists each recorded output (exists/bytes). `--out` collects the existing
   renders as `intent-N.mp4` in a workspace-relative folder (hard link, else

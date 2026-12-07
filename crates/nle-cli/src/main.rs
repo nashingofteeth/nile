@@ -297,6 +297,7 @@ fn main() -> Result<()> {
         Cmd::Intent { action } => return cmd::intent::cmd_intent(&project, action),
         Cmd::Frames {
             asset,
+            file,
             start,
             duration,
             fps,
@@ -309,6 +310,7 @@ fn main() -> Result<()> {
                 &project,
                 cmd::frames::FramesArgs {
                     asset: *asset,
+                    file: file.as_deref(),
                     start: start.as_deref(),
                     duration: duration.as_deref(),
                     fps: fps.as_deref(),

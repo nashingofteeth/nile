@@ -29,6 +29,7 @@ mod feedback;
 mod frames;
 mod judge;
 mod judge_live;
+pub mod media;
 mod miner;
 mod pins;
 mod pins_apply;

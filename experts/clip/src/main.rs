@@ -449,17 +449,30 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     options.angles = common.angles;
     options.angle_hold = time(&common.angle_hold)?;
     options.angle_fixture = common.angle_fixture.clone();
-    if let Some(sheet) = &common.judge_sheet {
-        options.judge = Some(JudgeOptions {
-            // The child runs in the project directory, so resolve these against
-            // the caller's cwd before the cwd changes under them.
-            sheet: absolute_sheet(sheet)?,
-            model: common.judge_model.clone(),
-            bin: judge_program(&common.judge_bin)?,
-            agent: common.judge_agent.clone(),
-            dir: common.session.project.clone(),
-            timeout: Duration::from_secs(common.judge_timeout),
-        });
+    if !common.judge_sheet.is_empty() {
+        let build =
+            |sheet: &std::path::PathBuf| -> Result<JudgeOptions, Box<dyn std::error::Error>> {
+                Ok(JudgeOptions {
+                    // The child runs in the project directory, so resolve these
+                    // against the caller's cwd before the cwd changes under them.
+                    sheet: absolute_sheet(sheet)?,
+                    model: common.judge_model.clone(),
+                    bin: judge_program(&common.judge_bin)?,
+                    agent: common.judge_agent.clone(),
+                    dir: common.session.project.clone(),
+                    timeout: Duration::from_secs(common.judge_timeout),
+                })
+            };
+        let judges = common
+            .judge_sheet
+            .iter()
+            .map(build)
+            .collect::<Result<Vec<_>, _>>()?;
+        if judges.len() == 1 {
+            options.judge = judges.into_iter().next();
+        } else {
+            options.moment_judges = judges;
+        }
     }
     options.directives = load_directives(
         directives_path(&common.session, common.directives.as_deref())?.as_deref(),
@@ -471,7 +484,7 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     if (common.per_cam.is_some()
         || (common.frames.is_some() && common.turns.is_none() && !common.crop_motion))
         && common.angle_fixture.is_none()
-        && common.judge_sheet.is_none()
+        && common.judge_sheet.is_empty()
     {
         return Err(clip_expert::Error::Invalid(
             "--per-cam/--frames need --angle-fixture or --judge-sheet (or --frames with --turns)"

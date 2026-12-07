@@ -52,6 +52,18 @@ pub(crate) struct AnalysisSource {
 }
 
 impl AnalysisSource {
+    /// Probe an arbitrary file (a rendered clip, not a pooled asset).
+    pub(crate) fn from_file(path: &Path, project_fps: Option<Seconds>) -> Result<Self> {
+        let probe = nle_ffmpeg::probe::probe(path)
+            .with_context(|| format!("probing {}", path.display()))?;
+        let asset = Asset {
+            id: 0,
+            path: path.to_path_buf(),
+            probe,
+        };
+        Ok(Self::from_asset(&asset, project_fps))
+    }
+
     /// Snapshot one asset's probe for a run. `project_fps` is the sequence's
     /// fallback when the media probe does not report a rate.
     pub(crate) fn from_asset(asset: &Asset, project_fps: Option<Seconds>) -> Self {

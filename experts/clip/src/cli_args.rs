@@ -171,6 +171,24 @@ pub(crate) struct AuditCommand {
     /// Face camera for the seat check
     #[arg(long, default_value_t = 1)]
     pub(crate) face_cam: u32,
+    /// Rendered clip to probe (duplicate frames, pumping, source diff)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) rendered: Option<PathBuf>,
+    /// Source file compared against the rendered clip
+    #[arg(long, value_name = "FILE")]
+    pub(crate) source: Option<PathBuf>,
+    /// Source time matching the rendered clip's first frame
+    #[arg(long, value_name = "TIME")]
+    pub(crate) source_start: Option<String>,
+    /// Project passed to `nile frames --file`
+    #[arg(long, value_name = "FILE", default_value = "nile.json")]
+    pub(crate) project: PathBuf,
+    /// `nile` binary used for sampling
+    #[arg(long, value_name = "PATH", default_value = "nile")]
+    pub(crate) nile: PathBuf,
+    /// Sampling rate for the media probes
+    #[arg(long, default_value_t = 4.0)]
+    pub(crate) probe_fps: f64,
 }
 
 #[derive(clap::Args)]
@@ -264,14 +282,15 @@ pub(crate) struct Common {
     /// Camera pins, avoid notes, window trims, cut-offs, crop nudges and anchors (`corrections.json`)
     #[arg(long, value_name = "FILE")]
     pub(crate) corrections: Option<PathBuf>,
-    /// Prepared contact-sheet image for a live `opencode` judge
+    /// Prepared contact sheet for a live `opencode` judge; repeat once per
+    /// composite moment (or once for a single-span pick)
     #[arg(
         long,
         value_name = "FILE",
         requires = "angles",
         conflicts_with = "angle_fixture"
     )]
-    pub(crate) judge_sheet: Option<PathBuf>,
+    pub(crate) judge_sheet: Vec<PathBuf>,
     /// Binary for the live judge (`opencode` by default)
     #[arg(long, value_name = "PATH", default_value = "opencode")]
     pub(crate) judge_bin: PathBuf,

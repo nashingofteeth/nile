@@ -173,6 +173,8 @@ pub struct SelectOptions {
     pub angle_fixture: Option<std::path::PathBuf>,
     /// Live judge (contact sheet + `opencode`) for `--angles`.
     pub judge: Option<JudgeOptions>,
+    /// One judge per composite moment, in order; empty uses the program cuts.
+    pub moment_judges: Vec<JudgeOptions>,
     /// Active human directives, appended to the live judge prompt.
     pub directives: Vec<String>,
     /// Hard camera pins/avoid notes from feedback.
@@ -209,6 +211,7 @@ impl Default for SelectOptions {
             angle_hold: Seconds::from_integer(8),
             angle_fixture: None,
             judge: None,
+            moment_judges: Vec::new(),
             directives: Vec::new(),
             corrections: None,
             per_cam: None,
