@@ -260,20 +260,54 @@ pub(crate) fn session_part<'a>(
     None
 }
 
-/// The show-timeline offset (`group_start - file_start`) shared by an asset's
-/// parts, or `None` when the parts disagree.
+/// The show-timeline offset (`show - file`) for a candidate's asset, or
+/// `None` when it cannot be mapped.
 ///
 /// One asset is one continuous recording: a later ATEM part starts at zero in
 /// its own file but sits later in the show, so every part must agree. A
 /// candidate may also sit in an off-air gap with no containing part, which is
 /// why the offset comes from the asset's parts rather than [`session_part`].
-/// Group-less EDL/OTIO projects start at show zero.
-pub(crate) fn show_offset(project: &Project, asset: u32) -> Option<Seconds> {
-    if project.groups.is_empty() {
-        return Some(Seconds::from_integer(0));
+/// A group-less EDL/OTIO program has no parts: the base clip's origin
+/// (`clip_start - asset_in`) is the session offset, exactly as
+/// [`plan_angles`] models it.
+pub(crate) fn show_offset(project: &Project, candidate: &Candidate) -> Option<Seconds> {
+    if !project.groups.is_empty() {
+        return match asset_part_offsets(project, candidate.asset).as_slice() {
+            [offset] => Some(*offset),
+            _ => None,
+        };
     }
-    match asset_part_offsets(project, asset).as_slice() {
-        [offset] => Some(*offset),
+    base_origin(project)
+}
+
+/// The session offset (`clip_start - asset_in`) shared by a group-less
+/// program's base clips, or `None` when they disagree.
+///
+/// The program timeline is the show clock; every camera in one session maps
+/// with the same origin, so all base clips must agree. A candidate need not
+/// lie inside a base clip (an edited base can cut away from it), but an empty
+/// or reordered base track cannot be mapped safely.
+fn base_origin(project: &Project) -> Option<Seconds> {
+    let track = project
+        .timeline
+        .tracks
+        .iter()
+        .find(|track| track.kind == TrackKind::Video)?;
+    let mut at = Seconds::from_integer(0);
+    let mut origins: Vec<Seconds> = Vec::new();
+    for segment in &track.segments {
+        if let Segment::Clip(clip) = segment {
+            if clip.speed == Seconds::from_integer(1) {
+                let origin = at - clip.asset_in;
+                if !origins.contains(&origin) {
+                    origins.push(origin);
+                }
+            }
+            at += segment.duration();
+        }
+    }
+    match origins.as_slice() {
+        [origin] => Some(*origin),
         _ => None,
     }
 }

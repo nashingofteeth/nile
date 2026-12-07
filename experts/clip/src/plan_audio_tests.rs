@@ -646,3 +646,53 @@ fn an_off_air_window_uses_the_asset_shared_offset() {
     assert_eq!(part.source_start, Seconds::from_integer(35));
     assert_eq!(part.source_end, Seconds::from_integer(37));
 }
+
+#[test]
+fn a_group_less_trimmed_base_uses_the_clip_origin_for_the_mic_clock() {
+    let mut project = project_with_pasted_clip();
+    project.media[0].probe.format.duration = Some("10".into());
+    let Segment::Clip(base) = &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
+    else {
+        panic!("the base is a clip");
+    };
+    // The camera file starts at 2 s but sits at show zero: source 5–7 is
+    // 3–5 on the mic's zero-based show clock.
+    base.asset_in = Seconds::from_integer(2);
+    base.asset_out = Seconds::from_integer(10);
+    project.media.push(Asset {
+        id: 2,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("10".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[audio].segments = vec![Segment::Clip(Clip::new(
+        2,
+        2,
+        Seconds::from_integer(0),
+        Seconds::from_integer(10),
+    ))];
+    let mut inside = candidate();
+    inside.start = Seconds::from_integer(5);
+    inside.end = Seconds::from_integer(7);
+    let plan = build_plan(&project, inside).expect("the base origin maps the mic clock");
+    let part = &plan.audio.as_ref().expect("audio").parts[0];
+    assert_eq!(part.source_start, Seconds::from_integer(3));
+    assert_eq!(part.source_end, Seconds::from_integer(5));
+    assert_eq!(part.timeline_start, Seconds::from_integer(0));
+    assert_eq!(part.timeline_end, Seconds::from_integer(2));
+}

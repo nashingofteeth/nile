@@ -420,7 +420,7 @@ fn session_clock_window(
     // One asset is one continuous recording, so every part of it must agree
     // on the show offset; a candidate may sit in an off-air gap and the
     // shared offset still maps its source clock.
-    let offset = crate::angles::show_offset(project, candidate.asset).ok_or(Error::AudioMapping)?;
+    let offset = crate::angles::show_offset(project, candidate).ok_or(Error::AudioMapping)?;
     Ok((
         candidate.start + offset,
         candidate.end + offset,

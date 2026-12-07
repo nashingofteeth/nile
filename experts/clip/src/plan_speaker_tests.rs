@@ -258,3 +258,91 @@ fn a_shared_start_picks_the_longer_turn() {
         "the longer shared-start turn owns the first frame"
     );
 }
+
+#[test]
+fn a_short_interjection_returns_to_the_open_turn() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (frames, _) = write_inputs(dir.path());
+    let turns = dir.path().join("turns-interjection.jsonl");
+    std::fs::write(
+        &turns,
+        "{\"start\":10,\"end\":13,\"speaker\":\"speaker_a\"}\n\
+         {\"start\":10.5,\"end\":11,\"speaker\":\"speaker_b\"}\n",
+    )
+    .expect("turns");
+    let options = SelectOptions {
+        frames: Some(frames),
+        turns: Some(turns),
+        speaker_pins: crate::speakers::parse_pins(&[
+            "speaker_a=right".into(),
+            "speaker_b=left".into(),
+        ])
+        .expect("pins"),
+        ..SelectOptions::default()
+    };
+    let mut over_three = candidate(2, "cam2.mp4");
+    over_three.end = Seconds::from_integer(13);
+    let hint = planned_speaker_crop(&project(), &over_three, &options).expect("crop");
+    assert_eq!(
+        hint.timeline,
+        vec![
+            (Seconds::from_integer(0), 0.55),
+            (Seconds::new(1, 4), 0.55),
+            (Seconds::new(1, 2), 0.2),
+            (Seconds::new(3, 4), 0.2),
+            (Seconds::from_integer(1), 0.55),
+        ],
+        "the left interjection ends at 1 s and the window returns to the open right turn"
+    );
+}
+
+#[test]
+fn an_unpinned_side_map_reads_the_shifted_clock() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames-clock.json");
+    let mut rows = Vec::new();
+    for t in 10..=20 {
+        // The left mouth is open in file 10–15, the right in 15–20.
+        let (left, right) = if t < 15 { (0.30, 0.01) } else { (0.01, 0.30) };
+        rows.push(format!(
+            r#"{{"cam":2,"t":{t},"faces":[{{"x":0.2,"mar":{left}}},{{"x":0.55,"mar":{right}}}]}}"#
+        ));
+    }
+    std::fs::write(&frames, format!(r#"{{"frames":[{}]}}"#, rows.join(","))).expect("frames");
+    let turns = dir.path().join("turns-clock.jsonl");
+    std::fs::write(
+        &turns,
+        "{\"start\":40,\"end\":45,\"speaker\":\"speaker_a\"}\n\
+         {\"start\":45,\"end\":50,\"speaker\":\"speaker_b\"}\n",
+    )
+    .expect("turns");
+    let mut project = project();
+    // CAM 2's part starts at show 30 s but at zero in its own file; the
+    // frames are on the file clock, the turns on the show clock.
+    project.groups[1].parts[0].group_start = Seconds::from_integer(30);
+    let options = SelectOptions {
+        frames: Some(frames),
+        turns: Some(turns),
+        ..SelectOptions::default()
+    };
+    let hint = planned_speaker_crop(&project, &candidate(2, "cam2.mp4"), &options).expect("crop");
+    assert_eq!(
+        hint.side,
+        Some(Side::Left),
+        "the open left mouth in file 10–15 is speaker_a"
+    );
+    let rounded: Vec<(Seconds, f64)> = hint
+        .timeline
+        .iter()
+        .map(|(at, seat)| (*at, (seat * 1000.0).round() / 1000.0))
+        .collect();
+    assert_eq!(
+        rounded,
+        vec![
+            (Seconds::from_integer(0), 0.2),
+            (Seconds::new(9, 2), 0.2),
+            (Seconds::from_integer(5), 0.55),
+        ],
+        "the side map and the pan both read the shifted clock"
+    );
+}

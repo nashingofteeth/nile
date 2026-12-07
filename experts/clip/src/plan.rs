@@ -251,7 +251,7 @@ fn planned_speaker_crop(
     let Some(path) = &options.turns else {
         return Ok(CropHint::default());
     };
-    let Some(offset) = crate::angles::show_offset(project, candidate.asset) else {
+    let Some(offset) = crate::angles::show_offset(project, candidate) else {
         return Ok(CropHint::default());
     };
     // Diarized turns are on the mic/show clock; the frames and the candidate
@@ -293,7 +293,7 @@ fn planned_speaker_crop(
     // Diarizers emit sub-100 ms fragments around overlaps and the tail; a
     // window that flashes to them is worse than ignoring them.
     let min_turn = 0.1;
-    let mut changes: Vec<(Seconds, Seconds, f64)> = Vec::new();
+    let mut spans: Vec<(Seconds, Seconds, f64)> = Vec::new();
     if side.is_some() {
         for turn in &turns {
             if !turn.start.is_finite() || !turn.end.is_finite() || turn.end <= turn.start {
@@ -313,23 +313,44 @@ fn planned_speaker_crop(
             let Some(turn_seat) = seat_for(turn_side) else {
                 continue;
             };
-            changes.push((
+            spans.push((
                 seconds_from_f64(start) - candidate.start,
                 seconds_from_f64(end) - candidate.start,
                 turn_seat,
             ));
         }
     }
-
-    // At one shared start the longer turn owns the frame; a stable sort would
-    // otherwise let the diarizer's file order pick a listener.
-    changes.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    // A turn ends where it ends: a short interjection inside a longer turn
+    // must not hold the window after it stops. Evaluate every start and end
+    // on the clip clock and take the most recently started still-open turn
+    // (the longer one at a shared start). Between turns the previous seat
+    // holds.
+    let mut events: Vec<Seconds> = vec![Seconds::from_integer(0)];
+    for &(start, end, _) in &spans {
+        events.push(start);
+        events.push(end);
+    }
+    events.sort();
+    events.dedup();
+    let mut changes: Vec<(Seconds, f64)> = Vec::new();
+    for at in events {
+        let active = spans
+            .iter()
+            .filter(|(start, end, _)| *start <= at && at < *end)
+            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        let Some(&(_, _, turn_seat)) = active else {
+            continue;
+        };
+        if changes.last().map(|(_, previous)| *previous) != Some(turn_seat) {
+            changes.push((at, turn_seat));
+        }
+    }
     let mut timeline = Vec::new();
-    if let Some(&(_, _, first_seat)) = changes.first() {
+    if let Some(&(_, first_seat)) = changes.first() {
         timeline.push((Seconds::from_integer(0), first_seat));
         let mut current = first_seat;
         let mut previous_at = Seconds::from_integer(0);
-        for &(at, _, turn_seat) in &changes[1..] {
+        for &(at, turn_seat) in &changes[1..] {
             if turn_seat == current {
                 continue; // the same seat holds through this turn
             }
