@@ -82,10 +82,9 @@ fn fit_contain_letterboxes_and_cover_crops_the_band() {
     );
 }
 
-/// A keyed crop's pass graph ends on the source canvas and must map it
-/// through the sequence fit like every ordinary clip. A 4:3 source in a
-/// portrait `contain` canvas gets letterbox bars and a left-half window;
-/// stretching the canvas instead fills the top-left with the red band.
+/// A keyed crop's window is the output picture and maps through the sequence
+/// fit directly. A 4:3 source in a portrait `contain` canvas gets letterbox
+/// bars; the window itself fills the width.
 #[test]
 fn a_keyed_crop_honours_the_sequence_fit() {
     let s = Sandbox::new();
@@ -113,16 +112,17 @@ fn a_keyed_crop_honours_the_sequence_fit() {
     // 180x320 and the corner shows the red band instead.
     let bar = pixel_at(&s, "keyed-contain.mp4", 0, 0, 0);
     assert!(bar.iter().all(|&c| c < 12), "top bar is black: {bar:?}");
-    // The keyed window is the left half; x=40 is past the 22 px red band.
-    let picture = pixel_at(&s, "keyed-contain.mp4", 0, 40, 160);
+    // The keyed window is the left half; the 40 px red band scales to ~45 px
+    // of the 180 px window, so x=60 is blue.
+    let picture = pixel_at(&s, "keyed-contain.mp4", 0, 60, 160);
     assert!(
         picture[2] > 200 && picture[0] < 60,
         "the keyed window keeps blue picture: {picture:?}"
     );
-    // Outside the window the pass canvas (and its pad) is black.
-    let masked = pixel_at(&s, "keyed-contain.mp4", 0, 150, 160);
+    // The window fills the width; there is no black beside it.
+    let filled = pixel_at(&s, "keyed-contain.mp4", 0, 150, 160);
     assert!(
-        masked.iter().all(|&c| c < 12),
-        "outside the keyed window is black: {masked:?}"
+        filled[2] > 200 && filled[0] < 60,
+        "the keyed window fills the width: {filled:?}"
     );
 }
