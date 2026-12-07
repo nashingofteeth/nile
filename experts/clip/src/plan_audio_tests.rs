@@ -420,7 +420,7 @@ fn a_window_across_a_base_cut_uses_the_mic_session_clock() {
     assert_eq!(part.timeline_end, Seconds::from_integer(2));
 
     let applied = applied(&project, &plan);
-    let mic = &applied.active_sequence().timeline.tracks[part_track(&applied, &plan)];
+    let mic = &applied.active_sequence().timeline.tracks[part_track(&plan)];
     assert_eq!(mic.end(), Seconds::from_integer(2));
     let Segment::Clip(clip) = &mic.segments[0] else {
         panic!("the applied mic is a clip");
@@ -429,7 +429,7 @@ fn a_window_across_a_base_cut_uses_the_mic_session_clock() {
     assert_eq!(clip.asset_out, Seconds::from_integer(7));
 }
 
-fn part_track(project: &Project, plan: &ClipPlan) -> usize {
+fn part_track(plan: &ClipPlan) -> usize {
     plan.audio.as_ref().expect("audio").track
 }
 
