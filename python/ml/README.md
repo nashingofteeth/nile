@@ -113,6 +113,11 @@ traceback stays visible because the child's stderr is inherited.
   also carry the source time `t`.
   It reports `facesAvailable`/`mouthAvailable: false` rather than zeros when
   the detector or landmark model is unavailable.
+  Optional backend: `python -m pip install -r python/ml/requirements-cv.txt`
+  (`opencv-python-headless` + `onnxruntime`). Put
+  `face_detection_yunet_2023mar.onnx` (OpenCV Zoo) and
+  `face_landmarker_68.onnx` beside the script or pass `--face-model` /
+  `--landmark-model`; `clipgen cv` forwards both.
 - Audio liveness/clipping -> `analysis.audio` external product or levels.
 
 Rules:

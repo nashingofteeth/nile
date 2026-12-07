@@ -1,0 +1,6 @@
+# Optional frame-CV backend for `python/ml/visual_cv.py` and `clipgen cv`.
+# Install into the same virtualenv as the ASR/diarization sidecars; nile never
+# links these packages. Without them the sidecar runs luma/motion-only and
+# `clipgen cv` refuses a no-face result unless --allow-no-faces is passed.
+opencv-python-headless>=5.0
+onnxruntime>=1.20

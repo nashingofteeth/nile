@@ -415,8 +415,11 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   runs `python/ml/visual_cv.py --frames-dir` (YuNet, else Haar; an explicit
   `--face-model` must load), and writes the per-frame rows `plan --frames`,
   `subjects` and `speakers` read. `--out`/`--sheet` are workspace-relative;
-  the sheet goes through `nile sheet`. A sidecar reporting
-  `facesAvailable:false` is refused unless `--allow-no-faces`; scratch PPMs
+  the sheet goes through `nile sheet`. The optional backend is
+  `python/ml/requirements-cv.txt` plus the YuNet and 68-landmark ONNX models;
+  pass `--face-model`/`--landmark-model` when they are not beside the script.
+  A sidecar reporting `facesAvailable:false` is refused unless
+  `--allow-no-faces`; scratch PPMs
   are deleted unless kept. Rows carry `cam`, `t`, `luma`, `activity` and
   `faces` (`x`/`w`/`yaw`/`mar` with the landmark model); the sidecar does not
   emit clipgen's `luma3`/`sharp`/`vivid`/`subject`, so those backstops leave
