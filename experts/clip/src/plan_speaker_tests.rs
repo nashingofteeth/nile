@@ -425,3 +425,40 @@ fn equal_interval_turns_pick_a_deterministic_seat() {
         "the larger seat breaks an equal interval tie"
     );
 }
+
+#[test]
+fn equal_intervals_after_a_silent_head_keep_a_stable_head() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (frames, _) = write_inputs(dir.path());
+    let mut timelines = Vec::new();
+    for (first, second) in [("speaker_a", "speaker_b"), ("speaker_b", "speaker_a")] {
+        let turns = dir.path().join(format!("turns-head-{first}.jsonl"));
+        std::fs::write(
+            &turns,
+            format!(
+                "{{\"start\":15,\"end\":17,\"speaker\":\"{first}\"}}\n\
+                 {{\"start\":15,\"end\":17,\"speaker\":\"{second}\"}}\n"
+            ),
+        )
+        .expect("turns");
+        let options = SelectOptions {
+            frames: Some(frames.clone()),
+            turns: Some(turns),
+            speaker_pins: crate::speakers::parse_pins(&[
+                "speaker_a=left".into(),
+                "speaker_b=right".into(),
+            ])
+            .expect("pins"),
+            ..SelectOptions::default()
+        };
+        let mut ten_to_twenty = candidate(2, "cam2.mp4");
+        ten_to_twenty.start = Seconds::from_integer(10);
+        ten_to_twenty.end = Seconds::from_integer(20);
+        let hint = planned_speaker_crop(&project(), &ten_to_twenty, &options).expect("crop");
+        timelines.push(hint.timeline);
+    }
+    assert_eq!(
+        timelines[0], timelines[1],
+        "the dominant tie and the head seat stay stable when the rows swap"
+    );
+}
