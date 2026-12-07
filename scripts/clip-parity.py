@@ -534,6 +534,7 @@ def main() -> None:
     parser.add_argument("--crop-motion", action="store_true")
     parser.add_argument("--frames")
     parser.add_argument("--directives")
+    parser.add_argument("--fixture")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -657,6 +658,8 @@ def main() -> None:
         plan_args.extend(["--frames", str(Path(args.frames).expanduser())])
     if args.directives:
         plan_args.extend(["--directives", str(Path(args.directives).expanduser())])
+    if args.fixture:
+        plan_args.extend(["--angle-fixture", str(Path(args.fixture).expanduser())])
     plan = json.loads(run(plan_args).stdout)
     # `plan` prints a dual-aspect pair; the reference comparison is the
     # 9:16 (portrait) plan, which carries the candidate and source scope.

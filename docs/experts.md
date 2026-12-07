@@ -456,10 +456,13 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   (`x`/`y`/`frac`), the centroid of changed pixels across consecutive
   samples. `plan --crop-motion --frames FILE` uses that centroid to pan the
   9:16 window with the work (hands, tools) instead of a static centre crop;
-  a manual crop nudge or `--crop-analysis` still wins. On a composite (or an
-  angle cut) the keys are rebuilt per pasted span from that span's own camera
+  a manual crop nudge or `--crop-analysis` still wins. On a composite or an
+  angle cut the keys are rebuilt per pasted span from that span's own camera
   rows, so a close-up pans while a wide host shot stays centred; a face
-  camera is not panned by hand motion. `--out`/`--sheet` are workspace-relative;
+  camera is not panned by hand motion. Rows that carry only luma/activity
+  (no `vivid`/`material`/`subject`, faces or `luma3`) do not drive the visual
+  backstops: absent data is not an empty shot, and re-angling every work span
+  to the face camera would collapse a judged multicam plan to one shot. `--out`/`--sheet` are workspace-relative;
   the sheet goes through `nile sheet`. The optional backend is
   `python/ml/requirements-cv.txt` plus the YuNet and 68-landmark ONNX models;
   pass `--face-model`/`--landmark-model` when they are not beside the script.

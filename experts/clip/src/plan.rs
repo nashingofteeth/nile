@@ -235,23 +235,24 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         .ok_or_else(|| Error::NoVideoAsset {
             asset: candidate.asset,
         })?;
-    let keys =
-        if options.crop_motion && options.crop_analysis.is_none() && crop.is_none() && !spliced {
-            crate::crop_plan::motion_keys(&motion_frames, &candidate, source_width, source_height)
-        } else if spliced {
-            Vec::new()
-        } else {
-            plan_crop_keys(
-                context,
-                options.crop_analysis.as_ref(),
-                &candidate,
-                &project,
-                crop,
-                &anchors,
-                hint,
-            )?
-        };
-    let span_keys: Vec<Vec<nle_core::timeline::CropKey>> = if spliced && options.crop_motion {
+    // Motion keys are authored per pasted span, so an angle cut keeps the
+    // close-up panning while the wide host shot stays centred. A manual crop
+    // or a subject-box product still takes precedence over motion.
+    let motion = options.crop_motion && options.crop_analysis.is_none() && crop.is_none();
+    let keys = if !motion && !spliced {
+        plan_crop_keys(
+            context,
+            options.crop_analysis.as_ref(),
+            &candidate,
+            &project,
+            crop,
+            &anchors,
+            hint,
+        )?
+    } else {
+        Vec::new()
+    };
+    let span_keys: Vec<Vec<nle_core::timeline::CropKey>> = if motion {
         let spans: Vec<crate::angles::AngleSpan> = if angles.is_empty() {
             candidate
                 .spans()
@@ -267,10 +268,8 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         };
         spans
             .iter()
-            .map(|span| {
-                match crate::candidate::camera_number(&span.asset_name) {
-                    // A wide/face camera follows the speaker, not hand motion;
-                    // pan only work cameras (and the mined camera).
+            .map(
+                |span| match crate::candidate::camera_number(&span.asset_name) {
                     Some(cam)
                         if options.work_cams.contains(&cam)
                             || Some(cam) == candidate.camera_number() =>
@@ -285,8 +284,8 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                         )
                     }
                     _ => Vec::new(),
-                }
-            })
+                },
+            )
             .collect()
     } else {
         Vec::new()
@@ -315,6 +314,20 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     Ok(PlanPair {
         landscape,
         portrait,
+    })
+}
+
+/// Whether sampled rows carry any signal the visual backstops consume.
+fn frames_have_signal(frames: &FrameSet) -> bool {
+    frames.values().flatten().any(|frame| {
+        frame.vivid.is_some()
+            || frame.material.is_some()
+            || frame.subject.is_some()
+            || frame.luma3.is_some()
+            || frame
+                .faces
+                .iter()
+                .any(|face| face.yaw.is_some() || face.mar.is_some())
     })
 }
 
@@ -351,6 +364,16 @@ fn planned_speaker_crop(
     let frames = match &options.frames {
         Some(path) => read_frames(path)?,
         None => FrameSet::new(),
+    };
+    // Sparse `clipgen cv` rows can carry luma/activity but no work boxes,
+    // faces or luma3. Feeding those to the backstops would read "no data" as
+    // "empty shot" and re-angle every work span to the face camera, merging a
+    // judged multicam plan into one shot. Only run the backstops when the
+    // rows actually carry a signal they consume.
+    let frames = if frames_have_signal(&frames) {
+        frames
+    } else {
+        FrameSet::new()
     };
     let map = speaker_side_map(&turns, &frames, &options.speaker_pins);
     let side = dominant_side(
@@ -561,6 +584,16 @@ pub(crate) fn planned_angles(
     let frames = match &options.frames {
         Some(path) => read_frames(path)?,
         None => FrameSet::new(),
+    };
+    // Sparse `clipgen cv` rows can carry luma/activity but no work boxes,
+    // faces or luma3. Feeding those to the backstops would read "no data" as
+    // "empty shot" and re-angle every work span to the face camera, merging a
+    // judged multicam plan into one shot. Only run the backstops when the
+    // rows actually carry a signal they consume.
+    let frames = if frames_have_signal(&frames) {
+        frames
+    } else {
+        FrameSet::new()
     };
     let (reply, relative) = if let Some(path) = &options.angle_fixture {
         // Fixtures carry source-time spans, exactly like a plan payload.

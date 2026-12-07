@@ -848,3 +848,31 @@ fn the_expectation_anchor_uses_the_frame_clamped_source_end() {
         "the clip is clamped to 2.5 s, not the 2.49 s selection end"
     );
 }
+
+#[test]
+fn sparse_cv_rows_do_not_feed_the_visual_backstops() {
+    let mut sparse = crate::frames::FrameSet::new();
+    sparse.insert(
+        2,
+        vec![crate::frames::Frame {
+            cam: Some(2),
+            t: Some(1.0),
+            ..crate::frames::Frame::default()
+        }],
+    );
+    assert!(!frames_have_signal(&sparse));
+    let mut work = crate::frames::FrameSet::new();
+    work.insert(
+        2,
+        vec![crate::frames::Frame {
+            cam: Some(2),
+            t: Some(1.0),
+            material: Some(crate::frames::Point {
+                x: Some(0.5),
+                ..crate::frames::Point::default()
+            }),
+            ..crate::frames::Frame::default()
+        }],
+    );
+    assert!(frames_have_signal(&work));
+}

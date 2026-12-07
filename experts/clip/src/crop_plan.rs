@@ -251,6 +251,7 @@ fn window_at_seat(base: CropWindow, seat: f64) -> CropWindow {
 /// tools, material). The busiest camera in the window wins; rows without a
 /// centroid or outside the candidate are ignored. Targets are smoothed over
 /// three samples and clamped so the window never leaves the source.
+#[cfg(test)]
 pub(crate) fn motion_keys(
     frames: &crate::frames::FrameSet,
     candidate: &Candidate,
