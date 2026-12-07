@@ -41,12 +41,32 @@ pub struct IntentSummary {
     /// Artifact count.
     #[serde(default)]
     pub artifacts: usize,
+    /// The optional second work batch (dual-aspect clips), as counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate: Option<IntentWorkSummary>,
     /// The revision the expert built the proposal on.
     pub base_revision: u64,
     /// Creation time (unix milliseconds).
     pub created: u64,
     /// Last transition time (unix milliseconds).
     pub updated: u64,
+}
+
+/// Compact counts for the optional second work batch in an intent.
+///
+/// The payload stays opaque; a panel only needs to know that the approved
+/// batch also edits another sequence and how much work it carries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntentWorkSummary {
+    /// Whether this work creates or derives a sequence first.
+    #[serde(default)]
+    pub sequence_plan: bool,
+    /// Compiled action count.
+    #[serde(default)]
+    pub actions: usize,
+    /// Expectation count.
+    #[serde(default)]
+    pub expectations: usize,
 }
 
 impl From<&Intent> for IntentSummary {
@@ -64,6 +84,11 @@ impl From<&Intent> for IntentSummary {
             actions: intent.actions.len(),
             expectations: intent.expectations.len(),
             artifacts: intent.artifacts.len(),
+            alternate: intent.alternate.as_ref().map(|work| IntentWorkSummary {
+                sequence_plan: work.sequence_plan.is_some(),
+                actions: work.actions.len(),
+                expectations: work.expectations.len(),
+            }),
             base_revision: intent.base_revision,
             created: intent.created,
             updated: intent.updated,

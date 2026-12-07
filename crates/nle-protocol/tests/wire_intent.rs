@@ -5,8 +5,8 @@ mod common;
 use std::io::Cursor;
 
 use common::{Fake, exchange, sample_intent};
-use nle_core::{Action, Actor, IntentScope, IntentSequence, Seconds};
-use nle_protocol::{Call, Client, Reply};
+use nle_core::{Action, Actor, IntentScope, IntentSequence, IntentWork, Seconds};
+use nle_protocol::{Call, Client, IntentWorkSummary, Reply};
 use serde_json::json;
 
 /// The intent catalog is additive: propose carries the typed plan/actions/
@@ -98,4 +98,38 @@ fn the_intent_client_decodes_a_summary_list() {
     assert_eq!(list.intents[0].id, 3);
     assert_eq!(list.intents[0].expert, "clip");
     assert_eq!(list.intents[0].actions, 0);
+}
+
+#[test]
+fn the_summary_reports_the_alternate_counts_without_changing_old_json() {
+    let mut intent = sample_intent(3);
+    intent.alternate = Some(IntentWork {
+        sequence_plan: None,
+        sequence: 2,
+        actions: vec![Action::Undo],
+        expectations: Vec::new(),
+        scope: IntentScope::default(),
+        payload: json!({"aspect": "16x9"}),
+    });
+    let summary = nle_protocol::IntentSummary::from(&intent);
+    assert_eq!(
+        summary.alternate,
+        Some(IntentWorkSummary {
+            sequence_plan: false,
+            actions: 1,
+            expectations: 0,
+        })
+    );
+
+    // An intent without alternate work keeps the old JSON shape, and a
+    // reader without the field still defaults to none.
+    let plain = serde_json::to_value(nle_protocol::IntentSummary::from(&sample_intent(3)))
+        .expect("summary json");
+    assert!(
+        plain.get("alternate").is_none(),
+        "the alternate field is omitted when absent"
+    );
+    let decoded: nle_protocol::IntentSummary =
+        serde_json::from_value(plain).expect("older summary");
+    assert_eq!(decoded.alternate, None);
 }
