@@ -122,6 +122,18 @@ fn mean_and_spread(values: &[f64]) -> Option<(f64, f64)> {
     Some((mean, max - min))
 }
 
+fn material_fact(cam: u32, frames: &[Frame]) -> String {
+    let values: Vec<f64> = frames
+        .iter()
+        .filter_map(|frame| frame.material.as_ref().and_then(|point| point.frac))
+        .collect();
+    if values.is_empty() {
+        return format!("CAM {cam}: n/a");
+    }
+    let mean = values.iter().sum::<f64>() / values.len() as f64 * 100.0;
+    format!("CAM {cam}: {mean:.0}%")
+}
+
 fn brightness_fact(cam: u32, frames: &FrameSet, per_cam: &PerCam) -> String {
     let samples: Vec<f64> = frames
         .get(&cam)
@@ -229,6 +241,11 @@ pub(crate) fn judge_prompt(
         .map(|cam| work_fact(*cam, frames.get(cam).map(Vec::as_slice).unwrap_or(&[])))
         .collect::<Vec<_>>()
         .join(" \u{b7} ");
+    let coverage = numbers
+        .iter()
+        .map(|cam| material_fact(*cam, frames.get(cam).map(Vec::as_slice).unwrap_or(&[])))
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ");
     let duration = secs_f64(&candidate.end) - secs_f64(&candidate.start);
     let transcript = phrases(candidate)
         .iter()
@@ -263,6 +280,8 @@ pub(crate) fn judge_prompt(
          {live}\
          Measured brightness per camera over this span: {brightness}. \
          Sheet columns are evenly spaced from the clip start. Measured work coverage: {work}. \
+         Measured material coverage (higher usually means a closer shot): {coverage}. \
+         Read the speech semantically: detailed handwork words (fold, cut, clip, fringe, petal, stem) prefer the CLOSEST camera; layout/whole-table words (table, stack, place, tap, arrange, whole) prefer the WIDER overhead camera. \
          The clip's speech, with times in seconds from the clip start:\n{transcript}\n\
          Angle policy — the cut should FOLLOW WHAT IS BEING TALKED ABOUT: when the speech refers to the demonstrated work/materials/steps, prefer a work camera ({work_list}) that shows exactly that; when the speech is general (greetings, backstory, addressing the audience, opinions), prefer CAM {face_cam} so we see the speaker — do not linger on a work shot that is irrelevant to the narration. \
          If the speech describes work but NO work camera actually shows it (empty table, hands out of frame), stay on the speaker — never cut to an empty work shot. \
@@ -515,6 +534,8 @@ mod tests {
             "{prompt}"
         );
         assert!(prompt.contains("Camera roles:"), "{prompt}");
+        assert!(prompt.contains("Measured material coverage"), "{prompt}");
+        assert!(prompt.contains("prefer the CLOSEST camera"), "{prompt}");
         assert!(
             prompt.contains("return at least 2 contiguous spans"),
             "a 10 s moment must ask for multiple spans: {prompt}"
