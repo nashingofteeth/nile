@@ -64,7 +64,8 @@ pub use cv::{
     CvAsset, CvReport, CvRequest, CvSheet, CvWindow, cv, default_cv_script, resolve_asset, window,
 };
 pub use deliver::{
-    Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, report_path, wait_for_job,
+    Deliveries, Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, deliver_all,
+    report_path, report_path_for, wait_for_job,
 };
 pub use deliverables::{DeliverablesReport, Delivered, deliverables};
 pub use error::Error;
@@ -81,8 +82,10 @@ pub use miner::{
 pub use pins::{Corrections, Pin, corrections_from_cases, merge_corrections, read_corrections};
 pub use pins_remove::{drop_case_sources, merge_selected_corrections};
 pub use plan::{
-    ClipPlan, PLAN_SCHEMA, PlanProposal, PlannedAudio, PlannedAudioPart, build_plan,
-    build_plan_with_crop, plan, plan_judged_angles, preflight, preflight_sequence, propose,
+    Aspect, ClipPlan, PLAN_SCHEMA, PlanPair, PlanProposal, PlannedAudio, PlannedAudioPart,
+    ProposalPair, build_plan, build_plan_aspect, build_plan_with_angles,
+    build_plan_with_angles_aspect, build_plan_with_crop, plan, plan_judged_angles, preflight,
+    preflight_sequence, propose,
 };
 pub use review::{
     FixtureReviewer, OpencodeReviewer, ReviewOptions, ReviewReply, ReviewRequest, Reviewed,

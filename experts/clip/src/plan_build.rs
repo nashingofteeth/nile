@@ -8,14 +8,16 @@ use nle_core::timeline::Segment;
 use nle_core::{
     Action, Anchor, AudioSource, CanvasPreset, Clip, ClipPoint, Expectation, ExportPreset, Fit,
     IntentExpectation, IntentRange, IntentScope, IntentSequence, Project, Seconds, TrackKind,
-    frame_of, frame_to_seconds_nearest, secs_f64,
+    VideoSettings, frame_of, frame_to_seconds_nearest, secs_f64,
 };
 
 use crate::candidate::SelectOptions;
 use crate::candidate::{Candidate, CandidateSource, timeline_fps};
 use crate::crop_plan::crop_effect_for;
 use crate::error::Error;
-use crate::plan::{ClipPlan, PLAN_SCHEMA, PlanProposal, PlannedAudio, PlannedAudioPart, plan};
+use crate::plan::{
+    Aspect, ClipPlan, PLAN_SCHEMA, PlannedAudio, PlannedAudioPart, ProposalPair, plan,
+};
 use crate::preflight::preflight;
 use nle_expert_kit::ExpertContext;
 
@@ -26,6 +28,15 @@ use nle_expert_kit::ExpertContext;
 /// leaves a short, self-contained deliverable.
 pub fn build_plan(project: &Project, candidate: Candidate) -> Result<ClipPlan, Error> {
     build_plan_with_crop(project, candidate, Vec::new())
+}
+
+/// Build a source-aspect or 9:16 plan.
+pub fn build_plan_aspect(
+    project: &Project,
+    candidate: Candidate,
+    aspect: Aspect,
+) -> Result<ClipPlan, Error> {
+    build_plan_with_angles_aspect(project, candidate, Vec::new(), Vec::new(), aspect)
 }
 
 /// Build a plan with an optional keyed crop.
@@ -43,6 +54,18 @@ pub fn build_plan_with_angles(
     candidate: Candidate,
     angles: Vec<crate::angles::AngleSpan>,
     crop_keys: Vec<nle_core::timeline::CropKey>,
+) -> Result<ClipPlan, Error> {
+    build_plan_with_angles_aspect(project, candidate, angles, crop_keys, Aspect::Portrait)
+}
+
+/// Build a plan for one aspect with optional camera spans and a keyed first
+/// angle; only the portrait plan adds crop effects.
+pub fn build_plan_with_angles_aspect(
+    project: &Project,
+    candidate: Candidate,
+    angles: Vec<crate::angles::AngleSpan>,
+    crop_keys: Vec<nle_core::timeline::CropKey>,
+    aspect: Aspect,
 ) -> Result<ClipPlan, Error> {
     preflight(project)?;
     let asset = project
@@ -184,13 +207,15 @@ pub fn build_plan_with_angles(
                 })
                 .collect();
         }
-        let crop = crop_effect_for(span_w, span_h, keys, timeline_fps(project, asset))?;
-        actions.push(Action::AddEffect {
-            track,
-            clip: id,
-            effect: crop,
-            index: None,
-        });
+        if aspect == Aspect::Portrait {
+            let crop = crop_effect_for(span_w, span_h, keys, timeline_fps(project, asset))?;
+            actions.push(Action::AddEffect {
+                track,
+                clip: id,
+                effect: crop,
+                index: None,
+            });
+        }
     }
 
     let label = truncate(&candidate.label(), 48);
@@ -200,8 +225,8 @@ pub fn build_plan_with_angles(
             from,
             name,
             video: None,
-            canvas: Some(CanvasPreset::Portrait9x16),
-            fit: Some(Fit::Cover),
+            canvas: (aspect == Aspect::Portrait).then_some(CanvasPreset::Portrait9x16),
+            fit: (aspect == Aspect::Portrait).then_some(Fit::Cover),
             fps: None,
             preset: Some(ExportPreset::Preview),
             audio_source: None,
@@ -210,9 +235,12 @@ pub fn build_plan_with_angles(
         None => IntentSequence::Create {
             name,
             fps: asset.fps(),
-            video: None,
-            canvas: Some(CanvasPreset::Portrait9x16),
-            fit: Some(Fit::Cover),
+            video: (aspect == Aspect::Landscape)
+                .then(|| asset.video_size())
+                .flatten()
+                .map(|(width, height)| VideoSettings { width, height }),
+            canvas: (aspect == Aspect::Portrait).then_some(CanvasPreset::Portrait9x16),
+            fit: (aspect == Aspect::Portrait).then_some(Fit::Cover),
             preset: Some(ExportPreset::Preview),
             audio_source: None,
         },
@@ -292,7 +320,7 @@ pub fn build_plan_with_angles(
             tolerance_frames: 0,
         },
     };
-    let title = format!("Pick {label}");
+    let title = format!("Pick {label} ({})", aspect.label());
     let method = match candidate.source {
         CandidateSource::Deterministic => "deterministic transcript run, no model call",
         CandidateSource::Selection => "mined selection, model-assisted",
@@ -302,8 +330,12 @@ pub fn build_plan_with_angles(
     } else {
         format!(" {} angle cut(s).", angles.len().saturating_sub(1))
     };
+    let framing = match aspect {
+        Aspect::Landscape => "16:9 source aspect",
+        Aspect::Portrait => "9:16 crop",
+    };
     let brief = format!(
-        "{} — {method}; 9:16 crop and a cam check.{cut}",
+        "{} — {method}; {framing} and a cam check.{cut}",
         candidate.rationale
     );
     Ok(ClipPlan {
@@ -311,6 +343,7 @@ pub fn build_plan_with_angles(
         title,
         brief,
         candidate,
+        aspect,
         audio,
         crop: None,
         angles,
@@ -633,22 +666,46 @@ fn truncate(text: &str, max_chars: usize) -> String {
     out
 }
 
-/// Propose the plan through the kit. The expert may propose, never approve.
+/// Propose both aspects as one intent. The expert may propose, never approve;
+/// the human gate covers both deliverables and the primary CAS transaction.
 pub fn propose(
     context: &mut ExpertContext,
     options: &SelectOptions,
-) -> Result<PlanProposal, Error> {
-    let plan = plan(context, options)?;
-    let payload = serde_json::to_value(&plan)
+) -> Result<ProposalPair, Error> {
+    let plans = plan(context, options)?;
+    let portrait = plans.portrait;
+    let landscape = plans.landscape;
+    let portrait_payload = serde_json::to_value(&portrait)
         .map_err(|error| Error::Invalid(format!("serializing the plan payload: {error}")))?;
+    let landscape_payload = serde_json::to_value(&landscape)
+        .map_err(|error| Error::Invalid(format!("serializing the plan payload: {error}")))?;
+    let title = format!(
+        "Pick {} (9x16 + 16x9)",
+        truncate(&portrait.candidate.label(), 40)
+    );
+    let brief = format!("9:16: {}. 16:9: {}.", portrait.brief, landscape.brief);
+    let alternate = nle_core::IntentWork {
+        sequence_plan: Some(landscape.sequence_plan.clone()),
+        sequence: landscape.target_sequence,
+        actions: landscape.actions.clone(),
+        expectations: vec![landscape.expectation.clone()],
+        scope: landscape.scope.clone(),
+        payload: landscape_payload,
+    };
     let draft = context
-        .draft(plan.target_sequence, plan.title.clone())
-        .brief(plan.brief.clone())
-        .scope(plan.scope.clone())
-        .sequence_plan(plan.sequence_plan.clone())
-        .payload(payload)
-        .actions(plan.actions.clone())
-        .expectation(plan.expectation.clone());
+        .draft(portrait.target_sequence, title)
+        .brief(brief)
+        .scope(portrait.scope.clone())
+        .sequence_plan(portrait.sequence_plan.clone())
+        .payload(portrait_payload)
+        .actions(portrait.actions.clone())
+        .expectation(portrait.expectation.clone())
+        .alternate(alternate);
     let intent = context.propose(draft)?;
-    Ok(PlanProposal { intent, plan })
+    Ok(ProposalPair {
+        intent,
+        landscape,
+        portrait: portrait.clone(),
+        plan: portrait,
+    })
 }

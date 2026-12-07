@@ -62,9 +62,11 @@ ported. The interactive reviewer is nile's `:watch` TUI mode.
   9:16 crop, and attach one `cam` expectation to the first. Every edit is a
   catalog `Action`; the expert builds no parallel timeline.
 - **Delivery** (`clipgen deliver`): apply an intent the human gate already
-  approved, submit a preview export job, wait for its report, run
-  `annotation.check`, and write `reports/intent-<id>.json` through the
-  artifact store. The deliverable is `deliverables/intent-<id>.mp4`.
+  approved, submit a preview export job per aspect, wait for each report, run
+  `annotation.check`, and write the portrait `reports/intent-<id>.json` plus
+  the landscape `reports/intent-<id>-16x9.json` through the artifact store.
+  Deliverables are `deliverables/intent-<id>-9x16.mp4` and
+  `deliverables/intent-<id>-16x9.mp4`.
 - **Cases/artifacts**: the kit's stores under the project's `experts/clip/`
   workspace. The expert writes nothing outside that workspace; nile owns
   `nile.json`, `.nile/` and the intent store.
@@ -126,11 +128,16 @@ set `NILE_BIN` to it. `clipgen deliver` puts its output and report under
 
 ## Reading the report
 
-`reports/intent-<id>.json` (`clip.report/4`) carries the candidate, the
-audio segment composed under the clip, the
+`reports/intent-<id>.json` (`clip.report/5`) carries the portrait candidate,
+the audio segment composed under the clip, the
 intent's base revision, the durable job record (snapshot revision, output and
 report paths), and the full `CheckReport`. A failed check is still written:
 the report is evidence, not a gate that hides bad renders.
+
+`propose` stores one dual-aspect intent: the 9:16 plan is the primary work,
+the source-aspect plan is the alternate. `deliver` renders both (default
+`intent-<id>-9x16.mp4` and `intent-<id>-16x9.mp4`) and writes the portrait
+report plus `reports/intent-<id>-16x9.json`.
 
 ## Next slices
 

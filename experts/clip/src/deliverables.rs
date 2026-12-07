@@ -19,6 +19,8 @@ struct ReportRef {
     output: String,
     #[serde(default)]
     sequence: u32,
+    #[serde(default)]
+    aspect: Option<String>,
 }
 
 /// One delivered clip.
@@ -28,6 +30,9 @@ pub struct Delivered {
     pub intent: u64,
     /// Rendered sequence.
     pub sequence: u32,
+    /// Deliverable aspect (`9x16`/`16x9`), when the report names one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aspect: Option<String>,
     /// Absolute output path recorded by the report.
     pub output: String,
     /// Whether the file still exists.
@@ -94,13 +99,14 @@ pub fn deliverables(
             clips.push(Delivered {
                 intent: report.intent,
                 sequence: report.sequence,
+                aspect: report.aspect.clone(),
                 output: report.output,
                 exists: metadata.is_some(),
                 bytes: metadata.map(|meta| meta.len()),
             });
         }
     }
-    clips.sort_by_key(|clip| clip.intent);
+    clips.sort_by(|left, right| (left.intent, &left.aspect).cmp(&(right.intent, &right.aspect)));
 
     let mut copied = Vec::new();
     let mut pruned = Vec::new();
@@ -128,7 +134,10 @@ pub fn deliverables(
                 if !source.starts_with(&root) {
                     return Err(Error::OutsideWorkspace(source));
                 }
-                let name = format!("intent-{}.mp4", clip.intent);
+                let name = match &clip.aspect {
+                    Some(aspect) => format!("intent-{}-{aspect}.mp4", clip.intent),
+                    None => format!("intent-{}.mp4", clip.intent),
+                };
                 let destination = dir.join(&name);
                 if std::fs::symlink_metadata(&destination).is_ok() {
                     std::fs::remove_file(&destination).map_err(|error| Error::Io {
