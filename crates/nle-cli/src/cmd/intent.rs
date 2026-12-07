@@ -33,8 +33,28 @@ pub(crate) fn cmd_intent(project_path: &Path, action: &IntentCmd) -> Result<()> 
                 return Ok(());
             }
             for intent in summaries {
+                let alternate = intent
+                    .alternate
+                    .as_ref()
+                    .map(|work| {
+                        let target = if work.sequence == 0 {
+                            "new".to_string()
+                        } else {
+                            format!("seq {}", work.sequence)
+                        };
+                        let plan = if work.sequence_plan {
+                            " · sequence step"
+                        } else {
+                            ""
+                        };
+                        format!(
+                            " · alt {target}: {} action(s), {} expectation(s){plan}",
+                            work.actions, work.expectations
+                        )
+                    })
+                    .unwrap_or_default();
                 say!(
-                    "#{} {:<9} {}/{} seq {:<3} {} · {} action(s) · {} expectation(s) · {}",
+                    "#{} {:<9} {}/{} seq {:<3} {} · {} action(s) · {} expectation(s){} · {}",
                     intent.id,
                     state_label(intent.state),
                     intent.expert,
@@ -43,6 +63,7 @@ pub(crate) fn cmd_intent(project_path: &Path, action: &IntentCmd) -> Result<()> 
                     intent.title,
                     intent.actions,
                     intent.expectations,
+                    alternate,
                     approval_label(&intent.approval, intent.state)
                 );
             }
@@ -133,6 +154,38 @@ fn print_intent(intent: &Intent) {
     }
     if !intent.expectations.is_empty() {
         say!("  expectations: {}", intent.expectations.len());
+    }
+    if let Some(work) = &intent.alternate {
+        let target = if work.sequence == 0 {
+            "new sequence".to_string()
+        } else {
+            format!("sequence {}", work.sequence)
+        };
+        say!("  alternate ({target}):");
+        if let Some(plan) = &work.sequence_plan {
+            say!(
+                "    plan: {}",
+                serde_json::to_string(plan).unwrap_or_default()
+            );
+        }
+        if !work.actions.is_empty() {
+            say!("    actions:");
+            for action in &work.actions {
+                say!(
+                    "      - {}",
+                    serde_json::to_string(action).unwrap_or_else(|_| "?".into())
+                );
+            }
+        }
+        if !work.expectations.is_empty() {
+            say!("    expectations: {}", work.expectations.len());
+        }
+        if !work.payload.is_null() {
+            say!(
+                "    payload: {}",
+                serde_json::to_string(&work.payload).unwrap_or_default()
+            );
+        }
     }
     if !intent.artifacts.is_empty() {
         say!("  artifacts:");

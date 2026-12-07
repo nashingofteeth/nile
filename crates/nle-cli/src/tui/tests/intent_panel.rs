@@ -4,7 +4,7 @@
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
-use nle_core::{Actor, Intent, IntentState, IntentStore};
+use nle_core::{Action, Actor, Intent, IntentSequence, IntentState, IntentStore, IntentWork};
 
 use super::super::keys::handle_key;
 use super::super::panels::intent::render_intents;
@@ -26,6 +26,37 @@ fn add_intent(app: &App, title: &str) -> u64 {
         7,
         true,
     );
+    store.create(intent).expect("intent").id
+}
+
+fn add_alternate_intent(app: &App, title: &str) -> u64 {
+    let store = IntentStore::at(app.project.path());
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        Actor::Agent("clip/0.1".into()),
+        1,
+        title.into(),
+        7,
+        true,
+    );
+    intent.brief = "9:16 primary; 16:9 alternate.".into();
+    intent.alternate = Some(IntentWork {
+        sequence_plan: Some(IntentSequence::Create {
+            name: "Alternate".into(),
+            fps: None,
+            video: None,
+            canvas: None,
+            fit: None,
+            preset: None,
+            audio_source: None,
+        }),
+        sequence: 0,
+        actions: vec![Action::Undo],
+        expectations: Vec::new(),
+        scope: Default::default(),
+        payload: serde_json::json!({"aspect": "16x9"}),
+    });
     store.create(intent).expect("intent").id
 }
 
@@ -92,4 +123,38 @@ fn the_panel_lists_a_brief_and_approves_skips_or_rejects() {
     let text = grid(&app, 100, 10);
     assert!(text.contains("approved"), "{text}");
     assert!(text.contains("rejected"), "{text}");
+}
+
+#[test]
+fn the_panel_shows_the_alternate_work() {
+    let mut app = intent_app();
+    add_alternate_intent(&app, "Dual aspect");
+    cmd(&mut app, "intent");
+    let text = grid(&app, 100, 12);
+    assert!(text.contains("16:9"), "{text}");
+    assert!(
+        text.contains("alternate: new sequence · 1 action(s) · 0 expectation(s) · sequence step"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_selected_rows_details_stay_visible_in_a_long_list() {
+    let mut app = intent_app();
+    for i in 0..12 {
+        add_intent(&app, &format!("Intent {i}"));
+    }
+    cmd(&mut app, "intent");
+    let player = FakeMpv::new();
+    for _ in 0..11 {
+        handle_key(
+            &mut app,
+            &player,
+            KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE),
+        );
+    }
+    let text = grid(&app, 80, 8);
+    assert!(text.contains("Intent 11"), "{text}");
+    assert!(text.contains("needs approval"), "{text}");
+    assert!(text.contains("action(s)"), "{text}");
 }

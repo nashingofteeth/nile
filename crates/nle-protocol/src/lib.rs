@@ -47,7 +47,7 @@ pub use call::{
 };
 pub use error::{ClientError, ServerError};
 pub use event::{EVENTS, Event};
-pub use intent_summary::{IntentListReply, IntentSummary};
+pub use intent_summary::{IntentListReply, IntentSummary, IntentWorkSummary};
 pub use replies::{
     AnalysisHash, IntentApplied, JobList, JobPruneFailure, JobPruneReply, MediaUsage,
     PlayheadReply, Preview,

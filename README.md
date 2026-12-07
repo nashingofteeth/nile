@@ -268,7 +268,8 @@ actor and description. The panel never replays an entry.
 
 `:intent` opens the expert-proposal review panel: a row per stored intent
 (id, state, expert/version, target sequence, title) and the selected brief,
-action/expectation counts and approval state. `a` approves, `s` skips, `x`
+action/expectation counts, the optional alternate batch's counts and approval
+state. `a` approves, `s` skips, `x`
 rejects, `r` reloads, `j`/`k` (or ↑/↓) select, and `q`/Esc closes. The panel
 only touches the intent store; applying stays `nile intent apply ID` so a
 review cannot change the timeline by accident.
@@ -675,8 +676,8 @@ reviews and applies the proposal. Intents live beside the project under
 `.nile/<stem>/intents/`, never inside `nile.json`.
 
 ```sh
-nile intent ls [--sequence N] [--json]  # id, state, expert, target, counts
-nile intent show 1 [--json]             # brief, actions, expectations, artifacts
+nile intent ls [--sequence N] [--json]  # id, state, expert, target, counts, alternate
+nile intent show 1 [--json]             # brief, primary + alternate actions, expectations, artifacts
 nile intent approve 1                   # human only
 nile intent skip 1 [--policy ID] [--reason TEXT]
 nile intent reject 1 [--reason TEXT]    # human only
