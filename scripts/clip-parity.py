@@ -651,9 +651,19 @@ def main() -> None:
     if not any(clip.get("id") == required_clip for clip in clips):
         fail(f"reference selection is missing {required_clip}")
     selected = next(
-        (clip for clip in clips if len(clip.get("moments") or []) <= 1),
+        (
+            clip
+            for clip in clips
+            if clip.get("id") == required_clip
+            and len(clip.get("moments") or []) <= 1
+        ),
         None,
     )
+    if selected is None:
+        selected = next(
+            (clip for clip in clips if len(clip.get("moments") or []) <= 1),
+            None,
+        )
     if selected is None:
         fail("reference selection has no single-span clip")
     clip_id = selected.get("id")
