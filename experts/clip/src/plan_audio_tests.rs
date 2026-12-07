@@ -596,3 +596,104 @@ fn two_part_offsets_for_one_asset_are_refused_not_guessed() {
     let error = build_plan(&project, candidate).expect_err("two offsets");
     assert!(matches!(error, Error::AudioMapping), "{error:?}");
 }
+
+#[test]
+fn an_off_air_window_uses_the_asset_shared_offset() {
+    let mut project = project_with_pasted_clip();
+    project.media[0].probe.format.duration = Some("10".into());
+    project.groups.push(nle_core::MediaGroup {
+        id: 1,
+        name: "CAM 2".into(),
+        parts: vec![nle_core::MediaPart {
+            asset: 1,
+            group_start: Seconds::from_integer(30),
+            file_start: Seconds::from_integer(0),
+            duration: Seconds::from_integer(4),
+        }],
+    });
+    project.media.push(Asset {
+        id: 3,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("100".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[audio].segments = vec![Segment::Clip(Clip::new(
+        3,
+        3,
+        Seconds::from_integer(0),
+        Seconds::from_integer(100),
+    ))];
+    let mut candidate = candidate();
+    candidate.start = Seconds::from_integer(5);
+    candidate.end = Seconds::from_integer(7);
+    let plan = build_plan(&project, candidate).expect("the off-air window keeps the clock");
+    let part = &plan.audio.as_ref().expect("audio").parts[0];
+    assert_eq!(part.source_start, Seconds::from_integer(35));
+    assert_eq!(part.source_end, Seconds::from_integer(37));
+}
+
+#[test]
+fn a_group_less_off_base_candidate_uses_the_clip_origin_for_the_mic_clock() {
+    let mut project = project_with_pasted_clip();
+    project.media[0].probe.format.duration = Some("10".into());
+    let Segment::Clip(base) = &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
+    else {
+        panic!("the base is a clip");
+    };
+    // The base clip is 2–4 at show zero, so the candidate 5–7 is off the
+    // base track; its file clock still shifts by the base origin -2, putting
+    // the mic window at 3–5 on the zero-based show clock.
+    base.asset_in = Seconds::from_integer(2);
+    base.asset_out = Seconds::from_integer(4);
+    project.media.push(Asset {
+        id: 2,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("10".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[audio].segments = vec![Segment::Clip(Clip::new(
+        2,
+        2,
+        Seconds::from_integer(0),
+        Seconds::from_integer(10),
+    ))];
+    let mut inside = candidate();
+    inside.start = Seconds::from_integer(5);
+    inside.end = Seconds::from_integer(7);
+    let plan = build_plan(&project, inside).expect("the base origin maps the mic clock");
+    let part = &plan.audio.as_ref().expect("audio").parts[0];
+    assert_eq!(part.source_start, Seconds::from_integer(3));
+    assert_eq!(part.source_end, Seconds::from_integer(5));
+    assert_eq!(part.timeline_start, Seconds::from_integer(0));
+    assert_eq!(part.timeline_end, Seconds::from_integer(2));
+}

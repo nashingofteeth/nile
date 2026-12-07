@@ -75,15 +75,16 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   - `crop-stable [--max-move P] [--no-hold-size]`: the crop never moves faster
     than P percentage points per second (default 25) and, unless
     `--no-hold-size`, keeps its size.
-  - `work-in-frame [--margin P]`: for a clip carrying a geometry effect
-    (crop/scale/offset), the visible picture keeps P% of the frame on all four
-    sides (default 5). A static chain composes through `Effect::geometry`; a
-    keyed crop uses its window at each key, both projected through the
-    report's fit (stretch/contain/cover), and a no-op chain (or a clip with no
-    geometry effect) passes. A keyed window's width/height are the rendered
-    even pixels (`timeline::window_size_pixels`) and its authored x/y get a
-    1-source-pixel slack; a keyed crop mixed with another effect is
-    unverifiable, matching `subject-in-frame`.
+  - `work-in-frame [--margin P]`: for a clip carrying a static geometry
+    effect (crop/scale/offset), the visible picture keeps P% of the frame on
+    all four sides (default 5). The chain composes through `Effect::geometry`
+    and projects through the report's fit (stretch/contain/cover); a no-op
+    chain (or a clip with no geometry effect) passes. A keyed crop's window is
+    scaled/padded directly onto the output, so it *is* the picture and fills
+    the fitted axis exactly like a full-bleed clip; the margin rule has
+    nothing to judge (`subject-in-frame` is the window-relative pan check). A
+    keyed crop mixed with another effect is unverifiable, matching
+    `subject-in-frame`.
   - `subject-in-frame --asset N --product a1-… --label NAME [--subject-id ID]
     [--margin P] [--min-confidence F] [--tolerance-frames N]`: every detected
     box of that label (optionally one detector instance) with confidence at
@@ -96,9 +97,9 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
     checks the delivered picture rather than the clip plan. Missing box is a
     fail; blend frames, an out-of-grid frame and a product for another source
     are unverifiable. Static crop/scale/offset are projected through the same
-    tracker the export uses; a keyed crop keeps its source-space window (and
-    `work-in-frame` projects it through the sequence fit), and a keyed crop
-    mixed with another effect is unverifiable. Details:
+    tracker the export uses; a keyed crop keeps its source-space window for
+    this check (`work-in-frame` treats the keyed window as full-bleed), and a
+    keyed crop mixed with another effect is unverifiable. Details:
     `docs/pitfalls/analysis.md`.
   - `words-complete [--min-coverage F] [--transcript HASH]`: without a
     transcript, F of the checked frames carry audio (default 1.0). With a
@@ -172,29 +173,25 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   check is audio coverage.
 
 - **The check reads the render's fit/canvas, not the project's.** Both checks
-  gate on `report.fit`; `work-in-frame` also projects with `report.canvas` for
-  `contain`/`cover`, so a hand-edited `project.fit`/`project.video` cannot
-  change the verdict at the same revision. `subject-in-frame` needs no canvas:
-  its window/box relation is source-space, so `contain` only letterboxes it. A
-  `contain`/`cover` report with no canvas makes `work-in-frame` unverifiable
-  ("report carries no canvas; re-export").
-- **`cover` is modeled for `work-in-frame`, not `subject-in-frame`.** Cover
-  scales to fill and centre-crops; `work-in-frame` maps the source box through
-  that scale/offset, intersects it with the canvas, and margin-checks the
-  visible part with a 1-source-pixel slack (a box wholly in a cropped-away
-  band leaves no picture and fails). A keyed window uses the rendered
-  even-pixel width/height from `timeline::window_size_pixels`, with the same
-  1-px slack on its authored x/y. Under cover that one-source-pixel budget
-  covers the even size and the authored x/y rounding; the fit's own canvas
-  rounding is inside it at the tested cover scales, while a sub-2× cover
-  margin is a documented residual. A static box is already exact source
-  pixels, so its cover slack is one **canvas** pixel (`100/cw`, `100/ch`) —
-  the fit's only rounding — not one source pixel.
-  `subject-in-frame` stays **unverifiable** on
-  cover: its rule is window-relative, and a detection outside the delivered
-  canvas is a different question. `stretch` keeps its verdicts; `contain`
-  shows the whole source and `work-in-frame` projects the geometry — and a
-  keyed crop's window — through the contain pad, so a margin kept on the
-  padded canvas passes. `Effect::geometry` is effects-only; do not approximate
-  by pre-cropping the source, because effects run before the fit (a
-  zoom/offset moves the box the fit then crops).
+  gate on `report.fit`; a static `work-in-frame` also projects with
+  `report.canvas` for `contain`/`cover`, so a hand-edited
+  `project.fit`/`project.video` cannot change the verdict at the same
+  revision. `subject-in-frame` needs no canvas: its window/box relation is
+  source-space, so `contain` only letterboxes it. A `contain`/`cover` report
+  with no canvas makes a static `work-in-frame` unverifiable ("report carries
+  no canvas; re-export"); a keyed window needs none.
+- **`cover` is modeled for static `work-in-frame`, not `subject-in-frame`.**
+  Cover scales to fill and centre-crops; `work-in-frame` maps the static
+  source box through that scale/offset, intersects it with the canvas, and
+  margin-checks the visible part (a box wholly in a cropped-away band leaves
+  no picture and fails). A static box is exact source pixels, so its slack is
+  one **canvas** pixel (`100/cw`, `100/ch`) — the fit's only rounding.
+  `subject-in-frame` stays **unverifiable** on cover: its rule is
+  window-relative, and a detection outside the delivered canvas is a
+  different question. `stretch` keeps its verdicts; `contain` shows the whole
+  source and `work-in-frame` projects the geometry through the contain pad,
+  so a margin kept on the padded canvas passes. A keyed window is the output
+  picture and needs no canvas (it passes under every fit); `Effect::geometry`
+  is effects-only; do not approximate by pre-cropping the source, because
+  effects run before the fit (a zoom/offset moves the box the fit then
+  crops).

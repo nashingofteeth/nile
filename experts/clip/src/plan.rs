@@ -196,7 +196,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         .as_ref()
         .map(|corrections| corrections.crop_anchors_for(active, candidate.asset))
         .unwrap_or_default();
-    let (side, seat) = planned_speaker_crop(&project, &candidate, options)?;
+    let hint = planned_speaker_crop(&project, &candidate, options)?;
     let keys = plan_crop_keys(
         context,
         options.crop_analysis.as_ref(),
@@ -204,7 +204,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         &project,
         crop,
         &anchors,
-        CropHint { side, seat },
+        hint,
     )?;
     let angles = planned_angles(&project, &candidate, options)?;
     // The landscape deliverable never needs the crop, so compute the keys
@@ -234,20 +234,36 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     })
 }
 
-/// The speaker side for the candidate window and the matching show seat.
+/// The speaker side for the candidate window, the matching show seat, and the
+/// per-turn seat timeline.
 ///
-/// Both are `None` without `--turns`, below the confidence floor, or when the
-/// dominant turn is off screen. A seat also needs the candidate's camera to be
-/// named in a `CAM n` group.
+/// All are empty without `--turns`, below the confidence floor, or when the
+/// dominant turn is off screen; a seat also needs the candidate's camera to be
+/// named in a `CAM n` group. Diarized turns are on the mic/show clock while
+/// the candidate window is on the camera file clock, so both are mapped
+/// through the asset's shared part offset; parts that disagree leave the crop
+/// unsteered rather than pan to the wrong seat.
 fn planned_speaker_crop(
     project: &Project,
     candidate: &Candidate,
     options: &SelectOptions,
-) -> Result<(Option<Side>, Option<f64>), Error> {
+) -> Result<CropHint, Error> {
     let Some(path) = &options.turns else {
-        return Ok((None, None));
+        return Ok(CropHint::default());
     };
-    let turns = read_turns(path)?;
+    let Some(offset) = crate::angles::show_offset(project, candidate) else {
+        return Ok(CropHint::default());
+    };
+    // Diarized turns are on the mic/show clock; the frames and the candidate
+    // are on the camera file clock. Shift the turns once so both the side map
+    // (which aligns turn windows with sampled faces) and the pan timeline read
+    // the same clock.
+    let offset = secs_f64(&offset);
+    let mut turns = read_turns(path)?;
+    for turn in &mut turns {
+        turn.start -= offset;
+        turn.end -= offset;
+    }
     let frames = match &options.frames {
         Some(path) => read_frames(path)?,
         None => FrameSet::new(),
@@ -263,9 +279,113 @@ fn planned_speaker_crop(
         Some(path) => Some(read_subjects(path)?),
         None => None,
     };
-    let seat = side
-        .and_then(|side| candidate_seat(project, candidate, &frames, options, side, show.as_ref()));
-    Ok((side, seat))
+    let seat_for =
+        |side: Side| candidate_seat(project, candidate, &frames, options, side, show.as_ref());
+    let seat = side.and_then(seat_for);
+
+    // A key is the *destination* of its move, so a key at each turn's start
+    // would pan away during that turn. Hold the outgoing seat until a short
+    // ramp before the boundary, then arrive on the newcomer's first frame:
+    // the window stays on whoever is talking, and a hold key plus a ramp key
+    // makes the move end exactly at the turn.
+    let max_ramp = Seconds::new(1, 2);
+    let min_gap = Seconds::new(1, 24);
+    // Diarizers emit sub-100 ms overlaps around the window head/tail; a
+    // window that flashes to them is worse than ignoring them.
+    let min_overlap = 0.1;
+    let mut spans: Vec<(Seconds, Seconds, f64)> = Vec::new();
+    if side.is_some() {
+        for turn in &turns {
+            if !turn.start.is_finite() || !turn.end.is_finite() || turn.end <= turn.start {
+                continue;
+            }
+            let start = turn.start.max(secs_f64(&candidate.start));
+            let end = turn.end.min(secs_f64(&candidate.end));
+            if end - start < min_overlap {
+                continue;
+            }
+            let Some(turn_side) = map.side_map.get(&turn.speaker).copied() else {
+                continue;
+            };
+            if !matches!(turn_side, Side::Left | Side::Right) {
+                continue;
+            }
+            let Some(turn_seat) = seat_for(turn_side) else {
+                continue;
+            };
+            spans.push((
+                seconds_from_f64(start) - candidate.start,
+                seconds_from_f64(end) - candidate.start,
+                turn_seat,
+            ));
+        }
+    }
+    // A turn ends where it ends: a short interjection inside a longer turn
+    // must not hold the window after it stops. Evaluate every start and end
+    // on the clip clock and take the most recently started still-open turn
+    // (the longer one at a shared start). Between turns the previous seat
+    // holds.
+    let mut events: Vec<Seconds> = vec![Seconds::from_integer(0)];
+    for &(start, end, _) in &spans {
+        events.push(start);
+        events.push(end);
+    }
+    events.sort();
+    events.dedup();
+    let mut changes: Vec<(Seconds, f64)> = Vec::new();
+    for at in events {
+        let active = spans
+            .iter()
+            .filter(|(start, end, _)| *start <= at && at < *end)
+            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.total_cmp(&b.2)));
+        let Some(&(_, _, turn_seat)) = active else {
+            continue;
+        };
+        if changes.last().map(|(_, previous)| *previous) != Some(turn_seat) {
+            changes.push((at, turn_seat));
+        }
+    }
+    let mut timeline = Vec::new();
+    if let Some(&(first_at, first_seat)) = changes.first() {
+        // A silent head has no speaker to hold: use the dominant/static seat
+        // until the first turn starts instead of pre-rolling a later
+        // interjection across the whole gap.
+        let head_seat = if first_at > Seconds::from_integer(0) {
+            seat.unwrap_or(first_seat)
+        } else {
+            first_seat
+        };
+        timeline.push((Seconds::from_integer(0), head_seat));
+        let mut current = head_seat;
+        let mut previous_at = Seconds::from_integer(0);
+        for &(at, turn_seat) in &changes {
+            if at <= previous_at {
+                continue; // the first change at zero
+            }
+            if turn_seat == current {
+                continue; // the same seat holds through this turn
+            }
+            let gap = at - previous_at;
+            if gap >= min_gap + min_gap {
+                let ramp = (gap / Seconds::from_integer(2)).min(max_ramp);
+                timeline.push((at - ramp, current));
+            }
+            timeline.push((at, turn_seat));
+            current = turn_seat;
+            previous_at = at;
+        }
+    }
+    Ok(CropHint {
+        side,
+        seat,
+        timeline,
+    })
+}
+
+/// Convert a finite wall-clock float to exact seconds at the speaker clock's
+/// millisecond precision; the crop planner aligns keys to frames later.
+fn seconds_from_f64(value: f64) -> Seconds {
+    Seconds::new((value * 1000.0).round() as i64, 1000)
 }
 
 /// The candidate asset's show seat for `side`.
@@ -424,3 +544,7 @@ mod speaker_tests;
 #[cfg(test)]
 #[path = "plan_audit_tests.rs"]
 mod audit_tests;
+
+#[cfg(test)]
+#[path = "plan_anchor_tests.rs"]
+mod anchor_tests;

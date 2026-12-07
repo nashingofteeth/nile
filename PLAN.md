@@ -64,6 +64,17 @@ apply, since the intent is marked applied once). **Real Berry acceptance
 16:9 renders with AAC mic audio, both checks pass, and YuNet/68-landmark CV
 rows cover 104/104 sampled frames (the centred presenter leaves the speaker
 side unknown, so the crop stays centred); no `~/clip-generator` runtime use.
+**Real Carnation two-person acceptance (2026-12-06):** CAM 1/MIC 1,
+`t1-6a175ad957a5a582`, a 43.292 s window (2727.5–2770.79 s on asset 1);
+`clipgen speakers` maps speaker_0 right and speaker_1/2 left at confidence
+1.0. The portrait plan pans the 9:16 window on the diarized turns (33 keys,
+a hold key plus a ramp key at each boundary; a short interjection returns to
+the still-open turn), the 16:9 alternate keeps the source, and both renders
+pass the `cam` check with AAC mic audio. Sampled frames keep the right
+speaker at 1.5/6.7/42.9 s and the left at 0.5/20 s.
+The wide camera is the slate, so the pan is proven on CAM 1 only;
+`subject-in-frame` remains the window-level CV check (cover stays
+unverifiable), and `--angles` still applies the keyed crop to the first span.
 **Remaining:** the local Ollama transport; batch `assemble` is
 blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
 vertical reframing is not ported (the crop stays full-height); the media
@@ -703,9 +714,10 @@ shared by the TUI and agents — with no clipgen code present.
   (project v24, history v28): `--ease linear|smoothstep` shapes the move
   ending at a key, linear stays byte-identical, and the renderer expands the
   same authored frame lattice. The keyed pass graph
-  maps its source canvas through the sequence fit (`contain`/`cover`), so a
-  keyed crop is letterboxed or centre-cropped exactly like an ordinary clip;
-  `RENDER_VERSION` 8 abandons older proxies. **Audio post** is
+  scales/pads its crop window directly onto the output through the sequence
+  fit (`contain`/`cover`), so a portrait window fills the deliverable instead
+  of being centre-cropped out of a source canvas; `RENDER_VERSION` 9 abandons
+  older proxies. **Audio post** is
   per-sequence
   `AudioSettings` (project v18, history v24): `nile sequence audio --normalize/--fade-in/--fade-out`,
   with TUI and `sequence.audio` parity; one-pass `loudnorm` at -16 LUFS/
@@ -750,11 +762,11 @@ shared by the TUI and agents — with no clipgen code present.
   each output frame through the report to the product grid and the clip's
   visible window. `Effect::geometry` is the export's own source/canvas
   tracker, so static crop+scale+offset compose into both `subject-in-frame`
-  and `work-in-frame`; a keyed crop keeps its key-window path, uses the same
-  even-pixel `window_pixels` quantizer as the pass graph, and gives the
-  margin a one-source-pixel slack for ffmpeg's fractional x/y. `cover` is
-  modeled for `work-in-frame` (centre-crop intersection, one canvas pixel for
-  static geometry); `subject-in-frame` stays unverifiable on cover. Audio levels
+  and `work-in-frame`; a keyed crop's window is scaled/padded directly onto
+  the output, so `work-in-frame` treats it like a full-bleed clip (nothing to
+  judge) while `subject-in-frame` keeps the source-space window for a pan.
+  `cover` is modeled for static `work-in-frame` (centre-crop intersection,
+  one canvas pixel); `subject-in-frame` stays unverifiable on cover. Audio levels
   landed: `nile analysis analyze-audio` samples through
   `cache/analysis` and the bundled analyzer writes per-window RMS/peak
   (millionths of full scale, all channels aggregated) as an `audio_levels`

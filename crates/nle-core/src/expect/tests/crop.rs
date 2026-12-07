@@ -152,32 +152,11 @@ fn work_in_frame_models_cover_on_an_equal_aspect_fixture() {
 }
 
 /// A 16:9 source in a 4:3 canvas is scaled to fill and centre-cropped: the
-/// left/right 12.5% bands are gone. A box in the kept centre keeps its margin;
-/// a box wholly in a hidden band has no picture left and fails; a box
+/// left/right 12.5% bands are gone. A static box in the kept centre keeps its
+/// margin; a box wholly in a hidden band has no picture left and fails; a box
 /// straddling the cut is clipped to the canvas edge and fails the margin.
 #[test]
 fn work_in_frame_centre_crops_the_source_under_cover() {
-    let effect = |keyed: bool, x: f64, y: f64, w: f64, h: f64| {
-        if keyed {
-            Effect::Crop {
-                x: 0.0,
-                y: 0.0,
-                w: 100.0,
-                h: 100.0,
-                keys: vec![key(0, x, y, w, h)],
-                origin: s(0),
-            }
-        } else {
-            Effect::Crop {
-                x,
-                y,
-                w,
-                h,
-                keys: Vec::new(),
-                origin: s(0),
-            }
-        }
-    };
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
     let mut report = report(&[(150, shot(1, 1))]);
     report.fit = Fit::Cover;
@@ -185,52 +164,73 @@ fn work_in_frame_centre_crops_the_source_under_cover() {
         width: 640,
         height: 480,
     });
+    let crop = |x: f64, y: f64, w: f64, h: f64| Effect::Crop {
+        x,
+        y,
+        w,
+        h,
+        keys: Vec::new(),
+        origin: s(0),
+    };
 
-    for keyed in [false, true] {
-        // Source x 20..70 → canvas x 10..76.7, y 20..70 → 20..70: inside.
-        let project = sized_project(
-            (1280, 720),
-            (640, 480),
-            vec![effect(keyed, 20.0, 20.0, 50.0, 50.0)],
-        );
-        let outcome = evaluate(&project, &report, &expect);
-        assert_eq!(
-            outcome.result,
-            CheckResult::Pass,
-            "keyed {keyed}: {outcome:?}"
-        );
+    // Source x 20..70 → canvas x 10..76.7, y 20..70 → 20..70: inside.
+    let project = sized_project((1280, 720), (640, 480), vec![crop(20.0, 20.0, 50.0, 50.0)]);
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
-        // Source x 0..10 (0..12.5%): wholly in the hidden left band.
-        let project = sized_project(
-            (1280, 720),
-            (640, 480),
-            vec![effect(keyed, 0.0, 20.0, 10.0, 50.0)],
-        );
-        let outcome = evaluate(&project, &report, &expect);
-        assert_eq!(
-            outcome.result,
-            CheckResult::Fail,
-            "keyed {keyed}: {outcome:?}"
-        );
-        let detail = outcome.detail.unwrap();
-        assert!(detail.contains("no picture"), "keyed {keyed}: {detail}");
+    // Source x 0..10 (0..12.5%): wholly in the hidden left band.
+    let project = sized_project((1280, 720), (640, 480), vec![crop(0.0, 20.0, 10.0, 50.0)]);
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    let detail = outcome.detail.unwrap();
+    assert!(detail.contains("no picture"), "{detail}");
 
-        // Source x 5..25 straddles the cut: the visible half starts at 0.
-        let project = sized_project(
-            (1280, 720),
-            (640, 480),
-            vec![effect(keyed, 5.0, 20.0, 20.0, 50.0)],
-        );
-        let outcome = evaluate(&project, &report, &expect);
-        assert_eq!(
-            outcome.result,
-            CheckResult::Fail,
-            "keyed {keyed}: {outcome:?}"
-        );
-        assert!(
-            outcome.detail.unwrap().contains("margin"),
-            "keyed {keyed}: a clipped box loses the margin"
-        );
+    // Source x 5..25 straddles the cut: the visible half starts at 0.
+    let project = sized_project((1280, 720), (640, 480), vec![crop(5.0, 20.0, 20.0, 50.0)]);
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(
+        outcome.detail.unwrap().contains("margin"),
+        "a clipped box loses the margin"
+    );
+}
+
+/// A keyed crop's window is scaled/padded directly onto the output, so the
+/// window *is* the picture. It fills the fitted axis under every fit — cover
+/// crops inside the window rather than the window out of the canvas — and the
+/// margin rule has nothing to judge (subject-in-frame is the window check).
+#[test]
+fn a_keyed_window_is_the_output_picture_under_every_fit() {
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 640,
+        height: 480,
+    });
+    let keyed = |x: f64, y: f64, w: f64, h: f64| Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![key(0, x, y, w, h)],
+        origin: s(0),
+    };
+    for fit in [Fit::Stretch, Fit::Contain, Fit::Cover] {
+        report.fit = fit;
+        for window in [
+            (20.0, 20.0, 50.0, 50.0),
+            (0.0, 20.0, 10.0, 50.0),
+            (5.0, 20.0, 20.0, 50.0),
+        ] {
+            let (x, y, w, h) = window;
+            let project = sized_project((1280, 720), (640, 480), vec![keyed(x, y, w, h)]);
+            let outcome = evaluate(&project, &report, &expect);
+            assert_eq!(
+                outcome.result,
+                CheckResult::Pass,
+                "{fit:?} {window:?}: {outcome:?}"
+            );
+        }
     }
 }
 
@@ -363,73 +363,12 @@ fn work_in_frame_reads_the_fit_from_the_report_not_the_project() {
     assert!(outcome.detail.unwrap().contains("margin"));
 }
 
-/// A keyed crop is cropped on the source canvas like any other picture, so a
-/// window near the left edge passes once contain pads it and fails when the
-/// same window is stretched across the canvas.
 #[test]
-fn a_keyed_crop_projects_through_the_contain_pad() {
-    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
-    let mut report = report(&[(150, shot(1, 1))]);
-    report.canvas = Some(VideoSettings {
-        width: 1280,
-        height: 720,
-    });
-
-    let mut project = Project::new();
-    project.fps = Some(Seconds::from_integer(30));
-    project.video = Some(VideoSettings {
-        width: 1280,
-        height: 720,
-    });
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(640),
-            height: Some(480),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("60".into()),
-            ..Default::default()
-        },
-    };
-    let (asset, _) = project
-        .add_asset("/media/4x3.mp4".into(), probe)
-        .expect("asset");
-    project.timeline.tracks = vec![track(vec![Segment::Clip(Clip {
-        effects: vec![Effect::Crop {
-            x: 0.0,
-            y: 10.0,
-            w: 50.0,
-            h: 80.0,
-            keys: vec![key(0, 0.0, 10.0, 50.0, 80.0)],
-            origin: s(0),
-        }],
-        ..Clip::new(1, asset, s(0), s(10))
-    })])];
-
-    // 640x480 in 1280x720: contain scales to 960x720 and pads 160 px each
-    // side, so the source's left edge lands at 12.5 % of the canvas. The
-    // 10..90 % window keeps 5 % top/bottom; under stretch its left edge
-    // lands at 0 and fails.
-    report.fit = Fit::Contain;
-    let outcome = evaluate(&project, &report, &expect);
-    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
-
-    report.fit = Fit::Stretch;
-    let outcome = evaluate(&project, &report, &expect);
-    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("margin"));
-}
-
-#[test]
-fn work_in_frame_without_a_canvas_is_unverifiable() {
+fn work_in_frame_static_geometry_without_a_canvas_is_unverifiable() {
     // The report is the render's own account; a hand-built v2 with a fit that
     // needs the canvas but no canvas must not fall back to the project's
-    // (possibly edited) size. Both branches refuse for contain and cover.
+    // (possibly edited) size. A keyed window is the output picture and needs
+    // no canvas, so only the static chain refuses.
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
     let mut report = report(&[(150, shot(1, 1))]);
     let static_crop = with_crop(crop(Vec::new()));
@@ -449,15 +388,7 @@ fn work_in_frame_without_a_canvas_is_unverifiable() {
         );
 
         let outcome = evaluate(&keyed, &report, &expect);
-        assert_eq!(
-            outcome.result,
-            CheckResult::Unverifiable,
-            "{fit:?}: {outcome:?}"
-        );
-        assert!(
-            outcome.detail.unwrap().contains("report carries no canvas"),
-            "{fit:?}: the keyed branch refuses too"
-        );
+        assert_eq!(outcome.result, CheckResult::Pass, "{fit:?}: {outcome:?}");
     }
 }
 
@@ -517,8 +448,8 @@ fn work_in_frame_composes_static_scale_and_offset() {
 #[test]
 fn work_in_frame_refuses_a_keyed_crop_mixed_with_another_effect() {
     // The exporter's `effect_chain` refuses this mix, so the check cannot
-    // pick one render path; it must agree with `subject-in-frame`, not
-    // silently judge the keyed window alone.
+    // pick one render path; it must agree with `subject-in-frame` instead of
+    // passing the clip as a full-bleed keyed window.
     let project = project_with(vec![track(vec![clip_with(vec![
         crop(vec![key(0, 10.0, 10.0, 80.0, 80.0)]),
         Effect::Scale { w: 50.0, h: 50.0 },
@@ -531,59 +462,6 @@ fn work_in_frame_refuses_a_keyed_crop_mixed_with_another_effect() {
     );
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("keyed crop"));
-}
-
-#[test]
-fn work_in_frame_reads_the_key_at_zero_not_the_static_fallback() {
-    // The static fields say 10,10,80,80, but the key at 0 opens the
-    // window to the full frame for the first two seconds.
-    let project = with_crop(Effect::Crop {
-        x: 10.0,
-        y: 10.0,
-        w: 80.0,
-        h: 80.0,
-        keys: vec![
-            key(0, 0.0, 0.0, 100.0, 100.0),
-            key(2, 10.0, 10.0, 80.0, 80.0),
-        ],
-        origin: Seconds::from_integer(0),
-    });
-    let report = report(&[(150, shot(1, 1))]);
-    let outcome = evaluate(
-        &project,
-        &report,
-        &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5),
-    );
-    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("x 0.0"));
-}
-
-#[test]
-fn work_in_frame_clamps_a_full_width_head_ramp() {
-    // Base w=100, next key w=10: the renderer has no travel (cap 0), so x
-    // stays pinned at 0. The raw pass window at 0.5 s is x=45,w=100; an
-    // unclamped margin check (0%) would reject it even though the render
-    // is still the full frame.
-    let project = with_crop(Effect::Crop {
-        x: 0.0,
-        y: 0.0,
-        w: 100.0,
-        h: 100.0,
-        keys: vec![key(1, 90.0, 0.0, 10.0, 100.0)],
-        origin: Seconds::from_integer(0),
-    });
-    let report = report(&[(150, shot(1, 1))]);
-    let outcome = evaluate(
-        &project,
-        &report,
-        &expectation(
-            Expectation::WorkInFrame { margin_pct: 0.0 },
-            1,
-            Seconds::new(1, 2),
-            Seconds::new(1, 2),
-        ),
-    );
-    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 }
 
 #[test]
@@ -637,104 +515,6 @@ fn a_cut_pass_window_equals_the_uncut_window_on_the_same_frame() {
             "local {local} samples the same authored frame"
         );
     }
-}
-
-#[test]
-fn keyed_crop_checks_agree_with_the_shared_planner() {
-    // One planner output drives both expectations: the head-to-key pass
-    // widens to 100% (the 5% margin fails), while the held key window
-    // sits inside it. If the checker recomputed the timeline, one of
-    // these would disagree with the pass it samples.
-    let effect = Effect::Crop {
-        x: 0.0,
-        y: 0.0,
-        w: 100.0,
-        h: 100.0,
-        keys: vec![
-            key(0, 0.0, 0.0, 100.0, 100.0),
-            key(2, 10.0, 10.0, 70.0, 70.0),
-        ],
-        origin: Seconds::from_integer(0),
-    };
-    let passes = crop_passes(&effect, Seconds::from_integer(10));
-    assert_eq!(passes.len(), 2, "key at 0, then the key at 2");
-    let window_at = |at: i64| {
-        passes
-            .iter()
-            .rev()
-            .find(|pass| pass.start <= s(at))
-            .expect("a pass covers every sampled time")
-            .window_at(s(at))
-    };
-    let inside = |window: CropWindow| {
-        window.x >= 5.0
-            && window.y >= 5.0
-            && window.x + window.w <= 95.0
-            && window.y + window.h <= 95.0
-    };
-    let project = with_crop(effect);
-    let report = report(&[(150, shot(1, 1))]);
-    for at in [1, 3] {
-        let window = window_at(at);
-        let expected = if inside(window) {
-            CheckResult::Pass
-        } else {
-            CheckResult::Fail
-        };
-        let outcome = evaluate(
-            &project,
-            &report,
-            &point(Expectation::WorkInFrame { margin_pct: 5.0 }, at),
-        );
-        assert_eq!(
-            outcome.result, expected,
-            "at {at}s the planner window is {window:?}: {outcome:?}"
-        );
-    }
-}
-
-#[test]
-fn keyed_crop_checks_interpolate_a_past_end_key_then_stop() {
-    // Key 20 sits past the clip end: the final pass keeps its authored
-    // 1→20 spacing and only renders to 10 s. At 5 s the window is
-    // 70 × 4/19 ≈ 14.7, so a 25 % margin fails; sampling the endpoint
-    // time instead (as a stretched pass did) would have passed.
-    let effect = Effect::Crop {
-        x: 0.0,
-        y: 25.0,
-        w: 20.0,
-        h: 20.0,
-        keys: vec![
-            key(1, 0.0, 25.0, 20.0, 20.0),
-            key(20, 70.0, 25.0, 20.0, 20.0),
-        ],
-        origin: Seconds::from_integer(0),
-    };
-    let pass = crop_passes(&effect, Seconds::from_integer(10))
-        .into_iter()
-        .last()
-        .expect("a pass covers the sample");
-    assert_eq!(pass.render_end, Seconds::from_integer(10));
-    let rendered = pass.window_at(Seconds::from_integer(5));
-    assert!(
-        (rendered.x - 280.0 / 19.0).abs() < 1e-9,
-        "the pass ramps over the authored key spacing: {rendered:?}"
-    );
-
-    let project = with_crop(effect);
-    let report = report(&[(300, shot(1, 1))]);
-    let tight = evaluate(
-        &project,
-        &report,
-        &point(Expectation::WorkInFrame { margin_pct: 25.0 }, 5),
-    );
-    assert_eq!(tight.result, CheckResult::Fail, "{tight:?}");
-    let loose = evaluate(
-        &project,
-        &report,
-        &point(Expectation::WorkInFrame { margin_pct: 10.0 }, 5),
-    );
-    assert_eq!(loose.result, CheckResult::Pass, "{loose:?}");
 }
 
 #[test]

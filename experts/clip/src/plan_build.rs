@@ -4,7 +4,7 @@
 //! the keyed crop when it is the selected candidate window; later spans keep
 //! the static centre crop until a per-angle crop planner lands.
 
-use nle_core::timeline::Segment;
+use nle_core::timeline::{Segment, Track};
 use nle_core::{
     Action, Anchor, AudioSource, CanvasPreset, Clip, ClipPoint, Expectation, ExportPreset, Fit,
     IntentExpectation, IntentRange, IntentScope, IntentSequence, Project, Seconds, TrackKind,
@@ -303,6 +303,9 @@ pub fn build_plan_with_angles_aspect(
         });
     }
     let scope = IntentScope { ranges };
+    // The pasted span is clamped to whole frames; the anchor must name the
+    // clip's applied source range or apply refuses an off-grid selection end.
+    let anchor_end = applied_span_end(project, spans[0].asset, spans[0].start, spans[0].end);
     let expectation = IntentExpectation {
         anchor: Anchor::Timeline {
             start: ClipPoint {
@@ -311,7 +314,7 @@ pub fn build_plan_with_angles_aspect(
             },
             end: ClipPoint {
                 clip: clip_id,
-                source: spans[0].end,
+                source: anchor_end,
             },
         },
         expect: Expectation::Cam {
@@ -414,60 +417,15 @@ fn session_clock_window(
     if mic.asset_in != Seconds::from_integer(0) || mic.speed != Seconds::from_integer(1) {
         return Err(Error::AudioMapping);
     }
-    let offset = if project.groups.is_empty() {
-        // No group data: a single-camera project starts at show zero.
-        Seconds::from_integer(0)
-    } else {
-        let start =
-            unique_part_offset(project, candidate, candidate.start)?.ok_or(Error::AudioMapping)?;
-        if let Some(end) = unique_part_offset(project, candidate, candidate.end)?
-            && end != start
-        {
-            // The window crosses two parts with different show offsets; the
-            // source clock is not a single interval.
-            return Err(Error::AudioMapping);
-        }
-        // One asset is one continuous recording: an end in an off-air gap
-        // keeps the start part's offset.
-        start
-    };
+    // One asset is one continuous recording, so every part of it must agree
+    // on the show offset; a candidate may sit in an off-air gap and the
+    // shared offset still maps its source clock.
+    let offset = crate::angles::show_offset(project, candidate).ok_or(Error::AudioMapping)?;
     Ok((
         candidate.start + offset,
         candidate.end + offset,
         Seconds::from_integer(1),
     ))
-}
-
-/// The show-timeline offset of the one camera part holding `source` time: a
-/// later ATEM part starts at zero in its own file but sits later in the show.
-/// `None` means no part covers the time; more than one distinct offset is an
-/// ambiguity and refuses rather than guessing.
-fn unique_part_offset(
-    project: &Project,
-    candidate: &Candidate,
-    source: Seconds,
-) -> Result<Option<Seconds>, Error> {
-    let mut offsets = Vec::new();
-    for part in project
-        .groups
-        .iter()
-        .flat_map(|group| &group.parts)
-        .filter(|part| {
-            part.asset == candidate.asset
-                && part.file_start <= source
-                && source < part.file_start + part.duration
-        })
-    {
-        let offset = part.group_start - part.file_start;
-        if !offsets.contains(&offset) {
-            offsets.push(offset);
-        }
-    }
-    match offsets.as_slice() {
-        [] => Ok(None),
-        [offset] => Ok(Some(*offset)),
-        _ => Err(Error::AudioMapping),
-    }
 }
 
 /// Clear every follower track and compose the candidate's mic window.
@@ -713,6 +671,37 @@ fn simulated_project(
         document.edit(action, 0.0, &mut register)?;
     }
     Ok(document.project().clone())
+}
+
+/// The source end the pasted clip actually gets after whole-frame clamping.
+/// The expectation anchor must not name a source time the clip no longer
+/// contains (an off-grid selection end did exactly that on the first real
+/// two-person run). Run the engine's own clamp on the one clip rather than
+/// copying it: the media-end floor (rounding up would pass EOF, so it falls
+/// back a frame) and the exact frame grid are easy to get subtly wrong.
+fn applied_span_end(project: &Project, asset: u32, start: Seconds, end: Seconds) -> Seconds {
+    let Some(media) = project.media.iter().find(|media| media.id == asset) else {
+        return end;
+    };
+    let Some(fps) = timeline_fps(project, media) else {
+        return end;
+    };
+    let media = |id: u32| {
+        project
+            .media
+            .iter()
+            .find(|media| media.id == id)
+            .and_then(|media| media.duration())
+    };
+    let mut track = Track::new(TrackKind::Video);
+    track
+        .segments
+        .push(Segment::Clip(Clip::new(1, asset, start, end)));
+    nle_core::clamp_to_media(&mut track, &media, fps);
+    match track.segments.first() {
+        Some(Segment::Clip(clip)) => clip.asset_out,
+        _ => end,
+    }
 }
 
 fn next_id_after_delete(project: &Project, track: usize, existing: usize) -> Result<u32, Error> {

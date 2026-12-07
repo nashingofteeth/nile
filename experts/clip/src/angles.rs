@@ -260,6 +260,78 @@ pub(crate) fn session_part<'a>(
     None
 }
 
+/// The show-timeline offset (`show - file`) for a candidate's asset, or
+/// `None` when it cannot be mapped.
+///
+/// One asset is one continuous recording: a later ATEM part starts at zero in
+/// its own file but sits later in the show, so every part must agree. A
+/// candidate may also sit in an off-air gap with no containing part, which is
+/// why the offset comes from the asset's parts rather than [`session_part`].
+/// A group-less EDL/OTIO program has no parts: the base clip's origin
+/// (`clip_start - asset_in`) is the session offset, exactly as
+/// [`plan_angles`] models it.
+pub(crate) fn show_offset(project: &Project, candidate: &Candidate) -> Option<Seconds> {
+    if !project.groups.is_empty() {
+        return match asset_part_offsets(project, candidate.asset).as_slice() {
+            [offset] => Some(*offset),
+            _ => None,
+        };
+    }
+    base_origin(project)
+}
+
+/// The session offset (`clip_start - asset_in`) shared by a group-less
+/// program's base clips, or `None` when they disagree.
+///
+/// The program timeline is the show clock; every camera in one session maps
+/// with the same origin, so all base clips must agree. A candidate need not
+/// lie inside a base clip (an edited base can cut away from it), but an empty
+/// or reordered base track cannot be mapped safely.
+fn base_origin(project: &Project) -> Option<Seconds> {
+    let track = project
+        .timeline
+        .tracks
+        .iter()
+        .find(|track| track.kind == TrackKind::Video)?;
+    let mut at = Seconds::from_integer(0);
+    let mut origins: Vec<Seconds> = Vec::new();
+    for segment in &track.segments {
+        if let Segment::Clip(clip) = segment {
+            if clip.speed != Seconds::from_integer(1) {
+                // A retimed base makes show time a piecewise function of file
+                // time; there is no single session shift to apply.
+                return None;
+            }
+            let origin = at - clip.asset_in;
+            if !origins.contains(&origin) {
+                origins.push(origin);
+            }
+        }
+        at += segment.duration();
+    }
+    match origins.as_slice() {
+        [origin] => Some(*origin),
+        _ => None,
+    }
+}
+
+/// Distinct show-timeline offsets across one asset's parts.
+pub(crate) fn asset_part_offsets(project: &Project, asset: u32) -> Vec<Seconds> {
+    let mut offsets = Vec::new();
+    for part in project
+        .groups
+        .iter()
+        .flat_map(|group| &group.parts)
+        .filter(|part| part.asset == asset)
+    {
+        let offset = part.group_start - part.file_start;
+        if !offsets.contains(&offset) {
+            offsets.push(offset);
+        }
+    }
+    offsets
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -390,6 +462,64 @@ mod tests {
         assert_eq!(spans[0].start, Seconds::from_integer(22));
         assert_eq!(spans[1].asset, 1);
         assert_eq!(spans[1].start, Seconds::from_integer(25));
+    }
+
+    #[test]
+    fn a_leading_gap_shifts_the_group_less_base_origin() {
+        let mut project = Project::new();
+        project.media.push(asset(1, "cam_a.mp4", 60));
+        project
+            .active_sequence_mut()
+            .timeline
+            .add_track(TrackKind::Video);
+        project.active_sequence_mut().timeline.tracks[0].segments = vec![
+            Segment::Gap(nle_core::timeline::Gap {
+                duration: Seconds::from_integer(5),
+            }),
+            Segment::Clip(Clip::new(
+                1,
+                1,
+                Seconds::from_integer(2),
+                Seconds::from_integer(4),
+            )),
+        ];
+        let mut candidate = candidate();
+        candidate.start = Seconds::from_integer(5);
+        candidate.end = Seconds::from_integer(7);
+        assert_eq!(
+            show_offset(&project, &candidate),
+            Some(Seconds::from_integer(3)),
+            "the clip at show 5 with asset_in 2 shifts by 3, not -2"
+        );
+    }
+
+    #[test]
+    fn a_mixed_speed_group_less_base_is_unmappable() {
+        let mut project = Project::new();
+        project.media.push(asset(1, "cam_a.mp4", 60));
+        project
+            .active_sequence_mut()
+            .timeline
+            .add_track(TrackKind::Video);
+        let mut retimed = Clip::new(1, 1, Seconds::from_integer(0), Seconds::from_integer(4));
+        retimed.speed = Seconds::from_integer(2);
+        project.active_sequence_mut().timeline.tracks[0].segments = vec![
+            Segment::Clip(retimed),
+            Segment::Clip(Clip::new(
+                2,
+                1,
+                Seconds::from_integer(10),
+                Seconds::from_integer(12),
+            )),
+        ];
+        let mut candidate = candidate();
+        candidate.start = Seconds::from_integer(10);
+        candidate.end = Seconds::from_integer(12);
+        assert_eq!(
+            show_offset(&project, &candidate),
+            None,
+            "a retimed base has no single session shift"
+        );
     }
 
     #[test]

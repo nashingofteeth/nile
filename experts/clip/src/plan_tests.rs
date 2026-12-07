@@ -828,3 +828,18 @@ fn a_derive_plan_aligns_the_keyed_crop_at_29_97() {
         nle_core::frames_to_seconds(15, fps).expect("15 frames")
     );
 }
+
+#[test]
+fn the_expectation_anchor_uses_the_frame_clamped_source_end() {
+    let mut off_grid = candidate();
+    off_grid.end = Seconds::new(249, 100);
+    let plan = build_plan(&project_with_video(), off_grid).expect("plan");
+    let Anchor::Timeline { end, .. } = plan.expectation.anchor else {
+        panic!("a timeline anchor");
+    };
+    assert_eq!(
+        end.source,
+        Seconds::from_integer(5) / Seconds::from_integer(2),
+        "the clip is clamped to 2.5 s, not the 2.49 s selection end"
+    );
+}

@@ -145,13 +145,18 @@ pub(crate) fn crop_effect_for(
     Ok(effect)
 }
 
-/// Speaker-aware steering for the crop: a side plus the show seat it maps to.
-#[derive(Debug, Clone, Copy, Default)]
+/// Speaker-aware steering for the crop: a dominant side/seat plus the
+/// per-turn timeline that keeps the window on the speaker who is talking.
+#[derive(Debug, Clone, Default)]
 pub(crate) struct CropHint {
     /// The dominant speaker's side, when confident.
     pub side: Option<Side>,
     /// That side's seat on the candidate camera, 0..1.
     pub seat: Option<f64>,
+    /// Candidate-relative key times and the seat each move *arrives* at, in
+    /// timeline order. The planner authors a hold key plus a ramp key at a
+    /// turn boundary, so a key time can precede the turn whose seat it holds.
+    pub timeline: Vec<(Seconds, f64)>,
 }
 
 /// Load the requested crop product, or an empty key list.
@@ -194,15 +199,16 @@ pub(crate) fn plan_crop_keys(
         let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
             asset: candidate.asset,
         })?;
-        if let Some(key) = static_seat_key(CropWindow::portrait_9x16(width, height), crop, hint) {
-            return Ok(vec![key]);
+        if let Some(keys) = seat_keys(CropWindow::portrait_9x16(width, height), crop, hint) {
+            return Ok(keys);
         }
     }
     Ok(keys)
 }
 
-/// The static window at a confident speaker's seat, unless a crop nudge wins.
-fn static_seat_key(base: CropWindow, crop: Option<(f64, f64)>, hint: CropHint) -> Option<CropKey> {
+/// The window keys at a confident speaker's per-turn seats, unless a crop
+/// nudge wins. A timeline with no turn keys falls back to one static key.
+fn seat_keys(base: CropWindow, crop: Option<(f64, f64)>, hint: CropHint) -> Option<Vec<CropKey>> {
     if crop.is_some()
         || !hint
             .side
@@ -210,8 +216,26 @@ fn static_seat_key(base: CropWindow, crop: Option<(f64, f64)>, hint: CropHint) -
     {
         return None;
     }
-    let seat = hint.seat?;
-    Some(head_key(window_at_seat(base, seat)))
+    let mut timeline = hint.timeline;
+    if timeline.is_empty() {
+        timeline.push((Seconds::from_integer(0), hint.seat?));
+    }
+    if timeline[0].0 > Seconds::from_integer(0) {
+        timeline.insert(0, (Seconds::from_integer(0), timeline[0].1));
+    }
+    let mut keys = Vec::with_capacity(timeline.len());
+    for (at, seat) in timeline {
+        let window = window_at_seat(base, seat);
+        keys.push(CropKey {
+            at,
+            x: window.x,
+            y: window.y,
+            w: window.w,
+            h: window.h,
+            ease: Ease::Linear,
+        });
+    }
+    Some(keys)
 }
 
 /// Shift a window so its centre sits on `seat` (0..1), clamped in frame.
@@ -347,6 +371,11 @@ fn crop_9x16(width: u32, height: u32) -> Effect {
 }
 
 /// Put authored key times on the target sequence's frame grid.
+///
+/// Two authored times can round to the same frame (a turn boundary whose ramp
+/// is shorter than a frame). A key is the destination of its move, so the
+/// later key wins that frame: dropping it would leave the window on the
+/// outgoing seat and lose the pan entirely.
 pub(crate) fn align_crop_keys(
     keys: Vec<nle_core::timeline::CropKey>,
     fps: Option<Seconds>,
@@ -357,10 +386,11 @@ pub(crate) fn align_crop_keys(
     let mut out: Vec<nle_core::timeline::CropKey> = Vec::new();
     for mut key in keys {
         key.at = nle_core::grid_time(Some(&fps), secs_f64(&key.at));
-        if out.last().is_some_and(|previous| previous.at >= key.at) {
-            continue;
+        match out.last_mut() {
+            Some(previous) if previous.at == key.at => *previous = key,
+            Some(previous) if previous.at > key.at => continue,
+            _ => out.push(key),
         }
-        out.push(key);
     }
     out
 }
@@ -393,34 +423,81 @@ mod tests {
         let hint = CropHint {
             side: Some(Side::Left),
             seat: Some(0.3),
+            timeline: Vec::new(),
         };
-        let key = static_seat_key(base, None, hint).expect("a seat key");
+        let key = seat_keys(base, None, hint.clone()).expect("a seat key")[0].clone();
         assert!((key.x - (30.0 - base.w / 2.0)).abs() < 1e-9, "{key:?}");
         assert!(
-            static_seat_key(base, Some((1.0, 0.0)), hint).is_none(),
+            seat_keys(base, Some((1.0, 0.0)), hint).is_none(),
             "a crop nudge wins"
         );
         assert!(
-            static_seat_key(
+            seat_keys(
                 base,
                 None,
                 CropHint {
                     side: None,
-                    seat: Some(0.3)
+                    seat: Some(0.3),
+                    timeline: Vec::new(),
                 }
             )
             .is_none()
         );
         assert!(
-            static_seat_key(
+            seat_keys(
                 base,
                 None,
                 CropHint {
                     side: Some(Side::Right),
-                    seat: None
+                    seat: None,
+                    timeline: Vec::new(),
                 }
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn a_turn_timeline_moves_the_window_between_seats() {
+        let base = CropWindow::portrait_9x16(1920, 1080);
+        let hint = CropHint {
+            side: Some(Side::Left),
+            seat: Some(0.3),
+            timeline: vec![
+                (Seconds::from_integer(0), 0.3),
+                (Seconds::from_integer(10), 0.7),
+            ],
+        };
+        let keys = seat_keys(base, None, hint).expect("turn keys");
+        assert_eq!(keys.len(), 2);
+        assert!((keys[0].x - (30.0 - base.w / 2.0)).abs() < 1e-9);
+        assert!((keys[1].x - (70.0 - base.w / 2.0)).abs() < 1e-9);
+        assert_eq!(keys[1].at, Seconds::from_integer(10));
+    }
+
+    #[test]
+    fn a_frame_tie_keeps_the_later_destination_key() {
+        let base = CropWindow::portrait_9x16(1920, 1080);
+        let key = |at: Seconds, x: f64| CropKey {
+            at,
+            x,
+            y: base.y,
+            w: base.w,
+            h: base.h,
+            ease: Ease::Linear,
+        };
+        let aligned = align_crop_keys(
+            vec![
+                key(Seconds::new(1, 100), 10.0),
+                key(Seconds::new(14, 1000), 50.0),
+            ],
+            Some(Seconds::from_integer(30)),
+        );
+        assert_eq!(aligned.len(), 1, "both authored times are frame zero");
+        assert_eq!(aligned[0].at, Seconds::from_integer(0));
+        assert_eq!(
+            aligned[0].x, 50.0,
+            "the later key is the move's destination; the hold key must not win"
         );
     }
 

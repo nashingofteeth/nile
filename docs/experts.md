@@ -199,14 +199,24 @@ picker only when no selection exists or `--no-selection` is passed.
 - With `--turns FILE` (diarized `start`/`end`/`speaker` rows) and `--frames`
   (faces carrying `mar`; `python/ml/visual_cv.py` emits it when the
   68-landmark model is present, and its `nile frames` manifest supplies each
-  row's `t`), `plan`/`propose` build the speaker-to-side map and take the side
-  with the most speaking time in the candidate window.
-  Above the
-  confidence floor that side steers a multi-person window to the matching
-  seat; when the product has no usable faces, the seat for the candidate's
-  `CAM n` places the static window. `--subjects FILE` (from `clipgen subjects`)
-  supplies the show-level seats; without it they are derived from the same
-  `--frames`, so a clip-local sample gives clip-local seats.
+  row's `t`), `plan`/`propose` build the speaker-to-side map and take the
+  side with the most speaking time in the candidate window. Above the
+  confidence floor a per-turn timeline pans the window seat by seat: each
+  boundary gets a hold key on the outgoing seat and a ramp key that arrives
+  on the newcomer's first frame, so the window stays on whoever is talking.
+  A short interjection returns to the still-open longer turn when it ends,
+  and a run of one seat coalesces; zero-length turns and turns overlapping
+  the window by less than 100 ms are ignored, and the longer turn owns a
+  shared start. Without a usable turn
+  timeline the dominant side still places a static window; when the product
+  has no usable faces, the seat for the candidate's `CAM n` places the
+  static window. Turns are on the mic/show clock; they map through the
+  asset's shared `group_start - file_start` part offset, or a group-less
+  program's unique base-clip `clip_start - asset_in` origin. Parts or
+  origins that disagree leave the crop unsteered rather than panning to the
+  wrong seat. `--subjects FILE` (from `clipgen
+  subjects`) supplies the show-level seats; without it they are derived from
+  the same `--frames`, so a clip-local sample gives clip-local seats.
   `--speaker-pin SPK=SIDE` (repeatable) pins a side; off-screen/unknown
   speakers and low confidence keep the centre or motion fallback.
   `scripts/clip-speaker-media.py` runs the whole path on the Carnation clip
@@ -491,7 +501,9 @@ one base video clip to contain the candidate source window. A window across a
 show cut falls back to the camera part's show offset and the mic session clock
 when the mic track starts at zero on its own clock (the ATEM import case); a
 later ATEM part starts at 0 in its own file, so its
-`group_start - file_start` offset is added; a
+`group_start - file_start` offset is added; a candidate in an off-air gap uses
+the asset's one shared offset; a group-less program uses its base clips'
+unique `clip_start - asset_in` origin; a
 mic offset or non-1x rate,
 a mic gap, a missing mic clip, or more than one audio track holding material
 is `AudioMapping`/`AudioCoverage`/`AudioAmbiguous`, never silent, guessed or

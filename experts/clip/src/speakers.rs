@@ -412,7 +412,12 @@ pub fn dominant_side(turns: &[Turn], map: &SpeakerMap, start: f64, end: f64) -> 
     }
     let mut best: Option<(&str, f64)> = None;
     for (speaker, total) in totals {
-        if best.is_none_or(|(_, current)| total > current) {
+        // Equal speaking time must not depend on the turns-file order; the
+        // speaker id is a stable tie-break.
+        let better = best.is_none_or(|(best_speaker, current)| {
+            total > current || (total == current && speaker < best_speaker)
+        });
+        if better {
             best = Some((speaker, total));
         }
     }

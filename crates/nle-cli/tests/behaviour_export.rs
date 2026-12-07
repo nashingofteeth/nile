@@ -294,7 +294,7 @@ fn multi_track_overlay_mute_base_promotion() {
 }
 
 #[test]
-fn a_keyed_crop_moves_between_passes() {
+fn a_keyed_crop_fills_the_output() {
     let s = Sandbox::new();
     s.ok(&["init", "--force"]);
     s.ok(&["import", "red.mp4"]);
@@ -315,16 +315,17 @@ fn a_keyed_crop_moves_between_passes() {
         first[0] > 200 && first[1] < 20 && first[2] < 20,
         "frame 0 keeps the authored window: {first:?}"
     );
-    // Before the key, the window starts at the left edge and slides right;
-    // by 0.5 s it already masks the left quarter.
-    s.assert_px_at("keyed.mp4", 0.5, 20, 120, BLACK, "the moving head masks");
+    // The moving window is the output, so the frame is filled at every
+    // position; the old source-canvas overlay left black beside a pan.
+    s.assert_px_at("keyed.mp4", 0.5, 20, 120, RED, "the moving head fills");
     let kept = s.px_at("keyed.mp4", 0.5, 200, 120);
     assert!(
         kept[0] > 200 && kept[1] < 20 && kept[2] < 20,
         "the kept side stays red: {kept:?}"
     );
-    // After the key, the window is half width at the centre line.
-    s.assert_px_at("keyed.mp4", 1.5, 40, 120, BLACK, "the keyed window masks");
+    // After the key, the window is half width at the centre line and still
+    // fills the output.
+    s.assert_px_at("keyed.mp4", 1.5, 40, 120, RED, "the keyed window fills");
     let kept = s.px_at("keyed.mp4", 1.5, 280, 120);
     assert!(
         kept[0] > 200 && kept[1] < 20 && kept[2] < 20,

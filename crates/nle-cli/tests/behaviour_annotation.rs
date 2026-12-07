@@ -357,11 +357,12 @@ fn annotation_check_models_work_in_frame_on_a_cover_fit() {
 }
 
 /// A cover sequence scales a 4:3 source to fill a 16:9 canvas and crops the
-/// top/bottom. The keyed-crop check must project the pass window through that
-/// same centre crop: a window in the kept centre passes, and moving the key
-/// into the hidden top band flips the render and the check to fail.
+/// top/bottom. A keyed crop's window is scaled/padded directly onto the
+/// output, so a window in the source's cropped-away top band still renders as
+/// the picture; the check must pass for the filled render instead of
+/// intersecting the window with the source canvas (which saw black).
 #[test]
-fn work_in_frame_models_a_cover_keyed_crop_against_the_render() {
+fn work_in_frame_passes_a_cover_keyed_crop_it_can_fill() {
     let s = Sandbox::new();
     s.base();
     s.ok(&[
@@ -393,26 +394,16 @@ fn work_in_frame_models_a_cover_keyed_crop_against_the_render() {
     assert!(outcome.contains("work_in_frame"), "{outcome}");
     assert!(outcome.contains("1 pass"), "{outcome}");
 
-    // Source y 0..20% is in the cropped-away top band: the clip still renders,
-    // but the visible intersection starts at the canvas edge and loses the
-    // margin.
+    // Source y 0..20% is in the cropped-away top band, but the window is the
+    // output picture now, so the same render path fills the frame.
     s.ok(&[
         "effect", "crop", "--clip", "1", "--at", "0", "--x", "10", "--y", "0", "--w", "50", "--h",
         "20",
     ]);
-    s.export("cover-keyed-fail.mp4");
-    let out = s.run(&[
-        "annotation",
-        "check",
-        "--report",
-        "cover-keyed-fail.mp4",
-        "--json",
-    ]);
-    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
-    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report["summary"]["fail"], 1, "{report}");
-    let detail = report["checks"][0]["detail"].as_str().expect("detail");
-    assert!(detail.contains("margin"), "{detail}");
+    s.export("cover-keyed-top.mp4");
+    let outcome = s.ok(&["annotation", "check", "--report", "cover-keyed-top.mp4"]);
+    assert!(outcome.contains("work_in_frame"), "{outcome}");
+    assert!(outcome.contains("1 pass"), "{outcome}");
 }
 
 #[test]
@@ -752,80 +743,6 @@ fn work_in_frame_projects_through_the_contain_pad() {
     ]);
     s.export("wide-check.mp4");
     let outcome = s.ok(&["annotation", "check", "--report", "wide-check.mp4"]);
-    assert!(outcome.contains("work_in_frame"), "{outcome}");
-    assert!(outcome.contains("1 pass"), "{outcome}");
-}
-
-/// A keyed crop's pass graph maps the same source canvas through contain, so
-/// the CV projection must put its window on the padded canvas too. The same
-/// edge-touching window passes under contain and fails under stretch.
-#[test]
-fn work_in_frame_projects_a_keyed_crop_through_the_contain_pad() {
-    let s = Sandbox::new();
-    s.base();
-    s.ok(&[
-        "sequence", "derive", "--from", "1", "--name", "Wide", "--size", "640x360", "--fit",
-        "contain",
-    ]);
-    s.ok(&["sequence", "use", "2"]);
-    s.ok(&[
-        "effect", "crop", "--clip", "1", "--x", "0", "--y", "10", "--w", "50", "--h", "80",
-    ]);
-    s.ok(&[
-        "effect", "crop", "--clip", "1", "--at", "1", "--x", "0", "--y", "10", "--w", "50", "--h",
-        "80",
-    ]);
-    s.export("wide-keyed.mp4");
-    s.ok(&[
-        "annotation",
-        "add",
-        "--expect",
-        "work-in-frame",
-        "--margin",
-        "5",
-        "--timeline",
-        "--at",
-        "0",
-        "--to",
-        "1",
-    ]);
-    s.export("wide-keyed-check.mp4");
-    let outcome = s.ok(&["annotation", "check", "--report", "wide-keyed-check.mp4"]);
-    assert!(outcome.contains("work_in_frame"), "{outcome}");
-    assert!(outcome.contains("1 pass"), "{outcome}");
-}
-
-/// A 16:9 source on the base 4:3 canvas is a downscaled cover (scale < 1):
-/// the kept centre is narrower than the source. A keyed window in that centre
-/// must still pass the real export's margin. This is the comfortable-margin
-/// companion to the sub-2x rounding residual documented for `work-in-frame`.
-#[test]
-fn work_in_frame_projects_a_downscaled_keyed_cover() {
-    let s = Sandbox::new();
-    s.base();
-    s.ok(&["import", "wide169.mp4"]);
-    s.ok(&["add", "wide169.mp4", "--in", "0", "--out", "2", "--at", "6"]);
-    s.ok(&["sequence", "fit", "1", "cover"]);
-    s.ok(&[
-        "effect", "crop", "--clip", "4", "--x", "20", "--y", "20", "--w", "50", "--h", "50",
-    ]);
-    s.ok(&[
-        "effect", "crop", "--clip", "4", "--at", "6", "--x", "20", "--y", "20", "--w", "50", "--h",
-        "50",
-    ]);
-    s.ok(&[
-        "annotation",
-        "add",
-        "--expect",
-        "work-in-frame",
-        "--timeline",
-        "--at",
-        "6",
-        "--to",
-        "7",
-    ]);
-    s.export("downscaled-cover.mp4");
-    let outcome = s.ok(&["annotation", "check", "--report", "downscaled-cover.mp4"]);
     assert!(outcome.contains("work_in_frame"), "{outcome}");
     assert!(outcome.contains("1 pass"), "{outcome}");
 }
