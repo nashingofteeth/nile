@@ -126,3 +126,46 @@ fn a_keyed_crop_honours_the_sequence_fit() {
         "the keyed window fills the width: {filled:?}"
     );
 }
+
+/// Under `cover`, the keyed window is scaled to fill the canvas; the old
+/// source-canvas overlay left black beside an off-centre window. Pan the
+/// window from the left half to the right half and sample both sides.
+#[test]
+fn a_keyed_crop_fills_a_cover_output() {
+    let s = Sandbox::new();
+    band_source(&s);
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "band.mp4"]);
+    s.ok(&["add", "band.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&[
+        "sequence", "derive", "--from", "1", "--name", "Cover", "--size", "640x360", "--fit",
+        "cover",
+    ]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--x", "0", "--y", "0", "--w", "50", "--h", "100",
+    ]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "0.5", "--x", "50", "--y", "0", "--w", "50",
+        "--h", "100",
+    ]);
+    s.export("keyed-cover.mp4");
+
+    // The left-half window is 25% red band and 75% blue, filling all 640 px.
+    let band = pixel_at(&s, "keyed-cover.mp4", 0, 50, 180);
+    assert!(
+        band[0] > 200 && band[2] < 60,
+        "the red band fills: {band:?}"
+    );
+    let blue = pixel_at(&s, "keyed-cover.mp4", 0, 500, 180);
+    assert!(
+        blue[2] > 200 && blue[0] < 60,
+        "the window fills the right side, not black: {blue:?}"
+    );
+    // The key pans to the source's right half, which has no red band.
+    let panned = pixel_at(&s, "keyed-cover.mp4", 27, 50, 180);
+    assert!(
+        panned[2] > 200 && panned[0] < 60,
+        "the panned window is blue: {panned:?}"
+    );
+}
