@@ -291,7 +291,15 @@ pub(crate) fn motion_keys_for(
                 if t < start || t > end {
                     return None;
                 }
-                let x = row.motion.as_ref()?.x?;
+                // Follow the work itself: warm/material region first (hands
+                // and pale strips), then a vivid object, then the raw motion
+                // centroid as the last resort.
+                let x = row
+                    .material
+                    .as_ref()
+                    .and_then(|point| point.x)
+                    .or_else(|| row.vivid.as_ref().and_then(|point| point.x))
+                    .or_else(|| row.motion.as_ref().and_then(|point| point.x))?;
                 x.is_finite().then_some((t, x.clamp(0.0, 1.0)))
             })
             .collect();
@@ -900,6 +908,44 @@ mod tests {
 mod camera_tests {
     use super::*;
     use crate::frames::{Frame, FrameSet, Point};
+
+    #[test]
+    fn material_center_wins_over_motion() {
+        let mut frames = FrameSet::new();
+        frames.insert(
+            2,
+            (0..4)
+                .map(|index| Frame {
+                    cam: Some(2),
+                    t: Some(index as f64),
+                    material: Some(Point {
+                        x: Some(0.9),
+                        y: Some(0.5),
+                        frac: Some(0.2),
+                    }),
+                    motion: Some(Point {
+                        x: Some(0.1),
+                        y: Some(0.5),
+                        frac: None,
+                    }),
+                    ..Frame::default()
+                })
+                .collect(),
+        );
+        let keys = motion_keys_for(
+            &frames,
+            Some(2),
+            Seconds::from_integer(0),
+            Seconds::from_integer(4),
+            1920,
+            1080,
+        );
+        let base = CropWindow::portrait_9x16(1920, 1080);
+        assert!(
+            (keys.last().expect("tail").x - (100.0 - base.w)).abs() < 0.5,
+            "the material centre drives the crop: {keys:?}"
+        );
+    }
 
     #[test]
     fn motion_keys_can_pick_one_camera_from_a_merged_sheet() {

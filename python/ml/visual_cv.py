@@ -59,6 +59,76 @@ def luma_rows(width, height, pixels):
     return rows
 
 
+def _region_from_columns(counts, ys, width, height, samples):
+    if not counts or samples <= 0:
+        return None
+    window = max(3, (width // 20) | 1)
+    half = window // 2
+    smooth = [
+        sum(counts[max(0, x - half):min(width, x + half + 1)]) for x in range(width)
+    ]
+    peak = max(smooth) if smooth else 0
+    if peak <= 0:
+        return None
+    hot = [x for x, value in enumerate(smooth) if value > peak * 0.35]
+    if not hot:
+        return None
+    runs = []
+    start = previous = hot[0]
+    for x in hot[1:]:
+        if x - previous > 1:
+            runs.append((start, previous))
+            start = x
+        previous = x
+    runs.append((start, previous))
+    interior = [run for run in runs if 0.06 <= (run[0] / width) and (run[1] / width) <= 0.94]
+    run = max(interior or runs, key=lambda r: sum(smooth[r[0]:r[1] + 1]))
+    left, right = run
+    total = sum(counts[left:right + 1])
+    if total <= 0:
+        return None
+    x = sum((x + 0.5) * counts[x] for x in range(left, right + 1)) / total / width
+    y = sum(ys[x] for x in range(left, right + 1)) / total / height
+    return {"x": round(x, 4), "y": round(y, 4), "frac": round(total / samples, 4)}
+
+
+def work_regions(width, height, pixels, step=2):
+    """Warm/material and vivid regions: where the hands and work are.
+
+    `material` mirrors clipgen's warm-column region (skin/pink catches hands
+    and pale strips); `vivid` catches saturated work objects outside skin.
+    Both are normalized centroids, so a crop can follow the action instead of
+    a changed-pixel blob. Pure stdlib; sampled on a coarse grid.
+    """
+    warm_cols = [0] * width
+    warm_ys = [0.0] * width
+    vivid_cols = [0] * width
+    vivid_ys = [0.0] * width
+    samples = 0
+    for y in range(0, height, step):
+        base = y * width
+        for x in range(0, width, step):
+            offset = (base + x) * 3
+            r, g, b = pixels[offset], pixels[offset + 1], pixels[offset + 2]
+            mx = max(r, g, b)
+            mn = min(r, g, b)
+            samples += 1
+            skin = (
+                r > 95 and g > 40 and b > 20 and mx - mn > 15
+                and abs(r - g) > 15 and r > g and r > b
+            )
+            pink = r > 150 and r - g > 18 and r - b > 8 and g > 90
+            if skin or pink:
+                warm_cols[x] += 1
+                warm_ys[x] += y
+            elif mx > 70 and (mx - mn) / mx > 0.45:
+                vivid_cols[x] += 1
+                vivid_ys[x] += y
+    material = _region_from_columns(warm_cols, warm_ys, width, height, samples)
+    vivid = _region_from_columns(vivid_cols, vivid_ys, width, height, samples)
+    return vivid, material
+
+
 def motion_centroid(rows, prior, width, height, threshold=12.0):
     """Centre of the changed pixels: the moving hands/tools in the shot."""
     total = 0.0
@@ -408,12 +478,15 @@ def main():
             activity = {"mag": round(diff * 10000.0, 1)}
             motion = motion_centroid(rows, prior, width, height)
         previous[group] = rows
+        vivid, material = work_regions(width, height, pixels)
         row = {
             "file": name,
             "cam": cam,
             "luma": luma,
             "activity": activity,
             "motion": motion,
+            "vivid": vivid,
+            "material": material,
             "faces": face_boxes(path, width, height, detector, landmarks)
             if args.faces
             else [],

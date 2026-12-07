@@ -100,3 +100,20 @@ class LandmarkPathTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class WorkRegionTest(unittest.TestCase):
+    def test_material_and_vivid_centroids(self):
+        width, height = 100, 50
+        pixels = bytearray([20, 20, 20] * width * height)
+        for y in range(10, 40):
+            for x in range(70, 80):
+                offset = (y * width + x) * 3
+                pixels[offset:offset + 3] = bytes([220, 170, 160])
+            for x in range(20, 30):
+                offset = (y * width + x) * 3
+                pixels[offset:offset + 3] = bytes([20, 200, 40])
+        vivid, material = visual_cv.work_regions(width, height, list(pixels), step=1)
+        self.assertAlmostEqual(material["x"], 0.75, places=2)
+        self.assertAlmostEqual(vivid["x"], 0.25, places=2)
+        self.assertGreater(material["frac"], 0.05)
+        self.assertGreater(vivid["frac"], 0.05)

@@ -454,7 +454,10 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   `--face-model` must load), and writes the per-frame rows `plan --frames`,
   `subjects` and `speakers` read. Each row also carries `motion`
   (`x`/`y`/`frac`), the centroid of changed pixels across consecutive
-  samples. `plan --crop-motion --frames FILE` uses that centroid to pan the
+  samples, plus `vivid`/`material` work-region centroids (warm/skin columns
+  for the hands and pale material; saturated objects). `plan --crop-motion
+  --frames FILE` uses the material centre first, then vivid, then the motion
+  centroid to pan the
   9:16 window with the work (hands, tools) instead of a static centre crop;
   a manual crop nudge or `--crop-analysis` still wins. On a composite or an
   angle cut the keys are rebuilt per pasted span from that span's own camera
