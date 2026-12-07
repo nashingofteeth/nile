@@ -246,6 +246,26 @@ pub(crate) fn judge_prompt(
         .map(|cam| material_fact(*cam, frames.get(cam).map(Vec::as_slice).unwrap_or(&[])))
         .collect::<Vec<_>>()
         .join(" \u{b7} ");
+    let mean_material = |cam: u32| -> Option<f64> {
+        let values: Vec<f64> = frames
+            .get(&cam)
+            .into_iter()
+            .flatten()
+            .filter_map(|frame| frame.material.as_ref().and_then(|point| point.frac))
+            .collect();
+        (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+    };
+    let mut ranked: Vec<(u32, f64)> = numbers
+        .iter()
+        .filter_map(|cam| mean_material(*cam).map(|mean| (*cam, mean)))
+        .collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let roles = match (ranked.first(), ranked.last()) {
+        (Some((closest, _)), Some((widest, _))) if closest != widest => format!(
+            "Measured roles: CAM {closest} is the closest detail camera; CAM {widest} is the widest work view; CAM {face_cam} is the face camera. "
+        ),
+        _ => String::new(),
+    };
     let duration = secs_f64(&candidate.end) - secs_f64(&candidate.start);
     let transcript = phrases(candidate)
         .iter()
@@ -281,6 +301,7 @@ pub(crate) fn judge_prompt(
          Measured brightness per camera over this span: {brightness}. \
          Sheet columns are evenly spaced from the clip start. Measured work coverage: {work}. \
          Measured material coverage (higher usually means a closer shot): {coverage}. \
+         {roles}\
          Read the speech semantically: detailed handwork words (fold, cut, clip, fringe, petal, stem) prefer the CLOSEST camera; layout/whole-table words (table, stack, place, tap, arrange, whole) prefer the WIDER overhead camera. \
          The clip's speech, with times in seconds from the clip start:\n{transcript}\n\
          Angle policy — the cut should FOLLOW WHAT IS BEING TALKED ABOUT: when the speech refers to the demonstrated work/materials/steps, prefer a work camera ({work_list}) that shows exactly that; when the speech is general (greetings, backstory, addressing the audience, opinions), prefer CAM {face_cam} so we see the speaker — do not linger on a work shot that is irrelevant to the narration. \
