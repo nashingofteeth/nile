@@ -28,11 +28,13 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   authors linear keys only.
 - **One planner, clamped at every consumer.** `timeline::crop_passes` owns the
   authored ranges, the local visible slice (`render_start`/`render_end`) and
-  the origin: the exporter formats its passes, the CV checks sample
-  `CropPass::window_at` **and then clamp** it (`clamp_crop_window`), and a
+  the origin: the exporter formats its passes, `subject-in-frame` samples
+  `CropPass::window_at` **and then clamps** it (`clamp_crop_window`), and a
   judged window's width/height come from the same `timeline::window_size_pixels`
   quantizer the pass graph emits — the rendered even pixels, not the authored
   percentages — while its authored x/y get a one-source-pixel slack.
+  (`work-in-frame` judges only a static chain; a keyed window is the output
+  picture, not a box placed on a canvas.)
   `crop_stable` takes its movement/rate from the pass plan (the authored
   key-pair slope times the ease's peak factor — 1.5 for smoothstep — even when
   the pass is cut at `render_end`), and

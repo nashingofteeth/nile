@@ -760,11 +760,11 @@ shared by the TUI and agents — with no clipgen code present.
   each output frame through the report to the product grid and the clip's
   visible window. `Effect::geometry` is the export's own source/canvas
   tracker, so static crop+scale+offset compose into both `subject-in-frame`
-  and `work-in-frame`; a keyed crop keeps its key-window path, uses the same
-  even-pixel `window_pixels` quantizer as the pass graph, and gives the
-  margin a one-source-pixel slack for ffmpeg's fractional x/y. `cover` is
-  modeled for `work-in-frame` (centre-crop intersection, one canvas pixel for
-  static geometry); `subject-in-frame` stays unverifiable on cover. Audio levels
+  and `work-in-frame`; a keyed crop's window is scaled/padded directly onto
+  the output, so `work-in-frame` treats it like a full-bleed clip (nothing to
+  judge) while `subject-in-frame` keeps the source-space window for a pan.
+  `cover` is modeled for static `work-in-frame` (centre-crop intersection,
+  one canvas pixel); `subject-in-frame` stays unverifiable on cover. Audio levels
   landed: `nile analysis analyze-audio` samples through
   `cache/analysis` and the bundled analyzer writes per-window RMS/peak
   (millionths of full scale, all channels aggregated) as an `audio_levels`

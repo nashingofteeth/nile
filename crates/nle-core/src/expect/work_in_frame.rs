@@ -1,10 +1,11 @@
 //! `work_in_frame`: the picture a clip leaves on the canvas must keep the
-//! payload's margin on every side.
+//! payload's margin on every side. A keyed crop's window is the output
+//! picture itself, so it has no constraining box to judge.
 
 use crate::project::{Fit, VideoSettings};
-use crate::timeline::{Effect, clamp_crop_window, crop_passes, window_size_pixels};
+use crate::timeline::Effect;
 
-use super::run::{RunId, clip_start, run_window, runs};
+use super::run::{RunId, clip_start, runs};
 use super::{CheckOutcome, Ctx, failed, passed};
 
 pub(super) fn check_work_in_frame(
@@ -31,7 +32,7 @@ pub(super) fn check_work_in_frame(
         let RunId::Clip(id) = run.id else {
             continue;
         };
-        let Some((clip, start)) = clip_start(sequence, id) else {
+        let Some((clip, _)) = clip_start(sequence, id) else {
             out.detail = Some(format!("clip #{id} is not in sequence #{}", ctx.sequence));
             return out;
         };
@@ -45,94 +46,12 @@ pub(super) fn check_work_in_frame(
             ));
             return out;
         }
-        // A keyed crop renders through its own pass graph, so its window is a
-        // percentage of the picture at each key (the exporter's crop window).
-        if let Some(crop) = keyed_crop {
-            let Some((from, to)) = run_window(&run, ctx.span, start) else {
-                continue;
-            };
-            let passes = crop_passes(crop, clip.duration());
-            // A point anchor samples the one frame it names. An interval
-            // samples each pass's ends: x/y are monotone inside a pass
-            // (linear, or smoothstep on [0,1]) and w/h are constant, so a
-            // margin extreme is always at an end — no per-frame walk. A future
-            // non-monotone ease must add a per-frame walk.
-            let windows = if from == to {
-                passes
-                    .iter()
-                    .rev()
-                    .find(|pass| pass.render_start <= from)
-                    .map(|pass| vec![clamp_crop_window(pass.window_at(from))])
-                    .unwrap_or_default()
-            } else {
-                let mut windows = Vec::new();
-                for pass in &passes {
-                    let a = pass.render_start.max(from);
-                    let b = pass.render_end.min(to);
-                    if b <= a {
-                        continue;
-                    }
-                    windows.push(clamp_crop_window(pass.window_at(a)));
-                    windows.push(clamp_crop_window(pass.window_at(b)));
-                }
-                windows
-            };
-            // The pass crops and places the window on the source canvas; the
-            // render then maps that canvas onto the output with the report's
-            // fit. The window's width/height are the rendered even-pixel
-            // window (`window_size_pixels`), not the authored float: `crop=pw:ph`
-            // rounds them, so judging the authored percentage can be off by a
-            // pixel. x/y stay authored/fractional; ffmpeg rounds those per
-            // frame and clamps at the edge, hence the one-source-pixel slack
-            // applied below.
-            let Some(source) = ctx
-                .project
-                .asset(clip.asset)
-                .and_then(|asset| asset.video_size())
-            else {
-                out.detail = Some(format!(
-                    "clip #{id}: a keyed crop needs the asset's frame size"
-                ));
-                return out;
-            };
-            let (sw, sh) = (f64::from(source.0), f64::from(source.1));
-            for window in windows {
-                let (pw, ph) = window_size_pixels(source, window.x, window.y, window.w, window.h);
-                let Some(projected) = canvas_box(
-                    fit,
-                    ctx.report.canvas.as_ref(),
-                    source,
-                    window.x * sw / 100.0,
-                    window.y * sh / 100.0,
-                    pw as f64,
-                    ph as f64,
-                ) else {
-                    out.detail = Some(format!("clip #{id}: report carries no canvas; re-export"));
-                    return out;
-                };
-                let Projected::Visible(projected) = projected else {
-                    return failed(
-                        out,
-                        format!("clip #{id} crop leaves no picture on the cover canvas"),
-                    );
-                };
-                if projected.left + projected.tol_x < margin
-                    || projected.top + projected.tol_y < margin
-                    || projected.right - projected.tol_x > limit
-                    || projected.bottom - projected.tol_y > limit
-                {
-                    return failed(
-                        out,
-                        format!(
-                            "clip #{id} crop leaves the {margin}% margin: x {:.1}, y {:.1}, w {:.1}, h {:.1}",
-                            projected.left,
-                            projected.top,
-                            projected.right - projected.left,
-                            projected.bottom - projected.top
-                        ),
-                    );
-                }
-            }
+        // A keyed crop's pass graph scales/pads the crop window directly onto
+        // the output: the window *is* the picture, not a box placed on the
+        // source canvas. It fills the fitted axis (contain only adds bars),
+        // exactly like a clip with no geometry, so the margin rule has nothing
+        // to judge. `subject-in-frame` is the window-relative check for pans.
+        if keyed_crop.is_some() {
             continue;
         }
         // Static geometry is time-independent: compose the whole chain with
@@ -224,11 +143,6 @@ struct CanvasBox {
     top: f64,
     right: f64,
     bottom: f64,
-    /// One source pixel as a horizontal canvas percentage: the slack a check
-    /// must allow for the renderer's fractional x/rounding and edge clamp.
-    tol_x: f64,
-    /// The vertical counterpart of [`CanvasBox::tol_x`].
-    tol_y: f64,
 }
 
 /// A source box's fate after the sequence fit: visible on the canvas, or
@@ -265,9 +179,6 @@ fn canvas_box(
             top: y * 100.0 / sh,
             right: (x + w) * 100.0 / sw,
             bottom: (y + h) * 100.0 / sh,
-            // One source pixel is 1/sw of the canvas width under stretch.
-            tol_x: 100.0 / sw,
-            tol_y: 100.0 / sh,
         })),
         Fit::Contain => {
             let canvas = canvas?;
@@ -280,9 +191,6 @@ fn canvas_box(
                 top: (oy + y * scale) * 100.0 / ch,
                 right: (ox + (x + w) * scale) * 100.0 / cw,
                 bottom: (oy + (y + h) * scale) * 100.0 / ch,
-                // The source pixel is scaled, then measured on the canvas.
-                tol_x: scale * 100.0 / cw,
-                tol_y: scale * 100.0 / ch,
             }))
         }
         Fit::Cover => {
@@ -306,8 +214,6 @@ fn canvas_box(
                 top: top * 100.0 / ch,
                 right: right * 100.0 / cw,
                 bottom: bottom * 100.0 / ch,
-                tol_x: scale * 100.0 / cw,
-                tol_y: scale * 100.0 / ch,
             }))
         }
     }
