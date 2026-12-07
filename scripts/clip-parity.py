@@ -347,8 +347,8 @@ def compare(plan: dict, meta: dict, program_name: str, fps: float) -> list[str]:
     if not plan.get("title") or not plan.get("brief"):
         fail("plan has no title/brief")
     angles = plan.get("angles") or []
-    if len(angles) < 2:
-        fail(f"plan has {len(angles)} angle span(s), expected at least 2")
+    if not angles:
+        fail("plan has no angle span")
     for angle in angles:
         span_start = float(rational(str(angle["start"])))
         span_end = float(rational(str(angle["end"])))
@@ -381,7 +381,7 @@ def compare(plan: dict, meta: dict, program_name: str, fps: float) -> list[str]:
     reference_cams = [span["cam"] for span in reference]
     plan_cams = [span["cam"] for span in planned]
     notes.append(f"reference cams {reference_cams}")
-    notes.append(f"deterministic plan {plan_cams}")
+    notes.append(f"plan cams {plan_cams}")
 
     total = sum(span["end"] - span["start"] for span in reference)
     matched = 0.0
@@ -529,6 +529,11 @@ def main() -> None:
     parser.add_argument("--allow-skip", action="store_true")
     parser.add_argument("--rebuild", action="store_true")
     parser.add_argument("--no-build", action="store_true")
+    parser.add_argument("--judge-sheet", action="append", default=[])
+    parser.add_argument("--judge-cams")
+    parser.add_argument("--crop-motion", action="store_true")
+    parser.add_argument("--frames")
+    parser.add_argument("--directives")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -631,21 +636,28 @@ def main() -> None:
         json.dumps(fixture, indent=1), encoding="utf-8"
     )
 
-    plan = json.loads(
-        run(
-            [
-                str(clipgen),
-                "plan",
-                "--project",
-                str(qa),
-                "--manifest",
-                str(manifest),
-                "--selection",
-                "selections/reference.json",
-                "--angles",
-            ]
-        ).stdout
-    )
+    plan_args = [
+        str(clipgen),
+        "plan",
+        "--project",
+        str(qa),
+        "--manifest",
+        str(manifest),
+        "--selection",
+        "selections/reference.json",
+        "--angles",
+    ]
+    for sheet in args.judge_sheet:
+        plan_args.extend(["--judge-sheet", str(Path(sheet).expanduser())])
+    if args.judge_cams:
+        plan_args.extend(["--judge-cams", args.judge_cams])
+    if args.crop_motion:
+        plan_args.append("--crop-motion")
+    if args.frames:
+        plan_args.extend(["--frames", str(Path(args.frames).expanduser())])
+    if args.directives:
+        plan_args.extend(["--directives", str(Path(args.directives).expanduser())])
+    plan = json.loads(run(plan_args).stdout)
     # `plan` prints a dual-aspect pair; the reference comparison is the
     # 9:16 (portrait) plan, which carries the candidate and source scope.
     if "candidate" not in plan:

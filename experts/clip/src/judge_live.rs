@@ -248,6 +248,14 @@ pub(crate) fn judge_prompt(
         )
     };
 
+    let min_spans = if duration > 8.0 {
+        format!(
+            "This moment is {duration:.0}s: return at least {} contiguous spans covering the whole moment (no single span for the whole clip) when more than one camera is judged. ",
+            (duration / 8.0).ceil() as usize
+        )
+    } else {
+        String::new()
+    };
     let mut prompt = String::new();
     let _ = write!(
         prompt,
@@ -261,7 +269,7 @@ pub(crate) fn judge_prompt(
          When a demonstration ends and the next beat is conversational, enter the speaker shot at the first speech pause rather than holding the work shot. \
          Also avoid CAM {face_cam} holds where the speaking host is looking off to the side (at the monitor beside the camera — visible in the sheet) while talking generally; prefer a work camera for that span. \
          When a camera's brightness is UNSTABLE, weigh that against what it shows. \
-         {keep_live} \
+         {keep_live} {min_spans}\
          {human}\
          Return ONLY JSON, no explanation: {{\"best_cam\":N,\"confidence\":0-1,\"reason\":string,\"reject_flags\":[],\"speaker_side\":\"left\"|\"right\"|\"center\"|null,\"spans\":[{{\"start\":S,\"end\":E,\"cam\":N,\"reason\":string}}]}} \
          where each `spans` entry is in seconds FROM THE CLIP START (0 = the first frame of this moment, never source timecode); an empty list means \"propose no angle change\" (the planner then falls back to its deterministic plan).",
@@ -504,6 +512,10 @@ mod tests {
         assert!(
             prompt.contains("The live cut inside this clip is: CAM 1"),
             "{prompt}"
+        );
+        assert!(
+            prompt.contains("return at least 2 contiguous spans"),
+            "a 10 s moment must ask for multiple spans: {prompt}"
         );
         assert!(
             prompt.contains("CAM 2: work in 100% of frames at x≈50%"),
