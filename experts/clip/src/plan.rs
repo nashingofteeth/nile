@@ -196,7 +196,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         .as_ref()
         .map(|corrections| corrections.crop_anchors_for(active, candidate.asset))
         .unwrap_or_default();
-    let (side, seat) = planned_speaker_crop(&project, &candidate, options)?;
+    let hint = planned_speaker_crop(&project, &candidate, options)?;
     let keys = plan_crop_keys(
         context,
         options.crop_analysis.as_ref(),
@@ -204,7 +204,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         &project,
         crop,
         &anchors,
-        CropHint { side, seat },
+        hint,
     )?;
     let angles = planned_angles(&project, &candidate, options)?;
     // The landscape deliverable never needs the crop, so compute the keys
@@ -243,9 +243,9 @@ fn planned_speaker_crop(
     project: &Project,
     candidate: &Candidate,
     options: &SelectOptions,
-) -> Result<(Option<Side>, Option<f64>), Error> {
+) -> Result<CropHint, Error> {
     let Some(path) = &options.turns else {
-        return Ok((None, None));
+        return Ok(CropHint::default());
     };
     let turns = read_turns(path)?;
     let frames = match &options.frames {
@@ -263,9 +263,48 @@ fn planned_speaker_crop(
         Some(path) => Some(read_subjects(path)?),
         None => None,
     };
-    let seat = side
-        .and_then(|side| candidate_seat(project, candidate, &frames, options, side, show.as_ref()));
-    Ok((side, seat))
+    let seat_for =
+        |side: Side| candidate_seat(project, candidate, &frames, options, side, show.as_ref());
+    let seat = side.and_then(seat_for);
+    let mut timeline = Vec::new();
+    if side.is_some() {
+        for turn in &turns {
+            if !turn.start.is_finite() || !turn.end.is_finite() {
+                continue;
+            }
+            if turn.end <= secs_f64(&candidate.start) || turn.start >= secs_f64(&candidate.end) {
+                continue;
+            }
+            let Some(turn_side) = map.side_map.get(&turn.speaker).copied() else {
+                continue;
+            };
+            let Some(turn_seat) = seat_for(turn_side) else {
+                continue;
+            };
+            let at = Seconds::from_integer(0).max(Seconds::from_integer(0));
+            let at = at
+                + Seconds::from_integer(0)
+                + seconds_from_f64(turn.start.max(secs_f64(&candidate.start)))
+                - candidate.start;
+            if timeline
+                .last()
+                .is_none_or(|(_, previous): &(Seconds, f64)| *previous != turn_seat)
+            {
+                timeline.push((at, turn_seat));
+            }
+        }
+    }
+    Ok(CropHint {
+        side,
+        seat,
+        timeline,
+    })
+}
+
+/// Convert a finite wall-clock float to exact seconds at the speaker clock's
+/// millisecond precision; the crop planner aligns keys to frames later.
+fn seconds_from_f64(value: f64) -> Seconds {
+    Seconds::new((value * 1000.0).round() as i64, 1000)
 }
 
 /// The candidate asset's show seat for `side`.

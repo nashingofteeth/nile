@@ -87,10 +87,9 @@ fn a_confident_side_maps_to_the_candidate_camera_seat() {
         ..SelectOptions::default()
     };
     // CAM 2's right seat is 0.55, distinct from the face cam's 0.7.
-    let (side, seat) =
-        planned_speaker_crop(&project(), &candidate(2, "cam2.mp4"), &options).expect("crop");
-    assert_eq!(side, Some(Side::Right));
-    assert_eq!(seat, Some(0.55));
+    let hint = planned_speaker_crop(&project(), &candidate(2, "cam2.mp4"), &options).expect("crop");
+    assert_eq!(hint.side, Some(Side::Right));
+    assert_eq!(hint.seat, Some(0.55));
 }
 
 #[test]
@@ -120,7 +119,10 @@ fn a_show_subjects_map_wins_over_the_clip_frames() {
         subjects: Some(path),
         ..SelectOptions::default()
     };
-    let (_, seat) =
-        planned_speaker_crop(&project(), &candidate(2, "cam2.mp4"), &options).expect("crop");
-    assert_eq!(seat, Some(0.9), "the show map's seat, not the clip frames'");
+    let hint = planned_speaker_crop(&project(), &candidate(2, "cam2.mp4"), &options).expect("crop");
+    assert_eq!(
+        hint.seat,
+        Some(0.9),
+        "the show map's seat, not the clip frames'"
+    );
 }
