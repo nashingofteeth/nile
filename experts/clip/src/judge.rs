@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use nle_core::analysis::Word;
 use nle_core::{Project, Seconds};
 use serde::{Deserialize, Deserializer};
 
@@ -289,6 +290,10 @@ pub(crate) fn plan_judged_angles_full(
     };
     let filled = apply_cutaways(merged, &cutaways);
     let filled = apply_backstops(filled, frames, &covering, per_cam, face_cam, work_cams);
+    // A long overhead hold should not swallow a detailed beat: split it at
+    // word pauses into close-up / overhead / close-up. This is deterministic
+    // and only touches the configured overhead work camera.
+    let filled = split_long_overhead(filled, &cams, work_cams, &candidate.words);
 
     let mut spans: Vec<AngleSpan> = Vec::new();
     for (start, end, asset) in filled {
@@ -359,6 +364,66 @@ pub(crate) fn plan_judged_angles_full(
         return Vec::new();
     }
     spans
+}
+
+/// Split a long overhead hold at word pauses: close-up, overhead, close-up.
+///
+/// The judge can hold the overhead camera across a detailed beat; the
+/// reference cut alternates back to the close-up. Splitting is deterministic,
+/// bounded to `work_cams[0]` (overhead), and leaves everything else alone.
+fn split_long_overhead(
+    spans: Vec<(Seconds, Seconds, u32)>,
+    cams: &BTreeMap<u32, u32>,
+    work_cams: [u32; 2],
+    words: &[Word],
+) -> Vec<(Seconds, Seconds, u32)> {
+    let (Some(&overhead), Some(&closeup)) = (cams.get(&work_cams[0]), cams.get(&work_cams[1]))
+    else {
+        return spans;
+    };
+    if overhead == closeup {
+        return spans;
+    }
+    let min_hold = Seconds::from_integer(8);
+    let min_gap = Seconds::new(3, 2);
+    let mut out: Vec<(Seconds, Seconds, u32)> = Vec::with_capacity(spans.len());
+    for (start, end, asset) in spans {
+        if asset != overhead || end - start <= min_hold {
+            out.push((start, end, asset));
+            continue;
+        }
+        let total = end - start;
+        let first = nearest_word(words, start + total / Seconds::from_integer(3));
+        let second = nearest_word(
+            words,
+            start + total * Seconds::from_integer(2) / Seconds::from_integer(3),
+        );
+        let (Some(first), Some(second)) = (first, second) else {
+            out.push((start, end, asset));
+            continue;
+        };
+        if first <= start + min_gap || second <= first + min_gap || end <= second + min_gap {
+            out.push((start, end, asset));
+            continue;
+        }
+        out.push((start, first, closeup));
+        out.push((first, second, overhead));
+        out.push((second, end, closeup));
+    }
+    out
+}
+
+/// The nearest word start/end boundary, for a pause-aligned split.
+fn nearest_word(words: &[Word], target: Seconds) -> Option<Seconds> {
+    let target = nle_core::secs_f64(&target);
+    words
+        .iter()
+        .flat_map(|word| [word.start, word.end])
+        .min_by(|left, right| {
+            (nle_core::secs_f64(left) - target)
+                .abs()
+                .total_cmp(&(nle_core::secs_f64(right) - target).abs())
+        })
 }
 
 #[cfg(test)]
@@ -893,5 +958,32 @@ mod tests {
             !spans.iter().any(|span| span.asset == 3),
             "a 6s camera must not become a cutaway: {spans:?}"
         );
+    }
+
+    #[test]
+    fn a_long_overhead_hold_splits_at_word_pauses() {
+        let cams = BTreeMap::from([(1, 1), (2, 4), (3, 6)]);
+        let words = vec![
+            Word {
+                text: "fold".into(),
+                start: Seconds::new(139, 10),
+                end: Seconds::new(141, 10),
+            },
+            Word {
+                text: "stack".into(),
+                start: Seconds::new(199, 10),
+                end: Seconds::new(201, 10),
+            },
+        ];
+        let spans = split_long_overhead(
+            vec![(Seconds::from_integer(10), Seconds::from_integer(26), 4)],
+            &cams,
+            [2, 3],
+            &words,
+        );
+        assert_eq!(spans.len(), 3, "{spans:?}");
+        assert_eq!(spans[0].2, 6, "close-up first");
+        assert_eq!(spans[1].2, 4, "overhead in the middle");
+        assert_eq!(spans[2].2, 6, "close-up last");
     }
 }
