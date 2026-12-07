@@ -418,18 +418,14 @@ fn session_clock_window(
         // No group data: a single-camera project starts at show zero.
         Seconds::from_integer(0)
     } else {
-        let start =
-            unique_part_offset(project, candidate, candidate.start)?.ok_or(Error::AudioMapping)?;
-        if let Some(end) = unique_part_offset(project, candidate, candidate.end)?
-            && end != start
-        {
-            // The window crosses two parts with different show offsets; the
-            // source clock is not a single interval.
-            return Err(Error::AudioMapping);
+        // One asset is one continuous recording, so every part of it must
+        // agree on the show offset. A candidate may sit in an off-air gap;
+        // the shared offset still maps its source clock.
+        let offsets = asset_part_offsets(project, candidate.asset);
+        match offsets.as_slice() {
+            [offset] => *offset,
+            _ => return Err(Error::AudioMapping),
         }
-        // One asset is one continuous recording: an end in an off-air gap
-        // keeps the start part's offset.
-        start
     };
     Ok((
         candidate.start + offset,
@@ -438,36 +434,24 @@ fn session_clock_window(
     ))
 }
 
-/// The show-timeline offset of the one camera part holding `source` time: a
-/// later ATEM part starts at zero in its own file but sits later in the show.
-/// `None` means no part covers the time; more than one distinct offset is an
-/// ambiguity and refuses rather than guessing.
-fn unique_part_offset(
-    project: &Project,
-    candidate: &Candidate,
-    source: Seconds,
-) -> Result<Option<Seconds>, Error> {
+/// Distinct show-timeline offsets (`group_start - file_start`) across one
+/// asset's parts. A later ATEM part starts at zero in its own file but sits
+/// later in the show. One offset means the recording shares one clock; zero
+/// or multiple offsets cannot be mapped safely.
+fn asset_part_offsets(project: &Project, asset: u32) -> Vec<Seconds> {
     let mut offsets = Vec::new();
     for part in project
         .groups
         .iter()
         .flat_map(|group| &group.parts)
-        .filter(|part| {
-            part.asset == candidate.asset
-                && part.file_start <= source
-                && source < part.file_start + part.duration
-        })
+        .filter(|part| part.asset == asset)
     {
         let offset = part.group_start - part.file_start;
         if !offsets.contains(&offset) {
             offsets.push(offset);
         }
     }
-    match offsets.as_slice() {
-        [] => Ok(None),
-        [offset] => Ok(Some(*offset)),
-        _ => Err(Error::AudioMapping),
-    }
+    offsets
 }
 
 /// Clear every follower track and compose the candidate's mic window.

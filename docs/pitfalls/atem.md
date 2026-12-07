@@ -43,7 +43,8 @@ Read before touching `crates/nle-core/src/atem.rs`, `crates/nle-cli/src/cmd/impo
 - **One media group per camera**, built from its on-air clips in show order
   with part-local `file_start`. The clip audio fallback adds the part's
   `group_start - file_start` offset when a candidate crosses cuts without a
-  containing base clip. Two clips may share one asset when their file
+  containing base clip; an off-air candidate uses that asset's one shared
+  offset, while mixed offsets refuse. Two clips may share one asset when their file
   ranges are disjoint (a camera cuts away and back). A group is skipped with a
   warning when the ranges overlap or a part runs past its asset (a too-long
   manifest tail), so a rejected group never blocks the import.

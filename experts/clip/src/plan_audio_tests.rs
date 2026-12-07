@@ -596,3 +596,53 @@ fn two_part_offsets_for_one_asset_are_refused_not_guessed() {
     let error = build_plan(&project, candidate).expect_err("two offsets");
     assert!(matches!(error, Error::AudioMapping), "{error:?}");
 }
+
+#[test]
+fn an_off_air_window_uses_the_asset_shared_offset() {
+    let mut project = project_with_pasted_clip();
+    project.media[0].probe.format.duration = Some("10".into());
+    project.groups.push(nle_core::MediaGroup {
+        id: 1,
+        name: "CAM 2".into(),
+        parts: vec![nle_core::MediaPart {
+            asset: 1,
+            group_start: Seconds::from_integer(30),
+            file_start: Seconds::from_integer(0),
+            duration: Seconds::from_integer(4),
+        }],
+    });
+    project.media.push(Asset {
+        id: 3,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("100".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[audio].segments = vec![Segment::Clip(Clip::new(
+        3,
+        3,
+        Seconds::from_integer(0),
+        Seconds::from_integer(100),
+    ))];
+    let mut candidate = candidate();
+    candidate.start = Seconds::from_integer(5);
+    candidate.end = Seconds::from_integer(7);
+    let plan = build_plan(&project, candidate).expect("the off-air window keeps the clock");
+    let part = &plan.audio.as_ref().expect("audio").parts[0];
+    assert_eq!(part.source_start, Seconds::from_integer(35));
+    assert_eq!(part.source_end, Seconds::from_integer(37));
+}

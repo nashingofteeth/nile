@@ -491,7 +491,8 @@ one base video clip to contain the candidate source window. A window across a
 show cut falls back to the camera part's show offset and the mic session clock
 when the mic track starts at zero on its own clock (the ATEM import case); a
 later ATEM part starts at 0 in its own file, so its
-`group_start - file_start` offset is added; a
+`group_start - file_start` offset is added; a candidate in an off-air gap uses
+the asset's one shared offset; a
 mic offset or non-1x rate,
 a mic gap, a missing mic clip, or more than one audio track holding material
 is `AudioMapping`/`AudioCoverage`/`AudioAmbiguous`, never silent, guessed or
