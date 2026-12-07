@@ -395,3 +395,48 @@ fn a_policy_free_proposal_applies_without_approval() {
     );
     assert_eq!(applied["result"]["changed"], true, "{applied}");
 }
+
+#[test]
+fn the_cli_shows_the_alternate_work() {
+    use nle_core::{Action, Actor, Intent, IntentScope, IntentSequence, IntentWork, Project};
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let project = Project::load(&sandbox.file(P)).expect("project");
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        Actor::Agent("clip/0.1".into()),
+        1,
+        "Dual aspect".into(),
+        project.revision,
+        true,
+    );
+    intent.alternate = Some(IntentWork {
+        sequence_plan: Some(IntentSequence::Create {
+            name: "Alternate".into(),
+            fps: None,
+            video: None,
+            canvas: None,
+            fit: None,
+            preset: None,
+            audio_source: None,
+        }),
+        sequence: 0,
+        actions: vec![Action::Undo],
+        expectations: Vec::new(),
+        scope: IntentScope::default(),
+        payload: serde_json::json!({"aspect": "16x9"}),
+    });
+    let store = nle_core::IntentStore::at(&sandbox.file(P));
+    let intent = store.create(intent).expect("store intent");
+
+    let listed = sandbox.ok(&["intent", "ls"]);
+    assert!(
+        listed.contains("alt 1 action(s)/0 expectation(s)"),
+        "{listed}"
+    );
+    let shown = sandbox.ok(&["intent", "show", &intent.id.to_string()]);
+    assert!(shown.contains("alternate:"), "{shown}");
+    assert!(shown.contains("16x9"), "{shown}");
+}

@@ -81,6 +81,20 @@ pub(crate) fn render_intents(f: &mut Frame, area: Rect, app: &App) {
             ),
             Style::default().fg(Color::DarkGray),
         )));
+        if let Some(alternate) = &intent.alternate {
+            let sequence = if alternate.sequence_plan {
+                " · sequence step"
+            } else {
+                ""
+            };
+            rows.push(Line::from(Span::styled(
+                format!(
+                    "  alternate: {} action(s) · {} expectation(s){}",
+                    alternate.actions, alternate.expectations, sequence
+                ),
+                Style::default().fg(Color::DarkGray),
+            )));
+        }
     }
     f.render_widget(
         Paragraph::new(rows).scroll((scroll.min(u16::MAX as usize) as u16, 0)),
