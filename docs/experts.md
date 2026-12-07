@@ -496,7 +496,10 @@ plan payload (`clip.plan/8`) and delivery report (`clip.report/5`) record the
 aspect, track, assets, source/timeline ranges and audio rate. Deliverables
 default to `deliverables/intent-<id>-9x16.mp4` and `-16x9.mp4`; the portrait
 report keeps `reports/intent-<id>.json`, the landscape one is
-`reports/intent-<id>-16x9.json`.
+`reports/intent-<id>-16x9.json`. The intent review surface currently lists
+only the primary plan/actions; approve the brief for both. Undo after a dual
+apply reverses the active (primary) aspect only, so reverse the alternate
+separately.
 
 ## Transcripts and diarization
 
