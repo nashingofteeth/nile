@@ -6,10 +6,11 @@ transcript, converts clipgen's reference `selection.json` to the Rust
 selection schema, runs `clipgen plan --selection … --angles`, and compares
 the chosen candidate and source scope with the reference clip's
 `approved_window` / `meta.json`. The candidate window and source scope are
-asserted; the camera choice and crop windows are reported, not compared.
-Structural checks (at least two contiguous in-window angle spans matching
-the source ranges) are asserted: the Rust planner is the deterministic first
-slice (alternate by asset id), while the reference uses clipgen's visual
+asserted. Camera spans and crop windows are compared against the reference
+clip's applied `segments`: camera-time overlap and crop-centre differences are
+reported. Structural checks (at least two contiguous in-window angle spans
+matching the source ranges) are asserted: the Rust planner is the deterministic
+first slice (alternate by asset id), while the reference uses clipgen's visual
 judge.
 
     CLIP_MEDIA=~/261014_Carnation scripts/clip-parity.py
@@ -375,15 +376,152 @@ def compare(plan: dict, meta: dict, program_name: str, fps: float) -> list[str]:
                 > tolerance
             ):
                 fail(f"angle {field} {angle[field]} != scope {field} {scope_range[field]}")
-    reference_cams = [
-        entry.get("cam") for entry in (meta.get("edit_plan") or []) if entry.get("cam")
-    ]
-    plan_cams = [angle.get("asset_name") for angle in angles]
+    reference = reference_spans(meta)
+    planned = plan_spans(plan)
+    reference_cams = [span["cam"] for span in reference]
+    plan_cams = [span["cam"] for span in planned]
     notes.append(f"reference cams {reference_cams}")
     notes.append(f"deterministic plan {plan_cams}")
-    if not plan.get("crop") and meta.get("crop_windows"):
-        notes.append("reference has crop windows; the plan has no --crop-analysis")
+
+    total = sum(span["end"] - span["start"] for span in reference)
+    matched = 0.0
+    for ref in reference:
+        for span in planned:
+            if span["cam"] != ref["cam"]:
+                continue
+            matched += max(0.0, min(ref["end"], span["end"]) - max(ref["start"], span["start"]))
+    share = matched / total if total > 0 else 0.0
+    notes.append(
+        f"camera-time match {share:.0%} of the reference "
+        f"({len(reference)} reference spans, {len(planned)} plan spans)"
+    )
+
+    crop_diffs = []
+    for ref in reference:
+        if ref["center"] is None:
+            continue
+        middle = (ref["start"] + ref["end"]) / 2
+        for span in planned:
+            if span["cam"] != ref["cam"] or span["center"] is None:
+                continue
+            if span["start"] <= middle < span["end"]:
+                crop_diffs.append(abs(span["center"] - ref["center"]))
+                break
+    with_crop = sum(1 for span in reference if span["center"] is not None)
+    if with_crop:
+        if crop_diffs:
+            mean = sum(crop_diffs) / len(crop_diffs)
+            notes.append(
+                f"crop centre mean |diff| {mean:.1f} pts over "
+                f"{len(crop_diffs)}/{with_crop} matched reference spans"
+            )
+        else:
+            notes.append("no camera-matched reference span carried a crop to compare")
+    else:
+        notes.append("reference has no crop windows to compare")
     return notes
+
+
+def cam_number(name: str | None) -> int | None:
+    match = re.search(r"CAM\s+(\d+)", name or "")
+    return int(match.group(1)) if match else None
+
+
+def reference_spans(meta: dict) -> list[dict]:
+    """The applied reference edit: source in, duration, cam and crop centre."""
+    spans = []
+    segments = meta.get("segments") or []
+    for segment in segments:
+        if segment.get("kind") not in (None, "cam"):
+            continue
+        cam = segment.get("cam")
+        duration = float(segment.get("duration") or 0)
+        if cam is None or duration <= 0:
+            continue
+        start = float(segment.get("src_in", segment.get("timeline_start", 0)))
+        centre = segment.get("crop_x")
+        spans.append(
+            {
+                "cam": int(cam),
+                "start": start,
+                "end": start + duration,
+                "center": float(centre) if centre is not None else None,
+            }
+        )
+    if spans:
+        return spans
+    # Older references only have the visual edit plan; no crop centre.
+    for entry in meta.get("edit_plan") or []:
+        if entry.get("cam") is None:
+            continue
+        spans.append(
+            {
+                "cam": int(entry["cam"]),
+                "start": float(entry["start"]),
+                "end": float(entry["end"]),
+                "center": None,
+            }
+        )
+    return spans
+
+
+def center_at(crop: dict, at: float) -> float | None:
+    keys = crop.get("keys") or []
+    if not keys:
+        x = crop.get("x")
+        w = crop.get("w")
+        if x is None or w is None:
+            return None
+        return float(x) + float(w) / 2
+    points = [
+        (
+            float(rational(str(key.get("at")))),
+            float(key.get("x")) + float(key.get("w", 0)) / 2,
+        )
+        for key in keys
+    ]
+    if at <= points[0][0]:
+        return points[0][1]
+    for (t0, x0), (t1, x1) in zip(points, points[1:]):
+        if at <= t1:
+            if t1 == t0:
+                return x1
+            return x0 + (x1 - x0) * (at - t0) / (t1 - t0)
+    return points[-1][1]
+
+
+def plan_spans(plan: dict) -> list[dict]:
+    """The planned video spans with their camera and crop centre."""
+    actions = plan.get("actions") or []
+    cam_by_asset = {
+        angle.get("asset"): cam_number(angle.get("asset_name"))
+        for angle in plan.get("angles") or []
+    }
+    candidate_cam = cam_number((plan.get("candidate") or {}).get("asset_name"))
+    crops = {}
+    for action in actions:
+        if action.get("action") != "add_effect":
+            continue
+        effect = action.get("effect") or {}
+        if "Crop" in effect:
+            crops[action.get("clip")] = effect["Crop"]
+    spans = []
+    for action in actions:
+        if action.get("action") != "paste" or action.get("track") != 0:
+            continue
+        clip = (action.get("segment") or {}).get("Clip") or {}
+        start = float(rational(str(clip.get("asset_in", "0/1"))))
+        end = float(rational(str(clip.get("asset_out", "0/1"))))
+        crop = crops.get(clip.get("id")) or {}
+        spans.append(
+            {
+                "cam": cam_by_asset.get(clip.get("asset")) or candidate_cam,
+                "start": start,
+                "end": end,
+                "center": center_at(crop, (end - start) / 2) if crop else None,
+            }
+        )
+    return spans
 
 
 def main() -> None:

@@ -270,11 +270,13 @@ picker only when no selection exists or `--no-selection` is passed.
   reference clip's `approved_window` (`CLIP_MEDIA`, `CLIP_QA_DIR`,
   `CLIP_FPS`, `CLIP_SHOOT`, `CLIP_PROGRAM`, `CLIP_TRANSCRIPT`,
   `CLIP_SELECTION`, `CLIP_REQUIRED_CLIP`, `CLIP_MANIFEST`, `NILE_BIN`,
-  `CLIPGEN_BIN`). The camera choice and crop windows are not compared to the
-  reference; the plan must still yield at least two contiguous in-window
-  spans. The Rust planner is the deterministic alternate-by-asset slice.
-  Missing media exits 2 unless `--allow-skip`; `--rebuild` recreates the QA
-  project after the same marker/home/media guard.
+  `CLIPGEN_BIN`). Camera spans and crop windows are compared against the
+  reference clip's applied `segments`: the harness reports camera-time
+  overlap and the mean crop-centre difference (the plan's crop x+w/2 against
+  the reference `crop_x`), and the plan must still yield at least two
+  contiguous in-window spans. The Rust planner is the deterministic
+  alternate-by-asset slice. Missing media exits 2 unless `--allow-skip`;
+  `--rebuild` recreates the QA project after the same marker/home/media guard.
 
 - `clipgen visual-score --per-cam FILE` reads clipgen's `visual_cv.py`
   score document (`{"per_cam": {cam: {score, sharp, luma, frames_with_face,
