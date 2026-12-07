@@ -141,6 +141,8 @@ pub struct SelectOptions {
     pub face_cam: u32,
     /// Two work camera numbers.
     pub work_cams: [u32; 2],
+    /// Cameras the angle judge may name; empty allows every `CAM n` group.
+    pub judge_cams: Vec<u32>,
     /// Diarized turns; with `--frames`, they steer the crop to a seat.
     pub turns: Option<std::path::PathBuf>,
     /// Manual speaker pins, `speaker -> left/right/off`.
@@ -168,6 +170,7 @@ impl Default for SelectOptions {
             frames: None,
             face_cam: 1,
             work_cams: [2, 3],
+            judge_cams: Vec::new(),
             turns: None,
             speaker_pins: std::collections::BTreeMap::new(),
             subjects: None,

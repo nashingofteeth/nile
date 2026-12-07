@@ -271,8 +271,8 @@ picker only when no selection exists or `--no-selection` is passed.
   is refused rather than scored as empty. This is the per-camera input for
   the visual angle judge.
 
-- `clipgen plan --angles --angle-fixture FILE [--per-cam FILE]
-  [--work-cams C1,C2] [--frames FILE] [--face-cam N]` uses a recorded
+- `clipgen plan --angles --angle-fixture FILE [--judge-cams C1,C2,...]
+  [--per-cam FILE] [--work-cams C1,C2] [--frames FILE] [--face-cam N]` uses a recorded
   visual-angle judge reply (`best_cam`/`spans`; `segments` is parsed but a
   segments-only reply is refused because the fixture planner does not map live
   segment indexes yet) instead of the deterministic planner: source-time spans
@@ -298,21 +298,28 @@ picker only when no selection exists or `--no-selection` is passed.
   sample), either from the project's `CAM n` groups or explicit `--cam` rows. The clip expert
   never spawns ffmpeg; this is the image `--judge-sheet` consumes.
 
-- `clipgen plan --angles --judge-sheet IMAGE [--per-cam FILE]
-  [--frames FILE] [--work-cams C1,C2] [--face-cam N] [--judge-model M]
-  [--judge-bin PATH] [--judge-agent A] [--judge-timeout SECS]
-  [--directives FILE]` sends that
+- `clipgen plan --angles --judge-sheet IMAGE [--judge-cams C1,C2,...]
+  [--per-cam FILE] [--frames FILE] [--work-cams C1,C2] [--face-cam N]
+  [--judge-model M] [--judge-bin PATH] [--judge-agent A]
+  [--judge-timeout SECS] [--directives FILE]` sends that
   prepared contact sheet to `opencode run` and plans the reply exactly like a
   fixture. With `--per-cam`, the sheet needs one row per scored usable camera;
   without it, one row per `CAM n` group. Columns must be evenly spaced from the
-  candidate start. The expert checks neither and does not build the sheet
+  candidate start. `--judge-cams` narrows the judged rows to those cameras:
+  the prompt names only them and a reply naming any other camera is dropped,
+  which is how an ATEM holding-slide source (for example `CAM 8` used for a
+  "starting soon" card) stays out of the cut. The sheet must be built with the
+  same `--cams` set. The expert checks neither and does not build the sheet
   (ffmpeg stays out of experts). `opencode` is the only model transport (nile
   keeps no HTTP stack); the default model is
   `opencode-go/deepseek-v4.1-flash`, and `--judge-bin` replays a fake model in
   tests. Active `directives.json` rules are appended to the prompt.
   `--judge-sheet` and `--angle-fixture` are exclusive; `--per-cam` requires
   one of them, and `--frames` also works with `--turns` for speaker-aware
-  crop. Only `best_cam` and `spans` are mapped:
+  crop. Live-judge span times are **clip-relative** (`0..duration`, matching
+  the sheet columns and the transcript offsets) and are shifted by the
+  candidate start before planning; `--angle-fixture` spans stay source-time.
+  Only `best_cam` and `spans` are mapped:
   `segments`-only replies are refused, and a reply with no camera falls back
   to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
   scored usable camera) it falls back without a model call.

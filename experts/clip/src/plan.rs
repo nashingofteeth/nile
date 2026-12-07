@@ -440,13 +440,14 @@ pub(crate) fn planned_angles(
         Some(path) => read_frames(path)?,
         None => FrameSet::new(),
     };
-    let reply = if let Some(path) = &options.angle_fixture {
-        Some(read_judge_reply(path)?)
+    let (reply, relative) = if let Some(path) = &options.angle_fixture {
+        // Fixtures carry source-time spans, exactly like a plan payload.
+        (Some(read_judge_reply(path)?), false)
     } else if let Some(judge) = &options.judge {
         // No scored/covering camera means no row to judge; run the
         // deterministic plan instead of asking the model about an empty sheet.
-        if judge_cameras(project, candidate, &per_cam).is_empty() {
-            None
+        if judge_cameras(project, candidate, &per_cam, &options.judge_cams).is_empty() {
+            (None, false)
         } else {
             let prompt = judge_prompt(
                 project,
@@ -456,11 +457,21 @@ pub(crate) fn planned_angles(
                 options.face_cam,
                 options.work_cams,
                 &options.directives,
+                &options.judge_cams,
             );
-            Some(run_live_judge(judge, &prompt)?)
+            // The live prompt describes the sheet and speech from clip start,
+            // so its spans are clip-relative; fixtures are source-time.
+            (Some(run_live_judge(judge, &prompt)?), true)
         }
     } else {
-        None
+        (None, false)
+    };
+    let reply = match (reply, relative) {
+        (Some(mut reply), true) => {
+            crate::judge::shift_relative_spans(&mut reply, candidate.start);
+            Some(reply)
+        }
+        (reply, _) => reply,
     };
     let judged = match &reply {
         Some(reply) => plan_judged_angles_full(
@@ -471,6 +482,7 @@ pub(crate) fn planned_angles(
             options.work_cams,
             &frames,
             options.face_cam,
+            &options.judge_cams,
         ),
         None => Vec::new(),
     };
@@ -500,6 +512,7 @@ pub fn plan_judged_angles(
         [2, 3],
         &FrameSet::new(),
         1,
+        &[],
     )
 }
 
@@ -520,6 +533,7 @@ pub(crate) fn plan_judged_angles_with(
         work_cams,
         &FrameSet::new(),
         1,
+        &[],
     )
 }
 

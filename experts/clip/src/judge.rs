@@ -86,6 +86,26 @@ pub struct JudgeReply {
     pub reject_flags: Vec<String>,
 }
 
+/// Shift a live judge reply's clip-relative spans onto source time.
+///
+/// The live prompt describes the sheet columns and the speech from the clip
+/// start, so a well-behaved reply uses `0..duration`. Fixtures keep source
+/// time and must not pass through here.
+pub(crate) fn shift_relative_spans(reply: &mut JudgeReply, offset: Seconds) {
+    let offset = nle_core::secs_f64(&offset);
+    if offset <= 0.0 {
+        return;
+    }
+    for span in &mut reply.spans {
+        if let Some(start) = span.start {
+            span.start = Some(start + offset);
+        }
+        if let Some(end) = span.end {
+            span.end = Some(end + offset);
+        }
+    }
+}
+
 /// Read a judge reply fixture.
 pub fn read_judge_reply(path: &Path) -> Result<JudgeReply, Error> {
     let bytes = std::fs::read(path).map_err(|error| Error::Io {
@@ -171,6 +191,7 @@ pub(crate) fn plan_judged_angles_full(
     work_cams: [u32; 2],
     frames: &FrameSet,
     face_cam: u32,
+    allowed: &[u32],
 ) -> Vec<AngleSpan> {
     let Some(fps) = project.fps else {
         return Vec::new();
@@ -179,6 +200,9 @@ pub(crate) fn plan_judged_angles_full(
     let cams = camera_assets(project, origin, candidate, false);
     let covering = camera_assets(project, origin, candidate, true);
     let direct = |cam: u32| -> Option<u32> {
+        if cam != 0 && !allowed.is_empty() && !allowed.contains(&cam) {
+            return None;
+        }
         if cam == 0 {
             Some(candidate.asset)
         } else {

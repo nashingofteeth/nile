@@ -88,13 +88,14 @@ pub(crate) fn judge_cameras(
     project: &Project,
     candidate: &Candidate,
     per_cam: &PerCam,
+    allowed: &[u32],
 ) -> Vec<u32> {
     let origin = crate::angles::session_part(project, candidate).map(|(origin, _)| origin);
     let cams = camera_assets(project, origin, candidate, false);
     if cams.is_empty() {
         return Vec::new();
     }
-    if per_cam.is_empty() {
+    let mut numbers: Vec<u32> = if per_cam.is_empty() {
         cams.keys().copied().collect()
     } else {
         // A dead input is not an angle, but a usable camera with a short part
@@ -104,7 +105,11 @@ pub(crate) fn judge_cameras(
             .copied()
             .filter(|cam| cam_usable(per_cam, *cam))
             .collect()
+    };
+    if !allowed.is_empty() {
+        numbers.retain(|cam| allowed.contains(cam));
     }
+    numbers
 }
 
 fn mean_and_spread(values: &[f64]) -> Option<(f64, f64)> {
@@ -173,10 +178,11 @@ pub(crate) fn judge_prompt(
     face_cam: u32,
     work_cams: [u32; 2],
     directives: &[String],
+    allowed: &[u32],
 ) -> String {
     let origin = crate::angles::session_part(project, candidate).map(|(origin, _)| origin);
     let cams = camera_assets(project, origin, candidate, false);
-    let numbers = judge_cameras(project, candidate, per_cam);
+    let numbers = judge_cameras(project, candidate, per_cam, allowed);
     let cam_list = if numbers.is_empty() {
         "(none)".to_string()
     } else {
@@ -258,7 +264,7 @@ pub(crate) fn judge_prompt(
          {keep_live} \
          {human}\
          Return ONLY JSON, no explanation: {{\"best_cam\":N,\"confidence\":0-1,\"reason\":string,\"reject_flags\":[],\"speaker_side\":\"left\"|\"right\"|\"center\"|null,\"spans\":[{{\"start\":S,\"end\":E,\"cam\":N,\"reason\":string}}]}} \
-         where each `spans` entry (seconds, wall clock) adds a cut; an empty list means \"propose no angle change\" (the planner then falls back to its deterministic plan).",
+         where each `spans` entry is in seconds FROM THE CLIP START (0 = the first frame of this moment, never source timecode); an empty list means \"propose no angle change\" (the planner then falls back to its deterministic plan).",
         candidate.label(),
     );
     prompt
@@ -488,6 +494,7 @@ mod tests {
             1,
             [2, 3],
             &[],
+            &[],
         );
         assert!(
             prompt.contains("top to bottom: CAM 1, CAM 2, CAM 3"),
@@ -588,6 +595,26 @@ mod tests {
             judge: Some(judge),
             ..SelectOptions::default()
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_live_judge_reply_is_clip_relative() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let options = live_options(fake_judge(
+            dir.path(),
+            r#"{"best_cam":1,"spans":[{"start":0,"end":5,"cam":3},{"start":5,"end":10,"cam":1}]}"#,
+        ));
+        let spans = crate::plan::planned_angles(&project(), &candidate(), &options).expect("plan");
+        assert_eq!(spans.len(), 2, "{spans:?}");
+        assert_eq!(
+            (spans[0].asset, spans[0].start, spans[0].end),
+            (3, Seconds::from_integer(10), Seconds::from_integer(15))
+        );
+        assert_eq!(
+            (spans[1].asset, spans[1].start, spans[1].end),
+            (1, Seconds::from_integer(15), Seconds::from_integer(20))
+        );
     }
 
     #[cfg(unix)]
@@ -768,12 +795,12 @@ mod tests {
         let mut per_cam = per_cam();
         per_cam.get_mut(&2).expect("cam 2").luma = 10.0;
         assert_eq!(
-            judge_cameras(&project(), &candidate(), &per_cam),
+            judge_cameras(&project(), &candidate(), &per_cam, &[]),
             vec![1, 3]
         );
         per_cam.get_mut(&1).expect("cam 1").luma = 10.0;
         per_cam.get_mut(&3).expect("cam 3").luma = 10.0;
-        assert!(judge_cameras(&project(), &candidate(), &per_cam).is_empty());
+        assert!(judge_cameras(&project(), &candidate(), &per_cam, &[]).is_empty());
 
         // A usable camera with a short part is still a sheet row; clipgen's
         // judgeCams do not filter range coverage.
@@ -792,8 +819,17 @@ mod tests {
                 ..Default::default()
             },
         )]);
-        assert_eq!(judge_cameras(&short, &candidate(), &one), vec![1]);
-        let prompt = judge_prompt(&short, &candidate(), &one, &FrameSet::new(), 1, [2, 3], &[]);
+        assert_eq!(judge_cameras(&short, &candidate(), &one, &[]), vec![1]);
+        let prompt = judge_prompt(
+            &short,
+            &candidate(),
+            &one,
+            &FrameSet::new(),
+            1,
+            [2, 3],
+            &[],
+            &[],
+        );
         assert!(
             prompt.contains("The live cut inside this clip is: CAM 1. "),
             "{prompt}"
@@ -803,8 +839,54 @@ mod tests {
         let mut plain = Project::new();
         plain.active_sequence_mut().fps = Some(Seconds::from_integer(30));
         plain.media.push(asset(1, "a.mp4"));
-        assert!(judge_cameras(&plain, &candidate(), &PerCam::new()).is_empty());
-        assert!(judge_cameras(&plain, &candidate(), &one).is_empty());
+        assert!(judge_cameras(&plain, &candidate(), &PerCam::new(), &[]).is_empty());
+        assert!(judge_cameras(&plain, &candidate(), &one, &[]).is_empty());
+    }
+
+    #[test]
+    fn the_judge_allowlist_excludes_holding_slides() {
+        let mut project = project();
+        project.media.push(asset(8, "slide.mp4"));
+        project
+            .groups
+            .push(MediaGroup::new(8, "CAM 8", vec![part(8)]));
+        let allowed = [1, 2, 3, 4];
+        assert_eq!(
+            judge_cameras(&project, &candidate(), &PerCam::new(), &allowed),
+            vec![1, 2, 3]
+        );
+        let prompt = judge_prompt(
+            &project,
+            &candidate(),
+            &PerCam::new(),
+            &FrameSet::new(),
+            1,
+            [2, 3],
+            &[],
+            &allowed,
+        );
+        assert!(!prompt.contains("CAM 8"), "{prompt}");
+
+        // A reply that names the excluded slide is not an angle.
+        let reply = crate::judge::JudgeReply {
+            best_cam: Some(8),
+            confidence: None,
+            reason: String::new(),
+            spans: Vec::new(),
+            segments: Vec::new(),
+            reject_flags: Vec::new(),
+        };
+        let spans = crate::judge::plan_judged_angles_full(
+            &project,
+            &candidate(),
+            &reply,
+            &PerCam::new(),
+            [2, 3],
+            &FrameSet::new(),
+            1,
+            &allowed,
+        );
+        assert!(spans.is_empty(), "an excluded slide is not an angle");
     }
 
     #[test]
@@ -824,6 +906,7 @@ mod tests {
             &FrameSet::new(),
             1,
             [2, 3],
+            &[],
             &[],
         );
         assert!(
@@ -845,6 +928,7 @@ mod tests {
             1,
             [2, 3],
             &[],
+            &[],
         );
         assert!(
             prompt.contains(
@@ -865,6 +949,7 @@ mod tests {
             1,
             [2, 3],
             &["keep CAM 2 on the host".into()],
+            &[],
         );
         assert!(
             prompt.contains("HUMAN DIRECTIVES") && prompt.contains("- keep CAM 2 on the host"),

@@ -237,6 +237,9 @@ pub(crate) struct Common {
         requires = "per_cam"
     )]
     pub(crate) work_cams: String,
+    /// Cameras the angle judge may name, as C1,C2,... (default: every CAM group)
+    #[arg(long, value_name = "C1,C2,...", requires = "angles")]
+    pub(crate) judge_cams: Option<String>,
     /// Per-frame CV rows for the brightness/work/gaze/cut-in backstops
     #[arg(long, value_name = "FILE")]
     pub(crate) frames: Option<PathBuf>,

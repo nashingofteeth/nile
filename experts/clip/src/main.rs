@@ -513,6 +513,30 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
         .into());
     }
     options.work_cams = [cams[0], cams[1]];
+    options.judge_cams = match &common.judge_cams {
+        Some(value) => {
+            let cams: Vec<u32> = value
+                .split(',')
+                .map(|item| item.trim().parse::<u32>())
+                .collect::<Result<_, _>>()
+                .map_err(|_| {
+                    clip_expert::Error::Invalid(format!(
+                        "--judge-cams expects whole numbers, got {value:?}"
+                    ))
+                })?;
+            let mut unique = cams.clone();
+            unique.sort_unstable();
+            unique.dedup();
+            if cams.is_empty() || cams.contains(&0) || unique.len() != cams.len() {
+                return Err(clip_expert::Error::Invalid(format!(
+                    "--judge-cams expects distinct non-zero cameras, got {value:?}"
+                ))
+                .into());
+            }
+            cams
+        }
+        None => Vec::new(),
+    };
     Ok(options)
 }
 
