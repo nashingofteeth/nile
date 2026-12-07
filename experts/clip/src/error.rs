@@ -161,7 +161,7 @@ pub enum Error {
     NoSequence,
     /// The candidate cannot be mapped onto the source sequence's audio track.
     #[error(
-        "the candidate's audio window cannot be mapped: no containing base clip, or the mic does not share a zero-based session clock"
+        "the candidate's audio window cannot be mapped: no containing base clip, no single grouped camera part, or the mic does not share a zero-based session clock"
     )]
     AudioMapping,
     /// The source sequence's audio track has no clip covering the candidate.

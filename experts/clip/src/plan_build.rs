@@ -400,8 +400,9 @@ fn candidate_timeline(
 
 /// A camera recording that shares the show clock with the mic: when the
 /// edited base track cuts away from the candidate asset, no single base clip
-/// contains the window. If the mic track starts at zero on its own clock, the
-/// candidate's source time is the same real-world interval the mic recorded.
+/// contains the window. If the mic track starts at zero on its own clock, map
+/// the candidate through its camera part's `group_start - file_start` offset
+/// (zero for part 0) and use that interval on the mic's clock.
 fn session_clock_window(
     project: &Project,
     audio_track: &nle_core::Track,
@@ -413,11 +414,23 @@ fn session_clock_window(
     if mic.asset_in != Seconds::from_integer(0) || mic.speed != Seconds::from_integer(1) {
         return Err(Error::AudioMapping);
     }
-    let Some(offset) = camera_part_offset(project, candidate, candidate.start) else {
-        return Err(Error::AudioMapping);
+    let offset = if project.groups.is_empty() {
+        // No group data: a single-camera project starts at show zero.
+        Seconds::from_integer(0)
+    } else {
+        let start =
+            unique_part_offset(project, candidate, candidate.start)?.ok_or(Error::AudioMapping)?;
+        if let Some(end) = unique_part_offset(project, candidate, candidate.end)?
+            && end != start
+        {
+            // The window crosses two parts with different show offsets; the
+            // source clock is not a single interval.
+            return Err(Error::AudioMapping);
+        }
+        // One asset is one continuous recording: an end in an off-air gap
+        // keeps the start part's offset.
+        start
     };
-    // One asset is one continuous recording: the part's show offset carries
-    // across an on-air gap, so the end needs no separate part lookup.
     Ok((
         candidate.start + offset,
         candidate.end + offset,
@@ -425,31 +438,36 @@ fn session_clock_window(
     ))
 }
 
-/// The show-timeline offset of the camera part holding `source` time: a later
-/// ATEM part starts at zero in its own file but sits later in the show.
-fn camera_part_offset(
+/// The show-timeline offset of the one camera part holding `source` time: a
+/// later ATEM part starts at zero in its own file but sits later in the show.
+/// `None` means no part covers the time; more than one distinct offset is an
+/// ambiguity and refuses rather than guessing.
+fn unique_part_offset(
     project: &Project,
     candidate: &Candidate,
     source: Seconds,
-) -> Option<Seconds> {
-    project
+) -> Result<Option<Seconds>, Error> {
+    let mut offsets = Vec::new();
+    for part in project
         .groups
         .iter()
         .flat_map(|group| &group.parts)
-        .find(|part| {
+        .filter(|part| {
             part.asset == candidate.asset
                 && part.file_start <= source
                 && source < part.file_start + part.duration
         })
-        .map(|part| part.group_start - part.file_start)
-        .or_else(|| {
-            // A single-camera project with no group is its own part at zero.
-            (!project
-                .groups
-                .iter()
-                .any(|group| group.parts.iter().any(|part| part.asset == candidate.asset)))
-            .then(|| Seconds::from_integer(0))
-        })
+    {
+        let offset = part.group_start - part.file_start;
+        if !offsets.contains(&offset) {
+            offsets.push(offset);
+        }
+    }
+    match offsets.as_slice() {
+        [] => Ok(None),
+        [offset] => Ok(Some(*offset)),
+        _ => Err(Error::AudioMapping),
+    }
 }
 
 /// Clear every follower track and compose the candidate's mic window.
