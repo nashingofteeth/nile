@@ -137,3 +137,24 @@ fn the_panel_shows_the_alternate_work() {
         "{text}"
     );
 }
+
+#[test]
+fn the_selected_rows_details_stay_visible_in_a_long_list() {
+    let mut app = intent_app();
+    for i in 0..12 {
+        add_intent(&app, &format!("Intent {i}"));
+    }
+    cmd(&mut app, "intent");
+    let player = FakeMpv::new();
+    for _ in 0..11 {
+        handle_key(
+            &mut app,
+            &player,
+            KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE),
+        );
+    }
+    let text = grid(&app, 80, 8);
+    assert!(text.contains("Intent 11"), "{text}");
+    assert!(text.contains("needs approval"), "{text}");
+    assert!(text.contains("action(s)"), "{text}");
+}
