@@ -470,6 +470,7 @@ mod tests {
                 asset_name: "cam_a.mp4".into(),
                 start: nle_core::Seconds::from_integer(0),
                 end: nle_core::Seconds::from_integer(1),
+                moments: Vec::new(),
                 words: Vec::new(),
                 score: 0,
                 rationale: "r".into(),

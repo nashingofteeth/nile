@@ -120,7 +120,18 @@ pub fn build_plan_with_angles_aspect(
     // expectation anchor needs the real pasted id.
     // `next_clip_id` reads the active sequence; a project with no sequences
     // has no stored ids at all, so the new track starts at one.
-    let spans = if angles.is_empty() {
+    let spliced = !candidate.moments.is_empty();
+    let spans: Vec<crate::angles::AngleSpan> = if spliced {
+        candidate
+            .spans()
+            .map(|(start, end)| crate::angles::AngleSpan {
+                asset: candidate.asset,
+                asset_name: candidate.asset_name.clone(),
+                start,
+                end,
+            })
+            .collect()
+    } else if angles.is_empty() {
         vec![crate::angles::AngleSpan {
             asset: candidate.asset,
             asset_name: candidate.asset_name.clone(),
@@ -130,7 +141,7 @@ pub fn build_plan_with_angles_aspect(
     } else {
         angles.clone()
     };
-    let multi = !angles.is_empty();
+    let multi = spans.len() > 1;
     let clip_id = if multi {
         // The program delete runs first, including the sync ripple on other
         // tracks; simulate that batch so the ids are the ones apply will use.
@@ -328,7 +339,9 @@ pub fn build_plan_with_angles_aspect(
         CandidateSource::Deterministic => "deterministic transcript run, no model call",
         CandidateSource::Selection => "mined selection, model-assisted",
     };
-    let cut = if angles.is_empty() {
+    let cut = if spliced {
+        format!(" {} moment(s) spliced.", spans.len())
+    } else if angles.is_empty() {
         String::new()
     } else {
         format!(" {} angle cut(s).", angles.len().saturating_sub(1))
@@ -370,7 +383,9 @@ pub fn build_plan_with_angles_aspect(
 /// is the shorter show span.
 fn candidate_timeline(
     sequence: &nle_core::Sequence,
-    candidate: &Candidate,
+    asset: u32,
+    start: Seconds,
+    end: Seconds,
 ) -> Result<(Seconds, Seconds, Seconds), Error> {
     let track = sequence
         .timeline
@@ -382,10 +397,7 @@ fn candidate_timeline(
         let Segment::Clip(clip) = segment else {
             continue;
         };
-        if clip.asset != candidate.asset
-            || clip.asset_in > candidate.start
-            || clip.asset_out < candidate.end
-        {
+        if clip.asset != asset || clip.asset_in > start || clip.asset_out < end {
             continue;
         }
         if clip.speed <= Seconds::from_integer(0) {
@@ -393,8 +405,8 @@ fn candidate_timeline(
         }
         let base = track.start_of(index);
         return Ok((
-            base + clip.timeline_offset_of(candidate.start),
-            base + clip.timeline_offset_of(candidate.end),
+            base + clip.timeline_offset_of(start),
+            base + clip.timeline_offset_of(end),
             clip.speed,
         ));
     }
@@ -409,7 +421,9 @@ fn candidate_timeline(
 fn session_clock_window(
     project: &Project,
     audio_track: &nle_core::Track,
-    candidate: &Candidate,
+    asset: u32,
+    start: Seconds,
+    end: Seconds,
 ) -> Result<(Seconds, Seconds, Seconds), Error> {
     let Some(Segment::Clip(mic)) = audio_track.segments.first() else {
         return Err(Error::AudioMapping);
@@ -420,12 +434,8 @@ fn session_clock_window(
     // One asset is one continuous recording, so every part of it must agree
     // on the show offset; a candidate may sit in an off-air gap and the
     // shared offset still maps its source clock.
-    let offset = crate::angles::show_offset(project, candidate).ok_or(Error::AudioMapping)?;
-    Ok((
-        candidate.start + offset,
-        candidate.end + offset,
-        Seconds::from_integer(1),
-    ))
+    let offset = crate::angles::show_offset(project, asset).ok_or(Error::AudioMapping)?;
+    Ok((start + offset, end + offset, Seconds::from_integer(1)))
 }
 
 /// Clear every follower track and compose the candidate's mic window.
@@ -490,93 +500,105 @@ fn compose_followers(
         });
     }
     let audio_track = &sequence.timeline.tracks[audio_index];
-    let (timeline_start, timeline_end, base_speed) = match candidate_timeline(sequence, candidate) {
-        Ok(mapped) => mapped,
-        Err(Error::AudioMapping) => session_clock_window(project, audio_track, candidate)?,
-        Err(error) => return Err(error),
-    };
     let fps = simulated.fps.ok_or(Error::NoBaseRate)?;
     let video_end = simulated
         .timeline
         .track(base_track)
         .map_or_else(|| Seconds::from_integer(0), |track| track.end());
     let total_frames = frame_of(Some(&fps), secs_f64(&video_end));
-    let mut wanted = Vec::new();
-    let mut cursor = timeline_start;
-    for (index, segment) in audio_track.segments.iter().enumerate() {
-        let Segment::Clip(clip) = segment else {
-            continue;
-        };
-        let seg_start = audio_track.start_of(index);
-        let seg_end = seg_start + clip.duration();
-        if seg_end <= cursor || seg_start >= timeline_end {
-            continue;
+    // Each moment maps to its own show-clock span; the derived audio is the
+    // concatenation of those spans, never the envelope between them.
+    let windows: Vec<(Seconds, Seconds)> = candidate.spans().collect();
+    let mut kept = 0usize;
+    let mut previous_frame = 0i64;
+    let mut written = Seconds::from_integer(0);
+    for (window_index, (window_start, window_end)) in windows.iter().enumerate() {
+        let (timeline_start, timeline_end, base_speed) =
+            match candidate_timeline(sequence, candidate.asset, *window_start, *window_end) {
+                Ok(mapped) => mapped,
+                Err(Error::AudioMapping) => session_clock_window(
+                    project,
+                    audio_track,
+                    candidate.asset,
+                    *window_start,
+                    *window_end,
+                )?,
+                Err(error) => return Err(error),
+            };
+        let mut wanted = Vec::new();
+        let mut cursor = timeline_start;
+        for (index, segment) in audio_track.segments.iter().enumerate() {
+            let Segment::Clip(clip) = segment else {
+                continue;
+            };
+            let seg_start = audio_track.start_of(index);
+            let seg_end = seg_start + clip.duration();
+            if seg_end <= cursor || seg_start >= timeline_end {
+                continue;
+            }
+            let from = seg_start.max(cursor);
+            let to = seg_end.min(timeline_end);
+            if from > cursor {
+                // A gap in the source audio: refuse rather than ship a silent hole.
+                return Err(Error::AudioCoverage { track: audio_index });
+            }
+            wanted.push((clip.clone(), seg_start, from, to));
+            cursor = to;
         }
-        let from = seg_start.max(cursor);
-        let to = seg_end.min(timeline_end);
-        if from > cursor {
-            // A gap in the source audio: refuse rather than ship a silent hole.
+        if wanted.is_empty() || cursor < timeline_end {
             return Err(Error::AudioCoverage { track: audio_index });
         }
-        wanted.push((
-            clip.clone(),
-            seg_start,
-            seg_end,
-            (to - timeline_start) * base_speed,
-        ));
-        cursor = to;
-    }
-    if wanted.is_empty() || cursor < timeline_end {
-        return Err(Error::AudioCoverage { track: audio_index });
-    }
 
-    // Round every part boundary cumulatively on the derived grid: the parts
-    // then tile the pasted video exactly, so `clamp_to_media` has nothing to
-    // re-round and adjacent parts cannot open a one-frame gap.
-    let mut previous = 0i64;
-    let mut kept = 0usize;
-    for (index, (clip, seg_start, seg_end, raw_end)) in wanted.iter().enumerate() {
-        let mut end_frame = frame_of(Some(&fps), secs_f64(raw_end));
-        if index + 1 == wanted.len() {
-            end_frame = total_frames;
+        // Round every part boundary cumulatively on the derived grid: the parts
+        // then tile the pasted video exactly, so `clamp_to_media` has nothing to
+        // re-round and adjacent parts cannot open a one-frame gap.
+        let window_len = *window_end - *window_start;
+        let last_window = window_index + 1 == windows.len();
+        for (part_index, (clip, seg_start, _part_from, part_to)) in wanted.iter().enumerate() {
+            let out_end = written + (*part_to - timeline_start) / base_speed;
+            let mut end_frame = frame_of(Some(&fps), secs_f64(&out_end));
+            if last_window && part_index + 1 == wanted.len() {
+                end_frame = total_frames;
+            }
+            let end_frame = end_frame.clamp(previous_frame, total_frames);
+            let frames = end_frame - previous_frame;
+            let start = frame_to_seconds_nearest(previous_frame, fps);
+            let end = frame_to_seconds_nearest(end_frame, fps);
+            if frames <= 0 {
+                // A sub-frame sliver has no whole frame to paste; the next part
+                // starts where this one would have ended, so no hole is left.
+                continue;
+            }
+            let show_start = timeline_start + (start - written) * base_speed;
+            let show_end = timeline_start + (end - written) * base_speed;
+            let from = show_start.max(*seg_start);
+            let to = show_end.min(*part_to);
+            if to <= from {
+                continue;
+            }
+            let source_start = clip.source_at(from - *seg_start);
+            let source_end = clip.source_at(to - *seg_start);
+            let span = end - start;
+            if span <= Seconds::from_integer(0) {
+                continue;
+            }
+            previous_frame = end_frame;
+            let speed = (source_end - source_start) / span;
+            let id = u32::try_from(kept)
+                .ok()
+                .and_then(|offset| first_id.checked_add(offset))
+                .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
+            let mut segment = Clip::new(id, clip.asset, source_start, source_end);
+            segment.speed = speed;
+            actions.push(Action::Paste {
+                track: audio_index,
+                at: secs_f64(&start),
+                ripple: false,
+                segment: Some(Segment::Clip(segment)),
+            });
+            kept += 1;
         }
-        let end_frame = end_frame.clamp(previous, total_frames);
-        let frames = end_frame - previous;
-        let start = frame_to_seconds_nearest(previous, fps);
-        let end = frame_to_seconds_nearest(end_frame, fps);
-        if frames <= 0 {
-            // A sub-frame sliver has no whole frame to paste; the next part
-            // starts where this one would have ended, so no hole is left.
-            continue;
-        }
-        let show_start = timeline_start + start / base_speed;
-        let show_end = timeline_start + end / base_speed;
-        let from = show_start.max(*seg_start);
-        let to = show_end.min(*seg_end);
-        if to <= from {
-            continue;
-        }
-        let source_start = clip.source_at(from - *seg_start);
-        let source_end = clip.source_at(to - *seg_start);
-        let span = end - start;
-        if span <= Seconds::from_integer(0) {
-            continue;
-        }
-        previous = end_frame;
-        let speed = (source_end - source_start) / span;
-        let id = u32::try_from(kept)
-            .ok()
-            .and_then(|offset| first_id.checked_add(offset))
-            .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
-        let mut segment = Clip::new(id, clip.asset, source_start, source_end);
-        segment.speed = speed;
-        actions.push(Action::Paste {
-            track: audio_index,
-            at: secs_f64(&start),
-            ripple: false,
-            segment: Some(Segment::Clip(segment)),
-        });
-        kept += 1;
+        written += window_len;
     }
     if kept == 0 {
         return Err(Error::AudioCoverage { track: audio_index });

@@ -197,15 +197,35 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         .map(|corrections| corrections.crop_anchors_for(active, candidate.asset))
         .unwrap_or_default();
     let hint = planned_speaker_crop(&project, &candidate, options)?;
-    let keys = plan_crop_keys(
-        context,
-        options.crop_analysis.as_ref(),
-        &candidate,
-        &project,
-        crop,
-        &anchors,
-        hint,
-    )?;
+    let keys = if options.crop_motion
+        && options.crop_analysis.is_none()
+        && crop.is_none()
+        && candidate.moments.is_empty()
+    {
+        let frames = match &options.frames {
+            Some(path) => read_frames(path)?,
+            None => FrameSet::new(),
+        };
+        let asset = project
+            .media
+            .iter()
+            .find(|asset| asset.id == candidate.asset)
+            .ok_or_else(|| Error::MissingAsset(candidate.asset_name.clone()))?;
+        let (width, height) = asset.video_size().ok_or(Error::NoVideoAsset {
+            asset: candidate.asset,
+        })?;
+        crate::crop_plan::motion_keys(&frames, &candidate, width, height)
+    } else {
+        plan_crop_keys(
+            context,
+            options.crop_analysis.as_ref(),
+            &candidate,
+            &project,
+            crop,
+            &anchors,
+            hint,
+        )?
+    };
     let angles = planned_angles(&project, &candidate, options)?;
     // The landscape deliverable never needs the crop, so compute the keys
     // once and give them only to the portrait plan.
@@ -251,7 +271,7 @@ fn planned_speaker_crop(
     let Some(path) = &options.turns else {
         return Ok(CropHint::default());
     };
-    let Some(offset) = crate::angles::show_offset(project, candidate) else {
+    let Some(offset) = crate::angles::show_offset(project, candidate.asset) else {
         return Ok(CropHint::default());
     };
     // Diarized turns are on the mic/show clock; the frames and the candidate
@@ -430,6 +450,11 @@ pub(crate) fn planned_angles(
     options: &SelectOptions,
 ) -> Result<Vec<AngleSpan>, Error> {
     if !options.angles {
+        return Ok(Vec::new());
+    }
+    // Composite candidates splice their own moments; the angle judge models
+    // the envelope, so it is only used for a single-span pick.
+    if !candidate.moments.is_empty() {
         return Ok(Vec::new());
     }
     let per_cam = match &options.per_cam {

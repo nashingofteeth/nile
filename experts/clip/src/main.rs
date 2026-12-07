@@ -445,6 +445,7 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     options.use_selection = !common.no_selection;
     options.selection_path = common.selection.clone();
     options.crop_analysis = common.crop_analysis.clone();
+    options.crop_motion = common.crop_motion;
     options.angles = common.angles;
     options.angle_hold = time(&common.angle_hold)?;
     options.angle_fixture = common.angle_fixture.clone();
@@ -467,7 +468,8 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
         Some(path) => Some(read_corrections(&path)?),
         None => None,
     };
-    if (common.per_cam.is_some() || (common.frames.is_some() && common.turns.is_none()))
+    if (common.per_cam.is_some()
+        || (common.frames.is_some() && common.turns.is_none() && !common.crop_motion))
         && common.angle_fixture.is_none()
         && common.judge_sheet.is_none()
     {

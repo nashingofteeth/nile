@@ -697,3 +697,63 @@ fn a_group_less_off_base_candidate_uses_the_clip_origin_for_the_mic_clock() {
     assert_eq!(part.timeline_start, Seconds::from_integer(0));
     assert_eq!(part.timeline_end, Seconds::from_integer(2));
 }
+
+#[test]
+fn a_composite_splices_the_moments_and_their_audio() {
+    let project = project_with_split_mic();
+    let mut candidate = candidate();
+    candidate.start = Seconds::new(1, 2);
+    candidate.end = Seconds::from_integer(2);
+    candidate.moments = vec![
+        crate::candidate::CandidateMoment {
+            start: Seconds::new(1, 2),
+            end: Seconds::from_integer(1),
+        },
+        crate::candidate::CandidateMoment {
+            start: Seconds::new(3, 2),
+            end: Seconds::from_integer(2),
+        },
+    ];
+    let plan = build_plan(&project, candidate.clone()).expect("composite plan");
+
+    let pastes: Vec<_> = plan
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::Paste {
+                track: 0,
+                at,
+                segment: Some(Segment::Clip(clip)),
+                ..
+            } => Some((*at, clip.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pastes.len(), 2, "{:?}", plan.actions);
+    assert!((pastes[0].0 - 0.0).abs() < 1e-9);
+    assert_eq!(pastes[0].1.asset_in, Seconds::new(1, 2));
+    assert_eq!(pastes[0].1.asset_out, Seconds::from_integer(1));
+    assert!((pastes[1].0 - 0.5).abs() < 1e-9);
+    assert_eq!(pastes[1].1.asset_in, Seconds::new(3, 2));
+    assert_eq!(pastes[1].1.asset_out, Seconds::from_integer(2));
+
+    let audio = plan.audio.as_ref().expect("the moments' mic");
+    assert_eq!(audio.parts.len(), 2, "{:?}", audio.parts);
+    assert_eq!(audio.parts[0].source_start, Seconds::from_integer(10));
+    assert_eq!(audio.parts[0].source_end, Seconds::new(21, 2));
+    assert_eq!(audio.parts[0].timeline_start, Seconds::from_integer(0));
+    assert_eq!(audio.parts[0].timeline_end, Seconds::new(1, 2));
+    assert_eq!(audio.parts[1].source_start, Seconds::from_integer(20));
+    assert_eq!(audio.parts[1].source_end, Seconds::new(41, 2));
+    assert_eq!(audio.parts[1].timeline_start, Seconds::new(1, 2));
+    assert_eq!(audio.parts[1].timeline_end, Seconds::from_integer(1));
+
+    let applied = applied(&project, &plan);
+    let sequence = applied.active_sequence();
+    assert_eq!(sequence.timeline.end(), Seconds::from_integer(1));
+    assert_eq!(
+        sequence.timeline.tracks[audio.track].end(),
+        Seconds::from_integer(1),
+        "the gap between moments is not in the audio"
+    );
+}

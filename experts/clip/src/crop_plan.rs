@@ -245,6 +245,93 @@ fn window_at_seat(base: CropWindow, seat: f64) -> CropWindow {
     out
 }
 
+/// Crop keys that pan the portrait window to follow the moving work.
+///
+/// `motion` rows come from the CV sidecar's changed-pixel centroid (hands,
+/// tools, material). The busiest camera in the window wins; rows without a
+/// centroid or outside the candidate are ignored. Targets are smoothed over
+/// three samples and clamped so the window never leaves the source.
+pub(crate) fn motion_keys(
+    frames: &crate::frames::FrameSet,
+    candidate: &Candidate,
+    width: u32,
+    height: u32,
+) -> Vec<CropKey> {
+    let start = secs_f64(&candidate.start);
+    let end = secs_f64(&candidate.end);
+    let mut best: Option<(u32, Vec<(f64, f64)>)> = None;
+    for (cam, rows) in frames {
+        let samples: Vec<(f64, f64)> = rows
+            .iter()
+            .filter_map(|row| {
+                let t = row.t?;
+                if t < start || t > end {
+                    return None;
+                }
+                let x = row.motion.as_ref()?.x?;
+                x.is_finite().then_some((t, x.clamp(0.0, 1.0)))
+            })
+            .collect();
+        if best
+            .as_ref()
+            .is_none_or(|(_, current)| samples.len() > current.len())
+        {
+            best = Some((*cam, samples));
+        }
+    }
+    let Some((_, mut samples)) = best else {
+        return Vec::new();
+    };
+    if samples.len() < 2 {
+        return Vec::new();
+    }
+    samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let base = CropWindow::portrait_9x16(width, height);
+    let limit = (100.0 - base.w).max(0.0);
+    let target = |x: f64| (x * 100.0 - base.w / 2.0).clamp(0.0, limit);
+    let mut keys = Vec::with_capacity(samples.len());
+    for index in 0..samples.len() {
+        let low = index.saturating_sub(1);
+        let high = (index + 2).min(samples.len());
+        let mean = samples[low..high]
+            .iter()
+            .map(|(_, x)| target(*x))
+            .sum::<f64>()
+            / (high - low) as f64;
+        let at = Seconds::new(((samples[index].0 - start) * 1000.0).round() as i64, 1000)
+            .max(Seconds::from_integer(0));
+        if keys.last().is_some_and(|key: &CropKey| key.at == at) {
+            continue;
+        }
+        keys.push(CropKey {
+            at,
+            x: mean,
+            y: base.y,
+            w: base.w,
+            h: base.h,
+            ease: Ease::Linear,
+        });
+    }
+    if keys
+        .first()
+        .is_none_or(|key| key.at > Seconds::from_integer(0))
+    {
+        let x = keys.first().map_or((100.0 - base.w) / 2.0, |key| key.x);
+        keys.insert(
+            0,
+            CropKey {
+                at: Seconds::from_integer(0),
+                x,
+                y: base.y,
+                w: base.w,
+                h: base.h,
+                ease: Ease::Linear,
+            },
+        );
+    }
+    keys
+}
+
 fn head_key(base: CropWindow) -> CropKey {
     CropKey {
         at: Seconds::from_integer(0),
@@ -416,6 +503,51 @@ mod tests {
     use super::*;
     use nle_core::Asset;
     use nle_core::media::{RawFormat, RawProbe, RawStream};
+
+    #[test]
+    fn motion_keys_follow_the_changed_pixels_and_stay_in_frame() {
+        use crate::candidate::{Candidate, CandidateSource};
+        use crate::frames::{Frame, FrameSet, Point};
+
+        let rows = (0..=10)
+            .map(|index| Frame {
+                cam: Some(2),
+                t: Some(index as f64),
+                motion: Some(Point {
+                    x: Some(if index < 5 { 0.05 } else { 0.95 }),
+                    y: Some(0.5),
+                    frac: None,
+                }),
+                ..Frame::default()
+            })
+            .collect();
+        let mut frames = FrameSet::new();
+        frames.insert(2, rows);
+        let candidate = Candidate {
+            asset: 4,
+            asset_name: "cam.mp4".into(),
+            start: Seconds::from_integer(0),
+            end: Seconds::from_integer(10),
+            moments: Vec::new(),
+            words: Vec::new(),
+            score: 1,
+            rationale: String::new(),
+            source: CandidateSource::Selection,
+        };
+        let keys = motion_keys(&frames, &candidate, 1920, 1080);
+        assert!(keys.len() >= 2, "{keys:?}");
+        let base = CropWindow::portrait_9x16(1920, 1080);
+        assert_eq!(keys[0].at, Seconds::from_integer(0));
+        assert!(
+            keys.iter()
+                .all(|key| key.x >= 0.0 && key.x <= 100.0 - base.w + 1e-9),
+            "{keys:?}"
+        );
+        assert!(
+            keys.last().expect("a tail key").x > keys[0].x,
+            "the window follows the motion: {keys:?}"
+        );
+    }
 
     #[test]
     fn the_static_seat_fallback_defers_to_a_crop_nudge() {

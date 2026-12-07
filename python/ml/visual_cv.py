@@ -59,6 +59,29 @@ def luma_rows(width, height, pixels):
     return rows
 
 
+def motion_centroid(rows, prior, width, height, threshold=12.0):
+    """Centre of the changed pixels: the moving hands/tools in the shot."""
+    total = 0.0
+    sx = 0.0
+    sy = 0.0
+    count = 0
+    for index, (now, before) in enumerate(zip(rows, prior)):
+        delta = abs(now - before)
+        if delta <= threshold:
+            continue
+        total += delta
+        count += 1
+        sx += (index % width) * delta
+        sy += (index // width) * delta
+    if total <= 0.0:
+        return None
+    return {
+        "x": round(sx / total / width, 3),
+        "y": round(sy / total / height, 3),
+        "frac": round(count / (width * height), 4),
+    }
+
+
 def face_detector(model=None):
     explicit = model is not None
     try:
@@ -378,16 +401,19 @@ def main():
         rows = luma_rows(width, height, pixels)
         luma = round(sum(rows) / len(rows), 3) if rows else 0.0
         activity = None
+        motion = None
         prior = previous.get(group)
         if prior is not None and len(prior) == len(rows):
             diff = sum(abs(a - b) for a, b in zip(rows, prior)) / len(rows)
             activity = {"mag": round(diff * 10000.0, 1)}
+            motion = motion_centroid(rows, prior, width, height)
         previous[group] = rows
         row = {
             "file": name,
             "cam": cam,
             "luma": luma,
             "activity": activity,
+            "motion": motion,
             "faces": face_boxes(path, width, height, detector, landmarks)
             if args.faces
             else [],

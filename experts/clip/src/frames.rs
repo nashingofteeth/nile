@@ -72,6 +72,9 @@ pub struct Frame {
     /// Pale material region.
     #[serde(default)]
     pub material: Option<Point>,
+    /// Motion centroid of the changed pixels (hands, tools, moving work).
+    #[serde(default)]
+    pub motion: Option<Point>,
 }
 
 /// Frames by camera, sorted by time.

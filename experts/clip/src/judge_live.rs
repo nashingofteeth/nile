@@ -414,6 +414,7 @@ mod tests {
             asset_name: "a.mp4".into(),
             start: Seconds::from_integer(10),
             end: Seconds::from_integer(20),
+            moments: Vec::new(),
             words: vec![
                 Word {
                     text: "hello".into(),

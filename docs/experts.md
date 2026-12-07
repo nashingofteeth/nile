@@ -244,10 +244,12 @@ picker only when no selection exists or `--no-selection` is passed.
   ported yet.
 - The selection records the pooled asset id/name, its duration, byte length
   and file mtime, and the transcript's content address. `plan`/`propose` take
-  the first single-span clip and refuse a selection whose media metadata or
-  transcript changed (`StaleSelection`/`MissingTranscript`), clamp the window
-  to the asset, and reuse its words. A composite is skipped; a selection
-  with only composites fails `NoSelectionCandidate`. `--selection PATH` reads a non-default
+  the first clip — a single span or a multi-moment composite — and refuse a
+  selection whose media metadata or transcript changed
+  (`StaleSelection`/`MissingTranscript`), clamp each moment to the asset, and
+  reuse its words. A composite is planned as a splice: its moments are pasted
+  back to back on the video track and the mic is cut to the same show-clock
+  windows, never the envelope between them. `--selection PATH` reads a non-default
   selection; `--no-selection` forces the deterministic picker, whose
   `--max-gap`/`--max-span`/`--padding` flags say "fallback only".
 - `scripts/clip-parity.py` builds a Carnation project (programme clip, CAM
@@ -431,7 +433,12 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   [--allow-no-faces]` samples one pooled video window through `nile frames`,
   runs `python/ml/visual_cv.py --frames-dir` (YuNet, else Haar; an explicit
   `--face-model` must load), and writes the per-frame rows `plan --frames`,
-  `subjects` and `speakers` read. `--out`/`--sheet` are workspace-relative;
+  `subjects` and `speakers` read. Each row also carries `motion`
+  (`x`/`y`/`frac`), the centroid of changed pixels across consecutive
+  samples. `plan --crop-motion --frames FILE` uses that centroid to pan the
+  9:16 window with the work (hands, tools) instead of a static centre crop;
+  a manual crop nudge or `--crop-analysis` still wins, and a composite keeps
+  the static crop. `--out`/`--sheet` are workspace-relative;
   the sheet goes through `nile sheet`. The optional backend is
   `python/ml/requirements-cv.txt` plus the YuNet and 68-landmark ONNX models;
   pass `--face-model`/`--landmark-model` when they are not beside the script.

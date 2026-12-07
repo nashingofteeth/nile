@@ -68,6 +68,7 @@ pub(super) fn candidate() -> Candidate {
         asset_name: "a.mp4".into(),
         start: Seconds::from_integer(10),
         end: Seconds::from_integer(20),
+        moments: Vec::new(),
         words: Vec::new(),
         score: 1,
         rationale: "test".into(),

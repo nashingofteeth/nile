@@ -118,28 +118,60 @@ pub fn candidate_from_selection(
             transcript.asset == asset.id && transcript.hash() == selection.transcript_hash
         })
         .ok_or(Error::MissingTranscript)?;
-    let clip: &SelectedClip = selection
-        .clips
-        .iter()
-        .find(|clip| !clip.is_composite())
-        .ok_or(Error::NoSelectionCandidate)?;
-    let start = clip.start.max(Seconds::from_integer(0));
-    let mut end = clip.end;
-    if let Some(duration) = duration {
-        end = end.min(duration);
-        if start >= duration {
-            return Err(Error::StaleSelection {
-                name: selection.asset_name.clone(),
-            });
+    let clip: &SelectedClip = selection.clips.first().ok_or(Error::NoSelectionCandidate)?;
+    let mut moments: Vec<crate::candidate::CandidateMoment> = Vec::new();
+    if clip.moments.len() > 1 {
+        for moment in &clip.moments {
+            let start = moment.start.max(Seconds::from_integer(0));
+            let mut end = moment.end;
+            if let Some(duration) = duration {
+                end = end.min(duration);
+            }
+            if end > start {
+                moments.push(crate::candidate::CandidateMoment { start, end });
+            }
         }
     }
+    if moments.len() < 2 {
+        moments.clear();
+    }
+    let (start, end) = if let Some(first) = moments.first() {
+        (
+            first.start,
+            moments.last().map_or(first.end, |last| last.end),
+        )
+    } else {
+        let start = clip.start.max(Seconds::from_integer(0));
+        let mut end = clip.end;
+        if let Some(duration) = duration {
+            end = end.min(duration);
+            if start >= duration {
+                return Err(Error::StaleSelection {
+                    name: selection.asset_name.clone(),
+                });
+            }
+        }
+        (start, end)
+    };
     if end <= start {
         return Err(Error::NoSelectionCandidate);
     }
+    let spans: Vec<(Seconds, Seconds)> = if moments.is_empty() {
+        vec![(start, end)]
+    } else {
+        moments
+            .iter()
+            .map(|moment| (moment.start, moment.end))
+            .collect()
+    };
     let words: Vec<Word> = transcript
         .words
         .iter()
-        .filter(|word| word.end > start && word.start < end)
+        .filter(|word| {
+            spans
+                .iter()
+                .any(|(span_start, span_end)| word.end > *span_start && word.start < *span_end)
+        })
         .cloned()
         .collect();
     if words.is_empty() {
@@ -169,6 +201,7 @@ pub fn candidate_from_selection(
             .unwrap_or_else(|| asset.path.to_string_lossy().into_owned()),
         start,
         end,
+        moments,
         words,
         score: (selection.clips.len() - rank) as u64,
         rationale,

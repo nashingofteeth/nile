@@ -164,7 +164,7 @@ fn a_selection_supplies_the_candidate_and_its_words() {
 }
 
 #[test]
-fn a_composite_or_stale_selection_is_refused_instead_of_truncated() {
+fn a_composite_selection_keeps_its_moments_and_a_stale_one_is_refused() {
     let project = project_with_pool_only();
     let transcript = Transcript::new(1, vec![word("inside", 1, 5)]);
     let mut composite = selected("clip_01", 1, 5);
@@ -182,14 +182,17 @@ fn a_composite_or_stale_selection_is_refused_instead_of_truncated() {
     ];
     let mut composite_selection = selection_with("cam_a.mp4", vec![composite]);
     composite_selection.transcript_hash = transcript.hash();
-    let error = candidate_from_selection(
+    let candidate = candidate_from_selection(
         &composite_selection,
         &project,
         std::path::Path::new("."),
         std::slice::from_ref(&transcript),
     )
-    .expect_err("a composite needs several edits");
-    assert!(matches!(error, Error::NoSelectionCandidate), "{error:?}");
+    .expect("a composite is planned as a splice");
+    assert_eq!(candidate.moments.len(), 2);
+    assert_eq!(candidate.start, Seconds::from_integer(1));
+    assert_eq!(candidate.end, Seconds::from_integer(5));
+    assert_eq!(candidate.duration(), Seconds::from_integer(2));
 
     let stale = selection_with("other.mp4", vec![selected("clip_01", 1, 5)]);
     let error =
@@ -272,7 +275,7 @@ fn a_selection_with_changed_media_or_transcript_is_refused() {
 }
 
 #[test]
-fn a_selection_window_is_clamped_and_a_composite_is_skipped() {
+fn a_selection_window_is_clamped_and_the_first_clip_wins() {
     let project = project_with_pool_only();
     let transcript = Transcript::new(1, vec![word("inside", 1, 5)]);
     let mut selection = selection_with("cam_a.mp4", vec![selected("clip_01", 1, 20)]);
@@ -307,7 +310,8 @@ fn a_selection_window_is_clamped_and_a_composite_is_skipped() {
         std::path::Path::new("."),
         std::slice::from_ref(&transcript),
     )
-    .expect("the single-span clip after the composite is used");
+    .expect("the first clip is used, composite or not");
+    assert_eq!(candidate.moments.len(), 2);
     assert_eq!(candidate.end, Seconds::from_integer(5));
 }
 
@@ -347,6 +351,7 @@ pub(super) fn candidate() -> Candidate {
         asset_name: "cam_a.mp4".into(),
         start: Seconds::new(1, 2),
         end: Seconds::new(5, 2),
+        moments: Vec::new(),
         words: Vec::new(),
         score: 1,
         rationale: "2 word(s), 0.5–2.5 s (2 s)".into(),

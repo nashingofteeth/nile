@@ -456,6 +456,7 @@ fn candidate() -> crate::candidate::Candidate {
         asset_name: "a".into(),
         start: Seconds::from_integer(2),
         end: Seconds::from_integer(14),
+        moments: Vec::new(),
         words: Vec::new(),
         score: 1,
         rationale: "test".into(),

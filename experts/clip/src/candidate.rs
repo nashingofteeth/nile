@@ -41,6 +41,9 @@ pub struct Candidate {
     /// Exclusive source end, after padding and clamping.
     #[serde(with = "rational_ser")]
     pub end: Seconds,
+    /// Non-contiguous moments for a composite; empty for one span.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moments: Vec<CandidateMoment>,
     /// Words that form the run, in source order.
     pub words: Vec<Word>,
     /// Rank metadata: the run's word count for the picker, the inverse rank
@@ -87,8 +90,42 @@ impl Candidate {
         let Some(frame) = nle_core::frames_to_seconds(1, fps) else {
             return false;
         };
-        self.end - self.start >= frame
+        self.spans().all(|(start, end)| end - start >= frame)
     }
+
+    /// The source windows this candidate contributes, in order.
+    ///
+    /// One window for a normal pick; one per moment for a composite.
+    pub fn spans(&self) -> impl Iterator<Item = (Seconds, Seconds)> + '_ {
+        let moments: Vec<(Seconds, Seconds)> = if self.moments.is_empty() {
+            vec![(self.start, self.end)]
+        } else {
+            self.moments
+                .iter()
+                .map(|moment| (moment.start, moment.end))
+                .collect()
+        };
+        moments.into_iter()
+    }
+
+    /// Total source duration: the sum of moments, or the single span.
+    pub fn duration(&self) -> Seconds {
+        self.spans()
+            .fold(Seconds::from_integer(0), |total, (start, end)| {
+                total + (end - start)
+            })
+    }
+}
+
+/// One source window inside a composite candidate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CandidateMoment {
+    /// Inclusive source start.
+    #[serde(with = "rational_ser")]
+    pub start: Seconds,
+    /// Exclusive source end.
+    #[serde(with = "rational_ser")]
+    pub end: Seconds,
 }
 
 /// The rate the plan's paste lands on: the target sequence's, not the asset's.
@@ -120,6 +157,8 @@ pub struct SelectOptions {
     pub selection_path: Option<std::path::PathBuf>,
     /// Subject-box analysis product for a keyed crop.
     pub crop_analysis: Option<String>,
+    /// Pan the portrait crop to the per-frame motion centroid.
+    pub crop_motion: bool,
     /// Alternate cameras from the media group when available.
     pub angles: bool,
     /// Longest hold on one camera before a cut.
@@ -160,6 +199,7 @@ impl Default for SelectOptions {
             use_selection: true,
             selection_path: None,
             crop_analysis: None,
+            crop_motion: false,
             angles: false,
             angle_hold: Seconds::from_integer(8),
             angle_fixture: None,
@@ -254,6 +294,7 @@ pub fn rank_candidates(
                 asset_name: asset_name.clone(),
                 start,
                 end,
+                moments: Vec::new(),
                 words: run,
                 score,
                 rationale,

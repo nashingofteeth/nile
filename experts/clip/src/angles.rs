@@ -270,9 +270,9 @@ pub(crate) fn session_part<'a>(
 /// A group-less EDL/OTIO program has no parts: the base clip's origin
 /// (`clip_start - asset_in`) is the session offset, exactly as
 /// [`plan_angles`] models it.
-pub(crate) fn show_offset(project: &Project, candidate: &Candidate) -> Option<Seconds> {
+pub(crate) fn show_offset(project: &Project, asset: u32) -> Option<Seconds> {
     if !project.groups.is_empty() {
-        return match asset_part_offsets(project, candidate.asset).as_slice() {
+        return match asset_part_offsets(project, asset).as_slice() {
             [offset] => Some(*offset),
             _ => None,
         };
@@ -420,6 +420,7 @@ mod tests {
             asset_name: "cam_a.mp4".into(),
             start: Seconds::from_integer(2),
             end: Seconds::from_integer(14),
+            moments: Vec::new(),
             words: Vec::new(),
             score: 1,
             rationale: "test".into(),
@@ -487,7 +488,7 @@ mod tests {
         candidate.start = Seconds::from_integer(5);
         candidate.end = Seconds::from_integer(7);
         assert_eq!(
-            show_offset(&project, &candidate),
+            show_offset(&project, candidate.asset),
             Some(Seconds::from_integer(3)),
             "the clip at show 5 with asset_in 2 shifts by 3, not -2"
         );
@@ -516,7 +517,7 @@ mod tests {
         candidate.start = Seconds::from_integer(10);
         candidate.end = Seconds::from_integer(12);
         assert_eq!(
-            show_offset(&project, &candidate),
+            show_offset(&project, candidate.asset),
             None,
             "a retimed base has no single session shift"
         );
