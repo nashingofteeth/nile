@@ -371,3 +371,51 @@ fn an_old_plan_schema_is_named_before_missing_fields() {
         "{text}"
     );
 }
+
+#[test]
+fn a_window_across_a_base_cut_uses_the_mic_session_clock() {
+    let mut project = project_with_pasted_clip();
+    project.media[0].probe.format.duration = Some("10".into());
+    let Segment::Clip(base) = &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
+    else {
+        panic!("the base is a clip");
+    };
+    base.asset_in = Seconds::from_integer(0);
+    base.asset_out = Seconds::from_integer(2);
+    project.media.push(Asset {
+        id: 2,
+        path: "mic.wav".into(),
+        probe: RawProbe {
+            streams: vec![RawStream {
+                index: 0,
+                codec_type: Some("audio".into()),
+                sample_rate: Some("48000".into()),
+                channels: Some(2),
+                ..RawStream::default()
+            }],
+            format: RawFormat {
+                duration: Some("10".into()),
+                ..RawFormat::default()
+            },
+        },
+    });
+    let audio = project
+        .active_sequence_mut()
+        .timeline
+        .add_track(TrackKind::Audio);
+    project.active_sequence_mut().timeline.tracks[audio].segments = vec![Segment::Clip(Clip::new(
+        2,
+        2,
+        Seconds::from_integer(0),
+        Seconds::from_integer(10),
+    ))];
+    let mut outside = candidate();
+    outside.start = Seconds::from_integer(5);
+    outside.end = Seconds::from_integer(7);
+    let plan = build_plan(&project, outside).expect("the mic shares the session clock");
+    let part = &plan.audio.as_ref().expect("audio").parts[0];
+    assert_eq!(part.source_start, Seconds::from_integer(5));
+    assert_eq!(part.source_end, Seconds::from_integer(7));
+    assert_eq!(part.timeline_start, Seconds::from_integer(0));
+    assert_eq!(part.timeline_end, Seconds::from_integer(2));
+}

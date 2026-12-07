@@ -398,6 +398,23 @@ fn candidate_timeline(
     Err(Error::AudioMapping)
 }
 
+/// A camera recording that shares the show clock with the mic: when the
+/// edited base track cuts away from the candidate asset, no single base clip
+/// contains the window. If the mic track starts at zero on its own clock, the
+/// candidate's source time is the same real-world interval the mic recorded.
+fn session_clock_window(
+    audio_track: &nle_core::Track,
+    candidate: &Candidate,
+) -> Result<(Seconds, Seconds, Seconds), Error> {
+    let Some(Segment::Clip(mic)) = audio_track.segments.first() else {
+        return Err(Error::AudioMapping);
+    };
+    if mic.asset_in != Seconds::from_integer(0) || mic.speed != Seconds::from_integer(1) {
+        return Err(Error::AudioMapping);
+    }
+    Ok((candidate.start, candidate.end, Seconds::from_integer(1)))
+}
+
 /// Clear every follower track and compose the candidate's mic window.
 ///
 /// A derived clip is self-contained: the base video window plus the chosen
@@ -459,14 +476,18 @@ fn compose_followers(
             tracks: audio_tracks.len(),
         });
     }
-    let (timeline_start, timeline_end, base_speed) = candidate_timeline(sequence, candidate)?;
+    let audio_track = &sequence.timeline.tracks[audio_index];
+    let (timeline_start, timeline_end, base_speed) = match candidate_timeline(sequence, candidate) {
+        Ok(mapped) => mapped,
+        Err(Error::AudioMapping) => session_clock_window(audio_track, candidate)?,
+        Err(error) => return Err(error),
+    };
     let fps = simulated.fps.ok_or(Error::NoBaseRate)?;
     let video_end = simulated
         .timeline
         .track(base_track)
         .map_or_else(|| Seconds::from_integer(0), |track| track.end());
     let total_frames = frame_of(Some(&fps), secs_f64(&video_end));
-    let audio_track = &sequence.timeline.tracks[audio_index];
     let mut wanted = Vec::new();
     let mut cursor = timeline_start;
     for (index, segment) in audio_track.segments.iter().enumerate() {
