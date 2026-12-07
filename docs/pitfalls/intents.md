@@ -7,9 +7,10 @@ methods.
   `.nile/<stem>/intents/<id>.json` with `.next-id` as the high-water mark (ids
   are never recycled). Propose/approve/reject/skip never bump the project
   revision or history; only `apply` writes.
-- **One schema, bounded payload.** Store version 1; payload ≤1 MiB serialized,
-  ≤256 actions per intent, artifact paths relative to the expert workspace and
-  free of `..`. Validate on load.
+- **One schema, bounded work.** Store version 1; each work item (primary and
+  its optional alternate) has a payload ≤1 MiB serialized and ≤256 actions;
+  artifact paths are relative to the expert workspace and free of `..`.
+  Validate every work item on load.
 - **Sequence first, then actions.** `IntentSequence::Create|Derive` runs before
   the action batch; the resulting sequence is the batch target and becomes
   active. The actions and expectations are grouped as one undo entry

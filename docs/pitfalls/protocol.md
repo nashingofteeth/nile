@@ -295,8 +295,9 @@ expectations on a clone and returns the same `preview` shape as
 whose action batch cannot simulate refuses with its typed error.
 
 `intent.apply {id, base_revision}` is the only project write. Its reply also
-carries `sequences` (every sequence the apply created, primary first) so a
-dual-aspect client can render both. Both the request
+carries `sequences` (every sequence the apply created, in apply order) so a
+dual-aspect client can render both. A primary without a plan is not in the
+list; it names its existing sequence in `sequence`. Both the request
 token and the intent's own `base_revision` must equal the live revision; either
 mismatch is `-32001` with `{expected, actual}`. The intent must be approved or
 skipped (`may_apply`), then the sequence plan (`create`/`derive`) runs first,

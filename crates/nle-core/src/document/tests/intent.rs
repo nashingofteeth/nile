@@ -312,3 +312,47 @@ fn an_alternate_work_applies_both_sequences_under_one_rollback() {
         );
     }
 }
+
+#[test]
+fn a_failing_alternate_rolls_back_the_primary_too() {
+    let primary = plan_derive();
+    let alternate = crate::IntentWork {
+        sequence_plan: Some(IntentSequence::Create {
+            name: "Empty".into(),
+            fps: Some(Seconds::from_integer(30)),
+            video: None,
+            canvas: None,
+            fit: None,
+            preset: None,
+            audio_source: None,
+        }),
+        sequence: 0,
+        // An empty sequence has no segment to split: the alternate fails
+        // after the primary already created its sequence.
+        actions: vec![Action::Split { track: 0, at: 1.0 }],
+        expectations: Vec::new(),
+        scope: crate::IntentScope::default(),
+        payload: serde_json::Value::Null,
+    };
+    let mut doc = document();
+    let before = doc.project.clone();
+    let depth = doc.depth();
+    let mut register = None;
+    let error = doc
+        .apply_intent_with_alternate(
+            Some(&primary),
+            1,
+            &[],
+            &[],
+            Some(&alternate),
+            0.0,
+            &mut register,
+        )
+        .expect_err("the alternate split fails");
+    assert!(
+        matches!(error, EditError::NoSegment | EditError::SegmentNotFound(_)),
+        "{error:?}"
+    );
+    assert_eq!(doc.project(), &before, "the project rolled back");
+    assert_eq!(doc.depth(), depth, "the histories rolled back");
+}

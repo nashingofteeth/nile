@@ -280,8 +280,8 @@ impl Document {
     }
 }
 
-/// Fold a primary and alternate batch into one outcome. The playhead follows
-/// the last piece that set one; warnings concatenate.
+/// Fold a primary and alternate batch into one outcome. The primary stays
+/// active, so its playhead wins; warnings concatenate.
 fn combine(primary: BatchOutcome, second: BatchOutcome) -> BatchOutcome {
     let mut descs = vec![primary.outcome.desc, second.outcome.desc];
     descs.retain(|desc| !desc.is_empty());
@@ -291,7 +291,9 @@ fn combine(primary: BatchOutcome, second: BatchOutcome) -> BatchOutcome {
         outcome: Outcome {
             desc: descs.join(" · "),
             changed: primary.outcome.changed || second.outcome.changed,
-            playhead: second.outcome.playhead.or(primary.outcome.playhead),
+            // The primary is active again; an alternate frame belongs to a
+            // different sequence rate and must not become the cursor.
+            playhead: primary.outcome.playhead,
         },
         warnings,
     }

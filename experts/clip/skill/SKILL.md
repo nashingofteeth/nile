@@ -112,7 +112,7 @@ nile --project nile.json intent approve 1
 
 # 6. Apply through the kit, export, check, report, undo.
 clipgen deliver --project . --intent 1
-nile --project nile.json undo
+nile --project nile.json undo   # the active (primary) aspect's batch
 ```
 
 Invalid transcript words (`end <= start` or outside the asset) are filtered

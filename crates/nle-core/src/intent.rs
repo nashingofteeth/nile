@@ -460,7 +460,11 @@ impl Intent {
         for artifact in &self.artifacts {
             validate_relative(&artifact.path)?;
         }
-        for expectation in &self.expectations {
+        let expectations = self
+            .expectations
+            .iter()
+            .chain(self.alternate.iter().flat_map(|work| &work.expectations));
+        for expectation in expectations {
             if !matches!(expectation.anchor, Anchor::Timeline { .. }) {
                 return Err(IntentError::Invalid(
                     "expectations must be anchored to a timeline range".into(),
@@ -933,6 +937,28 @@ mod tests {
             },
         }];
         assert!(intent.validate().is_err());
+        intent.expectations.clear();
+        intent.alternate = Some(IntentWork {
+            sequence_plan: None,
+            sequence: 1,
+            actions: Vec::new(),
+            expectations: vec![IntentExpectation {
+                anchor: Anchor::Source {
+                    source: crate::annotation::SourceRef::Asset { id: 1 },
+                    time: Seconds::from_integer(0),
+                },
+                expect: Expectation::NoSliver {
+                    min_frames: 1,
+                    asset: None,
+                },
+            }],
+            scope: IntentScope::default(),
+            payload: serde_json::Value::Null,
+        });
+        assert!(
+            intent.validate().is_err(),
+            "the alternate's expectations are validated too"
+        );
     }
 
     #[test]
