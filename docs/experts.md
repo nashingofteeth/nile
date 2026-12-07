@@ -165,8 +165,13 @@ picker only when no selection exists or `--no-selection` is passed.
   composite is checked against its kept moments, not the gap between them).
   `--no-composite` refuses multi-moment output. `finalize` pads only outer
   edges, rechecks the minimum after an asset clamp, drops overlapping
-  candidates, caps the list, sorts by time and assigns `clip_01` ids. A
-  selection is never pre-approved.
+  candidates, caps the list, sorts by time and assigns `clip_01` ids. With
+  composites allowed, a composite that overlaps a kept single wins when it
+  brings a moment outside that single (the narrative join outranks the single
+  it reuses); a composite wholly inside a single is still dropped. A
+  composite moment keeps its model end when the containing transcript line is
+  more than 10 s away, so a 50 s line cannot swallow the rest of the lesson.
+  A selection is never pre-approved.
 - A failed chunk is recorded in `failed_chunks` and the others survive; if every
   chunk fails the command errors with each chunk's failure. A partial run is
   still written, so the failure stays visible.

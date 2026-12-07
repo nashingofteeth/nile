@@ -173,7 +173,18 @@ pub fn snap_start(lines: &[Line], t: Seconds) -> Seconds {
 
 /// The **containing line's end** (else the nearest end): a clip ends at the
 /// sentence the model pointed into, never at a neighbour's start.
+///
+/// A model end often lands a frame or two past the sentence boundary. Falling
+/// into the next line would then swallow that whole line (a 15 s moment became
+/// 54 s on the Berry run), so a boundary within half a second is preferred.
 pub fn snap_end(lines: &[Line], t: Seconds) -> Seconds {
+    let overshoot = Seconds::new(1, 2);
+    if let Some(line) = lines
+        .iter()
+        .find(|line| line.end < t && t - line.end <= overshoot)
+    {
+        return line.end;
+    }
     if let Some(line) = lines.iter().find(|line| line.start < t && t <= line.end) {
         return line.end;
     }
@@ -487,6 +498,31 @@ mod tests {
         assert_eq!(
             snap_end(&lines, Seconds::from_integer(13)),
             Seconds::from_integer(20)
+        );
+    }
+
+    #[test]
+    fn an_end_just_past_a_boundary_stays_on_that_line() {
+        let lines = [
+            Line {
+                start: Seconds::from_integer(0),
+                end: Seconds::from_integer(10),
+                text: "first sentence".into(),
+            },
+            Line {
+                start: Seconds::from_integer(10),
+                end: Seconds::from_integer(20),
+                text: "second sentence".into(),
+            },
+        ];
+        assert_eq!(
+            snap_end(&lines, Seconds::new(41, 4)),
+            Seconds::from_integer(10),
+            "a 0.25 s overshoot must not swallow the next line"
+        );
+        assert_eq!(
+            snap_end(&lines, Seconds::from_integer(3)),
+            Seconds::from_integer(10)
         );
     }
 

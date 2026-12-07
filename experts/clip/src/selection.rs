@@ -201,7 +201,8 @@ pub fn normalize_candidate(
     min_dur: Seconds,
     composite: bool,
 ) -> Option<SelectedClip> {
-    if !composite && raw.moments.len() > 1 {
+    let is_composite_raw = raw.moments.len() > 1;
+    if !composite && is_composite_raw {
         return None;
     }
     let raw_moments: Vec<(Seconds, Seconds)> = if raw.moments.is_empty() {
@@ -222,10 +223,35 @@ pub fn normalize_candidate(
         if end <= start {
             continue;
         }
-        let start = snap_start(lines, start);
-        let snapped_end = snap_end(lines, end);
+        // A composite's moment is a deliberate window; a transcript line can
+        // be a whole 50 s beat, so snapping outward would swallow the rest of
+        // the lesson. Keep the model's edge (bounded line head) and let
+        // phrase_end_near do only its small completion.
+        let start = if is_composite_raw {
+            let snapped = snap_start(lines, start);
+            if start - snapped <= Seconds::from_integer(3) {
+                snapped
+            } else {
+                start
+            }
+        } else {
+            snap_start(lines, start)
+        };
+        let snapped_end = if is_composite_raw {
+            let line_end = snap_end(lines, end);
+            // Complete the sentence when it is close; a 50 s transcript line
+            // must not swallow the rest of the lesson.
+            if line_end - end <= Seconds::from_integer(10) {
+                line_end
+            } else {
+                end
+            }
+        } else {
+            snap_end(lines, end)
+        };
         let end = phrase_end_near(snapped_end, words, PhraseOptions::default());
         let end = end.max(start + four);
+
         if end - start < four {
             continue;
         }
@@ -385,7 +411,31 @@ pub fn finalize(
             .iter()
             .any(|other| overlaps(other, &clip, Seconds::from_integer(2)))
         {
-            continue;
+            // Composites are allowed (and asked for) only when the run is
+            // multi-moment. When one overlaps a kept single, the composite
+            // wins if it brings material outside that single: the narrative
+            // join is richer than the single it happens to reuse. A composite
+            // that is wholly inside the single (or overlaps a kept composite)
+            // is still dropped.
+            let overlapping: Vec<usize> = kept
+                .iter()
+                .enumerate()
+                .filter(|(_, other)| overlaps(other, &clip, Seconds::from_integer(2)))
+                .map(|(index, _)| index)
+                .collect();
+            let prefer = constraints.composite
+                && clip.moments.len() > 1
+                && overlapping.iter().all(|index| {
+                    kept[*index].moments.is_empty()
+                        && adds_outside(&clip, &kept[*index], Seconds::from_integer(2))
+                });
+            if prefer {
+                for index in overlapping.into_iter().rev() {
+                    kept.remove(index);
+                }
+            } else {
+                continue;
+            }
         }
         kept.push(clip);
         if kept.len() >= constraints.max_clips {
@@ -406,6 +456,16 @@ fn overlaps(a: &SelectedClip, b: &SelectedClip, tolerance: Seconds) -> bool {
         b.span_moments()
             .iter()
             .any(|(b_start, b_end)| *a_start < *b_end - tolerance && *b_start < *a_end - tolerance)
+    })
+}
+
+/// Whether a composite has a moment that the single clip does not cover.
+fn adds_outside(composite: &SelectedClip, single: &SelectedClip, tolerance: Seconds) -> bool {
+    let covered = single.span_moments();
+    composite.span_moments().iter().any(|(start, end)| {
+        !covered.iter().any(|(other_start, other_end)| {
+            *start < *other_end - tolerance && *other_start < *end - tolerance
+        })
     })
 }
 
@@ -559,6 +619,45 @@ mod tests {
     }
 
     #[test]
+    fn a_composite_moment_end_inside_a_long_line_stays_near_the_request() {
+        let lines = vec![
+            Line {
+                start: Seconds::from_integer(0),
+                end: Seconds::from_integer(60),
+                text: "moss covering the foam".into(),
+            },
+            Line {
+                start: Seconds::from_integer(60),
+                end: Seconds::from_integer(70),
+                text: "next".into(),
+            },
+        ];
+        let raw = RawClip {
+            moments: vec![
+                RawMoment {
+                    start: Some(crate::miner::ModelTime(Seconds::from_integer(1))),
+                    end: Some(crate::miner::ModelTime(Seconds::from_integer(5))),
+                },
+                RawMoment {
+                    start: Some(crate::miner::ModelTime(Seconds::from_integer(10))),
+                    end: Some(crate::miner::ModelTime(Seconds::from_integer(12))),
+                },
+            ],
+            quote: Some("moss".into()),
+            reason: Some("two parts".into()),
+            ..RawClip::default()
+        };
+        let clip = normalize_candidate(&raw, &lines, &[], Seconds::from_integer(4), true)
+            .expect("a composite");
+        assert_eq!(clip.moments[1].start, Seconds::from_integer(10));
+        assert_eq!(
+            clip.moments[1].end,
+            Seconds::from_integer(14),
+            "a 48 s line must not extend the moment; the 4 s floor does"
+        );
+    }
+
+    #[test]
     fn finalize_pads_outer_edges_drops_overlap_and_assigns_ids() {
         let constraints = Constraints {
             max_clips: 2,
@@ -693,5 +792,92 @@ mod tests {
             serde_json::from_str::<Selection>(&json).expect("parse"),
             selection
         );
+    }
+}
+
+#[cfg(test)]
+mod composite_preference_tests {
+    use super::*;
+
+    fn single(start: i64, end: i64) -> SelectedClip {
+        SelectedClip {
+            id: String::new(),
+            start: Seconds::from_integer(start),
+            end: Seconds::from_integer(end),
+            quote: "q".into(),
+            reason: "r".into(),
+            moments: Vec::new(),
+            score: 0.0,
+            approved: false,
+        }
+    }
+
+    fn composite(moments: &[(i64, i64)]) -> SelectedClip {
+        let moments: Vec<SelectedMoment> = moments
+            .iter()
+            .map(|(start, end)| SelectedMoment {
+                start: Seconds::from_integer(*start),
+                end: Seconds::from_integer(*end),
+                quote: "m".into(),
+            })
+            .collect();
+        SelectedClip {
+            id: String::new(),
+            start: moments[0].start,
+            end: moments[moments.len() - 1].end,
+            quote: "q".into(),
+            reason: "two-part lesson".into(),
+            moments,
+            score: 0.0,
+            approved: false,
+        }
+    }
+
+    fn constraints(composite: bool) -> Constraints {
+        Constraints {
+            max_clips: 3,
+            min_dur: Seconds::from_integer(4),
+            max_dur: Seconds::from_integer(60),
+            pad: Seconds::from_integer(0),
+            composite,
+        }
+    }
+
+    #[test]
+    fn a_composite_that_adds_a_moment_replaces_the_overlapping_single() {
+        let kept = finalize(
+            vec![single(40, 50), composite(&[(10, 20), (40, 50)])],
+            &constraints(true),
+            None,
+        );
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(kept[0].moments.len(), 2, "the join survives: {kept:?}");
+        assert_eq!(kept[0].reason, "two-part lesson");
+    }
+
+    #[test]
+    fn a_composite_wholly_inside_a_single_is_dropped() {
+        let kept = finalize(
+            vec![single(5, 60), composite(&[(10, 20), (30, 40)])],
+            &constraints(true),
+            None,
+        );
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(kept[0].moments.is_empty(), "the single stays: {kept:?}");
+    }
+
+    #[test]
+    fn a_composite_replaces_every_single_it_overlaps() {
+        let kept = finalize(
+            vec![
+                single(10, 20),
+                single(40, 50),
+                composite(&[(10, 20), (40, 50)]),
+            ],
+            &constraints(true),
+            None,
+        );
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(kept[0].moments.len(), 2);
     }
 }
