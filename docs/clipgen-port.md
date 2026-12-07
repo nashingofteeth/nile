@@ -71,7 +71,7 @@ Port status:
   harnesses are opt-in; course `init`/`transcribe` are workspace inputs and
   `--no-steps` is structural (`steps-run`).
 
-Baseline: `main` at `8ce864d` (Berry run + cut-crossing audio) — project
+Baseline: `main` at `a7a0848` (Berry run, CV recipe and cut-crossing audio) — project
 **24** / history **28**, protocol **5**, render report **2**, analysis sidecar
 **4**, product **2**, job **1**. Clipgen reference is `e590b41`; the local
 checkout is `212d1c6`, and `clipgen/edl.js` is unchanged between them. The
