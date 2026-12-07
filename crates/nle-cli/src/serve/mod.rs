@@ -292,6 +292,7 @@ impl Handler for ServeHandler {
                 payload,
                 actions,
                 expectations,
+                alternate,
                 artifacts,
                 base_revision,
             } => self.intent_propose(
@@ -305,6 +306,7 @@ impl Handler for ServeHandler {
                 payload.clone(),
                 actions.clone(),
                 expectations.clone(),
+                alternate.as_deref().cloned(),
                 artifacts.clone(),
                 *base_revision,
             ),

@@ -20,8 +20,8 @@ use nle_core::analysis::{
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
     Action, Actor, Annotation, ArtifactRef, AudioSettings, AudioSource, CanvasPreset, CheckReport,
-    Fit, HistoryEntry, Intent, IntentExpectation, IntentScope, IntentSequence, Project, Seconds,
-    VideoSettings,
+    Fit, HistoryEntry, Intent, IntentExpectation, IntentScope, IntentSequence, IntentWork, Project,
+    Seconds, VideoSettings,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -495,6 +495,9 @@ wire_catalog! {
             /// Expectations to attach when applied.
             #[serde(default)]
             expectations: Vec<IntentExpectation>,
+            /// Optional second piece of work applied with the primary.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            alternate: Option<Box<IntentWork>>,
             /// Files the expert produced, relative to its workspace.
             #[serde(default)]
             artifacts: Vec<ArtifactRef>,

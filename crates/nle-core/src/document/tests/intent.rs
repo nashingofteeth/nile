@@ -256,3 +256,59 @@ fn a_derive_plan_pins_an_inherited_audio_source() {
         AudioSource::Tracks
     );
 }
+
+#[test]
+fn an_alternate_work_applies_both_sequences_under_one_rollback() {
+    let primary = plan_derive();
+    let alternate_plan = IntentSequence::Derive {
+        from: 1,
+        name: "Alt copy".into(),
+        video: None,
+        canvas: None,
+        fit: None,
+        fps: None,
+        preset: None,
+        audio_source: None,
+        force: false,
+    };
+    let alternate = crate::IntentWork {
+        sequence_plan: Some(alternate_plan),
+        sequence: 1,
+        actions: vec![Action::Split { track: 0, at: 1.0 }],
+        expectations: Vec::new(),
+        scope: crate::IntentScope::default(),
+        payload: serde_json::Value::Null,
+    };
+    let mut doc = document();
+    let before = doc.project.sequences.len();
+    let mut register = None;
+    let batch = doc
+        .apply_intent_with_alternate(
+            Some(&primary),
+            1,
+            &[Action::Split { track: 0, at: 1.0 }],
+            &[],
+            Some(&alternate),
+            0.0,
+            &mut register,
+        )
+        .expect("both work items");
+    assert_eq!(doc.project.sequences.len(), before + 2);
+    assert_eq!(
+        doc.project.active_sequence().name,
+        "Intent copy",
+        "the primary aspect stays active"
+    );
+    assert!(batch.outcome.changed);
+    let primary_id = doc.project.sequences[before].id;
+    let alternate_id = doc.project.sequences[before + 1].id;
+    for id in [primary_id, alternate_id] {
+        assert_eq!(
+            doc.project.sequence(id).unwrap().timeline.tracks[0]
+                .segments
+                .len(),
+            2,
+            "sequence #{id} got its own split"
+        );
+    }
+}

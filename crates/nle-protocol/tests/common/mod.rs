@@ -448,6 +448,7 @@ impl Handler for Fake {
                 });
                 Ok(Reply::IntentApply(IntentApplied {
                     intent,
+                    sequences: Vec::new(),
                     outcome: Outcome {
                         revision: self.revision,
                         depth: 1,
@@ -769,6 +770,7 @@ pub fn all_calls() -> Vec<Call> {
             payload: serde_json::json!({"candidate": 2}),
             actions: vec![Action::Undo],
             expectations: Vec::new(),
+            alternate: None,
             artifacts: vec![ArtifactRef {
                 name: "report".into(),
                 path: "reports/one.json".into(),

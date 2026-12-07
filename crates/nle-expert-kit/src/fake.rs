@@ -104,6 +104,7 @@ impl Handler for FakeNile {
                 payload,
                 actions,
                 expectations,
+                alternate,
                 artifacts,
                 base_revision,
             } => {
@@ -125,6 +126,7 @@ impl Handler for FakeNile {
                 intent.payload = payload.clone();
                 intent.actions = actions.clone();
                 intent.expectations = expectations.clone();
+                intent.alternate = alternate.as_deref().cloned();
                 intent.artifacts = artifacts.clone();
                 intent
                     .validate()
@@ -176,6 +178,7 @@ impl Handler for FakeNile {
                 state.events.push(Event::ProjectChanged { revision });
                 Ok(Reply::IntentApply(IntentApplied {
                     intent,
+                    sequences: Vec::new(),
                     outcome: Outcome {
                         revision: state.revision,
                         depth: 1,

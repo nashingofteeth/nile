@@ -33,6 +33,7 @@ fn intent_calls_round_trip_and_apply_returns_the_outcome() {
         payload: json!({"candidate": 2}),
         actions: vec![Action::Split { track: 0, at: 1.0 }],
         expectations: Vec::new(),
+        alternate: None,
         artifacts: Vec::new(),
         base_revision: 7,
     };

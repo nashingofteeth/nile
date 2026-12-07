@@ -62,7 +62,7 @@ pub use group::{MediaGroup, MediaPart};
 pub use intent::{
     APPROVAL_VERSION, Approval, ApprovalPolicy, ArtifactRef, INTENT_VERSION, Intent, IntentError,
     IntentExpectation, IntentRange, IntentScope, IntentSequence, IntentState, IntentStore,
-    MAX_ACTIONS, MAX_PAYLOAD_BYTES, PolicyEntry,
+    IntentWork, MAX_ACTIONS, MAX_PAYLOAD_BYTES, PolicyEntry,
 };
 pub use jobs::{
     ExportPreset, JOB_VERSION, JobError, JobExport, JobProgress, JobRecord, JobState, JobStore,

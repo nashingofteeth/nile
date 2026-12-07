@@ -48,6 +48,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         payload: serde_json::Value,
         actions: Vec<Action>,
         expectations: Vec<IntentExpectation>,
+        alternate: Option<nle_core::IntentWork>,
         artifacts: Vec<ArtifactRef>,
         base_revision: u64,
     ) -> Result<Intent, ClientError> {
@@ -62,6 +63,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
             payload,
             actions,
             expectations,
+            alternate: alternate.map(Box::new),
             artifacts,
             base_revision,
         })? {

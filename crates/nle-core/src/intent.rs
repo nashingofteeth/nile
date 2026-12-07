@@ -70,6 +70,9 @@ pub struct Intent {
     /// Expectations to attach when applied.
     #[serde(default)]
     pub expectations: Vec<IntentExpectation>,
+    /// Optional second piece of typed work, applied after the primary batch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate: Option<IntentWork>,
     /// Files the expert produced, relative to its workspace.
     #[serde(default)]
     pub artifacts: Vec<ArtifactRef>,
@@ -83,6 +86,32 @@ pub struct Intent {
     pub created: u64,
     /// Last transition time (unix milliseconds).
     pub updated: u64,
+}
+
+/// Extra typed work applied by one intent, in the same CAS transaction.
+///
+/// Dual-aspect clips use this for the second sequence: the human approves one
+/// intent, and nile creates and edits both deliverables before bumping the
+/// revision once more.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IntentWork {
+    /// Optional sequence creation/derivation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence_plan: Option<IntentSequence>,
+    /// Target sequence (zero only with a create plan).
+    pub sequence: u32,
+    /// Catalog actions on the active target.
+    #[serde(default)]
+    pub actions: Vec<Action>,
+    /// Expectations to attach.
+    #[serde(default)]
+    pub expectations: Vec<IntentExpectation>,
+    /// Ranges this work claims to touch.
+    #[serde(default)]
+    pub scope: IntentScope,
+    /// Opaque expert JSON for this work.
+    #[serde(default)]
+    pub payload: Value,
 }
 
 /// What a sequence-plan step creates.
@@ -358,6 +387,7 @@ impl Intent {
             payload: Value::Null,
             actions: Vec::new(),
             expectations: Vec::new(),
+            alternate: None,
             artifacts: Vec::new(),
             base_revision,
             state: IntentState::Proposed,
@@ -396,6 +426,28 @@ impl Intent {
                 "{} actions; the limit is {MAX_ACTIONS}",
                 self.actions.len()
             )));
+        }
+        if let Some(work) = &self.alternate {
+            if work.sequence == 0 && work.sequence_plan.is_none() {
+                return Err(IntentError::Invalid(
+                    "alternate sequence must be non-zero unless its plan creates one".into(),
+                ));
+            }
+            if work.actions.len() > MAX_ACTIONS {
+                return Err(IntentError::Invalid(format!(
+                    "{} alternate actions; the limit is {MAX_ACTIONS}",
+                    work.actions.len()
+                )));
+            }
+            let payload = serde_json::to_vec(&work.payload).map_err(|error| {
+                IntentError::Invalid(format!("alternate payload is not JSON: {error}"))
+            })?;
+            if payload.len() > MAX_PAYLOAD_BYTES {
+                return Err(IntentError::Invalid(format!(
+                    "alternate payload is {} bytes; the limit is {MAX_PAYLOAD_BYTES}",
+                    payload.len()
+                )));
+            }
         }
         let payload = serde_json::to_vec(&self.payload)
             .map_err(|error| IntentError::Invalid(format!("payload: {error}")))?;

@@ -32,6 +32,9 @@ pub struct JobPruneFailure {
 pub struct IntentApplied {
     /// The intent, now `applied`.
     pub intent: Intent,
+    /// Every sequence the apply created, primary first then alternate.
+    #[serde(default)]
+    pub sequences: Vec<u32>,
     /// The project edit's outcome fields.
     #[serde(flatten)]
     pub outcome: Outcome,
