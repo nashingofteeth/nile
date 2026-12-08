@@ -20,6 +20,7 @@ mod sequence;
 mod state;
 
 use remote::RemoteSession;
+pub(crate) use remote::{CLIENT_READ_TIMEOUT, client_from_stream};
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};

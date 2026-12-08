@@ -221,6 +221,16 @@ pub(super) fn bind_socket(project_path: &Path) -> Result<BoundSocket> {
     use std::os::unix::net::{UnixListener, UnixStream};
 
     let socket = nle_core::state::session_socket_path(project_path);
+    let state_dir = nle_core::state::state_dir(project_path);
+    // The socket is bound before its own 0600 chmod, so for a moment it has
+    // the umask-derived mode. Make the directory 0700 first: no other user
+    // can traverse to the socket during that window (and the lock file is
+    // created inside it afterwards). `SessionLock::acquire` would create the
+    // directory anyway; chmod before bind is what closes the race without
+    // touching the process umask.
+    fs::create_dir_all(&state_dir).context("create the project state directory")?;
+    fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o700))
+        .context("restrict the project state directory")?;
     let lock = SessionLock::acquire(project_path, Owner::Serve)?;
     // With the lock held, an unconnectable socket is stale and safe to
     // replace; a live one belongs to an older/foreign server.

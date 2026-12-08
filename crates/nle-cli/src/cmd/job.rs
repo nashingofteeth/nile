@@ -11,17 +11,32 @@
 use std::io::BufReader;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
-use nle_protocol::{Client, Event, SequenceSummary};
+use nle_protocol::{Client, ClientError, Event, SequenceSummary};
 
+use crate::session::{CLIENT_READ_TIMEOUT, client_from_stream};
 use crate::{JobCmd, say};
 
 type Rpc = Client<BufReader<UnixStream>, UnixStream>;
 
-fn connect(project: &Path) -> Result<Rpc> {
+/// `job watch` idles between events; the server emits `JobProgress` about
+/// every ffmpeg `-stats_period` (0.5 s by default) while rendering, so two
+/// quiet minutes mean a stalled server, not a slow render.
+const JOB_WATCH_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+
+struct Connection {
+    client: Rpc,
+    /// A duplicate descriptor for changing the socket's read timeout later.
+    /// `SO_RCVTIMEO` belongs to the shared socket, so setting it here also
+    /// bounds the reader's next read.
+    control: UnixStream,
+}
+
+fn connect(project: &Path) -> Result<Connection> {
     let socket = nle_core::state::session_socket_path(project);
     let stream = UnixStream::connect(&socket).with_context(|| {
         format!(
@@ -29,12 +44,16 @@ fn connect(project: &Path) -> Result<Rpc> {
             project.display()
         )
     })?;
-    let reader = stream.try_clone().context("clone the server socket")?;
-    Ok(Client::new(BufReader::new(reader), stream))
+    let control = stream.try_clone().context("clone the server socket")?;
+    let client = client_from_stream(stream, CLIENT_READ_TIMEOUT)?;
+    Ok(Connection { client, control })
 }
 
 pub(crate) fn cmd_job(project: &Path, action: &JobCmd) -> Result<()> {
-    let mut client = connect(project)?;
+    let Connection {
+        mut client,
+        control,
+    } = connect(project)?;
     match action {
         JobCmd::Ls => {
             let list = client.jobs().map_err(anyhow::Error::msg)?;
@@ -56,9 +75,18 @@ pub(crate) fn cmd_job(project: &Path, action: &JobCmd) -> Result<()> {
                 say!("{}", job_line(&job));
                 return Ok(());
             }
+            // Requests above use the normal call budget; the event loop may
+            // legitimately idle between progress events, so it gets a longer
+            // bound before the server is declared stalled.
+            control
+                .set_read_timeout(Some(JOB_WATCH_IDLE_TIMEOUT))
+                .context("set the job watch timeout")?;
             say!("watching {}", job.summary());
             loop {
-                match client.next_event().map_err(anyhow::Error::msg)? {
+                let event = client
+                    .next_event()
+                    .map_err(|error| watch_error(*id, error))?;
+                match event {
                     Some(Event::JobProgress {
                         id: event_id,
                         state,
@@ -386,6 +414,30 @@ fn sequence_preset(listed: &[SequenceSummary], sequence: u32) -> Result<ExportPr
         })
 }
 
+/// A `job watch` read failure. A timeout names the job and its idle budget:
+/// the stream may now be mid-frame, so the connection is abandoned instead of
+/// retried.
+fn watch_error(id: u64, error: ClientError) -> anyhow::Error {
+    if is_timeout(&error) {
+        anyhow::anyhow!(
+            "job #{id}: no event within {JOB_WATCH_IDLE_TIMEOUT:?}; the server may be stalled ({error})"
+        )
+    } else {
+        anyhow::Error::msg(error)
+    }
+}
+
+fn is_timeout(error: &ClientError) -> bool {
+    matches!(
+        error,
+        ClientError::Io(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            )
+    )
+}
+
 fn job_line(job: &JobRecord) -> String {
     let mut line = format!(
         "{:<4} {:<12} seq {} {:<6}  {}",
@@ -414,6 +466,20 @@ mod tests {
             {"id": 2, "name": "B", "playhead": "0/1", "clips": 0}
         ]))
         .expect("sequence summaries")
+    }
+
+    #[test]
+    fn a_watch_timeout_names_the_job_and_the_idle_budget() {
+        let timeout = ClientError::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "no data"));
+        let text = watch_error(7, timeout).to_string();
+        assert!(text.contains("job #7"), "{text}");
+        assert!(text.contains("no event within"), "{text}");
+        assert!(text.contains("120"), "{text}");
+
+        let closed = ClientError::Eof;
+        let text = watch_error(8, closed).to_string();
+        assert!(!text.contains("no event within"), "{text}");
+        assert!(text.contains("connection closed"), "{text}");
     }
 
     #[test]

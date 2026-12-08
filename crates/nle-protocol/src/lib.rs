@@ -3,8 +3,10 @@
 //! This crate is deliberately thin. It owns envelopes, the typed call
 //! catalog, event types, and a blocking client/server — not a project, a
 //! process, or a socket. `nile serve` (outside this crate) implements
-//! [`Handler`] on a [`Document`] and chooses the transport; the TUI stays
-//! on direct method calls for now.
+//! [`Handler`] on its `ServeHandler`, which wraps a `Session` and its
+//! project, and chooses the transport. The TUI/`nile edit` attaches through
+//! [`Client`] when a live server owns the project; one-shot CLI commands stay
+//! file-based.
 //!
 //! ```text
 //! {"jsonrpc":"2.0","id":1,"method":"action.apply","params":{"base_revision":7,"actions":[{"action":"split","track":0,"at":1.5}]}}
@@ -22,8 +24,6 @@
 //! The action catalog is the wire DTO: one `action.apply` carries one or more
 //! catalog actions, applied atomically as one undo step. All model positions
 //! (`playhead`, `from`, event `at`) are rational seconds.
-//!
-//! [`Document`]: nle_core::Document
 
 #![warn(missing_docs)]
 

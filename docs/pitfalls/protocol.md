@@ -1,8 +1,9 @@
 # Protocol wire contract
 
 `nle-protocol` is JSON-RPC 2.0 over NDJSON: one object per line, a blocking
-client/server, no async runtime. `nile serve` implements `Handler` on a
-`Document`; the crate owns no project I/O, process, or socket.
+client/server, no async runtime. `nile serve` implements `Handler` on
+`ServeHandler`, which wraps a `Session` and its project; the crate owns no
+project I/O, process, or socket.
 
 ## Catalog
 
@@ -145,6 +146,12 @@ stack: CAS, revision bump, save, then `project.changed` + `sequence.changed`.
 Every `SequenceSummary` carries the current `audio`, so `sequence.list` and
 the reply show the setting without a `project.show`. Additive, so
 `PROTOCOL_VERSION` stays at 5.
+`sequence.audio_source {base_revision, id, source}` sets where that sequence's
+sound comes from by id (it need not be active). `source` is `mix` (embedded
+video sound plus audio tracks, the default) or `tracks` (audio tracks only).
+It is a model write like `sequence.fit`: CAS, revision bump, save, then
+`project.changed` + `sequence.changed`. Every `SequenceSummary` carries the
+current `audio_source`. Additive, so `PROTOCOL_VERSION` stays at 5.
 
 Every `SequenceSummary` carries the current `fit`, so `sequence.list` and the
 reply show the framing without a `project.show`. It also carries
@@ -515,12 +522,16 @@ protocol-only; the reader thread keeps the partial-frame deadline and
 - `MAX_LINE` is 64 MiB of payload (excluding the newline); an over-cap line
   ends the connection with `LineTooLong`.
 - Timeouts belong to the transport owner, not this crate: the socket uses
-  `set_read_timeout`, `--stdio` polls a pump thread. Both keep an idle
-  connection open indefinitely, and both give a frame 5 s from its first byte
-  to reach a newline — bytes that keep flowing do not extend it
-  (`FrameDeadline` in `crates/nle-cli/src/serve/transport.rs`). On expiry a socket
-  connection closes; `--stdio` has one connection, so it ends the process
-  cleanly (exit 0).
+  `set_read_timeout`, `--stdio` polls a pump thread. The **server** adapters
+  keep an idle connection open indefinitely, and give a frame 5 s from its
+  first byte to reach a newline — bytes that keep flowing do not extend it
+  (`FrameDeadline` in `crates/nle-cli/src/serve/transport.rs`). On expiry a
+  socket connection closes; `--stdio` has one connection, so it ends the
+  process cleanly (exit 0). The **CLI client** sets its own read deadline:
+  30 s per request (`CLIENT_READ_TIMEOUT`) and 120 s of silence in
+  `job watch` (`JOB_WATCH_IDLE_TIMEOUT`), before `BufReader` wraps the socket
+  (`crates/nle-cli/src/session/remote.rs`, `crates/nle-cli/src/cmd/job.rs`).
+  A timeout is fatal, because the stream may be mid-frame.
 - `deny_unknown_fields` covers call params and nested action fields; a typo is
   invalid-params, not a silent default.
 - A null-id error is surfaced as `ClientError::Server`, preserving its code.
