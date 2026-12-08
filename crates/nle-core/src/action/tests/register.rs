@@ -126,7 +126,7 @@ fn an_old_adjacent_register_is_copied_into_the_state_directory() {
     assert_eq!(load_register(&project), Some(reg));
     assert!(
         new.exists(),
-        "the old register is copied into .nile/<stem>/"
+        "the old register is copied into .nile/<project-id>/"
     );
 
     save_register(&project, None).unwrap();

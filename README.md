@@ -126,7 +126,7 @@ per-track sync-lock toggle yet: the first video track is always the master.
 
 When enabled, video tracks show a two-row filmstrip under the clip labels: raw
 source frames sampled across each clip's source span and cached under
-`.nile/<stem>/cache/filmstrip/`. `Ctrl-t` or `:filmstrip` toggles the rows
+`.nile/<project-id>/cache/filmstrip/`. `Ctrl-t` or `:filmstrip` toggles the rows
 for this session; they start off, and effects are not baked into the preview
 strip. The rows need the live preview/monitor: `--dump` never shows them, and
 `:filmstrip on` without a preview is refused with a notice.
@@ -247,7 +247,7 @@ of both neighbours, so trimming/extending nearby moves the blend’s edge.
 
 **Media pool.** `j`/`k` (and `{`/`}`) move; `space` plays/restarts the asset;
 `h`/`l`, `f`/`F`, `gg`/`0`, `G`/`$` seek; `J`/`K` jump to the next/previous
-video keyframe (probed on a worker and cached under `.nile/<stem>/cache/`;
+video keyframe (probed on a worker and cached under `.nile/<project-id>/cache/`;
 the strip marks them with `·`). The metadata pane shows a cached half-block
 thumbnail of the selected video. `i`/`o` set the source in/out at the preview
 clock, `I`/`O` jump to them, `x` clears them, and `enter` inserts that source
@@ -590,7 +590,7 @@ nile report final.mp4 --json               # the full report sidecar
 nile export -o final.mp4 --parallel 2      # chunked export, opt-in
 # Chunks split at cut points and transition midpoints, render independently,
 # stream-copy the video and encode the audio once at the final mux. Cached in
-# .nile/<stem>/cache/export; a repeat export reuses completed chunks. It falls
+# .nile/<project-id>/cache/export; a repeat export reuses completed chunks. It falls
 # back to one encoder unless segment durations and source cuts are on the frame
 # grid. If a hardware chunk fails, the whole run retries on the CPU rather than
 # mixing encoder heads in one stream-copied file. Auto mode stays single-worker:
@@ -629,7 +629,7 @@ progress as it happens and exits when that id reaches a terminal state, or
 prints the finished record immediately if it already has. The TUI's `:jobs`
 panel is the same queue; `x` cancels, `o` points at the report.
 
-State lives under `.nile/<stem>/jobs/<id>/` as `job.json` (the record) plus
+State lives under `.nile/<project-id>/jobs/<id>/` as `job.json` (the record) plus
 `project.json` (the submit-time snapshot). `nile job rm` removes both for a
 terminal job; queued or running jobs must be cancelled first.
 
@@ -678,7 +678,7 @@ refuses an existing output or one a live job owns.
 
 An expert proposes through `intent.propose` (or the typed client); a person
 reviews and applies the proposal. Intents live beside the project under
-`.nile/<stem>/intents/`, never inside `nile.json`.
+`.nile/<project-id>/intents/`, never inside `nile.json`.
 
 ```sh
 nile intent ls [--sequence N] [--json]  # id, state, expert, target, counts, alternate
@@ -690,7 +690,7 @@ nile intent apply 1 [--base-revision R] # one undoable edit; CAS against the pro
 ```
 
 Propose, approve, skip and reject never bump the project revision. The
-approval policy is `.nile/<stem>/approval.json` (version 1): no file means
+approval policy is `.nile/<project-id>/approval.json` (version 1): no file means
 approval is required, a human may skip with a reason, and an `Agent` may never
 approve or skip. A `Policy(id)` skip must name a configured policy whose
 `expert` matches. `nile intent apply` refuses a stale proposal and a moved
@@ -734,7 +734,7 @@ NLE_LOG=/tmp/nle.log nile edit            # timestamped diagnostics
 ### Protocol server (experimental)
 
 ```sh
-nile serve                                # .nile/<stem>/session.sock
+nile serve                                # .nile/<project-id>/session.sock
 nile serve --stdio                        # pipe mode for scripts/tests
 ```
 
@@ -773,7 +773,7 @@ an allowlisted analyzer's **own** task: `{asset, input: "frames"|"audio", …,
 task, params?, analyzer}` stores the `external` product it writes (schema +
 opaque payload) without nile interpreting it; `analyzer` is required and may
 not be `bundled`, and the child must advertise `task`. `analysis.list {kind?}`
-and `analysis.get {hash}` re-validate and read the `.nile/<stem>/analysis/`
+and `analysis.get {hash}` re-validate and read the `.nile/<project-id>/analysis/`
 stores without changing the project; a product summary carries the external
 `schema`. `analysis.get` refuses a stored record over 48 MiB with `-32603`
 (one record must fit a wire line; external payloads are capped at 16 MiB).
@@ -826,7 +826,7 @@ video/
 ├── nile.json
 └── .nile/
     ├── config.json    # optional default_project for this directory
-    └── nile/
+    └── project-nile.json/   # `project-` + the project file name
         ├── history.json
         ├── session.sock   # live serve socket (present while serving)
         ├── serve.lock     # single writer: serve, TUI or mcp
@@ -848,7 +848,12 @@ video/
             └── black/
 ```
 
-Multiple projects in one directory get separate `.nile/<stem>/` folders.
+Multiple projects in one directory get separate `.nile/<project-id>/` folders
+(`<project-id>` is `project-` plus the file name, so `a.json` and `a.bak` never
+share one) while symlinked spellings still resolve to the real file's folder.
+A file name that would push the key past 240 bytes (over 232 bytes) is
+truncated at a character boundary and tagged with a short hash, so the key
+still fits one path component.
 Legacy adjacent `*.history.json` / `*.clipboard.json` files are copied into
 the state directory on first load; old `nle.json` projects still open with
 `--project nle.json`. The timeline viewport, active track, and pool source

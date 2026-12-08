@@ -1,7 +1,7 @@
 //! The per-project single-writer lock.
 //!
 //! `nile serve`, a standalone `nile edit` and `nile mcp` all own
-//! `.nile/<stem>/serve.lock` while they run; a TUI attached to a server only
+//! `.nile/<project-id>/serve.lock` while they run; a TUI attached to a server only
 //! uses the server's lock. The file starts with the owner PID and names the
 //! owner (`serve`, `tui` or `mcp`), so a later starter can tell a live/starting
 //! session from a crash leftover; `scripts/refuse-live-session` reads the same

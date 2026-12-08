@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use super::id::id_has_room;
-use super::{Asset, Project, ProjectError, SequenceOrigin};
+use super::{Asset, Project, ProjectError, SequenceOrigin, check_sequence_fps};
 use crate::annotation::{Anchor, Annotation, AnnotationKind, SourceRef};
 use crate::expect::Expectation;
 use crate::time::{Seconds, format_seconds};
@@ -61,11 +61,8 @@ impl Project {
             {
                 return Err(ProjectError::SequenceNotFound(from));
             }
-            if sequence
-                .fps
-                .is_some_and(|fps| fps <= Seconds::from_integer(0))
-            {
-                return Err(ProjectError::NonPositiveFps(sequence.id));
+            if let Some(fps) = sequence.fps {
+                check_sequence_fps(sequence.id, fps)?;
             }
             if sequence
                 .video

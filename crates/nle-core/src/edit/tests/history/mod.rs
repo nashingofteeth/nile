@@ -4,7 +4,7 @@
 //! `save`/`load` and `SEQ` are shared by more than one file, so they live
 //! here; each child reaches them through `use super::*`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::*;
 use crate::time::Seconds;

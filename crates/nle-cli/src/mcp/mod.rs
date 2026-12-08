@@ -7,7 +7,7 @@
 //! adapter never touches `Document`: every tool becomes one typed
 //! [`nle_protocol::Call`].
 //!
-//! The process takes `.nile/<stem>/serve.lock` with owner `mcp`, so a TUI,
+//! The process takes `.nile/<project-id>/serve.lock` with owner `mcp`, so a TUI,
 //! socket server or another MCP session cannot edit the same project at the
 //! same time. `stdout` is MCP JSON only; diagnostics go through
 //! [`crate::log`] / `NLE_LOG`.

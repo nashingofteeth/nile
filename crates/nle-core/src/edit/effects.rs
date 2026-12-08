@@ -162,6 +162,19 @@ fn validate_effect(effect: &Effect) -> Result<(), EditError> {
         .map_or(Ok(()), |why| Err(EditError::InvalidEffect(why)))
 }
 
+/// Drop `Replace` ops whose `before` and `after` are equal. Re-applying the
+/// effect a clip already holds builds such an op, and `History::apply` skips
+/// an empty batch: a no-op then records no undo step, clears no redo and does
+/// not bump `manual_edits`. Compare the built ops, not the request — a side
+/// transition may or may not need the same rewrite.
+fn drop_unchanged_ops(mut ops: Vec<EditOp>) -> Vec<EditOp> {
+    ops.retain(|op| match op {
+        EditOp::Replace { before, after, .. } => before != after,
+        EditOp::Insert { .. } | EditOp::Remove { .. } => true,
+    });
+    ops
+}
+
 /// Add `effect` to clip `clip_id` on the first video track.
 pub fn add_effect(project: &Project, clip_id: u32, effect: Effect) -> Result<Batch, EditError> {
     add_effect_on(project, video_track_index(project)?, clip_id, effect)
@@ -220,6 +233,12 @@ pub fn add_effect_on(
         after: Segment::Clip(c.clone()),
     }];
     sync_effect_sides(project, track, si, &c, &mut ops)?;
+    let ops = drop_unchanged_ops(ops);
+    let desc = if ops.is_empty() {
+        format!("effect on clip #{clip_id} unchanged")
+    } else {
+        desc
+    };
     Ok(Batch { ops, desc })
 }
 
@@ -267,10 +286,13 @@ pub fn replace_effect_on(
         after: Segment::Clip(after.clone()),
     }];
     sync_effect_sides(project, track, si, &after, &mut ops)?;
-    Ok(Batch {
-        ops,
-        desc: format!("edit {kind} on clip #{clip_id}"),
-    })
+    let ops = drop_unchanged_ops(ops);
+    let desc = if ops.is_empty() {
+        format!("effect on clip #{clip_id} unchanged")
+    } else {
+        format!("edit {kind} on clip #{clip_id}")
+    };
+    Ok(Batch { ops, desc })
 }
 
 /// `:effect rm` — drop one effect from a clip. `index = None` drops the last

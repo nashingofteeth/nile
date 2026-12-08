@@ -14,7 +14,7 @@ use crate::group::MediaGroup;
 use crate::jobs::ExportPreset;
 use crate::media::RawProbe;
 use crate::time::{Seconds, format_seconds, rational_ser};
-use crate::timeline::{Timeline, TimelineError, TrackKind};
+use crate::timeline::{MAX_TIMELINE_SECONDS, Timeline, TimelineError, TrackKind};
 use crate::timemap::TimeMapError;
 
 mod annotation;
@@ -55,6 +55,25 @@ pub use fit::Fit;
 /// keys; v24 adds optional crop-keyframe easing; v25 adds the per-sequence
 /// audio source (mixed tracks or audio tracks only).
 pub const PROJECT_VERSION: u32 = 25;
+
+/// Validate a sequence frame rate: positive and small enough that a
+/// full-length timeline's frame count still fits `i64`.
+///
+/// The old model accepted any positive `Seconds`, including rates where a
+/// later `time * fps` crossed the exact-rational grid and panicked. The
+/// ceiling is `i64::MAX / MAX_TIMELINE_SECONDS`, compared in `i128` so the
+/// check itself cannot overflow.
+pub(crate) fn check_sequence_fps(id: u32, fps: Seconds) -> Result<(), ProjectError> {
+    if fps <= Seconds::from_integer(0) {
+        return Err(ProjectError::NonPositiveFps(id));
+    }
+    let frames = i128::from(*fps.numer()) * i128::from(MAX_TIMELINE_SECONDS);
+    let limit = i128::from(i64::MAX) * i128::from(*fps.denom());
+    if frames > limit {
+        return Err(ProjectError::FpsTooLarge(id));
+    }
+    Ok(())
+}
 
 /// Everything that can make a project file or edit invalid.
 #[derive(Debug, Error)]
@@ -110,6 +129,9 @@ pub enum ProjectError {
     /// A sequence's frame rate is zero or negative.
     #[error("sequence #{0} has a non-positive frame rate")]
     NonPositiveFps(u32),
+    /// A sequence's frame rate is too large for a full timeline's frame grid.
+    #[error("sequence #{0} has a frame rate above the supported maximum")]
+    FpsTooLarge(u32),
     /// A sequence's output canvas is 0×N or N×0.
     #[error("sequence #{0} has a zero output canvas")]
     ZeroCanvas(u32),

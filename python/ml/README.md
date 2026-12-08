@@ -73,12 +73,12 @@ nile transcribe --asset 3 --audio mic.wav --diarize --diarization-out turns.json
 - The transcript is stored in nile's content-addressed store and the command
   prints its `t1-…` hash.
 - `--diarize` runs the diarizer on the same 16 kHz WAV. The default output is
-  `.nile/<stem>/analysis/turns-<hash>.jsonl` (the transcript's hash); the path
+  `.nile/<project-id>/analysis/turns-<hash>.jsonl` (the transcript's hash); the path
   is printed after the hash. `--diarization-out` overrides it.
 - `--model`, `--glossary` and `--language` are passed to whisper. The default
   model is `mlx-community/whisper-large-v3-turbo`.
 - The 16 kHz proxy and the sidecar JSONL are cached under
-  `.nile/<stem>/cache/transcribe/`, keyed by the audio, model, glossary,
+  `.nile/<project-id>/cache/transcribe/`, keyed by the audio, model, glossary,
   language and sidecar file. Use `--force` to re-extract and re-run.
 - `nile cache prune` sweeps the transcribe work cache with the other caches;
   transcripts and turns under `analysis/` are state and are never pruned.

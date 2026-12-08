@@ -123,7 +123,7 @@ struct RegisterEntryFile {
 }
 
 /// The register sidecar for a project (`nile.json` →
-/// `.nile/nile/clipboard.json`).
+/// `.nile/project-nile.json/clipboard.json`).
 pub fn register_path(project_path: &Path) -> PathBuf {
     crate::state::clipboard_path(project_path)
 }

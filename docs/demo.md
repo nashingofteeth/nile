@@ -24,7 +24,7 @@ export.
 `demo-sandbox/nile.json` has a live session owner; `nile serve`, a standalone
 `nile edit` and `nile mcp` take the lock, and a TUI attached to a server counts
 through it. The guard (`scripts/refuse-live-session`) reads the PID in
-`.nile/nile/serve.lock`; a dead PID is a stale lock and does not block. Quit
+`.nile/<project-id>/serve.lock`; a dead PID is a stale lock and does not block. Quit
 the TUI/server/MCP session before running the gate.
 
 ## Updating coverage

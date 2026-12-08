@@ -69,19 +69,18 @@ fn canonical_bytes_ignore_the_input_order() {
 #[test]
 fn a_store_round_trips_and_import_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
-    let store = TranscriptStore::at(&dir.path().join("nile.json"));
+    let project = dir.path().join("nile.json");
+    let store = TranscriptStore::at(&project);
     let transcript = sample();
     let hash = store.import(&transcript).unwrap();
     assert_eq!(hash, transcript.hash());
     assert_eq!(store.load(&hash).unwrap(), transcript);
     assert_eq!(store.import(&transcript).unwrap(), hash, "same content");
-    assert!(
-        store
-            .dir()
-            .unwrap()
-            .ends_with(".nile/nile/analysis/transcripts"),
-        "{:?}",
-        store.dir()
+    assert_eq!(
+        store.dir().unwrap(),
+        crate::state::state_dir(&project)
+            .join("analysis")
+            .join("transcripts")
     );
     // The file is human-readable and newline-terminated.
     let text = std::fs::read_to_string(store.dir().unwrap().join(&hash)).unwrap();

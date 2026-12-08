@@ -1,5 +1,5 @@
 //! The timeline session sidecar: viewport zoom/scroll, the active track, and
-//! pool source marks, beside the project under `.nile/<stem>/view.json`.
+//! pool source marks, beside the project under `.nile/<project-id>/view.json`.
 //!
 //! This is convenience state, like the yank register: a missing, corrupt or
 //! version-skewed file simply means "fit the timeline on the first track".
@@ -32,7 +32,7 @@ struct ViewFile {
     pool_marks: BTreeMap<u32, PoolMarks>,
 }
 
-/// `nile.json` → `.nile/nile/view.json`.
+/// `nile.json` → `.nile/project-nile.json/view.json`.
 pub(crate) fn path(project_path: &Path) -> PathBuf {
     nle_core::state::state_dir(project_path).join("view.json")
 }

@@ -121,6 +121,16 @@ fn main() -> Result<()> {
         }
         return cmd_default(&cwd, file.as_deref(), *unset);
     }
+    // `refuse-live-session` asks for the exact state directory; print it
+    // before any project load (the path may not exist yet).
+    if let Cmd::StatePath = &cli.command {
+        let project = match cli.project.clone() {
+            Some(project) => project,
+            None => cmd::project::resolve_default_project(&cwd)?,
+        };
+        say!("{}", nle_core::state::state_dir(&project).display());
+        return Ok(());
+    }
     // A report belongs to the output file, not the project: read it without
     // requiring a project in the current directory.
     if let Cmd::Report { file, json } = &cli.command {

@@ -348,13 +348,15 @@ fn the_cli_lists_reviews_and_applies_one_intent() {
 fn a_configured_policy_skip_unlocks_apply() {
     let sandbox = Sandbox::new();
     sandbox.base();
-    std::fs::create_dir_all(sandbox.path().join(".nile/p")).unwrap();
-    sandbox.write(
-        ".nile/p/approval.json",
+    let state = sandbox.state_dir();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(
+        state.join("approval.json"),
         r#"{"version":1,"default_required":true,"skip_by":["human","policy"],
             "policies":[{"id":"nightly","expert":"clip","reason":"read-only review",
             "created_by":"Human","created_at":0}]}"#,
-    );
+    )
+    .unwrap();
     let mut serve = sandbox.serve();
     let revision = hello_revision(&mut serve);
     let id = propose(&mut serve, 2, revision);
@@ -379,11 +381,13 @@ fn a_configured_policy_skip_unlocks_apply() {
 fn a_policy_free_proposal_applies_without_approval() {
     let sandbox = Sandbox::new();
     sandbox.base();
-    std::fs::create_dir_all(sandbox.path().join(".nile/p")).unwrap();
-    sandbox.write(
-        ".nile/p/approval.json",
+    let state = sandbox.state_dir();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(
+        state.join("approval.json"),
         r#"{"version":1,"default_required":false,"skip_by":["human","policy"],"policies":[]}"#,
-    );
+    )
+    .unwrap();
     let mut serve = sandbox.serve();
     let revision = hello_revision(&mut serve);
     let id = propose(&mut serve, 2, revision);

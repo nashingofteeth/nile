@@ -57,7 +57,7 @@ pub(crate) fn report_sidecar(path: &Path) -> PathBuf {
 /// rather than a crash.
 ///
 /// `project_path` locates the project's transcript store
-/// (`.nile/<stem>/analysis/transcripts`); a check that names no transcript
+/// (`.nile/<project-id>/analysis/transcripts`); a check that names no transcript
 /// never touches it, and a missing one is an unverifiable detail rather than
 /// a seam error.
 pub(crate) fn check_with(

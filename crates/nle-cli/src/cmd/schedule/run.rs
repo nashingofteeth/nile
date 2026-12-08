@@ -29,7 +29,13 @@ pub(crate) fn run(
         *skipped = Some("chunks need frame-aligned cuts");
         return Ok(None);
     }
-    let cuts = choose_cuts(project, workers);
+    // The planner is all-or-nothing: if any candidate (a transition midpoint
+    // included) cannot land on the frame grid, no chunk is trustworthy.
+    let Some(cuts) = choose_cuts(project, workers) else {
+        log::line("chunked export needs frame-aligned cuts; using one encoder");
+        *skipped = Some("chunks need frame-aligned cuts");
+        return Ok(None);
+    };
     if cuts.len() < 2 {
         *skipped = Some("no useful split point");
         return Ok(None);

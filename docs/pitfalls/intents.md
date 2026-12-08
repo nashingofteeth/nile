@@ -4,7 +4,7 @@ Read before touching `crates/nle-core/src/intent.rs` or the `intent.*` wire
 methods.
 
 - **Intents are nile state, not project state.** They live under
-  `.nile/<stem>/intents/<id>.json` with `.next-id` as the high-water mark (ids
+  `.nile/<project-id>/intents/<id>.json` with `.next-id` as the high-water mark (ids
   are never recycled). Propose/approve/reject/skip never bump the project
   revision or history; only `apply` writes.
 - **One schema, bounded work.** Store version 1; the intent's payload is
@@ -30,7 +30,7 @@ methods.
   `-32001` naming `expected`/`actual`. Marking the store `applied` happens
   after the project save succeeds; a store failure after that save is the
   documented residual (the project moved, the review did not).
-- **Approval policy** is `.nile/<stem>/approval.json` (version 1):
+- **Approval policy** is `.nile/<project-id>/approval.json` (version 1):
   `default_required`, `skip_by` (`human`/`policy`) and named policies. No file
   means: required, both skip actors allowed, no named policies.
 - **Trust model.** Approve/skip/reject carry a `by` claim; this is a

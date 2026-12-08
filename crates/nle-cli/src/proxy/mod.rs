@@ -2,7 +2,7 @@
 //!
 //! `edl://` can neither apply effects nor blend a transition, so those
 //! segments are rendered once into the project's
-//! `.nile/<stem>/cache/proxy/<hash>.mp4` and the monitor plays the proxy
+//! `.nile/<project-id>/cache/proxy/<hash>.mp4` and the monitor plays the proxy
 //! instead of the raw source. The hash covers everything the render reads, so
 //! a change (or a replaced file) re-renders.
 //!

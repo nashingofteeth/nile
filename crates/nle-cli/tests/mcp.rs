@@ -389,7 +389,7 @@ fn mcp_round_trip_tools_edit_and_errors() {
     assert_eq!(parse["error"]["code"], -32700);
 
     // The session owns the lock while it runs, under owner `mcp`.
-    let lock = std::fs::read_to_string(dir.path().join(".nile/p/serve.lock"))
+    let lock = std::fs::read_to_string(nle_core::state::session_lock_path(&project_path))
         .expect("serve.lock exists while mcp runs");
     assert_eq!(lock.lines().nth(1), Some("mcp"), "lock owner: {lock:?}");
 
@@ -405,8 +405,8 @@ fn mcp_round_trip_tools_edit_and_errors() {
         saved.sequence(1).unwrap().timeline.tracks[0].segments.len(),
         2
     );
-    let history =
-        std::fs::read_to_string(dir.path().join(".nile/p/history.json")).expect("history sidecar");
+    let history = std::fs::read_to_string(nle_core::state::history_path(&project_path))
+        .expect("history sidecar");
     assert!(history.contains("nile-mcp"), "actor provenance: {history}");
 }
 
@@ -479,7 +479,7 @@ fn a_second_session_refuses_while_mcp_owns_the_project() {
 
     assert!(mcp.finish().success());
     assert!(
-        !dir.path().join(".nile/p/serve.lock").exists(),
+        !nle_core::state::session_lock_path(&project_path).exists(),
         "the lock is removed when mcp exits"
     );
 }

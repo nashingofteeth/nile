@@ -207,7 +207,7 @@ relative path would name a different file than the client meant. Additive, so
 ## Analysis
 
 `analysis.add {asset, words}` stores a transcript in the project's analysis
-state (`.nile/<stem>/analysis/transcripts/t1-…`) and returns `{hash}`. Words
+state (`.nile/<project-id>/analysis/transcripts/t1-…`) and returns `{hash}`. Words
 are source seconds; the server checks the asset and its probed duration. It
 writes analysis state only: no project save, revision bump, history entry or
 event. Malformed words are `-32602`; a read-only, corrupt or otherwise failing
@@ -283,7 +283,7 @@ sequence_plan?, payload?, actions?, expectations?, alternate?, artifacts?,
 base_revision}`
 stores a `Proposed` intent. The server constructs
 `Actor::Agent("<expert>/<version>")` from the request — never from a client
-string — and takes `default_required` from `.nile/<stem>/approval.json`.
+string — and takes `default_required` from `.nile/<project-id>/approval.json`.
 Propose, approve, skip and reject never move the project revision.
 
 `intent.approve {id, by}`, `intent.skip {id, by, policy?, reason?}` and
@@ -325,7 +325,7 @@ approve/skip/reject/apply intent tool.
 
 Jobs are **server-owned** and durable: `nile serve` is the only writer. A
 submit takes `{base_revision, output, sequence, export}` and first writes a
-project snapshot (`.nile/<stem>/jobs/<id>/project.json`) and then the record
+project snapshot (`.nile/<project-id>/jobs/<id>/project.json`) and then the record
 (`job.json`), both atomically. The record keeps the snapshot's `revision` and
 the chosen `sequence`; the renderer reads only that snapshot, so an edit after
 submit cannot change the deliverable or its report. `output` must be absolute
@@ -409,7 +409,7 @@ a submit failure removes
 exactly the directory components it created (innermost first, only while
 empty).
 
-Job ids are never recycled: `.nile/<stem>/jobs/.next-id` keeps the high-water
+Job ids are never recycled: `.nile/<project-id>/jobs/.next-id` keeps the high-water
 mark, because a pruned or removed highest id would otherwise let the next
 submit reuse it. Removal advances the marker before the directory disappears,
 which also covers a project written before the file existed; an unreadable or
@@ -530,7 +530,7 @@ protocol-only; the reader thread keeps the partial-frame deadline and
 ## Serve
 
 `nile serve` loads the project, its history sidecar, and the yank register,
-then listens on `.nile/<stem>/session.sock` (or one stdin/stdout connection
+then listens on `.nile/<project-id>/session.sock` (or one stdin/stdout connection
 with `--stdio`). It is a **single-writer** interface: a `serve.lock` beside
 the socket serializes startup, one server owns the socket, a second server
 refuses, and multiple client connections are serialized through one handler

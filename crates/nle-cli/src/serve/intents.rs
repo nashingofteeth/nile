@@ -2,7 +2,7 @@
 //! only project write.
 //!
 //! Propose constructs the provenance actor (`Agent("<expert>/<version>")`) and
-//! takes `default_required` from `.nile/<stem>/approval.json`. List/get/
+//! takes `default_required` from `.nile/<project-id>/approval.json`. List/get/
 //! approve/skip/reject touch only the store; apply CAS-checks the live
 //! revision and both the request token and the proposal's own baseline, runs
 //! the sequence plan and the action+expectation batch, saves, emits events,

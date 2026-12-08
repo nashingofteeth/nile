@@ -10,6 +10,19 @@ pub(super) struct Chunk {
     pub(super) post: Seconds,
 }
 
+/// Is `span * rate` a whole number the frame grid can represent?
+///
+/// `Seconds` is `Ratio<i64>`, so a plain `*` panics in debug and wraps in
+/// release when a user `--fps` or an ffprobe rate is extreme. Cross-multiply
+/// in `i128` (each `i64 × i64` fits) and require the reduced integer to fit
+/// `i64` — the same test `Ratio::is_integer` makes, without the overflowing
+/// product. A non-representable rate refuses the frame-aligned path.
+fn on_frame_grid(span: Seconds, rate: Seconds) -> bool {
+    let num = i128::from(*span.numer()) * i128::from(*rate.numer());
+    let den = i128::from(*span.denom()) * i128::from(*rate.denom());
+    den != 0 && num % den == 0 && i64::try_from(num / den).is_ok()
+}
+
 pub(super) fn frame_aligned(project: &Project) -> bool {
     let Some(fps) = project.fps else {
         return false;
@@ -19,7 +32,7 @@ pub(super) fn frame_aligned(project: &Project) -> bool {
     }
     project.timeline.tracks.iter().all(|track| {
         track.segments.iter().all(|seg| {
-            if !(seg.duration() * fps).is_integer() {
+            if !on_frame_grid(seg.duration(), fps) {
                 return false;
             }
             match seg {
@@ -31,8 +44,8 @@ pub(super) fn frame_aligned(project: &Project) -> bool {
                         let Some(source_fps) = asset.probe.fps() else {
                             return false;
                         };
-                        if !(c.asset_in * source_fps).is_integer()
-                            || !(c.asset_out * source_fps).is_integer()
+                        if !on_frame_grid(c.asset_in, source_fps)
+                            || !on_frame_grid(c.asset_out, source_fps)
                         {
                             return false;
                         }
@@ -53,8 +66,8 @@ pub(super) fn frame_aligned(project: &Project) -> bool {
                             let Some(source_fps) = asset.probe.fps() else {
                                 return false;
                             };
-                            if !(src_in * source_fps).is_integer()
-                                || !(src_out * source_fps).is_integer()
+                            if !on_frame_grid(*src_in, source_fps)
+                                || !on_frame_grid(*src_out, source_fps)
                             {
                                 return false;
                             }
@@ -102,7 +115,7 @@ pub(super) fn track_starts_on_a_frame(project: &Project, track: &Track, at: Seco
             let Some(fps) = asset.probe.fps() else {
                 return false;
             };
-            (c.source_at(at - start) * fps).is_integer()
+            on_frame_grid(c.source_at(at - start), fps)
         }
         Segment::Gap(_) => true,
         // `chunks` widens each chunk over every blend it touches, so a cut can
@@ -112,7 +125,10 @@ pub(super) fn track_starts_on_a_frame(project: &Project, track: &Track, at: Seco
 }
 
 /// All frame-aligned cut points, plus transition midpoints, in [0, total].
-pub(super) fn candidates(project: &Project) -> Vec<Seconds> {
+///
+/// All-or-nothing: a point whose frame grid is not representable rejects the
+/// whole planner (`None`) instead of leaving an off-grid candidate behind.
+pub(super) fn candidates(project: &Project) -> Option<Vec<Seconds>> {
     let total = project.timeline.end();
     let fps = project.fps.as_ref();
     let mut points = vec![Seconds::from_integer(0), total];
@@ -132,16 +148,16 @@ pub(super) fn candidates(project: &Project) -> Vec<Seconds> {
     points.push(Seconds::from_integer(0));
     points.push(total);
     for p in &mut points {
-        *p = snap(fps, *p);
+        *p = snap(fps, *p)?;
     }
     points.sort();
     points.dedup();
-    points
+    Some(points)
 }
 
-pub(super) fn choose_cuts(project: &Project, workers: usize) -> Vec<Seconds> {
+pub(super) fn choose_cuts(project: &Project, workers: usize) -> Option<Vec<Seconds>> {
     let total = project.timeline.end();
-    let points = candidates(project);
+    let points = candidates(project)?;
     let mut chosen: Vec<Seconds> = Vec::new();
     for i in 1..workers {
         let target = total * Seconds::new(i as i64, workers as i64);
@@ -162,7 +178,7 @@ pub(super) fn choose_cuts(project: &Project, workers: usize) -> Vec<Seconds> {
     let mut cuts = vec![Seconds::from_integer(0)];
     cuts.extend(chosen);
     cuts.push(total);
-    cuts
+    Some(cuts)
 }
 
 pub(super) fn chunks(project: &Project, cuts: &[Seconds]) -> Result<Vec<Chunk>> {
@@ -215,10 +231,43 @@ pub(super) fn transitions(project: &Project) -> Vec<(Seconds, Seconds)> {
     out
 }
 
-pub(super) fn snap(fps: Option<&Seconds>, t: Seconds) -> Seconds {
-    let Some(fps) = fps else { return t };
-    let frame = (secs_f64(&t) * secs_f64(fps)).round() as i64;
-    Seconds::new(frame * fps.denom(), *fps.numer())
+/// Snap `t` to `fps`'s frame grid, or `None` when that grid position is not
+/// representable. The planner treats `None` as "cannot chunk this project":
+/// silently keeping `t` would put a cut between source frames.
+///
+/// The frame is rounded in exact rational arithmetic, not `f64`: at an
+/// extreme rate the float product loses the fraction and picks a frame whose
+/// `frame / fps` cannot be encoded (`9 s` at `3000000000000000001/3`).
+pub(super) fn snap(fps: Option<&Seconds>, t: Seconds) -> Option<Seconds> {
+    let Some(fps) = fps else { return Some(t) };
+    let num = i128::from(*t.numer()) * i128::from(*fps.numer());
+    let den = i128::from(*t.denom()) * i128::from(*fps.denom());
+    let frame = round_ratio(num, den)?;
+    nle_core::frames_to_seconds(frame, *fps)
+}
+
+/// `num / den` rounded to the nearest integer, ties away from zero, or
+/// `None` when the result does not fit `i64`. Both intermediates fit `i128`;
+/// `r >= den - r` makes the half-up test without a doubling overflow.
+fn round_ratio(mut num: i128, mut den: i128) -> Option<i64> {
+    if den == 0 {
+        return None;
+    }
+    if den < 0 {
+        num = num.checked_neg()?;
+        den = den.checked_neg()?;
+    }
+    let whole = num.div_euclid(den);
+    let rest = num.rem_euclid(den);
+    // `rest > half` rounds up; a negative tie keeps the floor (away from
+    // zero), a non-negative tie rounds up.
+    let half = den - rest;
+    let rounded = if rest > half || (num >= 0 && rest == half) {
+        whole.checked_add(1)?
+    } else {
+        whole
+    };
+    i64::try_from(rounded).ok()
 }
 
 pub(super) fn fmt(t: &Seconds) -> String {

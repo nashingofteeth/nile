@@ -13,7 +13,7 @@
 //! separate mic/show recording that shares the clock.
 //!
 //! The sidecar work (16 kHz proxy + its JSONL) is cached under
-//! `.nile/<stem>/cache/transcribe/` by audio + model + glossary + language +
+//! `.nile/<project-id>/cache/transcribe/` by audio + model + glossary + language +
 //! sidecar signature. `--force` re-runs it; the transcript itself is always
 //! re-validated against the asset duration before it is stored.
 

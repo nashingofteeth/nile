@@ -27,7 +27,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
 
 - The monitor proxies whatever `edl://` can't express, rendered by the
   *export* graph (so there is no second filter chain to drift) and cached
-  under `.nile/<stem>/cache/proxy`:
+  under `.nile/<project-id>/cache/proxy`:
   - a *segment* (`preview::composite::window_needs_proxy`): an effect, a
     non-1× retime, a transition, a non-stretch sequence fit, or a picture size
     that isn't the sequence's (mpv re-frames a raw file to *its* aspect while

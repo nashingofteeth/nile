@@ -412,7 +412,7 @@ pub(crate) enum Cmd {
         /// Also run the Nemotron diarizer on the same audio
         #[arg(long)]
         diarize: bool,
-        /// Turns JSONL path (default: `.nile/<stem>/analysis/turns-<hash>.jsonl`)
+        /// Turns JSONL path (default: `.nile/<project-id>/analysis/turns-<hash>.jsonl`)
         #[arg(long, value_name = "FILE", requires = "diarize")]
         diarization_out: Option<PathBuf>,
         /// Re-run the sidecars even when a cached transcript/turns exist
@@ -592,6 +592,9 @@ pub(crate) enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Internal: print the project's state directory (used by scripts)
+    #[command(hide = true)]
+    StatePath,
     /// Internal: the analyzer child `nile analysis analyze`/`detect` spawns
     #[command(hide = true)]
     AnalysisAnalyzer {

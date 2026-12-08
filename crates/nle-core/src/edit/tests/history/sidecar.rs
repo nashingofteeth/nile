@@ -1,17 +1,20 @@
 //! The sidecar: paths, versioning, and round-trips across a reload.
 
+use std::path::PathBuf;
+
 use super::*;
 
 #[test]
 fn sidecar_path_maps_beside_the_project() {
+    // The directory is `project-<file name>`: `p.json`/`p.bak` must differ.
     assert_eq!(
         Histories::sidecar_path(Path::new("nile.json")),
-        PathBuf::from(".nile/nile/history.json")
+        PathBuf::from(".nile/project-nile.json/history.json")
     );
     // A project without an extension still gets a state directory.
     assert_eq!(
         Histories::sidecar_path(Path::new("dir/proj")),
-        PathBuf::from("dir/.nile/proj/history.json")
+        PathBuf::from("dir/.nile/project-proj/history.json")
     );
 }
 
@@ -25,9 +28,37 @@ fn an_old_adjacent_history_is_copied_into_the_state_directory() {
     assert_eq!(loaded.get(SEQ).unwrap().depth(), 0);
     assert!(
         Histories::sidecar_path(&project).exists(),
-        "the legacy sidecar is copied into .nile/<stem>/"
+        "the legacy sidecar is copied into .nile/<project-id>/"
     );
     assert!(legacy.exists(), "the old file is left for safety");
+}
+
+#[test]
+fn a_legacy_sidecar_is_best_effort_and_shared_by_same_stem_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let json = dir.path().join("a.json");
+    let bak = dir.path().join("a.bak");
+    std::fs::write(&json, "{}").unwrap();
+    std::fs::write(&bak, "{}").unwrap();
+    // `<stem>.history.json` is the old adjacent spelling: both projects see
+    // the same source because the stem is shared.
+    let legacy = dir.path().join("a.history.json");
+    save(&History::default(), &legacy);
+
+    for project in [&json, &bak] {
+        let loaded = Histories::load_project(project).unwrap();
+        assert_eq!(loaded.get(SEQ).unwrap().depth(), 0);
+        assert!(
+            Histories::sidecar_path(project).exists(),
+            "each project copied the legacy source into its own state dir"
+        );
+    }
+    assert_ne!(
+        Histories::sidecar_path(&json),
+        Histories::sidecar_path(&bak),
+        "the new state keys stay distinct"
+    );
+    assert!(legacy.exists(), "the legacy source is never consumed");
 }
 
 #[test]

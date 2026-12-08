@@ -3,20 +3,19 @@ use super::*;
 #[test]
 fn a_product_store_round_trips_and_import_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
-    let store = ProductStore::at(&dir.path().join("nile.json"));
+    let project = dir.path().join("nile.json");
+    let store = ProductStore::at(&project);
     let product = product_in(dir.path());
     let hash = store.import(&product).unwrap();
     assert_eq!(hash, product.hash());
     assert!(is_product_hash(&hash), "{hash}");
     assert_eq!(store.load(&hash).unwrap(), product);
     assert_eq!(store.import(&product).unwrap(), hash, "same content");
-    assert!(
-        store
-            .dir()
-            .unwrap()
-            .ends_with(".nile/nile/analysis/products"),
-        "{:?}",
-        store.dir()
+    assert_eq!(
+        store.dir().unwrap(),
+        crate::state::state_dir(&project)
+            .join("analysis")
+            .join("products")
     );
     // The file is human-readable and newline-terminated.
     let text = std::fs::read_to_string(store.dir().unwrap().join(&hash)).unwrap();

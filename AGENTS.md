@@ -105,7 +105,7 @@ user to say so.
 
 ## Model invariants
 
-- **Compatibility: none, by design.** `nile.json` and `.nile/<stem>/` are
+- **Compatibility: none, by design.** `nile.json` and `.nile/project-<file>/` are
   local state: old files are **rejected** with a clear error, never misread —
   rebuild with `./demo.sh`; bump the version, no migration. Times are exact
   rationals (`"30000/1001"`); floats only at ffmpeg/IPC.
@@ -143,7 +143,7 @@ user to say so.
   record; whole-project rebuilds (`init`, `import-*`, `detect-edits`)
   re-baseline via `save_and_reset_history`, or undo refuses. `Change::Tracks`
   covers track add/mute/rm and sync ripples by exact equality; stacks persist.
-- **State lives with the project.** `nile.json` and `.nile/<stem>/`
+- **State lives with the project.** `nile.json` and `.nile/project-<file>/`
   (`history.json`, `clipboard.json`, `analysis/`, `cache/`); `nile default FILE`
   sets `.nile/config.json`, `--project` overrides. No scattered state files.
 - **Gaps and the pool.** `Mode::Pool(PoolState)` keeps "pool open" and its
@@ -162,7 +162,7 @@ user to say so.
   vim counts, so selection is `t`/`T`/`<N>t` — bare `1..9` would break `3l`.
 - **The monitor proxies whatever `edl://` can't express** (effects, non-1×,
   transitions, non-stretch fit, foreign sizes, audible mixes) via the export
-  graph; cache `.nile/<stem>/cache/proxy` (`docs/pitfalls/mpv-ffmpeg.md`).
+  graph; cache `.nile/project-<file>/cache/proxy` (`docs/pitfalls/mpv-ffmpeg.md`).
 - **A sequence's export preset is a setting.** `Document::set_export_preset`
   bumps revision/`manual_edits`, no undo; export/job fall back to its tier.
 - **Export stays byte-identical for the simple case:** one video track + no
@@ -170,7 +170,7 @@ user to say so.
   to the timeline length, video layers `overlay` bottom→top (upper gaps
   `black@0.0`/`yuva420p`), audio `amix`es, muted tracks drop out. A video
   track plus audio takes the multi-track path (fast = no audio).
-- **Jobs are server state.** `nile serve` owns `.nile/<stem>/jobs/<id>/`
+- **Jobs are server state.** `nile serve` owns `.nile/project-<file>/jobs/<id>/`
   (`job.json` + snapshot), renders under a CAS submit, never resumes `running`
   or replaces an output, `rm`s/prunes only terminal jobs, and sweeps a
   terminal record's hidden temp (`cargo test -p nile jobs`).
