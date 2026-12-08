@@ -135,10 +135,16 @@ pub(crate) fn dump_with_dir(
         path.file_name()
             .unwrap_or_else(|| std::ffi::OsStr::new("dump.json")),
     );
-    project
+    // `Document::save` clamps every write; the dump's raw copies must too, or
+    // a valid-but-unclamped project would render (and re-save) a clip reading
+    // past EOF. Clamp a clone: the caller's project and its file stay as they
+    // were.
+    let mut copy_project = project.clone();
+    nle_core::edit::clamp_project_all(&mut copy_project);
+    copy_project
         .save(&copy)
         .with_context(|| format!("saving the dump copy at {}", copy.display()))?;
-    let mut app = App::new(project, copy);
+    let mut app = App::new(copy_project, copy);
     // Bring the session state along (undo depth, the register) so the dump
     // shows the same thing. Read the source sidecars directly — not
     // `Histories::load_project`, whose legacy migration would write — and let
