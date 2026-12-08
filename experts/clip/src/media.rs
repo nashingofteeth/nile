@@ -62,7 +62,7 @@ pub fn probe_rendered(
         }
         let luma: Vec<f64> = rendered_frames.iter().map(|frame| frame.luma).collect();
         let duplicate_runs = duplicate_runs(&rendered_frames);
-        let longest_duplicate = duplicate_runs.iter().map(|run| *run).max().unwrap_or(0);
+        let longest_duplicate = duplicate_runs.iter().copied().max().unwrap_or(0);
         // A cut is a new shot: judge pumping inside one continuous shot, not
         // across an angle change (two cameras legitimately differ in luma).
         let (luma_std, luma_reversals) = worst_shot(&luma, cuts, fps);
@@ -226,7 +226,9 @@ fn read_ppm(path: &Path) -> Result<Frame, Error> {
         )));
     }
     let luma = pixels
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|pixel| {
             0.2126 * f64::from(pixel[0])
                 + 0.7152 * f64::from(pixel[1])

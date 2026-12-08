@@ -166,13 +166,13 @@ pub use crate::preflight::{preflight, preflight_sequence};
 /// Work cameras follow their own moving hands; only the face camera takes the
 /// diarized speaker side and turns. Applying the speaker side to the table
 /// view made the overhead crop chase the speaker's seat instead of the work.
-fn crop_side_and_turns<'a>(
+fn crop_side_and_turns(
     cam: u32,
     face_cam: u32,
     speaker_side: Option<Side>,
     work_side: Option<Side>,
-    speaker_segments: &'a [(Seconds, Seconds, Side)],
-) -> (Option<Side>, &'a [(Seconds, Seconds, Side)]) {
+    speaker_segments: &[(Seconds, Seconds, Side)],
+) -> (Option<Side>, &[(Seconds, Seconds, Side)]) {
     if cam == face_cam {
         (speaker_side, speaker_segments)
     } else {
@@ -249,7 +249,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         .iter()
         .find(|asset| asset.id == candidate.asset)
         .and_then(|asset| asset.video_size())
-        .ok_or_else(|| Error::NoVideoAsset {
+        .ok_or(Error::NoVideoAsset {
             asset: candidate.asset,
         })?;
     // Motion keys are authored per pasted span, so an angle cut keeps the
@@ -802,6 +802,10 @@ pub use crate::plan_build::{
 #[cfg(test)]
 #[path = "plan_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "plan_more_tests.rs"]
+mod more_tests;
 
 #[cfg(test)]
 #[path = "plan_audio_tests.rs"]

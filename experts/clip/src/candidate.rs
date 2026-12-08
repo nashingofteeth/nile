@@ -394,6 +394,24 @@ fn runs(words: &[Word], options: &SelectOptions) -> Vec<Vec<Word>> {
     runs
 }
 
+/// Parse a camera number from an ATEM asset file name.
+pub fn camera_number(name: &str) -> Option<u32> {
+    let mut tokens = name.split_whitespace();
+    while let Some(token) = tokens.next() {
+        if token.eq_ignore_ascii_case("CAM") {
+            return tokens.next()?.parse().ok();
+        }
+        if let Some(rest) = token
+            .strip_prefix("CAM")
+            .or_else(|| token.strip_prefix("cam"))
+            && !rest.is_empty()
+        {
+            return rest.parse().ok();
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -552,22 +570,4 @@ mod tests {
         project.active_sequence_mut().fps = Some(Seconds::new(24, 1));
         project
     }
-}
-
-/// Parse a camera number from an ATEM asset file name.
-pub fn camera_number(name: &str) -> Option<u32> {
-    let mut tokens = name.split_whitespace();
-    while let Some(token) = tokens.next() {
-        if token.eq_ignore_ascii_case("CAM") {
-            return tokens.next()?.parse().ok();
-        }
-        if let Some(rest) = token
-            .strip_prefix("CAM")
-            .or_else(|| token.strip_prefix("cam"))
-            && !rest.is_empty()
-        {
-            return rest.parse().ok();
-        }
-    }
-    None
 }
