@@ -214,10 +214,12 @@ pub(crate) fn sequence_command(
             }
             match app.project.set_audio(audio) {
                 Ok(desc) => {
-                    // `set_audio` already wrote both sidecars; mark them seen
-                    // before the standard refresh so it does not read our own
-                    // write as a foreign change and refuse to save.
-                    app.note_seen();
+                    // `set_audio` already wrote the project and its history;
+                    // mark only those two seen before the standard refresh so
+                    // it does not read our own write as foreign. The register
+                    // was untouched, so a `nile yank` must stay foreign.
+                    app.note_project();
+                    app.note_history();
                     if !persist_and_refresh(app, player) {
                         return None;
                     }

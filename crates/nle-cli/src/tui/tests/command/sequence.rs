@@ -389,6 +389,40 @@ fn sequence_audio_command_sets_prints_and_undoes() {
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
 }
 
+// `:sequence audio` writes the project and its history, not the register.
+// Re-stamping all three would hide a `nile yank` that landed first.
+#[test]
+fn sequence_audio_adopts_a_foreign_register() {
+    let path = temp_project_path("sequence-audio-register");
+    let p = asset_project();
+    p.save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+    let foreign = nle_core::Register::of(
+        &p,
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(4),
+        }),
+    );
+    nle_core::save_register(&path, Some(&foreign)).unwrap();
+    let bytes = std::fs::read(nle_core::register_path(&path)).unwrap();
+
+    let set = cmd(&mut app, "sequence audio --normalize");
+    assert!(set.contains("normalize on"), "{set}");
+    let notice = cmd(&mut app, "yank --at 1");
+    assert!(
+        notice.contains("clipboard.json changed on disk"),
+        "{notice}"
+    );
+    assert_eq!(
+        std::fs::read(nle_core::register_path(&path)).unwrap(),
+        bytes,
+        "the shell's yank survived the audio save"
+    );
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
 #[test]
 fn sequence_preset_sets_adds_derives_and_lists() {
     let path = temp_project_path("sequence-preset");

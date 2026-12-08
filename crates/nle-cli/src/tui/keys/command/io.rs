@@ -72,7 +72,11 @@ pub(crate) fn add_command(
         if let Err(e) = app.project.save_history() {
             return Some(format!("history save failed: {e}"));
         }
-        app.note_seen();
+        // Only the two files this path wrote moved: re-stamping the register
+        // too would hide a `nile yank` that landed while the probe ran, and
+        // the `Paste` below writes the stale in-memory register over it.
+        app.note_project();
+        app.note_history();
     }
     run_action(
         app,

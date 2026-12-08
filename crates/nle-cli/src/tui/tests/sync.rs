@@ -400,6 +400,64 @@ fn a_normal_yank_writes_the_register() {
     let _ = std::fs::remove_file(nle_core::register_path(&path));
 }
 
+// `:add` imports through a probe (seconds of ffprobe) and saves the project
+// before the paste. Re-stamping the register there would hide a `nile yank`
+// that landed during the probe, and the paste's register write would replace
+// it. Only the files the command wrote may be re-stamped.
+#[test]
+fn an_add_mid_probe_adopts_a_foreign_register() {
+    use std::process::Command;
+
+    let path = temp_project_path("add-register");
+    let media = path.with_file_name("red.mp4");
+    let status = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=320x240:r=30:d=1",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&media)
+        .status()
+        .expect("ffmpeg");
+    assert!(status.success(), "generate test media");
+
+    asset_project().save(&path).unwrap();
+    let p = Project::load(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+    // The shell yanks while the add is probing; the session has not read it.
+    let foreign = nle_core::Register::of(
+        &p,
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(4),
+        }),
+    );
+    nle_core::save_register(&path, Some(&foreign)).unwrap();
+    let bytes = std::fs::read(nle_core::register_path(&path)).unwrap();
+
+    let msg = cmd(&mut app, &format!("add {}", media.display()));
+    assert!(!msg.contains("failed"), "{msg}");
+    assert_eq!(app.project.media.len(), 2, "the add imported the file");
+    assert_eq!(
+        std::fs::read(nle_core::register_path(&path)).unwrap(),
+        bytes,
+        "the shell's yank survived the probe save and the paste"
+    );
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(&media);
+}
+
 // A project save that rolls back must report the action as not applied, and
 // the notice must name the actual project file (not a hardcoded `nile.json`).
 #[test]
