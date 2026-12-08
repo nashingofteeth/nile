@@ -851,6 +851,8 @@ video/
 Multiple projects in one directory get separate `.nile/<project-id>/` folders
 (`<project-id>` is `project-` plus the file name, so `a.json` and `a.bak` never
 share one) while symlinked spellings still resolve to the real file's folder.
+A file name over 240 bytes is truncated at a character boundary and tagged
+with a short hash, so the key still fits one path component.
 Legacy adjacent `*.history.json` / `*.clipboard.json` files are copied into
 the state directory on first load; old `nle.json` projects still open with
 `--project nle.json`. The timeline viewport, active track, and pool source

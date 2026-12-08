@@ -70,8 +70,10 @@ fn state_key(project_path: &Path) -> OsString {
         key.push(name);
         return key;
     }
+    // Hash the byte-exact name: `to_string_lossy` maps distinct non-UTF-8
+    // names to the same replacement characters, collapsing their keys.
+    let suffix = format!("-{:016x}", fnv1a64(name.as_encoded_bytes()));
     let name = name.to_string_lossy();
-    let suffix = format!("-{:016x}", fnv1a64(name.as_bytes()));
     let budget = MAX_KEY_BYTES
         .saturating_sub(key.len())
         .saturating_sub(suffix.len());
@@ -242,6 +244,31 @@ mod tests {
         // The same 240-byte stem and truncated prefix, different tail: the
         // hash of the whole file name must keep the two keys apart.
         assert_ne!(state_dir(&sibling), state, "long same-stem keys collided");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_long_non_utf8_project_name_gets_a_distinct_key() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let name = |tail: u8| {
+            let mut bytes = vec![b'x'; 236];
+            bytes.push(tail);
+            bytes.extend_from_slice(b".json");
+            assert_eq!(bytes.len(), 242);
+            dir.path().join(OsString::from_vec(bytes))
+        };
+        let a = name(0xff);
+        let b = name(0xfe);
+        std::fs::write(&a, "{}").unwrap();
+        std::fs::write(&b, "{}").unwrap();
+        assert_ne!(
+            state_dir(&a),
+            state_dir(&b),
+            "the byte-exact name must be hashed, not its lossy form"
+        );
     }
 
     #[cfg(unix)]
