@@ -935,9 +935,11 @@ renders in `fixtures/`.
   (`local_path_arg`/`_os`, real schemes untouched), duplicate asset ids and
   annotation negative timecodes; batch three — probe/import register
   re-stamping, job-snapshot validate/clamp, blend-fit extend, checked speed
-  arithmetic and effect-command stray flags. The rest of the ledger stays
-  open; each fix must re-verify its repro against the current tree before it
-  is trusted.
+  arithmetic and effect-command stray flags; plus the documentation-drift
+  sweep (PLAN events/counts, README encoders/protocol/state/prune, the
+  GapLen/TransitionLen split and the proxy/audio notes). The rest of the
+  ledger stays open; each fix must re-verify its repro against the current
+  tree before it is trusted.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
