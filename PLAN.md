@@ -81,11 +81,10 @@ vertical reframing is not ported (the crop stays full-height); the media
 probes behind `verify`/`audit` (crop stability, duplicates, pumping,
 rendered-vs-source) stay external; transcribe still needs
 `--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
-needs richer `luma3`/`vivid`/`subject` rows and `--crop-analysis`; the intent
-review panel and `nile intent show` report the primary and alternate work; a
-dual apply needs one undo per aspect;
-real-media parity harnesses are opt-in; course `init`/`transcribe` are inputs
-and `--no-steps` is structural (the step pass is `steps-run`).
+needs richer `luma3`/`vivid`/`subject` rows and `--crop-analysis`; a dual
+apply still needs one undo per aspect; real-media parity harnesses are
+opt-in; course `init`/`transcribe` are inputs and `--no-steps` is structural
+(the step pass is `steps-run`).
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
 **Clipgen port handoff** is `docs/clipgen-port.md`. `nile mcp` and async job-event push are
 shipped. This file is the design/roadmap; the README is the user-facing

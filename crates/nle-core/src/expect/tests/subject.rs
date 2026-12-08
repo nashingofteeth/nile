@@ -172,6 +172,213 @@ fn subject_in_frame_checks_a_keyed_crop_at_each_key() {
 }
 
 #[test]
+fn subject_in_frame_judges_the_rendered_even_window() {
+    // 321 px wide, a 50.3% window rounds down to 160 even pixels, not the
+    // authored 161.46. A box ending at 152 px is exactly the rendered 5%
+    // margin: with the half-pixel reserve it fails, while the authored width
+    // (plus the same reserve) would call it inside.
+    let frames = |x: u32| {
+        (0..5)
+            .map(|index| frame_boxes(index, vec![detected(x, 100_000, 15_576, 100_000, 1000)]))
+            .collect()
+    };
+    let crop = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.3,
+        h: 50.0,
+        keys: vec![key(0, 0.0, 0.0, 50.3, 50.0)],
+        origin: Seconds::from_integer(0),
+    };
+    let project = sized_project((321, 241), (321, 241), vec![crop]);
+    let report = report_at(s(5), &[(5, shot(1, 1))]);
+
+    // 147..152 px.
+    let tight = subject_product(
+        Path::new("/media/sized.mp4"),
+        s(0),
+        s(5),
+        0,
+        frames(457_943),
+    );
+    let (_dir, stores) = subject_stores(&tight);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&tight.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+
+    // 145..150 px, two pixels further in, passes.
+    let inside = subject_product(
+        Path::new("/media/sized.mp4"),
+        s(0),
+        s(5),
+        0,
+        frames(451_713),
+    );
+    let (_dir, stores) = subject_stores(&inside);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&inside.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // 151.5 px is exactly half a pixel inside the rendered margin: the reserve
+    // is inclusive, so it still passes (a full-pixel reserve would fail it).
+    let half = subject_product(
+        Path::new("/media/sized.mp4"),
+        s(0),
+        s(5),
+        0,
+        frames(456_386),
+    );
+    let (_dir, stores) = subject_stores(&half);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&half.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // FFmpeg rounds and chroma-aligns the window start: 60.28% of 321 is
+    // 193.4988 -> 193 (odd) -> 192 even. The right edge is 316 px, so a box
+    // ending at 310 px is 0.2 px outside the 6.2 px margin and must fail.
+    let crop = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 39.0,
+        h: 50.0,
+        keys: vec![key(0, 60.28, 0.0, 39.0, 50.0)],
+        origin: Seconds::from_integer(0),
+    };
+    let project = sized_project((321, 241), (321, 241), vec![crop]);
+    let aligned = subject_product(
+        Path::new("/media/sized.mp4"),
+        s(0),
+        s(5),
+        0,
+        (0..5)
+            .map(|index| {
+                frame_boxes(
+                    index,
+                    vec![detected(950_156, 100_000, 15_576, 100_000, 1000)],
+                )
+            })
+            .collect(),
+    );
+    let (_dir, stores) = subject_stores(&aligned);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&aligned.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+
+    // 60.4% of 321 is 193.884: ffmpeg rounds to 194 (then even 194), so the
+    // window starts 2 px later than a truncating helper would claim. The left
+    // edge is 194, the 5% margin 200.2, and a box starting at 199 is 1.2 px
+    // outside it.
+    let crop = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 39.0,
+        h: 50.0,
+        keys: vec![key(0, 60.4, 0.0, 39.0, 50.0)],
+        origin: Seconds::from_integer(0),
+    };
+    let project = sized_project((321, 241), (321, 241), vec![crop]);
+    let rounded = subject_product(
+        Path::new("/media/sized.mp4"),
+        s(0),
+        s(5),
+        0,
+        (0..5)
+            .map(|index| {
+                frame_boxes(
+                    index,
+                    vec![detected(619_938, 100_000, 15_576, 100_000, 1000)],
+                )
+            })
+            .collect(),
+    );
+    let (_dir, stores) = subject_stores(&rounded);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&rounded.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+}
+
+#[test]
+fn subject_in_frame_is_unverifiable_without_a_frame_size() {
+    // A keyed crop must size its window from the asset probe; an audio-only
+    // asset has no frame size, so the check answers "unverifiable" rather than
+    // guessing from the authored percentage.
+    let mut project = Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    project.video = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let probe = RawProbe {
+        streams: vec![RawStream {
+            index: 0,
+            codec_type: Some("audio".into()),
+            ..Default::default()
+        }],
+        format: RawFormat {
+            format_name: "mp4".into(),
+            duration: Some("10".into()),
+            ..Default::default()
+        },
+    };
+    let (asset, _) = project
+        .add_asset("/media/audio-only.mp4".into(), probe)
+        .expect("asset");
+    project.timeline.tracks = vec![track(vec![Segment::Clip(Clip {
+        effects: vec![crop(vec![key(0, 0.0, 0.0, 50.0, 50.0)])],
+        ..Clip::new(1, asset, s(0), s(10))
+    })])];
+    let product = subject_product(
+        Path::new("/media/audio-only.mp4"),
+        s(0),
+        s(5),
+        0,
+        (0..5)
+            .map(|index| {
+                frame_boxes(
+                    index,
+                    vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
+                )
+            })
+            .collect(),
+    );
+    let (_dir, stores) = subject_stores(&product);
+    let outcome = evaluate_with(
+        &project,
+        &report_at(s(5), &[(5, shot(1, 1))]),
+        &range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(
+        outcome.detail.unwrap().contains("frame size"),
+        "the detail names the missing probe"
+    );
+}
+
+#[test]
 fn subject_in_frame_fails_when_the_subject_is_absent_or_the_frame_is_wrong() {
     let project = project_with(vec![track(vec![clip(1, 1, 10)])]);
     let report = report_at(s(5), &[(5, shot(1, 1))]);

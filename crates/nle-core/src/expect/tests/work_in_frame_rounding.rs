@@ -20,6 +20,16 @@ fn window_size_pixels_is_total_on_a_tiny_source() {
     }
 }
 
+/// FFmpeg rounds the fractional crop coordinate before chroma-aligning it;
+/// truncating first would shift an odd .5+ coordinate by two pixels.
+#[test]
+fn window_start_pixels_rounds_before_aligning() {
+    assert_eq!(window_start_pixels((321, 241), 60.4, 0.0), (194, 0));
+    assert_eq!(window_start_pixels((321, 241), 60.28, 0.0), (192, 0));
+    // 3.6 -> 4 (even), 3.4 -> 3 -> 2.
+    assert_eq!(window_start_pixels((10, 10), 36.0, 34.0), (4, 2));
+}
+
 /// A static box is exact source pixels, so `cover`'s only error is the fit's
 /// canvas rounding. At a 2x upscale, one source pixel is two canvas pixels:
 /// the old source-pixel slack admitted a 2-canvas-pixel miss. The top edge
