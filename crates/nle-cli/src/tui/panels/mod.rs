@@ -173,7 +173,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "edits   :split :trim-in|out :delete :yank :paste :gap :extend :speed",
             "history :undo :redo · :track add|rm · :sequence|:seq use|preset",
             "media   :import PATH|DIR · :add FILE · :media ls · :media rm N",
-            "more    :show :seek :purge :detect :edl|otio-import :export :jobs :history :intent",
+            "more    :show :seek :purge :detect :edl|otio-import :export :jobs :intent",
         ];
     }
     if is_watch(app) {
@@ -219,11 +219,10 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     }
     if is_fx(app) {
         if let Some(form) = fx_state(app).and_then(|st| st.form.as_ref()) {
-            return vec![
-                form_hint(form.kind),
-                "letters jump · tab/↑↓ field · space toggles lock · enter applies",
-                "ctrl-u clears · esc cancels",
-            ];
+            let mut hints = form_hint(form.kind).to_vec();
+            hints.push("letters jump · tab/↑↓ field · space toggles lock · enter applies");
+            hints.push("ctrl-u clears · esc cancels");
+            return hints;
         }
         return vec![
             "effects — rows apply in order at export; the monitor re-renders",

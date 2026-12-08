@@ -91,6 +91,16 @@ fn every_mode_hints_fit_the_keys_panel() {
         }),
     ];
     for (name, app) in &cases {
+        // The ceiling is per line: the panel's inner width is 78 at 80
+        // columns, and the repo rule is one column of margin (≲76). A line
+        // over it wraps, pushing rows past the six the panel reserves.
+        for line in hints_for(app) {
+            assert!(
+                line.chars().count() <= 76,
+                "[{name}] {} columns: {line:?}",
+                line.chars().count()
+            );
+        }
         let rows: usize = hints_for(app)
             .iter()
             .map(|l| l.chars().count().div_ceil(76))

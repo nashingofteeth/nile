@@ -71,23 +71,24 @@ pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
 
 /// The add form: one labelled field per parameter, the focused value
 /// highlighted, and the navigation line underneath.
-/// What the form's fields expect: units, ranges, and neutral values.
-pub(crate) fn form_hint(kind: &str) -> &'static str {
+/// What the form's fields expect: units, ranges, and neutral values. Split
+/// into short lines so each fits the repo's ≲76-column hint width.
+pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
     match kind {
-        "crop" => {
-            "crop window % (x/y = top-left, w/h = size; x/y shrink w/h to \
-             the edge when needed); the cut area shows below, else black"
-        }
-        "scale" => {
-            "percent of the picture at this point; 100 keeps the size \
-             (below 100 reveals the track below)"
-        }
-        "offset" => {
-            "percent of the distance to the edge; 0 keeps the position, \
-             ±100 is fully off-screen"
-        }
-        "eq" => "neutral values: brightness 0 · contrast 1 · saturation 1",
-        _ => "",
+        "crop" => &[
+            "crop window % (x/y = top-left, w/h = size)",
+            "x/y shrink w/h at the edge when needed; the cut area shows below, else black",
+        ],
+        "scale" => &[
+            "percent of the picture at this point; 100 keeps the size",
+            "(below 100 reveals the track below)",
+        ],
+        "offset" => &[
+            "percent of the distance to the edge; 0 keeps the position",
+            "±100 is fully off-screen",
+        ],
+        "eq" => &["neutral values: brightness 0 · contrast 1 · saturation 1"],
+        _ => &[],
     }
 }
 
@@ -145,7 +146,9 @@ pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm) {
         })
         .collect();
     lines.push(Line::from(""));
-    lines.push(Line::from(form_hint(form.kind)).style(Style::default().fg(Color::DarkGray)));
+    for hint in form_hint(form.kind) {
+        lines.push(Line::from(*hint).style(Style::default().fg(Color::DarkGray)));
+    }
     lines.push(
         Line::from("letters jump · tab/↑↓ field · space toggles lock · enter applies · ctrl-u clears · esc cancels")
             .style(Style::default().fg(Color::DarkGray)),
