@@ -661,15 +661,27 @@ pub(crate) fn planned_angles(
     } else {
         FrameSet::new()
     };
-    let (reply, relative) = if let Some(path) = &options.angle_fixture {
+    let mut variants: Vec<Vec<AngleSpan>> = Vec::new();
+    if let Some(path) = &options.angle_fixture {
         // Fixtures carry source-time spans, exactly like a plan payload.
-        (Some(read_judge_reply(path)?), false)
+        let reply = read_judge_reply(path)?;
+        let spans = plan_judged_angles_full(
+            project,
+            candidate,
+            &reply,
+            &per_cam,
+            options.work_cams,
+            &frames,
+            options.face_cam,
+            &options.judge_cams,
+        );
+        if !spans.is_empty() {
+            variants.push(spans);
+        }
     } else if let Some(judge) = &options.judge {
         // No scored/covering camera means no row to judge; run the
         // deterministic plan instead of asking the model about an empty sheet.
-        if judge_cameras(project, candidate, &per_cam, &options.judge_cams).is_empty() {
-            (None, false)
-        } else {
+        if !judge_cameras(project, candidate, &per_cam, &options.judge_cams).is_empty() {
             let prompt = judge_prompt(
                 project,
                 candidate,
@@ -680,32 +692,36 @@ pub(crate) fn planned_angles(
                 &options.directives,
                 &options.judge_cams,
             );
-            // The live prompt describes the sheet and speech from clip start,
-            // so its spans are clip-relative; fixtures are source-time.
-            (Some(run_live_judge(judge, &prompt)?), true)
+            for _ in 0..options.judge_samples.max(1) {
+                // The live prompt describes the sheet and speech from clip
+                // start, so its spans are clip-relative.
+                let mut reply = run_live_judge(judge, &prompt)?;
+                crate::judge::shift_relative_spans(&mut reply, candidate.start);
+                let spans = plan_judged_angles_full(
+                    project,
+                    candidate,
+                    &reply,
+                    &per_cam,
+                    options.work_cams,
+                    &frames,
+                    options.face_cam,
+                    &options.judge_cams,
+                );
+                if !spans.is_empty() {
+                    variants.push(spans);
+                }
+            }
         }
+    }
+    let judged = if variants.is_empty() {
+        Vec::new()
+    } else if variants.len() == 1 {
+        variants.remove(0)
     } else {
-        (None, false)
-    };
-    let reply = match (reply, relative) {
-        (Some(mut reply), true) => {
-            crate::judge::shift_relative_spans(&mut reply, candidate.start);
-            Some(reply)
-        }
-        (reply, _) => reply,
-    };
-    let judged = match &reply {
-        Some(reply) => plan_judged_angles_full(
-            project,
-            candidate,
-            reply,
-            &per_cam,
-            options.work_cams,
-            &frames,
-            options.face_cam,
-            &options.judge_cams,
-        ),
-        None => Vec::new(),
+        // Repeated judge calls differ; take the medoid plan by camera-time
+        // agreement instead of the first or a best-of-N outlier.
+        let index = crate::judge::medoid_index(&variants);
+        variants.swap_remove(index)
     };
     let spans = if judged.is_empty() {
         plan_angles(project, candidate, options.angle_hold)

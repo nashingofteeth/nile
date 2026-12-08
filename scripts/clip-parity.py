@@ -603,6 +603,7 @@ def main() -> None:
     parser.add_argument("--directives")
     parser.add_argument("--fixture")
     parser.add_argument("--turns")
+    parser.add_argument("--judge-samples", type=int)
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -739,6 +740,8 @@ def main() -> None:
         plan_args.extend(["--judge-sheet", str(Path(sheet).expanduser())])
     if args.judge_cams:
         plan_args.extend(["--judge-cams", args.judge_cams])
+    if args.judge_samples:
+        plan_args.extend(["--judge-samples", str(args.judge_samples)])
     if args.crop_motion:
         plan_args.append("--crop-motion")
     if args.frames:

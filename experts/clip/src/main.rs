@@ -474,6 +474,19 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
             options.moment_judges = judges;
         }
     }
+    if common.judge_samples == 0 {
+        return Err(
+            clip_expert::Error::Invalid("--judge-samples must be at least 1".into()).into(),
+        );
+    }
+    if common.judge_samples > 1 && (common.judge_sheet.is_empty() || common.angle_fixture.is_some())
+    {
+        return Err(clip_expert::Error::Invalid(
+            "--judge-samples >1 needs --judge-sheet (not a fixture)".into(),
+        )
+        .into());
+    }
+    options.judge_samples = common.judge_samples as usize;
     options.directives = load_directives(
         directives_path(&common.session, common.directives.as_deref())?.as_deref(),
     )?;

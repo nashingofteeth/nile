@@ -294,6 +294,9 @@ pub(crate) struct Common {
     /// Binary for the live judge (`opencode` by default)
     #[arg(long, value_name = "PATH", default_value = "opencode")]
     pub(crate) judge_bin: PathBuf,
+    /// Live judge samples per plan; the medoid camera plan wins
+    #[arg(long, default_value_t = 1, value_name = "N")]
+    pub(crate) judge_samples: u32,
     /// Provider/model for the live judge
     #[arg(
         long,

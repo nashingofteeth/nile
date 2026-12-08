@@ -366,6 +366,42 @@ pub(crate) fn plan_judged_angles_full(
     spans
 }
 
+/// Index of the sampled plan that agrees most with the other samples.
+///
+/// Repeated judge calls are noisy; the medoid keeps a representative plan
+/// instead of the first call or a best-of-N outlier. Agreement is the total
+/// same-camera, same-time duration between two span sets.
+pub(crate) fn medoid_index(variants: &[Vec<AngleSpan>]) -> usize {
+    let score = |index: usize| -> f64 {
+        variants
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != index)
+            .map(|(_, other)| agreement(&variants[index], other))
+            .sum()
+    };
+    (0..variants.len())
+        .max_by(|left, right| score(*left).total_cmp(&score(*right)))
+        .unwrap_or(0)
+}
+
+fn agreement(left: &[AngleSpan], right: &[AngleSpan]) -> f64 {
+    let mut total = 0.0;
+    for first in left {
+        for second in right {
+            if first.asset != second.asset {
+                continue;
+            }
+            let start = nle_core::secs_f64(&first.start).max(nle_core::secs_f64(&second.start));
+            let end = nle_core::secs_f64(&first.end).min(nle_core::secs_f64(&second.end));
+            if end > start {
+                total += end - start;
+            }
+        }
+    }
+    total
+}
+
 /// Split a long overhead hold at word pauses: close-up, overhead, close-up.
 ///
 /// The judge can hold the overhead camera across a detailed beat; the
@@ -985,5 +1021,20 @@ mod tests {
         assert_eq!(spans[0].2, 6, "close-up first");
         assert_eq!(spans[1].2, 4, "overhead in the middle");
         assert_eq!(spans[2].2, 6, "close-up last");
+    }
+
+    #[test]
+    fn the_medoid_ignores_a_single_outlier() {
+        let span = |asset: u32, start: i64, end: i64| AngleSpan {
+            asset,
+            asset_name: format!("cam{asset}.mp4"),
+            start: Seconds::from_integer(start),
+            end: Seconds::from_integer(end),
+        };
+        let consensus = vec![span(2, 0, 10), span(3, 10, 20)];
+        let outlier = vec![span(1, 0, 20)];
+        let variants = vec![consensus.clone(), consensus, outlier];
+        // The two consensus samples tie; either is a valid medoid.
+        assert!(matches!(medoid_index(&variants), 0 | 1));
     }
 }
