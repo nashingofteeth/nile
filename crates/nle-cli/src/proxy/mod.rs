@@ -26,6 +26,7 @@ mod render;
 
 pub use cache::{PruneReport, prune, prune_at, tmp_file};
 pub use graph::composite_proxy_with;
+pub(crate) use graph::trim_segment;
 pub use render::{proxy_for, proxy_for_with};
 
 /// Bump when the *meaning* of a segment changes — a filter rewrite, a new

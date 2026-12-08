@@ -19,12 +19,17 @@ use thiserror::Error;
 mod audio;
 mod black;
 mod composite;
+mod windows;
 
 use audio::{edl_from_segments, ensure_audio_master};
 
 pub use audio::prune_audio;
 pub use black::ensure_black_file;
-pub use composite::{ProgressFn, composite_segments, composite_segments_with};
+pub use composite::{ProgressFn, composite_segments};
+// The tests are the only in-crate caller of the window length; the TUI names
+// the production function instead. Docs quote it.
+#[allow(unused_imports)]
+pub use windows::PROXY_WINDOW_SECS;
 
 // Kept as public paths; the tests are the only in-crate callers, so a plain
 // binary build would otherwise flag the re-export as unused.
@@ -74,6 +79,12 @@ impl From<&str> for PreviewBuild {
         }
     }
 }
+
+/// Called after each proxy window finishes rendering: the built-so-far EDL
+/// (pending windows are black gaps) and the timeline range that just became
+/// ready. The TUI uses the range to decide whether switching now would
+/// interrupt playback.
+pub type ReadyFn<'a> = &'a mut dyn FnMut(PreviewBuild, (Seconds, Seconds));
 
 /// Quote an EDL value with the `%len%` scheme. Allowed (and required) when
 /// the value contains `,` or `;` — we always quote, so nothing is special.
@@ -279,27 +290,60 @@ pub fn build_composite_edl(project: &Project, project_path: &Path) -> Result<Str
 /// Build the monitor's EDL and render its continuous audio master. The audio
 /// master is optional: if it fails, the EDL still plays its own per-segment
 /// audio (with the known seam hiccups).
+///
+/// The TUI uses [`build_composite_preview_windowed`] (playhead-first ready
+/// builds); this is the non-progressive form, kept for tests and callers that
+/// do not need partial EDLs.
+#[allow(dead_code)]
 pub fn build_composite_preview_with(
     project: &Project,
     project_path: &Path,
     progress: ProgressFn<'_>,
 ) -> Result<PreviewBuild, PreviewError> {
-    let segs = composite_segments_with(project, project_path, progress)?;
-    // A gap or proxy span is a seam mpv would restart its audio chain over;
-    // audio post also needs the continuous master because its filters shape
-    // the whole programme (a clean-cut timeline otherwise plays the EDL's own
-    // audio). `ensure_audio_master` still no-ops when nothing has audio.
-    let needs_audio = project.audio.is_active()
-        || segs.iter().any(|s| match s {
-            Segment::Gap { .. } => true,
-            Segment::Clip { path, .. } => !project.media.iter().any(|a| &a.path == path),
-        });
+    build_composite_preview_windowed(
+        project,
+        project_path,
+        Seconds::from_integer(0),
+        progress,
+        &mut |_, _| {},
+    )
+}
+
+/// The monitor's progressive build: render proxy windows in playhead-first
+/// order, calling `ready` with a playable partial EDL after each window, and
+/// return the completed build. `focus` is the timeline position to serve first
+/// (the TUI passes its playhead; `nile edl` passes 0 and renders everything).
+pub fn build_composite_preview_windowed(
+    project: &Project,
+    project_path: &Path,
+    focus: Seconds,
+    progress: ProgressFn<'_>,
+    ready: ReadyFn<'_>,
+) -> Result<PreviewBuild, PreviewError> {
+    build_composite_preview_windowed_len(
+        project,
+        project_path,
+        focus,
+        windows::proxy_window(),
+        progress,
+        ready,
+    )
+}
+
+/// [`build_composite_preview_windowed`] with an explicit window length: the
+/// production constant is 6 s, but a test can shrink it to prove the ready
+/// callback's shape without rendering six seconds per window.
+pub(super) fn build_composite_preview_windowed_len(
+    project: &Project,
+    project_path: &Path,
+    focus: Seconds,
+    window: Seconds,
+    progress: ProgressFn<'_>,
+    ready: ReadyFn<'_>,
+) -> Result<PreviewBuild, PreviewError> {
+    let units = windows::plan(project, window)?;
+    let (segs, audio) = windows::run(project, project_path, &units, focus, true, progress, ready)?;
     let url = edl_from_segments(project, project_path, &segs)?;
-    let audio = if needs_audio {
-        ensure_audio_master(project, project_path)
-    } else {
-        None
-    };
     Ok(PreviewBuild { url, audio })
 }
 #[cfg(test)]

@@ -28,6 +28,7 @@ mod motion;
 mod playhead;
 mod pool;
 mod pool_insert;
+mod preview;
 mod render;
 mod sequences_panel;
 mod status;
