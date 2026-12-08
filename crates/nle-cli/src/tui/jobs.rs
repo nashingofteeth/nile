@@ -337,7 +337,10 @@ fn finish_import(
         app.fail(&msg);
         return;
     }
-    app.note_seen();
+    // The worker only wrote the project and its history; leave the register
+    // stamp alone so a concurrent `nile yank` is still seen as foreign.
+    app.note_project();
+    app.note_history();
     start_waveforms(app);
 
     if let Some(last) = ids.last().copied()

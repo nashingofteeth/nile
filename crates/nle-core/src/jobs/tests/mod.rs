@@ -2,7 +2,9 @@ use super::*;
 use std::path::Path;
 
 use crate::Seconds;
-use crate::project::Project;
+use crate::media::{RawFormat, RawProbe, RawStream};
+use crate::project::{Project, ProjectError};
+use crate::timeline::{Clip, Segment};
 
 fn project() -> Project {
     let mut project = Project::new();
@@ -54,6 +56,94 @@ fn a_job_round_trips_with_its_snapshot() {
         )
         .expect("create");
     assert_eq!(second.id, 2);
+}
+
+// The snapshot is a project file. Writing it raw would queue a job whose
+// `load_snapshot` refuses, so `create` validates (and clamps a copy) first —
+// the same gate `Document::save` puts in front of every persisted project.
+#[test]
+fn create_refuses_a_project_that_would_not_load() {
+    let (_dir, store) = store();
+    let mut project = project();
+    project.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: 999,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+
+    let err = store
+        .create(
+            &project,
+            1,
+            PathBuf::from("/tmp/bad.mp4"),
+            JobExport::default(),
+        )
+        .expect_err("an unpooled asset must not be queued");
+    assert!(
+        matches!(err, JobError::Project(ProjectError::Asset(999, _))),
+        "{err}"
+    );
+    assert!(store.list().unwrap().is_empty(), "no record was written");
+    assert!(
+        !store.job_dir(1).exists(),
+        "a refused snapshot leaves no job directory"
+    );
+}
+
+// `validate` checks a clip's source *span*, not its bounds, so a clip that
+// reads past the asset is structurally valid but not loadable after a clamp.
+// `create` must repair the copy it writes, exactly like `Document::save`.
+#[test]
+fn create_clamps_a_snapshot_that_reads_past_its_media() {
+    let (_dir, store) = store();
+    let mut project = project();
+    let probe = RawProbe {
+        streams: vec![RawStream {
+            index: 0,
+            codec_type: Some("video".into()),
+            codec_name: Some("h264".into()),
+            width: Some(320),
+            height: Some(240),
+            r_frame_rate: Some("30/1".into()),
+            ..Default::default()
+        }],
+        format: RawFormat {
+            format_name: "mp4".into(),
+            duration: Some("10".into()),
+            ..Default::default()
+        },
+    };
+    let (asset, _) = project
+        .add_asset("/media/red.mp4".into(), probe)
+        .expect("asset");
+    project.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset,
+        asset_in: Seconds::from_integer(8),
+        asset_out: Seconds::from_integer(12),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    project.validate().expect("a span past EOF is valid");
+
+    let job = store
+        .create(
+            &project,
+            1,
+            PathBuf::from("/tmp/clamped.mp4"),
+            JobExport::default(),
+        )
+        .expect("create");
+    let snapshot = store.load_snapshot(&job).expect("snapshot");
+    match &snapshot.timeline.video_track().unwrap().segments[..] {
+        [Segment::Clip(c)] => {
+            assert_eq!(c.asset_out, Seconds::from_integer(10), "clamped to EOF");
+        }
+        other => panic!("expected the clamped clip, got {other:?}"),
+    }
 }
 
 #[test]

@@ -7,7 +7,7 @@ use crate::time::Seconds;
 use crate::timeline::{Clip, Gap, Segment};
 
 use super::clip::trim_consume_target_on;
-use super::transitions::{Straddle, shift_blend_side};
+use super::transitions::{Straddle, ensure_blend_fits, shift_blend_side};
 use super::trim::{ripple_gap_in_on, trim_or_absorb_head, trim_or_absorb_tail};
 use super::util::{secs_f64, segment_note, snap, source_span, stamp, track_at, video_track_index};
 use super::{Batch, EditError, EditOp};
@@ -206,11 +206,17 @@ pub fn extend_edge_on(
         } else {
             after.asset_out
         };
+        // The shifted side takes the same span from a new edge, so the edge
+        // can push it past the asset even when the clip itself stays inside.
+        // Refuse exactly where the trim path does, instead of letting save's
+        // clamp drop the blend (tail) or half-rate its side (head).
+        let shifted = shift_blend_side(t, !head, edge_source);
+        ensure_blend_fits(project, &shifted)?;
         ops.push(EditOp::Replace {
             track: ti,
             index: ni,
             before: Segment::Transition(t.clone()),
-            after: Segment::Transition(shift_blend_side(t, !head, edge_source)),
+            after: Segment::Transition(shifted),
         });
     }
     Ok(Batch {

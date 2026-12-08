@@ -39,7 +39,13 @@ pub fn set_speed_on(
     // those sides too, or the crossfade keeps a rate the neighbouring clip no
     // longer plays (a speed step at the seam).
     let adjacent = adjacent_transitions(&tr.segments, si, &c);
-    let owned: Seconds = adjacent.iter().map(|a| a.dur).sum();
+    // The sides' durations come from the model and a hand-edited value need
+    // not be representable when summed; refuse like every other bound here
+    // rather than let `Ratio`'s `Add` panic in debug or wrap in release.
+    let mut owned = Seconds::from_integer(0);
+    for a in &adjacent {
+        owned = checked_add(&owned, &a.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    }
     let src_lo = adjacent
         .iter()
         .find(|a| !a.outgoing)
@@ -61,7 +67,9 @@ pub fn set_speed_on(
     // per retimed clip — measured 87, 174 against the model's 86, 172.)
     let fps = project.fps.ok_or(EditError::NoFps)?;
     let limit = Seconds::from_integer(MAX_TIMELINE_SECONDS);
-    let span = src_hi - src_lo;
+    // A hostile pair of coprime denominators overflows a raw subtraction;
+    // the checked form turns that into the promised typed refusal.
+    let span = checked_sub(&src_hi, &src_lo).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     // A rate so slow that the contribution can't fit the timeline limit
     // overflows the rational long before the limit check below could see it
     // (`num-rational`'s `Div` panics in debug and wraps in release). Divide
@@ -100,10 +108,18 @@ pub fn set_speed_on(
         after.asset_out = source_time(a.outer, speed, -a.dur);
     }
     // A key stays on its source frame: timeline position is source/speed, so
-    // the retime maps t -> t * new_duration / old_duration.
-    if let Some(ratio) = checked_div(&after.duration(), &c.duration()) {
-        after.scale_crop_keys(ratio);
-    }
+    // the retime maps t -> t * new_duration / old_duration. Both durations
+    // cross the checked divide (a hand-edited speed can overflow it), and a
+    // failure is the same typed refusal as the bounds above.
+    let after_dur = after
+        .checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let before_dur = c
+        .checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let ratio =
+        checked_div(&after_dur, &before_dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    after.scale_crop_keys(ratio);
 
     // A slow-down lengthens the track: keep it inside the timeline limit
     // (the validate backstop would call it "corrupt", which it isn't).

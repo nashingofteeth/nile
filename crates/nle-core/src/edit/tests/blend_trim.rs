@@ -426,6 +426,104 @@ fn a_ripple_extend_shifts_the_blend_side() {
     }
 }
 
+// A ripple extend past a blend shifts the blend's side to the clip's new
+// edge. The shift keeps the side's span, so the new edge can push it past
+// the asset even while the clip itself stays inside: refuse like the trim
+// path instead of letting save's clamp drop the blend.
+#[test]
+fn ripple_extend_tail_beside_a_blend_respects_media_bounds() {
+    // [C1 src 0..3][C2 src 0..3] with a 1 s dissolve:
+    // C1' src 0..2 · T{a 2..3, b 0..1} · C2' src 1..3.
+    let mut p = clip_pair();
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    // C1's out at 9.5 is inside its 10 s asset, but the shifted `a` span
+    // would end at 10.5 and there is no material for it.
+    match extend_edge(&p, 1, false, 9.5) {
+        Err(EditError::BlendNoHandle { id: 3, detail }) => {
+            assert!(detail.contains("after its out-point"), "{detail}");
+        }
+        other => panic!("expected a refused extend, got {other:?}"),
+    }
+    assert_eq!(
+        side_rate(&p, 1, true),
+        Seconds::from_integer(1),
+        "the refused batch left the blend alone"
+    );
+
+    // A within-media extend still lands and keeps the blend whole at the
+    // neighbour's rate.
+    let batch = extend_edge(&p, 1, false, 8.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(matches!(
+        p.timeline.video_track().unwrap().segments[1],
+        Segment::Transition(_)
+    ));
+    assert_eq!(
+        (side_rate(&p, 1, true), side_rate(&p, 1, false)),
+        (Seconds::from_integer(1), Seconds::from_integer(1)),
+        "both sides still play at their neighbour's rate"
+    );
+}
+
+// The head case: the preceding blend's `b` side follows the head edge and
+// needs one blend-duration of pre-roll. With the clip against the asset
+// start there is none, so the extend must refuse rather than half-rate it.
+#[test]
+fn ripple_extend_head_beside_a_blend_respects_media_bounds() {
+    let mut p = clip_pair();
+    for seg in &mut p.timeline.video_track_mut().unwrap().segments {
+        if let Segment::Clip(c) = seg {
+            c.asset_in = Seconds::from_integer(2);
+            c.asset_out = Seconds::from_integer(5);
+        }
+    }
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    // Head at 0.5 is inside the asset, but `b` would start at -0.5.
+    match extend_edge(&p, 2, true, 0.5) {
+        Err(EditError::BlendNoHandle { id: 3, detail }) => {
+            assert!(detail.contains("before its in-point"), "{detail}");
+        }
+        other => panic!("expected a refused extend, got {other:?}"),
+    }
+    assert_eq!(
+        side_rate(&p, 1, false),
+        Seconds::from_integer(1),
+        "the refused batch left the blend alone"
+    );
+
+    let batch = extend_edge(&p, 2, true, 1.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(matches!(
+        p.timeline.video_track().unwrap().segments[1],
+        Segment::Transition(_)
+    ));
+    assert_eq!(
+        (side_rate(&p, 1, true), side_rate(&p, 1, false)),
+        (Seconds::from_integer(1), Seconds::from_integer(1)),
+        "both sides still play at their neighbour's rate"
+    );
+}
+
 /// A transition's side renders its span into the transition's own `dur`,
 /// so `span / dur` must equal the neighbouring clip's rate. Retiming the
 /// clip retimes the side: `dur` and the cut (`a.src_out` / `b.src_in`)

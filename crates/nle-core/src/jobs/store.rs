@@ -112,12 +112,20 @@ impl JobStore {
         if project.sequence(sequence).is_none() {
             return Err(JobError::Sequence(sequence));
         }
+        // A raw write would bypass `Project::save`'s validate and
+        // `Document::save`'s clamp, queuing a snapshot `load_snapshot`
+        // rejects. Repair the same copy the save path repairs and refuse
+        // anything still invalid *before* allocating an id or a directory.
+        project.validate()?;
+        let mut snapshot = project.clone();
+        crate::edit::clamp_project_all(&mut snapshot);
+        snapshot.validate()?;
         let id = self.next_id()?;
         self.write_next_id(id + 1)?;
         let dir = self.job_dir(id);
         std::fs::create_dir_all(&dir).map_err(|e| JobError::io(&dir, e))?;
-        let snapshot = PathBuf::from(SNAPSHOT_FILE);
-        write_json(&dir.join(&snapshot), project)?;
+        let snapshot_path = PathBuf::from(SNAPSHOT_FILE);
+        write_json(&dir.join(&snapshot_path), &snapshot)?;
         let record = JobRecord {
             version: JOB_VERSION,
             id,
@@ -132,7 +140,7 @@ impl JobStore {
             progress: JobProgress::default(),
             report: None,
             error: None,
-            snapshot,
+            snapshot: snapshot_path,
         };
         self.update(&record)?;
         Ok(record)
