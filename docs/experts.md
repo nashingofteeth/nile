@@ -367,7 +367,12 @@ the same moment is chosen).
 **Selection is stochastic too.** Two complete DeepSeek mines of the Carnation
 transcript (same prompt, constraints and model) agree exactly on the two
 strongest clips (boundary IoU 1.00) but only 1/7 moments on the rest; mean
-boundary IoU between the two samples is 0.43. Against the approved selection
+boundary IoU between the two samples is 0.43. On Berry, three complete mines
+agree on one to two of three clips (leave-one-out single IoU 0.33–0.62);
+the coverage/union aggregate is no better on Carnation (matches the best
+single sample) and worse on Berry (1/3 moments vs 2/3 for a single mine).
+`scripts/select-bench.py --limit N --reference SELECTION --samples A B C`
+reproduces these boundary-IoU and moment-recall comparisons. Against the approved selection
 the mean is 0.30, with 0.72–0.79 where the same moment is chosen and 0/8
 reference moments retrieved for clips 03–05 (the miner proposed other complete
 highlights instead). A single mine is one editorial sample, so selection parity
