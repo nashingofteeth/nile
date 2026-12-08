@@ -10,6 +10,19 @@ pub(super) struct Chunk {
     pub(super) post: Seconds,
 }
 
+/// Is `span * rate` a whole number the frame grid can represent?
+///
+/// `Seconds` is `Ratio<i64>`, so a plain `*` panics in debug and wraps in
+/// release when a user `--fps` or an ffprobe rate is extreme. Cross-multiply
+/// in `i128` (each `i64 × i64` fits) and require the reduced integer to fit
+/// `i64` — the same test `Ratio::is_integer` makes, without the overflowing
+/// product. A non-representable rate refuses the frame-aligned path.
+fn on_frame_grid(span: Seconds, rate: Seconds) -> bool {
+    let num = i128::from(*span.numer()) * i128::from(*rate.numer());
+    let den = i128::from(*span.denom()) * i128::from(*rate.denom());
+    den != 0 && num % den == 0 && i64::try_from(num / den).is_ok()
+}
+
 pub(super) fn frame_aligned(project: &Project) -> bool {
     let Some(fps) = project.fps else {
         return false;
@@ -19,7 +32,7 @@ pub(super) fn frame_aligned(project: &Project) -> bool {
     }
     project.timeline.tracks.iter().all(|track| {
         track.segments.iter().all(|seg| {
-            if !(seg.duration() * fps).is_integer() {
+            if !on_frame_grid(seg.duration(), fps) {
                 return false;
             }
             match seg {
@@ -31,8 +44,8 @@ pub(super) fn frame_aligned(project: &Project) -> bool {
                         let Some(source_fps) = asset.probe.fps() else {
                             return false;
                         };
-                        if !(c.asset_in * source_fps).is_integer()
-                            || !(c.asset_out * source_fps).is_integer()
+                        if !on_frame_grid(c.asset_in, source_fps)
+                            || !on_frame_grid(c.asset_out, source_fps)
                         {
                             return false;
                         }
@@ -53,8 +66,8 @@ pub(super) fn frame_aligned(project: &Project) -> bool {
                             let Some(source_fps) = asset.probe.fps() else {
                                 return false;
                             };
-                            if !(src_in * source_fps).is_integer()
-                                || !(src_out * source_fps).is_integer()
+                            if !on_frame_grid(*src_in, source_fps)
+                                || !on_frame_grid(*src_out, source_fps)
                             {
                                 return false;
                             }
@@ -102,7 +115,7 @@ pub(super) fn track_starts_on_a_frame(project: &Project, track: &Track, at: Seco
             let Some(fps) = asset.probe.fps() else {
                 return false;
             };
-            (c.source_at(at - start) * fps).is_integer()
+            on_frame_grid(c.source_at(at - start), fps)
         }
         Segment::Gap(_) => true,
         // `chunks` widens each chunk over every blend it touches, so a cut can
@@ -218,7 +231,10 @@ pub(super) fn transitions(project: &Project) -> Vec<(Seconds, Seconds)> {
 pub(super) fn snap(fps: Option<&Seconds>, t: Seconds) -> Seconds {
     let Some(fps) = fps else { return t };
     let frame = (secs_f64(&t) * secs_f64(fps)).round() as i64;
-    Seconds::new(frame * fps.denom(), *fps.numer())
+    // `frame / fps`, reduced in `i128`. A hostile `--fps` can still make
+    // `frame * fps.denom()` overflow even after `frame_aligned`; leave the
+    // exact time alone rather than panicking or wrapping.
+    nle_core::frames_to_seconds(frame, *fps).unwrap_or(t)
 }
 
 pub(super) fn fmt(t: &Seconds) -> String {

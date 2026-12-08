@@ -93,6 +93,24 @@ fn sub_frame_segments_disable_the_scheduler() {
     assert!(frame_aligned(&p));
 }
 
+// A user `--fps` of 5e18 makes `segment * fps` overflow `Ratio<i64>`: the
+// plain `*` panicked in debug (`nile export --parallel 2`) and wrapped in
+// release. `frame_aligned` must refuse; `snap`'s `frame * fps.denom()` must
+// also stay checked after that gate.
+#[test]
+fn an_extreme_rate_is_refused_by_the_planner() {
+    let mut p = project();
+    p.fps = Some(Seconds::new(5_000_000_000_000_000_000, 1));
+    assert!(!frame_aligned(&p));
+
+    let fps = Seconds::new(6_000_000_000_000_000_001, 3);
+    let snapped = std::panic::catch_unwind(|| snap(Some(&fps), Seconds::from_integer(6)));
+    assert!(
+        snapped.is_ok(),
+        "snap must not panic on an unrepresentable rate"
+    );
+}
+
 #[test]
 fn boundaries_include_transition_midpoints() {
     let p = project();
