@@ -1,6 +1,7 @@
 use super::cache::is_entry_name;
 use super::graph::slice_tracks;
 use super::key::{proxy_hash, span_hash};
+use super::render::proxy_canvas;
 use super::*;
 use nle_core::timeline::{
     Clip, CropKey, Ease, Effect, Gap, TrackKind, Transition, TransitionKind, TransitionSource,
@@ -14,6 +15,33 @@ fn clip() -> Segment {
         Seconds::from_integer(0),
         Seconds::from_integer(2),
     ))
+}
+
+/// The monitor is small, so a proxy caps its long edge at 1280 px — both axes
+/// by the same factor, rounded to an even pixel (H.264/yuv420p) and never
+/// upscaled.
+#[test]
+fn proxy_canvas_caps_the_long_edge_and_keeps_the_aspect() {
+    for (canvas, want) in [
+        ((1920, 1080), (1280, 720)),
+        ((3840, 2160), (1280, 720)),
+        ((1080, 1920), (720, 1280)),
+        ((640, 360), (640, 360)),
+        ((1921, 1081), (1280, 720)),
+    ] {
+        assert_eq!(proxy_canvas(canvas), want, "{canvas:?}");
+    }
+    // Tiny or odd canvases still produce a legal H.264 size and never grow
+    // past the cap.
+    for canvas in [(1, 1), (3, 5), (1279, 719), (641, 361), (1280, 720)] {
+        let (w, h) = proxy_canvas(canvas);
+        assert!(w % 2 == 0 && h % 2 == 0, "{canvas:?} -> {w}x{h} is even");
+        assert!(w >= 2 && h >= 2, "{canvas:?} -> {w}x{h} is at least 2");
+        assert!(
+            w <= 1280 && h <= 1280,
+            "{canvas:?} -> {w}x{h} stays under the cap"
+        );
+    }
 }
 
 fn probe_size(w: u32, h: u32) -> nle_core::RawProbe {

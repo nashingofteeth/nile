@@ -36,7 +36,9 @@ pub use render::{proxy_for, proxy_for_with};
 /// 8→9: it now scales/pads the crop window directly onto the output instead
 /// of placing the window on the source canvas, so an off-centre pan no longer
 /// goes black under `cover`.
-const RENDER_VERSION: u64 = 9;
+/// 9→10: proxies now render at a capped 1280-px long edge; a full-canvas entry
+/// from before must not be served (the key alone would still match).
+const RENDER_VERSION: u64 = 10;
 
 #[derive(Debug, Error)]
 pub enum ProxyError {

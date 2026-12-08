@@ -305,6 +305,36 @@ fn a_retimed_clip_previews_from_a_proxy() {
     );
 }
 
+/// A proxy is for the small monitor window, not the deliverable: a 1920×1080
+/// sequence renders its proxy at 1280×720, yet the monitor still plays it
+/// (the export/check paths never read the proxy at all).
+#[test]
+fn a_proxy_is_capped_at_720p() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&[
+        "sequence", "add", "Big", "--width", "1920", "--height", "1080", "--fps", "30/1",
+    ]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+
+    let edl = s.edl();
+    let proxies: Vec<_> = edl_paths(&edl)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains("/proxy/"))
+        .collect();
+    assert_eq!(
+        proxies.len(),
+        1,
+        "the 320×240 clip is scaled to the canvas: {edl}"
+    );
+    assert_eq!(
+        s.size(&proxies[0].display().to_string()),
+        (1280, 720),
+        "a 1080p sequence's proxy is capped to 720p"
+    );
+}
+
 #[test]
 fn retiming_a_neighbour_retimes_the_transition_side() {
     let s = Sandbox::new();
