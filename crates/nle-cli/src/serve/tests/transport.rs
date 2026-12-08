@@ -40,6 +40,42 @@ fn a_second_bind_refuses_before_recovering_jobs() {
     drop(first);
 }
 
+#[cfg(unix)]
+#[test]
+fn bind_socket_makes_the_state_directory_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("p.json");
+    Project::new().save(&path).expect("save");
+    let state_dir = nle_core::state::state_dir(&path);
+    // Start permissive so the assertion detects the chmod, not the test
+    // umask: a directory left at 0755 would expose the socket during the
+    // bind-before-chmod window.
+    std::fs::create_dir_all(&state_dir).expect("state dir");
+    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o755))
+        .expect("loosen the state dir");
+
+    let bound = bind_socket(&path).expect("bind");
+    let mode = std::fs::metadata(&state_dir)
+        .expect("state dir metadata")
+        .permissions()
+        .mode();
+    assert_eq!(
+        mode & 0o777,
+        0o700,
+        "the state directory must be owner-only before the socket is reachable"
+    );
+
+    let socket = nle_core::state::session_socket_path(&path);
+    let mode = std::fs::metadata(&socket)
+        .expect("socket metadata")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600, "the socket stays owner-only");
+    drop(bound);
+}
+
 /// `FrameDeadline` over a scripted peer: `Block` is a socket read timing
 /// out, `Bytes` a short read. Exhausting the script keeps blocking, which
 /// is what an idle peer looks like.
