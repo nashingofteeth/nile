@@ -247,8 +247,8 @@ fn subject_in_frame_judges_the_rendered_even_window() {
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
     // FFmpeg rounds and chroma-aligns the window start: 60.28% of 321 is
-    // 193.4988 -> 193 even -> 192. The right edge is 316 px, so a box ending
-    // at 310 px is 0.2 px outside the 6.2 px margin and must fail.
+    // 193.4988 -> 193 (odd) -> 192 even. The right edge is 316 px, so a box
+    // ending at 310 px is 0.2 px outside the 6.2 px margin and must fail.
     let crop = Effect::Crop {
         x: 0.0,
         y: 0.0,
