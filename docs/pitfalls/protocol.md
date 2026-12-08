@@ -145,6 +145,12 @@ stack: CAS, revision bump, save, then `project.changed` + `sequence.changed`.
 Every `SequenceSummary` carries the current `audio`, so `sequence.list` and
 the reply show the setting without a `project.show`. Additive, so
 `PROTOCOL_VERSION` stays at 5.
+`sequence.audio_source {base_revision, id, source}` sets where that sequence's
+sound comes from by id (it need not be active). `source` is `mix` (embedded
+video sound plus audio tracks, the default) or `tracks` (audio tracks only).
+It is a model write like `sequence.fit`: CAS, revision bump, save, then
+`project.changed` + `sequence.changed`. Every `SequenceSummary` carries the
+current `audio_source`. Additive, so `PROTOCOL_VERSION` stays at 5.
 
 Every `SequenceSummary` carries the current `fit`, so `sequence.list` and the
 reply show the framing without a `project.show`. It also carries
