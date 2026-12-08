@@ -101,7 +101,7 @@ at 48 kHz, with TUI/protocol settings parity;
 the media pool preserves its selection, preview clock, and insert cursor
 across toggles; the CLI/TUI were split into modules and `Document` pairs the
 project with its history; project state (history, clipboard, transcript and
-analysis state, proxy/black cache) lives in `.nile/<stem>/`, with an optional
+analysis state, proxy/black cache) lives in `.nile/<project-id>/`, with an optional
 directory default in `.nile/config.json` (`nile default`).
 
 ## Vision
@@ -333,7 +333,7 @@ below.)
   spelling misses a variant — parity is enforced, not promised.
 - **Shared session state:** the undo sidecar persists **both** stacks
   (`HISTORY_VERSION` 9), so `nile undo`/`nile redo` work across processes and
-  on TUI-made edits; the yank register (`.nile/<stem>/clipboard.json`) is shared —
+  on TUI-made edits; the yank register (`.nile/<project-id>/clipboard.json`) is shared —
   `nile yank` ↔ `yy`, `nile paste` ↔ `p`.
 - **New CLI surface:** `nile trim-in|trim-out|split|gap|delete|yank|paste|
   extend|undo|redo`, range flags on delete/yank/paste, `remove --ripple`,
@@ -395,7 +395,7 @@ below.)
 - **Proxy cache:** segments `edl://` can't express (effects, transitions,
   retimes, an off-sequence picture size — mpv would re-frame that one while the
   export scales it, so the framing would jump at a transition's edge)
-  are rendered once into `.nile/<stem>/cache/proxy/<hash>.mp4` and the monitor
+  are rendered once into `.nile/<project-id>/cache/proxy/<hash>.mp4` and the monitor
   plays the proxy; the hash covers the segment + geometry + frame rate +
   each asset's path **and mtime**. The render puts the segment on its own
   track and reuses the export graph compiler, so there's no second
@@ -462,7 +462,7 @@ trimming of a transition's own span (retime it with `x`/`X`,
   rounds sub-frame spans, which chunk trims cannot reproduce). Auto stays
   single-worker because local x264/VAAPI benchmarks showed no gain.
 - **Resume/cache (shipped):** chunks live in
-  `.nile/<stem>/cache/export/<hash>.mkv`; completed chunks survive a failed
+  `.nile/<project-id>/cache/export/<hash>.mkv`; completed chunks survive a failed
   run and are reused. `cache prune` ages both proxies and export chunks.
 - **Deferred:** auto-enabling multi-lane scheduling on a workload where a
   local benchmark shows a win; this machine's x264/VAAPI short exports did not.
@@ -496,13 +496,13 @@ trimming of a transition's own span (retime it with `x`/`X`,
 - Zoom is anchored on the playhead and follows seeks, playback and edits.
 - Max zoom is one frame per column; fit shows the whole timeline.
 - Zoom, scroll, the active track, and pool source marks are saved in
-  `.nile/<stem>/view.json` and restored on the next session.
+  `.nile/<project-id>/view.json` and restored on the next session.
 
 ## Pool keyframes (shipped)
 
 - `J`/`K` seek the pool preview to the next/previous video keyframe.
 - The probe runs on a worker (packet flags first, keyframe-only frame scan as
-  a fallback) and is cached under `.nile/<stem>/cache/keyframes/`, keyed by
+  a fallback) and is cached under `.nile/<project-id>/cache/keyframes/`, keyed by
   source path + mtime. Audio-only assets and files with no keyframes report
   that instead of seeking.
 - The strip marks cached keyframes with `·`; the metadata pane shows the
@@ -512,7 +512,7 @@ trimming of a transition's own span (retime it with `x`/`X`,
 
 - The selected video's metadata pane shows a cached half-block truecolor
   thumbnail, extracted on a worker and letterboxed into the available cells.
-- Frames live in `.nile/<stem>/cache/thumbs/<hash>.rgb`, keyed by source path
+- Frames live in `.nile/<project-id>/cache/thumbs/<hash>.rgb`, keyed by source path
   + mtime, and are pruned with the other caches.
 
 ## Pool source marks (shipped)
@@ -611,7 +611,7 @@ shared by the TUI and agents — with no clipgen code present.
 
 ### 2. Protocol (done)
 
-- NDJSON JSON-RPC over `--stdio` or `.nile/<stem>/session.sock`; methods are
+- NDJSON JSON-RPC over `--stdio` or `.nile/<project-id>/session.sock`; methods are
   the action catalog plus reads (`project.show`, `timeline.edl`), jobs,
   sequences and media: `action.preview`, `action.apply` (batched),
   `undo/redo`, `sequence.*`, `media.*`, `job.*`.
@@ -681,7 +681,7 @@ shared by the TUI and agents — with no clipgen code present.
   FILE [--sequence N] [--id N] [--json]` evaluates it against that export’s
   report (0 pass, 1 fail or unverifiable, 2 error). The protocol
   (`annotation.check`) and TUI (`:annotation check`) share the same seam. The
-  transcript store landed as `.nile/<stem>/analysis/transcripts/t1-…`:
+  transcript store landed as `.nile/<project-id>/analysis/transcripts/t1-…`:
   `nile analysis import` and the protocol's `analysis.add` fill it, and
   `words-complete --transcript` checks whole words against it. The subject
   check landed with project v19 (see §6 for `analysis detect` and the
@@ -704,7 +704,7 @@ shared by the TUI and agents — with no clipgen code present.
   already has the join discipline; reuse it here).
 - `RenderReport { sequence, revision, output, fps, frame_count, frame_map,
   segments, windows, code }` beside the output or under
-  `.nile/<stem>/renders/`. The frame map maps output time back to
+  `.nile/<project-id>/renders/`. The frame map maps output time back to
   sequence/source — the basis for notes on a delivered file.
 - Jobs are persistent, observable and cancellable, with progress events and
   retained reports; the TUI job list becomes the real queue.
@@ -739,7 +739,7 @@ shared by the TUI and agents — with no clipgen code present.
   render plain PCM, the chunk hash ignores the settings (a fade/normalize
   change reuses them), and the joined programme is shaped and AAC-encoded
   once. Jobs also landed: `nile serve` owns durable
-  `.nile/<stem>/jobs/<id>/` records, snapshotted at submit
+  `.nile/<project-id>/jobs/<id>/` records, snapshotted at submit
   (`job.submit|list|get|cancel|remove` on protocol v5, revision CAS,
   one-at-a-time FIFO, startup recovery, cancel, retained reports, `nile job …`
   and the TUI `:jobs` panel). Landed: `nile job prune --keep N
@@ -762,7 +762,7 @@ shared by the TUI and agents — with no clipgen code present.
   + size/mtime, with offline lookup and atomic raw+meta writes.
   `docs/pitfalls/analysis.md` is the contract.
 - Sidecar landed: `nile analysis analyze` samples through
-  `.nile/<stem>/cache/analysis`, spawns the hidden `nile analysis-analyzer`
+  `.nile/<project-id>/cache/analysis`, spawns the hidden `nile analysis-analyzer`
   over NDJSON, and stages/validates products under `analysis/products/`
   (`a1-…`); the bundled mean-luma analyzer proves the contract.
 - Landed: per-frame times and exact source-frame index requests (at most 96
@@ -872,7 +872,7 @@ renders in `fixtures/`.
   track, and `:filmstrip` is view-only — it keeps the pool (and the asset
   preview) open.
 - Strips are 64×4 RGB sprites sampled across each clip's source span, cached
-  under `.nile/<stem>/cache/filmstrip/` and extracted on a worker. They show
+  under `.nile/<project-id>/cache/filmstrip/` and extracted on a worker. They show
   raw source frames; effects are not baked.
 - Extraction decodes the clip's source span; very long spans can be slow.
   Keyframe-only sampling is a possible later optimization.
@@ -929,9 +929,10 @@ renders in `fixtures/`.
   input and the EDL model assumes complete files).
 - **Audit remediation:** the first batch from the durable ledger
   (`~/.local/state/nile/review/`) — F02.1 state key, F04.1 no-op effects,
-  F06.1 time parse, F12.1 gap anchor, F15.1 planner rate — is fixed and in
-  review; the rest of the ledger stays open, and each fix must re-verify its
-  repro against the current tree.
+  F06.1 time parse, F12.1 gap anchor, F15.1 planner rate, plus the
+  long-name/live-session and extreme-fps follow-ups — is merged. The rest of
+  the ledger stays open; each fix must re-verify its repro against the
+  current tree before it is trusted.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
