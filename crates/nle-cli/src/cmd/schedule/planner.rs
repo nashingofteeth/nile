@@ -234,10 +234,40 @@ pub(super) fn transitions(project: &Project) -> Vec<(Seconds, Seconds)> {
 /// Snap `t` to `fps`'s frame grid, or `None` when that grid position is not
 /// representable. The planner treats `None` as "cannot chunk this project":
 /// silently keeping `t` would put a cut between source frames.
+///
+/// The frame is rounded in exact rational arithmetic, not `f64`: at an
+/// extreme rate the float product loses the fraction and picks a frame whose
+/// `frame / fps` cannot be encoded (`9 s` at `3000000000000000001/3`).
 pub(super) fn snap(fps: Option<&Seconds>, t: Seconds) -> Option<Seconds> {
     let Some(fps) = fps else { return Some(t) };
-    let frame = (secs_f64(&t) * secs_f64(fps)).round() as i64;
+    let num = i128::from(*t.numer()) * i128::from(*fps.numer());
+    let den = i128::from(*t.denom()) * i128::from(*fps.denom());
+    let frame = round_ratio(num, den)?;
     nle_core::frames_to_seconds(frame, *fps)
+}
+
+/// `num / den` rounded to the nearest integer, ties away from zero, or
+/// `None` when the result does not fit `i64`. Both intermediates fit `i128`;
+/// `r >= den - r` makes the half-up test without a doubling overflow.
+fn round_ratio(mut num: i128, mut den: i128) -> Option<i64> {
+    if den == 0 {
+        return None;
+    }
+    if den < 0 {
+        num = num.checked_neg()?;
+        den = den.checked_neg()?;
+    }
+    let whole = num.div_euclid(den);
+    let rest = num.rem_euclid(den);
+    // `rest > half` rounds up; a negative tie keeps the floor (away from
+    // zero), a non-negative tie rounds up.
+    let half = den - rest;
+    let rounded = if rest > half || (num >= 0 && rest == half) {
+        whole.checked_add(1)?
+    } else {
+        whole
+    };
+    i64::try_from(rounded).ok()
 }
 
 pub(super) fn fmt(t: &Seconds) -> String {

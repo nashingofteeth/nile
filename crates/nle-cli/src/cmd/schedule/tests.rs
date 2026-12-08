@@ -104,11 +104,16 @@ fn an_extreme_rate_is_refused_by_the_planner() {
     p.fps = Some(Seconds::new(5_000_000_000_000_000_000, 1));
     assert!(!frame_aligned(&p));
 
-    let fps = Seconds::new(6_000_000_000_000_000_001, 3);
-    // 4.5 s is 9e18 frames; `9e18 / fps` needs a 2.7e19 numerator.
+    let fps = Seconds::new(3_000_000_000_000_000_001, 3);
+    // 9 s lands exactly on 9; the 4.5 s midpoint rounds to a frame whose
+    // `frame / fps` numerator no longer fits `i64`.
+    assert_eq!(
+        snap(Some(&fps), Seconds::from_integer(9)),
+        Some(Seconds::from_integer(9))
+    );
     assert_eq!(snap(Some(&fps), Seconds::new(9, 2)), None);
 
-    // [clip 0..3][transition 3..6][clip 6..8]: the 4.5 s midpoint is the
+    // [clip 0..3][transition 3..6][clip 6..9]: the 4.5 s midpoint is the
     // candidate that used to come back snapped to 4.5 s even though its grid
     // position is unrepresentable. The chunked path must be refused whole.
     let mut p = project();
@@ -123,6 +128,7 @@ fn an_extreme_rate_is_refused_by_the_planner() {
         c.asset_in = Seconds::from_integer(0);
         c.asset_out = Seconds::from_integer(3);
     }
+    assert_eq!(p.timeline.end(), Seconds::from_integer(9));
     assert!(frame_aligned(&p), "the gate passes: 3 s spans are on grid");
     assert_eq!(choose_cuts(&p, 2), None, "the 4.5 s midpoint is off grid");
 }
