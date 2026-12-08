@@ -205,6 +205,52 @@ fn duplicate_segment_ids_refuse_save_and_load() {
 }
 
 #[test]
+fn a_transition_id_colliding_with_a_clip_refuses_load() {
+    // Clips and transitions share one segment-id space (`next_clip_id`), so
+    // a transition id equal to a clip's is the other half of the duplicate
+    // test: the existing case only collides two clips. The transition is
+    // structurally valid, so the duplicate id is the only reason to refuse it.
+    let mut p = sample_project();
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Transition(Transition {
+            id: 1,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: 1,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Black,
+        }));
+    let dir = tempfile::tempdir().unwrap();
+
+    let fresh = dir.path().join("fresh.json");
+    assert!(matches!(
+        p.save(&fresh),
+        Err(ProjectError::SegmentDuplicate(1, 1))
+    ));
+    assert!(!fresh.exists(), "a refused save creates no file");
+
+    // A hand-written file bypasses `save`, so `load` repeats the check. The
+    // message is the guard the CLI's hostile battery pins too.
+    let path = dir.path().join("nile.json");
+    std::fs::write(&path, serde_json::to_string(&p).unwrap()).unwrap();
+    let Err(err) = Project::load(&path) else {
+        panic!("a transition sharing clip #1's id loaded");
+    };
+    assert!(matches!(err, ProjectError::SegmentDuplicate(1, 1)));
+    assert!(
+        err.to_string().contains("segment #1 is duplicated"),
+        "{err}"
+    );
+}
+
+#[test]
 fn an_id_at_the_last_ordinary_value_saves_and_round_trips() {
     let last = u32::MAX - 1;
     let mut p = Project::new();
