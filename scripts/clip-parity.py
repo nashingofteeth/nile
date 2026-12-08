@@ -703,6 +703,7 @@ def main() -> None:
     parser.add_argument("--crop-target")
     parser.add_argument("--overhead-split", action="store_true")
     parser.add_argument("--material-view", action="store_true")
+    parser.add_argument("--camera-decisions")
     parser.add_argument("--dump-plan")
     parser.add_argument("--reference-plan")
     parser.add_argument("--compare-plan")
@@ -856,6 +857,10 @@ def main() -> None:
         plan_args.append("--overhead-split")
     if args.material_view:
         plan_args.append("--material-view")
+    if args.camera_decisions:
+        plan_args.extend(
+            ["--camera-decisions", str(Path(args.camera_decisions).expanduser())]
+        )
     if args.crop_motion:
         plan_args.append("--crop-motion")
     if args.frames:

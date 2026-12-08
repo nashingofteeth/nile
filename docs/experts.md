@@ -316,6 +316,17 @@ picker only when no selection exists or `--no-selection` is passed.
   sample), either from the project's `CAM n` groups or explicit `--cam` rows. The clip expert
   never spawns ffmpeg; this is the image `--judge-sheet` consumes.
 
+- `clipgen plan --camera-decisions FILE` applies a decision file after the judge
+and **before** crop planning, so the crop keys regenerate for the pinned
+camera: `{"windows":[{"from":S,"to":T,"cam":N}]}`. A span is changed only when
+more than half of it overlaps a window. This is the Jev hook: a System One
+decision (`jev-1.14`) can pick the camera for a low-motion face span, and the
+window file carries that choice into the planner. On clip_02, a Jev decision
+that pins CAM 2 over the 753.5–762.5 s confirmation window gave five-sample
+67% camera / 9.2 pt crop / 11-of-13 human beats, against 46% / 13.8 / 6-of-13
+without it. The live Jev route needs a valid OpenCode Go `OPENCODE_API_KEY`;
+the decision file itself is plain JSON.
+
 - `clipgen plan --angles --judge-sheet IMAGE [--judge-sheet IMAGE ...]
   [--judge-cams C1,C2,...] [--per-cam FILE] [--frames FILE]
   [--work-cams C1,C2] [--face-cam N] [--judge-model M] [--judge-bin PATH]

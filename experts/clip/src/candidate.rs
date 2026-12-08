@@ -181,6 +181,8 @@ pub struct SelectOptions {
     pub split_overhead: bool,
     /// Pick the work camera with the largest material area per span.
     pub material_view: bool,
+    /// JSON windows that pin a camera after the judge (Jev decisions).
+    pub camera_decisions: Option<std::path::PathBuf>,
     /// Alternate cameras from the media group when available.
     pub angles: bool,
     /// Longest hold on one camera before a cut.
@@ -229,6 +231,7 @@ impl Default for SelectOptions {
             crop_target: CropTarget::Material,
             split_overhead: false,
             material_view: false,
+            camera_decisions: None,
             angles: false,
             angle_hold: Seconds::from_integer(8),
             angle_fixture: None,

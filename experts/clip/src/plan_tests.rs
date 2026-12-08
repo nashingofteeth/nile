@@ -806,3 +806,40 @@ fn a_window_under_one_sequence_frame_is_refused_at_a_higher_asset_rate() {
     let error = build_plan(&project, short).expect_err("sub-frame window");
     assert!(matches!(error, Error::ShortCandidate), "{error:?}");
 }
+
+#[test]
+fn a_camera_decision_pins_a_span_that_mostly_overlaps() {
+    let cams = BTreeMap::from([(2, (4, "CAM 2.mp4".to_string()))]);
+    let window = CameraWindow {
+        from: 4.0,
+        to: 8.0,
+        cam: 2,
+    };
+    let span = AngleSpan {
+        asset: 1,
+        asset_name: "CAM 1.mp4".into(),
+        start: Seconds::from_integer(3),
+        end: Seconds::from_integer(9),
+    };
+    let out = apply_camera_windows(vec![span], &[window], &cams);
+    assert_eq!(out[0].asset, 4);
+    assert_eq!(out[0].asset_name, "CAM 2.mp4");
+}
+
+#[test]
+fn a_narrow_camera_decision_does_not_swallow_a_span() {
+    let cams = BTreeMap::from([(2, (4, "CAM 2.mp4".to_string()))]);
+    let window = CameraWindow {
+        from: 3.0,
+        to: 6.0,
+        cam: 2,
+    };
+    let span = AngleSpan {
+        asset: 1,
+        asset_name: "CAM 1.mp4".into(),
+        start: Seconds::from_integer(0),
+        end: Seconds::from_integer(10),
+    };
+    let out = apply_camera_windows(vec![span], &[window], &cams);
+    assert_eq!(out[0].asset, 1, "less than half overlaps: keep the judge");
+}

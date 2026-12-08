@@ -4,6 +4,8 @@
 //! and the sequence step is an `IntentSequence`; the kit sends both to nile,
 //! which owns the model writes and the undo batch.
 
+use std::collections::BTreeMap;
+
 use nle_core::{
     Action, Intent, IntentExpectation, IntentScope, IntentSequence, Project, Seconds, secs_f64,
 };
@@ -180,6 +182,94 @@ fn crop_side_and_turns(
     }
 }
 
+/// One camera pin in a decision file, in source seconds.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+struct CameraWindow {
+    from: f64,
+    to: f64,
+    cam: u32,
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+struct CameraDecisions {
+    #[serde(default)]
+    windows: Vec<CameraWindow>,
+}
+
+/// Camera number to (asset id, file name) for the project's video parts.
+fn camera_assets_by_number(project: &Project) -> BTreeMap<u32, (u32, String)> {
+    let mut cams = BTreeMap::new();
+    for media in &project.media {
+        let Some(name) = media.path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if !name.to_ascii_lowercase().ends_with(".mp4") {
+            continue;
+        }
+        if let Some(cam) = crate::candidate::camera_number(name) {
+            cams.insert(cam, (media.id, name.to_string()));
+        }
+    }
+    cams
+}
+
+/// Pin a camera for every span that mostly sits inside a decision window.
+///
+/// A span is changed only when more than half of it overlaps the window, so a
+/// narrow decision does not swallow a neighbouring beat.
+fn apply_camera_windows(
+    mut angles: Vec<crate::angles::AngleSpan>,
+    windows: &[CameraWindow],
+    cams: &BTreeMap<u32, (u32, String)>,
+) -> Vec<crate::angles::AngleSpan> {
+    for span in &mut angles {
+        let start = nle_core::secs_f64(&span.start);
+        let end = nle_core::secs_f64(&span.end);
+        let length = end - start;
+        if length <= 0.0 {
+            continue;
+        }
+        let mut best: Option<(f64, CameraWindow)> = None;
+        for window in windows {
+            let overlap = (end.min(window.to) - start.max(window.from)).max(0.0);
+            if overlap > length / 2.0 && best.is_none_or(|(seen, _)| overlap > seen) {
+                best = Some((overlap, *window));
+            }
+        }
+        if let Some((_, window)) = best
+            && let Some((asset, name)) = cams.get(&window.cam)
+        {
+            span.asset = *asset;
+            span.asset_name = name.clone();
+        }
+    }
+    angles
+}
+
+fn apply_camera_decisions(
+    project: &Project,
+    angles: Vec<crate::angles::AngleSpan>,
+    path: Option<&std::path::Path>,
+) -> Result<Vec<crate::angles::AngleSpan>, Error> {
+    let Some(path) = path else {
+        return Ok(angles);
+    };
+    let bytes = std::fs::read(path).map_err(|error| Error::Io {
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    })?;
+    let decisions: CameraDecisions =
+        serde_json::from_slice(&bytes).map_err(|error| Error::Json {
+            path: path.to_path_buf(),
+            detail: error.to_string(),
+        })?;
+    Ok(apply_camera_windows(
+        angles,
+        &decisions.windows,
+        &camera_assets_by_number(project),
+    ))
+}
+
 /// Read the project and its transcripts, pick a candidate, and build a plan.
 ///
 /// A mined `selections/selection.json` wins over the deterministic picker: it
@@ -234,6 +324,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     } else {
         planned_angles(&project, &candidate, options)?
     };
+    let angles = apply_camera_decisions(&project, angles, options.camera_decisions.as_deref())?;
     let motion_frames = if options.crop_motion && options.frames.is_some() {
         options
             .frames

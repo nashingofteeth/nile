@@ -244,6 +244,9 @@ pub(crate) struct Common {
     /// Pick the work camera with the largest material area per span
     #[arg(long)]
     pub(crate) material_view: bool,
+    /// JSON camera decisions to apply after the judge, before crop planning
+    #[arg(long, value_name = "FILE")]
+    pub(crate) camera_decisions: Option<PathBuf>,
     /// Crop signal: material (worker lock) or motion (centroid)
     #[arg(
         long,
