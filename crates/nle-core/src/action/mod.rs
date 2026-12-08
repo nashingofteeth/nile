@@ -321,48 +321,95 @@ pub enum Action {
     Redo,
 }
 
-impl Action {
-    /// The catalog's slot number. Every variant gets one, and a new
-    /// variant fails to compile here until it has one — which is what lets
-    /// the parity tests prove that *both* other spellings (the `:cmd`
-    /// grammar and the CLI) cover the whole catalog.
-    pub fn slot(&self) -> usize {
-        match self {
-            Action::TrimIn { .. } => 0,
-            Action::TrimOut { .. } => 1,
-            Action::Split { .. } => 2,
-            Action::InsertGap { .. } => 3,
-            Action::Delete { .. } => 4,
-            Action::Yank { .. } => 5,
-            Action::Paste { .. } => 6,
-            Action::SetSpeed { .. } => 7,
-            Action::Extend { .. } => 8,
-            Action::PurgeStumps { .. } => 9,
-            Action::TrackAdd { .. } => 10,
-            Action::TrackMute { .. } => 11,
-            Action::TrackRm { .. } => 12,
-            Action::AssetRm { .. } => 13,
-            Action::Undo => 14,
-            Action::Redo => 15,
-            Action::Transition { .. } => 16,
-            Action::AddEffect { .. } => 17,
-            Action::RemoveEffect { .. } => 18,
-            Action::ClearEffects { .. } => 19,
-            Action::DeleteRange { .. } => 20,
-            Action::YankRange { .. } => 21,
-            Action::PasteRange { .. } => 22,
-            Action::AnnotationAdd { .. } => 23,
-            Action::AnnotationAddAt { .. } => 26,
-            Action::AnnotationRemove { .. } => 24,
-            Action::AnnotationResolve { .. } => 25,
-            Action::CropKey { .. } => 27,
+/// One slot per [`Action`] variant, plus the `Count` sentinel. `#[repr(usize)]`
+/// makes `SLOTS` derive from the enum's length, and the exhaustive
+/// `From<&Action>` below makes a new variant a compile error until it names a
+/// slot — a variant cannot reuse another's number and still compile.
+#[repr(usize)]
+enum Slot {
+    TrimIn = 0,
+    TrimOut = 1,
+    Split = 2,
+    InsertGap = 3,
+    Delete = 4,
+    Yank = 5,
+    Paste = 6,
+    SetSpeed = 7,
+    Extend = 8,
+    PurgeStumps = 9,
+    TrackAdd = 10,
+    TrackMute = 11,
+    TrackRm = 12,
+    AssetRm = 13,
+    Undo = 14,
+    Redo = 15,
+    Transition = 16,
+    AddEffect = 17,
+    RemoveEffect = 18,
+    ClearEffects = 19,
+    DeleteRange = 20,
+    YankRange = 21,
+    PasteRange = 22,
+    AnnotationAdd = 23,
+    AnnotationRemove = 24,
+    AnnotationResolve = 25,
+    AnnotationAddAt = 26,
+    CropKey = 27,
+    /// Sentinel: the number of real slots. Never an action's slot.
+    #[doc(hidden)]
+    Count = 28,
+}
+
+impl From<&Action> for Slot {
+    fn from(action: &Action) -> Self {
+        match action {
+            Action::TrimIn { .. } => Slot::TrimIn,
+            Action::TrimOut { .. } => Slot::TrimOut,
+            Action::Split { .. } => Slot::Split,
+            Action::InsertGap { .. } => Slot::InsertGap,
+            Action::Delete { .. } => Slot::Delete,
+            Action::Yank { .. } => Slot::Yank,
+            Action::Paste { .. } => Slot::Paste,
+            Action::SetSpeed { .. } => Slot::SetSpeed,
+            Action::Extend { .. } => Slot::Extend,
+            Action::PurgeStumps { .. } => Slot::PurgeStumps,
+            Action::TrackAdd { .. } => Slot::TrackAdd,
+            Action::TrackMute { .. } => Slot::TrackMute,
+            Action::TrackRm { .. } => Slot::TrackRm,
+            Action::AssetRm { .. } => Slot::AssetRm,
+            Action::Undo => Slot::Undo,
+            Action::Redo => Slot::Redo,
+            Action::Transition { .. } => Slot::Transition,
+            Action::AddEffect { .. } => Slot::AddEffect,
+            Action::RemoveEffect { .. } => Slot::RemoveEffect,
+            Action::ClearEffects { .. } => Slot::ClearEffects,
+            Action::DeleteRange { .. } => Slot::DeleteRange,
+            Action::YankRange { .. } => Slot::YankRange,
+            Action::PasteRange { .. } => Slot::PasteRange,
+            Action::AnnotationAdd { .. } => Slot::AnnotationAdd,
+            Action::AnnotationRemove { .. } => Slot::AnnotationRemove,
+            Action::AnnotationResolve { .. } => Slot::AnnotationResolve,
+            Action::AnnotationAddAt { .. } => Slot::AnnotationAddAt,
+            Action::CropKey { .. } => Slot::CropKey,
         }
     }
 }
 
+impl Action {
+    /// The catalog's slot number, in `0..SLOTS`. The exhaustive
+    /// `From<&Action> for Slot` is the compile-time tie: a new variant fails
+    /// to build until it names its own slot, and [`SLOTS`] comes from the
+    /// `Slot::Count` sentinel rather than a hand-set number. That is what lets
+    /// the parity tests prove that *both* other spellings (the `:cmd` grammar
+    /// and the CLI) cover the whole catalog.
+    pub fn slot(&self) -> usize {
+        Slot::from(self) as usize
+    }
+}
+
 /// How many slots the catalog has — the coverage tests assert exactly
-/// this many are reachable from each spelling.
-pub const SLOTS: usize = 28;
+/// this many are reachable from each spelling. Derived from `Slot::Count`.
+pub const SLOTS: usize = Slot::Count as usize;
 
 /// One representative action per [`Action::slot`], in slot order. Shared by
 /// the core wire test and the protocol's wire walk, so a new variant cannot be
