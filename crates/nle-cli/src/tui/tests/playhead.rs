@@ -436,6 +436,43 @@ fn an_edit_over_a_gap_keeps_the_playhead() {
     assert_eq!(app.playhead, 4.0, "the playhead stays put");
 }
 
+// A playhead on a clip's first frame after a gap is media, not the gap that
+// ends there. The gap-ending preference anchored it as the gap, so this
+// ripple delete dropped it onto the old gap head (3.0) instead of clip #2's
+// new start (2.0).
+#[test]
+fn a_playhead_on_a_clips_first_frame_after_a_gap_follows_the_media() {
+    let mut app = App::new(asset_project(), temp_project_path("t")); // [C1][gap 3..5][C2]
+    app.playhead = 5.0; // clip #2's first frame
+    let anchor = edit_anchor(&app.project, app.playhead, 0);
+    assert!(
+        matches!(
+            anchor,
+            Some(Anchor::Media(MediaAnchor {
+                id: 2,
+                source,
+                start: 5.0,
+                at: 5.0
+            })) if source == Seconds::from_integer(0)
+        ),
+        "clip #2's first frame is the anchor, not the gap before it: {anchor:?}"
+    );
+    let fake = FakeMpv::new();
+    assert!(run_action(
+        &mut app,
+        &fake,
+        &Action::Delete {
+            track: 0,
+            target: nle_core::Target::Clip(1),
+            ripple: true,
+        }
+    ));
+    assert_eq!(
+        app.playhead, 2.0,
+        "clip #2's new start, not the old gap head"
+    );
+}
+
 // The anchor maps through a speed clip's rate: the media frame is a
 // SOURCE position, and source = timeline × speed.
 #[test]

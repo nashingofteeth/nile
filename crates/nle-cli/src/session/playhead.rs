@@ -57,7 +57,24 @@ fn gap_ending_at(track: &Track, t: Seconds) -> Option<usize> {
 pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor> {
     let track = project.timeline.track(ti)?;
     let t = nle_core::grid_time(project.fps.as_ref(), playhead);
-    let idx = gap_ending_at(track, t).or_else(|| track.index_at(t))?;
+    // Usually `index_at` owns the frame. At a segment boundary the segment
+    // *starting* at `t` wins, with one exception: a transition's far edge
+    // stays the blend, because removing it hands its spans back and lands on
+    // that cut. A clip's first frame after a *gap* is therefore media (a
+    // ripple edit follows its source) instead of the gap that ends there.
+    let idx = match track.index_at(t) {
+        Some(i)
+            if i > 0
+                && track.start_of(i) == t
+                && matches!(track.segments[i - 1], Segment::Transition(_)) =>
+        {
+            i - 1
+        }
+        Some(i) => i,
+        // Only the timeline end has no containing segment; the gap or
+        // transition that ends there is the anchor.
+        None => gap_ending_at(track, t)?,
+    };
     let at = secs_f64(&t);
     match &track.segments[idx] {
         Segment::Clip(c) => Some(Anchor::Media(MediaAnchor {
