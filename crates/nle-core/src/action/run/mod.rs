@@ -336,6 +336,16 @@ pub(super) fn apply(
     from: f64,
 ) -> Result<Outcome, EditError> {
     let desc = batch.desc.clone();
+    // An empty batch is the model's no-op convention (`set_speed_on` builds
+    // one for the current rate): report it as unchanged so the front-end does
+    // not persist/reanchor a project that did not move.
+    if batch.ops.is_empty() {
+        return Ok(Outcome {
+            desc,
+            changed: false,
+            playhead: None,
+        });
+    }
     let at_frame = frame_of(project.fps.as_ref(), from);
     history.apply(project, batch, at_frame)?;
     Ok(Outcome {

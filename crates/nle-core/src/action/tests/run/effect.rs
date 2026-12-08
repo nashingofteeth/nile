@@ -39,6 +39,56 @@ fn add_effect_finds_the_clips_own_track() {
     }
 }
 
+// The effect a clip already holds builds a `before == after` replace. The
+// model drops that op, so re-applying it is a no-op: no dead undo step, no
+// redo cleared and no `manual_edits` bump. The TUI panel guards the gesture;
+// the CLI and the add-another-of-same-kind path reach the model directly.
+#[test]
+fn reapplying_an_identical_effect_records_nothing() {
+    let mut p = fixture();
+    let mut reg = None;
+    let mut h = History::default();
+    let effect = Effect::Eq {
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+    };
+    let add = Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: effect.clone(),
+        index: None,
+    };
+    let out = run_action(&mut p, &mut h, &mut reg, &add, 0.0).unwrap();
+    assert!(out.changed, "{}", out.desc);
+    assert_eq!(h.depth(), 1, "the first add is one undo step");
+    let manual = p.sequence(p.active_id()).unwrap().manual_edits;
+
+    let out = run_action(&mut p, &mut h, &mut reg, &add, 0.0).unwrap();
+    assert!(!out.changed, "{}", out.desc);
+    assert_eq!(h.depth(), 1, "the identical add records nothing");
+    assert_eq!(
+        p.sequence(p.active_id()).unwrap().manual_edits,
+        manual,
+        "the no-op does not bump manual_edits"
+    );
+    let Segment::Clip(c) = &p.timeline.tracks[0].segments[1] else {
+        panic!("expected clip #1");
+    };
+    assert_eq!(c.effects.len(), 1, "the effect did not stack");
+
+    // The explicit-index replace gesture reaches the same model op.
+    let replace = Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect,
+        index: Some(0),
+    };
+    let out = run_action(&mut p, &mut h, &mut reg, &replace, 0.0).unwrap();
+    assert!(!out.changed, "{}", out.desc);
+    assert_eq!(h.depth(), 1, "the identical replace records nothing");
+}
+
 #[test]
 fn a_crop_key_lands_on_the_authored_line_after_a_cut() {
     // Clip #1 sits at timeline 1..4. Its crop origin is 0.5 s (a split moved
