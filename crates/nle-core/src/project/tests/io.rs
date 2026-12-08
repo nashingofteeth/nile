@@ -74,6 +74,11 @@ fn saving_preserves_an_existing_projects_mode() {
     // `init` creates 0600; a user who widened the file expects it to stay
     // wide across an atomic replace (the temp file is 0600).
     p.save(&path).unwrap();
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600,
+        "a new project keeps the temp file's private mode"
+    );
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
 
     p.save(&path).unwrap();
