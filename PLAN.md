@@ -7,9 +7,9 @@ complete; structural pass complete** (module trees, docs lint, line budget,
 per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
 (project v25 / history v28), keyed-crop fit (report v2), the history log,
 derived-sequence regeneration, a TUI sequence switcher, capped hardware-first
-proxies, ATEM switcher-log import, protocol analysis methods, external
-analysis products, `nile frames` evidence and optional crop-keyframe easing
-shipped.** **Expert foundation: manifests/capability
+proxies, windowed playhead-first previews, ATEM switcher-log import, protocol
+analysis methods, external analysis products, `nile frames` evidence and
+optional crop-keyframe easing shipped.** **Expert foundation: manifests/capability
 checks, intents/approval, the expert-kit client, a clip vertical and a
 read-only course review are merged.** Follow-ups merged too: ATEM graphics
 tails, long-mic chunking, invalid-ASR filtering, clip preflight and
@@ -402,7 +402,14 @@ below.)
   filter-graph to drift. A proxy is capped at a **1280-px long edge** (the
   monitor upscales; exports and checks never read proxies), prefers the
   platform hardware encoder with one CPU `ultrafast` retry, and
-  `RENDER_VERSION` 10 abandons older full-res entries.
+  `RENDER_VERSION` 10 abandons older full-res entries. A long proxy-needed
+  segment or composite span renders in **6 s windows**, playhead first, and
+  the monitor loads a ready EDL (ready windows + black gaps) after each
+  window, so playback starts after the first window instead of the whole
+  clip; a paused monitor reloads only the playhead's window. Bare `nile edl`
+  is the same windowed composite (`--track` stays the unwindowed debugging
+  view). `RENDER_VERSION` needs no further bump: each window is an ordinary
+  new clip hash.
 - **Continuous preview audio:** mpv restarts its audio chain when an EDL entry
   switches source files; measured worst-case stalls were ~410 ms at gap/proxy
   edges. When the EDL has a gap or proxy entry, the monitor renders the whole
@@ -913,14 +920,18 @@ renders in `fixtures/`.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).
-- **Windowed, playhead-first proxies (next):** split a long proxy segment or
-  composite span into 4–8 s windows keyed per window, render the playhead's
-  window first, and reload the monitor as more windows complete; a seek into
-  an unready window renders that window with priority. This is the long-clip
-  latency fix after the capped proxy.
-- **Parallel proxy windows (deferred):** once windowing lands, render the
-  independent window files on 2–4 workers; do not use a live pipe/growing
-  file (mpv needs a seekable input and the EDL model assumes complete files).
+- **Windowed preview follow-ups:** seek-triggered re-focus and build
+  cancellation (a seek into an unready window shows black until `Done`); the
+  final Ready and `Done` can both load when the playhead sits in the last
+  window.
+- **Parallel proxy windows (deferred):** render the independent window files
+  on 2–4 workers; do not use a live pipe/growing file (mpv needs a seekable
+  input and the EDL model assumes complete files).
+- **Audit remediation:** the first batch from the durable ledger
+  (`~/.local/state/nile/review/`) — F02.1 state key, F04.1 no-op effects,
+  F06.1 time parse, F12.1 gap anchor, F15.1 planner rate — is fixed and in
+  review; the rest of the ledger stays open, and each fix must re-verify its
+  repro against the current tree.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
