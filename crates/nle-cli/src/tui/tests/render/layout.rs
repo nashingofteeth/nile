@@ -26,25 +26,31 @@ fn track_window_rows_centre_on_the_active_track() {
 }
 
 // The panel is sized so every track fits; the bottom panels are dropped
-// before a track is hidden.
+// before a track is hidden. Six short hint lines at 80 columns need the
+// panel's full six inner rows.
 #[test]
 fn panel_heights_show_every_track_when_they_fit() {
-    let (tl, keys, msg) = panel_heights(3, 0, 0, 24);
+    const HINTS: [&str; 6] = ["x"; 6];
+    let (tl, keys, msg) = panel_heights(3, 0, 0, 80, 24, &HINTS);
     assert!(tl >= 3 + 3, "3 tracks + marker + borders: {tl}");
     assert_eq!((keys, msg), (8, 3), "bottom panels still fit");
     // It grows with the track count instead of windowing.
-    assert!(panel_heights(6, 0, 0, 24).0 > panel_heights(2, 0, 0, 24).0);
+    assert!(panel_heights(6, 0, 0, 80, 24, &HINTS).0 > panel_heights(2, 0, 0, 80, 24, &HINTS).0);
     // Too short: the bottom panels go first.
-    assert_eq!(panel_heights(6, 0, 0, 14).1, 0);
-    assert_eq!(panel_heights(6, 0, 0, 14).2, 0);
+    assert_eq!(panel_heights(6, 0, 0, 80, 14, &HINTS).1, 0);
+    assert_eq!(panel_heights(6, 0, 0, 80, 14, &HINTS).2, 0);
     // An active audio track reserves one more row for its waveform.
     assert_eq!(
-        panel_heights(2, 0, 1, 24).0,
-        panel_heights(2, 0, 0, 24).0 + 1
+        panel_heights(2, 0, 1, 80, 24, &HINTS).0,
+        panel_heights(2, 0, 0, 80, 24, &HINTS).0 + 1
     );
     // Filmstrips reserve two rows per video track.
     assert_eq!(
-        panel_heights(2, 2, 0, 24).0,
-        panel_heights(2, 0, 0, 24).0 + 2
+        panel_heights(2, 2, 0, 80, 24, &HINTS).0,
+        panel_heights(2, 0, 0, 80, 24, &HINTS).0 + 2
     );
+    // A sheet that wraps past six rows drops the keys panel, not the lines.
+    let long_line = "x".repeat(80);
+    let long: [&str; 6] = [long_line.as_str(); 6];
+    assert_eq!(panel_heights(3, 0, 0, 40, 24, &long).1, 0);
 }

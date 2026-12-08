@@ -109,7 +109,7 @@ fn every_mode_hints_fit_the_keys_panel() {
     }
     // At the default 24-row terminal the panel really is six inner rows:
     // if this changes, the ceiling above must follow.
-    let (_, keys_h, _) = panel_heights(3, 0, 0, 24);
+    let (_, keys_h, _) = panel_heights(3, 0, 0, 80, 24, &["x"; 6]);
     assert_eq!(keys_h, 8, "six inner rows for the hint sheet");
 }
 
@@ -146,4 +146,60 @@ fn hints_and_notice_panels_render() {
     let text = render_text(&app);
     assert!(text.contains("media pool"), "{text}");
     assert!(text.contains("enter insert"), "{text}");
+}
+
+// A narrow terminal must show the whole hint sheet or no keys panel at all —
+// never a silently clipped one. `render_hints` wraps at the real inner width,
+// so the height budget has to account for that width. The message panel stays.
+#[test]
+fn narrow_terminals_drop_the_keys_panel_instead_of_clipping_it() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let render_text = |app: &App, width: u16, height: u16| {
+        let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+        term.draw(|f| render(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..height)
+            .map(|y| {
+                (0..width)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let visible = |text: &str, app: &App, label: &str| {
+        assert!(text.contains("message"), "[{label}] message panel: {text}");
+        if !text.contains(" keys ") {
+            return;
+        }
+        // A visible panel must carry every hint's tail; a wrapped line that
+        // overran the reserved rows loses its last words.
+        for hint in hints_for(app) {
+            let tail = hint.rsplit(' ').next().unwrap_or(hint);
+            assert!(
+                text.contains(tail),
+                "[{label}] clipped hint {hint:?} (missing {tail:?}):\n{text}"
+            );
+        }
+    };
+
+    let app = App::new(asset_project(), temp_project_path("narrow"));
+    for (width, height) in [(76u16, 24u16), (60, 30)] {
+        let text = render_text(&app, width, height);
+        visible(&text, &app, &format!("{width}x{height}"));
+        assert!(
+            !text.contains(" keys "),
+            "[{width}x{height}] the sheet does not fit, so the panel must drop:\n{text}"
+        );
+    }
+    // The default 80x24 still fits the whole normal sheet.
+    let text = render_text(&app, 80, 24);
+    assert!(text.contains(" keys "), "80x24 keeps the sheet:\n{text}");
+    for hint in hints_for(&app) {
+        assert!(
+            text.contains(hint),
+            "80x24 is not clipped: {hint:?}\n{text}"
+        );
+    }
 }
