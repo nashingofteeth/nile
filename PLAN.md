@@ -629,7 +629,7 @@ shared by the TUI and agents — with no clipgen code present.
   `action.preview` returns the diff.
 - `nile serve` is the single writer when open; one-shot CLI stays file-based;
   the TUI attaches to the server. Events: `project.changed`,
-  `sequence.changed`, `job.progress`, `annotation.added`, `playhead`.
+  `sequence.changed`, `job.progress`, `job.changed`, `playhead`.
 - **Gate (met):** protocol contract tests with golden JSON; the action
   slot-parity test walks the protocol; the socket lock refuses a second
   server and stale clients get a typed revision conflict.
@@ -891,7 +891,7 @@ renders in `fixtures/`.
   the `nile` bin has no undocumented public surface.
 - `scripts/line-budget.sh` caps new Rust files at 800 code lines (blank and
   `//` comments excluded); after the split burn-down no Rust file is
-  grandfathered, and `AGENTS.md` is ratcheted at 315 total (target 250). CI
+  grandfathered, and `AGENTS.md` is ratcheted at 250 total. CI
   and both check modes run it.
 - `scripts/docs-paths.sh` rejects docs that name a missing repo path
   (`crates/...`, crate-relative modules, globs, fenced examples) against
@@ -899,7 +899,7 @@ renders in `fixtures/`.
   run it, with a temp-fixture `--self-test`.
 - `scripts/check.sh --quick` is the per-slice gate (fmt, shellcheck, clippy,
   rustdoc, tests, headless); the full gate, with release/install/demo, is
-  still required before pushing/merging. The `behaviour` battery is ten
+  still required before pushing/merging. The `behaviour` battery is fourteen
   `behaviour_*` targets so a slice compiles only its part.
 - Fixture media is content-addressed under a shared root
   (`$NILE_FIXTURE_MEDIA_CACHE` → `$XDG_CACHE_HOME/nile/fixtures-media` →

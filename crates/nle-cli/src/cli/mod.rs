@@ -750,7 +750,7 @@ pub(crate) enum Cmd {
         #[arg(short, long, value_name = "FILE")]
         output: PathBuf,
         /// Encode engine: cpu (libx264), vaapi (Intel GPU), qsv (Quick Sync),
-        /// videotoolbox (macOS)
+        /// videotoolbox (macOS), x265 (HEVC), svt-av1 (AV1)
         #[arg(long, value_enum, default_value = "cpu")]
         encoder: EncoderArg,
         /// Stream copy: instant + lossless; starts exactly at --in, end lands
