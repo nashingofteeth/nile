@@ -657,10 +657,10 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
                     continue;
                 }
                 let inside = app.playhead >= range.0 && app.playhead < range.1;
-                // Do not interrupt playback elsewhere: only swap in the window
-                // the playhead just reached. A paused monitor can take any
-                // ready window; Done replaces it with the full build.
-                if !inside && !app.paused {
+                // Only the window the playhead is in may swap the EDL. A
+                // paused monitor still ignores windows elsewhere: loading each
+                // one would restart the file repeatedly (and show black).
+                if !inside {
                     continue;
                 }
                 // Same hand-off rule as `Done`: until the new EDL's own file

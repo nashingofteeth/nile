@@ -1,0 +1,391 @@
+//! The preview worker's Ready/Done policy: the monitor loads the playhead's
+//! window early (and only that window) while the rest of the timeline renders.
+
+use super::super::croc::CrocAct;
+use super::super::jobs::PreviewMsg;
+use super::*;
+use nle_core::Armed;
+use std::time::Instant;
+
+// The worker's progress and completion: the EDL loads at the playhead in
+// force when it lands, and the indicator clears.
+#[test]
+fn poll_preview_loads_the_built_edl() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    app.preview_progress = Some(PreviewProgress::default());
+
+    tx.send(PreviewMsg::Progress {
+        done: 1,
+        total: 2,
+        frac: 0.25,
+    })
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        app.preview_progress,
+        Some(PreviewProgress {
+            done: 1,
+            total: 2,
+            frac: 0.25
+        })
+    );
+    assert!(app.preview.is_some());
+
+    app.playhead = 1.5;
+    tx.send(PreviewMsg::Done(Ok("edl://built".into()))).unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        fake.calls(),
+        vec![Call::Load("edl://built".into(), Some(1.5))]
+    );
+    assert!(app.preview.is_none() && app.preview_progress.is_none());
+}
+
+// A window that finishes while the rest of the span renders may already load
+// the monitor: the playhead is inside it, so playback continues on a complete
+// (if partly black) EDL instead of the old picture.
+#[test]
+fn a_ready_preview_loads_before_the_build_finishes() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    app.playhead = 1.5;
+    app.paused = false;
+    tx.send(PreviewMsg::Ready {
+        build: "edl://focus".into(),
+        range: (1.0, 2.0),
+    })
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        fake.calls(),
+        vec![Call::Load("edl://focus".into(), Some(1.5))]
+    );
+    assert!(app.preview.is_some(), "the build keeps running");
+}
+
+// A window behind/ahead of the playhead must not restart playback: only the
+// playhead's own window swaps the EDL. The final build still lands normally.
+#[test]
+fn a_ready_window_elsewhere_does_not_interrupt_playback() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    app.playhead = 1.5;
+    app.paused = false;
+    tx.send(PreviewMsg::Ready {
+        build: "edl://later".into(),
+        range: (2.0, 3.0),
+    })
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert!(fake.calls().is_empty(), "playback is not interrupted");
+
+    tx.send(PreviewMsg::Done(Ok("edl://full".into()))).unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        fake.calls(),
+        vec![Call::Load("edl://full".into(), Some(1.5))]
+    );
+}
+
+// Paused is not a reason to reload every window: the playhead still gates the
+// swap. A paused monitor loads the focus window once, then the full build.
+#[test]
+fn a_paused_monitor_does_not_reload_every_ready_window() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    app.playhead = 1.5;
+    app.paused = true;
+    for (build, range) in [
+        ("edl://focus", (1.0, 2.0)),
+        ("edl://back", (0.0, 1.0)),
+        ("edl://ahead", (2.0, 3.0)),
+    ] {
+        tx.send(PreviewMsg::Ready {
+            build: build.into(),
+            range,
+        })
+        .unwrap();
+    }
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        fake.calls(),
+        vec![Call::Load("edl://focus".into(), Some(1.5))],
+        "only the playhead's window loads, even while paused"
+    );
+
+    tx.send(PreviewMsg::Done(Ok("edl://full".into()))).unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        fake.calls(),
+        vec![
+            Call::Load("edl://focus".into(), Some(1.5)),
+            Call::Load("edl://full".into(), Some(1.5)),
+        ]
+    );
+}
+
+// A Ready that arrives after a newer edit is stale like a Done: the queued
+// rebuild owns the monitor.
+#[test]
+fn a_stale_ready_preview_is_not_loaded() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    app.playhead = 1.5;
+    app.preview_dirty = true;
+    tx.send(PreviewMsg::Ready {
+        build: "edl://stale".into(),
+        range: (1.0, 2.0),
+    })
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert!(fake.calls().is_empty(), "the stale EDL is not loaded");
+    assert!(app.preview.is_some(), "the queued build still runs");
+}
+
+// The pool owns the monitor; a timeline window must not replace the asset.
+#[test]
+fn a_ready_while_the_pool_owns_the_monitor_is_ignored() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    open_pool_mode(&mut app, 0);
+    app.playhead = 1.5;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    tx.send(PreviewMsg::Ready {
+        build: "edl://timeline".into(),
+        range: (1.0, 2.0),
+    })
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert!(fake.calls().is_empty(), "the pool asset stays");
+}
+
+// Extend mode owns the monitor through its material preview; a timeline
+// window must not replace that picture either.
+#[test]
+fn a_ready_in_extend_mode_is_ignored() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    app.mode = Mode::Extend(ExtendState {
+        track: 0,
+        armed: Armed::Clip { id: 1, head: false },
+        edge_pos: 3.0,
+        ripple: false,
+        lo: 0.0,
+        hi: Some(9.0),
+        mat: None,
+        preview_off: -1.0,
+    });
+    app.playhead = 1.5;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    tx.send(PreviewMsg::Ready {
+        build: "edl://timeline".into(),
+        range: (1.0, 2.0),
+    })
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert!(fake.calls().is_empty(), "the material preview stays");
+}
+
+// A pool/extend hand-off sets `pending_pause`; a Ready load applies it but
+// leaves it for Done, which still owns the final full build.
+#[test]
+fn a_ready_applies_pending_pause_and_done_still_takes_it() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    app.playhead = 1.5;
+    app.paused = false;
+    app.pending_pause = Some(true);
+    tx.send(PreviewMsg::Ready {
+        build: "edl://focus".into(),
+        range: (1.0, 2.0),
+    })
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        fake.calls(),
+        vec![
+            Call::Load("edl://focus".into(), Some(1.5)),
+            Call::SetPause(true),
+        ]
+    );
+    assert_eq!(app.pending_pause, Some(true), "Done still owns the pause");
+
+    tx.send(PreviewMsg::Done(Ok("edl://full".into()))).unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        fake.calls(),
+        vec![
+            Call::Load("edl://focus".into(), Some(1.5)),
+            Call::SetPause(true),
+            Call::Load("edl://full".into(), Some(1.5)),
+            Call::SetPause(true),
+        ]
+    );
+    assert_eq!(app.pending_pause, None);
+}
+
+// A build that finishes after a newer edit is discarded — its EDL is
+// stale — and the queued build starts instead.
+#[test]
+fn an_obsolete_preview_is_not_loaded() {
+    let fake = FakeMpv::new();
+    let mut p = asset_project();
+    p.timeline.tracks[0].segments.remove(1); // C1 | C2: no gap, no proxy
+    let mut app = App::new(p, temp_project_path("preview-stale"));
+    app.preview_enabled = true;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    app.preview_dirty = true;
+    tx.send(PreviewMsg::Done(Ok("edl://old".into()))).unwrap();
+    poll_preview(&mut app, &fake);
+    assert!(fake.calls().is_empty(), "the stale EDL is not loaded");
+    assert!(app.preview.is_some(), "the queued build starts");
+    assert!(!app.preview_dirty);
+}
+
+// A monitor failure must not erase what happened to the timeline: the
+// notice is kept and the reason appended.
+#[test]
+fn a_preview_failure_keeps_the_edit_notice() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    app.set_message("effect on clip #1");
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    tx.send(PreviewMsg::Done(Err("boom".into()))).unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(app.message, "effect on clip #1 — preview failed: boom");
+    assert_eq!(app.croc.act(), CrocAct::Hiss, "a hard failure hisses");
+    assert!(app.preview.is_none());
+}
+
+// Extend mode owns the monitor the same way (over the material preview,
+// whose clock is translated through `preview_off`): a timeline build
+// that finishes mid-session must not replace that picture — and its
+// landing through `sync`'s `t + preview_off` would move the playhead
+// off by the preview origin while playing.
+#[test]
+fn a_preview_finishing_in_extend_mode_does_not_steal_the_monitor() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    app.mode = Mode::Extend(ExtendState {
+        track: 0,
+        armed: Armed::Clip { id: 1, head: false },
+        edge_pos: 3.0,
+        ripple: false,
+        lo: 0.0,
+        hi: Some(9.0),
+        mat: None,
+        preview_off: -1.0,
+    });
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    tx.send(PreviewMsg::Done(Ok("edl://timeline".into())))
+        .unwrap();
+    poll_preview(&mut app, &fake);
+    assert!(fake.calls().is_empty(), "the material preview stays");
+    assert!(app.preview.is_none(), "the build is not queued to restart");
+    assert!(!app.preview_dirty);
+}
+
+// Seeking while the monitor is still showing the pooled file / material
+// preview (mode Normal, EDL not landed) moves the landing: mpv applies
+// the seek to the file being loaded, and the wait must end at the
+// position the user chose, not the one they left.
+#[test]
+fn a_seek_during_a_handoff_moves_the_landing() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    app.loaded = true; // a file is on the monitor (the pooled one)
+    app.pool_on_monitor = true;
+    app.pool_handoff = Some(1.0);
+    app.seek_to(&fake, 2.5);
+    assert_eq!(app.pool_handoff, Some(2.5));
+    assert_eq!(app.playhead, 2.5);
+    assert!(app.pool_on_monitor, "still waiting for the EDL to land");
+
+    // Relative seeks are seeks too: the first post-seek report is the
+    // moved position, so the wait must end there (otherwise a small nudge
+    // snaps back within tolerance, a large one never lands at all).
+    app.pool_handoff = Some(2.5);
+    app.seek_rel(&fake, 1.0);
+    assert_eq!(app.playhead, 3.5);
+    assert_eq!(app.pool_handoff, Some(3.5));
+    app.seek_rel(&fake, -0.5);
+    assert_eq!(app.pool_handoff, Some(3.0));
+}
+
+// A failed rebuild during a monitor hand-off must give the hand-off up:
+// the timeline EDL will never land, and leaving `pool_on_monitor` set
+// would have the playhead ignore mpv for the rest of the session.
+#[test]
+fn a_failed_handoff_gives_the_hand_off_up() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    app.set_message("timeline");
+    app.pool_on_monitor = true;
+    app.pool_handoff = Some(2.0);
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    tx.send(PreviewMsg::Done(Err("ffmpeg: no such file".into())))
+        .unwrap();
+    poll_preview(&mut app, &fake);
+    assert!(!app.pool_on_monitor, "the playhead must follow again");
+    assert_eq!(app.pool_handoff, None);
+    assert_eq!(
+        app.message,
+        "timeline — preview failed: ffmpeg: no such file"
+    );
+    assert_eq!(app.croc.act(), CrocAct::Hiss, "a hard failure hisses");
+}
