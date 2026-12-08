@@ -350,6 +350,14 @@ picker only when no selection exists or `--no-selection` is passed.
   to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
   scored usable camera) it falls back without a model call.
 
+The criterion also holds cross-show: on Berry clip_02 (approved, no human
+feedback) a Claude edit matches the approved meta 24% camera with an identical
+7/7 camera sequence and 6.8 pt crop, while nile matches that edit 71% camera,
+5/7 midpoints and 0.1 pt crop. Time-weighted camera match moves with cut
+instants; the camera sequence and midpoint metrics separate editorial choice
+from timing. `clip-parity.py --compare-plan PLAN` re-scores an existing plan,
+and `camera sequence LCS` reports order agreement without timing.
+
 A span-level `work`/`talk` intent label in the judge prompt was measured and
 removed: moving work-intent speaker spans to the work view left camera flat
 (65%/44%) and dropped the held-out clip_02 human-beat median from 6/13 to

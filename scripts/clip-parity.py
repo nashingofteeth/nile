@@ -382,6 +382,25 @@ def compare(plan: dict, meta: dict, program_name: str, fps: float) -> list[str]:
     plan_cams = [span["cam"] for span in planned]
     notes.append(f"reference cams {reference_cams}")
     notes.append(f"plan cams {plan_cams}")
+    # Camera order, independent of where the cuts land: Berry alternates
+    # cameras every beat, so a small timing offset can dominate camera-time
+    # match even when the editorial camera sequence is identical.
+    def lcs(left: list[int], right: list[int]) -> int:
+        row = [0] * (len(right) + 1)
+        for a in left:
+            previous = 0
+            for index, b in enumerate(right, 1):
+                saved = row[index]
+                row[index] = previous + 1 if a == b else max(row[index], row[index - 1])
+                previous = saved
+        return row[-1]
+
+    longest = lcs(reference_cams, plan_cams)
+    span_count = max(len(reference_cams), len(plan_cams))
+    notes.append(
+        f"camera sequence LCS {longest}/{span_count} "
+        f"({longest / span_count:.0%})"
+    )
 
     total = sum(span["end"] - span["start"] for span in reference)
     matched = 0.0
@@ -686,6 +705,7 @@ def main() -> None:
     parser.add_argument("--material-view", action="store_true")
     parser.add_argument("--dump-plan")
     parser.add_argument("--reference-plan")
+    parser.add_argument("--compare-plan")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -846,7 +866,12 @@ def main() -> None:
         plan_args.extend(["--angle-fixture", str(Path(args.fixture).expanduser())])
     if args.turns:
         plan_args.extend(["--turns", str(Path(args.turns).expanduser())])
-    plan = json.loads(run(plan_args).stdout)
+    if args.compare_plan:
+        plan = json.loads(
+            Path(args.compare_plan).expanduser().read_text(encoding="utf-8")
+        )
+    else:
+        plan = json.loads(run(plan_args).stdout)
     if args.dump_plan:
         Path(args.dump_plan).expanduser().write_text(
             json.dumps(plan, indent=1), encoding="utf-8"
