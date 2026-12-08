@@ -140,6 +140,20 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
     check(&["speed", "1", "200"], "speed 200 --clip 1");
     assert!(seen.iter().all(|&s| s), "uncovered slots: {seen:?}");
 
+    // A negative number is the catalog's own parse, not clap's argument
+    // error: `--time -1` / `--at -1` must reach the same action as `:cmd`.
+    // They reuse the two annotation slots, so they are parity-only.
+    for argv in [
+        &["annotation", "add", "hi", "--asset", "1", "--time", "-1"][..],
+        &["annotation", "add", "hi", "--timeline", "--at", "-1"][..],
+    ] {
+        assert_eq!(
+            clap_action(argv),
+            nle_core::action::parse(&argv.join(" "), &defaults).unwrap(),
+            "{argv:?} and its `:cmd` line disagree"
+        );
+    }
+
     // `:speed --rate` is a deliberate `:cmd` superset of the CLI's
     // positional percentage (the `R` prompt's spelling); it must mean
     // the same action, not a second grammar.
