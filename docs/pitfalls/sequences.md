@@ -130,6 +130,10 @@ by `edl://`, so the monitor proxies it; the proxy hash includes the fit.
   track (tracks are per sequence),
   adopts the target's stored playhead, saves the project, and rebuilds the
   monitor.
+  `S` and bare `:sequence`/`:seq` open a **snapshot** switcher: rows and
+  details are read on open and on `r`, Enter switches through the same
+  `select_sequence`, and `a`/`D`/`R` only prefill the add/derive/regenerate
+  command — the panel never writes by itself.
 - CLI: `nile sequence ls|add|use|derive|preset|regenerate|audio|audio-source`; `--sequence N` on
   `show`, `edl` and `export` reads/renders that timeline without changing the
   stored active one.

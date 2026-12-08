@@ -81,6 +81,11 @@ pub(crate) fn is_intents(app: &App) -> bool {
     matches!(app.mode, Mode::Intents(_))
 }
 
+/// Whether the sequence-switcher panel owns the info area.
+pub(crate) fn is_sequences(app: &App) -> bool {
+    matches!(app.mode, Mode::Sequences(_))
+}
+
 /// Whether the watch/review panel owns the info area.
 pub(crate) fn is_watch(app: &App) -> bool {
     matches!(app.mode, Mode::Watch(_))

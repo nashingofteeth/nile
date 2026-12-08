@@ -1,0 +1,147 @@
+//! The sequence switcher: a snapshot of the project's sequences, one row per
+//! timeline, and the selected row's compact details.
+//!
+//! Opening and `r` rebuild the snapshot from the project; the panel never
+//! holds a `&Sequence`, so the render and input paths cannot disagree about
+//! which sequence is still there. The row text comes from the same formatter
+//! `:sequence ls` uses, so the printed list and the panel cannot drift.
+
+use nle_core::timeline::Segment as TimelineSegment;
+use nle_core::{Sequence, SequenceOrigin};
+
+use super::motion::{fmt_timecode, secs};
+use super::state::{SequenceRow, SequencesState};
+use super::{App, Mode};
+
+/// Snapshot every sequence as a row, preselecting the active one.
+pub(crate) fn open_sequences(app: &mut App) {
+    let rows = rows(app);
+    let active = app.project.active_id();
+    let sel = rows
+        .iter()
+        .position(|row| row.id == active)
+        .unwrap_or_default();
+    let count = rows.len();
+    app.mode = Mode::Sequences(SequencesState { rows, sel });
+    app.set_message(&format!("sequences: {count}"));
+}
+
+/// Re-read the project and keep the cursor, clamped (`r`).
+pub(crate) fn refresh_sequences(app: &mut App) {
+    let rows = rows(app);
+    if let Mode::Sequences(state) = &mut app.mode {
+        state.rows = rows;
+        state.sel = state.sel.min(state.rows.len().saturating_sub(1));
+    }
+}
+
+fn rows(app: &App) -> Vec<SequenceRow> {
+    let active = app.project.active_id();
+    app.project
+        .sequences
+        .iter()
+        .map(|sequence| SequenceRow {
+            id: sequence.id,
+            line: sequence_line(sequence, active),
+            details: sequence_details(sequence),
+        })
+        .collect()
+}
+
+/// The row shared by `:sequence ls` and the switcher panel. `active` is the
+/// project's active id, so the `*` marker stays in one place.
+pub(crate) fn sequence_line(sequence: &Sequence, active: u32) -> String {
+    let mark = if sequence.id == active { "*" } else { " " };
+    let origin = match &sequence.origin {
+        SequenceOrigin::Root => String::new(),
+        SequenceOrigin::Derived { from, .. } => format!(" · from #{from}"),
+    };
+    let edits = if sequence.manual_edits > 0 {
+        format!(" · {} manual edit(s)", sequence.manual_edits)
+    } else {
+        String::new()
+    };
+    let fit = if sequence.fit == nle_core::Fit::Stretch {
+        String::new()
+    } else {
+        format!(" · fit {}", sequence.fit.label())
+    };
+    let sound = if sequence.audio_source == nle_core::AudioSource::Tracks {
+        " · sound tracks".to_string()
+    } else {
+        String::new()
+    };
+    format!(
+        "{mark}#{} {} · {}{origin}{edits}{fit}{sound}",
+        sequence.id,
+        sequence.name,
+        sequence.export_preset.label()
+    )
+}
+
+/// Two compact lines: origin/rate/canvas/sound, then material/duration/edits
+/// and the sequence's stored playhead.
+fn sequence_details(sequence: &Sequence) -> String {
+    let origin = match &sequence.origin {
+        SequenceOrigin::Root => "root".to_string(),
+        SequenceOrigin::Derived { from, .. } => format!("derived from #{from}"),
+    };
+    let fps = sequence
+        .fps
+        .map(|fps| format!("{}/{} fps", fps.numer(), fps.denom()))
+        .unwrap_or_else(|| "no fps".into());
+    let video = sequence
+        .video
+        .as_ref()
+        .map(|video| format!("{}×{}", video.width, video.height))
+        .unwrap_or_else(|| "no size".into());
+    let clips = sequence
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.segments)
+        .filter(|segment| matches!(segment, TimelineSegment::Clip(_)))
+        .count();
+    let duration = fmt_timecode(secs(&sequence.timeline.end()), sequence.fps.as_ref());
+    let playhead = fmt_timecode(secs(&sequence.playhead), sequence.fps.as_ref());
+    format!(
+        "{origin} · {fps} · {video} · audio {}\n{clips} clip(s) · {duration} · {} manual edit(s) · playhead {playhead}",
+        sequence.audio_source.label(),
+        sequence.manual_edits
+    )
+}
+
+/// The selected row, clamped to the snapshot.
+pub(crate) fn sequences_sel(app: &App) -> Option<usize> {
+    match &app.mode {
+        Mode::Sequences(state) => Some(state.sel.min(state.rows.len().saturating_sub(1))),
+        _ => None,
+    }
+}
+
+/// The selected sequence id, if the snapshot has a row.
+pub(crate) fn selected_id(app: &App) -> Option<u32> {
+    let sel = sequences_sel(app)?;
+    match &app.mode {
+        Mode::Sequences(state) => state.rows.get(sel).map(|row| row.id),
+        _ => None,
+    }
+}
+
+pub(crate) fn move_sel(app: &mut App, delta: isize) {
+    let Some(sel) = sequences_sel(app) else {
+        return;
+    };
+    let len = match &app.mode {
+        Mode::Sequences(state) => state.rows.len(),
+        _ => return,
+    };
+    let next = (sel as isize + delta).clamp(0, len.saturating_sub(1) as isize) as usize;
+    set_sel(app, next);
+}
+
+pub(crate) fn set_sel(app: &mut App, sel: usize) {
+    if let Mode::Sequences(state) = &mut app.mode {
+        state.sel = sel.min(state.rows.len().saturating_sub(1));
+    }
+}

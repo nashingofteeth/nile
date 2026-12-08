@@ -29,6 +29,7 @@ mod playhead;
 mod pool;
 mod pool_insert;
 mod render;
+mod sequences_panel;
 mod status;
 mod sync;
 mod transition_form;

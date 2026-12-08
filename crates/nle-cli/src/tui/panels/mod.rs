@@ -13,11 +13,12 @@ use self::info::render_info;
 use self::intent::render_intents;
 use self::jobs::render_jobs;
 use self::pool::render_pool;
+use self::sequences::render_sequences;
 use self::status::render_status;
 use self::timeline::{filmstrip_rows, render_timeline, track_has_audio};
 use self::watch::render_watch;
 use super::{
-    App, Mode, fx_state, is_fx, is_history, is_intents, is_jobs, is_pool, is_watch,
+    App, Mode, fx_state, is_fx, is_history, is_intents, is_jobs, is_pool, is_sequences, is_watch,
     pool_strip_active,
 };
 
@@ -27,6 +28,7 @@ pub(super) mod info;
 pub(super) mod intent;
 pub(super) mod jobs;
 pub(super) mod pool;
+pub(super) mod sequences;
 pub(super) mod status;
 pub(super) mod timeline;
 pub(super) mod watch;
@@ -93,6 +95,8 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         render_history(f, info, app);
     } else if is_intents(app) {
         render_intents(f, info, app);
+    } else if is_sequences(app) {
+        render_sequences(f, info, app);
     } else if is_watch(app) {
         render_watch(f, info, app);
     } else {
@@ -167,7 +171,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
         return vec![
             "type a command · enter run · esc cancel · tab completes paths",
             "edits   :split :trim-in|out :delete :yank :paste :gap :extend :speed",
-            "history :undo :redo · :track add|rm · :sequence use|preset",
+            "history :undo :redo · :track add|rm · :sequence|:seq use|preset",
             "media   :import PATH|DIR · :add FILE · :media ls · :media rm N",
             "more    :show :seek :purge :detect :edl|otio-import :export :jobs :history :intent",
         ];
@@ -247,10 +251,16 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "apply with `nile intent apply ID` (one undoable edit)",
         ];
     }
+    if is_sequences(app) {
+        return vec![
+            "j/k move · enter switch · a add · D derive",
+            "R regenerate · r refresh · q close",
+        ];
+    }
     vec![
         "transport  space · h/l ±1s · H/L ±5s · f/F frame · +=/- zoom · z min/max",
         "motion     j/k cuts · w/b clips · n/N gaps · }/{ markers · Ctrl-b/f pan",
-        "edit       i/o trim · I/O ripple · s/S split · _ gap · dd/D del · yy/p/P",
+        "edit       i/o trim · s split · S sequences · _ gap · dd/D del · yy/p/P",
         "           r speed · X transition · e/E extend · [] side · m pool · v visual",
         "effects    x panel · c/s/e/o add/edit · d/D drop · u undo · Ctrl-r redo",
         "tracks     t/T cycle · <N>t jump · Ctrl-t strips · R reload · : cmd · q quit",

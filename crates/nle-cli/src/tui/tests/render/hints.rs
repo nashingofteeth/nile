@@ -81,6 +81,14 @@ fn every_mode_hints_fit_the_keys_panel() {
             });
             a
         }),
+        ("sequences", {
+            let mut a = App::new(asset_project(), temp_project_path("t"));
+            a.mode = Mode::Sequences(SequencesState {
+                rows: Vec::new(),
+                sel: 0,
+            });
+            a
+        }),
     ];
     for (name, app) in &cases {
         let rows: usize = hints_for(app)

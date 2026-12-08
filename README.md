@@ -113,7 +113,8 @@ stopped. The timeline panel shows one row per track; navigation and edits
 follow the **active track**, while the monitor plays the composite of every
 unmuted track. The keymap is vim-flavored rather
 than a vim clone: motions and pending operators use vim vocabulary, while
-edits keep NLE mnemonics (`i`/`o` are trim in/out; `s`/`S` split).
+edits keep NLE mnemonics (`i`/`o` are trim in/out; `s` splits; `S` opens the
+sequence switcher).
 
 Any length-changing edit on the **first video track** — ripple insert/delete,
 ripple trim, speed, gap insert, extend, transition retime — shifts or removes
@@ -135,7 +136,9 @@ frame rate, output size, playhead, audio post, default export preset and undo
 stack, sharing one media pool. The TUI edits the active sequence; the status
 row names it when there is more than one. `:sequence ls` lists them, `:sequence
 N` switches, and `:sequence add NAME [--width W --height H|--canvas P]
-[--fit F] [--fps RATE] [--preset TIER]` creates one. `:sequence derive --from N
+[--fit F] [--fps RATE] [--preset TIER]` creates one. `S` (or bare `:sequence` /
+`:seq`) opens the snapshot switcher: `j`/`k` move, `enter` switches, and
+`a`/`D`/`R` prefill the add/derive/regenerate command. `:sequence derive --from N
 --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset TIER]`
 (or `nile sequence derive …`) copies a
 sequence snapshot into a new sequence without switching; the copy keeps its
@@ -196,7 +199,8 @@ screen.
 | Key | Action |
 |---|---|
 | `i` / `o` | Trim in/out; uppercase (`I`/`O`) ripples |
-| `s` / `S` | Split at the playhead |
+| `s` | Split at the playhead |
+| `S` | Sequence switcher (also `:seq`) |
 | `v` | Visual segment selection |
 | `_` | Insert a gap (count = frames) |
 | `dd` / `D` | Delete (leave a gap) / delete and ripple |
@@ -310,6 +314,7 @@ The `:` line is the CLI grammar, flag for flag:
 :watch                        # sequence review + note panel
 :track add video|audio        :track mute [N] / :track rm N
 :sequence [ls|N|use N]         :sequence add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]
+:seq                          # same as :sequence; bare opens the switcher panel
 :sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]
 :sequence fit ID FIT
 :sequence regenerate ID [--force]
