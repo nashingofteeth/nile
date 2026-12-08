@@ -352,7 +352,13 @@ picker only when no selection exists or `--no-selection` is passed.
 
 The long-overhead split (`--overhead-split`), the material-view camera pass
 (`--material-view`) and the motion crop target (`--crop-target motion`) are
-opt-in. They were measured on the approved Carnation clip_01 and the held-out
+opt-in. A work-narration keyword guard (re-angle face spans whose words still
+describe the work) was measured and removed: on held-out clip_02 the
+human-flagged-beat median stayed 6/13 with and without it, and crop regressed
+from 9.9 to 13.8 pt. The missed beats are work-object confirmations
+("the cup is going down, it's cupped upward") with no work keyword, and the
+approved edit itself holds the face camera through a similar exchange, so the
+rule needs editorial context rather than a lexicon. They were measured on the approved Carnation clip_01 and the held-out
 clip_02 and none beat the defaults on both clips; the medians are recorded in
 `~/.opencode/plan/nile-standalone-clip.md`. The candidate/scope is pinned by
 `scripts/clip-parity.py`, which reports camera-time match, the camera at each
