@@ -19,6 +19,28 @@ fn save_clamps_a_clip_that_reads_past_its_media() {
 }
 
 #[test]
+fn save_clamps_a_rate_less_sequence() {
+    // No frame rate means no frame grid, but every write path still clamps
+    // clips to their media: `99` s on a 4 s asset must become 4, not be
+    // written past EOF.
+    let mut doc = document();
+    doc.project.fps = None;
+    if let Segment::Clip(c) = &mut doc.project.timeline.video_track_mut().unwrap().segments[0] {
+        c.asset_out = Seconds::from_integer(99);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    let seg = &loaded.timeline.video_track().unwrap().segments[0];
+    assert_eq!(
+        seg.duration(),
+        Seconds::from_integer(4),
+        "a rate-less save clamped the source out-point to the media"
+    );
+}
+
+#[test]
 fn save_clamps_a_playhead_past_the_end() {
     let mut doc = document();
     // A front-end that forgot to write the cursor back can leave it past

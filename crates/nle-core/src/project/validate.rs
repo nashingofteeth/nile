@@ -32,8 +32,12 @@ impl Project {
         if self.sequence(self.active).is_none() {
             return Err(ProjectError::SequenceNotFound(self.active));
         }
+        let mut asset_ids = HashSet::new();
         for asset in &self.media {
             id_has_room("asset", asset.id)?;
+            if !asset_ids.insert(asset.id) {
+                return Err(ProjectError::AssetDuplicate(asset.id));
+            }
         }
         for (i, group) in self.groups.iter().enumerate() {
             id_has_room("group", group.id)?;

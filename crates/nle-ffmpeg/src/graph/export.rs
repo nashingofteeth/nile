@@ -120,13 +120,22 @@ pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan
     let script = NamedTempFile::new()?;
     std::fs::write(script.path(), &graph)?;
 
+    let args = audio_master_args(&plan, script.path(), output);
+    run_ffmpeg_opt(&args, false)?;
+    Ok(plan)
+}
+
+/// The audio-master argv: every `-i` guarded by [`local_path_arg`], the
+/// positional output behind `--`. Split out so the monitor's render (which no
+/// export test exercises when the project has no audio track) is pinned.
+fn audio_master_args(plan: &ExportPlan, script: &Path, output: &Path) -> Vec<String> {
     let mut args: Vec<String> = vec!["-y".into()];
     for path in &plan.inputs {
         args.push("-i".into());
-        args.push(path.display().to_string());
+        args.push(local_path_arg(path));
     }
     args.push("-/filter_complex".into());
-    args.push(script.path().display().to_string());
+    args.push(script.display().to_string());
     args.push("-map".into());
     args.push("[aout]".into());
     args.push("-c:a".into());
@@ -136,8 +145,7 @@ pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan
     args.push("-vn".into());
     args.push("--".into());
     args.push(local_path_arg(output));
-    run_ffmpeg_opt(&args, false)?;
-    Ok(plan)
+    args
 }
 
 /// [`export_quiet`] reporting the output position (seconds) as it renders —
@@ -207,7 +215,7 @@ fn run_export(
     args.extend(device_args(spec.encoder, false));
     for path in &plan.inputs {
         args.push("-i".into());
-        args.push(path.display().to_string());
+        args.push(local_path_arg(path));
     }
     args.push("-/filter_complex".into());
     args.push(script.path().display().to_string());
@@ -274,5 +282,42 @@ pub(super) fn explain_old_ffmpeg(e: FfmpegError) -> FfmpegError {
             }
         }
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan(inputs: &[&str]) -> ExportPlan {
+        ExportPlan {
+            inputs: inputs.iter().map(PathBuf::from).collect(),
+            graph: String::new(),
+            width: 320,
+            height: 240,
+            fps: Seconds::from_integer(30),
+            frames: 60,
+            duration: Seconds::from_integer(2),
+        }
+    }
+
+    #[test]
+    fn the_audio_master_guards_every_input_and_the_output() {
+        // The monitor's continuous audio master is its own `-i` loop; no
+        // export test exercises it when the project has no audio track.
+        let args = audio_master_args(
+            &plan(&["a:b.mp4", "/abs/c:d.mp4"]),
+            Path::new("graph.txt"),
+            Path::new("o:v.m4a"),
+        );
+        let mut inputs = Vec::new();
+        for (i, arg) in args.iter().enumerate() {
+            if arg == "-i" {
+                inputs.push(args[i + 1].clone());
+            }
+        }
+        assert_eq!(inputs, vec!["./a:b.mp4", "/abs/c:d.mp4"]);
+        assert_eq!(args.last().map(String::as_str), Some("./o:v.m4a"));
+        assert_eq!(args[args.len() - 2], "--", "the output stays positional");
     }
 }

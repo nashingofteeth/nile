@@ -24,7 +24,12 @@ pub(crate) enum AnnotationCmd {
         #[arg(long, group = "source")]
         group: Option<u32>,
         /// Source time (seconds or timecode)
-        #[arg(long, value_name = "TIME", required_unless_present = "timeline")]
+        #[arg(
+            long,
+            value_name = "TIME",
+            allow_hyphen_values = true,
+            required_unless_present = "timeline"
+        )]
         time: Option<String>,
         /// Anchor to the timeline clip under --at instead of a source time;
         /// required for --expect/--marker
@@ -34,6 +39,7 @@ pub(crate) enum AnnotationCmd {
         #[arg(
             long,
             value_name = "TIME",
+            allow_hyphen_values = true,
             conflicts_with = "time",
             requires = "timeline"
         )]
@@ -42,6 +48,7 @@ pub(crate) enum AnnotationCmd {
         #[arg(
             long,
             value_name = "TIME",
+            allow_hyphen_values = true,
             conflicts_with = "time",
             requires = "timeline"
         )]

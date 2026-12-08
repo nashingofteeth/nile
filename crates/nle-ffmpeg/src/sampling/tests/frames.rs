@@ -390,6 +390,15 @@ fn frame_args_are_shell_free_and_guard_the_output() {
         args.iter().any(|a| a.as_os_str() == source.as_os_str()),
         "a path with a space stays one argument: {args:?}"
     );
+    // A relative name whose first component has `:` is an ffmpeg protocol
+    // (`a:b.mp4` -> protocol `a`) unless the argv helper prefixes `./`.
+    let colon_args = frame_args(&frame_spec(Path::new("a:b.mp4")));
+    let colon_line = args_line(&colon_args);
+    assert!(colon_line.contains("-i ./a:b.mp4"), "{colon_line}");
+    assert!(
+        !colon_args.iter().any(|a| a.as_os_str() == "a:b.mp4"),
+        "a raw colon path reached -i: {colon_args:?}"
+    );
     assert_eq!(args[args.len() - 2], "--");
     assert_eq!(args.last().map(|a| a.to_str()), Some(Some("-")));
     assert!(
@@ -399,6 +408,18 @@ fn frame_args_are_shell_free_and_guard_the_output() {
         }),
         "never a shell string: {args:?}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn frame_args_preserve_non_utf8_source_bytes() {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    // `local_path_arg` would round-trip through `display()` and replace the
+    // byte; the `_os` helper must keep it.
+    let raw = std::ffi::OsString::from_vec(b"a\xff:b.mp4".to_vec());
+    let args = frame_args(&frame_spec(Path::new(&raw)));
+    let i = args.iter().position(|a| a == "-i").expect("-i present");
+    assert_eq!(args[i + 1].as_os_str().as_bytes(), b"./a\xff:b.mp4");
 }
 
 #[test]

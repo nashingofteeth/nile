@@ -699,14 +699,19 @@ impl Histories {
     /// `Histories::default()` at the call site to start fresh.
     pub fn load(path: &Path) -> Result<Self, std::io::Error> {
         let text = std::fs::read_to_string(path)?;
-        let state: HistoriesState = serde_json::from_str(&text)
+        // Read the version before the body: a pre-v28 sidecar has no
+        // `stacks`, and the refusal must name the version rather than fail
+        // as a missing field.
+        let probe: VersionProbe = serde_json::from_str(&text)
             .map_err(|e| std::io::Error::other(format!("corrupt history file: {e}")))?;
-        if state.version != HISTORY_VERSION {
+        if probe.version != HISTORY_VERSION {
             return Err(std::io::Error::other(format!(
                 "history version {} unsupported (this build reads v{HISTORY_VERSION})",
-                state.version
+                probe.version
             )));
         }
+        let state: HistoriesState = serde_json::from_str(&text)
+            .map_err(|e| std::io::Error::other(format!("corrupt history file: {e}")))?;
         Ok(Self::restore(state))
     }
 
@@ -790,4 +795,11 @@ pub struct HistoriesState {
     pub version: u32,
     /// One stack pair per sequence id.
     pub stacks: BTreeMap<u32, HistoryState>,
+}
+
+/// Only the version, so a pre-v28 sidecar (with no `stacks`) is refused by
+/// version instead of failing as a missing field.
+#[derive(serde::Deserialize)]
+struct VersionProbe {
+    version: u32,
 }

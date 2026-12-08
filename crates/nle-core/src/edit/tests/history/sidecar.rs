@@ -132,6 +132,19 @@ fn a_v16_sidecar_is_rejected_not_misread() {
 }
 
 #[test]
+fn a_pre_v28_sidecar_is_rejected_by_version_not_shape() {
+    // `stacks` is the v28 shape; a v27 sidecar has none. If serde parses the
+    // body first the error is "missing field `stacks`" and the version gate
+    // never runs.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.json");
+    std::fs::write(&path, "{\"version\": 27, \"done\": [], \"undone\": []}").unwrap();
+    let err = Histories::load(&path).unwrap_err().to_string();
+    assert!(err.contains("history version 27"), "{err}");
+    assert!(!err.contains("missing field"), "{err}");
+}
+
+#[test]
 fn a_group_round_trips_through_the_sidecar() {
     let mut p = fixture();
     let before = p.clone();

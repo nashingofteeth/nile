@@ -473,6 +473,43 @@ fn analysis_detect_feeds_a_subject_in_frame_check() {
 }
 
 #[test]
+fn frames_reads_a_relative_colon_asset() {
+    let s = Sandbox::new();
+    s.base(); // red is asset #1
+    fs::copy(s.file("red.mp4"), s.file("a:b.mp4")).expect("copy to a colon name");
+    let project_path = s.file(P);
+    let mut project = nle_core::Project::load(&project_path).expect("load the base");
+    project
+        .media
+        .iter_mut()
+        .find(|asset| asset.id == 1)
+        .expect("red is asset #1")
+        .path = std::path::PathBuf::from("a:b.mp4");
+    project.save(&project_path).expect("save the colon asset");
+
+    let out = s.file("colon-stills");
+    let manifest = s.ok(&[
+        "frames",
+        "--asset",
+        "1",
+        "--duration",
+        "1",
+        "--fps",
+        "5",
+        "--width",
+        "8",
+        "--height",
+        "6",
+        "--out",
+        out.to_str().expect("a UTF-8 temp path"),
+    ]);
+    assert!(
+        std::path::PathBuf::from(manifest.trim()).is_file(),
+        "the colon asset sampled: {manifest}"
+    );
+}
+
+#[test]
 fn frames_writes_ppm_stills_and_a_manifest_and_reuses_the_cache() {
     let s = Sandbox::new();
     s.base(); // red 0–2, green 2–4, blue 4–6; red's asset is #1

@@ -5,6 +5,7 @@
 //! protocol is required.
 
 use std::collections::hash_map::DefaultHasher;
+use std::ffi::OsString;
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 use nle_core::{Asset, secs_f64};
+use nle_ffmpeg::local_path_arg_os;
 
 pub const THUMB_WIDTH: u32 = 96;
 pub const THUMB_HEIGHT: u32 = 54;
@@ -56,6 +58,34 @@ pub fn cache_dir(project_path: &Path) -> PathBuf {
     nle_core::state::cache_dir(project_path).join("thumbs")
 }
 
+/// The extraction argv. `-i` goes through the local-path helper so a relative
+/// colon name stays a file; `OsString` keeps non-UTF-8 bytes.
+fn extract_args(asset: &Asset, mid: f64) -> Vec<OsString> {
+    let filter = format!(
+        "scale={THUMB_WIDTH}:{THUMB_HEIGHT}:force_original_aspect_ratio=decrease,\
+         pad={THUMB_WIDTH}:{THUMB_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black"
+    );
+    vec![
+        "-nostdin".into(),
+        "-v".into(),
+        "error".into(),
+        "-ss".into(),
+        format!("{mid:.3}").into(),
+        "-i".into(),
+        local_path_arg_os(&asset.path),
+        "-frames:v".into(),
+        "1".into(),
+        "-an".into(),
+        "-vf".into(),
+        filter.into(),
+        "-f".into(),
+        "rawvideo".into(),
+        "-pix_fmt".into(),
+        "rgb24".into(),
+        "-".into(),
+    ]
+}
+
 /// Load this asset's thumbnail, extracting it if the cache is cold.
 pub fn load(project_path: &Path, asset: &Asset) -> Result<Thumbnail, ThumbError> {
     if !asset.probe.has_video() {
@@ -72,25 +102,8 @@ pub fn load(project_path: &Path, asset: &Asset) -> Result<Thumbnail, ThumbError>
     }
 
     let mid = asset.duration().map(|d| secs_f64(&d) / 2.0).unwrap_or(0.0);
-    let filter = format!(
-        "scale={THUMB_WIDTH}:{THUMB_HEIGHT}:force_original_aspect_ratio=decrease,\
-         pad={THUMB_WIDTH}:{THUMB_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black"
-    );
     let out = Command::new("ffmpeg")
-        .args(["-nostdin", "-v", "error", "-ss", &format!("{mid:.3}"), "-i"])
-        .arg(&asset.path)
-        .args([
-            "-frames:v",
-            "1",
-            "-an",
-            "-vf",
-            &filter,
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-",
-        ])
+        .args(extract_args(asset, mid))
         .output()?;
     if !out.status.success() {
         return Err(ThumbError::Ffmpeg(
@@ -143,6 +156,18 @@ mod tests {
     use super::*;
     use nle_core::media::{RawFormat, RawProbe, RawStream};
     use std::process::Command;
+
+    #[test]
+    fn the_input_guards_a_relative_colon_path() {
+        let asset = Asset {
+            id: 1,
+            path: PathBuf::from("a:b.mp4"),
+            probe: RawProbe::default(),
+        };
+        let args = extract_args(&asset, 0.0);
+        let i = args.iter().position(|a| a == "-i").expect("-i present");
+        assert_eq!(args[i + 1], OsString::from("./a:b.mp4"));
+    }
 
     #[test]
     fn thumbnails_are_extracted_and_cached() {

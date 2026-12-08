@@ -5,6 +5,7 @@
 //! Rendering uses the cached array and never spawns ffmpeg.
 
 use std::collections::hash_map::DefaultHasher;
+use std::ffi::OsString;
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use nle_core::Asset;
+use nle_ffmpeg::local_path_arg_os;
 
 #[derive(Debug, Error)]
 pub enum WaveError {
@@ -44,6 +46,31 @@ pub fn cache_dir(project_path: &Path) -> PathBuf {
     nle_core::state::cache_dir(project_path).join("wave")
 }
 
+/// The decode argv. `-i` goes through the local-path helper so a relative
+/// colon name (`a:b.mp4`) stays a file; `OsString` keeps non-UTF-8 bytes.
+fn decode_args(asset: &Asset) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![
+        "-nostdin".into(),
+        "-v".into(),
+        "error".into(),
+        "-i".into(),
+        local_path_arg_os(&asset.path),
+    ];
+    args.extend([
+        "-map".into(),
+        "0:a:0".into(),
+        "-vn".into(),
+        "-ac".into(),
+        "1".into(),
+        "-ar".into(),
+        SAMPLE_RATE.to_string().into(),
+        "-f".into(),
+        "s16le".into(),
+        "-".into(),
+    ]);
+    args
+}
+
 /// Load this asset's waveform, decoding it if the cache is cold.
 pub fn load(project_path: &Path, asset: &Asset) -> Result<Waveform, WaveError> {
     if !asset.probe.has_audio() {
@@ -60,22 +87,7 @@ pub fn load(project_path: &Path, asset: &Asset) -> Result<Waveform, WaveError> {
         return Ok(cached);
     }
 
-    let out = Command::new("ffmpeg")
-        .args(["-nostdin", "-v", "error", "-i"])
-        .arg(&asset.path)
-        .args([
-            "-map",
-            "0:a:0",
-            "-vn",
-            "-ac",
-            "1",
-            "-ar",
-            &SAMPLE_RATE.to_string(),
-            "-f",
-            "s16le",
-            "-",
-        ])
-        .output()?;
+    let out = Command::new("ffmpeg").args(decode_args(asset)).output()?;
     if !out.status.success() {
         return Err(WaveError::Ffmpeg(
             String::from_utf8_lossy(&out.stderr).trim().to_string(),
@@ -200,6 +212,15 @@ mod tests {
         assert!((w.duration - 8.0 / 8000.0).abs() < 1e-9, "{}", w.duration);
         assert!((w.peaks[0] - 0.5).abs() < 1e-6);
         assert!((w.peaks[1] - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_input_guards_a_relative_colon_path() {
+        let mut asset = asset();
+        asset.path = PathBuf::from("a:b.mp4");
+        let args = decode_args(&asset);
+        let i = args.iter().position(|a| a == "-i").expect("-i present");
+        assert_eq!(args[i + 1], OsString::from("./a:b.mp4"));
     }
 
     #[test]

@@ -14,6 +14,8 @@ use std::process::Command;
 use nle_core::time::{Seconds, format_seconds};
 use thiserror::Error;
 
+use crate::paths::local_path_arg;
+
 /// Why a detection pass could not produce a [`Detection`].
 #[derive(Debug, Error)]
 pub enum DetectError {
@@ -82,7 +84,7 @@ pub fn build_args(path: &Path, opts: &DetectOptions) -> Vec<String> {
         "-v".into(),
         "info".into(),
         "-i".into(),
-        path.display().to_string(),
+        local_path_arg(path),
         "-an".into(),
         "-vf".into(),
         filter,
@@ -205,5 +207,15 @@ mod tests {
         assert!(vf.contains("blackdetect=d=0.2:pix_th=0.08"));
         assert!(vf.contains("select='gt(scene,0.35)'"));
         assert!(vf.contains("showinfo"));
+    }
+
+    #[test]
+    fn build_args_routes_the_input_through_local_path_arg() {
+        // `--` only stops option parsing; ffmpeg's URL parser still reads
+        // `a:b.mp4` as protocol `a`. `build_args` must prefix `./`.
+        let args = build_args(Path::new("a:b.mp4"), &DetectOptions::default());
+        let i = args.iter().position(|a| a == "-i").expect("-i present");
+        assert_eq!(args[i + 1], "./a:b.mp4", "{args:?}");
+        assert!(!args.iter().any(|a| a == "a:b.mp4"), "{args:?}");
     }
 }

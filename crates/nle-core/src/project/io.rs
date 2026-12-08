@@ -11,6 +11,13 @@ use tempfile::NamedTempFile;
 
 use super::{PROJECT_VERSION, Project, ProjectError};
 
+/// Only the version, so a newer body's unknown fields/variants never reach
+/// serde before the gate.
+#[derive(serde::Deserialize)]
+struct VersionProbe {
+    version: u32,
+}
+
 impl Project {
     /// Read and validate a project file.
     ///
@@ -25,10 +32,14 @@ impl Project {
             }
             Err(e) => return Err(e.into()),
         };
-        let project: Project = serde_json::from_str(&text)?;
-        if project.version != PROJECT_VERSION {
-            return Err(ProjectError::Version(project.version));
+        // Read the version before the body: a newer file may add an enum
+        // variant this build cannot parse, and the refusal must name the
+        // version rather than report an unknown-variant schema error.
+        let probe: VersionProbe = serde_json::from_str(&text)?;
+        if probe.version != PROJECT_VERSION {
+            return Err(ProjectError::Version(probe.version));
         }
+        let project: Project = serde_json::from_str(&text)?;
         project.validate()?;
         Ok(project)
     }
