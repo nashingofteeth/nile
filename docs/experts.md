@@ -449,6 +449,20 @@ removed: moving work-intent speaker spans to the work view left camera flat
 (65%/44%) and dropped the held-out clip_02 human-beat median from 6/13 to
 5/13, so it is not part of the default prompt.
 
+**Where Jev fits.** Jev is a System One decision model: atomic, text-grounded
+judgments with calibrated probabilities; code holds the decision logic. It is
+not a planner and cannot judge what a camera shows from words alone. Suitable
+pipeline judgments are therefore the text ones: routing feedback notes to
+angle/crop/word actions, sentence-completeness and on-topic-end predicates for
+candidate clips, preview/tease detection, technique labels, near-duplicate
+questions, and "does moment B resolve the setup in moment A?" for composites.
+Not suitable: which camera shows the action (needs the image), which cut is
+better (editorial), or generating spans. Measured: routing 59 human feedback
+notes to angle/crop/other is 50/59 (85%) in 0.21 s; the misses are mostly
+ambiguous category labels, not routing failures. This is a genuine Jev task —
+unlike the camera and cut-preference questions, which collapsed to the CAM 2
+base rate and 2/6 reference agreement.
+
 **Acceptance is inter-editor agreement, not equality to one approved cut.**
 A one-off Claude edit of each Carnation clip, produced through the same planner
 and compared with `--reference-plan`, agrees with the approved meta at 46%
