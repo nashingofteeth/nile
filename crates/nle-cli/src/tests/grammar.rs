@@ -140,12 +140,23 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
     check(&["speed", "1", "200"], "speed 200 --clip 1");
     assert!(seen.iter().all(|&s| s), "uncovered slots: {seen:?}");
 
-    // A negative number is the catalog's own parse, not clap's argument
-    // error: `--time -1` / `--at -1` must reach the same action as `:cmd`.
-    // They reuse the two annotation slots, so they are parity-only.
+    // A negative number or timecode is the catalog's own parse, not clap's
+    // argument error: `--time -1:00` / `--at -1:00` / `--to -1:00` must
+    // reach the same action as `:cmd`. They reuse the two annotation slots,
+    // so they are parity-only.
     for argv in [
-        &["annotation", "add", "hi", "--asset", "1", "--time", "-1"][..],
-        &["annotation", "add", "hi", "--timeline", "--at", "-1"][..],
+        &["annotation", "add", "hi", "--asset", "1", "--time", "-1:00"][..],
+        &["annotation", "add", "hi", "--timeline", "--at", "-1:00"][..],
+        &[
+            "annotation",
+            "add",
+            "hi",
+            "--timeline",
+            "--at",
+            "1",
+            "--to",
+            "-1:00",
+        ][..],
     ] {
         assert_eq!(
             clap_action(argv),

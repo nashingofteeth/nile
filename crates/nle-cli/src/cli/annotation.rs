@@ -27,7 +27,7 @@ pub(crate) enum AnnotationCmd {
         #[arg(
             long,
             value_name = "TIME",
-            allow_negative_numbers = true,
+            allow_hyphen_values = true,
             required_unless_present = "timeline"
         )]
         time: Option<String>,
@@ -39,7 +39,7 @@ pub(crate) enum AnnotationCmd {
         #[arg(
             long,
             value_name = "TIME",
-            allow_negative_numbers = true,
+            allow_hyphen_values = true,
             conflicts_with = "time",
             requires = "timeline"
         )]
@@ -48,7 +48,7 @@ pub(crate) enum AnnotationCmd {
         #[arg(
             long,
             value_name = "TIME",
-            allow_negative_numbers = true,
+            allow_hyphen_values = true,
             conflicts_with = "time",
             requires = "timeline"
         )]
