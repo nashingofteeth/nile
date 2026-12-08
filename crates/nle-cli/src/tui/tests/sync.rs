@@ -731,6 +731,63 @@ fn poll_preview_loads_the_built_edl() {
     assert!(app.preview.is_none() && app.preview_progress.is_none());
 }
 
+// A window that finishes while the rest of the span renders may already load
+// the monitor: the playhead is inside it, so playback continues on a complete
+// (if partly black) EDL instead of the old picture.
+#[test]
+fn a_ready_preview_loads_before_the_build_finishes() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    app.playhead = 1.5;
+    app.paused = false;
+    tx.send(PreviewMsg::Ready {
+        build: "edl://focus".into(),
+        range: (1.0, 2.0),
+    })
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        fake.calls(),
+        vec![Call::Load("edl://focus".into(), Some(1.5))]
+    );
+    assert!(app.preview.is_some(), "the build keeps running");
+}
+
+// A window behind/ahead of the playhead must not restart playback: only the
+// playhead's own window (or a paused monitor) swaps the EDL. The final build
+// still lands normally.
+#[test]
+fn a_ready_window_elsewhere_does_not_interrupt_playback() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: Instant::now(),
+    });
+    app.playhead = 1.5;
+    app.paused = false;
+    tx.send(PreviewMsg::Ready {
+        build: "edl://later".into(),
+        range: (2.0, 3.0),
+    })
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert!(fake.calls().is_empty(), "playback is not interrupted");
+
+    tx.send(PreviewMsg::Done(Ok("edl://full".into()))).unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        fake.calls(),
+        vec![Call::Load("edl://full".into(), Some(1.5))]
+    );
+}
+
 // A build that finishes after a newer edit is discarded — its EDL is
 // stale — and the queued build starts instead.
 #[test]

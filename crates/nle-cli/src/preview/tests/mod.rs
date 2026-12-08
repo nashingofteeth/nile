@@ -13,6 +13,7 @@ mod black;
 mod composite;
 mod edl;
 mod extend;
+mod windows;
 
 fn seg_clip(id: u32, ain: i64, aout: i64) -> TimelineSegment {
     TimelineSegment::Clip(TimelineClip {

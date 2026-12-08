@@ -305,6 +305,29 @@ fn a_retimed_clip_previews_from_a_proxy() {
     );
 }
 
+/// A long proxy render is cut into windows: a 7 s effect clip is two cached
+/// entries, [0,6) and [6,7). The monitor can load the first before the tail
+/// renders, and `nile edl` names exactly the same two files.
+#[test]
+fn a_long_proxy_clip_previews_in_windows() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["add", "seven.mp4", "--in", "0", "--out", "7"]);
+    s.ok(&["effect", "eq", "--clip", "1"]);
+    let edl = s.edl();
+    let proxies: Vec<_> = edl_paths(&edl)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains("/proxy/"))
+        .collect();
+    assert_eq!(
+        proxies.len(),
+        2,
+        "a 7 s proxy clip is two windows, not one render:\n{edl}"
+    );
+    s.assert_dur(&proxies[0].display().to_string(), 6.0, "the first window");
+    s.assert_dur(&proxies[1].display().to_string(), 1.0, "the tail window");
+}
+
 /// A proxy is for the small monitor window, not the deliverable: a 1920×1080
 /// sequence renders its proxy at 1280×720, yet the monitor still plays it
 /// (the export/check paths never read the proxy at all).
