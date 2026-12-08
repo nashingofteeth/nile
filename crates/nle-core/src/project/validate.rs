@@ -32,8 +32,11 @@ impl Project {
         if self.sequence(self.active).is_none() {
             return Err(ProjectError::SequenceNotFound(self.active));
         }
-        for asset in &self.media {
+        for (i, asset) in self.media.iter().enumerate() {
             id_has_room("asset", asset.id)?;
+            if self.media[..i].iter().any(|other| other.id == asset.id) {
+                return Err(ProjectError::AssetDuplicate(asset.id));
+            }
         }
         for (i, group) in self.groups.iter().enumerate() {
             id_has_room("group", group.id)?;

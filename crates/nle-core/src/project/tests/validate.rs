@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn duplicate_asset_ids_are_refused() {
+    // The pool is addressed by id (`next_asset_id`, `remove_asset`), so two
+    // assets sharing one id make `--asset` ambiguous. `validate` must refuse
+    // both a save and a hand-edited load.
+    let mut p = sample_project();
+    p.media.push(p.media[0].clone());
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::AssetDuplicate(id)) if id == 1
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    std::fs::write(&path, serde_json::to_string(&p).unwrap()).unwrap();
+    assert!(matches!(
+        Project::load(&path),
+        Err(ProjectError::AssetDuplicate(1))
+    ));
+}
+
+#[test]
 fn validate_rejects_missing_asset_refs() {
     let mut p = sample_project();
     if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {

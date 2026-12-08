@@ -99,6 +99,9 @@ pub enum ProjectError {
     /// No asset with that id in the pool.
     #[error("asset #{0} not found")]
     AssetNotFound(u32),
+    /// Two assets share an id in the pool.
+    #[error("asset #{0} is duplicated")]
+    AssetDuplicate(u32),
     /// Clips (or transitions) still reference the asset.
     #[error("asset #{0} is used by clip(s) {1:?} — remove them first")]
     AssetInUse(u32, Vec<u32>),
