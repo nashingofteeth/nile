@@ -64,6 +64,16 @@ output_has() { # output_has PATTERN CMD...
   [[ "$out" == *"$pat"* ]]
 }
 
+# Like `output_has`, but only the first line: `show`'s summary. Captured in
+# the shell for the same SIGPIPE reason.
+summary_has() { # summary_has PATTERN CMD...
+  local pat=$1 out
+  shift
+  out=$("$@" 2>&1 || true)
+  out=${out%%$'\n'*}
+  [[ "$out" == *"$pat"* ]]
+}
+
 if [ ! -f .demo-media ] || [ "$(cat .demo-media)" != "$MEDIA_VERSION" ]; then
   rm -f red.mp4 blue.mp4 green.mp4 sky.mp4 sea.mp4 sun.mp4
 fi
@@ -215,7 +225,7 @@ if greyish "$grey_px"; then
 else
   echo "  ✗ eq not applied (${grey_px})"; exit 1
 fi
-if $N --project nile.json show | head -1 | grep -q '18 s'; then
+if summary_has '18 s' "$N" --project nile.json show; then
   echo "  ✓ transition shortening + 2× speed: 18 s timeline"
 else
   echo "  ✗ unexpected demo length:"; $N --project nile.json show | head -1; exit 1
@@ -229,8 +239,8 @@ fi
 # Retime the existing blend in place: 15 frames gives the neighbours 0.5 s
 # back, so the timeline grows from 18 s to 18.5 s.
 $N --project nile.json transition --at 2 --frames 15 >/dev/null
-if $N --project nile.json show | head -1 | grep -q '· 18.5 s ·' \
-  && $N --project nile.json show | grep -q '(15f)'; then
+if summary_has '· 18.5 s ·' "$N" --project nile.json show \
+  && output_has '(15f)' "$N" --project nile.json show; then
   echo "  ✓ transition retimed to 15f (timeline 18.5 s)"
 else
   echo "  ✗ transition retime wrong:"; $N --project nile.json show | head -4; exit 1
@@ -261,7 +271,7 @@ printf 'not media' > junk.mp4
 rm -f checks/edl-junk.json edl-junk.history.json
 out=$($N --project checks/edl-junk.json import-edl checks/demo.edl --media . --force 2>&1)
 rm -f junk.mp4
-if printf '%s' "$out" | grep -q "skipping ./junk.mp4" && printf '%s' "$out" | grep -q "✓"; then
+if [[ "$out" == *"skipping ./junk.mp4"* && "$out" == *"✓"* ]]; then
   echo "  ✓ an unreadable file in --media is skipped, not fatal"
 else
   echo "  ✗ a bad file in --media sank the import"; exit 1
@@ -406,7 +416,7 @@ $N --project checks/range.json add blue.mp4 --at 2 --in 0 --out 2 >/dev/null
 $N --project checks/range.json yank --from-seg 0 --to-seg 0
 $N --project checks/range.json paste --range --at 4
 $N --project checks/range.json delete --from-seg 0 --to-seg 0
-if $N --project checks/range.json show | head -1 | grep -q '4 s'; then
+if summary_has '4 s' "$N" --project checks/range.json show; then
   echo "  ✓ yank/paste/delete range flags leave a 4 s timeline"
 else
   echo "  ✗ range actions wrong:"; $N --project checks/range.json show | head -4; exit 1
@@ -419,7 +429,7 @@ $N --project checks/range.json add red.mp4 --in 0 --out 2 >/dev/null
 $N --project checks/range.json add blue.mp4 --at 2 --in 0 --out 2 >/dev/null
 $N --project checks/range.json transition --at 2 --frames 15 >/dev/null
 $N --project checks/range.json delete --from-seg 0 --to-seg 1 >/dev/null
-if $N --project checks/range.json show | head -1 | grep -q '2 s'; then
+if summary_has '2 s' "$N" --project checks/range.json show; then
   echo "  ✓ range delete through a transition restores the blue head"
 else
   echo "  ✗ transition range delete wrong:"; $N --project checks/range.json show | head -4; exit 1
@@ -433,7 +443,7 @@ $N --project checks/range.json add red.mp4 --in 0 --out 2 >/dev/null
 $N --project checks/range.json add blue.mp4 --at 2 --in 0 --out 2 >/dev/null
 $N --project checks/range.json transition --at 2 --frames 15 >/dev/null
 $N --project checks/range.json delete --clip 1 >/dev/null
-if $N --project checks/range.json show | head -1 | grep -q '3.5 s'; then
+if summary_has '3.5 s' "$N" --project checks/range.json show; then
   echo "  ✓ dd beside a transition removes the blend and restores blue"
 else
   echo "  ✗ transition side delete wrong:"; $N --project checks/range.json show | head -4; exit 1
