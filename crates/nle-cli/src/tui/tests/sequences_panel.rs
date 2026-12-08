@@ -7,6 +7,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
 use super::super::keys::handle_key;
+use super::super::panels::render;
 use super::super::panels::sequences::render_sequences;
 use super::super::sequences::{open_sequences, set_sel};
 use super::*;
@@ -58,6 +59,19 @@ fn stored_sel(app: &App) -> usize {
         Mode::Sequences(state) => state.sel,
         other => panic!("not in the sequence switcher: {other:?}"),
     }
+}
+
+/// Type a whole `:cmd` through the real key path, ending with Enter.
+fn type_command(app: &mut App, player: &FakeMpv, line: &str) {
+    handle_key(app, player, key(':'));
+    for c in line.chars() {
+        handle_key(app, player, key(c));
+    }
+    handle_key(
+        app,
+        player,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
 }
 
 #[test]
@@ -262,4 +276,62 @@ fn seq_opens_the_panel_and_sequence_ls_still_prints() {
         listed.contains("#2 Vertical · preview · from #1 · fit contain · sound tracks"),
         "{listed}"
     );
+}
+
+// The `:cmd` line keeps the panel after Enter. Driving the real `handle_key`
+// path covers the `Mode::Sequences` arm in `command_key`'s guard, not just
+// the dispatcher `run_command` bypasses.
+#[test]
+fn typed_bare_seq_and_sequence_keep_the_panel_and_its_notice() {
+    let mut app = sequences_app();
+    let player = FakeMpv::new();
+
+    type_command(&mut app, &player, "seq");
+    assert!(
+        matches!(app.mode, Mode::Sequences(_)),
+        "seq left {:?}",
+        app.mode
+    );
+    assert_eq!(app.message, "sequences: 2");
+
+    handle_key(&mut app, &player, key('q'));
+    type_command(&mut app, &player, "sequence");
+    assert!(
+        matches!(app.mode, Mode::Sequences(_)),
+        "bare sequence left {:?}",
+        app.mode
+    );
+    assert_eq!(app.message, "sequences: 2");
+}
+
+// The direct render tests bypass `panels::render`, so this proves the info
+// area dispatch, status tag and hints all come together in the real frame.
+#[test]
+fn the_full_frame_routes_the_sequences_panel_and_hints() {
+    let mut app = sequences_app();
+    open_sequences(&mut app);
+    let mut term = Terminal::new(TestBackend::new(100, 24)).unwrap();
+    term.draw(|f| render(f, &app)).unwrap();
+    let buf = term.backend().buffer();
+    let text = (0..24)
+        .map(|y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains(" sequences "), "{text}");
+    assert!(text.contains("SEQUENCES"), "{text}");
+    assert!(text.contains("R regenerate"), "{text}");
+    assert!(text.contains("enter switch"), "{text}");
+}
+
+// A valid project always has a sequence, but the snapshot is a value: guard
+// the empty list a future source (a filtered view?) could hand the panel.
+#[test]
+fn an_empty_snapshot_shows_the_empty_state() {
+    let mut app = App::new(asset_project(), temp_project_path("sequences-empty"));
+    app.mode = Mode::Sequences(SequencesState {
+        rows: Vec::new(),
+        sel: 0,
+    });
+    let text = grid(&app, 80, 6);
+    assert!(text.contains("no sequences — :sequence add NAME"), "{text}");
 }
