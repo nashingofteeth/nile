@@ -238,6 +238,12 @@ pub(crate) struct Common {
     /// Pan the 9:16 crop to the per-frame work/motion signal (`--frames`)
     #[arg(long, requires = "frames")]
     pub(crate) crop_motion: bool,
+    /// Split a long overhead hold into close-up / overhead / close-up
+    #[arg(long)]
+    pub(crate) overhead_split: bool,
+    /// Pick the work camera with the largest material area per span
+    #[arg(long)]
+    pub(crate) material_view: bool,
     /// Crop signal: material (worker lock) or motion (centroid)
     #[arg(
         long,

@@ -942,6 +942,8 @@ mod tests {
             &FrameSet::new(),
             1,
             &allowed,
+            true,
+            false,
         );
         assert!(spans.is_empty(), "an excluded slide is not an angle");
     }

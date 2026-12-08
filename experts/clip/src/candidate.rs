@@ -175,6 +175,12 @@ pub struct SelectOptions {
     pub crop_motion: bool,
     /// Which crop signal wins.
     pub crop_target: CropTarget,
+    /// Split a long overhead hold into close-up / overhead / close-up.
+    /// Opt-in: the split helped clip_01 by one point but cost seven on the
+    /// held-out clip_02, so the evaluator default is off.
+    pub split_overhead: bool,
+    /// Pick the work camera with the largest material area per span.
+    pub material_view: bool,
     /// Alternate cameras from the media group when available.
     pub angles: bool,
     /// Longest hold on one camera before a cut.
@@ -221,6 +227,8 @@ impl Default for SelectOptions {
             crop_analysis: None,
             crop_motion: false,
             crop_target: CropTarget::Material,
+            split_overhead: false,
+            material_view: false,
             angles: false,
             angle_hold: Seconds::from_integer(8),
             angle_fixture: None,

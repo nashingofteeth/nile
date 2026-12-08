@@ -606,6 +606,9 @@ def main() -> None:
     parser.add_argument("--judge-samples", type=int)
     parser.add_argument("--judge-model")
     parser.add_argument("--crop-target")
+    parser.add_argument("--overhead-split", action="store_true")
+    parser.add_argument("--material-view", action="store_true")
+    parser.add_argument("--dump-plan")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -748,6 +751,10 @@ def main() -> None:
         plan_args.extend(["--judge-model", args.judge_model])
     if args.crop_target:
         plan_args.extend(["--crop-target", args.crop_target])
+    if args.overhead_split:
+        plan_args.append("--overhead-split")
+    if args.material_view:
+        plan_args.append("--material-view")
     if args.crop_motion:
         plan_args.append("--crop-motion")
     if args.frames:
@@ -759,6 +766,10 @@ def main() -> None:
     if args.turns:
         plan_args.extend(["--turns", str(Path(args.turns).expanduser())])
     plan = json.loads(run(plan_args).stdout)
+    if args.dump_plan:
+        Path(args.dump_plan).expanduser().write_text(
+            json.dumps(plan, indent=1), encoding="utf-8"
+        )
     # `plan` prints a dual-aspect pair; the reference comparison is the
     # 9:16 (portrait) plan, which carries the candidate and source scope.
     if "candidate" not in plan:

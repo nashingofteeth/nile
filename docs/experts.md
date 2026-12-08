@@ -289,7 +289,8 @@ picker only when no selection exists or `--no-selection` is passed.
   the visual angle judge.
 
 - `clipgen plan --angles --angle-fixture FILE [--judge-cams C1,C2,...]
-  [--per-cam FILE] [--work-cams C1,C2] [--frames FILE] [--face-cam N]` uses a recorded
+  [--per-cam FILE] [--work-cams C1,C2] [--frames FILE] [--face-cam N]
+  [--crop-target material|motion] [--overhead-split] [--material-view]` uses a recorded
   visual-angle judge reply (`best_cam`/`spans`; `segments` is parsed but a
   segments-only reply is refused because the fixture planner does not map live
   segment indexes yet) instead of the deterministic planner: source-time spans
@@ -318,6 +319,7 @@ picker only when no selection exists or `--no-selection` is passed.
 - `clipgen plan --angles --judge-sheet IMAGE [--judge-sheet IMAGE ...]
   [--judge-cams C1,C2,...] [--per-cam FILE] [--frames FILE]
   [--work-cams C1,C2] [--face-cam N] [--judge-model M] [--judge-bin PATH]
+  [--crop-target material|motion] [--overhead-split] [--material-view]
   [--judge-agent A] [--judge-timeout SECS] [--directives FILE]` sends that
   prepared contact sheet to `opencode run` and plans the reply exactly like a
   fixture. Repeat `--judge-sheet` once per composite moment (order matters);
@@ -331,9 +333,13 @@ picker only when no selection exists or `--no-selection` is passed.
   "starting soon" card) stays out of the cut. The sheet must be built with the
   same `--cams` set. The expert checks neither and does not build the sheet
   (ffmpeg stays out of experts). `opencode` is the only model transport (nile
-  keeps no HTTP stack); the default model is
-  `opencode-go/deepseek-v4.1-flash`, and `--judge-bin` replays a fake model in
-  tests. Active `directives.json` rules are appended to the prompt.
+  keeps no HTTP stack); the default and supported judge model is
+  `opencode-go/deepseek-v4.1-flash` (OpenCode Go), and `--judge-bin` replays a
+  fake model in tests. `--judge-model` exists for one-off comparisons only; the
+  measured medians for those runs are recorded in
+  `~/.opencode/plan/nile-standalone-clip.md` and none of them beats the default
+  under the no-crop-regression rule. Active `directives.json` rules are
+  appended to the prompt.
   `--judge-sheet` and `--angle-fixture` are exclusive; `--per-cam` requires
   one of them, and `--frames` also works with `--turns` for speaker-aware
   crop. Live-judge span times are **clip-relative** (`0..duration`, matching
@@ -344,7 +350,12 @@ picker only when no selection exists or `--no-selection` is passed.
   to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
   scored usable camera) it falls back without a model call.
 
-The candidate/scope is pinned by `scripts/clip-parity.py`; `nile sheet` now
+The long-overhead split (`--overhead-split`), the material-view camera pass
+(`--material-view`) and the motion crop target (`--crop-target motion`) are
+opt-in. They were measured on the approved Carnation clip_01 and the held-out
+clip_02 and none beat the defaults on both clips; the medians are recorded in
+`~/.opencode/plan/nile-standalone-clip.md`. The candidate/scope is pinned by
+`scripts/clip-parity.py`; `nile sheet` now
 builds the live judge's contact sheet, and the correction loop distils feedback
 directives and applies camera pins, window trims, cut-off extensions, crop
 nudges and measured crop anchors.
@@ -465,7 +476,10 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   a manual crop nudge or `--crop-analysis` still wins. On a composite or an
   angle cut the keys are rebuilt per pasted span from that span's own camera
   rows, so a close-up pans while a wide host shot stays centred; a face
-  camera is not panned by hand motion. Rows that carry only luma/activity
+  camera is not panned by hand motion. Work cameras use their own per-span
+  moving-hands lock; diarized speaker turns apply only to the face camera (a
+  former whole-clip side lock let the close-up's clusters pull the overhead
+  crop to the speaker's seat). Rows that carry only luma/activity
   (no `vivid`/`material`/`subject`, faces or `luma3`) do not drive the visual
   backstops: absent data is not an empty shot, and re-angling every work span
   to the face camera would collapse a judged multicam plan to one shot. `--out`/`--sheet` are workspace-relative;

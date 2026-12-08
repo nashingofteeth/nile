@@ -163,6 +163,23 @@ pub struct PlanProposal {
 
 pub use crate::preflight::{preflight, preflight_sequence};
 
+/// Work cameras follow their own moving hands; only the face camera takes the
+/// diarized speaker side and turns. Applying the speaker side to the table
+/// view made the overhead crop chase the speaker's seat instead of the work.
+fn crop_side_and_turns<'a>(
+    cam: u32,
+    face_cam: u32,
+    speaker_side: Option<Side>,
+    work_side: Option<Side>,
+    speaker_segments: &'a [(Seconds, Seconds, Side)],
+) -> (Option<Side>, &'a [(Seconds, Seconds, Side)]) {
+    if cam == face_cam {
+        (speaker_side, speaker_segments)
+    } else {
+        (work_side, &[])
+    }
+}
+
 /// Read the project and its transcripts, pick a candidate, and build a plan.
 ///
 /// A mined `selections/selection.json` wins over the deterministic picker: it
@@ -240,31 +257,22 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     // or a subject-box product still takes precedence over motion.
     let speaker_side = hint.side;
     let speaker_segments = hint.segments.clone();
-    // Lock work cameras onto the worker whose hands move most over the whole
-    // candidate: a per-span or per-frame choice flips between two people.
+    // The overhead work camera sees both workers; lock it to the hand-motion
+    // side across the candidate so the crop does not flip between them. Only
+    // the overhead camera contributes: the close-up's left/right clusters are
+    // fingers, not seats.
     let work_side = {
         let start = secs_f64(&candidate.start);
         let end = secs_f64(&candidate.end);
-        let close_up_cams: Vec<u32> = motion_frames
-            .iter()
-            .filter_map(|(cam, rows)| {
-                let fracs: Vec<f64> = rows
-                    .iter()
-                    .filter_map(|row| row.material.as_ref().and_then(|point| point.frac))
-                    .collect();
-                (!fracs.is_empty() && fracs.iter().sum::<f64>() / fracs.len() as f64 > 0.08)
-                    .then_some(*cam)
-            })
-            .collect();
-        let mut left = 0.0;
-        let mut right = 0.0;
-        for row in motion_frames.values().flatten() {
+        let (mut left, mut right) = (0.0, 0.0);
+        for row in motion_frames
+            .get(&options.work_cams[0])
+            .into_iter()
+            .flatten()
+        {
             let Some(t) = row.t else { continue };
-            if t < start || t > end || row.cam == Some(options.face_cam) {
+            if t < start || t > end {
                 continue;
-            }
-            if close_up_cams.contains(&row.cam.unwrap_or(0)) {
-                continue; // close-up: left/right clusters are not workers
             }
             let (Some(left_x), Some(right_x), Some(motion_x)) = (
                 row.material_left.as_ref().and_then(|point| point.x),
@@ -330,16 +338,18 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                     {
                         // Only the face camera cares about the speaker's
                         // side; work cameras follow the moving hands.
-                        let side_hint = if Some(cam) == Some(options.face_cam) {
-                            speaker_side
-                        } else {
-                            work_side
-                        };
+                        let (side_hint, turn_segments) = crop_side_and_turns(
+                            cam,
+                            options.face_cam,
+                            speaker_side,
+                            work_side,
+                            &speaker_segments,
+                        );
                         crate::crop_plan::motion_keys_for(
                             &motion_frames,
                             Some(cam),
                             side_hint,
-                            &speaker_segments,
+                            turn_segments,
                             options.crop_target,
                             span.start,
                             span.end,
@@ -675,6 +685,8 @@ pub(crate) fn planned_angles(
             &frames,
             options.face_cam,
             &options.judge_cams,
+            options.split_overhead,
+            options.material_view,
         );
         if !spans.is_empty() {
             variants.push(spans);
@@ -707,6 +719,8 @@ pub(crate) fn planned_angles(
                     &frames,
                     options.face_cam,
                     &options.judge_cams,
+                    options.split_overhead,
+                    options.material_view,
                 );
                 if !spans.is_empty() {
                     variants.push(spans);
@@ -751,6 +765,8 @@ pub fn plan_judged_angles(
         &FrameSet::new(),
         1,
         &[],
+        true,
+        false,
     )
 }
 
@@ -772,6 +788,8 @@ pub(crate) fn plan_judged_angles_with(
         &FrameSet::new(),
         1,
         &[],
+        true,
+        false,
     )
 }
 

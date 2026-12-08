@@ -193,6 +193,8 @@ pub(crate) fn plan_judged_angles_full(
     frames: &FrameSet,
     face_cam: u32,
     allowed: &[u32],
+    split_overhead: bool,
+    material_view: bool,
 ) -> Vec<AngleSpan> {
     let Some(fps) = project.fps else {
         return Vec::new();
@@ -293,7 +295,12 @@ pub(crate) fn plan_judged_angles_full(
     // A long overhead hold should not swallow a detailed beat: split it at
     // word pauses into close-up / overhead / close-up. This is deterministic
     // and only touches the configured overhead work camera.
-    let filled = split_long_overhead(filled, &cams, work_cams, &candidate.words);
+    let filled = split_long_overhead(filled, split_overhead, &cams, work_cams, &candidate.words);
+    let filled = if material_view {
+        material_view_spans(filled, frames, &cams, work_cams)
+    } else {
+        filled
+    };
 
     let mut spans: Vec<AngleSpan> = Vec::new();
     for (start, end, asset) in filled {
@@ -402,6 +409,62 @@ fn agreement(left: &[AngleSpan], right: &[AngleSpan]) -> f64 {
     total
 }
 
+/// Keep the judge's cut rhythm, but pick the work view that shows the most
+/// material in each span.
+///
+/// The live judge reads a small contact sheet and tends to favour the tight
+/// close-up; the per-frame CV rows know which work camera actually frames the
+/// largest material area at that time. Only the two work cameras are re-picked,
+/// so speaker/wide cutaways survive untouched.
+fn material_view_spans(
+    spans: Vec<(Seconds, Seconds, u32)>,
+    frames: &FrameSet,
+    cams: &BTreeMap<u32, u32>,
+    work_cams: [u32; 2],
+) -> Vec<(Seconds, Seconds, u32)> {
+    if frames.is_empty() {
+        return spans;
+    }
+    let work_assets: Vec<u32> = work_cams
+        .iter()
+        .filter_map(|cam| cams.get(cam).copied())
+        .collect();
+    let mean_material = |cam: u32, start: Seconds, end: Seconds| -> Option<f64> {
+        let rows = frames.get(&cam)?;
+        let (mut sum, mut count) = (0.0, 0u32);
+        for row in rows {
+            let Some(t) = row.t else { continue };
+            if t < nle_core::secs_f64(&start) || t >= nle_core::secs_f64(&end) {
+                continue;
+            }
+            if let Some(point) = &row.material {
+                sum += point.frac.unwrap_or(0.0);
+                count += 1;
+            }
+        }
+        (count >= 2).then(|| sum / f64::from(count))
+    };
+    spans
+        .into_iter()
+        .map(|(start, end, asset)| {
+            if !work_assets.contains(&asset) {
+                return (start, end, asset);
+            }
+            let best = work_cams
+                .iter()
+                .filter_map(|cam| mean_material(*cam, start, end).map(|score| (score, *cam)))
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            match best {
+                Some((score, cam)) if score > 0.0 => match cams.get(&cam) {
+                    Some(asset_id) => (start, end, *asset_id),
+                    None => (start, end, asset),
+                },
+                _ => (start, end, asset),
+            }
+        })
+        .collect()
+}
+
 /// Split a long overhead hold at word pauses: close-up, overhead, close-up.
 ///
 /// The judge can hold the overhead camera across a detailed beat; the
@@ -409,10 +472,14 @@ fn agreement(left: &[AngleSpan], right: &[AngleSpan]) -> f64 {
 /// bounded to `work_cams[0]` (overhead), and leaves everything else alone.
 fn split_long_overhead(
     spans: Vec<(Seconds, Seconds, u32)>,
+    enabled: bool,
     cams: &BTreeMap<u32, u32>,
     work_cams: [u32; 2],
     words: &[Word],
 ) -> Vec<(Seconds, Seconds, u32)> {
+    if !enabled {
+        return spans;
+    }
     let (Some(&overhead), Some(&closeup)) = (cams.get(&work_cams[0]), cams.get(&work_cams[1]))
     else {
         return spans;
@@ -1013,6 +1080,7 @@ mod tests {
         ];
         let spans = split_long_overhead(
             vec![(Seconds::from_integer(10), Seconds::from_integer(26), 4)],
+            true,
             &cams,
             [2, 3],
             &words,
@@ -1021,6 +1089,64 @@ mod tests {
         assert_eq!(spans[0].2, 6, "close-up first");
         assert_eq!(spans[1].2, 4, "overhead in the middle");
         assert_eq!(spans[2].2, 6, "close-up last");
+    }
+
+    #[test]
+    fn material_view_keeps_the_judge_cuts_but_picks_the_larger_work_region() {
+        let cams = BTreeMap::from([(1, 1), (2, 4), (3, 6)]);
+        let frame = |cam: u32, t: f64, frac: f64| crate::frames::Frame {
+            cam: Some(cam),
+            t: Some(t),
+            material: Some(crate::frames::Point {
+                x: Some(0.5),
+                y: Some(0.5),
+                frac: Some(frac),
+            }),
+            ..crate::frames::Frame::default()
+        };
+        let mut frames = FrameSet::new();
+        // The judge chose the close-up (asset 6); the overhead (asset 4)
+        // frames more material in this span, so the work view should flip.
+        frames.insert(2, vec![frame(2, 1.0, 0.08), frame(2, 2.0, 0.08)]);
+        frames.insert(3, vec![frame(3, 1.0, 0.03), frame(3, 2.0, 0.03)]);
+        let spans = material_view_spans(
+            vec![
+                (Seconds::from_integer(0), Seconds::from_integer(4), 6),
+                // A speaker/wide span (asset 1) is never re-picked.
+                (Seconds::from_integer(4), Seconds::from_integer(6), 1),
+            ],
+            &frames,
+            &cams,
+            [2, 3],
+        );
+        assert_eq!(spans[0].2, 4, "the view with more material wins");
+        assert_eq!(spans[1].2, 1, "wide shots keep the judge's camera");
+    }
+
+    #[test]
+    fn a_disabled_split_keeps_the_overhead_hold() {
+        let cams = BTreeMap::from([(1, 1), (2, 4), (3, 6)]);
+        let words = vec![
+            Word {
+                text: "fold".into(),
+                start: Seconds::new(139, 10),
+                end: Seconds::new(141, 10),
+            },
+            Word {
+                text: "stack".into(),
+                start: Seconds::new(199, 10),
+                end: Seconds::new(201, 10),
+            },
+        ];
+        let spans = split_long_overhead(
+            vec![(Seconds::from_integer(10), Seconds::from_integer(26), 4)],
+            false,
+            &cams,
+            [2, 3],
+            &words,
+        );
+        assert_eq!(spans.len(), 1, "{spans:?}");
+        assert_eq!(spans[0].2, 4, "the overhead hold survives");
     }
 
     #[test]

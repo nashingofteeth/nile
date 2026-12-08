@@ -446,6 +446,8 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     options.selection_path = common.selection.clone();
     options.crop_analysis = common.crop_analysis.clone();
     options.crop_motion = common.crop_motion;
+    options.split_overhead = common.overhead_split;
+    options.material_view = common.material_view;
     options.crop_target = match common.crop_target.as_str() {
         "material" => clip_expert::CropTarget::Material,
         "motion" => clip_expert::CropTarget::Motion,

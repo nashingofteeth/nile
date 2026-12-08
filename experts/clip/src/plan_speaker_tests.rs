@@ -463,3 +463,22 @@ fn equal_intervals_after_a_silent_head_keep_a_stable_head() {
         "the dominant tie and the head seat stay stable when the rows swap"
     );
 }
+
+#[test]
+fn work_cameras_do_not_take_the_speaker_turns() {
+    let turns = vec![(
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+        Side::Left,
+    )];
+    let (side, segments) = crop_side_and_turns(3, 1, Some(Side::Left), Some(Side::Right), &turns);
+    assert_eq!(
+        side,
+        Some(Side::Right),
+        "a work camera keeps its hands lock"
+    );
+    assert!(segments.is_empty(), "turns belong to the face camera");
+    let (side, segments) = crop_side_and_turns(1, 1, Some(Side::Left), Some(Side::Right), &turns);
+    assert_eq!(side, Some(Side::Left));
+    assert_eq!(segments.len(), 1);
+}
