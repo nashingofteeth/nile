@@ -33,7 +33,7 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   `subject-in-frame` samples `CropPass::window_at`, clamps it
   (`clamp_crop_window`), takes the same even `pw:ph` size and judges the box
   against that rendered window, allowing one source pixel of slack for the
-  fractional x/y. `work-in-frame` judges only a static chain; a keyed window
+  fractional x/y; sizing it needs the asset's probed frame size. `work-in-frame` judges only a static chain; a keyed window
   is the output picture, not a box placed on a canvas.
   `crop_stable` takes its movement/rate from the pass plan (the authored
   key-pair slope times the ease's peak factor — 1.5 for smoothstep — even when
