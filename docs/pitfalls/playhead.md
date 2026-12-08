@@ -51,7 +51,9 @@ entry, and edits still take an explicit `--at`.
 - **`:marker next|prev` are explicit seeks.** They land on a marker's resolved
   start, persist through `persist_playhead`, and write no history entry; a
   miss leaves the playhead (and the file) untouched. The `}`/`{` keys call
-  this same path, so they share every rule here.
+  this same path, so they share every rule here
+  (`marker_keys_step_between_chapters` pins the landing, the persisted cursor
+  and the unchanged undo depth).
 - **Compare the playhead in frames, not floats.** The live position and the
   stored rational come from different computation paths and can differ in the
   last ulp — a float diff re-triggers the transport flush forever

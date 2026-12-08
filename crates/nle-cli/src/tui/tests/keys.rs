@@ -208,8 +208,14 @@ fn marker_keys_step_between_chapters() {
     // `}` is the next chapter, and it writes the cursor the command writes.
     app.playhead = 0.0;
     app.notice_writes = 0;
+    let depth = app.project.depth();
     handle_key(&mut app, &fake, key('}'));
     assert_eq!(app.playhead, 1.0);
+    assert_eq!(
+        app.project.depth(),
+        depth,
+        "a marker step writes no history entry"
+    );
     assert_eq!(
         secs(&Project::load(&path).unwrap().playhead),
         1.0,
