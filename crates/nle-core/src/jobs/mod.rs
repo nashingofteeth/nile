@@ -93,6 +93,9 @@ const NEXT_ID_FILE: &str = ".next-id";
     /// The snapshot names a sequence the project does not have.
     #[error("sequence #{0} not found")]
     Sequence(u32),
+    /// The project would not load back, so it must not become a snapshot.
+    #[error("job snapshot refused: {0}")]
+    Project(#[from] crate::project::ProjectError),
 }
 
 impl JobError {

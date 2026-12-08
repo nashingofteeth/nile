@@ -2,7 +2,8 @@ use super::*;
 use std::path::Path;
 
 use crate::Seconds;
-use crate::project::Project;
+use crate::project::{Project, ProjectError};
+use crate::timeline::{Clip, Segment};
 
 fn project() -> Project {
     let mut project = Project::new();
@@ -54,6 +55,41 @@ fn a_job_round_trips_with_its_snapshot() {
         )
         .expect("create");
     assert_eq!(second.id, 2);
+}
+
+// The snapshot is a project file. Writing it raw would queue a job whose
+// `load_snapshot` refuses, so `create` validates (and clamps a copy) first —
+// the same gate `Document::save` puts in front of every persisted project.
+#[test]
+fn create_refuses_a_project_that_would_not_load() {
+    let (_dir, store) = store();
+    let mut project = project();
+    project.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: 999,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+
+    let err = store
+        .create(
+            &project,
+            1,
+            PathBuf::from("/tmp/bad.mp4"),
+            JobExport::default(),
+        )
+        .expect_err("an unpooled asset must not be queued");
+    assert!(
+        matches!(err, JobError::Project(ProjectError::Asset(999, _))),
+        "{err}"
+    );
+    assert!(store.list().unwrap().is_empty(), "no record was written");
+    assert!(
+        !store.job_dir(1).exists(),
+        "a refused snapshot leaves no job directory"
+    );
 }
 
 #[test]
