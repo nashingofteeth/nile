@@ -390,6 +390,15 @@ fn frame_args_are_shell_free_and_guard_the_output() {
         args.iter().any(|a| a.as_os_str() == source.as_os_str()),
         "a path with a space stays one argument: {args:?}"
     );
+    // A relative name whose first component has `:` is an ffmpeg protocol
+    // (`a:b.mp4` -> protocol `a`) unless the argv helper prefixes `./`.
+    let colon_args = frame_args(&frame_spec(Path::new("a:b.mp4")));
+    let colon_line = args_line(&colon_args);
+    assert!(colon_line.contains("-i ./a:b.mp4"), "{colon_line}");
+    assert!(
+        !colon_args.iter().any(|a| a.as_os_str() == "a:b.mp4"),
+        "a raw colon path reached -i: {colon_args:?}"
+    );
     assert_eq!(args[args.len() - 2], "--");
     assert_eq!(args.last().map(|a| a.to_str()), Some(Some("-")));
     assert!(

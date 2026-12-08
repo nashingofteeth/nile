@@ -123,7 +123,7 @@ pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan
     let mut args: Vec<String> = vec!["-y".into()];
     for path in &plan.inputs {
         args.push("-i".into());
-        args.push(path.display().to_string());
+        args.push(local_path_arg(path));
     }
     args.push("-/filter_complex".into());
     args.push(script.path().display().to_string());
@@ -207,7 +207,7 @@ fn run_export(
     args.extend(device_args(spec.encoder, false));
     for path in &plan.inputs {
         args.push("-i".into());
-        args.push(path.display().to_string());
+        args.push(local_path_arg(path));
     }
     args.push("-/filter_complex".into());
     args.push(script.path().display().to_string());

@@ -41,6 +41,38 @@ fn a_relative_export_name_with_a_colon_renders() {
 }
 
 #[test]
+fn a_relative_colon_asset_path_exports_and_proxies() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6
+    // Repoint just the red asset at a relative colon name, as a
+    // hand-authored file can (normal import canonicalizes). Both the
+    // export graph and the monitor's proxy render pass this asset to `-i`.
+    fs::copy(s.file("red.mp4"), s.file("a:b.mp4")).expect("copy to a colon name");
+    let project_path = s.file(P);
+    let mut project = nle_core::Project::load(&project_path).expect("load the base");
+    let red = match &project.timeline.video_track().unwrap().segments[0] {
+        nle_core::timeline::Segment::Clip(c) => c.asset,
+        other => panic!("expected the first clip, got {other:?}"),
+    };
+    project
+        .media
+        .iter_mut()
+        .find(|asset| asset.id == red)
+        .expect("the red asset")
+        .path = std::path::PathBuf::from("a:b.mp4");
+    project.save(&project_path).expect("save the colon asset");
+
+    s.export("colon.mp4");
+    s.assert_dur("colon.mp4", 6.0, "the colon asset exports");
+
+    // An effect makes the clip unexpressible as `edl://`, so `nile edl`
+    // renders it through the same `-i` loop as the export.
+    s.ok(&["effect", "eq", "--clip", "1"]);
+    let edl = s.edl();
+    assert!(edl.contains("/proxy/"), "the colon asset proxies:\n{edl}");
+}
+
+#[test]
 fn a_chunked_export_writes_a_report_too() {
     let s = Sandbox::new();
     s.ok(&["init"]);
