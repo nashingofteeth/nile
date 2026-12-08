@@ -396,6 +396,45 @@ def compare(plan: dict, meta: dict, program_name: str, fps: float) -> list[str]:
         f"({len(reference)} reference spans, {len(planned)} plan spans)"
     )
 
+    mid_hits = 0
+    for ref in reference:
+        middle = (ref["start"] + ref["end"]) / 2
+        for span in planned:
+            if span["start"] <= middle < span["end"]:
+                if span["cam"] == ref["cam"]:
+                    mid_hits += 1
+                break
+    if reference:
+        notes.append(
+            f"camera at reference midpoints {mid_hits}/{len(reference)} "
+            f"({mid_hits / len(reference):.0%})"
+        )
+
+    # Cut placement, independent of which camera was picked: match internal
+    # span boundaries within a tolerance. Camera-time match confounds the two;
+    # this says whether the edit has the right beats.
+    tolerance = 0.75
+    ref_cuts = [span["start"] for span in reference[1:]]
+    plan_cuts = [span["start"] for span in planned[1:]]
+    used = set()
+    for cut in ref_cuts:
+        nearest = None
+        for index, candidate in enumerate(plan_cuts):
+            if index in used:
+                continue
+            if abs(candidate - cut) <= tolerance:
+                nearest = index
+                break
+        if nearest is not None:
+            used.add(nearest)
+    precision = len(used) / len(plan_cuts) if plan_cuts else 0.0
+    recall = len(used) / len(ref_cuts) if ref_cuts else 0.0
+    notes.append(
+        f"cut boundaries within {tolerance}s: precision {precision:.0%}, "
+        f"recall {recall:.0%} ({len(used)}/{len(plan_cuts)} plan, "
+        f"{len(used)}/{len(ref_cuts)} reference)"
+    )
+
     crop_diffs = []
     for ref in reference:
         if ref["center"] is None:

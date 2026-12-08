@@ -355,7 +355,9 @@ The long-overhead split (`--overhead-split`), the material-view camera pass
 opt-in. They were measured on the approved Carnation clip_01 and the held-out
 clip_02 and none beat the defaults on both clips; the medians are recorded in
 `~/.opencode/plan/nile-standalone-clip.md`. The candidate/scope is pinned by
-`scripts/clip-parity.py`; `nile sheet` now
+`scripts/clip-parity.py`, which reports camera-time match, the camera at each
+reference midpoint (per-beat camera choice) and cut-boundary precision/recall
+(edit rhythm) so the two gaps stay separable. `nile sheet` now
 builds the live judge's contact sheet, and the correction loop distils feedback
 directives and applies camera pins, window trims, cut-off extensions, crop
 nudges and measured crop anchors.
