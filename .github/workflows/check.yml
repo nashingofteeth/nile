@@ -92,8 +92,8 @@ jobs:
           trap 'rm -rf "$sandbox"' EXIT
           : > "$sandbox/nile.json"
           ./scripts/refuse-live-session "$sandbox/nile.json"
-          mkdir -p "$sandbox/.nile/nile"
-          printf '%s\n' "$$" > "$sandbox/.nile/nile/serve.lock"
+          mkdir -p "$sandbox/.nile/project-nile.json"
+          printf '%s\n' "$$" > "$sandbox/.nile/project-nile.json/serve.lock"
           if ./scripts/refuse-live-session "$sandbox/nile.json"; then
             echo "a live serve.lock did not refuse" >&2
             exit 1
@@ -187,8 +187,8 @@ jobs:
           trap 'rm -rf "$sandbox"' EXIT
           : > "$sandbox/nile.json"
           ./scripts/refuse-live-session "$sandbox/nile.json"
-          mkdir -p "$sandbox/.nile/nile"
-          printf '%s\n' "$$" > "$sandbox/.nile/nile/serve.lock"
+          mkdir -p "$sandbox/.nile/project-nile.json"
+          printf '%s\n' "$$" > "$sandbox/.nile/project-nile.json/serve.lock"
           if ./scripts/refuse-live-session "$sandbox/nile.json"; then
             echo "a live serve.lock did not refuse" >&2
             exit 1
