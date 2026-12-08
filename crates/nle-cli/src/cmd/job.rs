@@ -23,9 +23,9 @@ use crate::{JobCmd, say};
 
 type Rpc = Client<BufReader<UnixStream>, UnixStream>;
 
-/// `job watch` idles between events; the server emits `JobProgress` at least
-/// every ~250 ms while rendering, so two quiet minutes mean a stalled server,
-/// not a slow render.
+/// `job watch` idles between events; the server emits `JobProgress` about
+/// every ffmpeg `-stats_period` (0.5 s by default) while rendering, so two
+/// quiet minutes mean a stalled server, not a slow render.
 const JOB_WATCH_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 
 struct Connection {
