@@ -135,10 +135,11 @@ pub(crate) fn dump_with_dir(
         path.file_name()
             .unwrap_or_else(|| std::ffi::OsStr::new("dump.json")),
     );
-    // `Document::save` clamps every write; the dump's raw copies must too, or
+    // `Document::save` clamps every write; the dump's raw copy must too, or
     // a valid-but-unclamped project would render (and re-save) a clip reading
     // past EOF. Clamp a clone: the caller's project and its file stay as they
-    // were.
+    // were. Unlike `Document::save`, do not bump the revision: this copy is
+    // discarded, so nothing ever compares it.
     let mut copy_project = project.clone();
     nle_core::edit::clamp_project_all(&mut copy_project);
     copy_project
