@@ -592,6 +592,9 @@ pub(crate) enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Internal: print the project's state directory (used by scripts)
+    #[command(hide = true)]
+    StatePath,
     /// Internal: the analyzer child `nile analysis analyze`/`detect` spawns
     #[command(hide = true)]
     AnalysisAnalyzer {

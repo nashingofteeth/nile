@@ -19,9 +19,50 @@ if [ -e "$project" ] && command -v realpath >/dev/null; then
   project=$(realpath "$project")
 fi
 dir=$(dirname "$project")
-name=$(basename "$project")
-lock="$dir/.nile/project-$name/serve.lock"
-[ -r "$lock" ] || exit 0
+
+# Ask nile for the exact state directory instead of re-deriving the key
+# (a long file name is truncated with a hash, which shell code must not
+# duplicate). Prefer the workspace binaries, then an installed `nile`.
+repo=$(cd "$(dirname "$0")/.." && pwd)
+state_dir=
+for candidate in "$repo/target/debug/nile" "$repo/target/release/nile"; do
+  [ -x "$candidate" ] || continue
+  if state_dir=$("$candidate" --project "$project" state-path 2>/dev/null); then
+    break
+  fi
+  state_dir=
+done
+if [ -z "$state_dir" ] && command -v nile >/dev/null 2>&1; then
+  state_dir=$(nile --project "$project" state-path 2>/dev/null || true)
+fi
+state_dir=${state_dir:-}
+
+lock=
+if [ -n "$state_dir" ]; then
+  lock="$state_dir/serve.lock"
+  [ -r "$lock" ] || exit 0
+else
+  # No nile binary: scan the possible state directories, but accept a lock
+  # only when the owner's command line names this project, so a sibling
+  # `project-*` directory does not cause a false refusal.
+  shopt -s nullglob
+  for candidate in "$dir"/.nile/project-*/serve.lock; do
+    [ -r "$candidate" ] || continue
+    read -r pid <"$candidate" || continue
+    [[ $pid =~ ^[1-9][0-9]*$ ]] || continue
+    [ "$pid" -le 2147483647 ] || continue
+    kill -0 "$pid" 2>/dev/null || continue
+    cmdline="/proc/$pid/cmdline"
+    if [ -r "$cmdline" ]; then
+      tr '\0' '\n' <"$cmdline" | grep -Fxq -- "$orig" ||
+        tr '\0' '\n' <"$cmdline" | grep -Fxq -- "$project" ||
+        continue
+    fi
+    lock=$candidate
+    break
+  done
+  [ -n "$lock" ] || exit 0
+fi
 read -r pid <"$lock" || exit 0
 [[ $pid =~ ^[1-9][0-9]*$ ]] || exit 0
 # `kill -0` treats 4294967295 as signed -1 (every process) on Linux.
