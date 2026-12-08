@@ -159,6 +159,98 @@ pub fn clamp_to_media(
     notes
 }
 
+/// Clamp a track's source spans to its media without a frame grid. A
+/// rate-less sequence has no frame duration to snap against, but a save must
+/// still not write a clip reading past EOF; this is the media half of
+/// [`clamp_to_media`]. Returns one note per adjusted or dropped segment.
+fn clamp_sources_to_media(
+    track: &mut Track,
+    media: &dyn Fn(u32) -> Option<Seconds>,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    let zero = Seconds::from_integer(0);
+    track.segments.retain_mut(|seg| match seg {
+        // A non-positive speed has no sane clamp — leave it for `validate()`
+        // to reject rather than dividing by zero here.
+        Segment::Clip(c) if c.speed <= zero => true,
+        Segment::Clip(c) => {
+            let Some(d) = media(c.asset) else {
+                return true;
+            };
+            let in_ = c.asset_in.max(zero);
+            let out = c.asset_out.min(d);
+            if out <= in_ {
+                notes.push(format!(
+                    "clip #{}: source span outside the media — dropped",
+                    c.id
+                ));
+                return false;
+            }
+            if in_ != c.asset_in {
+                notes.push(format!(
+                    "clip #{}: in {} → {}",
+                    c.id,
+                    format_seconds(&c.asset_in),
+                    format_seconds(&in_)
+                ));
+            }
+            if out != c.asset_out {
+                notes.push(format!(
+                    "clip #{}: out {} → {}",
+                    c.id,
+                    format_seconds(&c.asset_out),
+                    format_seconds(&out)
+                ));
+            }
+            c.asset_in = in_;
+            c.asset_out = out;
+            true
+        }
+        Segment::Transition(t) => {
+            let id = t.id;
+            let mut outside = false;
+            let mut clamped = false;
+            for side in [&mut t.a, &mut t.b] {
+                let TransitionSource::Clip {
+                    asset,
+                    src_in,
+                    src_out,
+                    ..
+                } = side
+                else {
+                    continue;
+                };
+                let Some(d) = media(*asset) else {
+                    continue;
+                };
+                let in_ = (*src_in).max(zero);
+                let out = (*src_out).min(d);
+                if out <= in_ {
+                    outside = true;
+                    break;
+                }
+                clamped |= in_ != *src_in || out != *src_out;
+                *src_in = in_;
+                *src_out = out;
+            }
+            if outside {
+                notes.push(format!(
+                    "transition #{id}: source span outside the media — dropped"
+                ));
+                return false;
+            }
+            if clamped {
+                notes.push(format!(
+                    "transition #{id}: source span clamped inside the media"
+                ));
+            }
+            true
+        }
+        Segment::Gap(_) => true,
+    });
+    notes
+}
+
 /// Snap a track's segment boundaries back onto the project frame grid and drop
 /// any segment that collapses to under one frame (a "stump"), coalescing the
 /// gaps a drop leaves adjacent. Boundaries snap *cumulatively*, so each cut
@@ -222,9 +314,6 @@ pub fn purge_stumps(track: &Track, fps: Seconds) -> (Vec<Segment>, usize) {
 /// saving, and `History::apply` calls it after every batch, so a recorded
 /// change can never leave a clip reading past EOF.
 pub fn clamp_project(project: &mut Project) -> Vec<String> {
-    let Some(fps) = project.fps else {
-        return Vec::new();
-    };
     let durations: Vec<(u32, Seconds)> = project
         .media
         .iter()
@@ -234,6 +323,16 @@ pub fn clamp_project(project: &mut Project) -> Vec<String> {
         durations
             .iter()
             .find_map(|(asset, duration)| (*asset == id).then_some(*duration))
+    };
+    let Some(fps) = project.fps else {
+        // No frame rate means no frame grid or playhead frame, but the
+        // source bounds still have to stay inside the media.
+        return project
+            .timeline
+            .tracks
+            .iter_mut()
+            .flat_map(|t| clamp_sources_to_media(t, &duration))
+            .collect();
     };
     project
         .timeline
