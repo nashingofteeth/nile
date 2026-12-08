@@ -66,14 +66,18 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   focus (backward as well as forward). After each window the worker sends a
   *ready* EDL: finished windows are entries, pending ones are black gaps, and
   it carries the single continuous audio master computed up front. The TUI
-  loads that EDL when the playhead is inside the window that just finished (or
-  the monitor is paused) and the full build on `Done`; a window elsewhere never
-  interrupts playback. `nile edl` renders the same windows synchronously, so
-  the CLI and the monitor name the same files; a clip of 6 s or less is
+  loads that EDL only when the playhead is inside the window that just
+  finished (paused is not a bypass: reloading every window would restart the
+  file), and the full build on `Done`; a window elsewhere never interrupts
+  playback. Bare `nile edl` (the composite the monitor plays) renders the same
+  windows synchronously, so the two name the same files; `nile edl --track N`
+  stays the unwindowed per-track debugging view, and a clip of 6 s or less is
   unchanged.
 - A composite span is widened to contain a transition whole and the slice
   keeps it whole — a partial crossfade isn't expressible in one `edl://`
-  entry.
+  entry. A window that is itself a slice of a transition (another track cut
+  inside it) plays the whole-blend proxy seeked to the slice start, so two
+  windows share one cached file.
 - The hash includes `RENDER_VERSION` (`proxy/mod.rs`): bump it when the *meaning*
   of a segment's JSON changes (a filter rewrite), or stale renders are served.
   The 6→7 bump is the keyed-crop frame-lattice rewrite: an origin-0 clip

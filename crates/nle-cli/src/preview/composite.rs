@@ -283,8 +283,8 @@ pub(super) enum Step<'a> {
 /// [`composite_segments`] with render progress: `(finished, total, fraction of
 /// the one in flight)`. Every proxy-needed segment/span is cut into windows
 /// (see [`super::windows`]); this synchronous path renders all of them, in the
-/// same order the monitor warms them, so `nile edl` prints exactly what the
-/// monitor plays.
+/// same order the monitor warms them, so bare `nile edl` prints exactly what
+/// the monitor's composite plays. (`nile edl --track N` stays unwindowed.)
 pub fn composite_segments_with(
     project: &Project,
     project_path: &Path,

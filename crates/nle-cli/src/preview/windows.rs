@@ -17,7 +17,9 @@ use std::path::{Path, PathBuf};
 use nle_core::timeline::Segment as TimelineSegment;
 use nle_core::{Project, Seconds};
 
-use super::composite::{Step, WindowKind, composite_steps, transition_spans, window_needs_proxy};
+use super::composite::{
+    Step, Window, WindowKind, composite_steps, transition_spans, window_needs_proxy,
+};
 use super::{PreviewBuild, PreviewError, ProgressFn, ReadyFn, Segment, ensure_audio_master};
 
 /// The longest proxy the monitor waits for: proxy-needed spans are split into
@@ -47,9 +49,16 @@ pub(super) enum UnitKind<'a> {
         /// Offset into `seg` (timeline time).
         offset: Seconds,
     },
-    /// A trimmed, proxy-needed segment slice (owned: it is re-clipped per
-    /// window, and its JSON is the proxy's cache key).
-    Proxy(TimelineSegment),
+    /// A proxy-needed segment slice (owned: a clip is re-clipped per window,
+    /// its JSON is the proxy's cache key; a transition stays whole).
+    Proxy {
+        seg: TimelineSegment,
+        /// Where this unit starts inside the rendered proxy (timeline
+        /// seconds). Zero for a re-clipped window; a transition slice seeks
+        /// into the shared whole-transition proxy instead of replaying its
+        /// head.
+        origin: Seconds,
+    },
     /// A composite span `[start, end)` rendered by the export graph.
     Span,
 }
@@ -61,7 +70,7 @@ impl Unit<'_> {
 
     /// Does this unit need an ffmpeg render before it can play?
     pub(super) fn needs_render(&self) -> bool {
-        matches!(self.kind, UnitKind::Proxy(_) | UnitKind::Span)
+        matches!(self.kind, UnitKind::Proxy { .. } | UnitKind::Span)
     }
 
     /// The unit's EDL entry when it needs no render (or once rendered).
@@ -87,7 +96,7 @@ impl Unit<'_> {
                     length: self.length(),
                 })
             }
-            UnitKind::Proxy(_) | UnitKind::Span => {
+            UnitKind::Proxy { .. } | UnitKind::Span => {
                 unreachable!("a rendered unit is assembled from its render result")
             }
         }
@@ -111,17 +120,7 @@ pub(super) fn plan(project: &Project, window: Seconds) -> Result<Vec<Unit<'_>>, 
                     // A raw source plays instantly: no reason to split it, and
                     // splitting would change `nile edl`'s output for a clean
                     // multi-second clip.
-                    units.push(Unit {
-                        start: w.start,
-                        end: w.end,
-                        kind: match w.kind {
-                            WindowKind::Gap => UnitKind::Gap,
-                            WindowKind::Segment(seg, offset) => UnitKind::Raw { seg, offset },
-                            // A mix window is always inside a span; keep it
-                            // black rather than panic on a degenerate plan.
-                            WindowKind::Mix => UnitKind::Gap,
-                        },
-                    });
+                    units.push(raw_unit(w));
                     continue;
                 }
                 // A transition is atomic: a partial crossfade isn't
@@ -138,9 +137,30 @@ pub(super) fn plan(project: &Project, window: Seconds) -> Result<Vec<Unit<'_>>, 
                     let kind = match &w.kind {
                         WindowKind::Segment(seg, offset) => {
                             let offset = *offset + (start - w.start);
-                            UnitKind::Proxy(crate::proxy::trim_segment(seg, offset, end - start))
+                            if matches!(seg, TimelineSegment::Clip(_)) {
+                                UnitKind::Proxy {
+                                    seg: crate::proxy::trim_segment(seg, offset, end - start),
+                                    origin: Seconds::from_integer(0),
+                                }
+                            } else {
+                                // A window can be a slice of a transition when
+                                // another track cuts inside it (`composite_`
+                                // `windows` splits at every track's boundaries).
+                                // The proxy is the whole blend, so keep the
+                                // segment and seek into it — never trim a
+                                // transition (a partial crossfade can't render,
+                                // and the fallback would replay the head).
+                                UnitKind::Proxy {
+                                    seg: (*seg).clone(),
+                                    origin: offset,
+                                }
+                            }
                         }
-                        WindowKind::Gap | WindowKind::Mix => UnitKind::Gap,
+                        // Only a proxy-needed segment reaches here.
+                        WindowKind::Gap | WindowKind::Mix => {
+                            debug_assert!(false, "a window without a proxy needs no window");
+                            UnitKind::Gap
+                        }
                     };
                     units.push(Unit { start, end, kind });
                 }
@@ -160,6 +180,26 @@ pub(super) fn plan(project: &Project, window: Seconds) -> Result<Vec<Unit<'_>>, 
         }
     }
     Ok(units)
+}
+
+/// A window that needs no render: black, or a raw source slice.
+///
+/// `Mix` outside a composite span is a planning bug — `composite_steps` wraps
+/// every mix run in a `Step::Span` — so catch it in debug builds instead of
+/// silently painting black.
+pub(super) fn raw_unit<'a>(w: Window<'a>) -> Unit<'a> {
+    Unit {
+        start: w.start,
+        end: w.end,
+        kind: match w.kind {
+            WindowKind::Gap => UnitKind::Gap,
+            WindowKind::Segment(seg, offset) => UnitKind::Raw { seg, offset },
+            WindowKind::Mix => {
+                debug_assert!(false, "a mix window is always inside a composite span");
+                UnitKind::Gap
+            }
+        },
+    }
 }
 
 /// Cut `[start, end)` into chunks of at most `window`, moving a boundary that
@@ -270,22 +310,28 @@ fn render_unit(
     progress: &mut dyn FnMut(f64),
 ) -> Result<Segment, PreviewError> {
     let length = unit.length();
-    let path = match &unit.kind {
-        UnitKind::Proxy(seg) => crate::proxy::proxy_for_with(project, seg, progress, project_path)?,
-        UnitKind::Span => crate::proxy::composite_proxy_with(
-            project,
-            unit.start,
-            unit.end,
-            progress,
-            project_path,
-        )?,
+    let (path, start) = match &unit.kind {
+        UnitKind::Proxy { seg, origin } => (
+            crate::proxy::proxy_for_with(project, seg, progress, project_path)?,
+            *origin,
+        ),
+        UnitKind::Span => (
+            crate::proxy::composite_proxy_with(
+                project,
+                unit.start,
+                unit.end,
+                progress,
+                project_path,
+            )?,
+            Seconds::from_integer(0),
+        ),
         UnitKind::Gap | UnitKind::Raw { .. } => {
             unreachable!("only a proxy or span unit is rendered")
         }
     };
     Ok(Segment::Clip {
         path,
-        start: Seconds::from_integer(0),
+        start,
         length,
     })
 }

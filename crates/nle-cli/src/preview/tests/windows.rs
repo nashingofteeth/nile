@@ -5,12 +5,13 @@
 
 use super::*;
 
-use crate::preview::windows::{UnitKind, plan, render_order};
+use crate::preview::composite::{Window, WindowKind};
+use crate::preview::windows::{UnitKind, plan, raw_unit, render_order};
 
 use nle_core::VideoSettings;
 use nle_core::media::{RawProbe, RawStream};
 use nle_core::timeline::{
-    Clip as TimelineClip, Effect, Transition, TransitionKind, TransitionSource,
+    Clip as TimelineClip, Effect, Gap as TimelineGap, Transition, TransitionKind, TransitionSource,
 };
 
 fn secs(n: i64) -> Seconds {
@@ -69,6 +70,64 @@ fn video_project() -> Project {
         .add_asset("/media/red.mp4".into(), probe_report("30"))
         .expect("asset");
     p
+}
+
+/// A solid 320×240, 30 fps, video-only test clip.
+fn write_media(dir: &Path, name: &str, seconds: &str) -> PathBuf {
+    use std::process::Command;
+    let path = dir.join(name);
+    let source = format!("color=c=red:s=320x240:d={seconds}:r=30");
+    let status = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &source,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+        ])
+        .arg(&path)
+        .status()
+        .expect("spawn ffmpeg");
+    assert!(status.success(), "generate {name}");
+    path
+}
+
+/// Parse `edl://%len%path,start,length;…` into `(path, start, length)`, so a
+/// test asserts the actual entries the monitor is handed, not just path counts.
+fn edl_entries(url: &str) -> Vec<(PathBuf, Seconds, Seconds)> {
+    use nle_core::time::parse_time;
+    let text = url.strip_prefix("edl://").expect("an edl:// URL");
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        assert_eq!(&text[i..i + 1], "%", "an EDL quote at {i}");
+        let close = i + 1 + text[i + 1..].find('%').expect("a length prefix");
+        let len: usize = text[i + 1..close].parse().expect("the length prefix");
+        let path = PathBuf::from(&text[close + 1..close + 1 + len]);
+        let tail = &text[close + 1 + len..];
+        let end = tail.find(';').unwrap_or(tail.len());
+        let fields: Vec<&str> = tail[..end].trim_start_matches(',').split(',').collect();
+        assert_eq!(fields.len(), 2, "start,length after the path");
+        out.push((
+            path,
+            parse_time(fields[0]).expect("start"),
+            parse_time(fields[1]).expect("length"),
+        ));
+        if end == tail.len() {
+            break;
+        }
+        i = close + 1 + len + end + 1;
+    }
+    out
 }
 
 // A 20 s proxy clip becomes [0,6),[6,12),[12,18),[18,20): at most the 6 s
@@ -191,7 +250,11 @@ fn a_speed_clip_maps_each_window_to_its_source_range() {
     let ranges: Vec<(Seconds, Seconds)> = units.iter().map(|u| (u.start, u.end)).collect();
     assert_eq!(ranges, vec![(secs(0), secs(6)), (secs(6), secs(10))]);
     for (unit, want) in units.iter().zip([(0i64, 12i64), (12, 20)]) {
-        let UnitKind::Proxy(TimelineSegment::Clip(c)) = &unit.kind else {
+        let UnitKind::Proxy {
+            seg: TimelineSegment::Clip(c),
+            ..
+        } = &unit.kind
+        else {
             panic!("a retimed clip window is a proxy");
         };
         assert_eq!(
@@ -213,31 +276,8 @@ fn a_speed_clip_maps_each_window_to_its_source_range() {
 // close to the production path.
 #[test]
 fn the_focus_window_is_ready_before_the_rest() {
-    use std::process::Command;
-
     let dir = tempfile::tempdir().expect("tempdir");
-    let media = dir.path().join("three.mp4");
-    let status = Command::new("ffmpeg")
-        .args([
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=red:s=320x240:d=3:r=30",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-pix_fmt",
-            "yuv420p",
-            "-an",
-        ])
-        .arg(&media)
-        .status()
-        .expect("spawn ffmpeg");
-    assert!(status.success(), "generate the 3 s test media");
+    let media = write_media(dir.path(), "three.mp4", "3");
 
     let mut p = Project::new();
     p.fps = Some(secs(30));
@@ -270,16 +310,24 @@ fn the_focus_window_is_ready_before_the_rest() {
         "focus window first, then the equally near backward one"
     );
     let (_, first) = &readies[0];
-    assert_eq!(
-        first.matches("/cache/proxy/").count(),
-        1,
-        "the first ready build has only the [1,2) proxy: {first}"
+    let entries = edl_entries(first);
+    assert_eq!(entries.len(), 3, "three entries: {first}");
+    assert!(
+        entries[0].0.to_string_lossy().contains("/cache/black/"),
+        "the [0,1) placeholder is black: {first}"
     );
-    assert_eq!(
-        first.matches("/cache/black/").count(),
-        2,
-        "…and black for the two pending windows: {first}"
+    assert!(
+        entries[1].0.to_string_lossy().contains("/cache/proxy/"),
+        "the [1,2) window is the proxy: {first}"
     );
+    assert!(
+        entries[2].0.to_string_lossy().contains("/cache/black/"),
+        "the [2,3) placeholder is black: {first}"
+    );
+    for (index, entry) in entries.iter().enumerate() {
+        assert_eq!(entry.1, secs(0), "entry {index} starts at zero");
+        assert_eq!(entry.2, secs(1), "entry {index} is one second long");
+    }
     assert_eq!(
         full.url.matches("/cache/proxy/").count(),
         3,
@@ -287,4 +335,90 @@ fn the_focus_window_is_ready_before_the_rest() {
         full.url
     );
     assert!(full.audio.is_none(), "a video-only timeline has no master");
+}
+
+// Another track's cut can split a transition into windows. Each slice must
+// seek into the whole-transition proxy (one cached file, two EDL entries),
+// never trim the blend or replay its head.
+#[test]
+fn a_transition_slice_seeks_into_the_whole_proxy() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let media = write_media(dir.path(), "one.mp4", "1");
+
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let probe = nle_ffmpeg::probe(&media).expect("probe");
+    let (asset, _) = p.add_asset(media, probe).expect("asset");
+
+    // The lower layer only supplies a cut at 0.2 s; the transition above wins
+    // every window, so both windows are slices of the same blend.
+    p.timeline.tracks[0].segments = vec![
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::new(1, 5),
+        }),
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::new(4, 5),
+        }),
+    ];
+    let ti = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![TimelineSegment::Transition(Transition {
+        id: 1,
+        dur: secs(1),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset,
+            src_in: secs(0),
+            src_out: secs(1),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Black,
+    })];
+    let project_path = dir.path().join("nile.json");
+
+    let full = build_composite_preview_windowed_len(
+        &p,
+        &project_path,
+        secs(0),
+        secs(6),
+        &mut |_, _, _| {},
+        &mut |_, _| {},
+    )
+    .expect("windowed build");
+
+    let entries = edl_entries(&full.url);
+    assert_eq!(entries.len(), 2, "two slices: {}", full.url);
+    assert_eq!(
+        entries[0].0, entries[1].0,
+        "both slices share the whole-transition proxy: {}",
+        full.url
+    );
+    assert_eq!(
+        (entries[0].1, entries[0].2),
+        (secs(0), Seconds::new(1, 5)),
+        "the first slice plays [0,0.2) of the blend"
+    );
+    assert_eq!(
+        (entries[1].1, entries[1].2),
+        (Seconds::new(1, 5), Seconds::new(4, 5)),
+        "the second seeks to 0.2 s of the same proxy"
+    );
+}
+
+// A `Mix` window must always sit inside a composite span. If the plan ever
+// produces one outside (a `composite_spans` regression), the fallback is a
+// planning bug, not black paint.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "a mix window is always inside a composite span")]
+fn a_mix_window_outside_a_span_is_a_planning_bug() {
+    let window = Window {
+        start: secs(0),
+        end: secs(1),
+        kind: WindowKind::Mix,
+    };
+    let _ = raw_unit(window);
 }
