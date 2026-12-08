@@ -113,7 +113,7 @@ pub(crate) fn render_watch(f: &mut Frame, area: Rect, app: &App) {
     }
     if log.is_empty() {
         log.push(Line::from(Span::styled(
-            "  (no notes — a adds one)",
+            "  no notes yet",
             Style::default().fg(Color::DarkGray),
         )));
     }

@@ -240,7 +240,8 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "edits   :split :trim-in|out :delete :yank :paste :gap :extend :speed",
             "history :undo :redo · :track add|rm · :sequence|:seq use|preset",
             "media   :import PATH|DIR · :add FILE · :media ls · :media rm N",
-            "more    :show :seek :purge :detect :edl|otio-import :export :jobs :intent",
+            "more    :show :seek :purge :detect",
+            "more    :edl|otio-import :export :jobs :history :intent",
         ];
     }
     if is_watch(app) {

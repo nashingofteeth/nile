@@ -724,7 +724,27 @@ fn the_effects_panel_shows_rows_or_an_empty_hint() {
         .map(|y| (0..60u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("no effects"), "{text}");
+    assert!(text.contains("no effects yet"), "{text}");
+    assert!(
+        !text.contains("c crop"),
+        "no key legend in the panel: {text}"
+    );
+
+    // A missing clip gets prose only; `esc` is in the keys panel.
+    app.mode = Mode::Fx(FxState {
+        clip: 999,
+        sel: 0,
+        form: None,
+    });
+    let mut term = Terminal::new(TestBackend::new(60, 6)).unwrap();
+    term.draw(|f| render_fx(f, f.area(), &app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let text: String = (0..6u16)
+        .map(|y| (0..60u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("the clip is gone"), "{text}");
+    assert!(!text.contains("esc to close"), "no key legend: {text}");
 }
 
 // Each add form explains what its fields expect: units, ranges, and the

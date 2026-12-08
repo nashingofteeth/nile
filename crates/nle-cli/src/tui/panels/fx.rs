@@ -29,8 +29,7 @@ pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(block, area);
     let Some(clip) = clip else {
         f.render_widget(
-            Paragraph::new("the clip is gone — esc to close")
-                .style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new("the clip is gone").style(Style::default().fg(Color::DarkGray)),
             inner,
         );
         return;
@@ -41,8 +40,7 @@ pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
     }
     if clip.effects.is_empty() {
         f.render_widget(
-            Paragraph::new("(no effects)   c crop · s scale · e eq · o offset")
-                .style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new("no effects yet").style(Style::default().fg(Color::DarkGray)),
             inner,
         );
         return;
@@ -70,9 +68,7 @@ pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
     f.render_stateful_widget(List::new(items), inner, &mut list_state);
 }
 
-/// The add form: one labelled field per parameter, the focused value
-/// highlighted, and the navigation line underneath.
-/// What the form's fields expect: units, ranges, and neutral values. Split
+/// What the form's fields expect: units, ranges, and neutral values, split
 /// into short lines so each fits the repo's ≲76-column hint width.
 pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
     match kind {
@@ -93,6 +89,9 @@ pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
     }
 }
 
+/// The add/edit form: one labelled field per parameter, the focused value
+/// highlighted, and the `hints_for` sheet underneath (the bottom keys panel
+/// is suppressed while the form is open).
 pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm, hints: &[&str]) {
     let mut lines: Vec<Line> = form
         .fields

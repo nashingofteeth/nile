@@ -60,7 +60,11 @@ fn the_panel_lists_every_sequence_and_opens_on_the_active_one() {
     assert!(text.contains("#1"), "{text}");
     assert!(text.contains("#2"), "{text}");
     assert!(text.contains("clip: second"), "{text}");
-    assert!(text.contains("no notes"), "{text}");
+    assert!(text.contains("no notes yet"), "{text}");
+    assert!(
+        !text.contains("a adds one"),
+        "no key hint in the list: {text}"
+    );
     let hints = hints_for(&app).join("\n");
     assert!(
         hints.contains("]") && hints.contains("space play") && hints.contains("a note"),
