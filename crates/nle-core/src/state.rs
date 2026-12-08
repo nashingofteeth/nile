@@ -264,8 +264,8 @@ mod tests {
         };
         let a = name(0xff);
         let b = name(0xfe);
-        std::fs::write(&a, "{}").unwrap();
-        std::fs::write(&b, "{}").unwrap();
+        // Do not create the files: APFS rejects invalid UTF-8 names, and the
+        // key is computed from the literal path when canonicalize has no file.
         assert_ne!(
             state_dir(&a),
             state_dir(&b),

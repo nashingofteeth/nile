@@ -93,11 +93,17 @@ jobs:
           : > "$sandbox/nile.json"
           ./scripts/refuse-live-session "$sandbox/nile.json"
           mkdir -p "$sandbox/.nile/project-nile.json"
-          printf '%s\n' "$$" > "$sandbox/.nile/project-nile.json/serve.lock"
+          # A real owner process, not the shell: the fallback accepts a lock
+          # only when the PID's command line names the project.
+          python3 -c 'import time; time.sleep(60)' "$sandbox/nile.json" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null; rm -rf "$sandbox"' EXIT
+          printf '%s\n' "$pid" > "$sandbox/.nile/project-nile.json/serve.lock"
           if ./scripts/refuse-live-session "$sandbox/nile.json"; then
             echo "a live serve.lock did not refuse" >&2
             exit 1
           fi
+          kill "$pid" 2>/dev/null || true
 
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
@@ -188,11 +194,17 @@ jobs:
           : > "$sandbox/nile.json"
           ./scripts/refuse-live-session "$sandbox/nile.json"
           mkdir -p "$sandbox/.nile/project-nile.json"
-          printf '%s\n' "$$" > "$sandbox/.nile/project-nile.json/serve.lock"
+          # A real owner process, not the shell: the fallback accepts a lock
+          # only when the PID's command line names the project.
+          python3 -c 'import time; time.sleep(60)' "$sandbox/nile.json" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null; rm -rf "$sandbox"' EXIT
+          printf '%s\n' "$pid" > "$sandbox/.nile/project-nile.json/serve.lock"
           if ./scripts/refuse-live-session "$sandbox/nile.json"; then
             echo "a live serve.lock did not refuse" >&2
             exit 1
           fi
+          kill "$pid" 2>/dev/null || true
 
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
