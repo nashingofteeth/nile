@@ -658,6 +658,11 @@ impl Histories {
 
     /// Load a project's histories, copying an old adjacent sidecar into the
     /// state directory once if the new one does not exist yet.
+    ///
+    /// The adjacent copy is best-effort: `<stem>.history.json` predates the
+    /// state key, so same-stem projects (`a.json` / `a.bak`) share one legacy
+    /// source; each copies it into its own state directory on first load and
+    /// the source is left in place.
     pub fn load_project(project_path: &Path) -> Result<Self, std::io::Error> {
         let path = Self::sidecar_path(project_path);
         match Self::load(&path) {
