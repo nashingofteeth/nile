@@ -437,11 +437,10 @@ pub(super) fn keyed_passes(
 /// in `2..=max`, clamped so a crop is never zero, odd, or wider than `max`.
 ///
 /// The exporter emits these pixels in `crop=pw:ph`; `subject-in-frame` reads
-/// the same size for its window, so a judged pan cannot drift from the
-/// rendered one by a rounding rule. `max` is the room left from the window's
-/// x/y (usually `source - px`), so an even value is also trimmed back to an
-/// even bound. Kept private: only [`window_size_pixels`] owns the start/size
-/// relationship.
+/// the same size for its window, so a judged window's size cannot drift from
+/// the rendered one. `max` is the room left from the window's x/y (usually
+/// `source - px`), so an even value is also trimmed back to an even bound.
+/// Kept private: only [`window_size_pixels`] owns the size relationship.
 fn even(value: i64, max: i64) -> i64 {
     let value = value.clamp(2, max.max(2));
     let even = value & !1;
@@ -459,14 +458,27 @@ fn even_start(dim: i64, pct: f64) -> i64 {
     raw.clamp(0, (dim - 2).max(0)) & !1
 }
 
+/// The chroma-aligned source-pixel start of a keyed window.
+///
+/// FFmpeg truncates the fractional `crop` x/y to an integer and aligns it to
+/// the chroma plane (an even pixel), so a check that starts from the authored
+/// float can be up to one pixel off. This mirrors the renderer's start; the
+/// size comes from [`window_size_pixels`].
+pub fn window_start_pixels(canvas: (u32, u32), x: f64, y: f64) -> (i64, i64) {
+    let (cw, ch) = (canvas.0 as i64, canvas.1 as i64);
+    let px = ((cw as f64 * x / 100.0) as i64).clamp(0, (cw - 2).max(0)) & !1;
+    let py = ((ch as f64 * y / 100.0) as i64).clamp(0, (ch - 2).max(0)) & !1;
+    (px, py)
+}
+
 /// The rendered keyed-window size on its source canvas: `(width, height)`.
 ///
 /// Width/height are rounded, even-floored, and clamped to the room left from
 /// the window's own even-clamped start. Return only the size: the filter graph
 /// emits `crop=pw:ph:x:y` with the moving x/y kept fractional and rounded per
 /// frame, so a caller that needs a box (the `subject-in-frame` pan check) takes
-/// the authored fractional x/y and allows one source pixel of slack, never a
-/// returned start.
+/// the chroma-aligned start from [`window_start_pixels`] and reserves half a
+/// source pixel around the margin, never a returned start.
 ///
 /// The helper is total: any source dimension (even a hand-edited 1-pixel one)
 /// yields a positive size instead of a panic. The graph math for normal source

@@ -6,7 +6,9 @@ use crate::analysis::{ProductResult, SAMPLE_VERSION};
 use crate::project::Fit;
 use crate::report::FrameLocation;
 use crate::time::format_seconds;
-use crate::timeline::{CropWindow, Effect, clamp_crop_window, crop_passes, window_size_pixels};
+use crate::timeline::{
+    CropWindow, Effect, clamp_crop_window, crop_passes, window_size_pixels, window_start_pixels,
+};
 
 use super::run::clip_start;
 use super::{CheckOutcome, Ctx, failed, passed};
@@ -251,12 +253,13 @@ pub(super) fn check_subject_in_frame(
                 }
             }
         };
-        // The renderer crops `pw:ph` (even source pixels), not the authored
-        // float width; judge the box against the picture it actually keeps.
-        // The authored x/y stay fractional in the graph, so allow the one
-        // source pixel its rounding can move: a box within that slack of the
-        // margin fails, never a box the render clearly keeps.
-        let (window_w, window_h, tol_x, tol_y) = match keyed_pass {
+        // The renderer crops `px:py:pw:ph` (an even source-pixel window), not
+        // the authored float; judge the box against the picture it actually
+        // keeps. The pass fixes the even size, the sampled frame fixes the
+        // chroma-aligned start. Half a source pixel of frame-lattice slack is
+        // reserved, so a box within it of the margin fails rather than a box
+        // the render clearly keeps.
+        let (window_x, window_y, window_w, window_h, tol_x, tol_y) = match keyed_pass {
             Some((x0, y0, w, h)) => {
                 let Some((sw, sh)) = media.video_size() else {
                     out.detail = Some(format!(
@@ -265,15 +268,18 @@ pub(super) fn check_subject_in_frame(
                     ));
                     return out;
                 };
+                let (px, py) = window_start_pixels((sw, sh), window.x, window.y);
                 let (pw, ph) = window_size_pixels((sw, sh), x0, y0, w, h);
                 (
+                    px as f64 * 100.0 / f64::from(sw),
+                    py as f64 * 100.0 / f64::from(sh),
                     pw as f64 * 100.0 / f64::from(sw),
                     ph as f64 * 100.0 / f64::from(sh),
-                    100.0 / pw as f64,
-                    100.0 / ph as f64,
+                    50.0 / pw as f64,
+                    50.0 / ph as f64,
                 )
             }
-            None => (window.w, window.h, 0.0, 0.0),
+            None => (window.x, window.y, window.w, window.h, 0.0, 0.0),
         };
         let Some(index) = grid.index_at(source) else {
             out.detail = Some(format!(
@@ -321,8 +327,8 @@ pub(super) fn check_subject_in_frame(
                     )
                 }
                 None => (
-                    (f64::from(detected.rect.x) / 10_000.0 - window.x) * 100.0 / window_w,
-                    (f64::from(detected.rect.y) / 10_000.0 - window.y) * 100.0 / window_h,
+                    (f64::from(detected.rect.x) / 10_000.0 - window_x) * 100.0 / window_w,
+                    (f64::from(detected.rect.y) / 10_000.0 - window_y) * 100.0 / window_h,
                     f64::from(detected.rect.w) / 10_000.0 * 100.0 / window_w,
                     f64::from(detected.rect.h) / 10_000.0 * 100.0 / window_h,
                 ),
