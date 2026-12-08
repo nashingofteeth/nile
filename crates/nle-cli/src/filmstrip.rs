@@ -9,6 +9,7 @@
 //! those five seconds.
 
 use std::collections::hash_map::DefaultHasher;
+use std::ffi::OsString;
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ use thiserror::Error;
 
 use nle_core::time::Seconds;
 use nle_core::{Asset, secs_f64};
+use nle_ffmpeg::local_path_arg_os;
 
 /// Samples across the clip's source span.
 pub const FILMSTRIP_COLS: u32 = 64;
@@ -98,6 +100,34 @@ pub fn cache_dir(project_path: &Path) -> PathBuf {
     nle_core::state::cache_dir(project_path).join("filmstrip")
 }
 
+/// The extraction argv. `-i` goes through the local-path helper so a relative
+/// colon name stays a file; `OsString` keeps non-UTF-8 bytes.
+fn extract_args(asset: &Asset, src_in: Seconds, span: Seconds) -> Vec<OsString> {
+    let rate = f64::from(FILMSTRIP_COLS) / secs_f64(&span);
+    let filter = format!("fps={rate:.6},scale=1:{FILMSTRIP_ROWS},tile={FILMSTRIP_COLS}x1");
+    vec![
+        "-nostdin".into(),
+        "-v".into(),
+        "error".into(),
+        "-ss".into(),
+        format!("{:.6}", secs_f64(&src_in)).into(),
+        "-t".into(),
+        format!("{:.6}", secs_f64(&span)).into(),
+        "-i".into(),
+        local_path_arg_os(&asset.path),
+        "-frames:v".into(),
+        "1".into(),
+        "-an".into(),
+        "-vf".into(),
+        filter.into(),
+        "-f".into(),
+        "rawvideo".into(),
+        "-pix_fmt".into(),
+        "rgb24".into(),
+        "-".into(),
+    ]
+}
+
 /// Load this source span's filmstrip, extracting it if the cache is cold.
 pub fn load(
     project_path: &Path,
@@ -125,32 +155,8 @@ pub fn load(
     // One frame per column, each squeezed to one pixel wide and four tall;
     // `tile` lays those columns out as a single sprite. `-ss`/`-t` are input
     // options so a long asset is only read across the clip's source span.
-    let rate = f64::from(FILMSTRIP_COLS) / secs_f64(&span);
-    let filter = format!("fps={rate:.6},scale=1:{FILMSTRIP_ROWS},tile={FILMSTRIP_COLS}x1");
     let out = Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-ss",
-            &format!("{:.6}", secs_f64(&src_in)),
-            "-t",
-            &format!("{:.6}", secs_f64(&span)),
-            "-i",
-        ])
-        .arg(&asset.path)
-        .args([
-            "-frames:v",
-            "1",
-            "-an",
-            "-vf",
-            &filter,
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-",
-        ])
+        .args(extract_args(asset, src_in, span))
         .output()?;
     if !out.status.success() {
         return Err(FilmstripError::Ffmpeg(
@@ -233,6 +239,18 @@ mod tests {
             path: media,
             probe,
         }
+    }
+
+    #[test]
+    fn the_input_guards_a_relative_colon_path() {
+        let asset = Asset {
+            id: 1,
+            path: PathBuf::from("a:b.mp4"),
+            probe: RawProbe::default(),
+        };
+        let args = extract_args(&asset, Seconds::from_integer(0), Seconds::from_integer(1));
+        let i = args.iter().position(|a| a == "-i").expect("-i present");
+        assert_eq!(args[i + 1], OsString::from("./a:b.mp4"));
     }
 
     #[test]
