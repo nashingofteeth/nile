@@ -486,10 +486,9 @@ fn a_real_project_stays_read_only_across_a_plan() {
         state_before,
         ".nile changed outside analysis/"
     );
-    assert!(
-        root.join(".nile/nile/analysis/transcripts").is_dir(),
-        "analysis.add must write the state the comparison excludes"
-    );
+    // The transcript is the analysis.add product the snapshot excludes.
+    let state = nle_core::state::state_dir(&root.join("nile.json"));
+    assert!(state.join("analysis/transcripts").is_dir(), "analysis");
     assert!(plan.report.contains("S1/CAM 1"), "{}", plan.report);
     let switcher = plan
         .inventory

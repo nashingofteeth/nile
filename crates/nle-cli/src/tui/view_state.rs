@@ -32,7 +32,7 @@ struct ViewFile {
     pool_marks: BTreeMap<u32, PoolMarks>,
 }
 
-/// `nile.json` → `.nile/nile/view.json`.
+/// `nile.json` → `.nile/project-nile.json/view.json`.
 pub(crate) fn path(project_path: &Path) -> PathBuf {
     nle_core::state::state_dir(project_path).join("view.json")
 }

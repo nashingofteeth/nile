@@ -26,8 +26,8 @@ Current architecture:
   a window across a cut maps through the camera/mic session clock when the
   mic track starts at zero, else it is a typed refusal—not wrong or silent
   audio.
-- Intents live in `.nile/<stem>/intents/`; approval policy in
-  `.nile/<stem>/approval.json`; approve/skip stay human/local and out of MCP.
+- Intents live in `.nile/<project-id>/intents/`; approval policy in
+  `.nile/<project-id>/approval.json`; approve/skip stay human/local and out of MCP.
 - The real-show material is `~/261014_Carnation` (46 min, 8 cams,
   `.clipgen` manifest/transcript/selection). Course ingest is ISO/group based;
   the `.drp` switcher edit is optional.
@@ -93,7 +93,7 @@ checked-in QA fixtures record `clipgen@212d1c6`. Check
   `docs/pitfalls/analysis.md`).
 - Compatibility is **none by design**. Project/history formats reject old
   files; rebuild them with `./demo.sh`, never migrate in place.
-- Do not edit `nile.json` or `.nile/<stem>/*` while a server/TUI is running.
+- Do not edit `nile.json` or `.nile/<project-id>/*` while a server/TUI is running.
   Use the protocol, or stop the session and use the CLI. The server is the
   writer; a direct file write can be adopted but cannot be coordinated with
   an in-flight edit.
@@ -120,7 +120,7 @@ checked-in QA fixtures record `clipgen@212d1c6`. Check
 | Render report | **2** |
 
 The project file is `nile.json` (or the directory default in
-`.nile/config.json`); state and caches live under `.nile/<stem>/`:
+`.nile/config.json`); state and caches live under `.nile/<project-id>/`:
 `history.json`, `clipboard.json`, `analysis/{transcripts,products}`,
 `jobs/<id>/`, `cache/`. The playhead is `Project.playhead`; it is session
 state, not an edit.
@@ -133,7 +133,7 @@ nile serve --stdio         # line-oriented pipes (tests, embedded clients)
 nile show --json           # a read without the server
 ```
 
-The socket is `.nile/<stem>/session.sock`; `serve.lock` is the single-writer
+The socket is `.nile/<project-id>/session.sock`; `serve.lock` is the single-writer
 lock. A TUI started with `nile edit` attaches to a live server instead of
 opening a second writer; without one it takes the same lock. One project can
 have one server, and a standalone TUI or `nile mcp` excludes a second writer.

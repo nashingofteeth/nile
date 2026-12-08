@@ -650,7 +650,7 @@ impl Histories {
     }
 
     /// Sidecar path for a project file (`nile.json` →
-    /// `.nile/nile/history.json`). The histories live in the project's state
+    /// `.nile/project-nile.json/history.json`). The histories live in the project's state
     /// directory so the whole set moves together.
     pub fn sidecar_path(project_path: &Path) -> PathBuf {
         crate::state::history_path(project_path)

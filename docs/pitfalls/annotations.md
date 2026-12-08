@@ -108,7 +108,7 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
     `t1-…` hash, F of the relevant words must be whole: a trim, split or span
     edge that cuts a word fails it, and the transcript's asset must be shown
     in the anchored span (otherwise unverifiable). The words live in
-    `.nile/<stem>/analysis/transcripts/`; a missing or corrupt transcript is
+    `.nile/<project-id>/analysis/transcripts/`; a missing or corrupt transcript is
     unverifiable.
   - `absent [--asset N | --group N] [--black] [--tolerance-frames N]`: none of
     that material appears; `--black` also refuses black frames and may stand
@@ -154,7 +154,7 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
 
 - **Content, not a name.** `Transcript` is one asset's word list in source
   seconds; `Transcript::hash` canonicalises the words and hashes the JSON to
-  `t1-…`. The store is `.nile/<stem>/analysis/transcripts/<hash>`; re-importing
+  `t1-…`. The store is `.nile/<project-id>/analysis/transcripts/<hash>`; re-importing
   changed words makes a new address, while an old hash keeps naming exactly
   the old words (no silent substitution).
 - **Import.** `nile analysis import --asset N FILE` reads

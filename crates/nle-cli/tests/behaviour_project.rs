@@ -532,12 +532,10 @@ fn a_symlinked_project_directory_keeps_state_beside_the_real_file() {
     // the same directory: what matters is that the history lands in the real
     // tree, and that no second `.nile` appears beside the sandbox's other
     // entries.
+    let history = nle_core::state::history_path(&real.join("nile.json"));
     assert!(
-        real.join(".nile")
-            .join("nile")
-            .join("history.json")
-            .is_file(),
-        "history is not under real/.nile/nile: {:?}",
+        history.is_file(),
+        "history is not under the real project's state dir: {history:?} in {:?}",
         fs::read_dir(&real)
             .map(|entries| entries.flatten().map(|e| e.path()).collect::<Vec<_>>())
             .unwrap_or_default()
@@ -551,7 +549,7 @@ fn a_symlinked_project_directory_keeps_state_beside_the_real_file() {
 // A symlinked project *file* is the same project under another name: an edit
 // made through `alias.json` must be visible when the real spelling undoes it.
 // `state_dir` canonicalizes the project path, so both spellings key the same
-// `.nile/p/` history instead of an `.nile/alias/` of their own.
+// `.nile/project-p.json/` history instead of an `.nile/project-alias.json/`.
 #[cfg(unix)]
 #[test]
 fn a_symlinked_project_file_shares_one_history() {
@@ -578,22 +576,25 @@ fn a_symlinked_project_file_shares_one_history() {
     s.ok(&["undo"]);
     assert_eq!(segments(&s), 3, "the real spelling undid the alias's split");
 
-    // State lives under the real file's stem, never the alias's. Check
+    // State lives under the real file's key, never the alias's. Check
     // existence physically: /var vs /private/var makes macOS paths differ
     // lexically while naming the same directory.
+    let state = s.state_dir();
     assert!(
-        s.path()
-            .join(".nile")
-            .join("p")
-            .join("history.json")
-            .is_file(),
-        "history is not under .nile/p"
+        state.join("history.json").is_file(),
+        "history is not under the real project's state dir: {state:?}"
     );
+    assert_eq!(
+        state.file_name(),
+        Some(std::ffi::OsStr::new("project-p.json")),
+        "the key names the real file: {state:?}"
+    );
+    let entries: Vec<_> = fs::read_dir(s.path().join(".nile"))
+        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    assert_eq!(entries.len(), 1, "only one state dir: {entries:?}");
     assert!(
         !s.path().join(".nile").join("alias").exists(),
-        "the alias grew its own state directory: {:?}",
-        fs::read_dir(s.path().join(".nile"))
-            .map(|entries| entries.flatten().map(|e| e.path()).collect::<Vec<_>>())
-            .unwrap_or_default()
+        "the alias grew its own state directory: {entries:?}"
     );
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exit 1 (with guidance) when PROJECT has a live nile session; exit 0 otherwise.
 #
-# A `nile serve` owns `.nile/<stem>/serve.lock` (its PID) and `session.sock`
+# A `nile serve` owns `.nile/project-<file name>/serve.lock` (its PID) and `session.sock`
 # while it runs; a TUI attached to it keeps using that socket. A standalone
 # `nile edit` takes the same lock (no socket), and `nile mcp` takes it while an
 # agent owns the project, so they count too. The lock is the durable half — a
@@ -19,9 +19,8 @@ if [ -e "$project" ] && command -v realpath >/dev/null; then
   project=$(realpath "$project")
 fi
 dir=$(dirname "$project")
-stem=$(basename "$project")
-stem=${stem%.json}
-lock="$dir/.nile/$stem/serve.lock"
+name=$(basename "$project")
+lock="$dir/.nile/project-$name/serve.lock"
 [ -r "$lock" ] || exit 0
 read -r pid <"$lock" || exit 0
 [[ $pid =~ ^[1-9][0-9]*$ ]] || exit 0

@@ -1,14 +1,20 @@
 //! Per-project state paths.
 //!
 //! A project keeps its history, clipboard, and disposable render cache in a
-//! hidden `.nile/<project-stem>/` directory beside the project file. Keeping
+//! hidden `.nile/<project-id>/` directory beside the project file. Keeping
 //! them together makes one project self-contained and lets the proxy cache be
 //! pruned per project instead of globally.
 //!
-//! The directory is keyed on the project's **real** path: a symlinked project
-//! file and its target share one history, clipboard and socket. A project that
-//! does not exist yet (`init`) keeps the literal typed path until it does.
+//! The directory id is `project-<file name>`. A file name is unique inside
+//! its directory, while the stem is not: `a.json` and `a.bak` share one, so
+//! two projects would clobber each other's history. The `project-` prefix
+//! keeps a project named `config.json` out of `.nile/config.json`. A
+//! symlinked project file and its target canonicalize to the same path, so
+//! both spellings still share one history, clipboard and socket. A project
+//! that does not exist yet (`init`) keeps the literal typed path until it
+//! does.
 
+use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -20,23 +26,35 @@ pub const STATE_DIR: &str = ".nile";
 pub const CONFIG_FILE: &str = "config.json";
 
 /// Directory holding all state for one project:
-/// `foo/nile.json` → `foo/.nile/nile/`.
+/// `foo/nile.json` → `foo/.nile/project-nile.json/`.
 ///
 /// An existing path resolves to its absolute real path first, so relative and
-/// symlinked spellings (`alias.json → foo/nile.json`) all land in
-/// `foo/.nile/nile/`. A path that does not exist yet — `init`, synthetic
-/// callers — keeps the literal `<parent>/.nile/<stem>`.
+/// symlinked spellings (`alias.json → foo/nile.json`) all land in the same
+/// directory. The key is the file name, not the stem alone: `a.json` and
+/// `a.bak` are different projects and must not share a history. A path that
+/// does not exist yet — `init`, synthetic callers — keeps the literal
+/// `<parent>/.nile/<key>`.
 pub fn state_dir(project_path: &Path) -> PathBuf {
     let real = std::fs::canonicalize(project_path).ok();
     let project_path = real.as_deref().unwrap_or(project_path);
     let parent = project_path.parent().filter(|p| !p.as_os_str().is_empty());
-    let stem = project_path
-        .file_stem()
-        .unwrap_or_else(|| std::ffi::OsStr::new("project"));
+    let key = state_key(project_path);
     match parent {
-        Some(parent) => parent.join(STATE_DIR).join(stem),
-        None => PathBuf::from(STATE_DIR).join(stem),
+        Some(parent) => parent.join(STATE_DIR).join(key),
+        None => PathBuf::from(STATE_DIR).join(key),
     }
+}
+
+/// The collision-free directory name for `project_path`: the file name with
+/// a `project-` prefix. File names are unique inside one directory; the
+/// prefix keeps `.nile/config.json` free for the directory config.
+fn state_key(project_path: &Path) -> OsString {
+    let name = project_path
+        .file_name()
+        .unwrap_or_else(|| OsStr::new("project"));
+    let mut key = OsString::from("project-");
+    key.push(name);
+    key
 }
 
 /// Durable undo/redo stacks for the project.
@@ -133,34 +151,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn state_lives_beside_the_project_in_a_stem_directory() {
+    fn state_lives_beside_the_project_in_a_keyed_directory() {
         let p = Path::new("/videos/trip/nile.json");
-        assert_eq!(state_dir(p), PathBuf::from("/videos/trip/.nile/nile"));
-        assert_eq!(
-            history_path(p),
-            PathBuf::from("/videos/trip/.nile/nile/history.json")
-        );
-        assert_eq!(
-            clipboard_path(p),
-            PathBuf::from("/videos/trip/.nile/nile/clipboard.json")
-        );
-        assert_eq!(cache_dir(p), PathBuf::from("/videos/trip/.nile/nile/cache"));
-        assert_eq!(
-            session_socket_path(p),
-            PathBuf::from("/videos/trip/.nile/nile/session.sock")
-        );
-        assert_eq!(
-            session_lock_path(p),
-            PathBuf::from("/videos/trip/.nile/nile/serve.lock")
-        );
+        let dir = state_dir(p);
+        assert_eq!(dir, Path::new("/videos/trip/.nile/project-nile.json"));
+        assert_eq!(history_path(p), dir.join("history.json"));
+        assert_eq!(clipboard_path(p), dir.join("clipboard.json"));
+        assert_eq!(cache_dir(p), dir.join("cache"));
+        assert_eq!(session_socket_path(p), dir.join("session.sock"));
+        assert_eq!(session_lock_path(p), dir.join("serve.lock"));
     }
 
     #[test]
     fn a_bare_project_name_uses_the_current_directory() {
+        let dir = state_dir(Path::new("nile.json"));
+        assert_eq!(dir, Path::new(".nile/project-nile.json"));
         assert_eq!(
             history_path(Path::new("nile.json")),
-            PathBuf::from(".nile/nile/history.json")
+            dir.join("history.json")
         );
+    }
+
+    #[test]
+    fn two_projects_with_the_same_stem_do_not_share_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.json");
+        let b = dir.path().join("a.bak");
+        let c = dir.path().join("trip");
+        let d = dir.path().join("trip.json");
+        for path in [&a, &b, &c, &d] {
+            std::fs::write(path, "{}").unwrap();
+        }
+        assert_ne!(state_dir(&a), state_dir(&b), "a.json and a.bak collided");
+        assert_ne!(state_dir(&c), state_dir(&d), "trip and trip.json collided");
+        assert_eq!(state_dir(&a).parent(), state_dir(&b).parent());
     }
 
     #[cfg(unix)]
@@ -178,7 +202,10 @@ mod tests {
         // `tempfile` may hand back /var/... where the real path is /private/var
         // (macOS), so compare against the canonical parent, not `dir.path()`.
         let canonical_real_dir = std::fs::canonicalize(&real_dir).unwrap();
-        assert_eq!(state_dir(&alias), canonical_real_dir.join(".nile/nile"));
+        assert_eq!(
+            state_dir(&alias),
+            canonical_real_dir.join(".nile/project-nile.json")
+        );
     }
 
     #[test]

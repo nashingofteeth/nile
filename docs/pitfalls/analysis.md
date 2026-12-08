@@ -95,7 +95,7 @@ Packed is one read, exact bytes.
 
 - Root: `SampleCache::new(root)` takes a caller directory. `nle-cli` passes
   `analysis::sample_cache_dir(project_path)` — `cache_dir(...).join(
-  "analysis")`, `.nile/<stem>/cache/analysis/` — a helper mirroring
+  "analysis")`, `.nile/<project-id>/cache/analysis/` — a helper mirroring
   `proxy_cache_dir`; the sampler's own comment records the same split
   (samples are disposable, `analysis/` is state).
 - **Key = request + source signature.** `SAMPLE_VERSION` in
@@ -176,22 +176,22 @@ Packed bytes never travel on the wire — only paths.
 
 ```text
 {"id":2,"method":"analyze","input":{"kind":"frames","sample":"7a3c…",
- "data":"/p/.nile/nile/cache/analysis/7a3c….raw",
- "meta":"/p/.nile/nile/cache/analysis/7a3c….json"},
+ "data":"/p/.nile/project-nile.json/cache/analysis/7a3c….raw",
+ "meta":"/p/.nile/project-nile.json/cache/analysis/7a3c….json"},
  "request":{"mode":"grid","start":"0/1","duration":"1/2","fps":"2/1",
  "width":32,"height":24},
  "task":{"kind":"mean_luma"},
- "stage":"/p/.nile/nile/cache/analysis/staging/1234-7"}
+ "stage":"/p/.nile/project-nile.json/cache/analysis/staging/1234-7"}
 {"id":3,"method":"analyze", … "request":{"mode":"grid","start":"0/1",
  "duration":"2/1","fps":"2/1","width":32,"height":24},
  "task":{"kind":"subject_boxes","labels":["face"],"floor_milli":200}, …}
 {"id":4,"method":"analyze","input":{"kind":"audio","sample":"9b1d…",
- "data":"/p/.nile/nile/cache/analysis/9b1d….raw",
- "meta":"/p/.nile/nile/cache/analysis/9b1d….json"},
+ "data":"/p/.nile/project-nile.json/cache/analysis/9b1d….raw",
+ "meta":"/p/.nile/project-nile.json/cache/analysis/9b1d….json"},
  "request":{"mode":"audio","start":"0/1","duration":"1/1",
  "sample_rate":48000,"channels":1},
  "task":{"kind":"audio_levels","window_samples":4800},
- "stage":"/p/.nile/nile/cache/analysis/staging/1234-8"}
+ "stage":"/p/.nile/project-nile.json/cache/analysis/staging/1234-8"}
 {"id":5,"method":"analyze", … "request":{"mode":"grid","start":"0/1",
  "duration":"1/1","fps":"5/1","width":64,"height":36},
  "task":{"kind":"external","task":"clip.frame_stats",

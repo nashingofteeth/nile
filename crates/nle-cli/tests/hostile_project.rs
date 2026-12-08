@@ -356,7 +356,7 @@ fn hostile_sequence_shapes() {
 /// The global `--project` is a path, so a raw-byte spelling must behave like
 /// any other symlink to the project: commands and undo land on the real
 /// `p.json`, and `state_dir`'s `canonicalize` keeps history and the register
-/// under `.nile/p/` — never a lossy directory beside it. Linux-only because
+/// under `.nile/project-p.json/` — never a lossy directory beside it. Linux-only because
 /// APFS cannot store an invalid-UTF-8 name.
 #[cfg(target_os = "linux")]
 #[test]
@@ -397,10 +397,10 @@ fn a_non_utf8_project_path_resolves_to_the_real_state_dir() {
         before["sequences"][0]["timeline"]["tracks"],
         "the split wrote the real p.json"
     );
-    let history = s.path().join(".nile").join("p").join("history.json");
+    let history = s.state_dir().join("history.json");
     assert!(
         history.exists(),
-        "history landed under .nile/p: {history:?}"
+        "history landed under the real project's state dir: {history:?}"
     );
 
     let undo = s.run_os_on(bad, &[OsStr::new("undo")]);
@@ -424,8 +424,8 @@ fn a_non_utf8_project_path_resolves_to_the_real_state_dir() {
     state.sort();
     assert_eq!(
         state,
-        vec![OsString::from("p")],
-        "state lives only under .nile/p, not a lossy copy"
+        vec![OsString::from("project-p.json")],
+        "state lives only under the real file's key"
     );
     s.assert_loads("non-UTF-8 --project", &text);
 }
@@ -449,7 +449,7 @@ fn a_non_utf8_import_path_is_refused_before_any_write() {
     // validation, not from a missing file or the save.
     std::fs::copy(s.file("red.mp4"), s.path().join(bad)).expect("copy media to a non-UTF-8 name");
     let before = s.read(P);
-    let history = s.path().join(".nile").join("p").join("history.json");
+    let history = s.state_dir().join("history.json");
     assert!(!history.exists(), "the fixture starts without history");
 
     let out = s.run_os(&[OsStr::new("import"), bad]);
@@ -527,7 +527,7 @@ fn a_non_utf8_media_scan_is_refused_before_pooling() {
          * FROM CLIP NAME: red.mp4\n",
     );
     let before = s.read(P);
-    let history = s.path().join(".nile").join("p").join("history.json");
+    let history = s.state_dir().join("history.json");
     assert!(!history.exists(), "the fixture starts without history");
 
     let out = s.run(&["import-edl", "e.edl", "--media", ".", "--force"]);
@@ -573,7 +573,7 @@ fn a_non_utf8_add_path_is_refused_before_auto_import() {
     let bad = OsStr::from_bytes(b"bad-\xff.mp4");
     std::fs::copy(s.file("red.mp4"), s.path().join(bad)).expect("copy media to a non-UTF-8 name");
     let before = s.read(P);
-    let history = s.path().join(".nile").join("p").join("history.json");
+    let history = s.state_dir().join("history.json");
     assert!(!history.exists(), "the fixture starts without history");
 
     let out = s.run_os(&[OsStr::new("add"), bad]);

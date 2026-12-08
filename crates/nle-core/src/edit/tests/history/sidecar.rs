@@ -1,17 +1,20 @@
 //! The sidecar: paths, versioning, and round-trips across a reload.
 
+use std::path::PathBuf;
+
 use super::*;
 
 #[test]
 fn sidecar_path_maps_beside_the_project() {
+    // The directory is `project-<file name>`: `p.json`/`p.bak` must differ.
     assert_eq!(
         Histories::sidecar_path(Path::new("nile.json")),
-        PathBuf::from(".nile/nile/history.json")
+        PathBuf::from(".nile/project-nile.json/history.json")
     );
     // A project without an extension still gets a state directory.
     assert_eq!(
         Histories::sidecar_path(Path::new("dir/proj")),
-        PathBuf::from("dir/.nile/proj/history.json")
+        PathBuf::from("dir/.nile/project-proj/history.json")
     );
 }
 

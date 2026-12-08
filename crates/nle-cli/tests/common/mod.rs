@@ -63,7 +63,7 @@ pub struct Sandbox {
 impl Sandbox {
     /// A throwaway working directory with the generated media copied in (so
     /// commands can name `red.mp4` the way the scripts did). All state and
-    /// cache live under the project's own `.nile/p/` directory.
+    /// cache live under the project's own `.nile/<project-id>/` directory.
     pub fn new() -> Sandbox {
         Self::cached(fixtures::media_dir(), fixtures::BASE_MEDIA)
     }
@@ -97,8 +97,14 @@ impl Sandbox {
         self.dir.path().join(name)
     }
 
+    /// The project's state directory (keyed on the real path, so an alias
+    /// resolves here too).
+    pub fn state_dir(&self) -> PathBuf {
+        nle_core::state::state_dir(&self.file(P))
+    }
+
     pub fn cache_dir(&self) -> PathBuf {
-        self.dir.path().join(".nile").join("p").join("cache")
+        nle_core::state::cache_dir(&self.file(P))
     }
 
     // ---------------------------------------------------------------- running

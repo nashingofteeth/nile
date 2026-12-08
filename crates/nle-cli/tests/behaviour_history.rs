@@ -91,7 +91,7 @@ fn history_read_does_not_migrate_a_legacy_sidecar() {
     s.ok(&["split", "--at", "1"]);
 
     // Move the only sidecar to the pre-state-directory location.
-    let current = s.path().join(".nile/p/history.json");
+    let current = s.state_dir().join("history.json");
     let legacy = s.file("p.history.json");
     std::fs::copy(&current, &legacy).expect("seed the legacy sidecar");
     std::fs::remove_file(&current).expect("remove the current sidecar");
@@ -109,7 +109,7 @@ fn history_read_does_not_migrate_a_legacy_sidecar() {
 fn history_rejects_a_corrupt_or_old_sidecar() {
     let s = Sandbox::new();
     s.base();
-    let current = s.path().join(".nile/p/history.json");
+    let current = s.state_dir().join("history.json");
     std::fs::create_dir_all(current.parent().expect("state dir")).expect("state dir");
     std::fs::write(&current, "not json").expect("write corrupt sidecar");
 

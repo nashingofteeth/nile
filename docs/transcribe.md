@@ -22,7 +22,7 @@ nile transcribe --asset <pooled video asset> --audio <file>
 - `--glossary` becomes whisper's `initial_prompt`; `--language` is passed
   through (`en`, …). Both change the cache key.
 - `--diarize` runs Nemotron on the same 16 kHz WAV and writes turns JSONL.
-  The default path is `.nile/<stem>/analysis/turns-<t1-hash>.jsonl`; the
+  The default path is `.nile/<project-id>/analysis/turns-<t1-hash>.jsonl`; the
   command prints it on the line after the transcript hash.
 - `--force` re-extracts the proxy and re-runs both sidecars. Without it, a
   cached sidecar JSONL is reused when it still parses, and the default turns
@@ -39,7 +39,7 @@ but `nile transcribe` does not expose it yet.
 1. Resolve the pooled asset, require a video stream and a probed duration.
 2. Extract a mono 16 kHz PCM WAV with `nle_ffmpeg::trim::run_ffmpeg` (the same
    wrapper the trim/exporter use) into
-   `.nile/<stem>/cache/transcribe/<key>.wav`. The temp write is renamed only
+   `.nile/<project-id>/cache/transcribe/<key>.wav`. The temp write is renamed only
    after a non-empty file exists.
 3. Run `NILE_PYTHON` (default `python3`) with the resolved script and an
    explicit argv — no shell. `NILE_TRANSCRIBE` / `NILE_DIARIZE` name the
@@ -66,7 +66,7 @@ swallowed.
 
 ## Cache
 
-`.nile/<stem>/cache/transcribe/<key>.{wav,jsonl}` is derived work, not state.
+`.nile/<project-id>/cache/transcribe/<key>.{wav,jsonl}` is derived work, not state.
 The key is `WORK_VERSION` + the audio's canonical path/size/mtime + model +
 glossary + language + the sidecar file's size/mtime. `--force` bypasses the
 hit. A bad JSONL is never renamed into the cache, and a cached file that stops
@@ -86,7 +86,7 @@ staging directories left by a killed run. `analysis/` is never swept.
 
 ## Transcript and turns state
 
-- Transcripts live in `.nile/<stem>/analysis/transcripts/t1-<16 hex>`; words
+- Transcripts live in `.nile/<project-id>/analysis/transcripts/t1-<16 hex>`; words
   are in asset source seconds as exact `"n/d"` rationals, and the address is
   the content hash of canonical JSON. This is the same store
   `nile analysis import` writes, so `--transcript`/`words-complete` consume
