@@ -325,7 +325,14 @@ window file carries that choice into the planner. On clip_02, a Jev decision
 that pins CAM 2 over the 753.5–762.5 s confirmation window gave five-sample
 67% camera / 9.2 pt crop / 11-of-13 human beats, against 46% / 13.8 / 6-of-13
 without it. The live Jev route needs a valid OpenCode Go `OPENCODE_API_KEY`;
-the decision file itself is plain JSON. `scripts/jev-camera.py --plan PLAN
+the decision file itself is plain JSON. Automatic Jev camera choice is
+**experimental and not safe to default**: on all 16 approved spans the
+text-only decision collapsed to CAM 2 (7/16, exactly the CAM 2 base rate;
+0.2 s batched, 0.5 s isolated) and it also chose CAM 2 for the clip_01
+reaction that the approved edit keeps on CAM 1. On six real cut pairs it
+preferred the reference boundary 2/6. Review a generated window before
+trusting it; the measured clip_02 gain came from a work-confirmation window
+where CAM 2 is correct, not from general camera discrimination. `scripts/jev-camera.py --plan PLAN
 --frames CV --transcript JSONL --out FILE` generates that file: it finds short
 CAM 1 spans with low face motion, asks Jev for a camera, and keeps a window
 only when the work probability is at least 0.8 and the face probability at
