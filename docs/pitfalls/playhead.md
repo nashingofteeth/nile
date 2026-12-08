@@ -35,11 +35,14 @@ entry, and edits still take an explicit `--at`.
   playhead because a transition anchor resolves to the transition's end (and
   `dd` yanks first).
 - **A gap/transition anchor keeps the playhead while the segment survives.**
-  `edit_anchor` maps a transition to its end (the seam a removal leaves), but
-  the seam is used only once the segment under the playhead is *removed* — an
-  insert, a trim, or an effect elsewhere over a gap must not slide it. A
-  ripple that moves a surviving gap leaves it on its timecode instead of
-  following the gap's old start into whatever material moved under it.
+  `edit_anchor` maps a transition to its end (the seam a removal leaves) and
+  remembers its identity — the transition id, or a gap's nearest clip ids on
+  each side (`left`/`right`); clips keep their ids across a ripple, and a
+  transition keeps its id. The seam is used only once the segment under the
+  playhead is *removed* — an insert, a trim, or an effect elsewhere over a
+  gap must not slide it. A ripple that moves a surviving gap leaves it on its
+  timecode instead of following the gap's old start into whatever material
+  moved under it.
 - **Every playhead write clamps to `last_frame`** (`dur - 1/fps`), never
   `end`: an edit that shortens the timeline — or a redo restoring a pre-edit
   position into a shorter one — must not park the playhead past the final
@@ -81,5 +84,9 @@ one row cannot carry have their own guards:
 `non_reanchoring_actions_leave_the_playhead_put` (`reanchors`, one row per
 non-media action) and `a_track_removal_leaves_the_playhead_put` (the re-index
 case), the direct classification `non_media_actions_do_not_reanchor`
-(`session/playhead.rs`), `the_playhead_clamps_to_the_last_frame_after_a_trim`
-and `a_restored_frame_past_the_end_clamps_to_last_frame` (the `land` clamp).
+(`session/playhead.rs`), `an_edit_over_a_gap_keeps_the_playhead` (a moved
+surviving gap stays put) and
+`deleting_a_gap_lands_on_the_seam_with_another_equal_gap` (a removal still
+leaves the seam, even when an equal gap survives), the `land` clamp
+`the_playhead_clamps_to_the_last_frame_after_a_trim` and
+`a_restored_frame_past_the_end_clamps_to_last_frame`.

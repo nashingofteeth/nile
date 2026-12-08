@@ -344,7 +344,9 @@ fn playhead_reanchors_to_the_media_frame() {
         Some(Anchor::Gap(GapAnchor {
             start: 3.0,
             at: 4.0,
-            dur: Seconds::from_integer(2)
+            transition: None,
+            left: Some(1),
+            right: Some(2)
         }))
     );
     let batch = edit::delete_under(&app.project, app.playhead).unwrap();
@@ -398,6 +400,18 @@ fn playhead_lands_on_the_seam_a_deleted_transition_leaves() {
     app.project.apply(batch, 0).unwrap();
     // [C1' 0..2][transition 2..3][C2' 3..4]; the playhead sits in the blend.
     app.playhead = 2.5;
+    let tr_id = app
+        .project
+        .timeline
+        .video_track()
+        .unwrap()
+        .segments
+        .iter()
+        .find_map(|s| match s {
+            TimelineSegment::Transition(t) => Some(t.id),
+            _ => None,
+        })
+        .expect("the blend just added");
 
     let anchor = edit_anchor(&app.project, app.playhead, 0);
     assert_eq!(
@@ -405,7 +419,9 @@ fn playhead_lands_on_the_seam_a_deleted_transition_leaves() {
         Some(Anchor::Gap(GapAnchor {
             start: 3.0,
             at: 2.5,
-            dur: Seconds::from_integer(1)
+            transition: Some(tr_id),
+            left: None,
+            right: None
         })),
         "the transition's end"
     );
@@ -453,6 +469,40 @@ fn an_edit_over_a_gap_keeps_the_playhead() {
     assert_eq!(
         app.playhead, 4.0,
         "the moved gap keeps it put instead of the stale start"
+    );
+}
+
+// Another gap of the same length is not the anchored one: identity says the
+// first gap was removed, so the playhead still lands on the removal seam.
+#[test]
+fn deleting_a_gap_lands_on_the_seam_with_another_equal_gap() {
+    let mut p = asset_project();
+    let asset = p.media[0].id;
+    p.timeline.tracks[0].segments = vec![
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(2),
+        }),
+        TimelineSegment::Clip(nle_core::Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(2),
+        }),
+    ];
+    let mut app = App::new(p, temp_project_path("equal-gaps"));
+    app.playhead = 1.0; // inside the first gap [0..2)
+    let anchor = edit_anchor(&app.project, app.playhead, 0);
+    let batch = edit::delete_under(&app.project, app.playhead).unwrap();
+    app.project.apply(batch, 0).unwrap();
+    reanchor_playhead(&mut app, anchor);
+    assert_eq!(
+        app.playhead, 0.0,
+        "the removal seam, not the surviving equal gap's offset"
     );
 }
 
