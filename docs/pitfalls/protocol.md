@@ -1,8 +1,9 @@
 # Protocol wire contract
 
 `nle-protocol` is JSON-RPC 2.0 over NDJSON: one object per line, a blocking
-client/server, no async runtime. `nile serve` implements `Handler` on a
-`Document`; the crate owns no project I/O, process, or socket.
+client/server, no async runtime. `nile serve` implements `Handler` on
+`ServeHandler`, which wraps a `Session` and its project; the crate owns no
+project I/O, process, or socket.
 
 ## Catalog
 
