@@ -327,6 +327,35 @@ mod tests {
         p
     }
 
+    /// A read (`Yank`/`YankRange`, an unchanged retime) reports `changed:
+    /// false`, and `land` must return `None` rather than running the anchor
+    /// policy. The anchor below would move 1.5 → 1.0 if it leaked through.
+    #[test]
+    fn an_unchanged_outcome_does_not_reanchor() {
+        let project = shortened_project();
+        let anchor = Some(Anchor::Gap(GapAnchor {
+            start: 0.0,
+            at: 1.0,
+            dur: Seconds::from_integer(2),
+        }));
+        let landed = land(
+            &project,
+            1.5,
+            0,
+            anchor,
+            &Action::Yank {
+                track: 0,
+                target: Target::At(1.0),
+            },
+            &Outcome {
+                desc: "yank".into(),
+                changed: false,
+                playhead: None,
+            },
+        );
+        assert_eq!(landed, None, "a no-op leaves the playhead to its caller");
+    }
+
     /// `land`'s own clamp: a recorded undo/redo frame past the shortened
     /// timeline's final frame lands on `last_frame`, never `end`. The
     /// end-to-end counterpart is

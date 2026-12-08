@@ -96,6 +96,19 @@ fn visual_delete_reports_a_merged_seam() {
     assert!(matches!(&segs[0], TimelineSegment::Gap(g) if g.duration == Seconds::from_integer(2)));
 }
 
+// A range yank is a read: it copies the selection and must not reanchor the
+// playhead (the selection's blend/edge anchor could otherwise pull it).
+#[test]
+fn visual_yank_leaves_the_playhead_put() {
+    let mut app = visual_app();
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('v'));
+    handle_key(&mut app, &fake, key('j')); // extend over the cut (a motion)
+    let before = app.playhead;
+    handle_key(&mut app, &fake, key('y'));
+    assert_eq!(app.playhead, before, "the range yank left the playhead put");
+}
+
 #[test]
 fn visual_yank_pastes_at_a_cut_and_folds_the_gap() {
     let mut app = visual_app();
