@@ -36,8 +36,10 @@ entry, and edits still take an explicit `--at`.
   `dd` yanks first).
 - **A gap/transition anchor keeps the playhead while the segment survives.**
   `edit_anchor` maps a transition to its end (the seam a removal leaves), but
-  the seam is used only once the segment under the playhead is gone — an
-  insert, a trim, or an effect elsewhere over a gap must not slide it.
+  the seam is used only once the segment under the playhead is *removed* — an
+  insert, a trim, or an effect elsewhere over a gap must not slide it. A
+  ripple that moves a surviving gap leaves it on its timecode instead of
+  following the gap's old start into whatever material moved under it.
 - **Every playhead write clamps to `last_frame`** (`dur - 1/fps`), never
   `end`: an edit that shortens the timeline — or a redo restoring a pre-edit
   position into a shorter one — must not park the playhead past the final

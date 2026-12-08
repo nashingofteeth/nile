@@ -343,7 +343,8 @@ fn playhead_reanchors_to_the_media_frame() {
         anchor,
         Some(Anchor::Gap(GapAnchor {
             start: 3.0,
-            at: 4.0
+            at: 4.0,
+            dur: Seconds::from_integer(2)
         }))
     );
     let batch = edit::delete_under(&app.project, app.playhead).unwrap();
@@ -403,7 +404,8 @@ fn playhead_lands_on_the_seam_a_deleted_transition_leaves() {
         anchor,
         Some(Anchor::Gap(GapAnchor {
             start: 3.0,
-            at: 2.5
+            at: 2.5,
+            dur: Seconds::from_integer(1)
         })),
         "the transition's end"
     );
@@ -434,6 +436,24 @@ fn an_edit_over_a_gap_keeps_the_playhead() {
     app.project.apply(batch, 0).unwrap();
     reanchor_playhead(&mut app, anchor);
     assert_eq!(app.playhead, 4.0, "the playhead stays put");
+
+    // A ripple trim elsewhere moves the still-surviving gap left; the old
+    // gap start (3.0) now sits inside clip #2. The anchor must not jump to
+    // that stale timecode.
+    let mut app = App::new(asset_project(), temp_project_path("t")); // [C1][gap 3..5][C2]
+    app.playhead = 4.0; // inside the gap
+    let anchor = edit_anchor(&app.project, app.playhead, 0);
+    let batch = edit::trim_out_ripple(&app.project, 0.5).unwrap();
+    app.project.apply(batch, 0).unwrap();
+    assert_eq!(
+        app.playhead, 4.0,
+        "the playhead is unchanged before reanchoring"
+    );
+    reanchor_playhead(&mut app, anchor);
+    assert_eq!(
+        app.playhead, 4.0,
+        "the moved gap keeps it put instead of the stale start"
+    );
 }
 
 // A playhead on a clip's first frame after a gap is media, not the gap that

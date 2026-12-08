@@ -32,6 +32,10 @@ pub struct GapAnchor {
     pub start: f64,
     /// The playhead before the edit.
     pub at: f64,
+    /// The anchored segment's length. A ripple moves a gap but keeps its
+    /// length, so a surviving same-length segment says the anchor survived;
+    /// a removal leaves none.
+    pub dur: Seconds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -84,15 +88,17 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
             start: secs_f64(&track.start_of(idx)),
             at,
         })),
-        Segment::Gap(_) => Some(Anchor::Gap(GapAnchor {
+        Segment::Gap(g) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&track.start_of(idx)),
             at,
+            dur: g.duration,
         })),
         // A transition is removed by handing its trimmed spans back, so the
         // neighbours meet at its *end*.
         Segment::Transition(tr) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&(track.start_of(idx) + tr.dur)),
             at,
+            dur: tr.dur,
         })),
     }
 }
@@ -133,6 +139,16 @@ fn fallback_position(project: &Project, a: &MediaAnchor, ti: usize) -> f64 {
     a.start
 }
 
+/// Is a gap or transition of `dur` still in the track? The anchor has no
+/// identity, so a same-length survivor is the available evidence that a
+/// ripple moved the anchored segment rather than removing it.
+fn surviving_gap(track: &Track, dur: Seconds) -> bool {
+    track
+        .segments
+        .iter()
+        .any(|s| matches!(s, Segment::Gap(_) | Segment::Transition(_)) && s.duration() == dur)
+}
+
 /// Apply an anchor to the post-edit project, returning the playhead position
 /// clamped into the current timeline. `playhead` is used when there is no
 /// anchor.
@@ -144,7 +160,8 @@ pub fn reanchor(project: &Project, playhead: f64, ti: usize, anchor: Option<Anch
         Anchor::Media(a) => resolve_anchor(project, a.id, a.source, ti)
             .unwrap_or_else(|| fallback_position(project, &a, ti)),
         Anchor::Gap(g) => {
-            let idx = project.timeline.track(ti).and_then(|track| {
+            let track = project.timeline.track(ti);
+            let idx = track.and_then(|track| {
                 let t = nle_core::grid_time(project.fps.as_ref(), g.at);
                 gap_ending_at(track, t).or_else(|| track.index_at(t))
             });
@@ -152,6 +169,11 @@ pub fn reanchor(project: &Project, playhead: f64, ti: usize, anchor: Option<Anch
                 Some(i) if !matches!(project.timeline.tracks[ti].segments[i], Segment::Clip(_)) => {
                     g.at
                 }
+                // The segment is no longer under the playhead. A ripple moved
+                // it but kept its length: stay put rather than jump to the old
+                // start, which now sits inside unrelated material. Only a
+                // removal (a gap or transition delete) leaves the seam.
+                _ if track.is_some_and(|track| surviving_gap(track, g.dur)) => playhead,
                 _ => g.start,
             }
         }
