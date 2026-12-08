@@ -187,6 +187,8 @@ def main() -> None:
         print(f"  {ref['id']:8s} best any-mine IoU {best:.2f}")
     print(f"  union recall {hit}/{total} approved spans")
 
+    if len(samples) < 2:
+        return
     print("leave-one-out against each held-out sample:")
     for held in range(len(samples)):
         rest = [sample for index, sample in enumerate(samples) if index != held]

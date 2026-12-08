@@ -386,6 +386,15 @@ approved-moment recall fell (aggregate 1/10, sample-union 3/10) versus the
 baseline (2/10 and 4/10). Asking for breadth does not recover the approved
 later moments; it trades them for other techniques.
 
+Jev was also tried as a selection reviewer on the 11-candidate deduped pool:
+score each clip for standalone quality, label its technique, and take a
+coverage-aware top five. It picks a coherent distinct set (prep, shaping,
+assembly, stem, troubleshooting) and 25 technique terms, but approved-moment
+recall stays 2/10 (sample-union ceiling 4/10) and approved-term coverage is
+21/26 — inside the individual-mine range. Jev ranks quality and diversity
+well, but it does not recover the approved later moments, confirming those are
+one editorial sample rather than a stable target.
+
 **Selection is stochastic too.** Two complete DeepSeek mines of the Carnation
 transcript (same prompt, constraints and model) agree exactly on the two
 strongest clips (boundary IoU 1.00) but only 1/7 moments on the rest; mean
