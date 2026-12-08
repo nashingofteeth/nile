@@ -62,8 +62,8 @@ impl SampleEntry {
 }
 
 /// A content-addressed store for packed samples. The caller picks the root;
-/// `nile-cli` points it at `.nile/<stem>/cache/analysis` (disposable
-/// recomputable data), not `.nile/<stem>/analysis` (analysis state).
+/// `nile-cli` points it at `.nile/<project-id>/cache/analysis` (disposable
+/// recomputable data), not `.nile/<project-id>/analysis` (analysis state).
 #[derive(Debug, Clone)]
 pub struct SampleCache {
     root: PathBuf,

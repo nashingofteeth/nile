@@ -56,7 +56,7 @@ impl TranscriptStore {
         Self { root: None }
     }
 
-    /// The store beside `project_path`: `.nile/<stem>/analysis/transcripts`.
+    /// The store beside `project_path`: `.nile/<project-id>/analysis/transcripts`.
     pub fn at(project_path: &Path) -> Self {
         Self {
             root: Some(state_dir(project_path).join("analysis").join("transcripts")),
@@ -228,7 +228,7 @@ pub enum ProductError {
     NoStore,
 }
 
-/// Where analyzer products live for one project: `.nile/<stem>/analysis/products`.
+/// Where analyzer products live for one project: `.nile/<project-id>/analysis/products`.
 ///
 /// `root: None` is the report-only store: reads answer "not found" and writes
 /// are refused, mirroring [`TranscriptStore`].

@@ -18,7 +18,7 @@ use crate::history_view::{REDO_DIVIDER, actor_label, now_ms, relative_age};
 use crate::say;
 
 /// Read the history sidecar without the migrating loader. `load_project`
-/// copies a legacy adjacent sidecar into `.nile/<stem>/`; a review command
+/// copies a legacy adjacent sidecar into `.nile/<project-id>/`; a review command
 /// must not write. The legacy file is still read when the current one is
 /// absent; only `NotFound` means "no history", so a corrupt or old-version
 /// sidecar is reported, never silently replaced by an empty stack.

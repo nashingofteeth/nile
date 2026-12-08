@@ -3,7 +3,7 @@
 //!
 //! Both are **content-addressed**, not named: the payload is serialised in a
 //! canonical form, hashed with FNV-1a 64, and stored under
-//! `.nile/<stem>/analysis/` — `transcripts/t1-<16 hex>` for words,
+//! `.nile/<project-id>/analysis/` — `transcripts/t1-<16 hex>` for words,
 //! `products/a1-<16 hex>` for an analyzer's output. The `Expectation::WordsComplete`
 //! payload names a transcript hash, so a transcript can be re-imported, edited
 //! and re-imported without an expectation silently describing different words:

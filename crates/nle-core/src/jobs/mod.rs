@@ -1,7 +1,7 @@
 //! Durable render jobs, owned by `nile serve`.
 //!
 //! A job is a record plus a **snapshot of the project at submit time**:
-//! `.nile/<stem>/jobs/<id>/job.json` and `…/project.json`. The snapshot is
+//! `.nile/<project-id>/jobs/<id>/job.json` and `…/project.json`. The snapshot is
 //! what the renderer reads, so an edit made while the job is queued or
 //! running cannot change the deliverable (or its render report). Both files
 //! are written through a temp file and renamed into place, so a crash leaves

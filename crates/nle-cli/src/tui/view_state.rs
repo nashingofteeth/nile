@@ -1,5 +1,5 @@
 //! The timeline session sidecar: viewport zoom/scroll, the active track, and
-//! pool source marks, beside the project under `.nile/<stem>/view.json`.
+//! pool source marks, beside the project under `.nile/<project-id>/view.json`.
 //!
 //! This is convenience state, like the yank register: a missing, corrupt or
 //! version-skewed file simply means "fit the timeline on the first track".

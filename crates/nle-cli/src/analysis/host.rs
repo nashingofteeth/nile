@@ -10,7 +10,7 @@ use super::*;
 // ------------------------------------------------------------ host: the CLI
 
 /// The analysis sample cache inside a project's state folder, mirroring
-/// `proxy::proxy_cache_dir`: `.nile/<stem>/cache/analysis`.
+/// `proxy::proxy_cache_dir`: `.nile/<project-id>/cache/analysis`.
 pub(crate) fn sample_cache_dir(project_path: &Path) -> PathBuf {
     nle_core::state::cache_dir(project_path).join("analysis")
 }
