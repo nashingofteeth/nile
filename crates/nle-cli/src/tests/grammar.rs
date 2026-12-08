@@ -243,6 +243,38 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
     );
 }
 
+/// The sweep above parses one argv per slot, so an alternative spelling of
+/// the same flag (`--dur` for a gap, `--seg`, `--edge head|tail`,
+/// `--percent`, inline `--flag=value`) is never cross-parsed.
+/// Each line must produce one `Action` from both clap and `:cmd`; the
+/// canonical spelling already in the sweep pins the flag's field.
+#[test]
+fn alternative_flag_spellings_parse_identically_in_cli_and_catalog() {
+    let defaults = nle_core::ParseDefaults::default();
+    let cases: &[&[&str]] = &[
+        // `transition` takes `--percent` (retime) or `--dur`, not only frames.
+        &["transition", "fade", "--at", "3", "--percent", "50"],
+        &["transition", "dissolve", "--at", "3", "--dur", "0.5"],
+        // `gap` takes seconds as well as frames.
+        &["gap", "--at", "1", "--dur", "2.5"],
+        // `--seg` is a segment index; the canonical sweep uses `--clip`.
+        &["delete", "--seg", "3"],
+        &["yank", "--seg", "1"],
+        // `--edge` accepts head/tail as aliases for in/out.
+        &["extend", "--clip", "1", "--edge", "head", "--to", "2"],
+        &["extend", "--seg", "1", "--edge", "tail", "--to", "2"],
+        // clap's inline `--flag=value` spelling survives the `:cmd` tokenizer.
+        &["split", "--at=1.5"],
+        &["gap", "--at=1", "--frames=3"],
+    ];
+    for argv in cases {
+        let cli = clap_action(argv);
+        let catalog = nle_core::action::parse(&argv.join(" "), &defaults)
+            .unwrap_or_else(|e| panic!("{argv:?}: {e}"));
+        assert_eq!(cli, catalog, "{argv:?} and its `:cmd` line disagree");
+    }
+}
+
 /// The `:cmd` tokenizer's strict-bool list is only a mirror of clap if
 /// every strict clap bool is on it. Walk clap's command tree rather than
 /// write a second hand list: an option with a long spelling and clap's
