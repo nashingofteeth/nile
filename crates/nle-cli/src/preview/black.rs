@@ -13,8 +13,8 @@ pub fn black_cache_dir(project_path: &Path) -> PathBuf {
 
 /// Ensure a silent black clip of `BLACK_FILE_SECS` exists for this
 /// geometry and return its path. EDL entries reference it in chunks of at
-/// most that length, so one file per WxH+fps serves all projects on this
-/// machine.
+/// most that length, so one file per WxH+fps serves every sequence in this
+/// project's state directory.
 pub fn ensure_black_file(
     width: u32,
     height: u32,

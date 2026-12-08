@@ -724,7 +724,7 @@ atomically under the workspace; `CaseStore` keeps one JSON case per id under
 
 ```sh
 nile probe clip.mp4 [--json]
-nile trim clip.mp4 --in 2.5 --out 7 -o cut.mp4 [--encoder cpu|vaapi|qsv|videotoolbox] [--copy]
+nile trim clip.mp4 --in 2.5 --out 7 -o cut.mp4 [--encoder cpu|vaapi|qsv|videotoolbox|x265|svt-av1] [--copy]
 nile edl                                  # composite URL the monitor plays
 nile edl --track N                        # one track (debugging)
 
@@ -745,7 +745,7 @@ connections serialize their calls through one handler, except the analysis
 runs (they resolve under it and sample outside it, so a slow detector does not
 block other clients). Call `hello` first,
 then `project.show`, `timeline.edl`,
-`sequence.list|use|add|derive|regenerate|preset|fit|audio`, `media.list|add`, `playhead.set`,
+`sequence.list|use|add|derive|regenerate|preset|fit|audio|audio_source`, `media.list|add`, `playhead.set`,
 `annotation.list|check`, `analysis.add|detect|audio|run|list|get`,
 `action.preview`, `action.apply`, `undo`, `redo`, `history.list`,
 `intent.list|get|propose|preview|approve|skip|reject|apply`, or the
@@ -836,6 +836,8 @@ video/
         │   ├── transcripts/  # content-addressed transcript words (t1-…)
         │   └── products/     # analyzer outputs (a1-…)
         ├── jobs/          # durable render jobs (id/job.json + snapshot, .next-id)
+        ├── intents/       # expert proposals (i1-…, deliverable payloads)
+        ├── approval.json  # expert approval policy (version 1)
         └── cache/
             ├── analysis/      # packed frame/audio samples (disposable)
             ├── proxy/         # rendered video proxies
@@ -844,6 +846,7 @@ video/
             ├── keyframes/     # cached video keyframe timestamps
             ├── thumbs/        # cached pool thumbnails (RGB)
             ├── filmstrip/     # cached timeline filmstrip sprites (RGB)
+            ├── transcribe/    # cached transcription sidecars
             ├── export/
             └── black/
 ```
@@ -860,7 +863,8 @@ the state directory on first load; old `nle.json` projects still open with
 marks are saved in `view.json` and restored on the next session. The old global
 `~/.cache/nile` is no longer used, and `nile cache prune` only touches the current project’s cache — proxy
 renders, preview audio masters, waveform peaks, keyframe lists, asset
-thumbnails, completed export chunks, and packed analysis samples plus abandoned
+thumbnails, timeline filmstrips, completed export chunks, transcription
+sidecars, and packed analysis samples plus abandoned
 analysis staging directories (never `analysis/products/`).
 
 The TUI watches the project, history, and register; a shell edit or seek is

@@ -453,8 +453,8 @@ The nested values reuse the model's serde forms, not a separate wire spelling:
   (half-open); a range end resolves closed at a clip's tail, and a range start
   at a cut belongs to the following clip.
 - `target`: `{"at":…}`, `{"clip":…}`, `{"segment":…}`.
-- `edge`: `"in"` | `"out"`; `GapLen`/`TransitionLen`: `{"frames":…}`,
-  `{"seconds":…}`, `{"percent":…}`.
+- `edge`: `"in"` | `"out"`; `GapLen`: `{"frames":…}` or `{"seconds":…}`;
+  `TransitionLen`: `{"frames":…}`, `{"seconds":…}` or `{"percent":…}`.
 
 That is the no-parallel-DTO tradeoff. Normalizing it would change persisted
 `nile.json`/history types and needs a project/history version bump.
