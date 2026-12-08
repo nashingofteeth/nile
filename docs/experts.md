@@ -325,7 +325,11 @@ window file carries that choice into the planner. On clip_02, a Jev decision
 that pins CAM 2 over the 753.5–762.5 s confirmation window gave five-sample
 67% camera / 9.2 pt crop / 11-of-13 human beats, against 46% / 13.8 / 6-of-13
 without it. The live Jev route needs a valid OpenCode Go `OPENCODE_API_KEY`;
-the decision file itself is plain JSON.
+the decision file itself is plain JSON. `scripts/jev-camera.py --plan PLAN
+--frames CV --transcript JSONL --out FILE` generates that file: it finds short
+CAM 1 spans with low face motion, asks Jev for a camera, and keeps a window
+only when the work probability is at least 0.8 and the face probability at
+most 0.2 (`--answers` replays a fixture instead of a live call).
 
 - `clipgen plan --angles --judge-sheet IMAGE [--judge-sheet IMAGE ...]
   [--judge-cams C1,C2,...] [--per-cam FILE] [--frames FILE]
