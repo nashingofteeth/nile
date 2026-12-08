@@ -941,11 +941,13 @@ renders in `fixtures/`.
   clamp-repair history, both-sides blend delete, checked source span and an
   exact classic graph; batch seven — gap-identity playhead anchors, no-op,
   audio-master and dump guards; batch eight — alternative flag parity,
-  sub-frame video, id collision, empty project and planner snap. The
-  documentation-drift sweep and the approved AGENTS quantizer/speed wording
-  are merged. The rest of the ledger (F00.1 local shellcheck, F07.3/F07.4
-  catalog hardening, deferred hostile/identity limits) stays open; each fix
-  must re-verify its repro against the current tree before it is trusted.
+  sub-frame video, id collision, empty project and planner snap; batch nine
+  — one action table drives slot/SLOTS/sample and clap flags are pinned per
+  verb with bool cross-parse. The documentation-drift sweep and the approved
+  AGENTS quantizer/speed/catalog wording are merged. The remaining ledger is
+  F00.1 (local shellcheck only; the script warns) and the documented
+  hostile/identity limits; each fix must re-verify its repro against the
+  current tree before it is trusted.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 250 lines against its 250 budget; keep it there.
