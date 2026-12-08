@@ -364,10 +364,14 @@ clip_02 and none beat the defaults on both clips; the medians are recorded in
 `scripts/clip-parity.py`, which reports camera-time match, the camera at each
 reference midpoint (per-beat camera choice) and cut-boundary precision/recall
 (edit rhythm) so the two gaps stay separable. `scripts/feedback-beats.py
---show SHOW --clip ID --plan PLAN` aligns the project's human feedback notes
+--show SHOW --clip ID --plan PLAN [--reference-plan PLAN]` aligns the
+project's human feedback notes
 to the transcript and reports how many flagged beats the plan's camera matches
-in the approved edit, which separates beat-level agreement from time-weighted
-parity. `nile sheet` now
+in the chosen reference edit (the approved meta by default, or another plan
+with `--reference-plan`), which separates beat-level agreement from
+time-weighted parity. `clip-parity.py --reference-plan PLAN` compares a plan
+against another plan instead of the frozen meta, which is how an independent
+editor's cut is used as a second reference. `nile sheet` now
 builds the live judge's contact sheet, and the correction loop distils feedback
 directives and applies camera pins, window trims, cut-off extensions, crop
 nudges and measured crop anchors.

@@ -117,6 +117,7 @@ def main() -> None:
     parser.add_argument("--clip", required=True)
     parser.add_argument("--plan", required=True, type=Path)
     parser.add_argument("--feedback", type=Path)
+    parser.add_argument("--reference-plan", type=Path)
     args = parser.parse_args()
 
     show = args.show.expanduser()
@@ -125,6 +126,10 @@ def main() -> None:
     spans = plan_cameras(plan)
     meta = json.loads((show / "clips" / args.clip / "meta.json").read_text(encoding="utf-8"))
     reference = reference_cameras(meta)
+    if args.reference_plan:
+        reference = plan_cameras(
+            json.loads(args.reference_plan.expanduser().read_text(encoding="utf-8"))
+        )
     window = meta.get("approved_window") or {}
     start, end = float(window.get("start", 0)), float(window.get("end", 0))
 

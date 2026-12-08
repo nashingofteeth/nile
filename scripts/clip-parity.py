@@ -571,6 +571,43 @@ def reference_spans(meta: dict) -> list[dict]:
     return spans
 
 
+def meta_from_plan(plan: dict) -> dict:
+    """A reference-meta shape from another plan (a second editor's edit)."""
+    if "portrait" in plan:
+        plan = plan["portrait"]
+    names = {
+        angle.get("asset"): angle.get("asset_name") or ""
+        for angle in plan.get("angles") or []
+    }
+    crops = {}
+    for action in plan.get("actions") or []:
+        if action.get("action") == "add_effect" and "Crop" in (
+            action.get("effect") or {}
+        ):
+            crops[action.get("clip")] = action["effect"]["Crop"]
+    windows = []
+    for action in plan.get("actions") or []:
+        if action.get("action") != "paste" or action.get("track") != 0:
+            continue
+        clip = (action.get("segment") or {}).get("Clip") or {}
+        cam = cam_number(names.get(clip.get("asset")))
+        start = rational(str(clip.get("asset_in", "0/1")))
+        end = rational(str(clip.get("asset_out", "0/1")))
+        crop = crops.get(clip.get("id"))
+        centre = center_at(crop, (end - start) / 2) if crop else None
+        windows.append(
+            {"cam": cam, "from": start, "to": end, "crop_x": centre}
+        )
+    candidate = plan.get("candidate") or {}
+    return {
+        "approved_window": {
+            "start": rational(str(candidate.get("start"))),
+            "end": rational(str(candidate.get("end"))),
+        },
+        "crop_windows": windows,
+    }
+
+
 def center_at(crop: dict, at: float) -> float | None:
     keys = crop.get("keys") or []
     if not keys:
@@ -648,6 +685,7 @@ def main() -> None:
     parser.add_argument("--overhead-split", action="store_true")
     parser.add_argument("--material-view", action="store_true")
     parser.add_argument("--dump-plan")
+    parser.add_argument("--reference-plan")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -751,6 +789,10 @@ def main() -> None:
         print(
             f"clip-parity: no {meta_path}; using the selection's edit_plan",
             file=sys.stderr,
+        )
+    if args.reference_plan:
+        meta = meta_from_plan(
+            json.loads(Path(args.reference_plan).expanduser().read_text(encoding="utf-8"))
         )
     approved = meta.get("approved_window") or {}
     # Both are reference artifacts; a millisecond of drift is a real mismatch.
