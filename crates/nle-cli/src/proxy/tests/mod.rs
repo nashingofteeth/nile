@@ -25,15 +25,23 @@ fn proxy_canvas_caps_the_long_edge_and_keeps_the_aspect() {
     for (canvas, want) in [
         ((1920, 1080), (1280, 720)),
         ((3840, 2160), (1280, 720)),
+        ((1440, 1080), (1280, 960)),
         ((1080, 1920), (720, 1280)),
         ((640, 360), (640, 360)),
         ((1921, 1081), (1280, 720)),
+        // A scaled short edge rounds to the *nearest* even pixel: 720·1280/1281
+        // is 719.44, so the proxy keeps 720 rather than flooring to 718.
+        ((1281, 720), (1280, 720)),
+        ((1281, 1080), (1280, 1080)),
+        // Within the cap: odd axes floor to even, and a 1-px axis becomes 2.
+        ((1, 1), (2, 2)),
+        ((1279, 719), (1278, 718)),
     ] {
         assert_eq!(proxy_canvas(canvas), want, "{canvas:?}");
     }
     // Tiny or odd canvases still produce a legal H.264 size and never grow
     // past the cap.
-    for canvas in [(1, 1), (3, 5), (1279, 719), (641, 361), (1280, 720)] {
+    for canvas in [(3, 5), (641, 361), (1280, 720)] {
         let (w, h) = proxy_canvas(canvas);
         assert!(w % 2 == 0 && h % 2 == 0, "{canvas:?} -> {w}x{h} is even");
         assert!(w >= 2 && h >= 2, "{canvas:?} -> {w}x{h} is at least 2");

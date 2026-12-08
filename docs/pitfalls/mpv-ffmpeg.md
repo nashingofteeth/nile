@@ -47,13 +47,15 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   write to the TUI's stderr.
 - **Proxies are capped to a 1280-px long edge** (`proxy_canvas`,
   `proxy/render.rs`): the monitor is a small window and upscales the file
-  anyway, so a 4K sequence renders 1280×720 (same factor on both axes, even
-  pixels). The hash still covers the sequence canvas; the cap is derived from
-  it. Exports and checks never read a proxy.
+  anyway, so a 3840×2160 sequence renders 1280×720 (and a 4:3 1440×1080 one
+  1280×960) with the same factor on both axes and even pixels. The hash still
+  covers the sequence canvas; the cap is derived from it. Exports and checks
+  never read a proxy.
 - **Hardware first, CPU fallback.** The render tries
   `nle_ffmpeg::hardware_encoder()` and retries once on `Encoder::Cpu` at the
-  same size/settings when the hardware path cannot initialise (no GPU in CI),
-  so a missing accelerator doesn't break the monitor.
+  same size/settings when *any* hardware attempt fails (no GPU/device node in
+  CI, encoder init, a bad VAAPI device), so a missing accelerator doesn't
+  break the monitor.
 - A composite span is widened to contain a transition whole and the slice
   keeps it whole — a partial crossfade isn't expressible in one `edl://`
   entry.

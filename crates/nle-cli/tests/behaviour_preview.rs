@@ -335,6 +335,48 @@ fn a_proxy_is_capped_at_720p() {
     );
 }
 
+/// A hardware attempt that fails must not break the monitor: the proxy retries
+/// once on CPU, still renders at the capped size, and leaves no temp behind.
+/// `/dev/null` is not a VAAPI render node, so ffmpeg's device init fails.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failed_hardware_proxy_retries_on_cpu_without_leftovers() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&[
+        "sequence", "add", "Big", "--width", "1920", "--height", "1080", "--fps", "30/1",
+    ]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+
+    let out = s.run_with_env(&[("NLE_VAAPI_DEVICE", "/dev/null")], &["edl"]);
+    assert!(
+        out.status.success(),
+        "the CPU retry keeps the proxy working:\n{}",
+        merged(&out)
+    );
+    let edl = String::from_utf8_lossy(&out.stdout).into_owned();
+    let proxies: Vec<_> = edl_paths(&edl)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains("/proxy/"))
+        .collect();
+    assert_eq!(proxies.len(), 1, "{edl}");
+    assert_eq!(
+        s.size(&proxies[0].display().to_string()),
+        (1280, 720),
+        "the fallback keeps the capped canvas"
+    );
+
+    let dir = s.cache_dir().join("proxy");
+    let leftovers: Vec<String> = fs::read_dir(&dir)
+        .expect("the proxy cache exists")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".tmp-") || name.contains(".copy"))
+        .collect();
+    assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+}
+
 #[test]
 fn retiming_a_neighbour_retimes_the_transition_side() {
     let s = Sandbox::new();

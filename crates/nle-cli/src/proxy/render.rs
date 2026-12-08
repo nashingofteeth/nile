@@ -17,15 +17,24 @@ const PROXY_MAX_EDGE: u32 = 1280;
 
 /// The size a proxy renders at: `canvas` scaled so its long edge is at most
 /// [`PROXY_MAX_EDGE`], both axes by the same factor, rounded to the nearest
-/// even pixel (H.264/yuv420p requires even dimensions) and at least 2.
-/// A canvas already within the cap is returned unchanged (never upscaled).
+/// even pixel (H.264/yuv420p requires even dimensions).
+///
+/// A canvas already within the cap is never upscaled; its odd axes are floored
+/// to even and a 1-px axis becomes 2 (H.264's minimum).
 pub(crate) fn proxy_canvas(canvas: (u32, u32)) -> (u32, u32) {
     let (w, h) = canvas;
     let long = w.max(h);
-    // `min(1.0, …)` is the no-upscale rule: a small canvas keeps its size.
-    let factor = f64::min(1.0, PROXY_MAX_EDGE as f64 / long.max(1) as f64);
-    let even = |n: f64| -> u32 { (n.round() as u32).max(2) & !1 };
-    (even(w as f64 * factor), even(h as f64 * factor))
+    if long <= PROXY_MAX_EDGE {
+        // No scale: floored even keeps the no-upscale rule (1 → 2 is the
+        // encoder's floor, not a resize).
+        let floor_even = |n: u32| (n.max(2)) & !1;
+        return (floor_even(w), floor_even(h));
+    }
+    let factor = PROXY_MAX_EDGE as f64 / long as f64;
+    // Round to the *nearest* even pixel, not down to the previous one: 720 px
+    // scaled by 1280/1281 is 719.44, and flooring would lose 2 px of height.
+    let round_even = |n: f64| (((n / 2.0).round() as u32).max(1)) * 2;
+    (round_even(w as f64 * factor), round_even(h as f64 * factor))
 }
 
 /// Render `project` into the cache under `hash` (if it isn't there yet) and
