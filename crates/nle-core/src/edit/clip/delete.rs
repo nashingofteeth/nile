@@ -196,11 +196,11 @@ fn delete_clip_leaving_gap(
     let before = segs.clone();
     let mut after = before[..start].to_vec();
     let mut suffix = before[end + 1..].to_vec();
-    let mut transitioned = false;
+    let mut transitions = 0usize;
     if start < si
         && let Segment::Transition(t) = &before[start]
     {
-        transitioned = true;
+        transitions += 1;
         if let Some(left) = after.last_mut()
             && !restore_left(left, t)
             && let Segment::Gap(gap) = left
@@ -211,7 +211,7 @@ fn delete_clip_leaving_gap(
     if end > si
         && let Segment::Transition(t) = &before[end]
     {
-        transitioned = true;
+        transitions += 1;
         if let Some(right) = suffix.first_mut()
             && !restore_right(right, t)
             && let Segment::Gap(gap) = right
@@ -235,8 +235,10 @@ fn delete_clip_leaving_gap(
         suffix.remove(0);
     }
     after.extend(suffix);
-    if transitioned {
-        desc += " (removed the adjacent transition)";
+    match transitions {
+        0 => {}
+        1 => desc += " (removed the adjacent transition)",
+        n => desc += &format!(" (removed {n} adjacent transitions)"),
     }
     Ok(super::replace_track_batch(ti, &before, after, desc))
 }
