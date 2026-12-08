@@ -464,7 +464,13 @@ near-duplicate pair **6/6**, on-topic ending **7/8**, clean opening **8/8** in
 0.19 s. Putting the same items in one shared state and asking per-item
 questions without naming the item collapsed every task to the majority class;
 the item belongs in the question. These four judgments are the Jev tasks worth
-wiring into the selection post-filter and feedback triage. This is a genuine Jev task —
+wiring into the selection post-filter and feedback triage.
+`scripts/jev-filter-selection.py --selection raw.json --out filtered.json`
+drops dangling openings, flags trailing endings and removes near-duplicate
+candidates; `scripts/jev-route-feedback.py --show SHOW --out routed.json`
+routes each feedback note to camera/crop/words with per-route probabilities.
+Both call the Go decision endpoint with `OPENCODE_API_KEY` and accept
+`--answers FILE` to replay a fixture. This is a genuine Jev task —
 unlike the camera and cut-preference questions, which collapsed to the CAM 2
 base rate and 2/6 reference agreement.
 
