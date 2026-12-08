@@ -100,7 +100,7 @@ pub(super) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> V
 /// The `[offset, offset + len)` part of `seg`, in span-relative time. Clips and
 /// gaps only: a span is widened to contain a transition whole, because a
 /// partial crossfade isn't expressible.
-pub(super) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segment {
+pub(crate) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segment {
     match seg {
         Segment::Gap(_) => Segment::Gap(Gap { duration: len }),
         Segment::Clip(c) => {

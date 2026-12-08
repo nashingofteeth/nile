@@ -233,7 +233,7 @@ pub(super) fn composite_spans(
 }
 
 /// Every transition's `[start, end)` on an unmuted video track.
-fn transition_spans(project: &Project) -> Vec<(Seconds, Seconds)> {
+pub(super) fn transition_spans(project: &Project) -> Vec<(Seconds, Seconds)> {
     let mut out = Vec::new();
     for track in project.timeline.video_tracks().filter(|t| !t.muted) {
         let mut pos = Seconds::from_integer(0);
@@ -281,53 +281,25 @@ pub(super) enum Step<'a> {
 }
 
 /// [`composite_segments`] with render progress: `(finished, total, fraction of
-/// the one in flight)`.
+/// the one in flight)`. Every proxy-needed segment/span is cut into windows
+/// (see [`super::windows`]); this synchronous path renders all of them, in the
+/// same order the monitor warms them, so `nile edl` prints exactly what the
+/// monitor plays.
 pub fn composite_segments_with(
     project: &Project,
     project_path: &Path,
     progress: ProgressFn<'_>,
 ) -> Result<Vec<Segment>, PreviewError> {
-    let steps = composite_steps(project)?;
-    let total = steps
-        .iter()
-        .filter(|s| step_needs_proxy(project, s))
-        .count();
-    // Announce the plan before the first render, so a fully cached build still
-    // shows "0/2" instead of "building…" until it finishes.
-    progress(0, total, 0.0);
-    let mut done = 0;
-    let mut segs: Vec<Segment> = Vec::new();
-    for step in steps {
-        match step {
-            Step::Window(window) => {
-                push_window(
-                    project,
-                    project_path,
-                    &window,
-                    &mut segs,
-                    &mut *progress,
-                    &mut done,
-                    total,
-                )?;
-            }
-            Step::Span(start, end) => {
-                let mut report = |f: f64| progress(done, total, f);
-                let path = crate::proxy::composite_proxy_with(
-                    project,
-                    start,
-                    end,
-                    &mut report,
-                    project_path,
-                )?;
-                done += 1;
-                segs.push(Segment::Clip {
-                    path,
-                    start: Seconds::from_integer(0),
-                    length: end - start,
-                });
-            }
-        }
-    }
+    let units = super::windows::plan(project, super::windows::proxy_window())?;
+    let (segs, _) = super::windows::run(
+        project,
+        project_path,
+        &units,
+        Seconds::from_integer(0),
+        false,
+        progress,
+        &mut |_, _| {},
+    )?;
     Ok(segs)
 }
 
@@ -355,6 +327,9 @@ pub(super) fn composite_steps(project: &Project) -> Result<Vec<Step<'_>>, Previe
     Ok(steps)
 }
 
+/// Does this plan step need an ffmpeg render? Used by the plan tests; the
+/// windowed render counts `windows::Unit`s instead.
+#[allow(dead_code)]
 pub(super) fn step_needs_proxy(project: &Project, step: &Step<'_>) -> bool {
     match step {
         Step::Span(..) => true,
@@ -362,64 +337,9 @@ pub(super) fn step_needs_proxy(project: &Project, step: &Step<'_>) -> bool {
     }
 }
 
-fn window_needs_proxy(project: &Project, window: &Window<'_>) -> bool {
+pub(super) fn window_needs_proxy(project: &Project, window: &Window<'_>) -> bool {
     match &window.kind {
         WindowKind::Segment(seg, _) => crate::proxy::needs_proxy(project, seg),
         WindowKind::Mix | WindowKind::Gap => false,
-    }
-}
-
-/// One non-composite window: its own source, its proxy, or black.
-fn push_window(
-    project: &Project,
-    project_path: &Path,
-    window: &Window<'_>,
-    segs: &mut Vec<Segment>,
-    progress: ProgressFn<'_>,
-    done: &mut usize,
-    total: usize,
-) -> Result<(), PreviewError> {
-    let len = window.end - window.start;
-    match &window.kind {
-        WindowKind::Gap => push_gap(segs, len),
-        WindowKind::Segment(seg, offset) => {
-            if crate::proxy::needs_proxy(project, seg) {
-                let mut report = |f: f64| progress(*done, total, f);
-                let path = crate::proxy::proxy_for_with(project, seg, &mut report, project_path)?;
-                *done += 1;
-                segs.push(Segment::Clip {
-                    path,
-                    start: *offset,
-                    length: len,
-                });
-            } else if let TimelineSegment::Clip(c) = seg {
-                let asset = project
-                    .asset(c.asset)
-                    .ok_or(PreviewError::MissingAsset(c.asset))?;
-                segs.push(Segment::Clip {
-                    path: asset.path.clone(),
-                    // `offset` is inside the clip: offset into its source.
-                    start: c.asset_in + *offset,
-                    length: len,
-                });
-            }
-            // Nothing else reaches here: only a clip gets through without a
-            // proxy, since every transition needs one.
-        }
-        WindowKind::Mix => {
-            debug_assert!(false, "a mix window is always inside a composite span");
-            push_gap(segs, len);
-        }
-    }
-    Ok(())
-}
-
-/// Append a gap, fusing it with a preceding gap so a black span is one
-/// entry.
-fn push_gap(segs: &mut Vec<Segment>, length: Seconds) {
-    if let Some(Segment::Gap { length: last }) = segs.last_mut() {
-        *last += length;
-    } else {
-        segs.push(Segment::Gap { length });
     }
 }

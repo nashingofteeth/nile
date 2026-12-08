@@ -1,0 +1,328 @@
+//! Windowed proxy planning: cut each proxy-needed segment/span into
+//! monitor-sized chunks and decide the render order (playhead first).
+//!
+//! This module is the **decide** half of the windowed preview. It borrows the
+//! project to build a timeline-ordered [`Unit`] plan; rendering and building
+//! ready EDLs is the **apply** half, kept in [`run`] so the plan can be tested
+//! without ffmpeg (see `preview/tests/windows.rs`).
+//!
+//! Why windows: a 40 s effect-clip proxy used to be one ffmpeg render, and the
+//! monitor stayed black until all of it finished. Cut into `[start, end)`
+//! windows of at most [`PROXY_WINDOW_SECS`], each window is an ordinary cache
+//! entry with its own hash, so the window under the playhead can be rendered
+//! first and loaded while the rest still renders.
+
+use std::path::{Path, PathBuf};
+
+use nle_core::timeline::Segment as TimelineSegment;
+use nle_core::{Project, Seconds};
+
+use super::composite::{Step, WindowKind, composite_steps, transition_spans, window_needs_proxy};
+use super::{PreviewBuild, PreviewError, ProgressFn, ReadyFn, Segment, ensure_audio_master};
+
+/// The longest proxy the monitor waits for: proxy-needed spans are split into
+/// windows of at most this many timeline seconds. The constant is public (the
+/// TUI and docs name it); the plan function takes the length so a test can
+/// shrink it without changing production.
+pub const PROXY_WINDOW_SECS: i64 = 6;
+
+/// The production window length.
+pub(super) fn proxy_window() -> Seconds {
+    Seconds::from_integer(PROXY_WINDOW_SECS)
+}
+
+/// One unit of the windowed plan, covering `[start, end)` of the timeline.
+pub(super) struct Unit<'a> {
+    pub(super) start: Seconds,
+    pub(super) end: Seconds,
+    pub(super) kind: UnitKind<'a>,
+}
+
+pub(super) enum UnitKind<'a> {
+    /// Every track is a gap: black.
+    Gap,
+    /// A raw source slice that `edl://` can play directly (no render).
+    Raw {
+        seg: &'a TimelineSegment,
+        /// Offset into `seg` (timeline time).
+        offset: Seconds,
+    },
+    /// A trimmed, proxy-needed segment slice (owned: it is re-clipped per
+    /// window, and its JSON is the proxy's cache key).
+    Proxy(TimelineSegment),
+    /// A composite span `[start, end)` rendered by the export graph.
+    Span,
+}
+
+impl Unit<'_> {
+    pub(super) fn length(&self) -> Seconds {
+        self.end - self.start
+    }
+
+    /// Does this unit need an ffmpeg render before it can play?
+    pub(super) fn needs_render(&self) -> bool {
+        matches!(self.kind, UnitKind::Proxy(_) | UnitKind::Span)
+    }
+
+    /// The unit's EDL entry when it needs no render (or once rendered).
+    fn ready_segment(&self, project: &Project) -> Result<Segment, PreviewError> {
+        match &self.kind {
+            UnitKind::Gap => Ok(Segment::Gap {
+                length: self.length(),
+            }),
+            UnitKind::Raw { seg, offset } => {
+                let TimelineSegment::Clip(c) = seg else {
+                    // Only a clip reaches here without a proxy; a transition
+                    // always needs one (`needs_proxy`).
+                    return Ok(Segment::Gap {
+                        length: self.length(),
+                    });
+                };
+                let asset = project
+                    .asset(c.asset)
+                    .ok_or(PreviewError::MissingAsset(c.asset))?;
+                Ok(Segment::Clip {
+                    path: asset.path.clone(),
+                    start: c.asset_in + *offset,
+                    length: self.length(),
+                })
+            }
+            UnitKind::Proxy(_) | UnitKind::Span => {
+                unreachable!("a rendered unit is assembled from its render result")
+            }
+        }
+    }
+}
+
+/// Build the windowed plan in **timeline order**. Every unit's range is
+/// disjoint and contiguous, so the units sum to the timeline exactly.
+pub(super) fn plan(project: &Project, window: Seconds) -> Result<Vec<Unit<'_>>, PreviewError> {
+    assert!(
+        window > Seconds::from_integer(0),
+        "a proxy window must be positive"
+    );
+    let transitions = transition_spans(project);
+    let steps = composite_steps(project)?;
+    let mut units = Vec::new();
+    for step in steps {
+        match step {
+            Step::Window(w) => {
+                if !window_needs_proxy(project, &w) {
+                    // A raw source plays instantly: no reason to split it, and
+                    // splitting would change `nile edl`'s output for a clean
+                    // multi-second clip.
+                    units.push(Unit {
+                        start: w.start,
+                        end: w.end,
+                        kind: match w.kind {
+                            WindowKind::Gap => UnitKind::Gap,
+                            WindowKind::Segment(seg, offset) => UnitKind::Raw { seg, offset },
+                            // A mix window is always inside a span; keep it
+                            // black rather than panic on a degenerate plan.
+                            WindowKind::Mix => UnitKind::Gap,
+                        },
+                    });
+                    continue;
+                }
+                // A transition is atomic: a partial crossfade isn't
+                // expressible, so it stays one (possibly longer) window.
+                let bounds = match &w.kind {
+                    WindowKind::Segment(seg, _) if !matches!(seg, TimelineSegment::Clip(_)) => {
+                        vec![(w.start, w.end)]
+                    }
+                    // Only spans render other tracks, so their transitions are
+                    // the only ones a segment window must avoid cutting.
+                    _ => split(w.start, w.end, window, &[]),
+                };
+                for (start, end) in bounds {
+                    let kind = match &w.kind {
+                        WindowKind::Segment(seg, offset) => {
+                            let offset = *offset + (start - w.start);
+                            UnitKind::Proxy(crate::proxy::trim_segment(seg, offset, end - start))
+                        }
+                        WindowKind::Gap | WindowKind::Mix => UnitKind::Gap,
+                    };
+                    units.push(Unit { start, end, kind });
+                }
+            }
+            Step::Span(start, end) => {
+                // The span renderer widens each window to contain a whole
+                // transition; `split` snaps a boundary that would land inside
+                // one to its end.
+                for (a, b) in split(start, end, window, &transitions) {
+                    units.push(Unit {
+                        start: a,
+                        end: b,
+                        kind: UnitKind::Span,
+                    });
+                }
+            }
+        }
+    }
+    Ok(units)
+}
+
+/// Cut `[start, end)` into chunks of at most `window`, moving a boundary that
+/// falls inside a transition `[ts, te)` to `te` — a partial crossfade isn't
+/// expressible in one `edl://` entry, so the window containing the transition
+/// grows instead of cutting it.
+pub(super) fn split(
+    start: Seconds,
+    end: Seconds,
+    window: Seconds,
+    transitions: &[(Seconds, Seconds)],
+) -> Vec<(Seconds, Seconds)> {
+    let mut out = Vec::new();
+    let mut at = start;
+    while at < end {
+        let mut next = (at + window).min(end);
+        // Snapping can land on another transition's start (adjacent blends),
+        // so keep scanning until the boundary is clear.
+        while next < end {
+            let Some((_, te)) = transitions.iter().find(|(ts, te)| *ts < next && next < *te) else {
+                break;
+            };
+            next = (*te).min(end);
+        }
+        out.push((at, next));
+        at = next;
+    }
+    out
+}
+
+/// The render order: the unit containing `focus` first, then nearest by
+/// distance from the focus (behind and ahead), ties in timeline order.
+/// Stable `sort_by_key` is the tie-breaker.
+pub(super) fn render_order(units: &[Unit<'_>], focus: Seconds) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..units.len())
+        .filter(|&i| units[i].needs_render())
+        .collect();
+    order.sort_by_key(|&i| distance(&units[i], focus));
+    order
+}
+
+fn distance(unit: &Unit<'_>, focus: Seconds) -> Seconds {
+    if focus < unit.start {
+        unit.start - focus
+    } else if focus >= unit.end {
+        focus - unit.end
+    } else {
+        Seconds::from_integer(0)
+    }
+}
+
+/// Render every unit in [`render_order`], handing the caller a ready build
+/// after each finished window. Pending windows are black gaps, so a ready
+/// build spans the whole timeline and the monitor can play it immediately.
+///
+/// `with_audio` is false for `nile edl` (it only prints the video EDL) and
+/// true for the monitor, which needs the continuous audio master.
+pub(super) fn run(
+    project: &Project,
+    project_path: &Path,
+    units: &[Unit<'_>],
+    focus: Seconds,
+    with_audio: bool,
+    progress: ProgressFn<'_>,
+    ready: ReadyFn<'_>,
+) -> Result<(Vec<Segment>, Option<PathBuf>), PreviewError> {
+    let total = units.iter().filter(|u| u.needs_render()).count();
+    // Announce the plan before the first render, so a fully cached build still
+    // shows "0/2" instead of "building…" until it finishes.
+    progress(0, total, 0.0);
+    // One master for the whole build: a gap or a rendered proxy is a seam
+    // mpv's own audio chain would restart over, and audio post shapes the
+    // whole programme. Computed before the first window so every ready build
+    // carries it.
+    let needs_audio = with_audio
+        && (project.audio.is_active()
+            || units
+                .iter()
+                .any(|u| u.needs_render() || matches!(u.kind, UnitKind::Gap)));
+    let audio = if needs_audio {
+        ensure_audio_master(project, project_path)
+    } else {
+        None
+    };
+
+    // `None` means "not rendered yet"; raw/gap units never need a render.
+    let mut rendered: Vec<Option<Segment>> = vec![None; units.len()];
+    for (done, i) in render_order(units, focus).into_iter().enumerate() {
+        let mut report = |f: f64| progress(done, total, f);
+        rendered[i] = Some(render_unit(project, project_path, &units[i], &mut report)?);
+        let segs = assemble(project, units, &rendered)?;
+        ready(
+            PreviewBuild {
+                url: super::edl_from_segments(project, project_path, &segs)?,
+                audio: audio.clone(),
+            },
+            (units[i].start, units[i].end),
+        );
+    }
+    Ok((assemble(project, units, &rendered)?, audio))
+}
+
+/// One render: a trimmed segment's proxy, or a composite span.
+fn render_unit(
+    project: &Project,
+    project_path: &Path,
+    unit: &Unit<'_>,
+    progress: &mut dyn FnMut(f64),
+) -> Result<Segment, PreviewError> {
+    let length = unit.length();
+    let path = match &unit.kind {
+        UnitKind::Proxy(seg) => crate::proxy::proxy_for_with(project, seg, progress, project_path)?,
+        UnitKind::Span => crate::proxy::composite_proxy_with(
+            project,
+            unit.start,
+            unit.end,
+            progress,
+            project_path,
+        )?,
+        UnitKind::Gap | UnitKind::Raw { .. } => {
+            unreachable!("only a proxy or span unit is rendered")
+        }
+    };
+    Ok(Segment::Clip {
+        path,
+        start: Seconds::from_integer(0),
+        length,
+    })
+}
+
+/// Turn the plan into an EDL segment list: rendered (or render-free) units as
+/// themselves, every pending render as a black gap of the same length. Called
+/// after each window (a ready build) and at the end (the full build).
+pub(super) fn assemble(
+    project: &Project,
+    units: &[Unit<'_>],
+    rendered: &[Option<Segment>],
+) -> Result<Vec<Segment>, PreviewError> {
+    debug_assert_eq!(units.len(), rendered.len());
+    let mut segs = Vec::with_capacity(units.len());
+    for (unit, done) in units.iter().zip(rendered) {
+        let seg = match (done, unit.needs_render()) {
+            (Some(seg), _) => seg.clone(),
+            (None, true) => Segment::Gap {
+                length: unit.length(),
+            },
+            (None, false) => unit.ready_segment(project)?,
+        };
+        push_segment(&mut segs, seg);
+    }
+    Ok(segs)
+}
+
+/// Append a segment, fusing adjacent gaps so a black run (including pending
+/// windows) is one EDL entry, as before windows existed.
+fn push_segment(segs: &mut Vec<Segment>, seg: Segment) {
+    if let Segment::Gap { length } = seg {
+        if let Some(Segment::Gap { length: last }) = segs.last_mut() {
+            *last += length;
+            return;
+        }
+        segs.push(Segment::Gap { length });
+    } else {
+        segs.push(seg);
+    }
+}

@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Instant;
 
+use nle_core::Seconds;
 use nle_core::media::RawProbe;
+use nle_core::time::secs_f64;
 use nle_core::timeline::{Segment as TimelineSegment, TrackKind};
 
 use crate::filmstrip::{self, Filmstrip, FilmstripKey};
@@ -96,6 +98,14 @@ pub(crate) enum PreviewMsg {
         done: usize,
         total: usize,
         frac: f64,
+    },
+    /// A playable partial EDL: `range` is the timeline window that just
+    /// finished rendering (the rest of the EDL is black placeholders). The
+    /// monitor may switch to it when the playhead is inside `range`, so the
+    /// focus window shows before the whole build lands.
+    Ready {
+        build: preview::PreviewBuild,
+        range: (f64, f64),
     },
     Done(Result<preview::PreviewBuild, String>),
 }
@@ -593,6 +603,9 @@ pub(crate) fn start_preview(app: &mut App) {
     }
     let project = app.project.clone();
     let project_path = app.project.path().to_path_buf();
+    // The playhead is the focus: its window renders first, so the monitor can
+    // show that picture while the rest still renders.
+    let focus = Seconds::new((app.playhead * 1e6).round() as i64, 1_000_000);
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
@@ -605,8 +618,21 @@ pub(crate) fn start_preview(app: &mut App) {
         let mut report = move |done, total, frac| {
             let _ = progress_tx.send(PreviewMsg::Progress { done, total, frac });
         };
-        let result = preview::build_composite_preview_with(&project, &project_path, &mut report)
-            .map_err(|e| e.to_string());
+        let ready_tx = tx.clone();
+        let mut ready = move |build: preview::PreviewBuild, range: (Seconds, Seconds)| {
+            let _ = ready_tx.send(PreviewMsg::Ready {
+                build,
+                range: (secs_f64(&range.0), secs_f64(&range.1)),
+            });
+        };
+        let result = preview::build_composite_preview_windowed(
+            &project,
+            &project_path,
+            focus,
+            &mut report,
+            &mut ready,
+        )
+        .map_err(|e| e.to_string());
         let _ = tx.send(PreviewMsg::Done(result));
     });
 }
@@ -623,6 +649,32 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
         match res {
             Ok(PreviewMsg::Progress { done, total, frac }) => {
                 app.preview_progress = Some(PreviewProgress { done, total, frac });
+            }
+            Ok(PreviewMsg::Ready { build, range }) => {
+                // A newer edit queued a rebuild, or the pool/extend preview
+                // owns the monitor: this partial EDL is already stale.
+                if app.preview_dirty || is_pool(app) || extend_state(app).is_some() {
+                    continue;
+                }
+                let inside = app.playhead >= range.0 && app.playhead < range.1;
+                // Do not interrupt playback elsewhere: only swap in the window
+                // the playhead just reached. A paused monitor can take any
+                // ready window; Done replaces it with the full build.
+                if !inside && !app.paused {
+                    continue;
+                }
+                // Same hand-off rule as `Done`: until the new EDL's own file
+                // reports the landing, `sync` must ignore the pooled clock.
+                if app.pool_on_monitor {
+                    app.pool_handoff = Some(app.playhead);
+                }
+                player.load_with_audio(&build.url, Some(app.playhead), build.audio.as_deref());
+                // Do not consume `pending_pause`: `Done` still owns it, so
+                // the full build keeps the pool/extend hand-off's pause even
+                // if mpv resets it across the second load.
+                if let Some(paused) = app.pending_pause {
+                    player.set_pause(paused);
+                }
             }
             Ok(PreviewMsg::Done(result)) => {
                 let stale = app.preview_dirty;
