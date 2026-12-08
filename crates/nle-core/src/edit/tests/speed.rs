@@ -111,6 +111,48 @@ fn set_speed_rejects_non_positive() {
 /// A rate so small that the quotient overflows the i64 rational is
 /// refused — not wrapped (release) or panicked on (debug). The hostile
 /// battery's `speed 1/i64::MAX` case found this.
+/// A hand-edited blend side with a huge coprime denominator makes the
+/// source-span subtraction overflow. Raw `Ratio` arithmetic panics in debug
+/// and wraps in release; the checked helper must turn it into `TooLong`.
+#[test]
+fn set_speed_refuses_hostile_transition_bounds_instead_of_panicking() {
+    use crate::timeline::{Transition, TransitionKind, TransitionSource};
+
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let big = 10_000_000_000_000_000i64;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Transition(Transition {
+            id: 1,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Black,
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::new(1, big - 1),
+                src_out: Seconds::new(big / 2 + 1, big),
+                effects: Vec::new(),
+            },
+        }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset: a,
+            asset_in: Seconds::new(big / 2 + 1, big),
+            asset_out: Seconds::new(big - 1, big),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+    ];
+
+    assert!(matches!(
+        set_speed(&p, 2, Seconds::from_integer(1)),
+        Err(EditError::TooLong(_))
+    ));
+}
+
 #[test]
 fn set_speed_refuses_a_rate_it_cannot_represent() {
     let p = clip_pair(); // a 3 s clip
