@@ -945,9 +945,10 @@ renders in `fixtures/`.
   — one action table drives slot/SLOTS/sample and clap flags are pinned per
   verb with bool cross-parse. The documentation-drift sweep and the approved
   AGENTS quantizer/speed/catalog wording are merged. The remaining ledger is
-  F00.1 (local shellcheck only; the script warns) and the documented
-  hostile/identity limits; each fix must re-verify its repro against the
-  current tree before it is trusted.
+  F00.1's environment gap (the local gate warns when `shellcheck` is absent;
+  the scripts were verified with 0.12 and its SC2337 warnings fixed) and the
+  documented hostile/identity limits; each fix must re-verify its repro
+  against the current tree before it is trusted.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 250 lines against its 250 budget; keep it there.
