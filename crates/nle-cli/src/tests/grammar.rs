@@ -1,5 +1,251 @@
 use super::*;
 
+mod flags;
+
+/// One valid argv per catalog slot, in slot order. Shared by the parity
+/// sweep and the clap-tree coverage guard so a flag counted as pinned is
+/// actually cross-parsed by the sweep. `speed` and `remove` are separate:
+/// their CLI spelling takes a positional where `:cmd` takes a flag.
+const PARITY_CASES: &[&[&str]] = &[
+    &["trim-in", "--at", "2", "--track", "2", "--ripple"],
+    &["trim-out", "--at", "1"],
+    &["split", "--at", "1.5"],
+    &["gap", "--at", "1", "--frames", "3"],
+    &["delete", "--at", "2"],
+    &["yank", "--clip", "7"],
+    &["paste", "--at", "1", "--ripple"],
+    &[
+        "extend", "--seg", "1", "--edge", "out", "--to", "3", "--track", "2",
+    ],
+    &["purge-stumps", "--track", "2"],
+    &["track", "add", "audio"],
+    &["track", "mute", "2"],
+    &["track", "rm", "2"],
+    &["media", "rm", "3"],
+    &["undo"],
+    &["redo"],
+    &["transition", "fade", "--at", "3", "--frames", "15"],
+    &[
+        "effect",
+        "eq",
+        "--clip",
+        "1",
+        "--brightness",
+        "0.5",
+        "--saturation",
+        "0.8",
+    ],
+    &["effect", "rm", "--clip", "1", "--index", "0"],
+    &["effect", "clear", "--clip", "1"],
+    &["delete", "--from-seg", "1", "--to-seg", "2"],
+    &["yank", "--from-seg", "1", "--to-seg", "2"],
+    &["paste", "--range", "--at", "3"],
+    &["annotation", "add", "hi", "--asset", "1", "--time", "0"],
+    &["annotation", "rm", "1"],
+    &["annotation", "resolve", "1"],
+    &["annotation", "add", "hi", "--timeline", "--at", "1"],
+    &[
+        "effect", "crop", "--clip", "1", "--at", "1", "--x", "10", "--w", "90",
+    ],
+];
+
+/// Valid argvs for flags the one-per-slot sweep does not name: alternative
+/// value spellings (`--dur`, `--percent`, `--seg`, `--edge head|tail`,
+/// `--flag=value`) and the annotation-check / effect flag sets. Each is
+/// cross-parsed through clap and `:cmd`; the coverage guard counts its flags
+/// as pinned.
+const EXTRA_CASES: &[&[&str]] = &[
+    // Per-verb completeness: a flag name already pinned on one verb still
+    // needs its own case on another (the guard keys pins by verb + flag).
+    &["trim-out", "--at", "1", "--track", "2", "--ripple"],
+    &["split", "--at", "1.5", "--track", "2"],
+    &["gap", "--at", "1", "--frames", "3", "--track", "2"],
+    &["delete", "--clip", "7", "--track", "2"],
+    &["yank", "--at", "2", "--track", "2"],
+    &["paste", "--at", "1", "--track", "2"],
+    &["extend", "--clip", "1", "--edge", "in", "--to", "2"],
+    &["extend", "--at", "2", "--edge", "in", "--to", "3"],
+    &[
+        "annotation",
+        "add",
+        "hi",
+        "--timeline",
+        "--at",
+        "1",
+        "--to",
+        "2",
+        "--track",
+        "2",
+    ],
+    // `transition` takes `--percent` (retime) or `--dur`, not only frames.
+    &[
+        "transition",
+        "fade",
+        "--at",
+        "3",
+        "--percent",
+        "50",
+        "--track",
+        "2",
+    ],
+    &["transition", "dissolve", "--at", "3", "--dur", "0.5"],
+    // `gap` takes seconds as well as frames.
+    &["gap", "--at", "1", "--dur", "2.5"],
+    // `--seg` is a segment index; the canonical sweep uses `--clip`.
+    &["delete", "--seg", "3"],
+    &["yank", "--seg", "1"],
+    // `--edge` accepts head/tail as aliases for in/out.
+    &["extend", "--clip", "1", "--edge", "head", "--to", "2"],
+    &["extend", "--seg", "1", "--edge", "tail", "--to", "2"],
+    // clap's inline `--flag=value` spelling survives the `:cmd` tokenizer.
+    &["split", "--at=1.5"],
+    &["gap", "--at=1", "--frames=3"],
+    // annotation: a group source, a marker, and one argv per check that owns
+    // a flag the canonical sweep does not name.
+    &["annotation", "add", "hi", "--group", "1", "--time", "0"],
+    &[
+        "annotation",
+        "add",
+        "--marker",
+        "Intro",
+        "--timeline",
+        "--at",
+        "1",
+    ],
+    &[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+        "--tolerance-frames",
+        "2",
+    ],
+    &[
+        "annotation",
+        "add",
+        "--expect",
+        "crop-stable",
+        "--timeline",
+        "--at",
+        "1",
+        "--max-move",
+        "10",
+        "--no-hold-size",
+    ],
+    &[
+        "annotation",
+        "add",
+        "--expect",
+        "work-in-frame",
+        "--timeline",
+        "--at",
+        "1",
+        "--margin",
+        "5",
+    ],
+    &[
+        "annotation",
+        "add",
+        "--expect",
+        "subject-in-frame",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+        "--product",
+        "a1-abc",
+        "--label",
+        "person",
+        "--subject-id",
+        "0",
+        "--min-confidence",
+        "0.5",
+    ],
+    &[
+        "annotation",
+        "add",
+        "--expect",
+        "words-complete",
+        "--timeline",
+        "--at",
+        "1",
+        "--min-coverage",
+        "1",
+        "--transcript",
+        "t1-abc",
+    ],
+    &[
+        "annotation",
+        "add",
+        "--expect",
+        "no-sliver",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+        "--min-frames",
+        "2",
+    ],
+    // Bool seeds: every bool a clap action verb declares needs a valid line
+    // that carries it, so the guard can cross-parse that exact spelling.
+    &["delete", "--at", "2", "--ripple"],
+    &[
+        "extend", "--seg", "1", "--edge", "out", "--to", "3", "--ripple",
+    ],
+    &[
+        "annotation",
+        "add",
+        "--expect",
+        "absent",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+        "--black",
+    ],
+    // effect flags outside the canonical eq/crop pair.
+    &[
+        "effect",
+        "eq",
+        "--clip",
+        "1",
+        "--track",
+        "2",
+        "--contrast",
+        "1.2",
+    ],
+    &[
+        "effect", "crop", "--clip", "1", "--x", "10", "--y", "10", "--w", "80", "--h", "80",
+    ],
+    &[
+        "effect",
+        "crop",
+        "--clip",
+        "1",
+        "--at",
+        "1",
+        "--x",
+        "10",
+        "--y",
+        "10",
+        "--w",
+        "80",
+        "--h",
+        "80",
+        "--ease",
+        "smoothstep",
+    ],
+    &["effect", "lut", "--clip", "1", "--path", "a.cube"],
+];
+
 /// The three layers a front-end shares: clap's spelling, `to_action`'s
 /// mapping, and the `Action` wire form `nle-protocol` sends. The
 /// slot-reachability test builds `Cmd` values directly, so a mis-wired
@@ -134,48 +380,6 @@ fn speed_is_a_percentage_not_a_ratio() {
 /// two lists.
 #[test]
 fn same_flags_parse_identically_in_cli_and_catalog() {
-    let cases: &[&[&str]] = &[
-        &["trim-in", "--at", "2", "--track", "2", "--ripple"],
-        &["trim-out", "--at", "1"],
-        &["split", "--at", "1.5"],
-        &["gap", "--at", "1", "--frames", "3"],
-        &["delete", "--at", "2"],
-        &["yank", "--clip", "7"],
-        &["paste", "--at", "1", "--ripple"],
-        &[
-            "extend", "--seg", "1", "--edge", "out", "--to", "3", "--track", "2",
-        ],
-        &["purge-stumps", "--track", "2"],
-        &["track", "add", "audio"],
-        &["track", "mute", "2"],
-        &["track", "rm", "2"],
-        &["media", "rm", "3"],
-        &["undo"],
-        &["redo"],
-        &["transition", "fade", "--at", "3", "--frames", "15"],
-        &[
-            "effect",
-            "eq",
-            "--clip",
-            "1",
-            "--brightness",
-            "0.5",
-            "--saturation",
-            "0.8",
-        ],
-        &["effect", "rm", "--clip", "1", "--index", "0"],
-        &["effect", "clear", "--clip", "1"],
-        &["delete", "--from-seg", "1", "--to-seg", "2"],
-        &["yank", "--from-seg", "1", "--to-seg", "2"],
-        &["paste", "--range", "--at", "3"],
-        &["annotation", "add", "hi", "--asset", "1", "--time", "0"],
-        &["annotation", "rm", "1"],
-        &["annotation", "resolve", "1"],
-        &["annotation", "add", "hi", "--timeline", "--at", "1"],
-        &[
-            "effect", "crop", "--clip", "1", "--at", "1", "--x", "10", "--w", "90",
-        ],
-    ];
     let defaults = nle_core::ParseDefaults::default();
     let mut seen = vec![false; nle_core::action::SLOTS];
     let mut check = |argv: &[&str], colon: &str| {
@@ -187,7 +391,7 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
         assert!(!seen[slot], "{argv:?} duplicates slot {slot}");
         seen[slot] = true;
     };
-    for argv in cases {
+    for argv in PARITY_CASES {
         check(argv, &argv.join(" "));
     }
     // `speed` is the one slot whose CLI takes the clip id positionally
@@ -230,6 +434,12 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
         ":speed --rate is the same action as the positional rate"
     );
 
+    // `speed --track` keeps the positional percentage; `:cmd` keeps its
+    // `--clip` spelling.
+    assert_eq!(
+        clap_action(&["speed", "1", "200", "--track", "2"]),
+        nle_core::action::parse("speed 200 --clip 1 --track 2", &defaults).unwrap()
+    );
     // `nile remove` is the other verb whose CLI spelling differs: its
     // clip id is positional, and it lands on `Delete`.
     assert_eq!(
@@ -243,31 +453,16 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
     );
 }
 
-/// The sweep above parses one argv per slot, so an alternative spelling of
+/// The sweep above parses one argv per slot, so alternative spellings of
 /// the same flag (`--dur` for a gap, `--seg`, `--edge head|tail`,
-/// `--percent`, inline `--flag=value`) is never cross-parsed.
-/// Each line must produce one `Action` from both clap and `:cmd`; the
-/// canonical spelling already in the sweep pins the flag's field.
+/// `--percent`, inline `--flag=value`) and the annotation-check / effect
+/// flag sets need their own lines. Each must produce one `Action` from both
+/// clap and `:cmd`; the canonical spelling already in the sweep pins the
+/// flag's field, and the coverage guard below counts these flags as pinned.
 #[test]
 fn alternative_flag_spellings_parse_identically_in_cli_and_catalog() {
     let defaults = nle_core::ParseDefaults::default();
-    let cases: &[&[&str]] = &[
-        // `transition` takes `--percent` (retime) or `--dur`, not only frames.
-        &["transition", "fade", "--at", "3", "--percent", "50"],
-        &["transition", "dissolve", "--at", "3", "--dur", "0.5"],
-        // `gap` takes seconds as well as frames.
-        &["gap", "--at", "1", "--dur", "2.5"],
-        // `--seg` is a segment index; the canonical sweep uses `--clip`.
-        &["delete", "--seg", "3"],
-        &["yank", "--seg", "1"],
-        // `--edge` accepts head/tail as aliases for in/out.
-        &["extend", "--clip", "1", "--edge", "head", "--to", "2"],
-        &["extend", "--seg", "1", "--edge", "tail", "--to", "2"],
-        // clap's inline `--flag=value` spelling survives the `:cmd` tokenizer.
-        &["split", "--at=1.5"],
-        &["gap", "--at=1", "--frames=3"],
-    ];
-    for argv in cases {
+    for argv in EXTRA_CASES {
         let cli = clap_action(argv);
         let catalog = nle_core::action::parse(&argv.join(" "), &defaults)
             .unwrap_or_else(|e| panic!("{argv:?}: {e}"));

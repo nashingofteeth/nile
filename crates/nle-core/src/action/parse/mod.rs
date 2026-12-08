@@ -74,11 +74,11 @@ pub const BOOL_FLAGS: &[&str] = &[
 /// Options whose value is optional: bare, `=VALUE`, or a following non-flag
 /// word. A bare flag parses with no value; the caller decides what that means
 /// (`normalize` true, `marker` no title). The CLI spells both `[--flag [V]]`.
-const OPTIONAL_BOOL_FLAGS: &[&str] = &["normalize", "marker"];
+pub const OPTIONAL_BOOL_FLAGS: &[&str] = &["normalize", "marker"];
 
 /// Short flags the CLI uses, spelled `-o` in the `:cmd` line too
 /// (`:export -o out.mp4`). Only the ones that exist on the CLI.
-const SHORT_FLAGS: &[(&str, &str)] = &[("o", "out")];
+pub const SHORT_FLAGS: &[(&str, &str)] = &[("o", "out")];
 
 /// Split a command line into its verb and arguments.
 ///

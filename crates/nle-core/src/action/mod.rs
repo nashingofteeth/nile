@@ -321,172 +321,152 @@ pub enum Action {
     Redo,
 }
 
-impl Action {
-    /// The catalog's slot number. Every variant gets one, and a new
-    /// variant fails to compile here until it has one — which is what lets
-    /// the parity tests prove that *both* other spellings (the `:cmd`
-    /// grammar and the CLI) cover the whole catalog.
-    pub fn slot(&self) -> usize {
-        match self {
-            Action::TrimIn { .. } => 0,
-            Action::TrimOut { .. } => 1,
-            Action::Split { .. } => 2,
-            Action::InsertGap { .. } => 3,
-            Action::Delete { .. } => 4,
-            Action::Yank { .. } => 5,
-            Action::Paste { .. } => 6,
-            Action::SetSpeed { .. } => 7,
-            Action::Extend { .. } => 8,
-            Action::PurgeStumps { .. } => 9,
-            Action::TrackAdd { .. } => 10,
-            Action::TrackMute { .. } => 11,
-            Action::TrackRm { .. } => 12,
-            Action::AssetRm { .. } => 13,
-            Action::Undo => 14,
-            Action::Redo => 15,
-            Action::Transition { .. } => 16,
-            Action::AddEffect { .. } => 17,
-            Action::RemoveEffect { .. } => 18,
-            Action::ClearEffects { .. } => 19,
-            Action::DeleteRange { .. } => 20,
-            Action::YankRange { .. } => 21,
-            Action::PasteRange { .. } => 22,
-            Action::AnnotationAdd { .. } => 23,
-            Action::AnnotationAddAt { .. } => 26,
-            Action::AnnotationRemove { .. } => 24,
-            Action::AnnotationResolve { .. } => 25,
-            Action::CropKey { .. } => 27,
+/// The one ordered catalog table: slot, match pattern and sample action.
+///
+/// Each row supplies all three, so [`Action::slot`], [`SLOTS`] and
+/// [`sample_actions`] cannot disagree: a new `Action` variant is a
+/// non-exhaustive `match` here until it gets a row, and the row carries the
+/// wire sample with it. The parity tests still check
+/// `sample_actions().len() == SLOTS` and `sample[i].slot() == i`, which catches
+/// a duplicated or out-of-order slot.
+macro_rules! action_table {
+    ( $( $slot:literal => $pat:pat => $sample:expr ),+ $(,)? ) => {
+        impl Action {
+            /// The catalog's slot number, in `0..SLOTS`. The table below is
+            /// the single source: the exhaustive `match` makes a new variant a
+            /// compile error until it has a row, and that row also provides its
+            /// [`sample_actions`] entry.
+            pub fn slot(&self) -> usize {
+                match self {
+                    $( $pat => $slot, )*
+                }
+            }
         }
-    }
+
+        /// How many slots the catalog has — the coverage tests assert exactly
+        /// this many are reachable from each spelling.
+        pub const SLOTS: usize = [ $( $slot ),+ ].len();
+
+        /// One representative action per [`Action::slot`], in slot order,
+        /// generated from the same table as [`Action::slot`]. Shared by the
+        /// core wire test and the protocol's wire walk, so a new variant cannot
+        /// be covered in one place and missed in the other. The CLI/`:cmd`
+        /// parity tests keep their own command lists because they test a
+        /// different spelling.
+        #[doc(hidden)]
+        pub fn sample_actions() -> Vec<Action> {
+            vec![ $( $sample ),+ ]
+        }
+    };
 }
 
-/// How many slots the catalog has — the coverage tests assert exactly
-/// this many are reachable from each spelling.
-pub const SLOTS: usize = 28;
-
-/// One representative action per [`Action::slot`], in slot order. Shared by
-/// the core wire test and the protocol's wire walk, so a new variant cannot be
-/// covered in one place and missed in the other. The CLI/`:cmd` parity tests
-/// keep their own command lists because they test a different spelling.
-#[doc(hidden)]
-pub fn sample_actions() -> Vec<Action> {
-    let gap = Segment::Gap(Gap {
-        duration: Seconds::from_integer(1),
-    });
-    vec![
-        Action::TrimIn {
-            track: 0,
-            at: 1.0,
-            ripple: false,
+action_table! {
+    0 => Action::TrimIn { .. } => Action::TrimIn { track: 0, at: 1.0, ripple: false },
+    1 => Action::TrimOut { .. } => Action::TrimOut { track: 0, at: 1.0, ripple: true },
+    2 => Action::Split { .. } => Action::Split { track: 0, at: 1.5 },
+    3 => Action::InsertGap { .. } => Action::InsertGap {
+        track: 0,
+        at: 2.0,
+        len: GapLen::Frames(12),
+    },
+    4 => Action::Delete { .. } => Action::Delete {
+        track: 0,
+        target: Target::At(1.0),
+        ripple: false,
+    },
+    5 => Action::Yank { .. } => Action::Yank {
+        track: 0,
+        target: Target::Clip(1),
+    },
+    6 => Action::Paste { .. } => Action::Paste {
+        track: 0,
+        at: 3.0,
+        ripple: false,
+        segment: Some(Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        })),
+    },
+    7 => Action::SetSpeed { .. } => Action::SetSpeed {
+        track: 0,
+        clip: 1,
+        rate: Seconds::new(30000, 1001),
+    },
+    8 => Action::Extend { .. } => Action::Extend {
+        track: 0,
+        target: Target::Segment(1),
+        edge: Edge::Out,
+        to: 4.0,
+        ripple: false,
+    },
+    9 => Action::PurgeStumps { .. } => Action::PurgeStumps { track: None },
+    10 => Action::TrackAdd { .. } => Action::TrackAdd {
+        kind: TrackKind::Video,
+    },
+    11 => Action::TrackMute { .. } => Action::TrackMute { track: 0 },
+    12 => Action::TrackRm { .. } => Action::TrackRm { track: 1 },
+    13 => Action::AssetRm { .. } => Action::AssetRm { id: 1 },
+    14 => Action::Undo => Action::Undo,
+    15 => Action::Redo => Action::Redo,
+    16 => Action::Transition { .. } => Action::Transition {
+        track: 0,
+        at: 2.0,
+        kind: TransitionKind::Dissolve,
+        len: TransitionLen::Frames(12),
+    },
+    17 => Action::AddEffect { .. } => Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: Effect::Eq {
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
         },
-        Action::TrimOut {
-            track: 0,
-            at: 1.0,
-            ripple: true,
+        index: None,
+    },
+    18 => Action::RemoveEffect { .. } => Action::RemoveEffect {
+        track: 0,
+        clip: 1,
+        index: Some(0),
+    },
+    19 => Action::ClearEffects { .. } => Action::ClearEffects { track: 0, clip: 1 },
+    20 => Action::DeleteRange { .. } => Action::DeleteRange {
+        track: 0,
+        start: 0,
+        end: 1,
+    },
+    21 => Action::YankRange { .. } => Action::YankRange {
+        track: 0,
+        start: 0,
+        end: 1,
+    },
+    22 => Action::PasteRange { .. } => Action::PasteRange { track: 0, at: 3.0 },
+    23 => Action::AnnotationAdd { .. } => Action::AnnotationAdd {
+        anchor: Anchor::Source {
+            source: crate::annotation::SourceRef::Asset { id: 1 },
+            time: Seconds::from_integer(0),
         },
-        Action::Split { track: 0, at: 1.5 },
-        Action::InsertGap {
-            track: 0,
-            at: 2.0,
-            len: GapLen::Frames(12),
+        kind: AnnotationKind::Note {
+            text: "note".into(),
         },
-        Action::Delete {
-            track: 0,
-            target: Target::At(1.0),
-            ripple: false,
-        },
-        Action::Yank {
-            track: 0,
-            target: Target::Clip(1),
-        },
-        Action::Paste {
-            track: 0,
-            at: 3.0,
-            ripple: false,
-            segment: Some(gap),
-        },
-        Action::SetSpeed {
-            track: 0,
-            clip: 1,
-            rate: Seconds::new(30000, 1001),
-        },
-        Action::Extend {
-            track: 0,
-            target: Target::Segment(1),
-            edge: Edge::Out,
-            to: 4.0,
-            ripple: false,
-        },
-        Action::PurgeStumps { track: None },
-        Action::TrackAdd {
-            kind: TrackKind::Video,
-        },
-        Action::TrackMute { track: 0 },
-        Action::TrackRm { track: 1 },
-        Action::AssetRm { id: 1 },
-        Action::Undo,
-        Action::Redo,
-        Action::Transition {
-            track: 0,
-            at: 2.0,
-            kind: TransitionKind::Dissolve,
-            len: TransitionLen::Frames(12),
-        },
-        Action::AddEffect {
-            track: 0,
-            clip: 1,
-            effect: Effect::Eq {
-                brightness: 0.0,
-                contrast: 1.0,
-                saturation: 1.0,
-            },
-            index: None,
-        },
-        Action::RemoveEffect {
-            track: 0,
-            clip: 1,
-            index: Some(0),
-        },
-        Action::ClearEffects { track: 0, clip: 1 },
-        Action::DeleteRange {
-            track: 0,
-            start: 0,
-            end: 1,
-        },
-        Action::YankRange {
-            track: 0,
-            start: 0,
-            end: 1,
-        },
-        Action::PasteRange { track: 0, at: 3.0 },
-        Action::AnnotationAdd {
-            anchor: Anchor::Source {
-                source: crate::annotation::SourceRef::Asset { id: 1 },
-                time: Seconds::from_integer(0),
-            },
-            kind: AnnotationKind::Note {
-                text: "note".into(),
-            },
-        },
-        Action::AnnotationRemove { id: 1 },
-        Action::AnnotationResolve { id: 1 },
-        Action::AnnotationAddAt {
-            track: 0,
-            at: 1.0,
-            to: None,
-            kind: AnnotationKind::Marker { text: None },
-        },
-        Action::CropKey {
-            track: 0,
-            clip: 1,
-            at: 1.0,
-            x: 0.0,
-            y: 0.0,
-            w: 100.0,
-            h: 100.0,
-            ease: Ease::Smoothstep,
-        },
-    ]
+    },
+    24 => Action::AnnotationRemove { .. } => Action::AnnotationRemove { id: 1 },
+    25 => Action::AnnotationResolve { .. } => Action::AnnotationResolve { id: 1 },
+    26 => Action::AnnotationAddAt { .. } => Action::AnnotationAddAt {
+        track: 0,
+        at: 1.0,
+        to: None,
+        kind: AnnotationKind::Marker { text: None },
+    },
+    27 => Action::CropKey { .. } => Action::CropKey {
+        track: 0,
+        clip: 1,
+        at: 1.0,
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        ease: Ease::Smoothstep,
+    },
 }
 
 /// What running an action produced. `changed` tells the caller whether
@@ -513,9 +493,9 @@ pub(crate) use run::track_shift;
 pub use run::{run_action, track_label};
 
 pub use parse::{
-    AnnotationAddArgs, BOOL_FLAGS, EFFECT_USAGE, EffectArgs, ExpectArgs, Flags, ParseDefaults,
-    ParseError, TRACK_USAGE, annotation_add, effect_from_args, expect_from_args, parse, parse_ease,
-    split_args,
+    AnnotationAddArgs, BOOL_FLAGS, EFFECT_USAGE, EffectArgs, ExpectArgs, Flags,
+    OPTIONAL_BOOL_FLAGS, ParseDefaults, ParseError, SHORT_FLAGS, TRACK_USAGE, annotation_add,
+    effect_from_args, expect_from_args, parse, parse_ease, split_args,
 };
 pub use register::{
     REGISTER_VERSION, Register, RegisterEntry, load_register, load_register_without_migration,
