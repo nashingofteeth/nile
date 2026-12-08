@@ -6,9 +6,10 @@ single-worker until a workload shows a win); **pre-merge engine readiness
 complete; structural pass complete** (module trees, docs lint, line budget,
 per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
 (project v25 / history v28), keyed-crop fit (report v2), the history log,
-derived-sequence regeneration, ATEM switcher-log import, protocol analysis
-methods, external analysis products, `nile frames` evidence and optional
-crop-keyframe easing shipped.** **Expert foundation: manifests/capability
+derived-sequence regeneration, a TUI sequence switcher, capped hardware-first
+proxies, ATEM switcher-log import, protocol analysis methods, external
+analysis products, `nile frames` evidence and optional crop-keyframe easing
+shipped.** **Expert foundation: manifests/capability
 checks, intents/approval, the expert-kit client, a clip vertical and a
 read-only course review are merged.** Follow-ups merged too: ATEM graphics
 tails, long-mic chunking, invalid-ASR filtering, clip preflight and
@@ -398,7 +399,10 @@ below.)
   plays the proxy; the hash covers the segment + geometry + frame rate +
   each asset's path **and mtime**. The render puts the segment on its own
   track and reuses the export graph compiler, so there's no second
-  filter-graph to drift.
+  filter-graph to drift. A proxy is capped at a **1280-px long edge** (the
+  monitor upscales; exports and checks never read proxies), prefers the
+  platform hardware encoder with one CPU `ultrafast` retry, and
+  `RENDER_VERSION` 10 abandons older full-res entries.
 - **Continuous preview audio:** mpv restarts its audio chain when an EDL entry
   switches source files; measured worst-case stalls were ~410 ms at gap/proxy
   edges. When the EDL has a gap or proxy entry, the monitor renders the whole
@@ -589,7 +593,10 @@ shared by the TUI and agents — with no clipgen code present.
   per-sequence histories with
   grouped batches, `nile sequence ls|add|use`, `:sequence`, and `--sequence`
   on `show`/`edl`/`export` (it reads another timeline without switching). The
-  protocol resolves the sequence in step 2 (`sequence.*`).
+  protocol resolves the sequence in step 2 (`sequence.*`). A TUI switcher
+  (`S`, bare `:sequence`/`:seq`) lists sequences with origin/fps/size/fit/
+  audio details, switches through the shared `select_sequence` path, and
+  prefills add/derive/regenerate; `:sequence ls` keeps the one-line list.
 - **Gate (met):** demo + EDL/OTIO builds `sequences[0]`; two sequences with
   different sizes export; the TUI switches and undo is isolated; a derived
   copy refreshes from a changed source, keeps its overrides, and refuses a
@@ -906,6 +913,14 @@ renders in `fixtures/`.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).
+- **Windowed, playhead-first proxies (next):** split a long proxy segment or
+  composite span into 4–8 s windows keyed per window, render the playhead's
+  window first, and reload the monitor as more windows complete; a seek into
+  an unready window renders that window with priority. This is the long-clip
+  latency fix after the capped proxy.
+- **Parallel proxy windows (deferred):** once windowing lands, render the
+  independent window files on 2–4 workers; do not use a live pipe/growing
+  file (mpv needs a seekable input and the EDL model assumes complete files).
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
