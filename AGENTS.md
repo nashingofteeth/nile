@@ -190,9 +190,9 @@ user to say so.
 - **One action catalog, four front-ends.** Every timeline edit is an `Action`
   (`nle-core/src/action/mod.rs`) run by `run_action`; keys, `:cmd`, the CLI and
   serve use it, and `:cmd` *is* the CLI grammar (`--at`/`--track`/`--clip` default
-  to playhead/active track/clip-under). A new action = variant + `Action::slot`
-  (exhaustive) + both parity tests + `sample_actions()` (shared with
-  `nle-protocol/tests/wire_catalog.rs`; the `SLOTS` guard). Session state is not
+  to playhead/active track/clip-under). A new action = variant + one
+  `action_table!` row (`slot => pattern => sample`) + both parity tests; the
+  macro derives `slot`, `SLOTS` and `sample_actions()`. Session state is not
   an action; the catalog is the wire DTO, so no parallel action request type.
 - **CLI, TUI, and serve share one session.** Load/edit/save go through
   `nle-cli/src/session/`; anchoring via `session/playhead.rs` — don't duplicate.
