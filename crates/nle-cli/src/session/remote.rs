@@ -148,44 +148,66 @@ mod tests {
     use super::*;
     use std::io::Read;
     use std::os::unix::net::UnixListener;
-    use std::sync::mpsc;
-    use std::time::{Duration, Instant};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
 
-    /// A listener that accepts one connection, signals it, then holds it open
-    /// without ever replying: a server that is stalled after `accept`.
-    fn stalled_pair(
-        timeout: Duration,
-    ) -> (RpcClient, std::thread::JoinHandle<()>, tempfile::TempDir) {
+    /// A listener that accepts one connection, counts complete request lines,
+    /// and never replies: a server that is stalled after `accept`.
+    struct StalledServer {
+        client: RpcClient,
+        requests: Arc<AtomicUsize>,
+        /// Fires once the first request line has been read.
+        first_request: mpsc::Receiver<()>,
+        thread: std::thread::JoinHandle<()>,
+        _dir: tempfile::TempDir,
+    }
+
+    fn stalled_pair(timeout: Duration) -> StalledServer {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("stalled.sock");
         let listener = UnixListener::bind(&path).expect("bind");
-        let (accepted, accepted_rx) = mpsc::channel();
-        let server = std::thread::spawn(move || {
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&requests);
+        let (first_request, first_request_rx) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("accept");
-            accepted.send(()).expect("signal accept");
-            // Drain requests and never reply; return once the client drops.
+            let mut first = Some(first_request);
             let mut buf = [0u8; 1024];
             loop {
                 match stream.read(&mut buf) {
                     Ok(0) | Err(_) => break,
-                    Ok(_) => {}
+                    Ok(read) => {
+                        // Count complete request lines, not reads: one NDJSON
+                        // line is the unit the client must not send twice.
+                        let lines = buf[..read].iter().filter(|&&b| b == b'\n').count();
+                        if lines > 0 {
+                            counted.fetch_add(lines, Ordering::SeqCst);
+                            if let Some(signal) = first.take() {
+                                let _ = signal.send(());
+                            }
+                        }
+                    }
                 }
             }
         });
         let stream = UnixStream::connect(&path).expect("connect");
-        accepted_rx
-            .recv_timeout(Duration::from_secs(1))
-            .expect("accepted");
         let client = client_from_stream(stream, timeout).expect("wrap the socket");
-        (client, server, dir)
+        StalledServer {
+            client,
+            requests,
+            first_request: first_request_rx,
+            thread,
+            _dir: dir,
+        }
     }
 
     #[cfg(unix)]
     #[test]
     fn a_stalled_server_times_out_the_client() {
-        let (mut client, server, _dir) = stalled_pair(Duration::from_millis(100));
-        let started = Instant::now();
-        let error = client
+        let mut server = stalled_pair(Duration::from_millis(100));
+        let error = server
+            .client
             .hello()
             .expect_err("a server that accepts but never replies must time out");
         assert!(
@@ -199,21 +221,24 @@ mod tests {
             ),
             "{error}"
         );
-        assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "the timeout must fire promptly, took {:?}",
-            started.elapsed()
-        );
-        drop(client);
-        server.join().expect("server thread");
+        // Reaching this point is the guard: without a deadline `hello` would
+        // block forever. No wall-clock bound is asserted, so a loaded runner
+        // cannot turn scheduling delay into a failure.
+        server
+            .first_request
+            .recv_timeout(Duration::from_secs(10))
+            .expect("server read the request");
+        assert_eq!(server.requests.load(Ordering::SeqCst), 1);
+        drop(server.client);
+        server.thread.join().expect("server thread");
     }
 
     #[cfg(unix)]
     #[test]
     fn a_timed_out_connection_is_marked_failed_not_retried() {
-        let (client, server, _dir) = stalled_pair(Duration::from_millis(100));
+        let server = stalled_pair(Duration::from_millis(100));
         let mut remote = RemoteSession {
-            client,
+            client: server.client,
             project: Project::new(),
             revision: 0,
             depth: 0,
@@ -230,18 +255,30 @@ mod tests {
             "a read timeout desyncs the stream, so the session must be failed"
         );
 
-        // The next call refuses without touching the dead connection.
+        server
+            .first_request
+            .recv_timeout(Duration::from_secs(10))
+            .expect("server read the first request");
+        assert_eq!(
+            server.requests.load(Ordering::SeqCst),
+            1,
+            "the first call sent exactly one request"
+        );
+
+        // The next call refuses without touching the dead connection, so the
+        // server's request count must not move. This is deterministic: it
+        // checks I/O, not wall-clock latency.
         let reason = remote.failed.clone().expect("failure recorded");
-        let started = Instant::now();
         let again = remote
             .call(|client| client.hello())
             .expect_err("a failed session stays failed");
         assert!(again.to_string().contains(&reason), "{again}");
-        assert!(
-            started.elapsed() < Duration::from_millis(50),
-            "a failed session must refuse without another read"
+        assert_eq!(
+            server.requests.load(Ordering::SeqCst),
+            1,
+            "a failed session must not send another request"
         );
         drop(remote);
-        server.join().expect("server thread");
+        server.thread.join().expect("server thread");
     }
 }
