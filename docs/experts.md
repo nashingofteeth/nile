@@ -350,6 +350,16 @@ picker only when no selection exists or `--no-selection` is passed.
   to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
   scored usable camera) it falls back without a model call.
 
+**Acceptance is inter-editor agreement, not equality to one approved cut.**
+A one-off Claude edit of each Carnation clip, produced through the same planner
+and compared with `--reference-plan`, agrees with the approved meta at 46%
+(clip_01) and 36% (clip_02) camera; nile agrees with that independent edit at
+61% and 71%, and with the approved meta at 66% and 46%. On the human-flagged
+beats nile scores 8/11 and 6/13 against the approved edit, while the
+independent edit scores 2/11 and 4/13. A single reference is therefore one
+editorial choice, not ground truth; the 66%/46% figures are recorded as the
+measured single-reference ceiling, and parity with one cut is not claimed.
+
 The long-overhead split (`--overhead-split`), the material-view camera pass
 (`--material-view`) and the motion crop target (`--crop-target motion`) are
 opt-in. A work-narration keyword guard (re-angle face spans whose words still
