@@ -350,6 +350,11 @@ picker only when no selection exists or `--no-selection` is passed.
   to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
   scored usable camera) it falls back without a model call.
 
+A span-level `work`/`talk` intent label in the judge prompt was measured and
+removed: moving work-intent speaker spans to the work view left camera flat
+(65%/44%) and dropped the held-out clip_02 human-beat median from 6/13 to
+5/13, so it is not part of the default prompt.
+
 **Acceptance is inter-editor agreement, not equality to one approved cut.**
 A one-off Claude edit of each Carnation clip, produced through the same planner
 and compared with `--reference-plan`, agrees with the approved meta at 46%
