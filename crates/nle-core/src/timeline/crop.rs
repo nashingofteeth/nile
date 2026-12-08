@@ -460,15 +460,15 @@ fn even_start(dim: i64, pct: f64) -> i64 {
 
 /// The chroma-aligned source-pixel start of a keyed window.
 ///
-/// FFmpeg truncates the fractional `crop` x/y to an integer and aligns it to
-/// the chroma plane (an even pixel), so a check that starts from the authored
-/// float can be up to one pixel off. This mirrors the renderer's start; the
-/// size comes from [`window_size_pixels`].
+/// FFmpeg rounds the fractional `crop` x/y to an integer, then aligns it to
+/// the chroma plane (an even pixel); this is that start, so a check does not
+/// inherit an odd authored coordinate. The size comes from
+/// [`window_size_pixels`].
 pub fn window_start_pixels(canvas: (u32, u32), x: f64, y: f64) -> (i64, i64) {
-    let (cw, ch) = (canvas.0 as i64, canvas.1 as i64);
-    let px = ((cw as f64 * x / 100.0) as i64).clamp(0, (cw - 2).max(0)) & !1;
-    let py = ((ch as f64 * y / 100.0) as i64).clamp(0, (ch - 2).max(0)) & !1;
-    (px, py)
+    (
+        even_start(canvas.0 as i64, x),
+        even_start(canvas.1 as i64, y),
+    )
 }
 
 /// The rendered keyed-window size on its source canvas: `(width, height)`.
