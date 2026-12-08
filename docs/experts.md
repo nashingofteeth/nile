@@ -391,6 +391,13 @@ highlights instead). A single mine is one editorial sample, so selection parity
 needs multiple mines before it can be called a retrieval gap. `clipgen select`
 now prints each failed chunk's cause instead of only an index.
 
+A work-object guard (a short, static face span that names the cup/petal/wire
+moves to the work view) raised human-flagged beats to 7–11/13 but failed the
+no-regression rule: crop median rose from 9.9 to 16.0 pt and plans collapsed to
+one to three spans, so the guard and its flag were removed. The beats gain
+came partly from collapsing the edit onto the reference's dominant camera, not
+from better cuts.
+
 The criterion also holds cross-show: on Berry clip_02 (approved, no human
 feedback) a Claude edit matches the approved meta 24% camera with an identical
 7/7 camera sequence and 6.8 pt crop, while nile matches that edit 71% camera,
