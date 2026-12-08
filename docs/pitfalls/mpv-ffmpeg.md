@@ -45,6 +45,17 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   carries only its path, so editing a `.cube` in place must re-render too).
 - The render is `export_quiet`: the monitor calls it, so ffmpeg must never
   write to the TUI's stderr.
+- **Proxies are capped to a 1280-px long edge** (`proxy_canvas`,
+  `proxy/render.rs`): the monitor is a small window and upscales the file
+  anyway, so a 3840×2160 sequence renders 1280×720 (and a 4:3 1440×1080 one
+  1280×960) with the same factor on both axes and even pixels. The hash still
+  covers the sequence canvas; the cap is derived from it. Exports and checks
+  never read a proxy.
+- **Hardware first, CPU fallback.** The render tries
+  `nle_ffmpeg::hardware_encoder()` and retries once on `Encoder::Cpu` at the
+  same size/settings when *any* hardware attempt fails (no GPU/device node in
+  CI, encoder init, a bad VAAPI device), so a missing accelerator doesn't
+  break the monitor.
 - A composite span is widened to contain a transition whole and the slice
   keeps it whole — a partial crossfade isn't expressible in one `edl://`
   entry.
@@ -55,6 +66,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   The 7→8 bump made the keyed-crop pass graph honour the sequence fit; 8→9
   made it scale/pad the crop window directly onto the output, so an old
   source-canvas proxy with black beside an off-centre pan must not be served.
+  9→10 capped the proxy canvas, abandoning full-resolution entries.
 
 ## Preview audio seams
 

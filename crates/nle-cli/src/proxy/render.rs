@@ -1,14 +1,41 @@
 use std::path::{Path, PathBuf};
 
-use nle_core::Project;
 use nle_core::time::secs_f64;
 use nle_core::timeline::{Segment, Track, TrackKind};
+use nle_core::{Project, VideoSettings};
 use nle_ffmpeg::graph::ExportSpec;
 use nle_ffmpeg::{Encoder, export_quiet_progress};
 
 use super::cache::{complete, tmp_file};
 use super::key::proxy_hash;
 use super::{ProxyError, proxy_cache_dir};
+
+/// The proxy's longest side. The monitor is a small window, so rendering the
+/// full sequence canvas (a 4K show) makes the first play wait minutes for
+/// pixels nobody sees. A proxy is only ever scaled *down* to this edge.
+const PROXY_MAX_EDGE: u32 = 1280;
+
+/// The size a proxy renders at: `canvas` scaled so its long edge is at most
+/// [`PROXY_MAX_EDGE`], both axes by the same factor, rounded to the nearest
+/// even pixel (H.264/yuv420p requires even dimensions).
+///
+/// A canvas already within the cap is never upscaled; its odd axes are floored
+/// to even and a 1-px axis becomes 2 (H.264's minimum).
+pub(crate) fn proxy_canvas(canvas: (u32, u32)) -> (u32, u32) {
+    let (w, h) = canvas;
+    let long = w.max(h);
+    if long <= PROXY_MAX_EDGE {
+        // No scale: floored even keeps the no-upscale rule (1 → 2 is the
+        // encoder's floor, not a resize).
+        let floor_even = |n: u32| (n.max(2)) & !1;
+        return (floor_even(w), floor_even(h));
+    }
+    let factor = PROXY_MAX_EDGE as f64 / long as f64;
+    // Round to the *nearest* even pixel, not down to the previous one: 720 px
+    // scaled by 1280/1281 is 719.44, and flooring would lose 2 px of height.
+    let round_even = |n: f64| (((n / 2.0).round() as u32).max(1)) * 2;
+    (round_even(w as f64 * factor), round_even(h as f64 * factor))
+}
 
 /// Render `project` into the cache under `hash` (if it isn't there yet) and
 /// return the path. The render goes to a temp name (still ending in `.mp4` so
@@ -27,10 +54,19 @@ pub(super) fn render_cached(
     if complete(&path) {
         return Ok(path);
     }
+    // The proxy is capped to the monitor's useful resolution; the hash still
+    // keys the sequence canvas, so the cap is derived deterministically below.
+    let mut p = project.clone();
+    if let Some(video) = &project.video {
+        let (width, height) = proxy_canvas((video.width, video.height));
+        p.video = Some(VideoSettings { width, height });
+    }
     let tmp = dir.join(tmp_file(&format!("{hash:x}")));
-    let spec = ExportSpec {
+    let mut spec = ExportSpec {
         output: tmp.clone(),
-        encoder: Encoder::Cpu,
+        // Try the platform encoder first — a proxy is exactly the "cheap
+        // preview" case hardware exists for — and retry on CPU below.
+        encoder: nle_ffmpeg::hardware_encoder(),
         crf: 18,
         preset: "ultrafast".into(),
         bitrate: "8M".into(),
@@ -45,9 +81,19 @@ pub(super) fn render_cached(
             progress((seconds / duration).clamp(0.0, 1.0));
         }
     };
-    if let Err(e) = export_quiet_progress(project, &spec, &mut report) {
+    if let Err(e) = export_quiet_progress(&p, &spec, &mut report) {
+        // A hardware encoder that can't initialise (no GPU, no device node)
+        // must not break the monitor: drop the half-written temp and retry
+        // once in software at the same size and settings.
         let _ = std::fs::remove_file(&tmp);
-        return Err(e.into());
+        if !spec.encoder.is_hardware() {
+            return Err(e.into());
+        }
+        spec.encoder = Encoder::Cpu;
+        if let Err(e) = export_quiet_progress(&p, &spec, &mut report) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
     }
     std::fs::rename(&tmp, &path)?;
     Ok(path)

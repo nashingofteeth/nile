@@ -120,6 +120,16 @@ impl Sandbox {
         self.command(project, args).output().expect("spawn nile")
     }
 
+    /// [`Sandbox::run`] with extra environment variables, for a test that must
+    /// force a code path (a broken hardware device) without a shell.
+    pub fn run_with_env(&self, envs: &[(&str, &str)], args: &[&str]) -> Output {
+        let mut cmd = self.command(P, args);
+        for (key, value) in envs {
+            cmd.env(key, value);
+        }
+        cmd.output().expect("spawn nile")
+    }
+
     /// [`Sandbox::run`] for arguments that are not valid UTF-8. A path flag
     /// takes an `OsStr` straight through, so its refusal has to come from the
     /// filesystem (or clap's own UTF-8 check for a string flag), never from a
