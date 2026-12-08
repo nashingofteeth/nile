@@ -350,6 +350,16 @@ picker only when no selection exists or `--no-selection` is passed.
   to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
   scored usable camera) it falls back without a model call.
 
+**Selection is stochastic too.** Two complete DeepSeek mines of the Carnation
+transcript (same prompt, constraints and model) agree exactly on the two
+strongest clips (boundary IoU 1.00) but only 1/7 moments on the rest; mean
+boundary IoU between the two samples is 0.43. Against the approved selection
+the mean is 0.30, with 0.72–0.79 where the same moment is chosen and 0/8
+reference moments retrieved for clips 03–05 (the miner proposed other complete
+highlights instead). A single mine is one editorial sample, so selection parity
+needs multiple mines before it can be called a retrieval gap. `clipgen select`
+now prints each failed chunk's cause instead of only an index.
+
 The criterion also holds cross-show: on Berry clip_02 (approved, no human
 feedback) a Claude edit matches the approved meta 24% camera with an identical
 7/7 camera sequence and 6.8 pt crop, while nile matches that edit 71% camera,

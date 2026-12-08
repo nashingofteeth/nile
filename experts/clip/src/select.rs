@@ -125,6 +125,10 @@ pub fn select_words(
                     reply
                 }
                 Err(error) => {
+                    // A chunk failure used to be visible only as an index in
+                    // the selection file. Print the cause; without it a partial
+                    // mine looks like an editorial choice.
+                    eprintln!("clipgen select: chunk {} failed: {error}", index + 1);
                     failures.push((index + 1, error.to_string()));
                     continue;
                 }
