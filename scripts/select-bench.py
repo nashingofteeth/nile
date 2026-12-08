@@ -161,6 +161,32 @@ def main() -> None:
     line("majority", approved, aggregate(sum(samples, []), args.limit, "majority"))
     line("union", approved, aggregate(sum(samples, []), args.limit, "union"))
 
+    print("sample-union coverage (any mine, the ceiling for aggregation):")
+    hit = total = 0
+    for ref in approved:
+        best = max(
+            (
+                set_iou(ref["spans"], candidate["spans"])
+                for sample in samples
+                for candidate in sample
+            ),
+            default=0.0,
+        )
+        for moment in ref["spans"]:
+            total += 1
+            if max(
+                (
+                    iou(moment, span)
+                    for sample in samples
+                    for candidate in sample
+                    for span in candidate["spans"]
+                ),
+                default=0.0,
+            ) >= 0.5:
+                hit += 1
+        print(f"  {ref['id']:8s} best any-mine IoU {best:.2f}")
+    print(f"  union recall {hit}/{total} approved spans")
+
     print("leave-one-out against each held-out sample:")
     for held in range(len(samples)):
         rest = [sample for index, sample in enumerate(samples) if index != held]
