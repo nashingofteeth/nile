@@ -1,5 +1,7 @@
 use super::*;
 
+mod flags;
+
 /// One valid argv per catalog slot, in slot order. Shared by the parity
 /// sweep and the clap-tree coverage guard so a flag counted as pinned is
 /// actually cross-parsed by the sweep. `speed` and `remove` are separate:
@@ -190,6 +192,24 @@ const EXTRA_CASES: &[&[&str]] = &[
         "1",
         "--min-frames",
         "2",
+    ],
+    // Bool seeds: every bool a clap action verb declares needs a valid line
+    // that carries it, so the guard can cross-parse that exact spelling.
+    &["delete", "--at", "2", "--ripple"],
+    &[
+        "extend", "--seg", "1", "--edge", "out", "--to", "3", "--ripple",
+    ],
+    &[
+        "annotation",
+        "add",
+        "--expect",
+        "absent",
+        "--timeline",
+        "--at",
+        "1",
+        "--asset",
+        "1",
+        "--black",
     ],
     // effect flags outside the canonical eq/crop pair.
     &[
@@ -447,249 +467,6 @@ fn alternative_flag_spellings_parse_identically_in_cli_and_catalog() {
         let catalog = nle_core::action::parse(&argv.join(" "), &defaults)
             .unwrap_or_else(|e| panic!("{argv:?}: {e}"));
         assert_eq!(cli, catalog, "{argv:?} and its `:cmd` line disagree");
-    }
-}
-
-/// Every clap option on an action verb must be pinned for *that verb* by a
-/// table or a valid argv above. Without this, a flag added to clap alone is
-/// accepted there and refused by `:cmd` (or silently means something else);
-/// a bare-name check would also accept `--frames` on `split` just because
-/// `gap` uses it. The verb policy is explicit: catalog action verbs are
-/// listed, every process/query/server verb is allowlisted with its reason,
-/// and an unknown clap verb fails the test instead of being inferred from an
-/// arbitrary parser error.
-#[test]
-fn every_action_verb_flag_is_pinned_on_its_own_verb() {
-    use clap::CommandFactory as _;
-    use std::collections::BTreeSet;
-
-    // Clap's top-level verbs whose command is a catalog Action (`remove` is
-    // the CLI spelling of `:delete`).
-    const ACTION_VERBS: &[&str] = &[
-        "trim-in",
-        "trim-out",
-        "split",
-        "gap",
-        "delete",
-        "yank",
-        "paste",
-        "extend",
-        "remove",
-        "speed",
-        "purge-stumps",
-        "transition",
-        "effect",
-        "undo",
-        "redo",
-        "media",
-        "track",
-        "annotation",
-    ];
-
-    // Everything else: no catalog Action, so there is no `:cmd` spelling for
-    // its flags to drift from. Nested read-only commands are listed by path.
-    const NON_ACTION: &[(&str, &str)] = &[
-        ("default", "set/show the project default"),
-        ("init", "build a project from scratch"),
-        ("import", "probe and write the media pool"),
-        ("add", "probe + import + Paste in one process step"),
-        ("show", "read-only timeline print"),
-        ("history", "read-only undo log"),
-        ("seek", "session playhead write"),
-        ("group", "media-group query/maintenance"),
-        ("analysis", "analysis products and ML sidecars"),
-        ("intent", "expert proposal review"),
-        ("transcribe", "Python ASR/diarization sidecars"),
-        ("frames", "ffmpeg stills"),
-        ("sheet", "ffmpeg contact sheet"),
-        ("report", "read-only render report"),
-        ("sequence", "sequence metadata/session commands"),
-        ("cache", "on-disk cache maintenance"),
-        ("import-edl", "rebuild a project from an EDL"),
-        ("import-atem", "rebuild a project from a switcher log"),
-        ("import-otio", "rebuild a project from OTIO"),
-        ("state-path", "internal path print"),
-        ("analysis-analyzer", "hidden analyzer child process"),
-        ("detect-edits", "ffmpeg analysis + project rebuild"),
-        ("bench", "export benchmark"),
-        ("export", "render process"),
-        ("job", "server-owned render jobs"),
-        ("edit", "interactive TUI session"),
-        ("edl", "read-only composite print"),
-        ("serve", "JSON-RPC server"),
-        ("mcp", "MCP server"),
-        ("probe", "ffprobe summary"),
-        ("trim", "ffmpeg cut process"),
-        // Read-only subcommands under an action verb.
-        ("media ls", "read-only pool listing"),
-        ("track ls", "read-only track listing"),
-        ("annotation ls", "read-only annotation listing"),
-        ("annotation check", "render-report check, not an edit"),
-    ];
-
-    // Root-level global args; clap propagates them into every subcommand.
-    const GLOBAL: &[&str] = &["--project", "-p"];
-
-    fn policy(path: &str) -> bool {
-        if NON_ACTION.iter().any(|(p, _)| *p == path) {
-            return false;
-        }
-        if path.contains(' ') {
-            // Nested under an action verb (`track add`, `annotation rm`, …).
-            return true;
-        }
-        assert!(
-            ACTION_VERBS.contains(&path),
-            "clap verb {path:?} is neither an action verb nor in NON_ACTION — \
-             list it (and say why) before its flags can escape parity"
-        );
-        true
-    }
-
-    let root = Cli::command();
-
-    // The policy is a list, not a guess: every clap verb is classified up
-    // front, and every listed action verb must actually exist.
-    let root_names: Vec<String> = root
-        .get_subcommands()
-        .map(|sub| sub.get_name().to_string())
-        .collect();
-    for name in &root_names {
-        policy(name);
-    }
-    for verb in ACTION_VERBS {
-        assert!(
-            root_names.iter().any(|name| name == verb),
-            "ACTION_VERBS names {verb:?}, which clap does not define"
-        );
-    }
-
-    // Resolve an argv to the clap verb path it addresses: leading tokens that
-    // name subcommands descend, and a positional (`effect` kind, `speed`
-    // percentage) stops the walk.
-    fn verb_path(root: &clap::Command, argv: &[&str]) -> String {
-        let mut cmd = root;
-        let mut path = Vec::new();
-        for tok in argv {
-            let Some(sub) = cmd.get_subcommands().find(|sub| sub.get_name() == *tok) else {
-                break;
-            };
-            path.push(sub.get_name().to_string());
-            cmd = sub;
-        }
-        path.join(" ")
-    }
-
-    fn pin_argv(root: &clap::Command, argv: &[&str], pinned: &mut BTreeSet<(String, String)>) {
-        let verb = verb_path(root, argv);
-        for tok in argv {
-            if let Some(long) = tok.strip_prefix("--") {
-                let name = long.split('=').next().unwrap_or(long);
-                if !name.is_empty() {
-                    pinned.insert((verb.clone(), format!("--{name}")));
-                }
-            } else if let Some(short) = tok.strip_prefix('-')
-                && !short.is_empty()
-                && !short.starts_with('-')
-                && !short.chars().next().is_some_and(|c| c.is_ascii_digit())
-            {
-                pinned.insert((verb.clone(), format!("-{short}")));
-            }
-        }
-    }
-
-    let mut pinned: BTreeSet<(String, String)> = BTreeSet::new();
-    for argv in PARITY_CASES.iter().chain(EXTRA_CASES) {
-        pin_argv(&root, argv, &mut pinned);
-    }
-    // The two CLI-shaped spellings are cross-parsed separately in the sweep.
-    pin_argv(&root, &["speed", "1", "200", "--track", "2"], &mut pinned);
-    pin_argv(&root, &["remove", "1", "--ripple"], &mut pinned);
-
-    fn collect(
-        cmd: &clap::Command,
-        path: &str,
-        pinned: &mut BTreeSet<(String, String)>,
-        uncovered: &mut Vec<String>,
-    ) {
-        for sub in cmd.get_subcommands() {
-            let sub_path = if path.is_empty() {
-                sub.get_name().to_string()
-            } else {
-                format!("{path} {}", sub.get_name())
-            };
-            if !policy(&sub_path) {
-                continue;
-            }
-            for arg in sub.get_arguments() {
-                if matches!(arg.get_id().as_str(), "help" | "version") {
-                    continue;
-                }
-                if let Some(long) = arg.get_long() {
-                    let key = (sub_path.clone(), format!("--{long}"));
-                    if GLOBAL.contains(&key.1.as_str()) {
-                        continue;
-                    }
-                    // The tokenizer tables are global, but pinning them per
-                    // verb still proves each action verb declares its flags.
-                    if nle_core::action::BOOL_FLAGS.contains(&long)
-                        || nle_core::action::OPTIONAL_BOOL_FLAGS.contains(&long)
-                    {
-                        pinned.insert(key);
-                    } else if !pinned.contains(&key) {
-                        uncovered.push(format!("{} ({sub_path})", key.1));
-                    }
-                }
-                if let Some(short) = arg.get_short() {
-                    let key = (sub_path.clone(), format!("-{short}"));
-                    if GLOBAL.contains(&key.1.as_str()) {
-                        continue;
-                    }
-                    if nle_core::action::SHORT_FLAGS
-                        .iter()
-                        .any(|(s, _)| *s == short.to_string().as_str())
-                    {
-                        pinned.insert(key);
-                    } else if !pinned.contains(&key) {
-                        uncovered.push(format!("{} ({sub_path})", key.1));
-                    }
-                }
-            }
-            collect(sub, &sub_path, pinned, uncovered);
-        }
-    }
-
-    let mut uncovered = Vec::new();
-    collect(&root, "", &mut pinned, &mut uncovered);
-    uncovered.sort();
-    uncovered.dedup();
-    assert!(
-        uncovered.is_empty(),
-        "action-verb flags with no parity case or table on that verb: {uncovered:?}"
-    );
-
-    // No dead tokenizer short: each table entry must exist on a clap verb.
-    // `-o` is export/trim's output flag — allowlisted process verbs, not
-    // catalog actions — but `:export -o` still tokenizes through this table,
-    // so "some clap verb" is the right table-direction cross-check; every
-    // short on an action verb is still pinned per verb above.
-    fn all_shorts(cmd: &clap::Command, out: &mut BTreeSet<String>) {
-        for sub in cmd.get_subcommands() {
-            for arg in sub.get_arguments() {
-                if let Some(short) = arg.get_short() {
-                    out.insert(short.to_string());
-                }
-            }
-            all_shorts(sub, out);
-        }
-    }
-    let mut clap_shorts = BTreeSet::new();
-    all_shorts(&root, &mut clap_shorts);
-    for (short, long) in nle_core::action::SHORT_FLAGS {
-        assert!(
-            clap_shorts.contains(*short),
-            "SHORT_FLAGS has -{short} -> --{long}, but no clap verb declares -{short}"
-        );
     }
 }
 
