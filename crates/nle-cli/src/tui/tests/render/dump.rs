@@ -39,6 +39,35 @@ fn the_dump_does_not_touch_the_project() {
     );
 }
 
+// The scratch copy is a save path: it must clamp to the media like every
+// `Document::save`, while the source file stays exactly as it was.
+#[test]
+fn the_dump_clamps_its_scratch_copy_without_touching_the_source() {
+    let path = temp_project_path("dump-clamp");
+    let mut p = asset_project();
+    let TimelineSegment::Clip(clip) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("the fixture starts with clip #1")
+    };
+    clip.asset_out = Seconds::from_integer(20); // the asset is 10 s
+    p.save(&path).unwrap(); // valid, but not clamped
+    let before = std::fs::read(&path).unwrap();
+
+    let out = dump(Project::load(&path).unwrap(), path.clone(), (40, 8), "").unwrap();
+    assert!(
+        out.contains("(src 1–10)"),
+        "the scratch model is clamped to the asset:\n{out}"
+    );
+    assert!(
+        !out.contains("(src 1–20)"),
+        "the out-of-media bound did not reach the dump:\n{out}"
+    );
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        before,
+        "the source file is untouched"
+    );
+}
+
 #[test]
 fn the_dump_does_not_migrate_a_legacy_register() {
     let path = temp_project_path("dump-legacy-register");

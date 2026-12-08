@@ -131,6 +131,10 @@ fn a_transition_form_keeps_the_length_on_blank_or_refusal() {
     handle_key(&mut app, &fake, key('X'));
     handle_key(&mut app, &fake, key('x'));
 
+    // A blank commit is a no-op: it must not reanchor the blend under the
+    // playhead (the form may close without touching the model). The default
+    // 12-frame blend spans [2.6, 3.0).
+    app.playhead = 2.8;
     handle_key(
         &mut app,
         &fake,
@@ -138,6 +142,10 @@ fn a_transition_form_keeps_the_length_on_blank_or_refusal() {
     );
     assert!(matches!(app.mode, Mode::Normal));
     assert!(app.message.contains("unchanged"), "{}", app.message);
+    assert_eq!(
+        app.playhead, 2.8,
+        "an unchanged retime must not move the playhead"
+    );
 
     // A count larger than the clip's handle is refused in place.
     handle_key(&mut app, &fake, key('X'));
@@ -155,6 +163,10 @@ fn a_transition_form_keeps_the_length_on_blank_or_refusal() {
         app.mode
     );
     assert!(app.message.contains("no more tail"), "{}", app.message);
+    assert_eq!(
+        app.playhead, 2.8,
+        "a refused retime must not move the playhead"
+    );
 }
 
 // `R` on a blend pre-fills the transition rate command; 50% doubles it.

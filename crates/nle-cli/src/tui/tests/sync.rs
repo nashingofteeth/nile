@@ -702,6 +702,40 @@ fn switching_track_keeps_the_composite_monitor() {
     );
 }
 
+// The continuous audio master is not a video source, so the preview hand-off
+// must call `load_with_audio`: a plain `load` silently drops the audible mix.
+#[test]
+fn a_preview_passes_the_built_audio_master_to_mpv() {
+    use super::super::jobs::{PreviewJob, PreviewMsg};
+    use crate::preview::PreviewBuild;
+
+    let fake = FakeMpv::new();
+    let mut app = App::new(watchable_project(), temp_project_path("audio-master"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        started: std::time::Instant::now(),
+    });
+    app.preview_progress = Some(PreviewProgress::default());
+    app.playhead = 1.5;
+    let audio = PathBuf::from("/cache/audio/project.mka");
+    tx.send(PreviewMsg::Done(Ok(PreviewBuild {
+        url: "edl://audible".into(),
+        audio: Some(audio.clone()),
+    })))
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        fake.calls(),
+        vec![Call::LoadWithAudio(
+            "edl://audible".into(),
+            Some(1.5),
+            Some(audio)
+        )],
+        "the audio master belongs in the hand-off"
+    );
+}
+
 // POOL's main clock is the asset clock, matching the strip marker; the
 // project cursor is restored when the pool closes.
 #[test]

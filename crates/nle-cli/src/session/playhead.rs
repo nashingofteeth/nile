@@ -6,6 +6,8 @@
 //! which track is active and when to apply the policy; the rule itself lives
 //! here so the TUI and the protocol server cannot drift.
 
+use std::collections::HashSet;
+
 use nle_core::timeline::{Segment, Track};
 use nle_core::{Action, Outcome, Project, Seconds, frame_to_secs, secs_f64};
 
@@ -32,12 +34,41 @@ pub struct GapAnchor {
     pub start: f64,
     /// The playhead before the edit.
     pub at: f64,
+    /// The anchored transition's id. Ids survive a ripple and a removal
+    /// leaves none; `None` means the anchor is a gap.
+    pub transition: Option<u32>,
+    /// For a gap, the nearest clip id on each side (past gaps/transitions).
+    /// Clips keep their ids across ripples, so the pair identifies a moved
+    /// surviving gap without needing a gap id.
+    pub left: Option<u32>,
+    pub right: Option<u32>,
+    /// The anchored segment's length: a tiebreaker only. A ripple keeps it,
+    /// but a same-length gap alone never proves survival.
+    pub dur: Seconds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Anchor {
     Media(MediaAnchor),
     Gap(GapAnchor),
+}
+
+/// The nearest clip id before segment `idx`, scanning past gaps and
+/// transitions. `None` at the head of the track.
+fn clip_before(track: &Track, idx: usize) -> Option<u32> {
+    track.segments[..idx].iter().rev().find_map(|s| match s {
+        Segment::Clip(c) => Some(c.id),
+        _ => None,
+    })
+}
+
+/// The nearest clip id after segment `idx`, scanning past gaps and
+/// transitions. `None` at the tail of the track.
+fn clip_after(track: &Track, idx: usize) -> Option<u32> {
+    track.segments[idx + 1..].iter().find_map(|s| match s {
+        Segment::Clip(c) => Some(c.id),
+        _ => None,
+    })
 }
 
 /// The gap or transition whose span *ends* exactly at `t`.
@@ -84,15 +115,23 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
             start: secs_f64(&track.start_of(idx)),
             at,
         })),
-        Segment::Gap(_) => Some(Anchor::Gap(GapAnchor {
+        Segment::Gap(g) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&track.start_of(idx)),
             at,
+            transition: None,
+            left: clip_before(track, idx),
+            right: clip_after(track, idx),
+            dur: g.duration,
         })),
         // A transition is removed by handing its trimmed spans back, so the
         // neighbours meet at its *end*.
         Segment::Transition(tr) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&(track.start_of(idx) + tr.dur)),
             at,
+            transition: Some(tr.id),
+            left: None,
+            right: None,
+            dur: tr.dur,
         })),
     }
 }
@@ -133,6 +172,40 @@ fn fallback_position(project: &Project, a: &MediaAnchor, ti: usize) -> f64 {
     a.start
 }
 
+/// Does the anchored segment still exist? A transition carries its id. A gap
+/// has none, so it matches on length plus its clip neighbours. A neighbour
+/// that is no longer in the track was deleted (the gap survives without it);
+/// a stored `None` means the gap was at the track edge and must stay there.
+fn anchor_survives(track: &Track, g: &GapAnchor) -> bool {
+    if let Some(id) = g.transition {
+        return track
+            .segments
+            .iter()
+            .any(|s| matches!(s, Segment::Transition(t) if t.id == id));
+    }
+    let present: HashSet<u32> = track
+        .segments
+        .iter()
+        .filter_map(|s| match s {
+            Segment::Clip(c) => Some(c.id),
+            _ => None,
+        })
+        .collect();
+    let side_matches = |stored: Option<u32>, candidate: Option<u32>| match stored {
+        Some(id) if present.contains(&id) => candidate == Some(id),
+        Some(_) => true,
+        None => candidate.is_none(),
+    };
+    track.segments.iter().enumerate().any(|(idx, s)| match s {
+        Segment::Gap(gap) => {
+            gap.duration == g.dur
+                && side_matches(g.left, clip_before(track, idx))
+                && side_matches(g.right, clip_after(track, idx))
+        }
+        _ => false,
+    })
+}
+
 /// Apply an anchor to the post-edit project, returning the playhead position
 /// clamped into the current timeline. `playhead` is used when there is no
 /// anchor.
@@ -144,7 +217,8 @@ pub fn reanchor(project: &Project, playhead: f64, ti: usize, anchor: Option<Anch
         Anchor::Media(a) => resolve_anchor(project, a.id, a.source, ti)
             .unwrap_or_else(|| fallback_position(project, &a, ti)),
         Anchor::Gap(g) => {
-            let idx = project.timeline.track(ti).and_then(|track| {
+            let track = project.timeline.track(ti);
+            let idx = track.and_then(|track| {
                 let t = nle_core::grid_time(project.fps.as_ref(), g.at);
                 gap_ending_at(track, t).or_else(|| track.index_at(t))
             });
@@ -152,6 +226,11 @@ pub fn reanchor(project: &Project, playhead: f64, ti: usize, anchor: Option<Anch
                 Some(i) if !matches!(project.timeline.tracks[ti].segments[i], Segment::Clip(_)) => {
                     g.at
                 }
+                // The segment is no longer under the playhead. If its identity
+                // survives, a ripple moved it: stay put rather than jump to
+                // the old start, which now sits inside unrelated material.
+                // Only a removal (a gap or transition delete) leaves the seam.
+                _ if track.is_some_and(|track| anchor_survives(track, &g)) => playhead,
                 _ => g.start,
             }
         }
@@ -303,6 +382,38 @@ mod tests {
             }],
         };
         p
+    }
+
+    /// A read (`Yank`/`YankRange`, an unchanged retime) reports `changed:
+    /// false`, and `land` must return `None` rather than running the anchor
+    /// policy. The anchor below would move 1.5 → 1.0 if it leaked through.
+    #[test]
+    fn an_unchanged_outcome_does_not_reanchor() {
+        let project = shortened_project();
+        let anchor = Some(Anchor::Gap(GapAnchor {
+            start: 0.0,
+            at: 1.0,
+            transition: None,
+            left: None,
+            right: None,
+            dur: Seconds::from_integer(2),
+        }));
+        let landed = land(
+            &project,
+            1.5,
+            0,
+            anchor,
+            &Action::Yank {
+                track: 0,
+                target: Target::At(1.0),
+            },
+            &Outcome {
+                desc: "yank".into(),
+                changed: false,
+                playhead: None,
+            },
+        );
+        assert_eq!(landed, None, "a no-op leaves the playhead to its caller");
     }
 
     /// `land`'s own clamp: a recorded undo/redo frame past the shortened

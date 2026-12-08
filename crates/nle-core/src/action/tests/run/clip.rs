@@ -362,6 +362,31 @@ fn a_refused_range_paste_restores_the_rate_it_adopted() {
     assert!(p.timeline.video_track().unwrap().segments.is_empty());
 }
 
+// A range yank is a read: the action itself reports no change and writes no
+// history, so a front-end can skip the playhead anchor policy.
+#[test]
+fn a_range_yank_reports_no_change_and_no_history() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::YankRange {
+            track: 0,
+            start: 0,
+            end: 1,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(!out.changed, "a yank only writes the register");
+    assert_eq!(out.playhead, None, "it carries no landing frame");
+    assert_eq!(h.depth(), 0, "a read writes no history entry");
+    assert!(reg.is_some(), "the register still holds the range");
+}
+
 #[test]
 fn range_delete_and_paste_are_catalog_actions() {
     let mut p = fixture(); // [clip #1][gap][clip #2]
