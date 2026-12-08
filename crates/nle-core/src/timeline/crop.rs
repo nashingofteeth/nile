@@ -436,11 +436,12 @@ pub(super) fn keyed_passes(
 /// The one keyed-crop size quantizer: round `value` down to an even pixel count
 /// in `2..=max`, clamped so a crop is never zero, odd, or wider than `max`.
 ///
-/// The exporter emits these pixels in `crop=pw:ph`; the CV checks read the same
-/// helper, so a judged window cannot drift from the rendered one by a rounding
-/// rule. `max` is the room left from the window's x/y (usually `source - px`),
-/// so an even value is also trimmed back to an even bound. Kept private: only
-/// [`window_size_pixels`] owns the start/size relationship.
+/// The exporter emits these pixels in `crop=pw:ph`; `subject-in-frame` reads
+/// the same size for its window, so a judged pan cannot drift from the
+/// rendered one by a rounding rule. `max` is the room left from the window's
+/// x/y (usually `source - px`), so an even value is also trimmed back to an
+/// even bound. Kept private: only [`window_size_pixels`] owns the start/size
+/// relationship.
 fn even(value: i64, max: i64) -> i64 {
     let value = value.clamp(2, max.max(2));
     let even = value & !1;
@@ -463,8 +464,9 @@ fn even_start(dim: i64, pct: f64) -> i64 {
 /// Width/height are rounded, even-floored, and clamped to the room left from
 /// the window's own even-clamped start. Return only the size: the filter graph
 /// emits `crop=pw:ph:x:y` with the moving x/y kept fractional and rounded per
-/// frame, so callers that need a box take the authored fractional x/y and
-/// allow one source pixel of slack, never a returned start.
+/// frame, so a caller that needs a box (the `subject-in-frame` pan check) takes
+/// the authored fractional x/y and allows one source pixel of slack, never a
+/// returned start.
 ///
 /// The helper is total: any source dimension (even a hand-edited 1-pixel one)
 /// yields a positive size instead of a panic. The graph math for normal source

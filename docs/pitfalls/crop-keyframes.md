@@ -30,10 +30,11 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   authored ranges, the local visible slice (`render_start`/`render_end`) and
   the origin: the exporter formats its passes and quantizes the rendered
   window with `timeline::window_size_pixels` (`crop=pw:ph`), while
-  `subject-in-frame` samples `CropPass::window_at` **and then clamps** it
-  (`clamp_crop_window`) and judges the authored percentages. `work-in-frame`
-  judges only a static chain; a keyed window is the output picture, not a box
-  placed on a canvas.
+  `subject-in-frame` samples `CropPass::window_at`, clamps it
+  (`clamp_crop_window`), takes the same even `pw:ph` size and judges the box
+  against that rendered window, allowing one source pixel of slack for the
+  fractional x/y. `work-in-frame` judges only a static chain; a keyed window
+  is the output picture, not a box placed on a canvas.
   `crop_stable` takes its movement/rate from the pass plan (the authored
   key-pair slope times the ease's peak factor — 1.5 for smoothstep — even when
   the pass is cut at `render_end`), and

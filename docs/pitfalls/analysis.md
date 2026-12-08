@@ -359,7 +359,8 @@ check, never a sample of the composited render:
    slack (an empty intersection is a fail). A keyed crop's window is scaled/
    padded directly onto the output, so it is the picture and fills the fitted
    axis; `work-in-frame` passes it without a canvas and `subject-in-frame`
-   performs the window-relative pan check. A `contain`/`cover` report without
+   performs the window-relative pan check against the rendered even `pw:ph`
+   window, with one source pixel of x/y slack. A `contain`/`cover` report without
    a canvas is unverifiable for a static `work-in-frame` ("report carries no
    canvas; re-export"); `subject-in-frame` needs no canvas because its
    box/window relation is source-space, and it stays **unverifiable** on

@@ -98,7 +98,8 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
     fail; blend frames, an out-of-grid frame and a product for another source
     are unverifiable. Static crop/scale/offset are projected through the same
     tracker the export uses; a keyed crop keeps its source-space window for
-    this check (`work-in-frame` treats the keyed window as full-bleed), and a
+    this check, sized as the rendered even `pw:ph` with one source pixel of
+    x/y slack (`work-in-frame` treats the keyed window as full-bleed), and a
     keyed crop mixed with another effect is unverifiable. Details:
     `docs/pitfalls/analysis.md`.
   - `words-complete [--min-coverage F] [--transcript HASH]`: without a

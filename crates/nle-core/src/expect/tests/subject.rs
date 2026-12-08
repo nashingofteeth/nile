@@ -172,6 +172,64 @@ fn subject_in_frame_checks_a_keyed_crop_at_each_key() {
 }
 
 #[test]
+fn subject_in_frame_judges_the_rendered_even_window() {
+    // 321 px wide, a 50.3% window rounds down to 160 even pixels, not the
+    // authored 161.46. A box ending at 152 px is exactly the rendered 5%
+    // margin: with the one-pixel slack it fails, while the authored width
+    // (plus the same slack) would call it inside.
+    let frames = |x: u32| {
+        (0..5)
+            .map(|index| frame_boxes(index, vec![detected(x, 100_000, 15_576, 100_000, 1000)]))
+            .collect()
+    };
+    let crop = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.3,
+        h: 50.0,
+        keys: vec![key(0, 0.0, 0.0, 50.3, 50.0)],
+        origin: Seconds::from_integer(0),
+    };
+    let project = sized_project((321, 241), (321, 241), vec![crop]);
+    let report = report_at(s(5), &[(5, shot(1, 1))]);
+
+    // 147..152 px.
+    let tight = subject_product(
+        Path::new("/media/sized.mp4"),
+        s(0),
+        s(5),
+        0,
+        frames(457_943),
+    );
+    let (_dir, stores) = subject_stores(&tight);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&tight.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+
+    // 145..150 px, two pixels further in, passes.
+    let inside = subject_product(
+        Path::new("/media/sized.mp4"),
+        s(0),
+        s(5),
+        0,
+        frames(451_713),
+    );
+    let (_dir, stores) = subject_stores(&inside);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&inside.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
 fn subject_in_frame_fails_when_the_subject_is_absent_or_the_frame_is_wrong() {
     let project = project_with(vec![track(vec![clip(1, 1, 10)])]);
     let report = report_at(s(5), &[(5, shot(1, 1))]);
