@@ -836,7 +836,7 @@ video/
         │   ├── transcripts/  # content-addressed transcript words (t1-…)
         │   └── products/     # analyzer outputs (a1-…)
         ├── jobs/          # durable render jobs (id/job.json + snapshot, .next-id)
-        ├── intents/       # expert proposals (i1-…, deliverable payloads)
+        ├── intents/       # expert proposals (<id>.json + .next-id)
         ├── approval.json  # expert approval policy (version 1)
         └── cache/
             ├── analysis/      # packed frame/audio samples (disposable)

@@ -33,7 +33,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
     that isn't the sequence's (mpv re-frames a raw file to *its* aspect while
     the export scales it, so the framing would jump at the seam), or a video
     clip whose embedded sound the sequence silences (`audio_source = tracks`,
-    `proxy::silenced_embedded_audio`); hashed by
+    the silenced-embedded-audio rule in `proxy::needs_proxy`); hashed by
     the segment + geometry + fps + fit + `audio_source` + the sequence's audio
     post + the assets it reads;
   - a *span* where another track is audible (`proxy::composite_proxy`): every
