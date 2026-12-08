@@ -927,7 +927,7 @@ renders in `fixtures/`.
 - **Parallel proxy windows (deferred):** render the independent window files
   on 2–4 workers; do not use a live pipe/growing file (mpv needs a seekable
   input and the EDL model assumes complete files).
-- **Audit remediation:** the first three batches from the durable ledger
+- **Audit remediation:** batches one through eight from the durable ledger
   (`~/.local/state/nile/review/`) are merged: batch one — F02.1 state key,
   F04.1 no-op effects, F06.1 time parse, F12.1 gap anchor, F15.1 planner
   rate, plus the long-name/live-session and extreme-fps follow-ups; batch two
@@ -935,14 +935,20 @@ renders in `fixtures/`.
   (`local_path_arg`/`_os`, real schemes untouched), duplicate asset ids and
   annotation negative timecodes; batch three — probe/import register
   re-stamping, job-snapshot validate/clamp, blend-fit extend, checked speed
-  arithmetic and effect-command stray flags; plus the documentation-drift
-  sweep (PLAN events/counts, README encoders/protocol/state/prune, the
-  GapLen/TransitionLen split and the proxy/audio notes). The rest of the
-  ledger stays open; each fix must re-verify its repro against the current
-  tree before it is trusted.
+  arithmetic and effect-command stray flags; batch four — serve client
+  deadlines, owner-only state dir and protocol docs; batch five — TUI hint
+  width, dropped sheets and one key source; batch six — save mode,
+  clamp-repair history, both-sides blend delete, checked source span and an
+  exact classic graph; batch seven — gap-identity playhead anchors, no-op,
+  audio-master and dump guards; batch eight — alternative flag parity,
+  sub-frame video, id collision, empty project and planner snap. The
+  documentation-drift sweep and the approved AGENTS quantizer/speed wording
+  are merged. The rest of the ledger (F00.1 local shellcheck, F07.3/F07.4
+  catalog hardening, deferred hostile/identity limits) stays open; each fix
+  must re-verify its repro against the current tree before it is trusted.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
-- `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
+- `AGENTS.md` is at 250 lines against its 250 budget; keep it there.
 - `TrackChange.start_frame` is serialized but unused; a candidate for a later
   protocol/state cleanup.
 
