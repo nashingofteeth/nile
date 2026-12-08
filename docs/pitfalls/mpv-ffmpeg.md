@@ -148,15 +148,38 @@ just no longer drags the audio clock with it.
   first component contains `:` (`a:b.mp4`) is read as protocol `a` and fails
   with "Protocol not found". This applies to `-i` values too — option values
   are consumed literally, but the input is still opened as a URL. Pass every
-  ffmpeg/ffprobe path through `local_path_arg`
-  (`nle-ffmpeg/src/paths.rs`), which prefixes `./` only when needed;
-  absolute and `sub/a:b.mp4` paths stay unchanged.
-- An explicit `file:`/`pipe:` prefix is a protocol escape, not part of the
-  name: leave it alone (`file:out.mp4` writes `out.mp4`, `pipe:1` is a
-  stream). Nile output names are local unless the user says otherwise.
+  ffmpeg/ffprobe path through `local_path_arg` (`nle-ffmpeg/src/paths.rs`),
+  which prefixes `./` only when needed; absolute and `sub/a:b.mp4` paths stay
+  unchanged.
+- **Policy: local names get `./`, real protocols do not.** A `<scheme>://…`
+  value (`https://`, `rtmp://`, `rtsp://`, `srt://`, …) is a protocol the user
+  asked for and is left alone; so is an explicit `file:`/`pipe:` escape
+  (`file:out.mp4` writes `out.mp4`, `pipe:1` is a stream). Every other colon
+  in the first component is a local name and gets the `./` guard: nile output
+  names and imported assets are local unless the user says otherwise.
+- Use `local_path_arg_os` wherever the argv is already an `OsString`
+  (`Command::arg`): it prefixes by pushing onto `path.as_os_str()`, so a
+  non-UTF-8 asset keeps its bytes instead of being round-tripped through
+  `Path::display`. The `String` helper remains for argv vectors that are
+  `Vec<String>` (export/trim).
+- The `-i` guards: export and the monitor proxy (`run_export`), the
+  continuous audio master (`export_audio_quiet`), frame/audio sampling
+  (`nile frames`, analyzers), scene detection (`detect::build_args`),
+  `ffprobe`, and the monitor auxiliaries — waveform, filmstrip and thumbnail
+  extraction (each builds its argv in a unit-tested helper).
   Guards: `a_protocol_like_path_is_rendered_as_a_local_file`,
-  `an_explicit_protocol_escape_is_left_alone`, `a_colon_input_is_read_as_a_local_file`,
-  and the end-to-end `a_relative_export_name_with_a_colon_renders`.
+  `an_explicit_protocol_escape_is_left_alone`,
+  `a_real_protocol_is_left_alone`,
+  `non_utf8_path_bytes_survive_the_os_helper`,
+  `frame_args_are_shell_free_and_guard_the_output`,
+  `frame_args_preserve_non_utf8_source_bytes`,
+  `build_args_routes_the_input_through_local_path_arg`,
+  `the_audio_master_guards_every_input_and_the_output`,
+  each module's `the_input_guards_a_relative_colon_path`,
+  `a_colon_input_is_read_as_a_local_file`, and the end-to-end
+  `a_relative_export_name_with_a_colon_renders`,
+  `a_relative_colon_asset_path_exports_and_proxies`,
+  `frames_reads_a_relative_colon_asset`.
 
 ## Filter-graph gotchas
 
