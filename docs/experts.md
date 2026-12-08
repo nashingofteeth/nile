@@ -350,6 +350,20 @@ picker only when no selection exists or `--no-selection` is passed.
   to `plan_angles`; if there is no camera to judge (no `CAM n` group, or no
   scored usable camera) it falls back without a model call.
 
+**Multi-sample selection does not recover a single approved mine.** Three
+complete Carnation mines (same prompt, constraints and DeepSeek model, no
+failed chunks) agree on clips 01/02 (support 3/3) but every later clip appears
+in only one run (nine singleton clusters). Majority consensus keeps just the
+two stable clips: 0.30 boundary IoU and 2/10 moments against the approved
+selection, versus 0.30/0.30/0.40 and 2/2/4 moments for the three individual
+samples. The approved clips 03–05 are one sample, not a modal target; filtering
+by support removes the long-tail moments that occasionally match them. On
+Berry, a complete same-miner mine still has 0/3 boundary overlap with the
+local-miner reference, and its two nile samples agree on only one clip
+(IoU 0.84, others 0.00). Selection is stable only for the strongest clip(s);
+the residual is sampling variance, not boundary placement (0.72–1.00 wherever
+the same moment is chosen).
+
 **Selection is stochastic too.** Two complete DeepSeek mines of the Carnation
 transcript (same prompt, constraints and model) agree exactly on the two
 strongest clips (boundary IoU 1.00) but only 1/7 moments on the rest; mean
