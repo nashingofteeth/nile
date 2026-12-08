@@ -13,6 +13,10 @@
 //! both spellings still share one history, clipboard and socket. A project
 //! that does not exist yet (`init`) keeps the literal typed path until it
 //! does.
+//!
+//! Old `.nile/<stem>/` directories are not read or migrated. The only
+//! possible alias is a stale directory whose old stem already equals the new
+//! `project-<file name>` key; it is treated as ordinary state, not merged.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
@@ -45,16 +49,49 @@ pub fn state_dir(project_path: &Path) -> PathBuf {
     }
 }
 
+/// Longest state-key component. Linux caps one path component at 255 bytes;
+/// 240 leaves room for a `project-` prefix, a `-<16 hex>` suffix and the
+/// sibling files inside the directory.
+const MAX_KEY_BYTES: usize = 240;
+
 /// The collision-free directory name for `project_path`: the file name with
 /// a `project-` prefix. File names are unique inside one directory; the
 /// prefix keeps `.nile/config.json` free for the directory config.
+///
+/// A file name long enough to overflow one path component is truncated at a
+/// char boundary and tagged with a 16-hex FNV-1a of the full name, so two
+/// long same-stem projects still get different keys.
 fn state_key(project_path: &Path) -> OsString {
     let name = project_path
         .file_name()
         .unwrap_or_else(|| OsStr::new("project"));
     let mut key = OsString::from("project-");
-    key.push(name);
+    if key.len() + name.len() <= MAX_KEY_BYTES {
+        key.push(name);
+        return key;
+    }
+    let name = name.to_string_lossy();
+    let suffix = format!("-{:016x}", fnv1a64(name.as_bytes()));
+    let budget = MAX_KEY_BYTES
+        .saturating_sub(key.len())
+        .saturating_sub(suffix.len());
+    let mut end = budget.min(name.len());
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    key.push(&name[..end]);
+    key.push(suffix);
     key
+}
+
+/// FNV-1a over the bytes, used only to disambiguate truncated state keys.
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }
 
 /// Durable undo/redo stacks for the project.
@@ -185,6 +222,26 @@ mod tests {
         assert_ne!(state_dir(&a), state_dir(&b), "a.json and a.bak collided");
         assert_ne!(state_dir(&c), state_dir(&d), "trip and trip.json collided");
         assert_eq!(state_dir(&a).parent(), state_dir(&b).parent());
+    }
+
+    #[test]
+    fn a_long_project_name_still_gets_a_writable_state_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        // 245 bytes: over the 240-byte key budget once `project-` is added.
+        let long = format!("{}.json", "x".repeat(240));
+        let long_path = dir.path().join(&long);
+        let sibling = dir.path().join(format!("{}.bak", "x".repeat(240)));
+        std::fs::write(&long_path, "{}").unwrap();
+        std::fs::write(&sibling, "{}").unwrap();
+
+        let state = state_dir(&long_path);
+        let key = state.file_name().unwrap();
+        assert!(key.len() < 250, "key must fit one component: {key:?}");
+        std::fs::create_dir_all(&state).unwrap();
+
+        // The same 240-byte stem and truncated prefix, different tail: the
+        // hash of the whole file name must keep the two keys apart.
+        assert_ne!(state_dir(&sibling), state, "long same-stem keys collided");
     }
 
     #[cfg(unix)]
