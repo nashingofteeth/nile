@@ -25,6 +25,26 @@ pub(crate) struct IntentsState {
     pub sel: usize,
 }
 
+/// Sequence-switcher panel state: a snapshot of every sequence's rows and
+/// the selected row. The snapshot is taken on open and on `r`; the panel
+/// holds no `&Sequence`, so an edit or switch cannot leave a dangling borrow
+/// across the input/render boundary.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SequencesState {
+    pub rows: Vec<SequenceRow>,
+    pub sel: usize,
+}
+
+/// One preformatted row: the same `line` `:sequence ls` prints, plus a
+/// compact detail block for the selected row. Formatting once, beside the
+/// command's formatter, keeps the list and the panel from drifting.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SequenceRow {
+    pub id: u32,
+    pub line: String,
+    pub details: String,
+}
+
 /// Watch/review panel state: the sequence-list cursor and the open note
 /// form. Notes are ordinary annotations; the mode only owns the cursor and
 /// the in-progress text.

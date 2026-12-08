@@ -17,12 +17,16 @@ use self::history::history_key;
 use self::intent::intent_key;
 use self::jobs::jobs_key;
 use self::pool::{open_pool, pool_key};
+use self::sequences::sequences_key;
 use super::actions::{edit_delete, edit_yank, run_action, seek_clip_end};
 use super::motion::{
     cut_points, half_frame, next_clip_start, next_cut, next_gap_start, prev_clip_start, prev_cut,
     prev_gap_start,
 };
-use super::{App, Mode, Pending, is_fx, is_history, is_intents, is_jobs, is_pool, is_watch};
+use super::sequences::open_sequences;
+use super::{
+    App, Mode, Pending, is_fx, is_history, is_intents, is_jobs, is_pool, is_sequences, is_watch,
+};
 
 pub(crate) mod command;
 pub(crate) mod complete;
@@ -32,6 +36,7 @@ pub(crate) mod history;
 pub(crate) mod intent;
 pub(crate) mod jobs;
 pub(crate) mod pool;
+pub(crate) mod sequences;
 pub(crate) mod visual;
 pub(crate) mod watch;
 use self::watch::watch_key;
@@ -66,6 +71,8 @@ pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         history_key(app, player, key);
     } else if is_intents(app) {
         intent_key(app, player, key);
+    } else if is_sequences(app) {
+        sequences_key(app, player, key);
     } else if is_watch(app) {
         watch_key(app, player, key);
     } else {
@@ -280,9 +287,8 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                 },
             );
         }
-        // `s` is the NLE split mnemonic; `S` is a free shifted alias, so
-        // both hands and both vim/NLE habits land on the same action.
-        KeyCode::Char('s') | KeyCode::Char('S') => {
+        // `s` is the NLE split mnemonic; `S` opens the sequence switcher.
+        KeyCode::Char('s') => {
             run_action(
                 app,
                 player,
@@ -292,6 +298,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                 },
             );
         }
+        KeyCode::Char('S') => open_sequences(app),
         KeyCode::Char('_') => {
             run_action(
                 app,

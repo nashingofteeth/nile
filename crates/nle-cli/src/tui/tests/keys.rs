@@ -141,20 +141,32 @@ fn completes_gg_needs_both_keys() {
 }
 
 #[test]
-fn both_split_keys_split_at_the_playhead() {
-    for split in ['s', 'S'] {
-        let mut app = App::new(asset_project(), temp_project_path("split-alias"));
-        app.loaded = true;
-        app.playhead = 1.0;
-        let before = app.project.timeline.video_track().unwrap().segments.len();
-        let fake = FakeMpv::new();
-        handle_key(&mut app, &fake, key(split));
-        assert_eq!(
-            app.project.timeline.video_track().unwrap().segments.len(),
-            before + 1,
-            "{split} should split the clip"
-        );
-    }
+fn s_splits_and_shift_s_opens_the_sequence_switcher() {
+    let mut app = App::new(asset_project(), temp_project_path("split-key"));
+    app.loaded = true;
+    app.playhead = 1.0;
+    let before = app.project.timeline.video_track().unwrap().segments.len();
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('s'));
+    assert_eq!(
+        app.project.timeline.video_track().unwrap().segments.len(),
+        before + 1,
+        "s should split the clip"
+    );
+    assert!(matches!(app.mode, Mode::Normal));
+
+    let before = app.project.timeline.video_track().unwrap().segments.len();
+    handle_key(&mut app, &fake, key('S'));
+    assert!(
+        matches!(app.mode, Mode::Sequences(_)),
+        "S opens the switcher, got {:?}",
+        app.mode
+    );
+    assert_eq!(
+        app.project.timeline.video_track().unwrap().segments.len(),
+        before,
+        "S must not split"
+    );
 }
 
 #[test]
