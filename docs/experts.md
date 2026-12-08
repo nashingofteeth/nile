@@ -458,8 +458,13 @@ candidate clips, preview/tease detection, technique labels, near-duplicate
 questions, and "does moment B resolve the setup in moment A?" for composites.
 Not suitable: which camera shows the action (needs the image), which cut is
 better (editorial), or generating spans. Measured: routing 59 human feedback
-notes to angle/crop/other is 50/59 (85%) in 0.21 s; the misses are mostly
-ambiguous category labels, not routing failures. This is a genuine Jev task —
+notes to angle/crop/other is 50/59 (85%) in 0.21 s. The atomic selection
+checks are stronger when each item is inline in its own question:
+near-duplicate pair **6/6**, on-topic ending **7/8**, clean opening **8/8** in
+0.19 s. Putting the same items in one shared state and asking per-item
+questions without naming the item collapsed every task to the majority class;
+the item belongs in the question. These four judgments are the Jev tasks worth
+wiring into the selection post-filter and feedback triage. This is a genuine Jev task —
 unlike the camera and cut-preference questions, which collapsed to the CAM 2
 base rate and 2/6 reference agreement.
 
