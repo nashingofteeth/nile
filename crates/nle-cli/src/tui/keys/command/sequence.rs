@@ -8,6 +8,8 @@ use crate::mpv::Mpv;
 
 use super::super::super::App;
 use super::super::super::actions::{persist_and_refresh, select_sequence};
+use super::super::super::sequences::{open_sequences, sequence_line};
+use super::super::pool::leave_pool_command;
 
 /// `:sequence [ls|N|use N|add NAME [--width W --height H|--canvas P] [--fps RATE]
 /// [--preset T]|derive --from N --name NAME [--size WxH|--canvas P] [--fps RATE]
@@ -33,7 +35,17 @@ pub(crate) fn sequence_command(
     };
     let verb = f.positional();
     match verb.as_deref() {
-        None | Some("ls") => {
+        // Bare `:sequence` (and `:seq`) opens the snapshot switcher; `ls`
+        // keeps the one-line printed list for scripts and small terminals.
+        None => {
+            if let Err(e) = f.finish(USAGE) {
+                return Some(e.to_string());
+            }
+            leave_pool_command(app, player);
+            open_sequences(app);
+            None
+        }
+        Some("ls") => {
             if let Err(e) = f.finish(USAGE) {
                 return Some(e.to_string());
             }
@@ -42,36 +54,7 @@ pub(crate) fn sequence_command(
                 .project
                 .sequences
                 .iter()
-                .map(|sequence| {
-                    let mark = if sequence.id == active { "*" } else { " " };
-                    let origin = match &sequence.origin {
-                        nle_core::SequenceOrigin::Root => String::new(),
-                        nle_core::SequenceOrigin::Derived { from, .. } => {
-                            format!(" · from #{from}")
-                        }
-                    };
-                    let edits = if sequence.manual_edits > 0 {
-                        format!(" · {} manual edit(s)", sequence.manual_edits)
-                    } else {
-                        String::new()
-                    };
-                    let fit = if sequence.fit == nle_core::Fit::Stretch {
-                        String::new()
-                    } else {
-                        format!(" · fit {}", sequence.fit.label())
-                    };
-                    let sound = if sequence.audio_source == nle_core::AudioSource::Tracks {
-                        " · sound tracks".to_string()
-                    } else {
-                        String::new()
-                    };
-                    format!(
-                        "{mark}#{} {} · {}{origin}{edits}{fit}{sound}",
-                        sequence.id,
-                        sequence.name,
-                        sequence.export_preset.label()
-                    )
-                })
+                .map(|sequence| sequence_line(sequence, active))
                 .collect();
             for line in &lines {
                 crate::log::line(line);
