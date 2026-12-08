@@ -3,8 +3,9 @@
 //! This crate is deliberately thin. It owns envelopes, the typed call
 //! catalog, event types, and a blocking client/server — not a project, a
 //! process, or a socket. `nile serve` (outside this crate) implements
-//! [`Handler`] on a [`Document`] and chooses the transport; the TUI stays
-//! on direct method calls for now.
+//! [`Handler`] on a [`Document`] and chooses the transport; the CLI uses the
+//! file-backed path when it owns the project and connects through [`Client`]
+//! when a live server owns it.
 //!
 //! ```text
 //! {"jsonrpc":"2.0","id":1,"method":"action.apply","params":{"base_revision":7,"actions":[{"action":"split","track":0,"at":1.5}]}}
