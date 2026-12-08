@@ -346,7 +346,8 @@ fn playhead_reanchors_to_the_media_frame() {
             at: 4.0,
             transition: None,
             left: Some(1),
-            right: Some(2)
+            right: Some(2),
+            dur: Seconds::from_integer(2)
         }))
     );
     let batch = edit::delete_under(&app.project, app.playhead).unwrap();
@@ -421,7 +422,8 @@ fn playhead_lands_on_the_seam_a_deleted_transition_leaves() {
             at: 2.5,
             transition: Some(tr_id),
             left: None,
-            right: None
+            right: None,
+            dur: Seconds::from_integer(1)
         })),
         "the transition's end"
     );
@@ -503,6 +505,26 @@ fn deleting_a_gap_lands_on_the_seam_with_another_equal_gap() {
     assert_eq!(
         app.playhead, 0.0,
         "the removal seam, not the surviving equal gap's offset"
+    );
+}
+
+// Deleting a neighbouring clip must not lose a surviving gap's identity: the
+// gap moves left and its left neighbour disappears, but the playhead stays.
+#[test]
+fn deleting_a_neighbour_clip_keeps_a_surviving_gap_anchor() {
+    let mut app = App::new(asset_project(), temp_project_path("neighbour-gap")); // [C1][gap][C2]
+    app.playhead = 3.5; // inside the gap [3..5)
+    let anchor = edit_anchor(&app.project, app.playhead, 0);
+    let batch = edit::delete_clip_ripple_by_id(&app.project, 1).unwrap();
+    app.project.apply(batch, 0).unwrap();
+    assert_eq!(
+        app.playhead, 3.5,
+        "the playhead is unchanged before reanchoring"
+    );
+    reanchor_playhead(&mut app, anchor);
+    assert_eq!(
+        app.playhead, 3.5,
+        "the surviving gap keeps it put after its neighbour is deleted"
     );
 }
 

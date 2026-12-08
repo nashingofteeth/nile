@@ -6,6 +6,8 @@
 //! which track is active and when to apply the policy; the rule itself lives
 //! here so the TUI and the protocol server cannot drift.
 
+use std::collections::HashSet;
+
 use nle_core::timeline::{Segment, Track};
 use nle_core::{Action, Outcome, Project, Seconds, frame_to_secs, secs_f64};
 
@@ -40,6 +42,9 @@ pub struct GapAnchor {
     /// surviving gap without needing a gap id.
     pub left: Option<u32>,
     pub right: Option<u32>,
+    /// The anchored segment's length: a tiebreaker only. A ripple keeps it,
+    /// but a same-length gap alone never proves survival.
+    pub dur: Seconds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -110,12 +115,13 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
             start: secs_f64(&track.start_of(idx)),
             at,
         })),
-        Segment::Gap(_) => Some(Anchor::Gap(GapAnchor {
+        Segment::Gap(g) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&track.start_of(idx)),
             at,
             transition: None,
             left: clip_before(track, idx),
             right: clip_after(track, idx),
+            dur: g.duration,
         })),
         // A transition is removed by handing its trimmed spans back, so the
         // neighbours meet at its *end*.
@@ -125,6 +131,7 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
             transition: Some(tr.id),
             left: None,
             right: None,
+            dur: tr.dur,
         })),
     }
 }
@@ -165,22 +172,38 @@ fn fallback_position(project: &Project, a: &MediaAnchor, ti: usize) -> f64 {
     a.start
 }
 
-/// Does the anchored segment still exist? A transition carries its id; a
-/// gap has none, so its neighbouring clip ids stand in for it (clips keep
-/// their ids across a ripple, and adjacent gaps are folded, so the pair is
-/// unique in practice). A removal leaves no match.
+/// Does the anchored segment still exist? A transition carries its id. A gap
+/// has none, so it matches on length plus its clip neighbours. A neighbour
+/// that is no longer in the track was deleted (the gap survives without it);
+/// a stored `None` means the gap was at the track edge and must stay there.
 fn anchor_survives(track: &Track, g: &GapAnchor) -> bool {
-    match g.transition {
-        Some(id) => track
+    if let Some(id) = g.transition {
+        return track
             .segments
             .iter()
-            .any(|s| matches!(s, Segment::Transition(t) if t.id == id)),
-        None => track.segments.iter().enumerate().any(|(idx, s)| {
-            matches!(s, Segment::Gap(_))
-                && clip_before(track, idx) == g.left
-                && clip_after(track, idx) == g.right
-        }),
+            .any(|s| matches!(s, Segment::Transition(t) if t.id == id));
     }
+    let present: HashSet<u32> = track
+        .segments
+        .iter()
+        .filter_map(|s| match s {
+            Segment::Clip(c) => Some(c.id),
+            _ => None,
+        })
+        .collect();
+    let side_matches = |stored: Option<u32>, candidate: Option<u32>| match stored {
+        Some(id) if present.contains(&id) => candidate == Some(id),
+        Some(_) => true,
+        None => candidate.is_none(),
+    };
+    track.segments.iter().enumerate().any(|(idx, s)| match s {
+        Segment::Gap(gap) => {
+            gap.duration == g.dur
+                && side_matches(g.left, clip_before(track, idx))
+                && side_matches(g.right, clip_after(track, idx))
+        }
+        _ => false,
+    })
 }
 
 /// Apply an anchor to the post-edit project, returning the playhead position
@@ -373,6 +396,7 @@ mod tests {
             transition: None,
             left: None,
             right: None,
+            dur: Seconds::from_integer(2),
         }));
         let landed = land(
             &project,
