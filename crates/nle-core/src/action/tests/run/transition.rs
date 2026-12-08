@@ -56,6 +56,36 @@ fn a_transition_action_retimes_an_existing_blend() {
     assert!(matches!(out, Err(EditError::NoTransition(_))));
 }
 
+// The frame-count form must report the no-op too, not only the percentage
+// form: equal frames build no ops, so a front-end can skip the anchor policy.
+#[test]
+fn an_unchanged_frame_retime_reports_no_change_and_no_history() {
+    let mut p = fixture();
+    let mut reg = None;
+    let action = |len| Action::Transition {
+        track: 0,
+        at: 4.0,
+        kind: TransitionKind::Dissolve,
+        len,
+    };
+    run(&mut p, &mut reg, &action(TransitionLen::Frames(30))).unwrap(); // 1 s blend
+    let before = p.timeline.video_track().unwrap().segments.clone();
+    let mut h = History::default();
+    // The playhead is inside the blend [3, 4), the TUI's retime case.
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &action(TransitionLen::Frames(30)),
+        3.5,
+    )
+    .unwrap();
+    assert!(!out.changed, "the same frame count is a no-op");
+    assert_eq!(out.playhead, None, "it carries no landing frame");
+    assert_eq!(h.depth(), 0, "a no-op writes no history entry");
+    assert_eq!(p.timeline.video_track().unwrap().segments, before);
+}
+
 // The cut a transition is added to sits in the middle of the new blend
 // (the neighbours overlap there), so the playhead lands on its midpoint —
 // not on either edge.
