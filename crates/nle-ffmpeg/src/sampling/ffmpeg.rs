@@ -17,7 +17,7 @@ use nle_core::time::{checked_sub, format_seconds, half_frame};
 use super::SampleError;
 use super::packed::{AudioSample, FrameSample};
 use super::spec::{AudioSpec, FrameMode, FrameSpec};
-use crate::paths::local_path_arg;
+use crate::paths::local_path_arg_os;
 
 /// ffmpeg's output argument is positional (`-` for the pipe), so it follows
 /// `--`: a source path can never be mistaken for an option.
@@ -240,8 +240,9 @@ pub(super) fn common_args(source: &Path, start: Seconds, duration: Seconds) -> V
         "-i".into(),
         // A relative name with `:` (`a:b.mp4`) is an ffmpeg protocol unless
         // the helper prefixes `./`; `-i` takes the value literally (a leading
-        // `-` is safe), and `--` below guards the positional output.
-        local_path_arg(source).into(),
+        // `-` is safe), and `--` below guards the positional output. The
+        // `OsString` helper keeps non-UTF-8 bytes intact.
+        local_path_arg_os(source),
         "-t".into(),
         format_seconds(&duration).into(),
     ]

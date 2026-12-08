@@ -410,6 +410,18 @@ fn frame_args_are_shell_free_and_guard_the_output() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn frame_args_preserve_non_utf8_source_bytes() {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    // `local_path_arg` would round-trip through `display()` and replace the
+    // byte; the `_os` helper must keep it.
+    let raw = std::ffi::OsString::from_vec(b"a\xff:b.mp4".to_vec());
+    let args = frame_args(&frame_spec(Path::new(&raw)));
+    let i = args.iter().position(|a| a == "-i").expect("-i present");
+    assert_eq!(args[i + 1].as_os_str().as_bytes(), b"./a\xff:b.mp4");
+}
+
 #[test]
 fn index_args_select_source_frames_and_seek_a_half_frame_early() {
     let spec = index_spec(
