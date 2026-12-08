@@ -927,14 +927,17 @@ renders in `fixtures/`.
 - **Parallel proxy windows (deferred):** render the independent window files
   on 2–4 workers; do not use a live pipe/growing file (mpv needs a seekable
   input and the EDL model assumes complete files).
-- **Audit remediation:** the first two batches from the durable ledger
+- **Audit remediation:** the first three batches from the durable ledger
   (`~/.local/state/nile/review/`) are merged: batch one — F02.1 state key,
   F04.1 no-op effects, F06.1 time parse, F12.1 gap anchor, F15.1 planner
   rate, plus the long-name/live-session and extreme-fps follow-ups; batch two
   — version-first load, rate-less clamp, ffmpeg input paths
   (`local_path_arg`/`_os`, real schemes untouched), duplicate asset ids and
-  annotation negative timecodes. The rest of the ledger stays open; each fix
-  must re-verify its repro against the current tree before it is trusted.
+  annotation negative timecodes; batch three — probe/import register
+  re-stamping, job-snapshot validate/clamp, blend-fit extend, checked speed
+  arithmetic and effect-command stray flags. The rest of the ledger stays
+  open; each fix must re-verify its repro against the current tree before it
+  is trusted.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 249 lines against its 250 budget; keep it there.
