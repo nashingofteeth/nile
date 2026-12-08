@@ -373,7 +373,14 @@ the coverage/union aggregate is no better on Carnation (matches the best
 single sample) and worse on Berry (1/3 moments vs 2/3 for a single mine).
 `scripts/select-bench.py --limit N --reference SELECTION --samples A B C`
 reproduces these boundary-IoU and moment-recall comparisons, including the
-sample-union recall ceiling. That ceiling is **4/10** approved Carnation spans
+sample-union recall ceiling. `scripts/selection-coverage.py --reference REF
+--samples A B C` measures a different axis: the distinct craft techniques in
+the selected quotes. The approved Carnation set covers 26 terms; individual
+mines cover 21/22/24 and their union 24/26 (only the words "cut" and "stem
+wrap" are missing), while on Berry nile's union covers 13 terms against the
+approved 1. Selection breadth is therefore at or above the approved set; the
+remaining gap is which example/moment is chosen, not missing techniques. The
+term list is a coarse proxy and measures breadth, not quality. That ceiling is **4/10** approved Carnation spans
 (clip_03 and clip_05 never retrieved; clip_04 only 0.49) and **0/3** on Berry.
 The approved later moments lie outside the miner's sampled distribution, so no
 aggregator can recover them; further selection claims need a human-defined
