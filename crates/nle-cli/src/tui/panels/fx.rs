@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 
 use super::super::{App, FieldKind, FxForm, Mode, fx_clip, fx_state};
+use super::hints_for;
 /// The effects panel takes over the info pane: one row per effect, in the
 /// order they apply at export. Adding asks for the values in a labelled form
 /// (`render_fx_form`); applying runs the same `AddEffect` as the CLI.
@@ -35,7 +36,7 @@ pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
         return;
     };
     if let Some(form) = form {
-        render_fx_form(f, inner, form);
+        render_fx_form(f, inner, form, &hints_for(app));
         return;
     }
     if clip.effects.is_empty() {
@@ -92,7 +93,7 @@ pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
     }
 }
 
-pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm) {
+pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm, hints: &[&str]) {
     let mut lines: Vec<Line> = form
         .fields
         .iter()
@@ -146,13 +147,11 @@ pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm) {
         })
         .collect();
     lines.push(Line::from(""));
-    for hint in form_hint(form.kind) {
+    // The sheet is suppressed while the form is open, so render the same
+    // `hints_for` lines here: one source for the description and the keys.
+    for hint in hints {
         lines.push(Line::from(*hint).style(Style::default().fg(Color::DarkGray)));
     }
-    lines.push(
-        Line::from("letters jump · tab/↑↓ field · space toggles lock · enter applies · ctrl-u clears · esc cancels")
-            .style(Style::default().fg(Color::DarkGray)),
-    );
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), area);
 }
 
@@ -168,23 +167,19 @@ pub(crate) fn render_transition_form(f: &mut Frame, area: Rect, app: &App) {
     } else {
         format!("{}▏", form.frames)
     };
-    let lines = vec![
-        Line::from(vec![
-            Span::styled(
-                format!("{:<11}", "frames"),
-                Style::default().fg(Color::DarkGray),
-            ),
-            Span::styled(
-                format!("[{shown}]"),
-                Style::default().fg(Color::Black).bg(Color::Cyan),
-            ),
-            Span::styled(
-                format!("  was {}", form.current),
-                Style::default().fg(Color::DarkGray),
-            ),
-        ]),
-        Line::from(""),
-        Line::from("enter applies · esc cancels").style(Style::default().fg(Color::DarkGray)),
-    ];
+    let lines = vec![Line::from(vec![
+        Span::styled(
+            format!("{:<11}", "frames"),
+            Style::default().fg(Color::DarkGray),
+        ),
+        Span::styled(
+            format!("[{shown}]"),
+            Style::default().fg(Color::Black).bg(Color::Cyan),
+        ),
+        Span::styled(
+            format!("  was {}", form.current),
+            Style::default().fg(Color::DarkGray),
+        ),
+    ])];
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
 }

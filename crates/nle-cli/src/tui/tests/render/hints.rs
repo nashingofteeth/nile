@@ -203,3 +203,72 @@ fn narrow_terminals_drop_the_keys_panel_instead_of_clipping_it() {
         );
     }
 }
+
+// Key help in a non-fx panel must come from `hints_for`, never a second
+// hand-written sheet. Runs wide enough (100 columns) that hint lines render
+// whole, so a panel line can be compared to its source exactly.
+#[test]
+fn non_fx_panels_take_key_lines_from_hints_for() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let render_text = |app: &App| {
+        let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        term.draw(|f| render(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..30)
+            .map(|y| {
+                (0..100)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    // Any line that talks about keys, so a stray cheat-sheet is caught
+    // without mistaking prose ("feedback · #1") for one.
+    let looks_like_keys = |line: &str| {
+        let lower = line.to_lowercase();
+        ["enter", "esc", "ctrl-", "tab", "letters jump", "space "]
+            .iter()
+            .any(|key| lower.contains(key))
+    };
+
+    let mut watch_note = App::new(asset_project(), temp_project_path("t"));
+    watch_note.mode = Mode::Watch(WatchState {
+        sel: 0,
+        note: Some("too tight".into()),
+    });
+    let cases: Vec<(&str, App)> = vec![
+        ("watch list", {
+            let mut a = App::new(asset_project(), temp_project_path("t"));
+            a.mode = Mode::Watch(WatchState { sel: 0, note: None });
+            a
+        }),
+        ("watch note", watch_note),
+        ("transition", {
+            let mut a = App::new(asset_project(), temp_project_path("t"));
+            a.mode = Mode::Transition(TransitionForm {
+                id: 1,
+                start: 2.0,
+                kind: TransitionKind::Dissolve,
+                frames: String::new(),
+                current: 30,
+            });
+            a
+        }),
+    ];
+    for (name, app) in &cases {
+        let text = render_text(app);
+        let hints = hints_for(app);
+        for line in text.lines() {
+            let line = line.trim_matches(|c| c == '│' || c == ' ');
+            if line.is_empty() || !looks_like_keys(line) {
+                continue;
+            }
+            assert!(
+                hints.iter().any(|hint| hint.trim() == line),
+                "[{name}] panel key line is not from hints_for: {line:?}\n{text}"
+            );
+        }
+    }
+}
