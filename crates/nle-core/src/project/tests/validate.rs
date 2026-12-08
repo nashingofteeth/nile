@@ -190,6 +190,37 @@ fn validate_rejects_a_non_positive_frame_rate() {
 }
 
 #[test]
+fn validate_rejects_a_frame_rate_above_the_timeline_grid() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(5_000_000_000_000_000_000, 1));
+    assert!(
+        matches!(p.validate(), Err(ProjectError::FpsTooLarge(1))),
+        "{:?}",
+        p.validate()
+    );
+    // The ceiling itself is accepted: a 24-hour timeline at i64::MAX/86400
+    // fps still has a representable frame count.
+    p.fps = Some(Seconds::new(
+        i64::MAX,
+        crate::timeline::MAX_TIMELINE_SECONDS,
+    ));
+    assert!(p.validate().is_ok(), "{:?}", p.validate());
+}
+
+#[test]
+fn adding_a_sequence_with_an_absurd_frame_rate_is_refused() {
+    let mut p = Project::new();
+    assert!(matches!(
+        p.add_sequence(
+            "absurd",
+            Some(Seconds::new(5_000_000_000_000_000_000, 1)),
+            None
+        ),
+        Err(ProjectError::FpsTooLarge(2))
+    ));
+}
+
+#[test]
 fn load_rejects_a_zero_frame_rate_without_panicking() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(0));

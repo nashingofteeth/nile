@@ -8,7 +8,7 @@
 use super::id::{next_id, take_id};
 use super::{
     AudioSource, Fit, PROJECT_VERSION, Project, ProjectError, Sequence, SequenceOrigin,
-    VideoSettings,
+    VideoSettings, check_sequence_fps,
 };
 use crate::annotation::{Annotation, AnnotationKind};
 use crate::jobs::ExportPreset;
@@ -171,6 +171,9 @@ impl Project {
         fit: Option<Fit>,
     ) -> Result<u32, ProjectError> {
         let id = self.next_sequence_id()?;
+        if let Some(fps) = fps {
+            check_sequence_fps(id, fps)?;
+        }
         let mut sequence = Sequence::new(id, name);
         sequence.fps = fps;
         sequence.video = video;
@@ -230,8 +233,8 @@ impl Project {
             .cloned()
             .ok_or(ProjectError::SequenceNotFound(from))?;
         let id = self.next_sequence_id()?;
-        if fps.is_some_and(|fps| fps <= Seconds::from_integer(0)) {
-            return Err(ProjectError::NonPositiveFps(id));
+        if let Some(fps) = fps {
+            check_sequence_fps(id, fps)?;
         }
         if video
             .as_ref()
@@ -328,8 +331,8 @@ impl Project {
             fit,
             audio_source,
         } = derive_overrides(id, &spec)?;
-        if fps.is_some_and(|fps| fps <= Seconds::from_integer(0)) {
-            return Err(ProjectError::NonPositiveFps(id));
+        if let Some(fps) = fps {
+            check_sequence_fps(id, fps)?;
         }
         if video
             .as_ref()

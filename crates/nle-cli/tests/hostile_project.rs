@@ -694,63 +694,19 @@ fn hostile_frame_fields() {
         }
     }
 
-    // An absurd but positive rate is accepted: `show` reads it, and `seek`
-    // saves through the `last_frame` clamp. Both must succeed — no panic and a
-    // finite playhead on disk — not merely refuse cleanly.
+    // A rate above the model ceiling is refused at load, so no edit can
+    // reach unchecked frame arithmetic (the old `split_sides`/`Track::end`
+    // panic class).
     s.hostile_base();
     let mut project: serde_json::Value =
         serde_json::from_str(&s.read(P)).expect("the base project");
     absurd_fps(&mut project);
-    s.write(P, &serde_json::to_string_pretty(&project).expect("json"));
-    let shown = s.ok(&["show"]);
-    let saved = s.ok(&["seek", "1"]);
-    // "Finite" means the saved playhead is a real position inside the
-    // timeline, not just a value that happens to serialize.
-    let loaded =
-        nle_core::Project::load(&s.file(P)).expect("the saving seek left a loadable project");
-    assert!(
-        loaded.playhead >= nle_core::Seconds::from_integer(0)
-            && loaded.playhead <= loaded.timeline.end(),
-        "saved playhead {} is outside [0, {}]",
-        nle_core::format_seconds(&loaded.playhead),
-        nle_core::format_seconds(&loaded.timeline.end())
-    );
-    // Edit ops cross the frame grid; at an extreme rate they must refuse
-    // cleanly (exit 1) or land — never panic. `insist` is the invariant.
-    for argv in [
-        &["gap", "--at", "1", "--frames", "1"][..],
-        &["split", "--at", "1.5"][..],
-        &["speed", "1", "200"][..],
-        &["transition", "--at", "3", "--frames", "1"][..],
-        &["yank", "--seg", "0"][..],
-        &["paste", "--at", "1"][..],
-    ] {
-        s.insist("absurd fps edit", P, argv);
-    }
-    s.assert_loads("absurd fps", &format!("{shown}\n{saved}"));
-
-    // An extreme rate's `snap` saturates `t >= 1` to 1 s, so the seam has to
-    // be one it can address: at 0 the right clip's head trim leaves a
-    // duration (`2 - 1/i64::MAX`) whose exact prefix sum the rational can't
-    // hold. The transition must refuse in `track_shift` (the timeline-limit
-    // `TooLong`), not panic in `Track::start_of`.
-    let t = Sandbox::new();
-    t.local_base();
-    let mut project: serde_json::Value =
-        serde_json::from_str(&t.read(P)).expect("the local base project");
-    absurd_fps(&mut project);
-    t.write(P, &serde_json::to_string_pretty(&project).expect("json"));
-    let text = t.insist(
-        "absurd fps track-start transition",
-        P,
-        &["transition", "--at", "0", "--frames", "1"],
-    );
-    assert!(
-        text.contains("longer than"),
-        "the transition must reach the typed TooLong refusal, not \
-         `nothing to trim`:\n{text}"
-    );
-    t.assert_loads("absurd fps track-start transition", "");
+    let written = serde_json::to_string_pretty(&project).expect("json");
+    s.write(P, &written);
+    let text = s.err(&["show"]);
+    assert!(!text.contains("panicked"), "{text}");
+    assert!(text.contains("frame rate above"), "{text}");
+    assert_eq!(s.read(P), written, "a refused load does not rewrite");
 
     // A whole second at a rate whose frame is finer than `Ratio<i64>` can
     // encode: every frame→seconds crossing (`snap`, the clamp's frame grid,

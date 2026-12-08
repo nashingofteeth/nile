@@ -40,14 +40,19 @@ the sequence audio source); older files are rejected, never migrated.
 ## Save and validation span sequences
 
 - `Project::validate` walks every sequence and checks unique ids, a valid
-  `active`, a positive `fps`, a non-zero output canvas, and that every
-  `Derived` origin names an existing source. It also refuses any sequence,
-  group, annotation, asset, clip or transition id at `u32::MAX`.
+  `active`, a positive `fps` no larger than `i64::MAX / 86400` (one frame must
+  let a full 24-hour timeline fit an `i64` frame count), a non-zero output
+  canvas, and that every `Derived` origin names an existing source. It also
+  refuses any sequence, group, annotation, asset, clip or transition id at
+  `u32::MAX`.
   `u32::MAX` is reserved: allocators hand out at most `u32::MAX - 1`, then
   return `ProjectError::IdExhausted`; the CLI import/detect counters and
   `add_asset` follow the same rule.
-  `parse_fps_arg` and `Document::add_sequence` reject `--fps 0` before it can
-  reach `grid_time` (which divides by the rate);
+  `parse_fps_arg`, `Project::add_sequence*`, `Project::derive_sequence*` and
+  `Document::add_sequence` reject `--fps 0` before it can reach `grid_time`
+  (which divides by the rate); the same paths return
+  `ProjectError::FpsTooLarge` for a rate above that ceiling, so no load or
+  create reaches unchecked frame arithmetic.
   `Document::add_sequence`/`derive_sequence` and the TUI also refuse a zero
   width/height before saving.
   Loading rejects a project with no sequences.
