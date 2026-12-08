@@ -364,6 +364,13 @@ local-miner reference, and its two nile samples agree on only one clip
 the residual is sampling variance, not boundary placement (0.72–1.00 wherever
 the same moment is chosen).
 
+A coverage-mode miner prompt (each candidate must be a distinct technique)
+was measured over three Carnation mines and removed: union technique breadth
+was unchanged (24/26 approved terms; individual 23/20/23 vs 21/22/24), but
+approved-moment recall fell (aggregate 1/10, sample-union 3/10) versus the
+baseline (2/10 and 4/10). Asking for breadth does not recover the approved
+later moments; it trades them for other techniques.
+
 **Selection is stochastic too.** Two complete DeepSeek mines of the Carnation
 transcript (same prompt, constraints and model) agree exactly on the two
 strongest clips (boundary IoU 1.00) but only 1/7 moments on the rest; mean
