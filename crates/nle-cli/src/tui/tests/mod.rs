@@ -247,6 +247,7 @@ use std::cell::RefCell;
 #[derive(Debug, Clone, PartialEq)]
 enum Call {
     Load(String, Option<f64>),
+    LoadWithAudio(String, Option<f64>, Option<PathBuf>),
     SetPause(bool),
     TogglePause,
     SeekAbs(f64),
@@ -291,6 +292,19 @@ impl Mpv for FakeMpv {
         self.calls
             .borrow_mut()
             .push(Call::Load(url.to_string(), start));
+    }
+    fn load_with_audio(&self, url: &str, start: Option<f64>, audio: Option<&std::path::Path>) {
+        // No master is the plain load the other routing tests already pin;
+        // recording it separately would make every no-audio preview a
+        // different call for no added coverage.
+        match audio {
+            Some(audio) => self.calls.borrow_mut().push(Call::LoadWithAudio(
+                url.to_string(),
+                start,
+                Some(audio.to_path_buf()),
+            )),
+            None => self.load(url, start),
+        }
     }
     fn set_pause(&self, on: bool) {
         self.calls.borrow_mut().push(Call::SetPause(on));
