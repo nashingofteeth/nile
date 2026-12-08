@@ -50,13 +50,15 @@ pub fn state_dir(project_path: &Path) -> PathBuf {
 }
 
 /// Longest state-key component. Linux caps one path component at 255 bytes;
-/// 240 leaves room for a `project-` prefix, a `-<16 hex>` suffix and the
-/// sibling files inside the directory.
+/// 240 keeps the key (prefix + name, or prefix + a truncated prefix + a
+/// 16-hex hash) under that cap with a little slack. Sibling files are
+/// separate components inside the directory.
 const MAX_KEY_BYTES: usize = 240;
 
-/// The collision-free directory name for `project_path`: the file name with
-/// a `project-` prefix. File names are unique inside one directory; the
-/// prefix keeps `.nile/config.json` free for the directory config.
+/// The collision-resistant directory name for `project_path`: the file name
+/// with a `project-` prefix. File names are unique inside one directory; the
+/// prefix keeps `.nile/config.json` free for the directory config. FNV is
+/// collision-resistant, not collision-free.
 ///
 /// A file name long enough to overflow one path component is truncated at a
 /// char boundary and tagged with a 16-hex FNV-1a of the full name, so two
