@@ -125,7 +125,10 @@ pub(super) fn track_starts_on_a_frame(project: &Project, track: &Track, at: Seco
 }
 
 /// All frame-aligned cut points, plus transition midpoints, in [0, total].
-pub(super) fn candidates(project: &Project) -> Vec<Seconds> {
+///
+/// All-or-nothing: a point whose frame grid is not representable rejects the
+/// whole planner (`None`) instead of leaving an off-grid candidate behind.
+pub(super) fn candidates(project: &Project) -> Option<Vec<Seconds>> {
     let total = project.timeline.end();
     let fps = project.fps.as_ref();
     let mut points = vec![Seconds::from_integer(0), total];
@@ -145,16 +148,16 @@ pub(super) fn candidates(project: &Project) -> Vec<Seconds> {
     points.push(Seconds::from_integer(0));
     points.push(total);
     for p in &mut points {
-        *p = snap(fps, *p);
+        *p = snap(fps, *p)?;
     }
     points.sort();
     points.dedup();
-    points
+    Some(points)
 }
 
-pub(super) fn choose_cuts(project: &Project, workers: usize) -> Vec<Seconds> {
+pub(super) fn choose_cuts(project: &Project, workers: usize) -> Option<Vec<Seconds>> {
     let total = project.timeline.end();
-    let points = candidates(project);
+    let points = candidates(project)?;
     let mut chosen: Vec<Seconds> = Vec::new();
     for i in 1..workers {
         let target = total * Seconds::new(i as i64, workers as i64);
@@ -175,7 +178,7 @@ pub(super) fn choose_cuts(project: &Project, workers: usize) -> Vec<Seconds> {
     let mut cuts = vec![Seconds::from_integer(0)];
     cuts.extend(chosen);
     cuts.push(total);
-    cuts
+    Some(cuts)
 }
 
 pub(super) fn chunks(project: &Project, cuts: &[Seconds]) -> Result<Vec<Chunk>> {
@@ -228,13 +231,13 @@ pub(super) fn transitions(project: &Project) -> Vec<(Seconds, Seconds)> {
     out
 }
 
-pub(super) fn snap(fps: Option<&Seconds>, t: Seconds) -> Seconds {
-    let Some(fps) = fps else { return t };
+/// Snap `t` to `fps`'s frame grid, or `None` when that grid position is not
+/// representable. The planner treats `None` as "cannot chunk this project":
+/// silently keeping `t` would put a cut between source frames.
+pub(super) fn snap(fps: Option<&Seconds>, t: Seconds) -> Option<Seconds> {
+    let Some(fps) = fps else { return Some(t) };
     let frame = (secs_f64(&t) * secs_f64(fps)).round() as i64;
-    // `frame / fps`, reduced in `i128`. A hostile `--fps` can still make
-    // `frame * fps.denom()` overflow even after `frame_aligned`; leave the
-    // exact time alone rather than panicking or wrapping.
-    nle_core::frames_to_seconds(frame, *fps).unwrap_or(t)
+    nle_core::frames_to_seconds(frame, *fps)
 }
 
 pub(super) fn fmt(t: &Seconds) -> String {

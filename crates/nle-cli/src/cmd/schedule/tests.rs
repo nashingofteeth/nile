@@ -95,8 +95,9 @@ fn sub_frame_segments_disable_the_scheduler() {
 
 // A user `--fps` of 5e18 makes `segment * fps` overflow `Ratio<i64>`: the
 // plain `*` panicked in debug (`nile export --parallel 2`) and wrapped in
-// release. `frame_aligned` must refuse; `snap`'s `frame * fps.denom()` must
-// also stay checked after that gate.
+// release. `frame_aligned` must refuse; `snap`'s frame product must also stay
+// checked after that gate, and an unrepresentable midpoint must reject the
+// whole planner instead of leaving an off-grid cut.
 #[test]
 fn an_extreme_rate_is_refused_by_the_planner() {
     let mut p = project();
@@ -104,18 +105,33 @@ fn an_extreme_rate_is_refused_by_the_planner() {
     assert!(!frame_aligned(&p));
 
     let fps = Seconds::new(6_000_000_000_000_000_001, 3);
-    let snapped = std::panic::catch_unwind(|| snap(Some(&fps), Seconds::from_integer(6)));
-    assert!(
-        snapped.is_ok(),
-        "snap must not panic on an unrepresentable rate"
-    );
+    // 4.5 s is 9e18 frames; `9e18 / fps` needs a 2.7e19 numerator.
+    assert_eq!(snap(Some(&fps), Seconds::new(9, 2)), None);
+
+    // [clip 0..3][transition 3..6][clip 6..8]: the 4.5 s midpoint is the
+    // candidate that used to come back snapped to 4.5 s even though its grid
+    // position is unrepresentable. The chunked path must be refused whole.
+    let mut p = project();
+    p.fps = Some(fps);
+    if let Segment::Clip(c) = &mut p.timeline.tracks[0].segments[0] {
+        c.asset_out = Seconds::from_integer(3);
+    }
+    if let Segment::Transition(t) = &mut p.timeline.tracks[0].segments[1] {
+        t.dur = Seconds::from_integer(3);
+    }
+    if let Segment::Clip(c) = &mut p.timeline.tracks[0].segments[2] {
+        c.asset_in = Seconds::from_integer(0);
+        c.asset_out = Seconds::from_integer(3);
+    }
+    assert!(frame_aligned(&p), "the gate passes: 3 s spans are on grid");
+    assert_eq!(choose_cuts(&p, 2), None, "the 4.5 s midpoint is off grid");
 }
 
 #[test]
 fn boundaries_include_transition_midpoints() {
     let p = project();
     let total = p.timeline.end();
-    let points = candidates(&p);
+    let points = candidates(&p).unwrap();
     assert!(points.contains(&(Seconds::from_integer(2) + Seconds::new(1, 2))));
     assert!(points.contains(&total));
 }
@@ -129,7 +145,7 @@ fn cuts_land_on_the_nearest_cut_point_not_a_raw_fraction() {
     // scheduler must fall back to the nearest one, never encode from the
     // middle of a clip's frame.
     assert_eq!(
-        choose_cuts(&p, 3),
+        choose_cuts(&p, 3).unwrap(),
         vec![
             Seconds::from_integer(0),
             Seconds::from_integer(2),
@@ -143,16 +159,16 @@ fn cuts_land_on_the_nearest_cut_point_not_a_raw_fraction() {
 fn one_or_zero_workers_is_the_single_export() {
     let p = project();
     let whole = vec![Seconds::from_integer(0), p.timeline.end()];
-    assert_eq!(choose_cuts(&p, 1), whole);
+    assert_eq!(choose_cuts(&p, 1).unwrap(), whole);
     // `--parallel 0` must not divide by zero on the way to "no split".
-    assert_eq!(choose_cuts(&p, 0), whole);
+    assert_eq!(choose_cuts(&p, 0).unwrap(), whole);
 }
 
 #[test]
 fn every_split_is_sorted_bounded_and_distinct() {
     let p = project();
     for workers in 2..=8 {
-        let cuts = choose_cuts(&p, workers);
+        let cuts = choose_cuts(&p, workers).unwrap();
         assert_eq!(cuts.first(), Some(&Seconds::from_integer(0)), "{workers}");
         assert_eq!(cuts.last(), Some(&p.timeline.end()), "{workers}");
         for pair in cuts.windows(2) {
@@ -182,14 +198,17 @@ fn snap_rounds_to_the_nearest_frame() {
     // 1.01 s is 30.3 frames -> frame 30; 1.02 s is 30.6 -> frame 31.
     assert_eq!(
         snap(Some(&fps), Seconds::new(101, 100)),
-        Seconds::from_integer(1)
+        Some(Seconds::from_integer(1))
     );
     assert_eq!(
         snap(Some(&fps), Seconds::new(102, 100)),
-        Seconds::new(31, 30)
+        Some(Seconds::new(31, 30))
     );
     // No fps (a probe that failed) leaves the time alone.
-    assert_eq!(snap(None, Seconds::new(101, 100)), Seconds::new(101, 100));
+    assert_eq!(
+        snap(None, Seconds::new(101, 100)),
+        Some(Seconds::new(101, 100))
+    );
 }
 
 #[test]
