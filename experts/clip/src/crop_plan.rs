@@ -265,6 +265,7 @@ pub(crate) fn motion_keys(
         candidate.camera_number(),
         None,
         &[],
+        crate::candidate::CropTarget::Material,
         candidate.start,
         candidate.end,
         width,
@@ -278,6 +279,7 @@ pub(crate) fn motion_keys_for(
     cam: Option<u32>,
     side: Option<Side>,
     segments: &[(Seconds, Seconds, Side)],
+    target: crate::candidate::CropTarget,
     window_start: Seconds,
     window_end: Seconds,
     width: u32,
@@ -386,7 +388,11 @@ pub(crate) fn motion_keys_for(
                     Some(Side::Right) => row.material_right.as_ref().or(row.material.as_ref()),
                     _ => nearest,
                 };
-                let x = if close_up {
+                let x = if target == crate::candidate::CropTarget::Motion {
+                    motion_x
+                        .or_else(|| material.and_then(|point| point.x))
+                        .or_else(|| row.vivid.as_ref().and_then(|point| point.x))?
+                } else if close_up {
                     motion_x
                         .or_else(|| material.and_then(|point| point.x))
                         .or_else(|| row.vivid.as_ref().and_then(|point| point.x))?
@@ -1043,6 +1049,7 @@ mod camera_tests {
             Some(2),
             None,
             &[],
+            crate::candidate::CropTarget::Material,
             Seconds::from_integer(0),
             Seconds::from_integer(4),
             1920,
@@ -1083,6 +1090,7 @@ mod camera_tests {
             Some(3),
             Some(Side::Right),
             &[],
+            crate::candidate::CropTarget::Material,
             Seconds::from_integer(0),
             Seconds::from_integer(4),
             1920,
@@ -1123,6 +1131,7 @@ mod camera_tests {
             Some(2),
             None,
             &[],
+            crate::candidate::CropTarget::Material,
             Seconds::from_integer(0),
             Seconds::from_integer(4),
             1920,
@@ -1173,6 +1182,7 @@ mod camera_tests {
             Some(2),
             None,
             &[],
+            crate::candidate::CropTarget::Material,
             Seconds::from_integer(0),
             Seconds::from_integer(10),
             1920,

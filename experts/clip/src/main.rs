@@ -446,6 +446,16 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
     options.selection_path = common.selection.clone();
     options.crop_analysis = common.crop_analysis.clone();
     options.crop_motion = common.crop_motion;
+    options.crop_target = match common.crop_target.as_str() {
+        "material" => clip_expert::CropTarget::Material,
+        "motion" => clip_expert::CropTarget::Motion,
+        other => {
+            return Err(clip_expert::Error::Invalid(format!(
+                "--crop-target expects material or motion, got {other:?}"
+            ))
+            .into());
+        }
+    };
     options.angles = common.angles;
     options.angle_hold = time(&common.angle_hold)?;
     options.angle_fixture = common.angle_fixture.clone();

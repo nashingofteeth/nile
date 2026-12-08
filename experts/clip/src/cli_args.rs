@@ -235,9 +235,17 @@ pub(crate) struct Common {
     /// Subject-box product (`a1-...`) for a keyed crop
     #[arg(long, value_name = "HASH")]
     pub(crate) crop_analysis: Option<String>,
-    /// Pan the 9:16 crop to the per-frame motion centroid (`--frames`)
+    /// Pan the 9:16 crop to the per-frame work/motion signal (`--frames`)
     #[arg(long, requires = "frames")]
     pub(crate) crop_motion: bool,
+    /// Crop signal: material (worker lock) or motion (centroid)
+    #[arg(
+        long,
+        value_name = "SIGNAL",
+        default_value = "material",
+        requires = "crop_motion"
+    )]
+    pub(crate) crop_target: String,
     /// Cut between cameras in the media group
     #[arg(long)]
     pub(crate) angles: bool,

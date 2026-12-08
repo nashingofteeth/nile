@@ -54,6 +54,7 @@ pub use angles::{AngleSpan, plan_angles};
 pub use audit::{
     AuditReport, EntryExit, Word, audit_file, audit_plan, entry_exit_report, read_words,
 };
+pub use candidate::CropTarget;
 pub use candidate::{Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate};
 pub use corrections::{
     Directive, DirectivesFile, distill_directives, drop_rule_sources, load_directives, merge_rules,

@@ -147,6 +147,15 @@ pub(crate) fn timeline_fps(project: &Project, asset: &Asset) -> Option<Seconds> 
     project.fps.or_else(|| asset.fps())
 }
 
+/// Which signal peaks the per-span crop window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CropTarget {
+    /// Warm/material region first, then vivid/motion (worker lock).
+    Material,
+    /// Changed-pixel centroid first, then material.
+    Motion,
+}
+
 /// How runs are grouped and padded.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectOptions {
@@ -162,8 +171,10 @@ pub struct SelectOptions {
     pub selection_path: Option<std::path::PathBuf>,
     /// Subject-box analysis product for a keyed crop.
     pub crop_analysis: Option<String>,
-    /// Pan the portrait crop to the per-frame motion centroid.
+    /// Pan the portrait crop to the per-frame work/motion signal.
     pub crop_motion: bool,
+    /// Which crop signal wins.
+    pub crop_target: CropTarget,
     /// Alternate cameras from the media group when available.
     pub angles: bool,
     /// Longest hold on one camera before a cut.
@@ -209,6 +220,7 @@ impl Default for SelectOptions {
             selection_path: None,
             crop_analysis: None,
             crop_motion: false,
+            crop_target: CropTarget::Material,
             angles: false,
             angle_hold: Seconds::from_integer(8),
             angle_fixture: None,

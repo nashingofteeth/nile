@@ -340,6 +340,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                             Some(cam),
                             side_hint,
                             &speaker_segments,
+                            options.crop_target,
                             span.start,
                             span.end,
                             source_width,

@@ -605,6 +605,7 @@ def main() -> None:
     parser.add_argument("--turns")
     parser.add_argument("--judge-samples", type=int)
     parser.add_argument("--judge-model")
+    parser.add_argument("--crop-target")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -745,6 +746,8 @@ def main() -> None:
         plan_args.extend(["--judge-samples", str(args.judge_samples)])
     if args.judge_model:
         plan_args.extend(["--judge-model", args.judge_model])
+    if args.crop_target:
+        plan_args.extend(["--crop-target", args.crop_target])
     if args.crop_motion:
         plan_args.append("--crop-motion")
     if args.frames:
