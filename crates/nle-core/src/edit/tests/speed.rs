@@ -108,12 +108,8 @@ fn set_speed_rejects_non_positive() {
     ));
 }
 
-/// A rate so small that the quotient overflows the i64 rational is
-/// refused — not wrapped (release) or panicked on (debug). The hostile
-/// battery's `speed 1/i64::MAX` case found this.
-/// A hand-edited blend side with a huge coprime denominator makes the
-/// source-span subtraction overflow. Raw `Ratio` arithmetic panics in debug
-/// and wraps in release; the checked helper must turn it into `TooLong`.
+/// A hand-edited blend side with huge coprime denominators makes the
+/// source-span subtraction overflow. The checked helper must refuse.
 #[test]
 fn set_speed_refuses_hostile_transition_bounds_instead_of_panicking() {
     use crate::timeline::{Transition, TransitionKind, TransitionSource};
@@ -153,6 +149,9 @@ fn set_speed_refuses_hostile_transition_bounds_instead_of_panicking() {
     ));
 }
 
+/// A rate so small that the quotient overflows the i64 rational is
+/// refused — not wrapped (release) or panicked on (debug). The hostile
+/// battery's `speed 1/i64::MAX` case found this.
 #[test]
 fn set_speed_refuses_a_rate_it_cannot_represent() {
     let p = clip_pair(); // a 3 s clip
