@@ -318,6 +318,28 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
             if ease.is_some() && matches!(kind.as_str(), "rm" | "clear") {
                 return Err("--ease applies to a crop keyframe — pass --at T".to_string());
             }
+            // `:effect rm/clear` refuse an option they do not use; clap
+            // accepts the whole `Effect` shape, so name the stray flag here
+            // instead of silently ignoring it. `--index` is real for `rm`.
+            if matches!(kind.as_str(), "rm" | "clear") {
+                let stray = [
+                    (at.is_some(), "--at"),
+                    (w.is_some(), "--w"),
+                    (h.is_some(), "--h"),
+                    (x.is_some(), "--x"),
+                    (y.is_some(), "--y"),
+                    (brightness.is_some(), "--brightness"),
+                    (contrast.is_some(), "--contrast"),
+                    (saturation.is_some(), "--saturation"),
+                    (path.is_some(), "--path"),
+                    (kind == "clear" && index.is_some(), "--index"),
+                ]
+                .into_iter()
+                .find_map(|(given, name)| given.then_some(name));
+                if let Some(name) = stray {
+                    return Err(format!("{name} does not apply to effect {kind}"));
+                }
+            }
             match kind.as_str() {
                 "rm" => Ok(Action::RemoveEffect {
                     track,
