@@ -5,7 +5,7 @@ use super::super::keys::extend::{
 use super::super::keys::handle_key;
 use super::*;
 use nle_core::time::Seconds;
-use nle_core::{Armed, CommitKind, clip_span, plan_commit, resolve_armed};
+use nle_core::{Armed, CommitKind, VideoSettings, clip_span, plan_commit, resolve_armed};
 
 // Any gap (here a middle one) can be armed at either edge and
 // extended. The tail ripples/overwrites what follows; the head
@@ -236,8 +236,8 @@ fn commit_head_to_gap_near_edge_absorbs() {
     );
 }
 
-// `[` / `]` pick the clip on the left (ends at the cut) or right
-// (starts at it). A gap side has no clip.
+// `]` / `[` pick the clip on the left (ends at the cut) or right (starts
+// at it). A gap side has no clip.
 #[test]
 fn armed_on_side_picks_clip_by_side() {
     let mut p = asset_project();
@@ -245,12 +245,12 @@ fn armed_on_side_picks_clip_by_side() {
     assert_eq!(
         armed_on_side(&p, 3.0, Side::Left, 0),
         Some((Armed::Clip { id: 1, head: false }, 3.0)),
-        "[ is the clip ending at the cut"
+        "] is the clip ending at the cut"
     );
     assert_eq!(
         armed_on_side(&p, 3.0, Side::Right, 0),
         Some((Armed::Clip { id: 2, head: true }, 3.0)),
-        "] is the clip starting at the cut"
+        "[ is the clip starting at the cut"
     );
     // Against a gap, the gap is armed at its tail from either side.
     let q = asset_project(); // [C1] [gap] [C2]
@@ -274,6 +274,72 @@ fn armed_on_side_picks_clip_by_side() {
     );
     // Nothing at a non-boundary.
     assert_eq!(armed_on_side(&q, 1.0, Side::Left, 0), None);
+}
+
+// The key handler's `[`/`]` → `Side` mapping: at the clip|gap cut `[` opens
+// the gap's right (head) side and `]` the clip's left (tail) side. Swapping
+// the two key arms leaves every direct `armed_on_side` test green, so this
+// goes through `handle_key`.
+#[test]
+fn brackets_arm_the_documented_side() {
+    // [gap 0–1][#1 1–3][gap 3–4][#2 4–6], playhead on the second cut.
+    let mut p = asset_project();
+    let a = p.media[0].id;
+    let clip = |id, out: i64| {
+        TimelineSegment::Clip(nle_core::Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(out),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.tracks[0].segments = vec![
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(1),
+        }),
+        clip(1, 2), // 1..3
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(1),
+        }), // 3..4
+        clip(2, 2), // 4..6
+    ];
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    // A bounded gap head preview asks for a black cache file; a pre-made
+    // cache hit keeps `ensure_black_file` off ffmpeg in the test.
+    let path = temp_project_path("bracket-sides");
+    let black = nle_core::state::cache_dir(&path).join("black");
+    std::fs::create_dir_all(&black).unwrap();
+    std::fs::write(black.join("320x240_30_1.mp4"), b"stub").unwrap();
+
+    let fake = FakeMpv::new();
+    let mut app = App::new(p.clone(), path.clone());
+    app.loaded = true;
+    app.playhead = 3.0;
+    handle_key(&mut app, &fake, key('['));
+    assert!(
+        matches!(&app.mode, Mode::Extend(st)
+            if st.armed == Armed::GapHead { index: 2 } && st.edge_pos == 3.0),
+        "`[` arms the gap on the right: {:?} ({})",
+        app.mode,
+        app.message
+    );
+
+    let mut app = App::new(p, path);
+    app.loaded = true;
+    app.playhead = 3.0;
+    handle_key(&mut app, &fake, key(']'));
+    assert!(
+        matches!(&app.mode, Mode::Extend(st)
+            if st.armed == Armed::Clip { id: 1, head: false } && st.edge_pos == 3.0),
+        "`]` arms the clip on the left: {:?} ({})",
+        app.mode,
+        app.message
+    );
 }
 
 // A blend's far end is the neighbour's real edge: `]` at its end arms the

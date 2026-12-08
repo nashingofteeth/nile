@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 
 use super::super::{App, FieldKind, FxForm, Mode, fx_clip, fx_state};
+use super::hints_for;
 /// The effects panel takes over the info pane: one row per effect, in the
 /// order they apply at export. Adding asks for the values in a labelled form
 /// (`render_fx_form`); applying runs the same `AddEffect` as the CLI.
@@ -28,20 +29,18 @@ pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(block, area);
     let Some(clip) = clip else {
         f.render_widget(
-            Paragraph::new("the clip is gone — esc to close")
-                .style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new("the clip is gone").style(Style::default().fg(Color::DarkGray)),
             inner,
         );
         return;
     };
     if let Some(form) = form {
-        render_fx_form(f, inner, form);
+        render_fx_form(f, inner, form, &hints_for(app));
         return;
     }
     if clip.effects.is_empty() {
         f.render_widget(
-            Paragraph::new("(no effects)   c crop · s scale · e eq · o offset")
-                .style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new("no effects yet").style(Style::default().fg(Color::DarkGray)),
             inner,
         );
         return;
@@ -69,29 +68,31 @@ pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
     f.render_stateful_widget(List::new(items), inner, &mut list_state);
 }
 
-/// The add form: one labelled field per parameter, the focused value
-/// highlighted, and the navigation line underneath.
-/// What the form's fields expect: units, ranges, and neutral values.
-pub(crate) fn form_hint(kind: &str) -> &'static str {
+/// What the form's fields expect: units, ranges, and neutral values, split
+/// into short lines so each fits the repo's ≲76-column hint width.
+pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
     match kind {
-        "crop" => {
-            "crop window % (x/y = top-left, w/h = size; x/y shrink w/h to \
-             the edge when needed); the cut area shows below, else black"
-        }
-        "scale" => {
-            "percent of the picture at this point; 100 keeps the size \
-             (below 100 reveals the track below)"
-        }
-        "offset" => {
-            "percent of the distance to the edge; 0 keeps the position, \
-             ±100 is fully off-screen"
-        }
-        "eq" => "neutral values: brightness 0 · contrast 1 · saturation 1",
-        _ => "",
+        "crop" => &[
+            "crop window % (x/y = top-left, w/h = size)",
+            "x/y shrink w/h at the edge when needed; the cut area shows below, else black",
+        ],
+        "scale" => &[
+            "percent of the picture at this point; 100 keeps the size",
+            "(below 100 reveals the track below)",
+        ],
+        "offset" => &[
+            "percent of the distance to the edge; 0 keeps the position",
+            "±100 is fully off-screen",
+        ],
+        "eq" => &["neutral values: brightness 0 · contrast 1 · saturation 1"],
+        _ => &[],
     }
 }
 
-pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm) {
+/// The add/edit form: one labelled field per parameter, the focused value
+/// highlighted, and the `hints_for` sheet underneath (the bottom keys panel
+/// is suppressed while the form is open).
+pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm, hints: &[&str]) {
     let mut lines: Vec<Line> = form
         .fields
         .iter()
@@ -145,11 +146,11 @@ pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm) {
         })
         .collect();
     lines.push(Line::from(""));
-    lines.push(Line::from(form_hint(form.kind)).style(Style::default().fg(Color::DarkGray)));
-    lines.push(
-        Line::from("letters jump · tab/↑↓ field · space toggles lock · enter applies · ctrl-u clears · esc cancels")
-            .style(Style::default().fg(Color::DarkGray)),
-    );
+    // The sheet is suppressed while the form is open, so render the same
+    // `hints_for` lines here: one source for the description and the keys.
+    for hint in hints {
+        lines.push(Line::from(*hint).style(Style::default().fg(Color::DarkGray)));
+    }
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), area);
 }
 
@@ -165,23 +166,19 @@ pub(crate) fn render_transition_form(f: &mut Frame, area: Rect, app: &App) {
     } else {
         format!("{}▏", form.frames)
     };
-    let lines = vec![
-        Line::from(vec![
-            Span::styled(
-                format!("{:<11}", "frames"),
-                Style::default().fg(Color::DarkGray),
-            ),
-            Span::styled(
-                format!("[{shown}]"),
-                Style::default().fg(Color::Black).bg(Color::Cyan),
-            ),
-            Span::styled(
-                format!("  was {}", form.current),
-                Style::default().fg(Color::DarkGray),
-            ),
-        ]),
-        Line::from(""),
-        Line::from("enter applies · esc cancels").style(Style::default().fg(Color::DarkGray)),
-    ];
+    let lines = vec![Line::from(vec![
+        Span::styled(
+            format!("{:<11}", "frames"),
+            Style::default().fg(Color::DarkGray),
+        ),
+        Span::styled(
+            format!("[{shown}]"),
+            Style::default().fg(Color::Black).bg(Color::Cyan),
+        ),
+        Span::styled(
+            format!("  was {}", form.current),
+            Style::default().fg(Color::DarkGray),
+        ),
+    ])];
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
 }

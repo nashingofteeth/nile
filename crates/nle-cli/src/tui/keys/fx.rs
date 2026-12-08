@@ -250,9 +250,7 @@ pub(crate) fn open_effect_form(app: &mut App, kind: &'static str) {
         form.lock = app.fx_scale_lock;
     }
     set_fx_form(app, Some(form));
-    app.set_message(&format!(
-        "new {kind} — letters jump, tab moves, enter applies"
-    ));
+    app.set_message(&format!("new {kind}"));
 }
 
 /// Enter on a listed effect opens it for editing, prefilled with its values.
@@ -289,9 +287,7 @@ pub(crate) fn edit_effect_at(app: &mut App, clip: u32, index: usize) {
         form.lock = app.fx_scale_lock;
     }
     set_fx_form(app, Some(form));
-    app.set_message(&format!(
-        "edit {kind} — blank keeps the old value, enter applies"
-    ));
+    app.set_message(&format!("edit {kind}"));
 }
 
 /// Does a typed character belong in the focused field?

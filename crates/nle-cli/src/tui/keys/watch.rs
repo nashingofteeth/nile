@@ -25,7 +25,7 @@ pub(crate) fn open_watch(app: &mut App, player: &dyn Mpv) {
         .unwrap_or(0);
     app.mode = Mode::Watch(WatchState { sel, note: None });
     player.set_pause(true);
-    app.set_message("watch — space play · ]/[ sequence · a note · q close");
+    app.set_message("watch");
 }
 
 pub(crate) fn watch_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
@@ -71,6 +71,7 @@ pub(crate) fn watch_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
             if let Mode::Watch(state) = &mut app.mode {
                 state.note = Some(String::new());
             }
+            app.set_message("watch: note");
         }
         _ => {}
     }

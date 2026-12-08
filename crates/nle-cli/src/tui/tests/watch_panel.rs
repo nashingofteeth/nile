@@ -46,17 +46,29 @@ fn the_panel_lists_every_sequence_and_opens_on_the_active_one() {
     let notice = cmd(&mut app, "watch");
     assert!(notice.contains("watch"), "{notice}");
     assert!(matches!(app.mode, Mode::Watch(_)), "{:?}", app.mode);
+    // The notice names the mode; the key help lives only in `hints_for`.
+    assert_eq!(app.message, "watch", "{:?}", app.message);
+    assert!(!app.message.contains('·'), "{}", app.message);
+    assert!(
+        !app.message.contains("space play") && !app.message.contains("q close"),
+        "no key cheat-sheet in the message: {}",
+        app.message
+    );
 
     let text = grid(&app, 80, 10);
     assert!(text.contains("watch"), "{text}");
     assert!(text.contains("#1"), "{text}");
     assert!(text.contains("#2"), "{text}");
     assert!(text.contains("clip: second"), "{text}");
-    assert!(text.contains("no notes"), "{text}");
+    assert!(text.contains("no notes yet"), "{text}");
     assert!(
-        hints_for(&app).iter().any(|hint| hint.contains("]")),
-        "{:?}",
-        hints_for(&app)
+        !text.contains("a adds one"),
+        "no key hint in the list: {text}"
+    );
+    let hints = hints_for(&app).join("\n");
+    assert!(
+        hints.contains("]") && hints.contains("space play") && hints.contains("a note"),
+        "keys still come from hints_for: {hints}"
     );
 }
 
@@ -73,6 +85,8 @@ fn a_note_pauses_and_lands_as_a_timeline_annotation() {
         "{:?}",
         app.mode
     );
+    assert_eq!(app.message, "watch: note", "{:?}", app.message);
+    assert!(!app.message.contains('·'), "{}", app.message);
     for character in "too tight".chars() {
         press(&mut app, &player, KeyCode::Char(character));
     }

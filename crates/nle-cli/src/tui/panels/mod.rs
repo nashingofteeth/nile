@@ -32,6 +32,12 @@ pub(super) mod sequences;
 pub(super) mod status;
 pub(super) mod timeline;
 pub(super) mod watch;
+
+/// Inner rows the keys panel reserves for the hint sheet (two borders make
+/// the panel eight rows tall). A sheet that wraps past this is dropped whole
+/// rather than clipped — keys go before the tracks or the message.
+const KEYS_INNER_ROWS: u16 = 6;
+
 pub(crate) fn render(f: &mut Frame, app: &App) {
     // Size the timeline to show every track, then give what's left to the
     // info panel and the bottom panels. The bottom panels are dropped before
@@ -63,10 +69,17 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
             .map(|t| filmstrip_rows(app, t))
             .sum()
     };
-    let (timeline_h, keys, msg_h) =
-        panel_heights(track_count, film_rows, wave_rows, f.area().height);
-    // The add form carries its own key hints and needs the rows for its
-    // fields; drop the bottom cheat-sheet while it is open.
+    let hints = hints_for(app);
+    let (timeline_h, keys, msg_h) = panel_heights(
+        track_count,
+        film_rows,
+        wave_rows,
+        f.area().width,
+        f.area().height,
+        &hints,
+    );
+    // The add form carries its own key hints (rendered from `hints_for`) and
+    // needs the rows for its fields; drop the bottom cheat-sheet while open.
     let keys = if is_fx(app) && fx_state(app).is_some_and(|st| st.form.is_some()) {
         0
     } else {
@@ -103,7 +116,7 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         render_info(f, info, app);
     }
     if keys > 0 {
-        render_hints(f, keys_area, app);
+        render_hints(f, keys_area, &hints);
     }
     if msg_h > 0 {
         render_message(f, msg_area, app);
@@ -113,12 +126,17 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
 /// Rows for the timeline panel and the two bottom panels: the timeline gets
 /// one row per track, optional filmstrip/waveform rows, the marker row and two
 /// borders; the keys/message panels are dropped before a track has to be
-/// hidden. Returns `(timeline_h, keys_h, msg_h)`. Pure so sizing is testable.
+/// hidden. The keys panel needs the terminal width too: `render_hints` wraps
+/// at the real inner width, so a sheet that would wrap past its reserved rows
+/// is dropped whole. Returns `(timeline_h, keys_h, msg_h)`. Pure so sizing is
+/// testable.
 pub(crate) fn panel_heights(
     track_count: usize,
     film_rows: usize,
     wave_rows: usize,
+    width: u16,
     height: u16,
+    hints: &[&str],
 ) -> (u16, u16, u16) {
     let track_rows = track_count.max(1) as u16;
     // Two borders + one row per track + filmstrip/waveform rows + marker.
@@ -133,18 +151,67 @@ pub(crate) fn panel_heights(
     // Bottom panels only when they fit without squeezing the tracks.
     let leftover = height.saturating_sub(1 + timeline_h + min_info);
     let msg_h = if leftover >= 3 { 3 } else { 0 };
-    let keys_h = if leftover >= 3 + 8 { 8 } else { 0 };
+    let hint_rows = wrapped_hint_rows(hints, width);
+    let keys_h = if hint_rows > 0 && hint_rows <= KEYS_INNER_ROWS && leftover >= 3 + 8 {
+        8
+    } else {
+        0
+    };
     (timeline_h, keys_h, msg_h)
 }
 
+/// Rows the hint sheet needs once wrapped at a terminal `width` (the panel
+/// border costs two columns).
+pub(crate) fn wrapped_hint_rows(hints: &[&str], width: u16) -> u16 {
+    let inner = width.saturating_sub(2).max(1) as usize;
+    hints
+        .iter()
+        .map(|line| wrapped_rows(line, inner))
+        .sum::<usize>()
+        .min(u16::MAX as usize) as u16
+}
+
+/// Greedy word-wrap row count, mirroring `Paragraph::wrap(trim: false)`: a
+/// word starts a new row when it does not fit after the current one, and an
+/// over-long word is split across rows.
+fn wrapped_rows(line: &str, width: usize) -> usize {
+    let width = width.max(1);
+    let mut rows = 1usize;
+    let mut col = 0usize;
+    let mut empty = true;
+    for word in line.split(' ') {
+        let mut remaining = word.chars().count();
+        if empty {
+            // First word of the row: start at column zero.
+        } else if col < width && col + 1 + remaining <= width {
+            col += 1 + remaining;
+            continue;
+        } else {
+            rows += 1;
+            col = 0;
+        }
+        while remaining > 0 {
+            let take = remaining.min(width - col);
+            col += take;
+            remaining -= take;
+            if remaining > 0 {
+                rows += 1;
+                col = 0;
+            }
+        }
+        empty = false;
+    }
+    rows
+}
+
 /// The keys cheat-sheet (mode-specific; see `hints_for`).
-pub(crate) fn render_hints(f: &mut Frame, area: Rect, app: &App) {
+pub(crate) fn render_hints(f: &mut Frame, area: Rect, hints: &[&str]) {
     let block = Block::bordered().title(" keys ");
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let lines: Vec<Line> = hints_for(app)
-        .into_iter()
-        .map(|h| Line::from(Span::styled(h, Style::default().fg(Color::DarkGray))))
+    let lines: Vec<Line> = hints
+        .iter()
+        .map(|h| Line::from(Span::styled(*h, Style::default().fg(Color::DarkGray))))
         .collect();
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
@@ -173,7 +240,8 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "edits   :split :trim-in|out :delete :yank :paste :gap :extend :speed",
             "history :undo :redo · :track add|rm · :sequence|:seq use|preset",
             "media   :import PATH|DIR · :add FILE · :media ls · :media rm N",
-            "more    :show :seek :purge :detect :edl|otio-import :export :jobs :history :intent",
+            "more    :show :seek :purge :detect",
+            "more    :edl|otio-import :export :jobs :history :intent",
         ];
     }
     if is_watch(app) {
@@ -219,11 +287,10 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     }
     if is_fx(app) {
         if let Some(form) = fx_state(app).and_then(|st| st.form.as_ref()) {
-            return vec![
-                form_hint(form.kind),
-                "letters jump · tab/↑↓ field · space toggles lock · enter applies",
-                "ctrl-u clears · esc cancels",
-            ];
+            let mut hints = form_hint(form.kind).to_vec();
+            hints.push("letters jump · tab/↑↓ field · space toggles lock · enter applies");
+            hints.push("ctrl-u clears · esc cancels");
+            return hints;
         }
         return vec![
             "effects — rows apply in order at export; the monitor re-renders",

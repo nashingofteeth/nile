@@ -117,6 +117,34 @@ fn a_huge_count_in_the_pool_does_not_panic() {
     assert_eq!(app.count, None);
 }
 
+// A count must not be a track key: `3` alone leaves the active track, then
+// `3t` jumps (1-based) and `3l` seeks three seconds. This is the AGENTS
+// hazard "bare 1..9 would break 3l".
+#[test]
+fn normal_mode_counts_jump_tracks_and_seek() {
+    let mut project = asset_project();
+    project.timeline.add_track(TrackKind::Video);
+    project.timeline.add_track(TrackKind::Video);
+    let mut app = App::new(project, temp_project_path("count-tracks"));
+    app.loaded = true;
+    let fake = FakeMpv::new();
+    app.playhead = 1.0;
+
+    handle_key(&mut app, &fake, key('3'));
+    assert_eq!(app.count, Some(3), "the digit arms a count");
+    assert_eq!(app.active_track, 0, "a bare digit must not switch tracks");
+
+    handle_key(&mut app, &fake, key('t'));
+    assert_eq!(app.count, None, "the count is consumed");
+    assert_eq!(app.active_track, 2, "3t is track 3 (1-based)");
+
+    app.playhead = 1.0;
+    handle_key(&mut app, &fake, key('3'));
+    assert_eq!(app.active_track, 2, "a digit alone never switches tracks");
+    handle_key(&mut app, &fake, key('l'));
+    assert_eq!(app.playhead, 4.0, "3l seeks three seconds");
+}
+
 #[test]
 fn play_and_pause_return_to_ambient_art() {
     let mut app = App::new(asset_project(), temp_project_path("transport-croc"));

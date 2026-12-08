@@ -230,6 +230,19 @@ fn effect_form_letters_jump_and_tab_moves() {
     app.playhead = 1.0;
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, key('c'));
+    // The notice names the form; its keys belong to `hints_for`.
+    assert_eq!(app.message, "new crop", "{:?}", app.message);
+    assert!(!app.message.contains('·'), "{}", app.message);
+    assert!(
+        !app.message.contains("letters jump") && !app.message.contains("enter applies"),
+        "no key cheat-sheet in the message: {}",
+        app.message
+    );
+    let hints = super::super::panels::hints_for(&app).join("\n");
+    assert!(
+        hints.contains("letters jump") && hints.contains("enter applies"),
+        "the keys panel still carries the form keys: {hints}"
+    );
 
     handle_key(&mut app, &fake, key('h'));
     let focus = |app: &App| fx_state(app).unwrap().form.as_ref().unwrap().focus;
@@ -449,6 +462,9 @@ fn selecting_an_effect_opens_it_for_editing() {
     set_effects(&mut app, 1, vec![old.clone()]);
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, enter);
+    // The notice names the edit; the keys stay in `hints_for`.
+    assert_eq!(app.message, "edit crop", "{:?}", app.message);
+    assert!(!app.message.contains('·'), "{}", app.message);
 
     let form = fx_state(&app).unwrap().form.as_ref().unwrap();
     assert_eq!(form.editing, Some(0));
@@ -708,7 +724,27 @@ fn the_effects_panel_shows_rows_or_an_empty_hint() {
         .map(|y| (0..60u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("no effects"), "{text}");
+    assert!(text.contains("no effects yet"), "{text}");
+    assert!(
+        !text.contains("c crop"),
+        "no key legend in the panel: {text}"
+    );
+
+    // A missing clip gets prose only; `esc` is in the keys panel.
+    app.mode = Mode::Fx(FxState {
+        clip: 999,
+        sel: 0,
+        form: None,
+    });
+    let mut term = Terminal::new(TestBackend::new(60, 6)).unwrap();
+    term.draw(|f| render_fx(f, f.area(), &app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let text: String = (0..6u16)
+        .map(|y| (0..60u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("the clip is gone"), "{text}");
+    assert!(!text.contains("esc to close"), "no key legend: {text}");
 }
 
 // Each add form explains what its fields expect: units, ranges, and the

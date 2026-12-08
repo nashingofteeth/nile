@@ -31,10 +31,6 @@ pub(crate) fn render_watch(f: &mut Frame, area: Rect, app: &App) {
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD),
             )),
-            Line::from(Span::styled(
-                "enter save · esc cancel",
-                Style::default().fg(Color::DarkGray),
-            )),
         ];
         f.render_widget(Paragraph::new(lines), inner);
         return;
@@ -117,7 +113,7 @@ pub(crate) fn render_watch(f: &mut Frame, area: Rect, app: &App) {
     }
     if log.is_empty() {
         log.push(Line::from(Span::styled(
-            "  (no notes — a adds one)",
+            "  no notes yet",
             Style::default().fg(Color::DarkGray),
         )));
     }
