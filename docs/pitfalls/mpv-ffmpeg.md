@@ -56,6 +56,21 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   same size/settings when *any* hardware attempt fails (no GPU/device node in
   CI, encoder init, a bad VAAPI device), so a missing accelerator doesn't
   break the monitor.
+- **Long renders are windowed.** A proxy-needed segment/span is cut into
+  timeline chunks of at most `PROXY_WINDOW_SECS` (6 s, `preview/windows.rs`);
+  each window is an ordinary cache entry with its own hash. A window never
+  cuts a transition: a boundary inside `[ts, te)` moves to `te` (a longer
+  window, because a partial crossfade isn't expressible).
+- **Playhead first.** The TUI passes its playhead; the plan renders the window
+  containing it first, then the nearest remaining windows by distance from the
+  focus (backward as well as forward). After each window the worker sends a
+  *ready* EDL: finished windows are entries, pending ones are black gaps, and
+  it carries the single continuous audio master computed up front. The TUI
+  loads that EDL when the playhead is inside the window that just finished (or
+  the monitor is paused) and the full build on `Done`; a window elsewhere never
+  interrupts playback. `nile edl` renders the same windows synchronously, so
+  the CLI and the monitor name the same files; a clip of 6 s or less is
+  unchanged.
 - A composite span is widened to contain a transition whole and the slice
   keeps it whole — a partial crossfade isn't expressible in one `edl://`
   entry.
