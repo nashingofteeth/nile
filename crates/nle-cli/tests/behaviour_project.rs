@@ -200,6 +200,44 @@ fn a_sub_frame_audio_clip_is_dropped_with_a_note() {
     );
 }
 
+/// The other half of the sub-frame clamp: a video source shorter than one
+/// frame at the sequence rate is dropped with the same note, leaving no clip
+/// for the export — so the programme length is unchanged.
+#[test]
+fn a_sub_frame_video_clip_is_dropped_with_a_note() {
+    let s = Sandbox::new();
+    s.local_base(); // 30 fps: red 0–2, green 2–4, blue 4–6
+    assert!(
+        s.duration("subvid.mp4") < 1.0 / 30.0,
+        "subvid.mp4 is not below one frame at 30 fps"
+    );
+    let out = s.run(&["add", "subvid.mp4", "--at", "6", "--in", "0"]);
+    let text = merged(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(!text.contains("panicked"), "{text}");
+    assert!(
+        text.contains("holds no whole frame"),
+        "the clamp must name the drop:\n{text}"
+    );
+    s.assert_loads("sub-frame video clip", &text);
+
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let video = &project["sequences"][0]["timeline"]["tracks"][0];
+    assert_eq!(
+        video["segments"].as_array().map(Vec::len),
+        Some(3),
+        "the sub-frame clip is not on the track:\n{video:#}"
+    );
+
+    s.export("v.mp4");
+    s.assert_dur(
+        "v.mp4",
+        6.0,
+        "the dropped sub-frame clip leaves the export length unchanged",
+    );
+}
+
 #[test]
 fn importing_a_directory_is_one_undoable_batch() {
     let s = Sandbox::new();

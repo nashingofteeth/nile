@@ -24,6 +24,7 @@ pub const BASE_MEDIA: &[&str] = &[
     "silent.mp4",
     "audio_only.m4a",
     "subframe.m4a",
+    "subvid.mp4",
     "tiny.mp4",
     "seven.mp4",
     "empty.mp4",
@@ -214,6 +215,9 @@ fn base_media(d: &Path) {
     // the clamp's whole-frame test must drop it, not keep a sliver that no
     // export can render.
     gen_a(d, "subframe.m4a", "0.005");
+    // One frame at 240 fps (~0.004167 s): the same sub-frame clamp on the
+    // video side, below a 30 fps sequence's 1/30 s frame.
+    gen_v_rate(d, "subvid.mp4", "gray", "240", "0.004167");
     gen_v(d, "tiny.mp4", "gray", "0.1");
     // 7 s is coprime with 86400, so a 7 * i64::MAX rational product does not
     // reduce: the extreme-rate tests need a duration that exposes the overflow
@@ -268,8 +272,14 @@ fn gen_av(dir: &Path, name: &str, color: &str, size: &str, rate: &str, dur: &str
 }
 
 fn gen_v(dir: &Path, name: &str, color: &str, dur: &str) {
+    gen_v_rate(dir, name, color, "30", dur);
+}
+
+/// Picture-only at an explicit `rate`; [`gen_v`] is the 30 fps default. The
+/// sub-frame fixture needs 240 fps so its whole duration is under one frame.
+fn gen_v_rate(dir: &Path, name: &str, color: &str, rate: &str, dur: &str) {
     let path = dir.join(name);
-    let picture = format!("color=c={color}:s=320x240:d={dur}:r=30");
+    let picture = format!("color=c={color}:s=320x240:d={dur}:r={rate}");
     ffmpeg(&[
         "-v",
         "error",
