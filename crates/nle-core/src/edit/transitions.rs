@@ -14,7 +14,7 @@ use crate::timeline::{
     TransitionSource,
 };
 
-use super::util::{at_least_a_frame, snap, stamp, track_at};
+use super::util::{at_least_a_frame, checked_source_span, snap, stamp, track_at};
 use super::{Batch, EditError, EditOp};
 
 /// Add a transition at a boundary (the playhead, snapped to the frame
@@ -89,7 +89,7 @@ pub fn add_transition(
                     checked_sub(&cdur, &dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 at_least_a_frame(project, &rem)?;
                 let tail =
-                    checked_mul(&dur, &c.speed).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+                    checked_source_span(c, dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 let new_out = checked_sub(&c.asset_out, &tail)
                     .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 a = TransitionSource::Clip {
@@ -128,7 +128,7 @@ pub fn add_transition(
                     checked_sub(&cdur, &dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 at_least_a_frame(project, &rem)?;
                 let head =
-                    checked_mul(&dur, &c.speed).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+                    checked_source_span(c, dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 let new_in = checked_add(&c.asset_in, &head)
                     .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 b = TransitionSource::Clip {

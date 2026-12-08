@@ -3,7 +3,9 @@
 //! `pub(super)`: the operations are the public surface, these are not.
 
 use crate::project::Project;
-use crate::time::{Seconds, checked_frames_to_seconds, format_seconds, product_at_least_one};
+use crate::time::{
+    Seconds, checked_frames_to_seconds, checked_mul, format_seconds, product_at_least_one,
+};
 use crate::timeline::{
     Clip, Gap, MAX_TIMELINE_SECONDS, Segment, TimelineError, Track, TrackKind, source_time,
 };
@@ -146,6 +148,15 @@ pub(super) fn gap_region_at(
 /// [`Clip::source_at`] uses for an absolute source position.
 pub(super) fn source_span(c: &Clip, timeline: Seconds) -> Seconds {
     source_time(Seconds::from_integer(0), c.speed, timeline)
+}
+
+/// [`source_span`] with checked arithmetic. `source_span` is
+/// `source_time(0, speed, timeline)` (the `0 +` is a no-op), so a hostile
+/// rate times a blend's span is exactly the product that can overflow the
+/// exact rational. Return `None` so the caller can refuse with `TooLong`
+/// instead of letting `Ratio` panic in debug (or wrap in release).
+pub(super) fn checked_source_span(c: &Clip, timeline: Seconds) -> Option<Seconds> {
+    checked_mul(&timeline, &c.speed)
 }
 
 /// Merge two newly-adjacent segments into a seamless whole, if they
