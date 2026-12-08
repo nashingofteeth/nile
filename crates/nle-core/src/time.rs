@@ -23,6 +23,9 @@ pub enum TimeError {
     /// A time had more than three `:`-separated fields.
     #[error("expected at most hh:mm:ss, got too many ':' parts")]
     TooManyParts,
+    /// Folding the fields overflowed `i64` (an absurd hour field).
+    #[error("time is too large to represent")]
+    TooLarge,
 }
 
 /// Parse "12", "12.5", "1:02", "0:00:01.250" into exact Seconds.
@@ -43,7 +46,12 @@ pub fn parse_time(input: &str) -> Result<Seconds, TimeError> {
 
     let mut total = Seconds::from_integer(0);
     for part in &parts {
-        total = total * Seconds::from_integer(60) + parse_component(part)?;
+        let part = parse_component(part)?;
+        // `Ratio`'s `*`/`+` panic on overflow in debug and wrap in release;
+        // a user-supplied hour field must be a typed refusal instead.
+        total = checked_mul(&total, &Seconds::from_integer(60))
+            .and_then(|scaled| checked_add(&scaled, &part))
+            .ok_or(TimeError::TooLarge)?;
     }
     Ok(total)
 }
@@ -615,6 +623,16 @@ mod tests {
         for bad in ["", "  ", "abc", "-5", "1:2:3:4", "1..2", "12.", "1.5.2"] {
             assert!(parse_time(bad).is_err(), "should reject {bad:?}");
         }
+        // Folding `hours * 60` must not overflow `Ratio<i64>` (debug panic /
+        // release wrap): an absurd hour field is a typed `TooLarge`.
+        assert_eq!(
+            parse_time("9223372036854775807:00:00"),
+            Err(TimeError::TooLarge)
+        );
+        assert_eq!(
+            parse_signed_time("-9223372036854775807:00:00"),
+            Err(TimeError::TooLarge)
+        );
     }
 
     #[test]

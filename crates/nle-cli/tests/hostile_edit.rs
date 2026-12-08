@@ -28,6 +28,10 @@ fn addressing_and_ranges() {
                 "split at 1e18",
                 &[&["split", "--at", "1000000000000000000"]],
             ),
+            (
+                "split at i64::MAX hours",
+                &[&["split", "--at", "9223372036854775807:00:00"]],
+            ),
             ("split at abc", &[&["split", "--at", "abc"]]),
             ("split at 1:2:3:4", &[&["split", "--at", "1:2:3:4"]]),
             ("split at an empty string", &[&["split", "--at", ""]]),
