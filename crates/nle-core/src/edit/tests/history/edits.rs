@@ -74,6 +74,51 @@ fn clamp_notes_are_collected_for_preview() {
 }
 
 #[test]
+fn a_clamp_repair_on_another_track_is_recorded() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    let ti = p.timeline.add_track(TrackKind::Video);
+    // A hand-edited neighbour reading past EOF. `validate` accepts it (it does
+    // not compare bounds to the asset duration), so only `clamp_project`
+    // repairs it — on a track this batch does not touch.
+    p.timeline.tracks[ti].segments = vec![Segment::Clip(Clip {
+        id: 50,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(99),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let mut h = History::default();
+    // A valid edit on track 0; `trim_out` addresses the first video track.
+    let batch = trim_out(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let repaired_out = |p: &Project| match &p.timeline.tracks[ti].segments[0] {
+        Segment::Clip(c) => c.asset_out,
+        other => panic!("expected the neighbour clip, got {other:?}"),
+    };
+    assert_eq!(
+        repaired_out(&p),
+        Seconds::from_integer(10),
+        "the neighbour is clamped to its media"
+    );
+
+    h.undo(&mut p).unwrap();
+    assert_eq!(
+        repaired_out(&p),
+        Seconds::from_integer(99),
+        "undo restores the neighbour's pre-edit bounds too"
+    );
+    assert_eq!(
+        clip_by_id(&p, 1).asset_out,
+        Seconds::from_integer(3),
+        "track 0 is restored as well"
+    );
+    h.redo(&mut p).unwrap();
+    assert_eq!(repaired_out(&p), Seconds::from_integer(10));
+}
+
+#[test]
 fn media_groups_are_undoable() {
     let mut p = fixture();
     let mut h = History::default();

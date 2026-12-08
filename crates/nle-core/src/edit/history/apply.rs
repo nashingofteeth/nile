@@ -70,8 +70,14 @@ impl History {
             return Ok(());
         }
         let track = batch_track(&batch, project)?;
-        let before_tracks =
-            has_timeline_anchors(&before_annotations).then(|| project.timeline.tracks.clone());
+        // The whole track list is needed to (a) reanchor timeline annotations
+        // and (b) notice a clamp repair on a track the batch did not touch.
+        // Capturing it before the edit keeps that repair inside the recorded
+        // change; a one-track project (no other track can be repaired) keeps
+        // the cheap path without the clone.
+        let needs_tracks =
+            project.timeline.tracks.len() > 1 || has_timeline_anchors(&before_annotations);
+        let before_tracks = needs_tracks.then(|| project.timeline.tracks.clone());
         let before = snapshot_track(&project.timeline.tracks[track]);
         let saved = project.timeline.tracks[track].segments.clone();
         // Clamp before snapshotting: the recorded `after` must be the state
@@ -82,6 +88,21 @@ impl History {
             return Err(e);
         }
         let notes = clamp_project(project);
+        // `clamp_project` runs on every track, so it can repair a neighbour
+        // the batch never touched. That write is outside a `TrackChange`; if
+        // it happened, record the whole track list so one undo restores every
+        // track's pre-edit state.
+        let repaired_neighbour = before_tracks.as_ref().is_some_and(|before| {
+            before.iter().enumerate().any(|(i, prior)| {
+                i != track
+                    && project
+                        .timeline
+                        .tracks
+                        .get(i)
+                        .map(|live| live.segments != prior.segments)
+                        .unwrap_or(true)
+            })
+        });
         let (annotations_after, dropped) = match &before_tracks {
             Some(tracks) => {
                 reanchor_timeline(&before_annotations, tracks, &project.timeline.tracks)
@@ -90,28 +111,47 @@ impl History {
         };
         project.replace_annotations(sequence, annotations_after.clone());
         if let Err(e) = project.validate() {
-            project.timeline.tracks[track].segments = saved;
+            match &before_tracks {
+                Some(tracks) => project.timeline.tracks = tracks.clone(),
+                None => project.timeline.tracks[track].segments = saved,
+            }
             project.replace_annotations(sequence, before_annotations);
             return Err(e.into());
         }
         self.warnings.extend(notes);
         self.warnings.extend(dropped);
-        let after = snapshot_track(&project.timeline.tracks[track]);
-        self.push_change(
-            project,
-            Change::Track(TrackChange {
-                sequence,
-                track,
-                start_frame: 0,
-                before,
-                after,
-                annotations_before: before_annotations,
-                annotations_after,
-                desc: batch.desc,
-                playhead,
-                provenance: self.provenance(),
-            }),
-        );
+        if repaired_neighbour {
+            self.push_change(
+                project,
+                Change::Tracks(TracksChange {
+                    sequence,
+                    before: before_tracks.expect("a neighbour repair captured the tracks"),
+                    after: project.timeline.tracks.clone(),
+                    annotations_before: before_annotations,
+                    annotations_after,
+                    desc: batch.desc,
+                    playhead,
+                    provenance: self.provenance(),
+                }),
+            );
+        } else {
+            let after = snapshot_track(&project.timeline.tracks[track]);
+            self.push_change(
+                project,
+                Change::Track(TrackChange {
+                    sequence,
+                    track,
+                    start_frame: 0,
+                    before,
+                    after,
+                    annotations_before: before_annotations,
+                    annotations_after,
+                    desc: batch.desc,
+                    playhead,
+                    provenance: self.provenance(),
+                }),
+            );
+        }
         project.bump_revision();
         Ok(())
     }
