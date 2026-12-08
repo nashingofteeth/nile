@@ -113,6 +113,19 @@ fn an_extreme_rate_is_refused_by_the_planner() {
     );
     assert_eq!(snap(Some(&fps), Seconds::new(9, 2)), None);
 
+    // `snap` runs on the candidates/total path *after* `frame_aligned`
+    // passes. A frame count times a large denominator must refuse (`None`),
+    // never overflow `i64`: the product is taken in `i128`, and the reduced
+    // frame that no longer fits is a typed refusal.
+    let huge = Seconds::new(6_000_000_000_000_000_001, 3);
+    let snapped = std::panic::catch_unwind(|| snap(Some(&huge), Seconds::from_integer(6)));
+    assert!(snapped.is_ok(), "snap overflowed on an extreme rate");
+    assert_eq!(
+        snapped.unwrap(),
+        None,
+        "an unrepresentable grid position is refused"
+    );
+
     // [clip 0..3][transition 3..6][clip 6..9]: the 4.5 s midpoint is the
     // candidate that used to come back snapped to 4.5 s even though its grid
     // position is unrepresentable. The chunked path must be refused whole.

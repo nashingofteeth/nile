@@ -77,6 +77,13 @@ fn odd_projects() {
 
     s.write("bad.json", "{ not json");
     s.insist("show a corrupt project", "bad.json", &["show"]);
+    // Empty input reaches serde's EOF path, not the malformed-JSON path; it
+    // must still exit 1 cleanly rather than panic.
+    s.write("zero.json", "");
+    let out = s.run_on("zero.json", &["show"]);
+    let text = merged(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(!text.contains("panicked"), "{text}");
     s.write("old.json", r#"{"version": 3}"#);
     s.insist("show an old-version project", "old.json", &["show"]);
     s.insist("show a missing project", "nope.json", &["show"]);
