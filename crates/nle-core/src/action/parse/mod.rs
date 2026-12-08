@@ -1,5 +1,7 @@
-//! The `:cmd` grammar: flags, defaults and the action parser. It is the same
-//! grammar the CLI uses — `to_action` calls this, not a second parser.
+//! The `:cmd` grammar: flags, defaults and the action parser for the TUI's
+//! `:` line. The CLI has its own hand-written mapping (`to_action` in
+//! `nle-cli`), not this parser; the two are kept flag-for-flag by the parity
+//! tests.
 
 use super::{Action, Edge};
 
