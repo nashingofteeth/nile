@@ -1,13 +1,34 @@
 use std::io::BufReader;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nle_core::edit::EditError;
 use nle_core::{Outcome as ActionOutcome, Project, frame_of, secs_f64};
 use nle_protocol::{Client, ClientError, Outcome as WireOutcome};
 
-type RpcClient = Client<BufReader<UnixStream>, UnixStream>;
+pub(crate) type RpcClient = Client<BufReader<UnixStream>, UnixStream>;
+
+/// How long one request/response may wait for the server. A server that
+/// accepts a connection but then stalls (SIGSTOP, a wedged handler) must not
+/// block the TUI or a CLI command forever.
+pub(crate) const CLIENT_READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Wrap a connected socket in a blocking client with a bounded read timeout.
+///
+/// `nle-protocol` deliberately owns no timeouts: the process that owns the
+/// socket sets one on the read half *before* the reader can buffer a frame.
+/// A timeout arrives as [`ClientError::Io`] with `TimedOut`/`WouldBlock`; the
+/// stream may now be mid-frame, so the caller must drop the connection rather
+/// than retry it.
+pub(crate) fn client_from_stream(
+    stream: UnixStream,
+    timeout: Duration,
+) -> std::io::Result<RpcClient> {
+    let reader = stream.try_clone()?;
+    reader.set_read_timeout(Some(timeout))?;
+    Ok(Client::new(BufReader::new(reader), stream))
+}
 
 pub(super) struct RemoteSession {
     pub(super) client: RpcClient,
@@ -60,8 +81,7 @@ impl RemoteSession {
             }
             Err(e) => return Err(e),
         };
-        let reader = stream.try_clone()?;
-        let mut client = Client::new(BufReader::new(reader), stream);
+        let mut client = client_from_stream(stream, CLIENT_READ_TIMEOUT)?;
         let hello = client.hello().map_err(client_io)?;
         let project = client.show().map_err(client_io)?;
         Ok(Some(Self {
@@ -95,6 +115,8 @@ impl RemoteSession {
     }
 }
 
+/// A read timeout is `ClientError::Io`, so it falls through as fatal: the
+/// stream may be mid-frame, and retrying would desync every later reply.
 fn fatal(error: &ClientError) -> bool {
     !matches!(
         error,
@@ -119,4 +141,107 @@ pub(super) fn remote_action_outcome(
         changed: outcome.changed,
         playhead: outcome.playhead.map(|at| frame_of(fps, secs_f64(&at))),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use std::os::unix::net::UnixListener;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    /// A listener that accepts one connection, signals it, then holds it open
+    /// without ever replying: a server that is stalled after `accept`.
+    fn stalled_pair(
+        timeout: Duration,
+    ) -> (RpcClient, std::thread::JoinHandle<()>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("stalled.sock");
+        let listener = UnixListener::bind(&path).expect("bind");
+        let (accepted, accepted_rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            accepted.send(()).expect("signal accept");
+            // Drain requests and never reply; return once the client drops.
+            let mut buf = [0u8; 1024];
+            loop {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+        });
+        let stream = UnixStream::connect(&path).expect("connect");
+        accepted_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("accepted");
+        let client = client_from_stream(stream, timeout).expect("wrap the socket");
+        (client, server, dir)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stalled_server_times_out_the_client() {
+        let (mut client, server, _dir) = stalled_pair(Duration::from_millis(100));
+        let started = Instant::now();
+        let error = client
+            .hello()
+            .expect_err("a server that accepts but never replies must time out");
+        assert!(
+            matches!(
+                &error,
+                ClientError::Io(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                    )
+            ),
+            "{error}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "the timeout must fire promptly, took {:?}",
+            started.elapsed()
+        );
+        drop(client);
+        server.join().expect("server thread");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_timed_out_connection_is_marked_failed_not_retried() {
+        let (client, server, _dir) = stalled_pair(Duration::from_millis(100));
+        let mut remote = RemoteSession {
+            client,
+            project: Project::new(),
+            revision: 0,
+            depth: 0,
+            last_poll: Instant::now(),
+            failed: None,
+            save_error: None,
+        };
+        let first = remote
+            .call(|client| client.hello())
+            .expect_err("the silent server times out");
+        assert!(matches!(first, ClientError::Io(_)), "{first}");
+        assert!(
+            remote.failed.is_some(),
+            "a read timeout desyncs the stream, so the session must be failed"
+        );
+
+        // The next call refuses without touching the dead connection.
+        let reason = remote.failed.clone().expect("failure recorded");
+        let started = Instant::now();
+        let again = remote
+            .call(|client| client.hello())
+            .expect_err("a failed session stays failed");
+        assert!(again.to_string().contains(&reason), "{again}");
+        assert!(
+            started.elapsed() < Duration::from_millis(50),
+            "a failed session must refuse without another read"
+        );
+        drop(remote);
+        server.join().expect("server thread");
+    }
 }
