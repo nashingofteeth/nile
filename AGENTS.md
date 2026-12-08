@@ -130,7 +130,7 @@ user to say so.
   notice. Seed the sync's ids from the base batch (`next_id_after`).
 - **Speed.** `Clip.speed` is a rational rate; timeline duration = source /
   speed. Cross only via `source_time`/`offset_of_source` (`source_at`/
-  `timeline_offset_of`). A speed change ripples and proxies any non-1× clip;
+  `timeline_offset_of`, checked `source_span`/`checked_source_span`); a speed change ripples and proxies any non-1× clip;
   CLI/TUI take a **percentage** (100 = normal), the model the rate (`@2×`).
 - **Transitions.** Trimming beside or through a blend moves the blend, never a
   gap; a retime scales each side's span, not its rate; a blend is opaque,
@@ -151,7 +151,8 @@ user to say so.
   with a trailing gap. `view.json` keys source marks by asset id;
   `remember_pool` restores the selected asset, preview clock and timeline.
 - **One quantizer per axis.** Draw from the same function the playhead/cut
-  indicator uses (`marker_col`), or drawn edges drift from real cuts.
+  indicator uses (`Viewport::col` with the active viewport; `marker_col` is
+  its unzoomed fit wrapper), or drawn edges drift from real cuts.
 
 ## Monitor and export
 
