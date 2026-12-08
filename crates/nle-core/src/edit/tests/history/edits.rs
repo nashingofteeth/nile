@@ -74,6 +74,81 @@ fn clamp_notes_are_collected_for_preview() {
 }
 
 #[test]
+fn a_clamp_repair_on_another_track_is_recorded() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    let ti = p.timeline.add_track(TrackKind::Video);
+    // A hand-edited neighbour reading past EOF. `validate` accepts it (it does
+    // not compare bounds to the asset duration), so only `clamp_project`
+    // repairs it — on a track this batch does not touch.
+    p.timeline.tracks[ti].segments = vec![Segment::Clip(Clip {
+        id: 50,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(99),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let mut h = History::default();
+    // A valid edit on track 0; `trim_out` addresses the first video track.
+    let batch = trim_out(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let repaired_out = |p: &Project| match &p.timeline.tracks[ti].segments[0] {
+        Segment::Clip(c) => c.asset_out,
+        other => panic!("expected the neighbour clip, got {other:?}"),
+    };
+    assert_eq!(
+        repaired_out(&p),
+        Seconds::from_integer(10),
+        "the neighbour is clamped to its media"
+    );
+
+    h.undo(&mut p).unwrap();
+    assert_eq!(
+        repaired_out(&p),
+        Seconds::from_integer(99),
+        "undo restores the neighbour's pre-edit bounds too"
+    );
+    assert_eq!(
+        clip_by_id(&p, 1).asset_out,
+        Seconds::from_integer(3),
+        "track 0 is restored as well"
+    );
+    h.redo(&mut p).unwrap();
+    assert_eq!(repaired_out(&p), Seconds::from_integer(10));
+}
+
+#[test]
+fn a_one_track_edit_does_not_snapshot_the_other_tracks() {
+    // Multi-track project, but this batch needs no clamp repair off its own
+    // track, so history records the cheap `Change::Track`. Prove it: mutate
+    // the untouched track outside the stack, then undo. A whole-list
+    // `Change::Tracks` would refuse on exact equality; the single-track
+    // snapshot must still succeed.
+    let mut p = two_track_fixture(); // video clip #1 on track 0, audio #10 on 1
+    let mut h = History::default();
+    let batch = trim_out(&p, 1.0).unwrap(); // valid edit on track 0 only
+    h.apply(&mut p, batch, 0).unwrap();
+
+    p.timeline.tracks[1].segments.push(Segment::Gap(Gap {
+        duration: Seconds::from_integer(1),
+    }));
+    h.undo(&mut p).unwrap();
+    assert_eq!(
+        clip_by_id(&p, 1).asset_out,
+        Seconds::from_integer(3),
+        "the edited track is restored"
+    );
+    assert!(
+        matches!(
+            p.timeline.tracks[1].segments.last(),
+            Some(Segment::Gap(g)) if g.duration == Seconds::from_integer(1)
+        ),
+        "undo left the out-of-band change on the other track alone"
+    );
+}
+
+#[test]
 fn media_groups_are_undoable() {
     let mut p = fixture();
     let mut h = History::default();

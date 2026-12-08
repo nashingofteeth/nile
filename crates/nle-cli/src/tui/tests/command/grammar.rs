@@ -1,7 +1,9 @@
 use super::*;
 
-// The `:cmd` grammar is the CLI's, flag for flag, with --at defaulting
-// to the playhead — one parser, three front-ends.
+// The `:cmd` grammar answers to the same flags as the CLI, with --at
+// defaulting to the playhead. `action::parse` is the TUI `:` line's parser;
+// the CLI's `to_action` is a separate hand-written mapping, and the parity
+// tests keep the two flag for flag.
 #[test]
 fn the_command_line_runs_catalog_actions() {
     let mut app = App::new(asset_project(), temp_project_path("cmd-grammar"));

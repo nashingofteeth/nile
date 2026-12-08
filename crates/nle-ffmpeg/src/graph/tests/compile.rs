@@ -64,6 +64,31 @@ fn compiles_clips_gap_and_concat() {
 }
 
 #[test]
+fn the_classic_single_track_graph_is_pinned() {
+    // The simple case is promised byte-identical output (AGENTS.md and the
+    // module docs). Substring checks cannot notice a changed separator or
+    // order, so pin the whole graph; a deliberate change updates this one
+    // string.
+    let plan = compile_export(&project_with_two_clips()).unwrap();
+    assert_eq!(
+        plan.graph,
+        concat!(
+            "[0:v]trim=start=0:duration=10,setpts=PTS-STARTPTS,scale=1920:1080,",
+            "setsar=1,fps=30/1,format=yuv420p[v0];\n",
+            "[0:a]atrim=start=0:duration=10,asetpts=PTS-STARTPTS,",
+            "aformat=sample_rates=48000:channel_layouts=stereo[a0];\n",
+            "color=c=black:s=1920x1080:r=30/1:d=2,format=yuv420p[v1];\n",
+            "anullsrc=r=48000:cl=stereo,atrim=duration=2,asetpts=PTS-STARTPTS[a1];\n",
+            "[1:v]trim=start=2:duration=3,setpts=PTS-STARTPTS,scale=1920:1080,",
+            "setsar=1,fps=30/1,format=yuv420p[v2];\n",
+            "anullsrc=r=48000:cl=stereo,atrim=duration=3,asetpts=PTS-STARTPTS[a2];\n",
+            "[v0][v1][v2]concat=n=3:v=1:a=0[vout];\n",
+            "[a0][a1][a2]concat=n=3:v=0:a=1[aout]\n",
+        )
+    );
+}
+
+#[test]
 fn speed_clip_retimes_the_graph() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(24));

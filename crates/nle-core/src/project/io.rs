@@ -63,8 +63,17 @@ impl Project {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
+        // A `NamedTempFile` is 0600, so a plain rename would silently narrow an
+        // existing project's mode (a user's 0644 becomes 0600). Carry the
+        // target's mode across the atomic replace; a brand-new file keeps the
+        // temp's private 0600. On Windows `Permissions` has only the read-only
+        // bit, so this copies that flag and nothing else.
+        let existing = fs::metadata(path).ok().map(|m| m.permissions());
         let tmp = NamedTempFile::new_in(dir)?;
         tmp.as_file().write_all(json.as_bytes())?;
+        if let Some(permissions) = existing {
+            fs::set_permissions(tmp.path(), permissions)?;
+        }
         tmp.persist(path).map_err(|e| e.error)?;
         Ok(())
     }

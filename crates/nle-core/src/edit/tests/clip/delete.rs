@@ -355,6 +355,119 @@ fn transitioned_pair() -> Project {
     p
 }
 
+/// `[C1 0..3][T1][C2 0..3][T2][C3 0..3]` with 1 s blends, so C2 is trimmed
+/// on both sides: `[C1 0..2][T1 1s][C2 1..2][T2 1s][C3 1..3]`, 7 s long.
+fn transitioned_trio() -> Project {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id, in_, out| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(in_),
+            asset_out: Seconds::from_integer(out),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![clip(1, 0, 3), clip(2, 0, 3), clip(3, 0, 3)];
+    let mut h = History::default();
+    let first = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, first, 0).unwrap();
+    let second = add_transition(
+        &p,
+        0,
+        5.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, second, 0).unwrap();
+    p
+}
+
+#[test]
+fn deleting_a_clip_between_two_transitions_restores_both_handles() {
+    // dd: both neighbours get their trimmed source edges back and the target's
+    // visible span becomes a gap, so the timeline length is preserved.
+    let mut p = transitioned_trio();
+    // C2 now holds the source head T2 borrowed, so its visible span is 1 s.
+    assert_eq!(clip_by_id(&p, 2).duration(), Seconds::from_integer(1));
+    assert_eq!(p.timeline.end(), Seconds::from_integer(7));
+    let mut h = History::default();
+    let batch = delete_clip_by_id_on(&p, 0, 2).unwrap();
+    assert!(
+        batch.desc.contains("removed 2 adjacent transitions"),
+        "{}",
+        batch.desc
+    );
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 3, "{segs:?}");
+    assert!(matches!(
+        &segs[0],
+        Segment::Clip(c) if c.id == 1
+            && c.asset_in == Seconds::from_integer(0)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+    assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(1)));
+    assert!(matches!(
+        &segs[2],
+        Segment::Clip(c) if c.id == 3
+            && c.asset_in == Seconds::from_integer(0)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(7),
+        "dd leaves the target's span as a gap"
+    );
+    h.undo(&mut p).unwrap();
+    assert_eq!(
+        p.timeline.video_track().unwrap().segments.len(),
+        5,
+        "one undo restores both blends and C2"
+    );
+
+    // D: both handles restored, C2's visible span rippled out.
+    let mut p = transitioned_trio();
+    let mut h = History::default();
+    let batch = delete_ripple_on(&p, 0, 3.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "{segs:?}");
+    assert!(matches!(
+        &segs[0],
+        Segment::Clip(c) if c.id == 1
+            && c.asset_in == Seconds::from_integer(0)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+    assert!(matches!(
+        &segs[1],
+        Segment::Clip(c) if c.id == 3
+            && c.asset_in == Seconds::from_integer(0)
+            && c.asset_out == Seconds::from_integer(3)
+    ));
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(6),
+        "D shrinks the timeline by C2's visible span"
+    );
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.timeline.end(), Seconds::from_integer(7));
+}
+
 #[test]
 fn deleting_a_clip_beside_a_transition_removes_the_blend_and_restores_the_other_side() {
     let mut p = transitioned_pair(); // [C1 0..2][T][C2 3..5]

@@ -63,6 +63,33 @@ fn saving_through_a_symlink_updates_the_real_file() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn saving_preserves_an_existing_projects_mode() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    let p = sample_project();
+    // `init` creates 0600; a user who widened the file expects it to stay
+    // wide across an atomic replace (the temp file is 0600).
+    p.save(&path).unwrap();
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600,
+        "a new project keeps the temp file's private mode"
+    );
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    p.save(&path).unwrap();
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o644,
+        "the rename reset a 0644 project to the temp file's 0600"
+    );
+    assert_eq!(Project::load(&path).unwrap(), p);
+}
+
 #[test]
 fn the_project_file_is_byte_stable() {
     // Probe tags were a HashMap: its per-process iteration order made

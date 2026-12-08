@@ -571,6 +571,38 @@ fn deleting_a_transition_fuses_the_span_into_the_gaps() {
     );
 }
 
+/// A hostile rate beside a blend must return the typed `TooLong`, not panic
+/// or wrap when the side's source span overflows the exact rational.
+#[test]
+fn a_hostile_rate_beside_a_blend_returns_too_long() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    // 2^62: `4/30 s × rate` has a numerator above `i64::MAX` once reduced.
+    let rate = Seconds::from_integer(i64::MAX / 2 + 1);
+    let clip = |id, in_, out, speed| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(in_),
+            asset_out: Seconds::from_integer(out),
+            speed,
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1, 0, 3, Seconds::from_integer(1)),
+        // Its timeline span (~0.22 s) still leaves a frame after the blend.
+        clip(2, 0, 1_000_000_000_000_000_000, rate),
+    ];
+    // 4 frames at 30 fps = 2/15 s; the right side's head is 2/15 × 2^62.
+    let err =
+        add_transition(&p, 0, 3.0, TransitionKind::Dissolve, Seconds::new(4, 30)).unwrap_err();
+    assert!(matches!(err, EditError::TooLong(_)), "{err:?}");
+}
+
 /// A straddled transition that would shrink to under a frame is dropped
 /// whole (like a clip stump) rather than left as a sliver the export
 /// can't render.
