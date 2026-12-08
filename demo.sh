@@ -347,7 +347,7 @@ if output_has "at 2.5 s" "$N" --project checks/agent.json show; then
 else
   echo "  ✗ playhead not stored"; exit 1
 fi
-if [ -f checks/.nile/agent/clipboard.json ]; then
+if [ -f checks/.nile/project-agent.json/clipboard.json ]; then
   echo "  ✓ shared register written (nile yank → nile paste)"
 else
   echo "  ✗ no register sidecar"; exit 1
