@@ -114,6 +114,9 @@ pub enum ProjectError {
     /// No sequence with that id.
     #[error("sequence #{0} not found")]
     SequenceNotFound(u32),
+    /// A sequence name cannot be empty.
+    #[error("a sequence name cannot be empty")]
+    EmptySequenceName,
     /// Only a `Derived` sequence can be regenerated from a source.
     #[error("sequence #{0} is not derived — only a derived sequence can be regenerated")]
     SequenceNotDerived(u32),

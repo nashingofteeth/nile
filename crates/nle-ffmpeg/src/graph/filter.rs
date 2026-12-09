@@ -14,15 +14,31 @@ use nle_core::{AudioSettings, Fit, Project, Seconds, format_seconds};
 /// `Contain` pads (transparent on an upper layer, so it does not occlude the
 /// tracks below); `Cover` scales up and centre-crops.
 pub(super) fn fit_chain(w: u32, h: u32, fit: Fit, transparent: bool) -> String {
+    fit_chain_flags(w, h, fit, transparent, None)
+}
+
+/// [`fit_chain`] with an explicit swscale `flags` (`lanczos` for a keyed
+/// crop's supersampled window). The ordinary export path keeps `None` so its
+/// pixels stay byte-identical.
+pub(super) fn fit_chain_flags(
+    w: u32,
+    h: u32,
+    fit: Fit,
+    transparent: bool,
+    flags: Option<&str>,
+) -> String {
+    let flags = flags
+        .map(|value| format!(":flags={value}"))
+        .unwrap_or_default();
     match fit {
-        Fit::Stretch => format!("scale={w}:{h}"),
+        Fit::Stretch => format!("scale={w}:{h}{flags}"),
         Fit::Contain => format!(
-            "scale={w}:{h}:force_original_aspect_ratio=decrease,\
+            "scale={w}:{h}{flags}:force_original_aspect_ratio=decrease,\
              pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={}",
             if transparent { "black@0.0" } else { "black" }
         ),
         Fit::Cover => {
-            format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}")
+            format!("scale={w}:{h}{flags}:force_original_aspect_ratio=increase,crop={w}:{h}")
         }
     }
 }

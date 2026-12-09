@@ -73,11 +73,13 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   window and maps that **window** directly onto the output with the sequence
   fit (`fit_chain`: the same `scale`/`pad`/`crop` every ordinary clip gets);
   it is never placed back on the source canvas, which a `cover` fit would
-  centre-crop and turn an off-centre pan into black. `Stretch` stays the plain
-  `scale`; `contain` pads the window (transparent on an overlay) and `cover`
-  centre-crops it. The renderer runs `fps` before `crop`, so expression frame
+  centre-crop and turn an off-centre pan into black. The source is scaled to
+  2× before the crop and the window is downscaled with lanczos, so a slow move
+  has half-source-pixel steps; `subject-in-frame` still judges the authored
+  source window. `Stretch` stays the plain `scale`; `contain` pads the window
+  (transparent on an overlay) and `cover` centre-crops it. The renderer runs `fps` before `crop`, so expression frame
   `n` is the project frame lattice; every pass uses the same expression and
   constant frame offset. Authored keys land on the action frame grid, so a cut does not add
   or drop a boundary frame. Proxy hashes serialize the clip, so origin and
-  key list are part of the cache key (`RENDER_VERSION` 8→9 moved for this
+  key list are part of the cache key (`RENDER_VERSION` 10→11 moved for this
   graph change).

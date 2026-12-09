@@ -30,11 +30,12 @@ pub fn composite_proxy_with(
         return Err(ProxyError::NoSettings);
     }
     let tracks = slice_tracks(project, start, end);
-    let hash = span_hash(project, &tracks, w, h);
     let duration = secs_f64(&(end - start));
+    let (pw, ph) = super::render::proxy_canvas((w, h), secs_f64(&project.timeline.end()));
+    let hash = span_hash(project, &tracks, pw, ph);
     let mut p = project.clone();
     p.timeline.tracks = tracks;
-    render_cached(&p, hash, duration, progress, project_path)
+    render_cached(&p, hash, duration, (pw, ph), progress, project_path)
 }
 
 /// Every unmuted track's segments covering `[start, end)`, trimmed at the edges
