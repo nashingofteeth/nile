@@ -39,6 +39,9 @@ cargo fmt --all --check                      # formatting is enforced
 # Pure sidecar helpers; no OpenCV/model install needed.
 if command -v python3 >/dev/null; then
   python3 -m unittest discover -s python/ml -p 'test_*.py'
+  if [ -d scripts/tests ]; then
+    python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+  fi
 else
   echo "python3 not installed — skipping sidecar unit tests" >&2
 fi

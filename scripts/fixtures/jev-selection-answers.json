@@ -1,0 +1,11 @@
+{
+  "open_0": {"choice": "dangling"},
+  "end_0": {"choice": "trails"},
+  "open_1": {"choice": "complete"},
+  "end_1": {"choice": "on_step"},
+  "open_2": {"choice": "complete"},
+  "end_2": {"choice": "on_step"},
+  "dup_0_1": {"choice": "different"},
+  "dup_0_2": {"choice": "different"},
+  "dup_1_2": {"choice": "same"}
+}
