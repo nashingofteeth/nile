@@ -31,7 +31,7 @@ nile transcribe --asset <pooled video asset> --audio <file>
 
 There is one audio file per run. A split mic (`--audio-group`) is deliberately
 a follow-up; concatenating parts in exact PCM/offset order is cheap to add
-later but the Berry run is single-part. The Python sidecar supports `--ranges`,
+later but the single-part runs are. The Python sidecar supports `--ranges`,
 but `nile transcribe` does not expose it yet.
 
 ## Flow

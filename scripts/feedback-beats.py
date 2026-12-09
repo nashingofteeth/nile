@@ -8,7 +8,7 @@ hides beat-level agreement: a plan can agree on every important beat and still
 lose time to different cut instants. This reports the beats directly.
 
 Usage:
-    scripts/feedback-beats.py --show ~/261014_Carnation --clip clip_02 \
+    scripts/feedback-beats.py --show "$SHOW" --clip clip_02 \
         --plan plan.json
 
 `--plan` is the JSON from `clipgen plan` or `scripts/clip-parity.py

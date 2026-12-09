@@ -75,13 +75,13 @@ fs.writeFileSync(
 
 ## `clip-speaker-map.json`
 
-Recorded from the verified Carnation `clip_01` run: nile's `clipgen speakers`
+Recorded from a verified show run: nile's `clipgen speakers`
 map/confidence after confirming the same sampled rows with clipgen's
 `speakerSideMap`. The key is the media basename, clip, extraction rate, stride
 and the diarization SHA-256:
 
 ```sh
-shasum -a 256 ~/261014_Carnation/.clipgen/diarization.jsonl
+shasum -a 256 "$SHOW/.clipgen/diarization.jsonl"
 ```
 
 Regenerate by running `scripts/clip-speaker-media.py` with explicit

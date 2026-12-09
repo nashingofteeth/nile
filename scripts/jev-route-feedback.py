@@ -6,7 +6,7 @@ are brittle; this asks Jev one concrete choice per note (the note sits inline in
 its question) and writes a routed report the feedback/directives step can use.
 
     OPENCODE_API_KEY=... scripts/jev-route-feedback.py \
-        --show ~/261014_Carnation --out routed.json
+        --show "$SHOW" --out routed.json
 
 `--answers FILE` replays a fixture for tests.
 """

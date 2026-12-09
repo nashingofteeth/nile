@@ -28,9 +28,12 @@ Current architecture:
   audio.
 - Intents live in `.nile/<project-id>/intents/`; approval policy in
   `.nile/<project-id>/approval.json`; approve/skip stay human/local and out of MCP.
-- The real-show material is `~/261014_Carnation` (46 min, 8 cams,
+- Real-show validation used a 46 min, 8-cam shoot (project supplied at run time,
   `.clipgen` manifest/transcript/selection). Course ingest is ISO/group based;
   the `.drp` switcher edit is optional.
+
+Named shows below are historical validation case studies; every project path
+is supplied at run time and no default points at a sample.
 
 Port status:
 

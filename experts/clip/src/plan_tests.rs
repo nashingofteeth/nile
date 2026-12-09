@@ -724,7 +724,7 @@ fn a_plan_with_no_source_sequence_creates_one_and_adds_a_track() {
 
 #[test]
 fn a_pooled_asset_on_an_empty_sequence_is_refused_before_planning() {
-    // The Carnation failure: media is pooled, but the active sequence has
+    // The pooled-media failure: media is pooled, but the active sequence has
     // no base clip and no explicit fps. Its rate is `None`, so a derive
     // inherits `None` and the export dies with "add a clip first".
     let project = project_with_pool_only();

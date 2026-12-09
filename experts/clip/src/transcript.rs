@@ -176,7 +176,7 @@ pub fn snap_start(lines: &[Line], t: Seconds) -> Seconds {
 ///
 /// A model end often lands a frame or two past the sentence boundary. Falling
 /// into the next line would then swallow that whole line (a 15 s moment became
-/// 54 s on the Berry run), so a boundary within half a second is preferred.
+/// 54 s on one run), so a boundary within half a second is preferred.
 pub fn snap_end(lines: &[Line], t: Seconds) -> Seconds {
     let overshoot = Seconds::new(1, 2);
     if let Some(line) = lines

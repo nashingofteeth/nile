@@ -7,14 +7,14 @@ visual verdict, contact sheet and (when a face model is selected) the face
 note. Needs the shoot media, nile, ffmpeg and the course binary; the face
 check also needs OpenCV and an ONNX model.
 
-    COURSE_MEDIA=~/261130_Berry_Table_Arrangement scripts/course-real-media.py
+    COURSE_MEDIA=$SHOW COURSE_QA_DIR=$QA scripts/course-real-media.py
     COURSE_FACE_MODEL=~/clip-generator/sidecars/models/face_detection_yunet_2023mar.onnx \
     COURSE_PYTHON=/tmp/cv-venv/bin/python scripts/course-real-media.py
 
 Environment:
-  COURSE_MEDIA       shoot directory (default ~/261130_Berry_Table_Arrangement)
-  COURSE_SHOOT       group prefix (default Berry)
-  COURSE_QA_DIR      project/cache directory (default ~/.cache/nile/qa/berry)
+  COURSE_MEDIA       shoot directory (required)
+  COURSE_SHOOT       group prefix (default: the media directory name)
+  COURSE_QA_DIR      project/cache directory (required)
   COURSE_ITEM        outline item to sample (default skills.template)
   COURSE_WINDOW      sampling window start in seconds (default 50)
   COURSE_PYTHON      CV interpreter (default python3)
@@ -249,11 +249,13 @@ def main() -> None:
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
-    media = Path(
-        os.environ.get("COURSE_MEDIA", "~/261130_Berry_Table_Arrangement")
-    ).expanduser()
-    shoot = os.environ.get("COURSE_SHOOT", "Berry")
-    qa = Path(os.environ.get("COURSE_QA_DIR", "~/.cache/nile/qa/berry")).expanduser()
+    media_env = os.environ.get("COURSE_MEDIA")
+    qa_env = os.environ.get("COURSE_QA_DIR")
+    if not media_env or not qa_env:
+        skip("set COURSE_MEDIA and COURSE_QA_DIR for this project", args.allow_skip)
+    media = Path(media_env).expanduser()
+    shoot = os.environ.get("COURSE_SHOOT") or media.name
+    qa = Path(qa_env).expanduser()
     item_id = os.environ.get("COURSE_ITEM", "skills.template")
     start = float(os.environ.get("COURSE_WINDOW", "50"))
     face_cam = os.environ.get("COURSE_FACE_CAM", "1")

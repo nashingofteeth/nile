@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional clip selection/candidate parity on the Carnation show.
+"""Optional clip selection/candidate parity for a show project.
 
 Builds a nile project from one shoot directory, seeds the reference
 transcript, converts clipgen's reference `selection.json` to the Rust
@@ -13,17 +13,18 @@ matching the source ranges) are asserted: the Rust planner is the deterministic
 first slice (alternate by asset id), while the reference uses clipgen's visual
 judge.
 
-    CLIP_MEDIA=~/261014_Carnation scripts/clip-parity.py
-    CLIP_QA_DIR=/tmp/carnation-parity scripts/clip-parity.py --rebuild
+    CLIP_MEDIA=$SHOW CLIP_QA_DIR=$QA CLIP_REQUIRED_CLIP=clip_01 \
+      scripts/clip-parity.py
+    CLIP_QA_DIR=$QA scripts/clip-parity.py --rebuild
 
 Environment:
-  CLIP_MEDIA      show directory (default ~/261014_Carnation)
-  CLIP_QA_DIR     QA project/cache directory (default ~/.cache/nile/qa/carnation-parity)
-  CLIP_SHOOT      group prefix (default Carnation)
+  CLIP_MEDIA      show directory (required)
+  CLIP_QA_DIR     QA project/cache directory (required)
+  CLIP_SHOOT      group prefix (default: the media directory name)
   CLIP_PROGRAM    programme mp4 (default the show's top-level `*.mp4`)
   CLIP_TRANSCRIPT transcript JSONL (default <media>/.clipgen/transcript.jsonl)
   CLIP_SELECTION  reference selection (default <media>/.clipgen/selection.json)
-  CLIP_REQUIRED_CLIP  clip id the reference selection must contain (default clip_01)
+  CLIP_REQUIRED_CLIP  clip id the reference selection must contain (required)
   CLIP_MANIFEST   clip expert manifest (default experts/clip/expert.json)
   CLIP_FPS        frame rate for the snap tolerance (default 24)
   NILE_BIN        nile binary (default target/debug/nile; overrides used as-is)
@@ -382,8 +383,8 @@ def compare(plan: dict, meta: dict, program_name: str, fps: float) -> list[str]:
     plan_cams = [span["cam"] for span in planned]
     notes.append(f"reference cams {reference_cams}")
     notes.append(f"plan cams {plan_cams}")
-    # Camera order, independent of where the cuts land: Berry alternates
-    # cameras every beat, so a small timing offset can dominate camera-time
+    # Camera order, independent of where the cuts land: a show that alternates
+    # cameras every beat lets a small timing offset dominate camera-time
     # match even when the editorial camera sequence is identical.
     def lcs(left: list[int], right: list[int]) -> int:
         row = [0] * (len(right) + 1)
@@ -710,10 +711,17 @@ def main() -> None:
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
-    media = Path(os.environ.get("CLIP_MEDIA", "~/261014_Carnation")).expanduser()
-    qa = Path(os.environ.get("CLIP_QA_DIR", "~/.cache/nile/qa/carnation-parity")).expanduser()
-    shoot = os.environ.get("CLIP_SHOOT", "Carnation")
-    required_clip = os.environ.get("CLIP_REQUIRED_CLIP", "clip_01")
+    media_env = os.environ.get("CLIP_MEDIA")
+    qa_env = os.environ.get("CLIP_QA_DIR")
+    required_clip = os.environ.get("CLIP_REQUIRED_CLIP")
+    if not media_env or not qa_env or not required_clip:
+        skip(
+            "set CLIP_MEDIA, CLIP_QA_DIR and CLIP_REQUIRED_CLIP for this project",
+            args.allow_skip,
+        )
+    media = Path(media_env).expanduser()
+    qa = Path(qa_env).expanduser()
+    shoot = os.environ.get("CLIP_SHOOT") or media.name
     try:
         fps = float(os.environ.get("CLIP_FPS", "24"))
     except ValueError:

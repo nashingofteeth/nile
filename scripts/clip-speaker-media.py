@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional speaker/mar real-media check on the Carnation show.
+"""Optional speaker/mar real-media check on a show project.
 
 Exercises the whole speaker path on the reference's already-extracted clip
 frames: convert each camera's JPGs to PPM with a `nile frames`-shaped
@@ -12,11 +12,10 @@ the port on real footage.
 
     scripts/clip-speaker-media.py
     scripts/clip-speaker-media.py --no-build
-    CLIP_MEDIA=~/261130_Berry_Table_Arrangement CLIP_CLIP=clip_01 \
-      scripts/clip-speaker-media.py --allow-skip
+    CLIP_MEDIA=$SHOW CLIP_CLIP=clip_01 scripts/clip-speaker-media.py --allow-skip
 
 Environment:
-  CLIP_MEDIA           show directory (default ~/261014_Carnation)
+  CLIP_MEDIA           show directory (required)
   CLIP_CLIP            reference clip id (default clip_01)
   CLIP_FPS             reference extraction rate (default 4)
   CLIP_STRIDE          keep every Nth frame per camera (default 4)
@@ -134,7 +133,12 @@ def main() -> None:
         fail("CLIP_FPS/CLIP_STRIDE expect positive values")
     face_cam = os.environ.get("CLIP_FACE_CAM", "1")
     hands = os.environ.get("CLIP_HANDS", "2,3")
-    media, _ = input_path("CLIP_MEDIA", "~/261014_Carnation", "dir", args.allow_skip, "show media")
+    media_raw = os.environ.get("CLIP_MEDIA")
+    if not media_raw:
+        skip("set CLIP_MEDIA to the show directory", args.allow_skip)
+    media = Path(media_raw).expanduser()
+    if not media.is_dir():
+        skip(f"show media not found: {media}", args.allow_skip)
     frames, _ = input_path(
         "CLIP_FRAMES", media / ".clipgen" / "frames" / clip, "dir", args.allow_skip, "clip frames"
     )
@@ -324,8 +328,7 @@ def main() -> None:
                 (
                     entry
                     for entry in cases
-                    if entry.get("media") == media.name
-                    and entry.get("clip") == clip
+                    if entry.get("clip") == clip
                     and entry.get("fps") == fps
                     and entry.get("stride") == stride
                     and entry.get("turns_sha256") == turns_hash

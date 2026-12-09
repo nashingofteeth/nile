@@ -224,7 +224,7 @@ picker only when no selection exists or `--no-selection` is passed.
   the same `--frames`, so a clip-local sample gives clip-local seats.
   `--speaker-pin SPK=SIDE` (repeatable) pins a side; off-screen/unknown
   speakers and low confidence keep the centre or motion fallback.
-  `scripts/clip-speaker-media.py` runs the whole path on the Carnation clip
+  `scripts/clip-speaker-media.py` runs the whole path on a real show clip
   frames (sidecar `mar` -> `clipgen speakers`/`subjects`) and asserts the
   same-window map against a checked-in fixture recorded from the verified
   reference run (keyed by media, clip, fps, stride and the diarization hash);
@@ -262,7 +262,7 @@ picker only when no selection exists or `--no-selection` is passed.
   windows, never the envelope between them. `--selection PATH` reads a non-default
   selection; `--no-selection` forces the deterministic picker, whose
   `--max-gap`/`--max-span`/`--padding` flags say "fallback only".
-- `scripts/clip-parity.py` builds a Carnation project (programme clip, CAM
+- `scripts/clip-parity.py` builds the show project (programme clip, CAM
   groups and a PRG group so the programme is an eligible angle), seeds the
   reference transcript, converts clipgen's `selection.json` to the Rust
   selection schema, runs `clipgen plan --selection … --angles`, and asserts
@@ -483,6 +483,10 @@ beats nile scores 8/11 and 6/13 against the approved edit, while the
 independent edit scores 2/11 and 4/13. A single reference is therefore one
 editorial choice, not ground truth; the 66%/46% figures are recorded as the
 measured single-reference ceiling, and parity with one cut is not claimed.
+
+Show names in the measurements below are case studies used to validate the
+tool; no script or expert default points at them. Project paths are supplied
+per run (`CLIP_MEDIA`, `COURSE_MEDIA`, `CLIP_QA_DIR`, ...).
 
 The long-overhead split (`--overhead-split`), the material-view camera pass
 (`--material-view`) and the motion crop target (`--crop-target motion`) are
@@ -975,7 +979,7 @@ lifecycle.
   differently) and delivery `unclearTeach` is excluded because it comes from
   the separate verdicts pass.
 - `scripts/course-real-media.py` is the optional end-to-end visual check on a
-  real shoot directory (default `~/261130_Berry_Table_Arrangement`): it builds
+  real shoot directory (`COURSE_MEDIA`, required): it builds
   or reuses a nile project with `<shoot>/CAM n` groups, runs `course
   inventory`, extracts one item window through `nile frames`, and asserts a
   `live` verdict, a contact sheet and frames. With `COURSE_FACE_MODEL` (and an
