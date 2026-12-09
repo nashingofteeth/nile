@@ -145,6 +145,9 @@ fn spawn_args(
         Output::KittyPane => {
             args.push("--force-window=no".to_string());
             args.push("--vo=kitty".to_string());
+            // A full-pane frame escaped as base64 saturates the pane's PTY and
+            // tanks playback. Rex's Ghostty core supports shared-memory images.
+            args.push("--vo-kitty-use-shm=yes".to_string());
             // nile drives every command over IPC. Terminal input would make
             // mpv enable mouse reporting, and the pane's tty echoes each
             // report as escape text over the image.
@@ -777,6 +780,10 @@ fn kitty_pane_args_use_kitty_and_no_window() {
     assert!(
         args.iter().any(|arg| arg == "--input-terminal=no"),
         "a pane must not enable mouse reporting: {args:?}"
+    );
+    assert!(
+        args.iter().any(|arg| arg == "--vo-kitty-use-shm=yes"),
+        "a pane must share image memory, not escape every frame: {args:?}"
     );
     assert!(
         args.iter()

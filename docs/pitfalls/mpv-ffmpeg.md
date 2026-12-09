@@ -123,11 +123,13 @@ TUI; without the flag the monitor is a separate window. It requires macOS and
 `REX_BLOCK`. nile still owns the IPC socket, the reader thread and every
 playback command; Rex only supplies the terminal.
 
-- The pane's mpv must use `--force-window=no --vo=kitty --input-terminal=no`;
-  the windowed spawn keeps `--force-window=yes` and must never get `--vo=kitty`
-  (it would draw into ratatui). `--input-terminal=no` matters: mpv otherwise
-  enables mouse reporting, and the pane's tty echoes each report as escape
-  text over the image.
+- The pane's mpv must use `--force-window=no --vo=kitty --vo-kitty-use-shm=yes
+  --input-terminal=no`; the windowed spawn keeps `--force-window=yes` and must
+  never get `--vo=kitty` (it would draw into ratatui). `--vo-kitty-use-shm=yes`
+  keeps a full-pane frame out of the PTY (Rex's Ghostty core supports
+  shared-memory images); without it playback drops to a crawl.
+  `--input-terminal=no` matters too: mpv otherwise enables mouse reporting,
+  and the pane's tty echoes each report as escape text over the image.
 - A fresh Rex split reports its PTY as 80x24 with no pixel size, so mpv falls
   back to a 320x240 image in the corner. Before splitting, `rex::pane_pixels`
   asks the anchor for its columns/rows and cell pixels, then passes
