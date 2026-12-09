@@ -1,0 +1,6 @@
+{
+  "note_0": {
+    "choice": "camera_angle",
+    "probabilities": {"camera_angle": 0.9, "crop_framing": 0.05, "words_or_other": 0.05}
+  }
+}
