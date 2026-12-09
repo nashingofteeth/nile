@@ -39,6 +39,14 @@ pub fn parse_time(input: &str) -> Result<Seconds, TimeError> {
     if input.starts_with('-') {
         return Err(TimeError::Invalid(input.to_string()));
     }
+    // A bare exact rational (`67531/50`) is a time too: selection/plan
+    // payloads use it, and a user copying one into `--at/--out/--dur` should
+    // not have to convert it to a decimal first.
+    if !input.contains(':')
+        && let Some(value) = parse_rate(input)
+    {
+        return Ok(value);
+    }
     let parts: Vec<&str> = input.split(':').collect();
     if parts.len() > 3 {
         return Err(TimeError::TooManyParts);
@@ -527,6 +535,14 @@ mod tests {
     fn decimal_seconds() {
         assert_eq!(parse_time("12.5").unwrap(), Seconds::new(25, 2));
         assert_eq!(parse_time(".5").unwrap(), Seconds::new(1, 2));
+    }
+
+    #[test]
+    fn a_bare_rational_is_a_time() {
+        assert_eq!(
+            parse_time("5025333333/1000000").unwrap(),
+            Seconds::new(5025333333, 1_000_000)
+        );
     }
 
     #[test]

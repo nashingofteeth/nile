@@ -80,6 +80,12 @@ pub fn audit_file(
         path: plan_path.to_path_buf(),
         detail: error.to_string(),
     })?;
+    // `clipgen plan` prints `{portrait,landscape}`; audit the primary plan
+    // rather than forcing the caller to extract it first.
+    let value = match value.get("portrait") {
+        Some(portrait) if value.get("schema").is_none() => portrait.clone(),
+        _ => value,
+    };
     let schema = value.get("schema").and_then(serde_json::Value::as_str);
     if schema != Some(crate::plan::PLAN_SCHEMA) {
         return Err(Error::Invalid(format!(

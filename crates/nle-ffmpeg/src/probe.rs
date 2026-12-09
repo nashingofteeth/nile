@@ -147,6 +147,47 @@ fn parse_packet_keyframes(bytes: &[u8]) -> Vec<f64> {
         .collect()
 }
 
+/// The largest gap between consecutive video packet timestamps. A rendered
+/// CFR file should stay near `1/fps`; a larger gap means a broken concat or
+/// a missing span. `None` when the probe cannot answer.
+pub fn max_pts_gap(path: &Path) -> Option<f64> {
+    if !path.is_file() {
+        return None;
+    }
+    let out = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "packet=pts_time",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg("--")
+        .arg(local_path_arg_os(path))
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let mut times: Vec<f64> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(finite_time)
+        .collect();
+    if times.len() < 2 {
+        return Some(0.0);
+    }
+    times.sort_by(f64::total_cmp);
+    Some(
+        times
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .fold(0.0, f64::max),
+    )
+}
+
 /// Parse ffprobe's keyframe-only frame timestamps (one per line).
 fn parse_frame_keyframes(bytes: &[u8]) -> Vec<f64> {
     String::from_utf8_lossy(bytes)

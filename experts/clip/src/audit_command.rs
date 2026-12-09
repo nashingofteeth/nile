@@ -21,6 +21,7 @@ pub(crate) fn run(command: &AuditCommand) -> Result<(), Box<dyn std::error::Erro
         None => None,
     };
     let plan: serde_json::Value = serde_json::from_slice(&std::fs::read(&command.plan)?)?;
+    let plan = plan.get("portrait").cloned().unwrap_or(plan);
     let cuts: Vec<f64> = plan
         .get("actions")
         .and_then(serde_json::Value::as_array)

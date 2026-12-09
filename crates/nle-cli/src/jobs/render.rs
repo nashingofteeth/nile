@@ -108,14 +108,40 @@ pub(crate) fn run_export_job(
         Ok(plan) => (spec.encoder, Ok(plan)),
         Err(e) => (spec.encoder, Err(e)),
     };
-    if let Err(e) = result {
+    let plan = match result {
+        Ok(plan) => plan,
+        Err(e) => {
+            let _ = std::fs::remove_file(&temp);
+            return match e {
+                nle_ffmpeg::graph::ExportError::Ffmpeg(FfmpegError::Cancelled) => {
+                    Err(JobRunError::Cancelled)
+                }
+                other => Err(JobRunError::Failed(other.to_string())),
+            };
+        }
+    };
+    // A broken concat can report the planned frame count yet carry a PTS gap
+    // (the Kumquat 9:16 keyed crop). Refuse the output rather than publish a
+    // file the report describes as valid.
+    if let Some(actual) = nle_ffmpeg::frame_count(&temp)
+        && actual != plan.frames
+    {
         let _ = std::fs::remove_file(&temp);
-        return match e {
-            nle_ffmpeg::graph::ExportError::Ffmpeg(FfmpegError::Cancelled) => {
-                Err(JobRunError::Cancelled)
-            }
-            other => Err(JobRunError::Failed(other.to_string())),
-        };
+        return Err(JobRunError::Failed(format!(
+            "render produced {actual} frames, planned {}",
+            plan.frames
+        )));
+    }
+    let frame = secs_f64(&plan.fps);
+    if frame > 0.0
+        && let Some(gap) = nle_ffmpeg::max_pts_gap(&temp)
+        && gap > (1.5 / frame)
+    {
+        let _ = std::fs::remove_file(&temp);
+        return Err(JobRunError::Failed(format!(
+            "render has a {gap:.3} s PTS gap (limit {:.3} s)",
+            1.5 / frame
+        )));
     }
     // Cancellation may have been requested between the child's exit and the
     // publish: still honour it, and never publish a file after a cancel.

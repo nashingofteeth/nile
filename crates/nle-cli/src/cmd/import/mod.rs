@@ -68,9 +68,6 @@ pub(crate) fn cmd_import(
     if group.is_some() && !errors.is_empty() {
         bail!("cannot form a media group: {}", errors.join("; "));
     }
-    if group.is_some() && files.len() < 2 {
-        bail!("--group needs at least two files");
-    }
     let imported_paths: Vec<PathBuf> = fresh.iter().map(|(p, _)| p.clone()).collect();
     // One undo entry for the whole command: `nile undo` peels the batch.
     let (ids, group_id) = if let Some(name) = group {

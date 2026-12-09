@@ -60,3 +60,28 @@ fn a_speed_changed_keyed_zoom_keeps_the_timeline_rate_across_a_cut() {
         "the fast keyed head: {head:?}"
     );
 }
+
+/// A keyed zoom on a clip with a non-zero source in-point must not leave a
+/// PTS gap before the next cut (the Kumquat 9:16 composite failure).
+#[test]
+fn a_keyed_zoom_off_a_source_in_point_has_no_pts_gap() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "2", "--out", "3"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--x", "0", "--y", "0", "--w", "100", "--h", "100",
+    ]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "0.5", "--x", "25", "--y", "25", "--w", "50",
+        "--h", "50",
+    ]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+    s.export("keyed-offset.mp4");
+    assert_eq!(s.frame_count("keyed-offset.mp4"), 60);
+    assert!(
+        s.max_pts_gap("keyed-offset.mp4") <= 1.0 / 30.0 + 0.001,
+        "PTS gap: {}",
+        s.max_pts_gap("keyed-offset.mp4")
+    );
+}

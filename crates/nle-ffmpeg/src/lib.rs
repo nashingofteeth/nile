@@ -24,7 +24,7 @@ pub use paths::{local_path_arg, local_path_arg_os};
 // Media types live in core; re-exported here for callers that treat
 // this crate as the media facade.
 pub use nle_core::media::{RawFormat, RawProbe, RawStream};
-pub use probe::{ProbeError, frame_count, keyframes, probe};
+pub use probe::{ProbeError, frame_count, keyframes, max_pts_gap, probe};
 pub use sampling::{
     AudioSample, AudioSpec, FrameMode, FrameSample, FrameSpec, SampleCache, SampleError,
 };

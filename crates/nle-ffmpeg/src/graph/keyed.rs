@@ -291,7 +291,7 @@ pub(super) fn keyed_crop_video(
         let xexpr = move_expr(px0, px1, span, offset, fps, cap_x, "n", pass.ease);
         let yexpr = move_expr(py0, py1, span, offset, fps, cap_y, "n", pass.ease);
         let q = if n == 1 {
-            label.to_string()
+            format!("{label}_c")
         } else {
             format!("{label}_q{i}")
         };
@@ -302,16 +302,18 @@ pub(super) fn keyed_crop_video(
         // never place it back on the source canvas (a `cover` sequence then
         // centre-crops that canvas and turns an off-centre pan to black).
         //
-        // A one-frame pass keeps its authored PTS: resetting 15 one-frame
-        // passes to zero makes `concat` treat their identical start times as
-        // one frame (a keyed zoom exported 16 frames instead of 30). The
-        // first pass still resets, so a cut's right half starts at zero;
-        // sparse passes keep the reset too.
-        let one_frame = Seconds::new(*fps.denom(), *fps.numer());
-        let reset = if i == 0 || pass.render_end - pass.render_start > one_frame {
-            "setpts=PTS-STARTPTS,"
+        // Every pass starts at its clip-local position. Resetting a one-frame
+        // pass to zero made `concat` treat identical start times as one frame
+        // (a keyed zoom exported 16 frames instead of 30), while keeping the
+        // source PTS opened a gap on any clip whose source-start was not zero
+        // (the Kumquat 9:16 composite). A relative offset keeps both honest.
+        let reset = if pass.render_start == Seconds::from_integer(0) {
+            "setpts=PTS-STARTPTS,".to_string()
         } else {
-            ""
+            format!(
+                "setpts=PTS-STARTPTS+{}/TB,",
+                format_seconds(&pass.render_start)
+            )
         };
         graph.push_str(&format!(
             "{source}trim=start={}:end={},{reset}fps={fps_s},\
@@ -325,9 +327,14 @@ pub(super) fn keyed_crop_video(
     }
     if n > 1 {
         graph.push_str(&format!(
-            "{}concat=n={n}:v=1:a=0[{label}];\n",
+            "{}concat=n={n}:v=1:a=0[{label}_c];\n",
             q_labels.concat()
         ));
     }
+    // The passes carry clip-local PTS, but `concat` adds each segment's
+    // duration on top; renumber the joined stream to the project frame
+    // lattice. That removes both the source-start gap and the out-of-order
+    // timestamps a cut could leave, without dropping one-frame passes.
+    graph.push_str(&format!("[{label}_c]setpts=N/({fps_s}*TB)[{label}];\n"));
     Ok(graph)
 }

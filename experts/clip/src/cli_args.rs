@@ -268,12 +268,7 @@ pub(crate) struct Common {
     #[arg(long, value_name = "FILE")]
     pub(crate) per_cam: Option<PathBuf>,
     /// Work cameras for the variety backstop, as C1,C2
-    #[arg(
-        long,
-        default_value = "2,3",
-        value_name = "C1,C2",
-        requires = "per_cam"
-    )]
+    #[arg(long, default_value = "2,3", value_name = "C1,C2")]
     pub(crate) work_cams: String,
     /// Cameras the angle judge may name, as C1,C2,... (default: every CAM group)
     #[arg(long, value_name = "C1,C2,...", requires = "angles")]

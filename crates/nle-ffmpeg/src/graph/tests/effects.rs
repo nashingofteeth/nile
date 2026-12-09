@@ -103,7 +103,8 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
         "the window is the output, not a canvas layer: {graph}"
     );
     assert!(
-        graph.contains(&format!("concat=n={}:v=1:a=0[v0]", passes.len())),
+        graph.contains(&format!("concat=n={}:v=1:a=0[v0_c]", passes.len()))
+            && graph.contains("[v0_c]setpts=N/(30/1*TB)[v0]"),
         "{graph}"
     );
     assert!(
@@ -713,7 +714,8 @@ fn a_keyed_size_change_matrix_keeps_one_pass_plan_per_fit_and_aspect() {
                 "{sw}x{sh} {fit:?}: {graph}"
             );
             assert!(
-                graph.contains(&format!("concat=n={}:v=1:a=0[v0]", passes.len())),
+                graph.contains(&format!("concat=n={}:v=1:a=0[v0_c]", passes.len()))
+                    && graph.contains("[v0_c]setpts=N/(30/1*TB)[v0]"),
                 "{sw}x{sh} {fit:?}: {graph}"
             );
             // The first pass is the authored 50x100 head at 2x: half the
@@ -786,7 +788,8 @@ fn a_speed_changed_keyed_window_keeps_the_dense_plan_across_a_cut() {
         "{graph}"
     );
     assert!(
-        graph.contains(&format!("concat=n={}:v=1:a=0[v0]", passes.len())),
+        graph.contains(&format!("concat=n={}:v=1:a=0[v0_c]", passes.len()))
+            && graph.contains("[v0_c]setpts=N/(30/1*TB)[v0]"),
         "{graph}"
     );
 }

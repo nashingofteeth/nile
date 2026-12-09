@@ -42,6 +42,7 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
     const NON_ACTION: &[(&str, &str)] = &[
         ("default", "set/show the project default"),
         ("init", "build a project from scratch"),
+        ("project", "project-file migration"),
         ("import", "probe and write the media pool"),
         ("add", "probe + import + Paste in one process step"),
         ("show", "read-only timeline print"),
