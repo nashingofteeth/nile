@@ -2,7 +2,7 @@
 //! payload allows.
 
 use crate::time::{format_seconds, secs_f64};
-use crate::timeline::{CropPass, Effect, crop_passes, crop_passes_at};
+use crate::timeline::{Effect, crop_passes, crop_passes_at};
 
 use super::run::{RunId, clip_start, run_window, runs};
 use super::{CheckOutcome, Ctx, failed, passed};
