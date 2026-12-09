@@ -10,7 +10,7 @@
 use nle_core::Seconds;
 use nle_core::format_seconds;
 use nle_core::project::Fit;
-use nle_core::timeline::{Clip, Ease, Effect, crop_passes, window_size_pixels};
+use nle_core::timeline::{Clip, Ease, Effect, crop_passes_at, window_size_pixels};
 
 use super::CompileError;
 use super::filter::{fit_chain_flags, video_setpts};
@@ -240,7 +240,7 @@ pub(super) fn keyed_crop_video(
     // The pass plan is nle-core's: the CV checks sample the same ranges and
     // windows, so a head ramp or size step cannot drift between render and
     // verification.
-    let passes = crop_passes(effect, duration);
+    let passes = crop_passes_at(effect, duration, fps);
     if passes.is_empty() {
         return Err(CompileError::KeyedCropEffects);
     }
@@ -301,8 +301,19 @@ pub(super) fn keyed_crop_video(
         // The cropped window *is* the output picture: scale/pad it directly,
         // never place it back on the source canvas (a `cover` sequence then
         // centre-crops that canvas and turns an off-centre pan to black).
+        //
+        // A one-frame pass keeps its authored PTS: resetting 15 one-frame
+        // passes to zero makes `concat` treat their identical start times as
+        // one frame (a keyed zoom exported 16 frames instead of 30). Sparse
+        // passes keep the reset so a cut still starts at zero.
+        let one_frame = Seconds::new(*fps.denom(), *fps.numer());
+        let reset = if pass.render_end - pass.render_start > one_frame {
+            "setpts=PTS-STARTPTS,"
+        } else {
+            ""
+        };
         graph.push_str(&format!(
-            "{source}trim=start={}:end={},setpts=PTS-STARTPTS,fps={fps_s},\
+            "{source}trim=start={}:end={},{reset}fps={fps_s},\
              format=yuva420p,crop={pw}:{ph}:{xexpr}:{yexpr},\
              {},setsar=1,format={fmt}[{q}];\n",
             format_seconds(&pass.render_start),

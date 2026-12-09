@@ -7,7 +7,7 @@ use crate::project::Fit;
 use crate::report::FrameLocation;
 use crate::time::format_seconds;
 use crate::timeline::{
-    CropWindow, Effect, clamp_crop_window, crop_passes, window_size_pixels, window_start_pixels,
+    CropWindow, Effect, clamp_crop_window, crop_passes_at, window_size_pixels, window_start_pixels,
 };
 
 use super::run::clip_start;
@@ -230,7 +230,7 @@ pub(super) fn check_subject_in_frame(
                 None,
             ),
             Some(crop) => {
-                let passes = crop_passes(crop, clip.duration());
+                let passes = crop_passes_at(crop, clip.duration(), ctx.report.fps);
                 match passes.iter().rev().find(|pass| pass.render_start <= at) {
                     Some(pass) => {
                         let window = clamp_crop_window(pass.window_at(at));
