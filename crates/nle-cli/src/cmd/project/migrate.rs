@@ -143,7 +143,6 @@ fn write_atomic(path: &Path, value: &Value) -> Result<()> {
 mod tests {
     use super::*;
     use nle_core::annotation::{Anchor, ClipPoint};
-    use nle_core::edit::History;
     use nle_core::timeline::{Clip, Segment};
     use nle_core::{Actor, AnnotationKind, Provenance, Seconds};
     use serde_json::json;

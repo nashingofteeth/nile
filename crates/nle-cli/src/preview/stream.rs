@@ -100,6 +100,7 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
         preset: "ultrafast".into(),
         bitrate: "8M".into(),
         audio: AudioCodec::Aac,
+        gain_db: None,
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let failure = Arc::new(std::sync::Mutex::new(None));
