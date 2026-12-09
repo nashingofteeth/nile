@@ -62,6 +62,20 @@ cargo build --release --no-default-features
 If `nile` is not found after installing, `cargo install` put it in
 `$CARGO_HOME/bin` (default `~/.cargo/bin`); add that directory to `PATH`.
 
+## Fast local iteration
+
+For quick edits that skip the full gate and CI, use the local fast lane:
+
+```sh
+scripts/fast.sh --init
+cd .worktrees/fast
+scripts/fast.sh "wip: tighter Jev threshold"
+```
+
+It builds a release binary, installs `nile`/`nle`, and commits on a local-only
+`fast` branch. Nothing is pushed until `scripts/harden.sh` merges the batch and
+the full gate/CI pass. Details: [docs/fast-lane.md](docs/fast-lane.md).
+
 ## Quick start
 
 ```sh

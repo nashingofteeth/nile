@@ -43,7 +43,7 @@ else
   echo "python3 not installed — skipping sidecar unit tests" >&2
 fi
 if command -v shellcheck >/dev/null; then    # CI always has it
-  shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/refuse-live-session scripts/version-check.sh demo.sh
+  shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/fast.sh scripts/harden.sh scripts/refuse-live-session scripts/version-check.sh demo.sh .githooks/pre-push
 else
   echo "shellcheck not installed — skipping (CI runs it)" >&2
 fi
