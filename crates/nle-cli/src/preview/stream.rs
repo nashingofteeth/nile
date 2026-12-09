@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nle_core::time::secs_f64;
 use nle_core::{Project, Seconds, VideoSettings};
@@ -120,9 +120,11 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
             }
         }
     });
-    // Let ffmpeg open its listener before mpv connects. The local process is
-    // already starting; this is the one unavoidable startup handshake.
-    thread::sleep(Duration::from_millis(200));
+    // Let ffmpeg open its listener before mpv connects. A fixed sleep loses
+    // the race on a cold, effect-heavy window; probe the port until ffmpeg
+    // owns it, and surface an early export failure instead of handing mpv a
+    // URL that will fail with "loading failed".
+    wait_for_listener(port, &failure)?;
     Ok(StreamJob {
         url: format!("tcp://127.0.0.1:{port}"),
         start,
@@ -132,6 +134,34 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
     })
 }
 
+/// Wait until the worker's ffmpeg is listening on `port`. A second bind fails
+/// with `AddrInUse` exactly when ffmpeg holds the port; probing never consumes
+/// the one client connection `listen=1` accepts.
+fn wait_for_listener(
+    port: u16,
+    failure: &std::sync::Mutex<Option<String>>,
+) -> Result<(), PreviewError> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Ok(slot) = failure.lock()
+            && let Some(reason) = slot.as_ref()
+        {
+            return Err(PreviewError::Stream(reason.clone()));
+        }
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(probe) => drop(probe),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => return Ok(()),
+            Err(_) => {}
+        }
+        if Instant::now() >= deadline {
+            return Err(PreviewError::Stream(
+                "the preview stream did not open its loopback listener within 5 s".into(),
+            ));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +169,18 @@ mod tests {
     use nle_core::{VideoSettings, media::RawProbe};
     use std::io::Read;
     use std::net::TcpStream;
+
+    #[test]
+    fn wait_for_listener_sees_an_owned_port_without_consuming_it() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let failure = std::sync::Mutex::new(None);
+        wait_for_listener(port, &failure).unwrap();
+        // The probe must leave the listener's one pending connection for mpv.
+        let client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let (_server, _) = listener.accept().unwrap();
+        drop(client);
+    }
 
     #[test]
     fn a_started_stream_accepts_and_emits_mpegts() {
