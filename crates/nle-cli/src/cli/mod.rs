@@ -613,6 +613,13 @@ pub(crate) enum Cmd {
         #[arg(long = "external-task", value_name = "NAME")]
         external_task: Vec<String>,
     },
+    /// Internal: relay mpv's kitty images through temp files (Rex pane monitor)
+    #[command(hide = true)]
+    KittyRelay {
+        /// Command to run behind the relay
+        #[arg(last = true, required = true, num_args = 1.., allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
     /// Detect the cuts in a rendered file and rebuild an editable timeline
     DetectEdits {
         /// The rendered/edited video to analyze

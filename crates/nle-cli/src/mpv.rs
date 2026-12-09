@@ -112,6 +112,20 @@ fn mpv_command(args: Vec<String>) -> Vec<String> {
     command
 }
 
+/// Run mpv behind the kitty temp-file relay. Rex's sandbox rejects SHM images
+/// and Ghostty's inline replacement crawls; the relay decodes each direct
+/// image and hands the terminal a temp file it reads and unlinks.
+fn relay_command(mut inner: Vec<String>) -> Vec<String> {
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("nile"));
+    let mut command = vec![
+        exe.to_string_lossy().into_owned(),
+        "kitty-relay".to_string(),
+        "--".to_string(),
+    ];
+    command.append(&mut inner);
+    command
+}
+
 /// Pin the kitty image to the pane's pixel box. Without these mpv falls back
 /// to a 320x240 image when the split's PTY still reports 80x24.
 fn kitty_size_args(width: u32, height: u32) -> Vec<String> {
@@ -270,7 +284,7 @@ impl MpvPlayer {
         if let Some((width, height)) = pane_pixels {
             args.extend(kitty_size_args(width, height));
         }
-        let command = mpv_command(args);
+        let command = relay_command(mpv_command(args));
         let pane = rex::split_above(anchor, cwd, &command).map_err(|e| {
             let _ = std::fs::remove_file(&socket_path);
             match e {
@@ -795,6 +809,23 @@ fn kitty_pane_args_use_kitty_and_no_window() {
             .any(|arg| arg == "--input-ipc-server=/tmp/nle-mpv-42.sock"),
         "{args:?}"
     );
+}
+
+#[test]
+fn the_pane_command_runs_mpv_behind_the_relay() {
+    let socket = PathBuf::from("/tmp/nle-mpv-42.sock");
+    let inner = mpv_command(spawn_args(
+        &socket,
+        "nile",
+        "nile — preview",
+        Output::KittyPane,
+    ));
+    let command = relay_command(inner);
+    assert!(!command[0].is_empty());
+    assert_eq!(command[1], "kitty-relay");
+    assert_eq!(command[2], "--");
+    assert_eq!(command[3], "mpv");
+    assert!(command.iter().any(|arg| arg == "--vo=kitty"), "{command:?}");
 }
 
 #[test]

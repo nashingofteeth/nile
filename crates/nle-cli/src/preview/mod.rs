@@ -19,6 +19,7 @@ use thiserror::Error;
 mod audio;
 mod black;
 mod composite;
+pub(crate) mod kitty_relay;
 pub(crate) mod stream;
 mod windows;
 

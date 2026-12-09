@@ -149,6 +149,13 @@ fn main() -> Result<()> {
         }
         return analysis::run_analyzer(external_task).map_err(Into::into);
     }
+    // The pane monitor's relay is a child of the TUI and has no project.
+    if let Cmd::KittyRelay { command } = &cli.command {
+        if cli.project.is_some() {
+            anyhow::bail!("kitty-relay is an internal child command; --project is not used");
+        }
+        return preview::kitty_relay::run(command).map_err(Into::into);
+    }
     let project = match cli.project.clone() {
         Some(project) => project,
         None => cmd::project::resolve_default_project(&cwd)?,
