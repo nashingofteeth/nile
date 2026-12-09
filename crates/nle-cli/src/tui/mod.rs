@@ -40,7 +40,7 @@ mod run;
 mod state;
 mod view_state;
 
-pub use run::{dump, run};
+pub(crate) use run::{dump, lock_live_tui, run};
 
 pub(crate) use helpers::{
     clamp_fx_sel, clip_by_id, clip_ending_at, fx_clip, fx_state, fx_state_mut, is_fx, is_history,

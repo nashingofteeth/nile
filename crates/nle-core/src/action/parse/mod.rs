@@ -61,6 +61,7 @@ pub const BOOL_FLAGS: &[&str] = &[
     "json",
     "list",
     "maps",
+    "monitor-pane",
     "no-gaps",
     "no-hold-size",
     "range",

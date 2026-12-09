@@ -7,6 +7,8 @@
 mod log;
 #[cfg(feature = "tui")]
 mod mpv;
+#[cfg(feature = "tui")]
+mod rex;
 // The extend-mode preview helpers are TUI-only; without that feature they're
 // compiled but unused, so allow the dead code rather than gate each one.
 #[cfg_attr(not(feature = "tui"), allow(dead_code))]
@@ -157,10 +159,13 @@ fn main() -> Result<()> {
     match &cli.command {
         #[cfg(feature = "tui")]
         Cmd::Edit {
+            monitor_pane,
             dump,
             dump_size,
             dump_keys,
-        } => return cmd_edit(&project, *dump, dump_size, dump_keys),
+        } => {
+            return cmd_edit(&project, *dump, dump_size, dump_keys, *monitor_pane);
+        }
         Cmd::Edl { track, sequence } => return cmd_edl(&project, *track, *sequence),
         Cmd::Serve { stdio } => return serve::cmd_serve(&project, *stdio),
         Cmd::Mcp => return mcp::cmd_mcp(&project),

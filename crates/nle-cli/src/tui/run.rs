@@ -227,7 +227,7 @@ pub(crate) fn enable_live_monitor(app: &mut App) {
 /// A live local TUI is a writer, so it owns the same session lock as
 /// `nile serve`; an attached TUI is already serialized by its server. Split
 /// from `run` so the decision is testable without a terminal.
-fn lock_live_tui(session: &Session) -> anyhow::Result<Option<SessionLock>> {
+pub(crate) fn lock_live_tui(session: &Session) -> anyhow::Result<Option<SessionLock>> {
     lock_for_tui(session.path(), session.is_remote())
 }
 
@@ -241,10 +241,11 @@ pub(super) fn lock_for_tui(
     SessionLock::acquire(project_path, Owner::Tui).map(Some)
 }
 
-pub fn run<P: Mpv>(session: Session, player: P) -> anyhow::Result<()> {
-    // Take the lock before touching the terminal: a refused second TUI leaves
-    // the caller's terminal and terminal mode untouched.
-    let _lock = lock_live_tui(&session)?;
+pub(crate) fn run<P: Mpv>(
+    session: Session,
+    player: P,
+    _lock: Option<SessionLock>,
+) -> anyhow::Result<()> {
     let mut terminal = ratatui::init(); // raw mode + alternate screen + panic hook
     let mut app = App::with_session(session);
     // Open where `nile seek` (or the last session) left the playhead.

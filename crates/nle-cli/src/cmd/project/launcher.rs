@@ -7,6 +7,7 @@ pub(crate) fn cmd_edit(
     dump: bool,
     dump_size: &str,
     dump_keys: &str,
+    monitor_pane: bool,
 ) -> Result<()> {
     // `--dump`: render once and print the state + grid, no monitor needed —
     // the diagnostic path (a rendering or placement question needs no mpv).
@@ -52,14 +53,22 @@ pub(crate) fn cmd_edit(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| project_path.display().to_string())
     );
-    let player = mpv::MpvPlayer::spawn(
-        &format!("nile monitor — {}", project_path.display()),
-        &media_title,
-    )?;
+    // Take the session lock before opening the pane: a refused second TUI
+    // must not flash a monitor pane it is about to abandon.
+    let lock = tui::lock_live_tui(&session)?;
+    let title = format!("nile monitor — {}", project_path.display());
+    let mode = crate::rex::resolve(monitor_pane).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    let player = match mode {
+        crate::rex::MonitorMode::Window => mpv::MpvPlayer::spawn(&title, &media_title)?,
+        crate::rex::MonitorMode::RexPane { anchor } => {
+            let cwd = std::env::current_dir().context("current directory")?;
+            mpv::MpvPlayer::spawn_in_rex_pane(&anchor, &title, &media_title, &cwd)?
+        }
+    };
     player.observe()?;
     // The TUI builds the monitor's EDL off-thread (proxy renders can be
     // seconds), so it appears immediately with progress instead of hanging
     // here before the terminal is initialized.
-    tui::run(session, player)?;
+    tui::run(session, player, lock)?;
     Ok(())
 }

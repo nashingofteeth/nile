@@ -16,6 +16,9 @@ use std::time::Duration;
 use serde::Deserialize;
 use thiserror::Error;
 
+#[cfg(feature = "tui")]
+use crate::rex;
+
 #[derive(Debug, Error)]
 pub enum MpvError {
     #[error("could not start mpv: {0}")]
@@ -24,6 +27,10 @@ pub enum MpvError {
     SocketTimeout(PathBuf),
     #[error("no temp directory short enough for mpv's IPC socket (sun_path limit): {0}")]
     SocketPath(PathBuf),
+    #[error("{0}")]
+    PaneUnavailable(String),
+    #[error("{0}")]
+    PaneStart(String),
     #[error("mpv IPC failed: {0}")]
     Ipc(String),
 }
@@ -90,8 +97,20 @@ fn socket_path(pid: u32) -> Result<PathBuf, MpvError> {
 /// nile states its own `--hwdec=auto-safe`: the default is software decode,
 /// and a user who had hardware decode would silently lose it. `auto-safe`
 /// only picks drivers mpv considers safe and falls back to software.
-fn spawn_args(socket_path: &Path, window_title: &str, media_title: &str) -> Vec<String> {
-    vec![
+/// Where mpv draws: its own window, or the current terminal via kitty graphics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Output {
+    Window,
+    KittyPane,
+}
+
+fn spawn_args(
+    socket_path: &Path,
+    window_title: &str,
+    media_title: &str,
+    output: Output,
+) -> Vec<String> {
+    let mut args = vec![
         "--no-config".to_string(),
         "--hwdec=auto-safe".to_string(),
         "--no-terminal".to_string(),
@@ -103,21 +122,72 @@ fn spawn_args(socket_path: &Path, window_title: &str, media_title: &str) -> Vec<
         // framedrop then SKIPS video frames to resync. Holding the
         // last frame reads far better than losing frames.
         "--framedrop=no".to_string(),
-        "--force-window=yes".to_string(),
-        format!("--input-ipc-server={}", socket_path.display()),
-        format!("--title={window_title}"),
-        format!("--force-media-title={media_title}"),
-    ]
+    ];
+    match output {
+        Output::Window => args.push("--force-window=yes".to_string()),
+        Output::KittyPane => {
+            args.push("--force-window=no".to_string());
+            args.push("--vo=kitty".to_string());
+        }
+    }
+    args.push(format!("--input-ipc-server={}", socket_path.display()));
+    args.push(format!("--title={window_title}"));
+    args.push(format!("--force-media-title={media_title}"));
+    args
+}
+
+/// How the monitor process is owned.
+enum Launch {
+    /// A separate mpv window; nile is its parent.
+    Window(Child),
+    /// An mpv running inside a Rex pane; the `rex split --wait` client is our
+    /// child, mpv is not.
+    Pane(rex::RexPane),
 }
 
 /// A running mpv instance acting as the preview monitor.
 pub struct MpvPlayer {
-    child: Child,
+    launch: Launch,
     socket_path: PathBuf,
     writer: Mutex<UnixStream>,
     state: Arc<Mutex<PlaybackState>>,
     pending_audio: Arc<Mutex<Option<PathBuf>>>,
     reader: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Tear down a launch that never reached its IPC socket.
+fn cleanup_failed(mut launch: Launch, socket_path: &Path, why: &str) -> MpvError {
+    let _ = std::fs::remove_file(socket_path);
+    match &mut launch {
+        Launch::Window(child) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            MpvError::SocketTimeout(socket_path.to_path_buf())
+        }
+        Launch::Pane(pane) => {
+            let tail = rex::screen_tail(&pane.block_id, 20).or_else(|| {
+                pane.stderr.lock().ok().map(|stderr| {
+                    stderr
+                        .lines()
+                        .rev()
+                        .take(20)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+            });
+            rex::close(&pane.block_id);
+            let _ = pane.client.kill();
+            let _ = pane.client.wait();
+            let detail = match tail {
+                Some(tail) if !tail.is_empty() => format!("{why}; pane output:\n{tail}"),
+                _ => why.to_string(),
+            };
+            MpvError::PaneStart(detail)
+        }
+    }
 }
 
 impl MpvPlayer {
@@ -129,51 +199,78 @@ impl MpvPlayer {
     pub fn spawn(window_title: &str, media_title: &str) -> Result<Self, MpvError> {
         let socket_path = socket_path(std::process::id())?;
         let _ = std::fs::remove_file(&socket_path); // stale socket from a crash
-
-        let mut child = Command::new("mpv")
-            .args(spawn_args(&socket_path, window_title, media_title))
+        let child = Command::new("mpv")
+            .args(spawn_args(
+                &socket_path,
+                window_title,
+                media_title,
+                Output::Window,
+            ))
             .spawn()?;
+        Self::connect(socket_path, Launch::Window(child), Duration::from_secs(3))
+    }
 
-        // The socket appears shortly after spawn.
-        for _ in 0..100 {
+    /// Spawn mpv inside a Rex pane above the TUI, with kitty-graphics output.
+    #[cfg(feature = "tui")]
+    pub fn spawn_in_rex_pane(
+        anchor: &str,
+        window_title: &str,
+        media_title: &str,
+        cwd: &Path,
+    ) -> Result<Self, MpvError> {
+        let socket_path = socket_path(std::process::id())?;
+        let _ = std::fs::remove_file(&socket_path);
+        let args = spawn_args(&socket_path, window_title, media_title, Output::KittyPane);
+        let pane = rex::split_above(anchor, cwd, &args).map_err(|e| {
+            let _ = std::fs::remove_file(&socket_path);
+            match e {
+                rex::RexError::Unsupported | rex::RexError::NoAnchor | rex::RexError::NotFound => {
+                    MpvError::PaneUnavailable(e.to_string())
+                }
+                other => MpvError::PaneStart(other.to_string()),
+            }
+        })?;
+        Self::connect(socket_path, Launch::Pane(pane), Duration::from_secs(10))
+    }
+
+    fn connect(
+        socket_path: PathBuf,
+        mut launch: Launch,
+        timeout: Duration,
+    ) -> Result<Self, MpvError> {
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
             if socket_path.exists() {
                 break;
             }
+            let exited = match &mut launch {
+                Launch::Window(child) => child.try_wait().ok().flatten(),
+                Launch::Pane(pane) => pane.client.try_wait().ok().flatten(),
+            };
+            if exited.is_some() {
+                return Err(cleanup_failed(
+                    launch,
+                    &socket_path,
+                    "monitor exited before its socket appeared",
+                ));
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(cleanup_failed(launch, &socket_path, "socket timeout"));
+            }
             std::thread::sleep(Duration::from_millis(30));
-        }
-        if !socket_path.exists() {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = std::fs::remove_file(&socket_path);
-            return Err(MpvError::SocketTimeout(socket_path));
         }
 
         let stream = match UnixStream::connect(&socket_path) {
             Ok(s) => s,
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = std::fs::remove_file(&socket_path);
-                return Err(MpvError::Spawn(e));
-            }
+            Err(e) => return Err(cleanup_failed(launch, &socket_path, &e.to_string())),
         };
         let reader_stream = match stream.try_clone() {
             Ok(s) => s,
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = std::fs::remove_file(&socket_path);
-                return Err(MpvError::Ipc(e.to_string()));
-            }
+            Err(e) => return Err(cleanup_failed(launch, &socket_path, &e.to_string())),
         };
         let reader_writer = match stream.try_clone() {
             Ok(s) => s,
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = std::fs::remove_file(&socket_path);
-                return Err(MpvError::Ipc(e.to_string()));
-            }
+            Err(e) => return Err(cleanup_failed(launch, &socket_path, &e.to_string())),
         };
         let state = Arc::new(Mutex::new(PlaybackState::default()));
         let pending_audio = Arc::new(Mutex::new(None));
@@ -182,9 +279,8 @@ impl MpvPlayer {
         let reader = std::thread::spawn(move || {
             read_loop(reader_stream, reader_writer, reader_state, reader_pending)
         });
-
         Ok(Self {
-            child,
+            launch,
             socket_path,
             writer: Mutex::new(stream),
             state,
@@ -319,17 +415,49 @@ impl Mpv for MpvPlayer {
 
 impl Drop for MpvPlayer {
     fn drop(&mut self) {
-        self.quit();
-        // Give it a moment to exit on its own; kill as a fallback.
-        for _ in 0..20 {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(25));
+        let pane_dead = matches!(self.launch, Launch::Pane(_))
+            && self.state.lock().map(|s| s.dead).unwrap_or(false);
+        if !pane_dead {
+            self.quit();
         }
-        if self.child.try_wait().map(|s| s.is_none()).unwrap_or(true) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+        match &mut self.launch {
+            Launch::Window(child) => {
+                // Give it a moment to exit on its own; kill as a fallback.
+                for _ in 0..20 {
+                    if matches!(child.try_wait(), Ok(Some(_))) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                if child.try_wait().map(|s| s.is_none()).unwrap_or(true) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
+            Launch::Pane(pane) => {
+                if !pane_dead {
+                    // mpv is not nile's child here: IPC `quit` was the
+                    // shutdown signal, and Rex closes the kept-open pane.
+                    for _ in 0..80 {
+                        if matches!(pane.client.try_wait(), Ok(Some(_))) {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    rex::close(&pane.block_id);
+                    for _ in 0..20 {
+                        if matches!(pane.client.try_wait(), Ok(Some(_))) {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    if pane.client.try_wait().map(|s| s.is_none()).unwrap_or(true) {
+                        let _ = pane.client.kill();
+                        let _ = pane.client.wait();
+                    }
+                }
+                // A dead monitor leaves its pane open so the error survives.
+            }
         }
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
@@ -465,7 +593,7 @@ mod tests {
     #[test]
     fn spawn_args_ignore_user_config() {
         let socket = PathBuf::from("/tmp/nle-mpv-42.sock");
-        let args = spawn_args(&socket, "nile", "nile — preview");
+        let args = spawn_args(&socket, "nile", "nile — preview", Output::Window);
 
         // User config (mpv.conf, input bindings, scripts) must not load: the
         // monitor's behaviour has to be the same on every machine. Hardware
@@ -553,4 +681,24 @@ mod tests {
         assert!(!st.paused && !st.file_loaded && !st.dead);
         assert!(st.time_pos.is_none());
     }
+}
+
+#[test]
+fn kitty_pane_args_use_kitty_and_no_window() {
+    let socket = PathBuf::from("/tmp/nle-mpv-42.sock");
+    let args = spawn_args(&socket, "nile", "nile — preview", Output::KittyPane);
+    assert!(args.iter().any(|arg| arg == "--vo=kitty"), "{args:?}");
+    assert!(
+        args.iter().any(|arg| arg == "--force-window=no"),
+        "{args:?}"
+    );
+    assert!(
+        !args.iter().any(|arg| arg == "--force-window=yes"),
+        "a pane must not ask for a separate window: {args:?}"
+    );
+    assert!(
+        args.iter()
+            .any(|arg| arg == "--input-ipc-server=/tmp/nle-mpv-42.sock"),
+        "{args:?}"
+    );
 }
