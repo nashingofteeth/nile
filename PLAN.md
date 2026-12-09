@@ -402,7 +402,7 @@ below.)
   filter-graph to drift. A proxy is capped at a **1280-px long edge** for a
   long sequence (a short one keeps its canvas so a slow move never shimmers),
   prefers the platform hardware encoder with one CPU `ultrafast` retry, and
-  `RENDER_VERSION` 11 abandons older full-res entries. A long proxy-needed
+  `RENDER_VERSION` 12 abandons older full-res entries. A long proxy-needed
   segment or composite span renders in **6 s windows**, playhead first, and
   the monitor loads a ready EDL (ready windows + black gaps) after each
   window, so playback starts after the first window instead of the whole
@@ -714,7 +714,7 @@ shared by the TUI and agents — with no clipgen code present.
   report FILE [--json]`, which `nile annotation check` also consumes
   (expectations evaluated over the frame map); `Effect::Crop` is a window with
   keyframes
-  (project v16, history v23): x/y animate, w/h step at keys, and height rungs
+  (project v16, history v23): x/y animate, w/h interpolate per frame, and height rungs
   are authoring-only. A crop pass ramps x/y over its authored key range but
   renders only to `render_end` (the clip duration). A left cut keeps the key
   list and renders to the cut, so its frames match the un-cut export for every
@@ -730,8 +730,8 @@ shared by the TUI and agents — with no clipgen code present.
   scales/pads its crop window directly onto the output through the sequence
   fit (`contain`/`cover`), so a portrait window fills the deliverable instead
   of being centre-cropped out of a source canvas; keyed crops now supersample
-  the source at 2× and downscale with lanczos, so `RENDER_VERSION` 11 abandons
-  older proxies. **Audio post** is
+  the source at 2×, downscale with lanczos and densify size changes per frame,
+  so `RENDER_VERSION` 12 abandons older proxies. **Audio post** is
   per-sequence
   `AudioSettings` (project v18, history v24): `nile sequence audio --normalize/--fade-in/--fade-out`,
   with TUI and `sequence.audio` parity; one-pass `loudnorm` at -16 LUFS/

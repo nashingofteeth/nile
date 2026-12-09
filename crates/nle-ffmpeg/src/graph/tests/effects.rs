@@ -1,6 +1,7 @@
 //! Effect chains and keyed-crop passes: geometry, ordering and clamping.
 
 use super::*;
+use nle_core::timeline::crop_passes_at;
 
 #[test]
 fn a_keyed_crop_refuses_other_effects() {
@@ -78,28 +79,36 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
             ease: Ease::Linear,
         },
     ];
-    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
-    clip.effects = vec![Effect::Crop {
+    let effect = Effect::Crop {
         x: 0.0,
         y: 0.0,
         w: 100.0,
         h: 100.0,
         keys,
         origin: Seconds::from_integer(0),
-    }];
+    };
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+    clip.effects = vec![effect.clone()];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
 
+    let passes = crop_passes_at(&effect, Seconds::from_integer(2), Seconds::from_integer(30));
     let graph = compile_export(&p).unwrap().graph;
-    assert!(graph.contains("split=2"), "{graph}");
+    assert!(
+        graph.contains(&format!("split={}", passes.len())),
+        "{graph}"
+    );
     assert!(graph.contains("crop="), "{graph}");
     assert!(
         !graph.contains("overlay="),
         "the window is the output, not a canvas layer: {graph}"
     );
-    assert!(graph.contains("concat=n=2:v=1:a=0[v0]"), "{graph}");
     assert!(
-        graph.contains("((30-n)*"),
-        "the x/y expression moves between keys on the frame lattice:\n{graph}"
+        graph.contains(&format!("concat=n={}:v=1:a=0[v0]", passes.len())),
+        "{graph}"
+    );
+    assert!(
+        graph.contains("n*"),
+        "the per-frame x/y expressions move on the frame lattice:\n{graph}"
     );
 }
 
@@ -186,7 +195,7 @@ fn smoothstep_expands_the_same_authored_frame_lattice() {
 }
 
 #[test]
-fn a_size_step_clamps_the_pass_to_its_own_travel() {
+fn a_size_step_is_densified_per_frame() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
     p.video = Some(VideoSettings {
@@ -199,9 +208,9 @@ fn a_size_step_clamps_the_pass_to_its_own_travel() {
             probe_report("4", 320, 180, "30/1", false),
         )
         .expect("asset");
-    // The head pass keeps w=50/h=100 while x/y move toward a 10×40 key:
-    // x may travel only to 160 px and y only to 0, so both expressions need
-    // the clamp even though the raw endpoints are 288 and 108.
+    // A 50×100 head window moves toward a 10×40 key: the sparse plan held
+    // 50×100 and could overhang; the dense plan shrinks the window on the same
+    // frame lattice, so each pass has its own travel.
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
     clip.effects = vec![Effect::Crop {
         x: 0.0,
@@ -221,16 +230,18 @@ fn a_size_step_clamps_the_pass_to_its_own_travel() {
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
 
     let graph = compile_export(&p).unwrap().graph;
-    assert!(graph.contains("min("), "clamped expressions:\n{graph}");
-    // Pin the literal formatting, not a recomputation of `move_expr`: the
-    // x raw ramp is rounded before the cap, and the cap itself is rounded.
+    assert!(graph.contains("split=31"), "{graph}");
     assert!(
-        graph.contains("min(round(((30-n)*0+n*576)/30)\\,round(320))"),
-        "x clamped expression:\n{graph}"
+        graph.contains("crop=320:360"),
+        "the first frame is the 50×100 window at 2x:\n{graph}"
     );
     assert!(
-        graph.contains("min(round(((30-n)*0+n*216)/30)\\,round(0))"),
-        "y clamped expression:\n{graph}"
+        graph.contains("crop=64:144"),
+        "the key's 10×40 window takes over on its frame:\n{graph}"
+    );
+    assert!(
+        graph.contains("n*"),
+        "the x/y move on the frame lattice:\n{graph}"
     );
 }
 
@@ -280,10 +291,13 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
     // The graph's pass boundaries, sizes and x/y expressions are derived
     // from the one planner the checks also sample — not a second
     // expectation written down here.
-    let passes = crop_passes(&effect, Seconds::from_integer(4));
-    assert_eq!(passes.len(), 3, "head ramp + two keyed passes");
+    let passes = crop_passes_at(&effect, Seconds::from_integer(4), Seconds::from_integer(30));
+    assert!(passes.len() > 3, "the size changes densify per frame");
     let graph = compile_export(&p).unwrap().graph;
-    assert!(graph.contains("split=3"), "{graph}");
+    assert!(
+        graph.contains(&format!("split={}", passes.len())),
+        "{graph}"
+    );
     for pass in &passes {
         let dur = pass.end - pass.start;
         let (pw, ph) = window_size_pixels((320, 180), pass.x0, pass.y0, pass.w, pass.h);

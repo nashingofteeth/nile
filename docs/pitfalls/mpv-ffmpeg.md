@@ -87,7 +87,10 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   The 7→8 bump made the keyed-crop pass graph honour the sequence fit; 8→9
   made it scale/pad the crop window directly onto the output, so an old
   source-canvas proxy with black beside an off-centre pan must not be served.
-  9→10 capped the proxy canvas, abandoning full-resolution entries.
+  9→10 capped the proxy canvas, abandoning full-resolution entries. 10→11
+  supersampled keyed crops at 2x and downscaled with lanczos; 11→12 densified
+  keyed zoom size changes into one-frame passes, so an old entry must not be
+  served.
 
 ## Preview audio seams
 

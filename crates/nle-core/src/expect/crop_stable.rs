@@ -2,7 +2,7 @@
 //! payload allows.
 
 use crate::time::{format_seconds, secs_f64};
-use crate::timeline::{CropPass, Effect, crop_passes};
+use crate::timeline::{Effect, crop_passes, crop_passes_at};
 
 use super::run::{RunId, clip_start, run_window, runs};
 use super::{CheckOutcome, Ctx, failed, passed};
@@ -41,61 +41,66 @@ pub(super) fn check_crop_stable(
         if from == to {
             continue; // a point is vacuously stable: no interval to move over
         }
-        // Movement comes from the rendered pass plan, not raw key times: a
+        // Movement comes from the authored pass plan, not raw key times: a
         // pass keeps its authored interpolation range and only stops rendering
         // at `render_end`, so the average rate is the key-pair slope even when
         // the pass is cut by the clip end. A non-linear ease can peak above
-        // that average, so multiply by its peak factor before judging.
-        let mut previous: Option<CropPass> = None;
+        // that average, so multiply by its peak factor before judging. The
+        // dense plan's one-frame passes have the same slope but would name a
+        // 1/fps window in the detail, so the rate check stays on the sparse
+        // plan.
         for pass in crop_passes(crop, clip.duration()) {
             // Only passes that render inside the checked window matter; a
             // move entirely outside the anchor is somebody else's check.
             let overlaps = pass.render_start < to && pass.render_end > from;
-            if overlaps {
-                let dt = secs_f64(&(pass.end - pass.start));
-                if dt <= 0.0 {
-                    return failed(
-                        out,
-                        format!(
-                            "crop pass is empty at {} s",
-                            format_seconds(&pass.render_start)
-                        ),
-                    );
+            if !overlaps {
+                continue;
+            }
+            let dt = secs_f64(&(pass.end - pass.start));
+            if dt <= 0.0 {
+                return failed(
+                    out,
+                    format!(
+                        "crop pass is empty at {} s",
+                        format_seconds(&pass.render_start)
+                    ),
+                );
+            }
+            let peak = pass.ease.peak_rate_factor();
+            let dx = (pass.x1 - pass.x0).abs() / dt * peak;
+            let dy = (pass.y1 - pass.y0).abs() / dt * peak;
+            if dx > max_move || dy > max_move {
+                return failed(
+                    out,
+                    format!(
+                        "clip #{id} crop moves {:.2} %/s over {}..{} s (max {max_move} %/s)",
+                        dx.max(dy),
+                        format_seconds(&pass.render_start),
+                        format_seconds(&pass.render_end)
+                    ),
+                );
+            }
+        }
+        // A keyed zoom keeps a fixed size per sparse pass; the render plan
+        // splits a size change into one-frame passes. Judge those sizes so a
+        // zoom cannot pass `hold_size` just because no sparse boundary steps.
+        if hold_size {
+            let dense = crop_passes_at(crop, clip.duration(), ctx.report.fps);
+            for pair in dense.windows(2) {
+                let at = pair[1].render_start;
+                if at <= from || at >= to {
+                    continue;
                 }
-                let peak = pass.ease.peak_rate_factor();
-                let dx = (pass.x1 - pass.x0).abs() / dt * peak;
-                let dy = (pass.y1 - pass.y0).abs() / dt * peak;
-                if dx > max_move || dy > max_move {
+                if (pair[1].w - pair[0].w).abs() > 1e-9 || (pair[1].h - pair[0].h).abs() > 1e-9 {
                     return failed(
                         out,
                         format!(
-                            "clip #{id} crop moves {:.2} %/s over {}..{} s (max {max_move} %/s)",
-                            dx.max(dy),
-                            format_seconds(&pass.render_start),
-                            format_seconds(&pass.render_end)
-                        ),
-                    );
-                }
-                // A size step at the pass boundary is inside the anchor only
-                // when that boundary itself is; a step before `from` does not
-                // move during the checked window.
-                if hold_size
-                    && pass.render_start > from
-                    && pass.render_start < to
-                    && let Some(before) = previous
-                    && ((pass.w - before.w).abs() > 1e-9 || (pass.h - before.h).abs() > 1e-9)
-                {
-                    return failed(
-                        out,
-                        format!(
-                            "clip #{id} crop size changes between {} s and {} s (hold_size)",
-                            format_seconds(&before.render_start),
-                            format_seconds(&pass.render_start)
+                            "clip #{id} crop size changes at {} s (hold_size)",
+                            format_seconds(&at)
                         ),
                     );
                 }
             }
-            previous = Some(pass);
         }
     }
     passed(out)
