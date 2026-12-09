@@ -135,11 +135,12 @@ playback command; Rex only supplies the terminal.
   has no option for it.
 - The pane runs mpv behind `nile kitty-relay`: the relay decodes each direct
   kitty image, box-filters images wider than 1280 down, and hands the terminal
-  a `tty-graphics-protocol` temp file with `c`/`r` for the pane's cell grid.
-  Rex scales the reduced image back over the pane. Inline image replacement is
-  too slow at a full-pane size. The relay is transparent to the IPC client; a
-  frame whose base64 is corrupted by an interleaved terminal escape is
-  dropped, not fatal.
+  a `tty-graphics-protocol` temp file with `c`/`r` for twice the pane's logical
+  cell grid. Rex's image placement is scaled in the Retina backing grid, so
+  the reduced frame fills the pane; the extra row/column is clipped. Inline
+  image replacement is too slow at a full-pane size. The relay is transparent
+  to the IPC client; a frame whose base64 is corrupted by an interleaved
+  terminal escape is dropped, not fatal.
 - A fresh Rex split reports its PTY as 80x24 with no pixel size, so mpv falls
   back to a 320x240 image in the corner. Before splitting, `rex::pane_pixels`
   asks the anchor for its columns/rows and cell pixels, then passes

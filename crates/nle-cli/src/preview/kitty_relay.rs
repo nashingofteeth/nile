@@ -69,6 +69,11 @@ struct Relay {
 /// ceiling on a full-pane frame.
 const MAX_WIDTH: u32 = 1280;
 
+/// Rex reports the pane's cell grid in logical cells, but kitty image
+/// placements are scaled in the physical backing grid. A Retina pane is 2x,
+/// so ask for twice the cells and let the pane clip the extra edge.
+const CELL_SCALE: u32 = 2;
+
 struct Pending {
     control: Vec<u8>,
     payload: Vec<u8>,
@@ -186,8 +191,8 @@ impl Relay {
             &control,
             width,
             height,
-            self.columns,
-            self.rows,
+            self.columns * CELL_SCALE,
+            self.rows * CELL_SCALE,
         ))?;
         out.write_all(b";")?;
         out.write_all(&encode_b64(path.to_string_lossy().as_bytes()))?;
@@ -422,12 +427,13 @@ mod tests {
 
     #[test]
     fn an_inline_image_becomes_a_temp_file() {
-        let mut relay = Relay::new(std::env::temp_dir(), 0, 0);
+        let mut relay = Relay::new(std::env::temp_dir(), 4, 2);
         let mut buf = b"\x1b_Ga=T,f=24,s=1,v=1;AP8A\x1b\\".to_vec();
         let mut out = Vec::new();
         relay.pump(&mut buf, &mut out).unwrap();
         let text = String::from_utf8_lossy(&out);
         assert!(text.contains("t=t"), "{text:?}");
+        assert!(text.contains("c=8,r=4"), "{text:?}");
         assert!(!text.contains("AP8A"), "{text:?}");
         let path = temp_path(&out);
         assert_eq!(std::fs::read(path).unwrap(), b"\x00\xff\x00");
