@@ -328,11 +328,10 @@ fn a_long_proxy_clip_previews_in_windows() {
     s.assert_dur(&proxies[1].display().to_string(), 1.0, "the tail window");
 }
 
-/// A proxy is for the small monitor window, not the deliverable: a 1920×1080
-/// sequence renders its proxy at 1280×720, yet the monitor still plays it
-/// (the export/check paths never read the proxy at all).
+/// A short sequence keeps its canvas in the proxy, so a slow move is never
+/// upscaled from 1280 in the monitor.
 #[test]
-fn a_proxy_is_capped_at_720p() {
+fn a_short_sequence_proxy_keeps_the_canvas() {
     let s = Sandbox::new();
     s.ok(&["init", "--force"]);
     s.ok(&[
@@ -340,6 +339,33 @@ fn a_proxy_is_capped_at_720p() {
     ]);
     s.ok(&["sequence", "use", "2"]);
     s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+
+    let edl = s.edl();
+    let proxies: Vec<_> = edl_paths(&edl)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains("/proxy/"))
+        .collect();
+    assert_eq!(proxies.len(), 1, "{edl}");
+    assert_eq!(
+        s.size(&proxies[0].display().to_string()),
+        (1920, 1080),
+        "a short sequence's proxy keeps the canvas"
+    );
+}
+
+/// A proxy is for the small monitor window, not the deliverable: a long
+/// 1920×1080 sequence renders its proxy at 1280×720, yet the monitor still
+/// plays it (the export/check paths never read the proxy at all).
+#[test]
+fn a_long_sequence_proxy_is_capped_at_720p() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&[
+        "sequence", "add", "Big", "--width", "1920", "--height", "1080", "--fps", "30/1",
+    ]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&["gap", "--at", "1", "--dur", "30"]);
 
     let edl = s.edl();
     let proxies: Vec<_> = edl_paths(&edl)
@@ -354,7 +380,7 @@ fn a_proxy_is_capped_at_720p() {
     assert_eq!(
         s.size(&proxies[0].display().to_string()),
         (1280, 720),
-        "a 1080p sequence's proxy is capped to 720p"
+        "a long 1080p sequence's proxy is capped to 720p"
     );
 }
 
@@ -371,6 +397,7 @@ fn a_failed_hardware_proxy_retries_on_cpu_without_leftovers() {
     ]);
     s.ok(&["sequence", "use", "2"]);
     s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&["gap", "--at", "1", "--dur", "30"]);
 
     let out = s.run_with_env(&[("NLE_VAAPI_DEVICE", "/dev/null")], &["edl"]);
     assert!(
