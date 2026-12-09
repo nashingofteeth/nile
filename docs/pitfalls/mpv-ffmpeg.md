@@ -99,6 +99,29 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   keyed zoom size changes into one-frame passes, so an old entry must not be
   served.
 
+## Monitor pane (Rex)
+
+`nile edit --monitor-pane` puts mpv in a Rex pane (`--vo=kitty`) above the TUI.
+nile still owns the IPC socket, the reader thread and every playback command;
+Rex only supplies the terminal.
+
+- The pane's mpv must use `--force-window=no --vo=kitty`; the windowed spawn
+  keeps `--force-window=yes` and must never get `--vo=kitty` (it would draw
+  into ratatui).
+- `rex split ... --keep-open --wait --json` prints the creation JSON before
+  mpv exits. Parse the first JSON document with
+  `serde_json::Deserializer::from_reader`, then drain stdout/stderr on detached
+  threads: `--wait` keeps the pipes open, and an unread pipe would block Rex.
+- `--keep-open` means nile explicitly calls `rex block close` on normal exit.
+  When the monitor died on its own, Drop leaves the pane open so its error text
+  survives.
+- The 10 s socket timeout includes the pane's last lines (`rex block call
+  format` first, stderr tail as fallback); the pane is closed and the Rex
+  client killed on that failure.
+- The session lock is taken **before** the split, so a refused second TUI
+  never flashes a pane. SIGKILL leaves the pane/mpv running, like today's
+  orphaned mpv window.
+
 ## Preview audio seams
 
 mpv restarts its audio chain when an `edl://` entry switches to a different

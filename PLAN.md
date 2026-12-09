@@ -9,7 +9,9 @@ the build refuses); sidecar v29 (history v29). The schema pair
 
 **Next up:** the preview FIFO/MPEG-TS stream (720p, seek cancels to the
 cached EDL), two-pass/static audio normalization and a playable migration
-path for old project/history anchors. Details under “Open / deferred”.
+path for old project/history anchors. A macOS/Rex monitor-pane path
+(`nile edit --monitor-pane`, mpv `--vo=kitty`) is in flight. Details under
+“Open / deferred”.
 
 **Remaining:** the local Ollama transport; batch `assemble` is
 blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
@@ -42,7 +44,7 @@ suffice).
 ## Architecture
 
 ```
-nile (process)                       mpv window (child)
+nile (process)                       mpv window (child) or Rex pane (kitty VO)
 ├── engine lib (EDL, undo, cache)   ├── hw decode (VAAPI / VideoToolbox)
 ├── TUI (ratatui) ◄─ JSON IPC ─►    ├── edl:// instant preview
 └── spawns ffmpeg (export/preview)  └── observed time-pos → playhead
