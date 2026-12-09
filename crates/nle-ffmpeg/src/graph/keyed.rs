@@ -304,10 +304,11 @@ pub(super) fn keyed_crop_video(
         //
         // A one-frame pass keeps its authored PTS: resetting 15 one-frame
         // passes to zero makes `concat` treat their identical start times as
-        // one frame (a keyed zoom exported 16 frames instead of 30). Sparse
-        // passes keep the reset so a cut still starts at zero.
+        // one frame (a keyed zoom exported 16 frames instead of 30). The
+        // first pass still resets, so a cut's right half starts at zero;
+        // sparse passes keep the reset too.
         let one_frame = Seconds::new(*fps.denom(), *fps.numer());
-        let reset = if pass.render_end - pass.render_start > one_frame {
+        let reset = if i == 0 || pass.render_end - pass.render_start > one_frame {
             "setpts=PTS-STARTPTS,"
         } else {
             ""

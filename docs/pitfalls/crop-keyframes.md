@@ -31,8 +31,9 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   authors linear keys only.
 - **One planner, clamped at every consumer.** `timeline::crop_passes` owns the
   authored ranges, the local visible slice (`render_start`/`render_end`) and
-  the origin: the exporter formats its passes and quantizes the rendered
-  window with `timeline::window_size_pixels` (`crop=pw:ph`), while
+  the origin; `crop_passes_at` densifies size changes for the exporter and the
+  checks. The exporter formats the rendered passes and quantizes each window
+  with `timeline::window_size_pixels` (`crop=pw:ph`), while
   `subject-in-frame` samples `CropPass::window_at`, clamps it
   (`clamp_crop_window`), takes the same even `pw:ph` size and the
   chroma-aligned start, and reserves half a source pixel around the margin
