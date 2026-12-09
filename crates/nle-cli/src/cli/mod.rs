@@ -616,6 +616,12 @@ pub(crate) enum Cmd {
     /// Internal: relay mpv's kitty images through temp files (Rex pane monitor)
     #[command(hide = true)]
     KittyRelay {
+        /// Pane width in terminal cells (0 = do not scale)
+        #[arg(long, default_value_t = 0)]
+        columns: u32,
+        /// Pane height in terminal cells (0 = do not scale)
+        #[arg(long, default_value_t = 0)]
+        rows: u32,
         /// Command to run behind the relay
         #[arg(last = true, required = true, num_args = 1.., allow_hyphen_values = true)]
         command: Vec<String>,

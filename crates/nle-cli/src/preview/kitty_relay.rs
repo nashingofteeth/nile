@@ -16,7 +16,7 @@ const APC_START: &[u8] = b"\x1b_G";
 const APC_END: &[u8] = b"\x1b\\";
 
 /// Run `command`, relaying its kitty output, and exit with its status.
-pub(crate) fn run(command: &[String]) -> io::Result<()> {
+pub(crate) fn run(command: &[String], columns: u32, rows: u32) -> io::Result<()> {
     let Some((program, args)) = command.split_first() else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -32,7 +32,7 @@ pub(crate) fn run(command: &[String]) -> io::Result<()> {
     let mut input = child.stdout.take().expect("stdout was piped");
     let stdout = io::stdout();
     let mut out = stdout.lock();
-    let mut relay = Relay::new(std::env::temp_dir());
+    let mut relay = Relay::new(std::env::temp_dir(), columns, rows);
     let mut buf = Vec::new();
     let mut chunk = [0u8; 64 * 1024];
     let result = loop {
@@ -60,7 +60,14 @@ struct Relay {
     dir: PathBuf,
     seq: u64,
     pending: Option<Pending>,
+    columns: u32,
+    rows: u32,
 }
+
+/// A reduced image still spans the pane: long edges above this are box-filtered
+/// down before the temp file is written. Terminal rendering, not mpv, is the
+/// ceiling on a full-pane frame.
+const MAX_WIDTH: u32 = 1280;
 
 struct Pending {
     control: Vec<u8>,
@@ -68,11 +75,13 @@ struct Pending {
 }
 
 impl Relay {
-    fn new(dir: PathBuf) -> Self {
+    fn new(dir: PathBuf, columns: u32, rows: u32) -> Self {
         Self {
             dir,
             seq: 0,
             pending: None,
+            columns,
+            rows,
         }
     }
 
@@ -150,7 +159,8 @@ impl Relay {
     }
 
     /// Write the pixels beside a `tty-graphics-protocol` name and ask the
-    /// terminal to load that file instead of the inline payload.
+    /// terminal to load that file instead of the inline payload. Large frames
+    /// are box-filtered down and stretched back over the pane's cell grid.
     fn image(&mut self, control: Vec<u8>, payload: &[u8], out: &mut impl Write) -> io::Result<()> {
         // mpv can interleave a terminal escape (e.g. its mouse-tracking
         // shutdown) inside a chunk at exit. Drop that frame rather than
@@ -158,6 +168,9 @@ impl Relay {
         let Some(pixels) = decode_b64(payload) else {
             return Ok(());
         };
+        let width = number(value(&control, b"s")).unwrap_or(0);
+        let height = number(value(&control, b"v")).unwrap_or(0);
+        let (pixels, width, height) = reduce(pixels, width, height, MAX_WIDTH);
         let path = self.dir.join(format!(
             "tty-graphics-protocol-nile-{}-{}.rgb",
             std::process::id(),
@@ -169,7 +182,13 @@ impl Relay {
         drop(file);
 
         out.write_all(APC_START)?;
-        out.write_all(&rewrite_control(&control))?;
+        out.write_all(&rewrite_control(
+            &control,
+            width,
+            height,
+            self.columns,
+            self.rows,
+        ))?;
         out.write_all(b";")?;
         out.write_all(&encode_b64(path.to_string_lossy().as_bytes()))?;
         out.write_all(APC_END)?;
@@ -183,9 +202,11 @@ fn forward(sequence: &[u8], out: &mut impl Write) -> io::Result<()> {
     out.write_all(APC_END)
 }
 
-/// Drop the inline/chunk markers and add the temp-file medium.
-fn rewrite_control(control: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(control.len() + 4);
+/// Drop the inline/chunk markers, state the new image size, and add the
+/// temp-file medium plus the pane's cell grid so the terminal scales it back
+/// up. `c`/`r` are omitted when the pane size is unknown.
+fn rewrite_control(control: &[u8], width: u32, height: u32, columns: u32, rows: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(control.len() + 32);
     for part in control.split(|&b| b == b',') {
         if part.is_empty() {
             continue;
@@ -194,7 +215,13 @@ fn rewrite_control(control: &[u8]) -> Vec<u8> {
             .iter()
             .position(|&b| b == b'=')
             .map_or(part, |i| &part[..i]);
-        if key == b"m".as_slice() || key == b"t".as_slice() {
+        if key == b"m".as_slice()
+            || key == b"t".as_slice()
+            || key == b"s".as_slice()
+            || key == b"v".as_slice()
+            || key == b"c".as_slice()
+            || key == b"r".as_slice()
+        {
             continue;
         }
         if !out.is_empty() {
@@ -205,8 +232,64 @@ fn rewrite_control(control: &[u8]) -> Vec<u8> {
     if !out.is_empty() {
         out.push(b',');
     }
-    out.extend_from_slice(b"t=t");
+    out.extend_from_slice(format!("s={width},v={height}").as_bytes());
+    if columns > 0 && rows > 0 {
+        out.extend_from_slice(format!(",c={columns},r={rows}").as_bytes());
+    }
+    out.extend_from_slice(b",t=t");
     out
+}
+
+/// Box-filter an RGB image down so a full-pane frame stays cheap to hand to
+/// the terminal. Nearest-neighbour would shimmer at 2x; the average is cheap
+/// and close to what the terminal's own scaler would show.
+fn reduce(pixels: Vec<u8>, width: u32, height: u32, max_width: u32) -> (Vec<u8>, u32, u32) {
+    if width == 0 || height == 0 || width <= max_width {
+        return (pixels, width, height);
+    }
+    let factor = width.div_ceil(max_width);
+    let out_w = width / factor;
+    let out_h = height / factor;
+    if out_w == 0 || out_h == 0 {
+        return (pixels, width, height);
+    }
+    let mut out = vec![0u8; out_w as usize * out_h as usize * 3];
+    for oy in 0..out_h {
+        for ox in 0..out_w {
+            let mut sums = [0u32; 3];
+            let mut count = 0u32;
+            for dy in 0..factor {
+                let sy = oy * factor + dy;
+                if sy >= height {
+                    break;
+                }
+                for dx in 0..factor {
+                    let sx = ox * factor + dx;
+                    if sx >= width {
+                        continue;
+                    }
+                    let i = (sy as usize * width as usize + sx as usize) * 3;
+                    if i + 2 < pixels.len() {
+                        sums[0] += u32::from(pixels[i]);
+                        sums[1] += u32::from(pixels[i + 1]);
+                        sums[2] += u32::from(pixels[i + 2]);
+                        count += 1;
+                    }
+                }
+            }
+            if count > 0 {
+                let o = (oy as usize * out_w as usize + ox as usize) * 3;
+                out[o] = sums[0].checked_div(count).unwrap_or(0) as u8;
+                out[o + 1] = sums[1].checked_div(count).unwrap_or(0) as u8;
+                out[o + 2] = sums[2].checked_div(count).unwrap_or(0) as u8;
+            }
+        }
+    }
+    (out, out_w, out_h)
+}
+
+fn number(value: Option<&[u8]>) -> Option<u32> {
+    std::str::from_utf8(value?).ok()?.parse().ok()
 }
 
 fn value<'a>(control: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
@@ -312,14 +395,34 @@ mod tests {
     #[test]
     fn control_drops_chunks_and_adds_the_temp_medium() {
         assert_eq!(
-            rewrite_control(b"a=T,f=24,s=1,v=1,C=1,q=2,m=1"),
-            b"a=T,f=24,s=1,v=1,C=1,q=2,t=t"
+            rewrite_control(b"a=T,f=24,s=1,v=1,C=1,q=2,m=1", 1, 1, 4, 2),
+            b"a=T,f=24,C=1,q=2,s=1,v=1,c=4,r=2,t=t"
+        );
+        assert_eq!(
+            rewrite_control(b"a=T,f=24,s=1,v=1", 1, 1, 0, 0),
+            b"a=T,f=24,s=1,v=1,t=t"
         );
     }
 
     #[test]
+    fn a_large_image_is_box_filtered_down() {
+        // A 2x2 black/white checker averages to mid-grey at 1x1.
+        let pixels = vec![0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0];
+        let (out, width, height) = reduce(pixels, 2, 2, 1);
+        assert_eq!((width, height), (1, 1));
+        assert_eq!(out, vec![127, 127, 127]);
+    }
+
+    #[test]
+    fn a_small_image_is_not_upscaled() {
+        let pixels = vec![1, 2, 3];
+        let (out, width, height) = reduce(pixels.clone(), 1, 1, 1280);
+        assert_eq!((out, width, height), (pixels, 1, 1));
+    }
+
+    #[test]
     fn an_inline_image_becomes_a_temp_file() {
-        let mut relay = Relay::new(std::env::temp_dir());
+        let mut relay = Relay::new(std::env::temp_dir(), 0, 0);
         let mut buf = b"\x1b_Ga=T,f=24,s=1,v=1;AP8A\x1b\\".to_vec();
         let mut out = Vec::new();
         relay.pump(&mut buf, &mut out).unwrap();
@@ -332,7 +435,7 @@ mod tests {
 
     #[test]
     fn chunked_images_are_joined() {
-        let mut relay = Relay::new(std::env::temp_dir());
+        let mut relay = Relay::new(std::env::temp_dir(), 0, 0);
         let mut buf = b"\x1b_Ga=T,f=24,s=1,v=1,m=1;AP\x1b\\\x1b_Gm=0;8A\x1b\\".to_vec();
         let mut out = Vec::new();
         relay.pump(&mut buf, &mut out).unwrap();
@@ -344,7 +447,7 @@ mod tests {
 
     #[test]
     fn other_sequences_pass_through() {
-        let mut relay = Relay::new(std::env::temp_dir());
+        let mut relay = Relay::new(std::env::temp_dir(), 0, 0);
         let mut buf = b"\x1b[2J\x1b_Ga=d;\x1b\\".to_vec();
         let mut out = Vec::new();
         relay.pump(&mut buf, &mut out).unwrap();

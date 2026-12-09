@@ -114,12 +114,18 @@ fn mpv_command(args: Vec<String>) -> Vec<String> {
 
 /// Run mpv behind the kitty temp-file relay. Rex's sandbox rejects SHM images
 /// and Ghostty's inline replacement crawls; the relay decodes each direct
-/// image and hands the terminal a temp file it reads and unlinks.
-fn relay_command(mut inner: Vec<String>) -> Vec<String> {
+/// image, scales it down, and hands the terminal a temp file it reads and
+/// unlinks. `columns`/`rows` are the pane's cell grid, so the reduced image is
+/// stretched back over the pane.
+fn relay_command(mut inner: Vec<String>, columns: u32, rows: u32) -> Vec<String> {
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("nile"));
     let mut command = vec![
         exe.to_string_lossy().into_owned(),
         "kitty-relay".to_string(),
+        "--columns".to_string(),
+        columns.to_string(),
+        "--rows".to_string(),
+        rows.to_string(),
         "--".to_string(),
     ];
     command.append(&mut inner);
@@ -279,12 +285,13 @@ impl MpvPlayer {
         let _ = std::fs::remove_file(&socket_path);
         // Ask the anchor for its window metrics before the split: Rex reports
         // the new pane's PTY as 80x24, which makes mpv draw a 320x240 image.
-        let pane_pixels = rex::pane_pixels(anchor);
+        let pane = rex::pane_pixels(anchor);
         let mut args = spawn_args(&socket_path, window_title, media_title, Output::KittyPane);
-        if let Some((width, height)) = pane_pixels {
-            args.extend(kitty_size_args(width, height));
+        if let Some(pane) = pane {
+            args.extend(kitty_size_args(pane.width, pane.height));
         }
-        let command = relay_command(mpv_command(args));
+        let (columns, rows) = pane.map_or((0, 0), |pane| (pane.columns, pane.rows));
+        let command = relay_command(mpv_command(args), columns, rows);
         let pane = rex::split_above(anchor, cwd, &command).map_err(|e| {
             let _ = std::fs::remove_file(&socket_path);
             match e {
@@ -820,11 +827,15 @@ fn the_pane_command_runs_mpv_behind_the_relay() {
         "nile — preview",
         Output::KittyPane,
     ));
-    let command = relay_command(inner);
+    let command = relay_command(inner, 134, 31);
     assert!(!command[0].is_empty());
     assert_eq!(command[1], "kitty-relay");
-    assert_eq!(command[2], "--");
-    assert_eq!(command[3], "mpv");
+    assert_eq!(command[2], "--columns");
+    assert_eq!(command[3], "134");
+    assert_eq!(command[4], "--rows");
+    assert_eq!(command[5], "31");
+    assert_eq!(command[6], "--");
+    assert_eq!(command[7], "mpv");
     assert!(command.iter().any(|arg| arg == "--vo=kitty"), "{command:?}");
 }
 

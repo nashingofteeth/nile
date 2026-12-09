@@ -70,11 +70,20 @@ fn mode_for(requested: bool, macos: bool, anchor: Option<&str>) -> Result<Monito
     })
 }
 
-/// The pixel box the split above `anchor` will get. Rex starts the pane's PTY
-/// at 80x24 and reports no pixel size, so mpv would draw a 320x240 image in
-/// the corner. Ask the anchor for the window metrics *before* splitting and
-/// hand mpv the computed pane box.
-pub(crate) fn pane_pixels(anchor: &str) -> Option<(u32, u32)> {
+/// The box the split above `anchor` will get, in both pixels and cells. Rex
+/// starts the pane's PTY at 80x24 and reports no pixel size, so mpv would draw
+/// a 320x240 image in the corner. Ask the anchor for the window metrics
+/// *before* splitting and hand mpv the computed pane box. The kitty relay also
+/// needs the cell grid so it can scale a reduced image back over the pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PaneBox {
+    pub width: u32,
+    pub height: u32,
+    pub columns: u32,
+    pub rows: u32,
+}
+
+pub(crate) fn pane_pixels(anchor: &str) -> Option<PaneBox> {
     let output = Command::new("rex")
         .args(["block", "call", "size", "-b", anchor])
         .stdin(Stdio::null())
@@ -89,7 +98,7 @@ pub(crate) fn pane_pixels(anchor: &str) -> Option<(u32, u32)> {
     let rows = u32::try_from(value.get("rows")?.as_u64()?).ok()?;
     let cell_width = u32::try_from(value.get("cell_width_px")?.as_u64()?).ok()?;
     let cell_height = u32::try_from(value.get("cell_height_px")?.as_u64()?).ok()?;
-    Some(pane_pixels_for(
+    Some(pane_box_for(
         columns,
         rows,
         cell_width,
@@ -100,15 +109,14 @@ pub(crate) fn pane_pixels(anchor: &str) -> Option<(u32, u32)> {
 
 /// Split `rows` by the pane ratio, then convert both axes to pixels. Rounding
 /// to nearest keeps the image flush when the split lands on a half row.
-fn pane_pixels_for(
-    columns: u32,
-    rows: u32,
-    cell_width: u32,
-    cell_height: u32,
-    ratio: u8,
-) -> (u32, u32) {
-    let pane_rows = (rows * u32::from(ratio) + 50) / 100;
-    (columns * cell_width, pane_rows.max(1) * cell_height)
+fn pane_box_for(columns: u32, rows: u32, cell_width: u32, cell_height: u32, ratio: u8) -> PaneBox {
+    let pane_rows = ((rows * u32::from(ratio) + 50) / 100).max(1);
+    PaneBox {
+        width: columns * cell_width,
+        height: pane_rows * cell_height,
+        columns,
+        rows: pane_rows,
+    }
 }
 
 /// A successfully split pane plus the `rex split --wait` client.
@@ -412,11 +420,35 @@ mod tests {
     #[test]
     fn pane_pixels_scale_the_anchor_by_the_ratio() {
         // A 134x77 window at 17x36 cells; the pane takes 40%.
-        assert_eq!(pane_pixels_for(134, 77, 17, 36, 40), (2278, 31 * 36));
+        assert_eq!(
+            pane_box_for(134, 77, 17, 36, 40),
+            PaneBox {
+                width: 2278,
+                height: 31 * 36,
+                columns: 134,
+                rows: 31,
+            }
+        );
         // Half rows round up so the image reaches the split.
-        assert_eq!(pane_pixels_for(100, 55, 10, 20, 40), (1000, 22 * 20));
+        assert_eq!(
+            pane_box_for(100, 55, 10, 20, 40),
+            PaneBox {
+                width: 1000,
+                height: 22 * 20,
+                columns: 100,
+                rows: 22,
+            }
+        );
         // Degenerate input still yields a drawable row.
-        assert_eq!(pane_pixels_for(10, 1, 8, 16, 40), (80, 16));
+        assert_eq!(
+            pane_box_for(10, 1, 8, 16, 40),
+            PaneBox {
+                width: 80,
+                height: 16,
+                columns: 10,
+                rows: 1,
+            }
+        );
     }
 
     #[test]
