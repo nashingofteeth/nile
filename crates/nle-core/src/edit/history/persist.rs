@@ -97,7 +97,8 @@ impl Histories {
             .map_err(|e| std::io::Error::other(format!("corrupt history file: {e}")))?;
         if probe.version != HISTORY_VERSION {
             return Err(std::io::Error::other(format!(
-                "history version {} unsupported (this build reads v{HISTORY_VERSION})",
+                "history version {} unsupported (this build reads v{HISTORY_VERSION}); \
+                 back up the sidecar and run `nile project migrate` to reset it",
                 probe.version
             )));
         }

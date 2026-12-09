@@ -50,7 +50,10 @@ enum Piece {
 }
 
 /// The classic single-video-track graph: per-segment chains, one concat.
-pub(super) fn compile_single_video(project: &Project) -> Result<ExportPlan, CompileError> {
+pub(super) fn compile_single_video(
+    project: &Project,
+    gain_db: Option<f64>,
+) -> Result<ExportPlan, CompileError> {
     let track = project
         .timeline
         .video_track()
@@ -110,7 +113,12 @@ pub(super) fn compile_single_video(project: &Project) -> Result<ExportPlan, Comp
 
     // Emit the graph.
     let duration = track.end();
-    let audio_post = audio_post_chain(&project.audio, duration, has_audio_material(project, false));
+    let audio_post = audio_post_chain(
+        &project.audio,
+        duration,
+        has_audio_material(project, false),
+        gain_db,
+    );
     let mut graph = String::new();
     for (i, piece) in pieces.iter().enumerate() {
         match piece {
@@ -204,7 +212,10 @@ pub(super) fn compile_single_video(project: &Project) -> Result<ExportPlan, Comp
 /// opaque black. Every track's audio is summed with `amix`. Each layer is
 /// padded to the timeline length so overlay/amix span the whole timeline
 /// regardless of individual track lengths.
-pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, CompileError> {
+pub(super) fn compile_multi_track(
+    project: &Project,
+    gain_db: Option<f64>,
+) -> Result<ExportPlan, CompileError> {
     let fps = project.fps.ok_or(CompileError::NoFps)?;
     let settings = project.video.as_ref().ok_or(CompileError::NoSize)?;
     let (w, h) = (settings.width, settings.height);
@@ -227,6 +238,7 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
         &project.audio,
         total,
         has_audio_material(project, tracks_only),
+        gain_db,
     );
     let mut graph = String::new();
     let mut input_of: HashMap<u32, usize> = HashMap::new();

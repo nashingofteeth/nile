@@ -17,7 +17,7 @@ use crate::trim::{
 };
 
 use super::filter::secs_f64;
-use super::{ExportError, ExportPlan, compile_export};
+use super::{ExportError, ExportPlan, compile_export, compile_export_with_gain};
 
 /// Hardware encoders can't sit directly after a software filter graph —
 /// route [vout] through hw surfaces first. Returns (graph, video label).
@@ -95,6 +95,9 @@ pub struct ExportSpec {
     pub bitrate: String,
     /// Audio codec for this output.
     pub audio: AudioCodec,
+    /// Explicit static pre-gain in dB, applied through a true-peak limiter
+    /// instead of dynamic normalization. `None` follows `audio.normalize`.
+    pub gain_db: Option<f64>,
 }
 
 /// Compile the graph and run the export. Returns the plan on success.
@@ -197,7 +200,7 @@ fn run_export(
     range: Option<(Seconds, Seconds)>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<ExportPlan, ExportError> {
-    let plan = compile_export(project)?;
+    let plan = compile_export_with_gain(project, spec.gain_db)?;
     let (graph, vout, aout) = match range {
         Some((offset, duration)) => apply_output_range(plan.graph.clone(), offset, duration),
         None => (plan.graph.clone(), "vout", "aout"),

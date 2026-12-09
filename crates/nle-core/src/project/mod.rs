@@ -89,7 +89,12 @@ pub enum ProjectError {
     #[error("invalid project file: {0}")]
     Json(#[from] serde_json::Error),
     /// The file's [`PROJECT_VERSION`] differs from this build's.
-    #[error("project version {0} is not supported (this build reads v{expected})", expected = PROJECT_VERSION)]
+    #[error(
+        "project version {0} is not supported (this build reads v{expected}); \
+         back up the file and run `nile project migrate` (v25 point markers become \
+         sequence anchors; a v28 history sidecar is backed up and reset)",
+        expected = PROJECT_VERSION
+    )]
     Version(u32),
     /// The timeline itself is inconsistent (overlaps, ids, …).
     #[error(transparent)]

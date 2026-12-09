@@ -39,6 +39,7 @@ mod init;
 #[cfg(feature = "tui")]
 mod launcher;
 mod list;
+mod migrate;
 mod sequence;
 mod show;
 
@@ -48,6 +49,7 @@ pub(crate) use init::{cmd_default, cmd_init, resolve_default_project, save_and_r
 #[cfg(feature = "tui")]
 pub(crate) use launcher::cmd_edit;
 pub(crate) use list::{cmd_cache, cmd_edl, cmd_media_ls, cmd_track_ls};
+pub(crate) use migrate::cmd_project;
 #[allow(unused_imports)] // `annotation_anchor_label` is the TUI listing
 pub(crate) use sequence::{
     annotation_anchor_label, cmd_annotation_ls, cmd_group, cmd_report, cmd_sequence,

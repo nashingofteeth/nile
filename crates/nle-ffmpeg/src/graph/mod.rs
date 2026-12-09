@@ -34,7 +34,9 @@ pub use export::{
 use export::{apply_encoder_tail, explain_old_ffmpeg};
 #[cfg(test)]
 use filter::audio_post_chain;
-pub use filter::{AUDIO_LAYOUT, AUDIO_RATE, LOUDNORM_FILTER, audio_post_filter};
+pub use filter::{
+    AUDIO_LAYOUT, AUDIO_RATE, LOUDNORM_FILTER, audio_post_filter, audio_post_filter_with_gain,
+};
 #[cfg(test)]
 use keyed::move_expr;
 #[cfg(test)]
@@ -118,6 +120,16 @@ pub struct ExportPlan {
 /// byte unchanged); anything else composites video tracks (`overlay`) and
 /// mixes audio (`amix`).
 pub fn compile_export(project: &Project) -> Result<ExportPlan, CompileError> {
+    compile_export_with_gain(project, None)
+}
+
+/// [`compile_export`] with an explicit static normalize/pre-gain amount; the
+/// caller measures the programme once and applies the same gain to every
+/// chunk or output.
+pub fn compile_export_with_gain(
+    project: &Project,
+    gain_db: Option<f64>,
+) -> Result<ExportPlan, CompileError> {
     // The fast path (one video track, no audio) ignores the mute flag, so a
     // muted sole video track exported as if unmuted. There is no video to
     // render either way: say so.
@@ -138,9 +150,9 @@ pub fn compile_export(project: &Project) -> Result<ExportPlan, CompileError> {
         && !has_transition
         && project.audio_source == nle_core::AudioSource::Mix
     {
-        return compile_single_video(project);
+        return compile_single_video(project, gain_db);
     }
-    compile_multi_track(project)
+    compile_multi_track(project, gain_db)
 }
 
 #[cfg(test)]

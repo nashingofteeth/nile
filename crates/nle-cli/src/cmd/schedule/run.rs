@@ -95,7 +95,7 @@ pub(crate) fn run(
         &project.timeline.end(),
         quiet,
         encoder,
-        nle_ffmpeg::audio_post_filter(project).as_deref(),
+        nle_ffmpeg::audio_post_filter_with_gain(project, spec.gain_db).as_deref(),
     )?;
     let shown = nle_ffmpeg::probe(output)?
         .format

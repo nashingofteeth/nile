@@ -135,7 +135,7 @@ pub(crate) fn export_command(app: &mut App, f: &mut action::Flags) -> Option<Str
 
     const USAGE: &str = "usage: :export -o FILE [--preset preview|balanced|max] \
         [--encoder cpu|vaapi|qsv|videotoolbox|vt|x265|svtav1] [--encoder-preset P] \
-        [--crf N] [--bitrate B] [--parallel N]";
+        [--crf N] [--bitrate B] [--parallel N] [--gain-db DB]";
     let output = match f.take("out").or_else(|| f.positional()) {
         Some(o) => PathBuf::from(o),
         None => return Some(USAGE.to_string()),
@@ -183,6 +183,13 @@ pub(crate) fn export_command(app: &mut App, f: &mut action::Flags) -> Option<Str
         },
         None => None,
     };
+    let gain_db = match f.take("gain-db") {
+        Some(v) => match v.parse() {
+            Ok(gain) => Some(gain),
+            Err(_) => return Some("--gain-db expects a number".to_string()),
+        },
+        None => None,
+    };
     if let Err(e) = f.finish(USAGE) {
         return Some(e.to_string());
     }
@@ -194,6 +201,7 @@ pub(crate) fn export_command(app: &mut App, f: &mut action::Flags) -> Option<Str
         bitrate,
         parallel,
         use_cache: true,
+        gain_db,
     };
     let notice = format!("exporting to {}…", output.display());
     let Some(job) = start_job(app, "export", false) else {

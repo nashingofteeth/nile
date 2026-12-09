@@ -50,7 +50,11 @@ pub const AUDIO_LAYOUT: &str = "stereo";
 
 /// EBU R128 target for speech-first delivery: -16 LUFS integrated, -1.5 dBTP
 /// true peak, LRA 11 (streaming-normal, not the -23 LUFS broadcast spec).
-pub const LOUDNORM_FILTER: &str = "loudnorm=I=-16:TP=-1.5:LRA=11";
+/// `linear=true` keeps the gain static when the programme can reach the
+/// target within the true-peak ceiling, avoiding the slow gain pumping of
+/// one-pass dynamic mode on quiet speech; genuinely variable programmes fall
+/// back to loudnorm's dynamic behaviour.
+pub const LOUDNORM_FILTER: &str = "loudnorm=I=-16:TP=-1.5:LRA=11:linear=true";
 
 /// `loudnorm` measures a digital-silent programme as -inf and emits NaN (or
 /// ±inf) samples, which the AAC encoder refuses. Scrub non-finite samples to
@@ -139,12 +143,28 @@ pub(super) fn has_audio_material(project: &Project, tracks_only: bool) -> bool {
 /// Normalize is followed by the silence guard (see `silence_guard`); fades are
 /// clamped to the programme length, so `st` is never negative even when a
 /// setting outlives the clip it was set for.
-pub(super) fn audio_post_chain(audio: &AudioSettings, duration: Seconds, audible: bool) -> String {
+pub(super) fn audio_post_chain(
+    audio: &AudioSettings,
+    duration: Seconds,
+    audible: bool,
+    gain_db: Option<f64>,
+) -> String {
     if !audible {
         return String::new();
     }
     let mut chain = String::new();
-    if audio.normalize {
+    if let Some(gain) = gain_db {
+        // The explicit pre-gain workflow: one static volume plus a true-peak
+        // limiter. It does not follow the programme, so quiet speech does not
+        // pump; `--gain-db` is the escape hatch for sources loudnorm's linear
+        // mode cannot help.
+        chain.push_str(&format!(
+            ",volume={}dB,alimiter=limit=0.7:level=false",
+            trim_f64(gain)
+        ));
+        chain.push(',');
+        chain.push_str(&silence_guard());
+    } else if audio.normalize {
         chain.push(',');
         chain.push_str(LOUDNORM_FILTER);
         // `loudnorm` upsamples its output to 192 kHz; pin the mix back to the
@@ -179,6 +199,12 @@ pub(super) fn audio_post_chain(audio: &AudioSettings, duration: Seconds, audible
 /// (the chunk scheduler's final mux). `None` when the sequence opts out or
 /// there is no audio material to shape.
 pub fn audio_post_filter(project: &Project) -> Option<String> {
+    audio_post_filter_with_gain(project, None)
+}
+
+/// [`audio_post_filter`] with an explicit static gain (the chunked export's
+/// final mux uses the gain measured for the whole programme).
+pub fn audio_post_filter_with_gain(project: &Project, gain_db: Option<f64>) -> Option<String> {
     let chain = audio_post_chain(
         &project.audio,
         project.timeline.end(),
@@ -186,6 +212,7 @@ pub fn audio_post_filter(project: &Project) -> Option<String> {
             project,
             project.audio_source == nle_core::AudioSource::Tracks,
         ),
+        gain_db,
     );
     let chain = chain.strip_prefix(',').unwrap_or(&chain);
     (!chain.is_empty()).then(|| chain.to_string())

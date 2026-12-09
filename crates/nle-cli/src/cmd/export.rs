@@ -41,6 +41,8 @@ pub struct ExportOptions {
     pub parallel: Option<usize>,
     /// Reuse completed chunk files. Benchmarks turn this off.
     pub use_cache: bool,
+    /// Explicit static pre-gain in dB; overrides dynamic normalization.
+    pub gain_db: Option<f64>,
 }
 
 impl Default for ExportOptions {
@@ -53,6 +55,7 @@ impl Default for ExportOptions {
             bitrate: None,
             parallel: None,
             use_cache: true,
+            gain_db: None,
         }
     }
 }
@@ -143,6 +146,7 @@ impl ExportOptions {
             preset,
             bitrate,
             audio: AudioCodec::Aac,
+            gain_db: self.gain_db,
         }
     }
 
@@ -160,6 +164,7 @@ impl ExportOptions {
             preset: preset.to_string(),
             bitrate: spec.bitrate.clone(),
             audio: spec.audio,
+            gain_db: spec.gain_db,
         }
     }
 }
@@ -222,6 +227,13 @@ pub(crate) fn run_export(
                 skipped = Some("chunking failed");
             }
         }
+    }
+    if let Some(gain) = options.gain_db
+        && gain.abs() > 18.0
+    {
+        log::line(&format!(
+            "warning: --gain-db {gain:+.1} dB is a large lift; check the source for noise and limiting"
+        ));
     }
     let spec = options.spec(output);
     log::line(&format!(

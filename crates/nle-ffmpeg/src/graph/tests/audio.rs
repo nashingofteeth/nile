@@ -13,6 +13,10 @@ fn audio_post_chains_loudnorm_and_fades_on_the_mix() {
     let plan = compile_export(&p).unwrap();
     assert_eq!(plan.duration, Seconds::from_integer(15));
     let g = &plan.graph;
+    assert!(
+        g.contains("linear=true"),
+        "quiet sources get static gain: {g}"
+    );
     assert!(g.contains(LOUDNORM_FILTER), "{g}");
     assert!(
         g.contains(&format!("{LOUDNORM_FILTER},aresample=48000")),
@@ -78,7 +82,12 @@ fn audio_post_filter_is_none_by_default_and_strips_the_concat_comma() {
 fn audio_post_is_empty_by_default_and_clamps_long_fades() {
     let zero = Seconds::from_integer(0);
     assert_eq!(
-        audio_post_chain(&AudioSettings::default(), Seconds::from_integer(5), true),
+        audio_post_chain(
+            &AudioSettings::default(),
+            Seconds::from_integer(5),
+            true,
+            None
+        ),
         ""
     );
     let all = AudioSettings {
@@ -87,14 +96,31 @@ fn audio_post_is_empty_by_default_and_clamps_long_fades() {
         fade_out: Seconds::from_integer(9),
     };
     assert_eq!(
-        audio_post_chain(&all, Seconds::from_integer(5), true),
+        audio_post_chain(&all, Seconds::from_integer(5), true, None),
         ",afade=t=in:st=0:d=5,afade=t=out:st=0:d=5"
     );
     assert!(
-        !audio_post_chain(&all, Seconds::from_integer(5), true).contains("aeval"),
+        !audio_post_chain(&all, Seconds::from_integer(5), true, None).contains("aeval"),
         "fades alone are safe on silence; no guard is needed"
     );
     // Nothing to fade on a zero-length or silent programme.
-    assert_eq!(audio_post_chain(&all, zero, true), "");
-    assert_eq!(audio_post_chain(&all, Seconds::from_integer(5), false), "");
+    assert_eq!(audio_post_chain(&all, zero, true, None), "");
+    assert_eq!(
+        audio_post_chain(&all, Seconds::from_integer(5), false, None),
+        ""
+    );
+}
+
+#[test]
+fn an_explicit_gain_uses_a_static_volume_and_limiter() {
+    let mut p = project_with_two_clips();
+    p.audio.normalize = true;
+    let filtered = audio_post_filter_with_gain(&p, Some(25.0)).expect("audio post");
+    assert!(filtered.contains("volume=25dB"), "{filtered}");
+    assert!(
+        filtered.contains("alimiter=limit=0.7:level=false"),
+        "{filtered}"
+    );
+    assert!(!filtered.contains("loudnorm"), "{filtered}");
+    assert!(filtered.contains("aeval=exprs="), "{filtered}");
 }

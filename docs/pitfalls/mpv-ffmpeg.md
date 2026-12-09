@@ -124,8 +124,12 @@ just no longer drags the audio clock with it.
   default (off/zero) appends nothing and keeps the classic graph
   byte-identical; `audio_post_chain` is the one place the filters are spelled.
 - **Target is EBU R128 speech-first:** -16 LUFS integrated, -1.5 dBTP true
-  peak, LRA 11 (`LOUDNORM_FILTER`). One-pass `loudnorm`; two-pass measurement
-  is a later optimization, not a second path. `loudnorm` outputs 192 kHz, so
+  peak, LRA 11 (`LOUDNORM_FILTER`). It runs `loudnorm=…:linear=true`: the
+  gain stays static when the programme can reach the target inside the peak
+  ceiling (quiet speech), and loudnorm only falls back to dynamic gain for
+  genuinely variable levels. `nile export --gain-db DB` is the explicit
+  static escape hatch: one `volume` plus `alimiter=limit=0.7:level=false`,
+  and the CLI warns above ~18 dB of lift. `loudnorm` outputs 192 kHz, so
   the chain pins it back with `aresample=48000` (a fades-only chain never
   changes rate and needs no resample).
 - Fades are clamped to the programme length when the chain is built, so

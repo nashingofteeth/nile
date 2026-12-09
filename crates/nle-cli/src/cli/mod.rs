@@ -36,6 +36,9 @@ pub(crate) use track::TrackKindArg;
 mod sequence;
 pub(crate) use sequence::SequenceCmd;
 
+mod project;
+pub(crate) use project::ProjectCmd;
+
 #[derive(Parser)]
 #[command(
     name = "nile",
@@ -64,6 +67,11 @@ pub(crate) enum Cmd {
         /// Remove the configured default and fall back to nile.json
         #[arg(long)]
         unset: bool,
+    },
+    /// Project-file maintenance (migrate old anchors/history)
+    Project {
+        #[command(subcommand)]
+        action: ProjectCmd,
     },
     /// Create an empty project
     Init {
@@ -686,6 +694,9 @@ pub(crate) enum Cmd {
         /// Force N chunked-export workers; omit to stay single-worker
         #[arg(long)]
         parallel: Option<usize>,
+        /// Explicit static pre-gain in dB (volume + true-peak limiter)
+        #[arg(long, value_name = "DB", allow_negative_numbers = true)]
+        gain_db: Option<f64>,
         /// Export this sequence instead of the active one
         #[arg(long, value_name = "ID")]
         sequence: Option<u32>,

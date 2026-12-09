@@ -164,6 +164,7 @@ fn main() -> Result<()> {
         Cmd::Edl { track, sequence } => return cmd_edl(&project, *track, *sequence),
         Cmd::Serve { stdio } => return serve::cmd_serve(&project, *stdio),
         Cmd::Mcp => return mcp::cmd_mcp(&project),
+        Cmd::Project { action } => return cmd::project::cmd_project(&project, action),
         Cmd::Init { force } => return cmd_init(&project, *force),
         Cmd::Import { files, group } => return cmd_import(&project, files, group.as_deref()),
         Cmd::Add {
@@ -509,6 +510,7 @@ fn main() -> Result<()> {
             encoder_preset,
             bitrate,
             parallel,
+            gain_db,
             sequence,
         } => {
             let options = ExportOptions {
@@ -519,6 +521,7 @@ fn main() -> Result<()> {
                 bitrate: bitrate.clone(),
                 parallel: *parallel,
                 use_cache: true,
+                gain_db: *gain_db,
             };
             return cmd_export(&project, output, *sequence, &options);
         }

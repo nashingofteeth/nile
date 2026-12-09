@@ -177,7 +177,8 @@ another.
 
 Audio post is per sequence and off by default: `nile sequence audio
 [--normalize [BOOL]] [--fade-in S] [--fade-out S]` normalizes the mixed
-programme to -16 LUFS / -1.5 dBTP (EBU R128, speech-first) and adds
+programme to -16 LUFS / -1.5 dBTP (EBU R128, speech-first; loudnorm's
+linear/static mode where the programme allows, dynamic only as fallback) and adds
 programme-head/tail fades. The same line works in the TUI without `nile`
 (`:sequence audio …`), and the protocol exposes it as `sequence.audio`. It is
 undoable like an edit; with no flags the command prints the current setting.
@@ -463,6 +464,8 @@ nile sequence rename 2 "Vertical v2"      # display name; revision bump
 nile sequence rm 2                        # timeline + notes + undo; last is refused
 nile sequence audio --normalize           # -16 LUFS / -1.5 dBTP on the mix
 nile sequence audio --fade-in 0.5 --fade-out 1  # undoable programme fades
+nile export -o out.mp4 --gain-db 25       # static pre-gain + true-peak limiter
+# A quiet source (>~18 dB lift) is safer with --gain-db than dynamic normalize.
 nile show                                 # or --json (the persisted project)
 nile show --json --maps                   # add derived time and group maps
 nile show --sequence 1                    # report another timeline
@@ -476,6 +479,7 @@ nile annotation add --marker "Intro" --timeline --at 0  # sequence marker
 nile annotation add --marker --timeline --at 12.5       # bare marker
 nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # clip-relative range
 nile annotation retitle 3 "New title"   # blank "" clears a marker title
+nile project migrate                      # v25 point markers -> v26; reset v28 history
 # CHECK = cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver
 nile annotation add --expect cam --asset 1 --timeline --at 2 --to 5
 nile annotation add --expect crop-stable --max-move 10 --timeline --at 2 --track 2
