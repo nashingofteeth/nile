@@ -32,3 +32,31 @@ fn a_keyed_zoom_exports_with_per_frame_sizes() {
         "the zoomed red tail: {last:?}"
     );
 }
+
+/// A keyed zoom on a speed-changed clip keeps its per-frame passes over the
+/// shortened span, and a following cut still exports at the timeline rate.
+#[test]
+fn a_speed_changed_keyed_zoom_keeps_the_timeline_rate_across_a_cut() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["speed", "1", "200"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--x", "0", "--y", "0", "--w", "100", "--h", "100",
+    ]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "0.5", "--x", "25", "--y", "25", "--w", "50",
+        "--h", "50",
+    ]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+    s.export("keyed-speed.mp4");
+    // 2 s at 200% is 1 s on the timeline; the tail adds 1 s. At 30 fps a
+    // speed bug would export 3 s (90 frames) instead of 2 s.
+    assert_eq!(s.frame_count("keyed-speed.mp4"), 60);
+    let head = s.px_at("keyed-speed.mp4", 0.0, 160, 120);
+    assert!(
+        head[0] > 200 && head[1] < 20,
+        "the fast keyed head: {head:?}"
+    );
+}
