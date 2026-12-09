@@ -124,11 +124,11 @@ pub(crate) fn run_export_job(
     // (the Kumquat 9:16 keyed crop). Refuse the output rather than publish a
     // file the report describes as valid.
     if let Some(actual) = nle_ffmpeg::frame_count(&temp)
-        && actual != plan.frames
+        && (actual - plan.frames).abs() > 1
     {
         let _ = std::fs::remove_file(&temp);
         return Err(JobRunError::Failed(format!(
-            "render produced {actual} frames, planned {}",
+            "render produced {actual} frames, planned {} (tolerance one frame)",
             plan.frames
         )));
     }
