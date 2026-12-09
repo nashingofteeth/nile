@@ -304,6 +304,7 @@ pub fn build_composite_preview_with(
         project,
         project_path,
         Seconds::from_integer(0),
+        None,
         progress,
         &mut |_, _| {},
     )
@@ -317,6 +318,7 @@ pub fn build_composite_preview_windowed(
     project: &Project,
     project_path: &Path,
     focus: Seconds,
+    scope: Option<(Seconds, Seconds)>,
     progress: ProgressFn<'_>,
     ready: ReadyFn<'_>,
 ) -> Result<PreviewBuild, PreviewError> {
@@ -325,6 +327,7 @@ pub fn build_composite_preview_windowed(
         project_path,
         focus,
         windows::proxy_window(),
+        scope,
         progress,
         ready,
     )
@@ -338,11 +341,27 @@ pub(super) fn build_composite_preview_windowed_len(
     project_path: &Path,
     focus: Seconds,
     window: Seconds,
+    scope: Option<(Seconds, Seconds)>,
     progress: ProgressFn<'_>,
     ready: ReadyFn<'_>,
 ) -> Result<PreviewBuild, PreviewError> {
-    let units = windows::plan(project, window)?;
-    let (segs, audio) = windows::run(project, project_path, &units, focus, true, progress, ready)?;
+    // The focus unit is cut shorter than the rest: the first picture lands
+    // sooner while the surrounding windows amortise ffmpeg's startup.
+    let focus_window = Seconds::new(1, 1);
+    let units = windows::plan_focus(project, window, scope.map(|_| focus), focus_window)?;
+    // A scoped monitor build skips the whole-timeline audio master: on an
+    // 84-minute show that render can dominate startup, and EDL segment audio
+    // still plays. The full build keeps the continuous master.
+    let (segs, audio) = windows::run(
+        project,
+        project_path,
+        &units,
+        focus,
+        scope,
+        scope.is_none(),
+        progress,
+        ready,
+    )?;
     let url = edl_from_segments(project, project_path, &segs)?;
     Ok(PreviewBuild { url, audio })
 }

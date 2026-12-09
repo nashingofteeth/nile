@@ -2,7 +2,7 @@
 //! window early (and only that window) while the rest of the timeline renders.
 
 use super::super::croc::CrocAct;
-use super::super::jobs::PreviewMsg;
+use super::super::jobs::{PreviewMsg, scope_needs_rebuild};
 use super::*;
 use nle_core::Armed;
 use std::time::Instant;
@@ -388,4 +388,13 @@ fn a_failed_handoff_gives_the_hand_off_up() {
         "timeline — preview failed: ffmpeg: no such file"
     );
     assert_eq!(app.croc.act(), CrocAct::Hiss, "a hard failure hisses");
+}
+
+#[test]
+fn the_warmed_scope_rebuilds_before_its_edge() {
+    let scope = (6.0, 36.0);
+    assert!(!scope_needs_rebuild(scope, 10.0));
+    assert!(!scope_needs_rebuild(scope, 27.0));
+    assert!(scope_needs_rebuild(scope, 28.1), "the rebuild margin");
+    assert!(scope_needs_rebuild(scope, 5.9), "behind the warm range");
 }

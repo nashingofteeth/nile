@@ -10,17 +10,11 @@ use super::cache::{complete, tmp_file};
 use super::key::proxy_hash;
 use super::{ProxyError, proxy_cache_dir};
 
-/// The proxy's longest side for a long sequence. The monitor is a small
-/// window, so rendering the full sequence canvas (a 4K show) makes the first
-/// play wait minutes for pixels nobody sees. A proxy is only ever scaled
-/// *down* to this edge.
+/// The proxy's longest side. The monitor is a small window, so rendering the
+/// full sequence canvas (a 4K show) makes the first play wait minutes for
+/// pixels nobody sees. Every proxy is capped at this edge; a canvas already
+/// within it is never upscaled.
 const PROXY_MAX_EDGE: u32 = 1280;
-
-/// A sequence at most this long renders its proxy at the sequence canvas: a
-/// short clip's first render is cheap enough, and the monitor then never
-/// upscales a 1280 proxy during a slow move (the shimmer the fast lane is
-/// fixing).
-const PROXY_FULL_DURATION: f64 = 30.0;
 
 fn floor_even(n: u32) -> u32 {
     (n.max(2)) & !1
@@ -30,20 +24,14 @@ fn round_even(n: f64) -> u32 {
     (((n / 2.0).round() as u32).max(1)) * 2
 }
 
-/// The size a proxy renders at for a sequence of `duration` seconds.
-///
-/// A short sequence keeps its full canvas (even axes; never upscaled). A long
-/// sequence caps its long edge at [`PROXY_MAX_EDGE`], both axes by the same
-/// factor, rounded to the nearest even pixel (H.264/yuv420p requires even
-/// dimensions). A canvas already within the cap is never upscaled; a 1-px
-/// axis becomes 2 (H.264's minimum).
-///
-/// Pass the whole sequence's duration, not a render window's: a 4K show cut
-/// into 6 s preview windows must still cap at [`PROXY_MAX_EDGE`].
-pub(crate) fn proxy_canvas(canvas: (u32, u32), duration: f64) -> (u32, u32) {
+/// The size a proxy renders at. The long edge is capped at
+/// [`PROXY_MAX_EDGE`], both axes by the same factor, rounded to the nearest
+/// even pixel (H.264/yuv420p requires even dimensions). A canvas already
+/// within the cap is never upscaled; a 1-px axis becomes 2 (H.264's minimum).
+pub(crate) fn proxy_canvas(canvas: (u32, u32), _duration: f64) -> (u32, u32) {
     let (w, h) = canvas;
     let long = w.max(h);
-    if duration <= PROXY_FULL_DURATION || long <= PROXY_MAX_EDGE {
+    if long <= PROXY_MAX_EDGE {
         return (floor_even(w), floor_even(h));
     }
     let factor = PROXY_MAX_EDGE as f64 / long as f64;

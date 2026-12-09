@@ -595,6 +595,43 @@ pub(crate) fn poll_keyframes(app: &mut App) {
 /// render is seconds of ffmpeg, and blocking the key handler froze the UI.
 /// A second edit while one runs just marks it dirty — the finished render
 /// still warms the cache — and the newest build follows.
+/// How much timeline around the playhead the monitor warms, in seconds.
+const PREVIEW_BEHIND: f64 = 6.0;
+const PREVIEW_AHEAD: f64 = 30.0;
+/// Rebuild before the playhead reaches the warmed edge, so playback does not
+/// run into the black gap while ffmpeg starts.
+const PREVIEW_REBUILD_MARGIN: f64 = 8.0;
+
+fn preview_time(seconds: f64) -> Seconds {
+    Seconds::new((seconds.max(0.0) * 1e6).round() as i64, 1_000_000)
+}
+
+/// Start a focused rebuild when playback leaves the warmed range. The old
+/// EDL keeps playing until the new focus window is ready (`poll_preview`
+/// swaps only inside its range), so seeking stays instant.
+pub(crate) fn ensure_preview_scope(app: &mut App) {
+    if !app.preview_enabled
+        || app.preview.is_some()
+        || app.preview_dirty
+        || is_pool(app)
+        || extend_state(app).is_some()
+    {
+        return;
+    }
+    if app
+        .preview_scope
+        .is_some_and(|scope| scope_needs_rebuild(scope, app.playhead))
+    {
+        start_preview(app);
+    }
+}
+
+/// Whether the playhead has left the warmed range (or is close enough to its
+/// end that the next window should start rendering).
+pub(crate) fn scope_needs_rebuild(scope: (f64, f64), playhead: f64) -> bool {
+    playhead < scope.0 || playhead > scope.1 - PREVIEW_REBUILD_MARGIN
+}
+
 pub(crate) fn start_preview(app: &mut App) {
     if !app.preview_enabled {
         return;
@@ -608,7 +645,13 @@ pub(crate) fn start_preview(app: &mut App) {
     let project_path = app.project.path().to_path_buf();
     // The playhead is the focus: its window renders first, so the monitor can
     // show that picture while the rest still renders.
-    let focus = Seconds::new((app.playhead * 1e6).round() as i64, 1_000_000);
+    let focus = preview_time(app.playhead);
+    let scope = (
+        preview_time((app.playhead - PREVIEW_BEHIND).max(0.0)),
+        preview_time(app.playhead + PREVIEW_AHEAD),
+    );
+    app.preview_scope = Some((secs_f64(&scope.0), secs_f64(&scope.1)));
+    app.preview_had_render = false;
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
@@ -632,6 +675,7 @@ pub(crate) fn start_preview(app: &mut App) {
             &project,
             &project_path,
             focus,
+            Some(scope),
             &mut report,
             &mut ready,
         )
@@ -651,6 +695,9 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
         };
         match res {
             Ok(PreviewMsg::Progress { done, total, frac }) => {
+                if total > 0 {
+                    app.preview_had_render = true;
+                }
                 app.preview_progress = Some(PreviewProgress { done, total, frac });
             }
             Ok(PreviewMsg::Ready { build, range }) => {
@@ -685,6 +732,11 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
                 let extending = extend_state(app).is_some();
                 app.preview = None;
                 app.preview_progress = None;
+                if !app.preview_had_render {
+                    // No proxy was needed: the EDL plays the whole timeline,
+                    // so a scope would only cause pointless rebuilds.
+                    app.preview_scope = None;
+                }
                 if stale {
                     app.preview_dirty = false;
                     if !pool && !extending {

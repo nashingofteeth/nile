@@ -789,15 +789,15 @@ fn a_tracks_only_video_clip_with_audio_needs_a_proxy() {
     );
 }
 
-/// A short sequence keeps its full canvas, so the monitor never upscales a
-/// 1280 proxy during a slow move.
+/// Every preview proxy caps its long edge; a monitor-sized picture does not
+/// need 4K pixels even for a short clip.
 #[test]
-fn a_short_proxy_keeps_the_canvas() {
+fn every_proxy_caps_the_long_edge() {
     for (canvas, want) in [
-        ((1920, 1080), (1920, 1080)),
-        ((3840, 2160), (3840, 2160)),
-        ((1080, 1920), (1080, 1920)),
-        ((1921, 1081), (1920, 1080)),
+        ((1920, 1080), (1280, 720)),
+        ((3840, 2160), (1280, 720)),
+        ((1080, 1920), (720, 1280)),
+        ((1921, 1081), (1280, 720)),
         ((1, 1), (2, 2)),
     ] {
         assert_eq!(proxy_canvas(canvas, 10.0), want, "{canvas:?}");

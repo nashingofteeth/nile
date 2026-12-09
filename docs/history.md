@@ -4,15 +4,28 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Bounded preview warmup (2026-12-09)
+
+The monitor no longer warms an entire active sequence. It renders a 6 s
+behind / 30 s ahead scope around the playhead, cuts the six-second chunk
+containing the playhead into 1 s chunks for a fast first picture, and starts a
+new focused build when playback reaches the warmed edge; the old EDL keeps
+playing until the new playhead window is ready. Scoped builds skip the
+whole-timeline audio master, which on an 84-minute 8-camera show dominated
+startup; the full build still computes it. Every preview proxy now caps its
+long edge at 1280 px (720p for a 16:9 show), including sequences under 30 s,
+so a 28 s 1080p camera clip no longer renders at full canvas.
+
 ## Marker mode and sequence markers (2026-12-09)
 
 The watch panel is gone; `M`/`:markers` opens a marker panel that follows the
-playhead, so every Normal navigation key keeps working. `a` composes a title,
-Enter retitles the marker at the playhead, `x` removes it and `c` resolves it.
-Point markers are sequence-level (`Anchor::Sequence`): they sit on gaps and
-survive deleting their clip; range markers stay clip-relative. `project v26 /
-history v29` carries the new anchor and `AnnotationRetitle` in the action
-catalog. The composer wraps long titles at the panel width.
+playhead, so every Normal navigation key keeps working. `↑`/`↓` select a
+marker, Enter jumps to it, `e` edits its title, `a` composes a new title,
+`x` removes it and `c` resolves it. Point markers are sequence-level
+(`Anchor::Sequence`): they sit on gaps and survive deleting their clip; range
+markers stay clip-relative. `project v26 / history v29` carries the new anchor
+and `AnnotationRetitle` in the action catalog. The composer wraps long titles
+at the panel width; the timeline title carries the marker count.
 
 ## Refactor slices (2026-12-09)
 
