@@ -49,7 +49,7 @@ fn the_moving_side_wins_on_a_work_camera() {
 }
 
 #[test]
-fn a_close_up_prefers_the_vivid_object_over_the_hands_and_motion() {
+fn a_close_up_follows_the_cluster_nearest_the_action() {
     let mut frames = FrameSet::new();
     frames.insert(
         3,
@@ -58,17 +58,27 @@ fn a_close_up_prefers_the_vivid_object_over_the_hands_and_motion() {
                 cam: Some(3),
                 t: Some(index as f64 * 0.5),
                 material: Some(Point {
-                    x: Some(0.9),
+                    x: Some(0.5),
                     y: Some(0.5),
                     frac: Some(0.2),
                 }),
-                vivid: Some(Point {
+                material_left: Some(Point {
                     x: Some(0.2),
                     y: Some(0.5),
-                    frac: Some(0.1),
+                    frac: Some(0.15),
+                }),
+                material_right: Some(Point {
+                    x: Some(0.8),
+                    y: Some(0.5),
+                    frac: Some(0.15),
+                }),
+                vivid: Some(Point {
+                    x: Some(0.95),
+                    y: Some(0.5),
+                    frac: Some(0.025),
                 }),
                 motion: Some(Point {
-                    x: Some(0.8),
+                    x: Some(0.25),
                     y: Some(0.5),
                     frac: None,
                 }),
@@ -90,7 +100,7 @@ fn a_close_up_prefers_the_vivid_object_over_the_hands_and_motion() {
     let base = CropWindow::portrait_9x16(1920, 1080);
     assert!(
         (keys.last().expect("tail").x - (20.0 - base.w / 2.0)).abs() < 0.5,
-        "the work object, not the hands, drives a close-up: {keys:?}"
+        "the cluster nearest the action wins over the seat lock and a vivid speck: {keys:?}"
     );
 }
 

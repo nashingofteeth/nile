@@ -109,7 +109,7 @@ fn per_cam_needs_a_judge_source() {
 }
 
 #[test]
-fn work_cams_requires_per_cam() {
+fn work_cams_are_accepted_without_per_cam() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json");
     let out = Command::new(env!("CARGO_BIN_EXE_clipgen"))
@@ -130,8 +130,8 @@ fn work_cams_requires_per_cam() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
     assert!(
-        stderr.contains("--per-cam"),
-        "the message names --per-cam: {stderr}"
+        !stderr.contains("--per-cam"),
+        "role selection must not require per-cam scores: {stderr}"
     );
 }
 

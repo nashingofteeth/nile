@@ -415,7 +415,7 @@ pub(crate) fn motion_keys_for(
                 let vivid = row
                     .vivid
                     .as_ref()
-                    .filter(|point| point.frac.is_none_or(|frac| frac >= 0.01));
+                    .filter(|point| point.frac.is_none_or(|frac| frac >= 0.02));
                 let subject_x = row.subject.as_ref().and_then(|point| point.x);
                 let x = if target == crate::candidate::CropTarget::Motion {
                     // An explicit motion target still follows the changed
@@ -427,11 +427,13 @@ pub(crate) fn motion_keys_for(
                     // A measured subject outranks the hand regions.
                     x
                 } else if close_up {
-                    // A close-up's subject is the work itself. The changed
-                    // pixels are the gesturing hands, which smear across the
-                    // frame; the vivid object is the stable thing to frame.
-                    vivid
+                    // A close-up is already the hands/work: follow the cluster
+                    // nearest the action, not the overhead's worker lock (the
+                    // locked seat can sit outside a tight shot) and not a
+                    // stray vivid speck at the frame edge.
+                    nearest
                         .and_then(|point| point.x)
+                        .or_else(|| vivid.and_then(|point| point.x))
                         .or_else(|| material.and_then(|point| point.x))
                         .or(motion_x)?
                 } else {
