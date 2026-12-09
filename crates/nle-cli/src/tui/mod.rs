@@ -44,7 +44,7 @@ pub use run::{dump, run};
 
 pub(crate) use helpers::{
     clamp_fx_sel, clip_by_id, clip_ending_at, fx_clip, fx_state, fx_state_mut, is_fx, is_history,
-    is_intents, is_jobs, is_pool, is_sequences, is_watch, pool_pos, pool_resume, pool_sel,
+    is_intents, is_jobs, is_markers, is_pool, is_sequences, pool_pos, pool_resume, pool_sel,
     remember_pool, set_fx_form, set_fx_sel, set_pool_pos, set_pool_sel,
 };
 pub(crate) use persist::{
@@ -55,8 +55,8 @@ pub(crate) use persist::{
 pub(crate) use run::{dump_with_dir, enable_live_monitor};
 use state::{
     CheckMark, ExtendState, FieldKind, FxField, FxForm, FxState, HistoryState, IntentsState,
-    JobsState, Pending, PoolMarks, PoolState, SequencesState, TransitionForm, VisualState,
-    WatchState,
+    JobsState, MarkersState, Pending, PoolMarks, PoolState, SequencesState, TransitionForm,
+    VisualState,
 };
 
 use motion::{TimelineView, Viewport, fmt_timecode, gap_under, secs, snap_to_cut, snap_to_frame};
@@ -93,7 +93,7 @@ pub enum Mode {
     History(HistoryState),
     Intents(IntentsState),
     Sequences(SequencesState),
-    Watch(WatchState),
+    Markers(MarkersState),
 }
 
 /// A session file's identity as we last saw it: modification time, length,

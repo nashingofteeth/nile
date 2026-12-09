@@ -1,6 +1,8 @@
 use super::*;
 use nle_core::Seconds;
 
+use crate::tui::state::MarkerComposer;
+
 // The keys panel reserves six inner rows (panel_heights gives it 8 with
 // borders) and wraps at the inner width (78 at 80 columns) — one row of
 // margin, the repo's "≲76 columns" rule. A sheet that needs more rows is
@@ -82,16 +84,22 @@ fn mode_hint_cases() -> Vec<(&'static str, App)> {
             });
             a
         }),
-        ("watch list", {
+        ("markers list", {
             let mut a = App::new(asset_project(), temp_project_path("t"));
-            a.mode = Mode::Watch(WatchState { sel: 0, note: None });
+            a.mode = Mode::Markers(MarkersState {
+                sel: None,
+                composer: None,
+            });
             a
         }),
-        ("watch note", {
+        ("marker composer", {
             let mut a = App::new(asset_project(), temp_project_path("t"));
-            a.mode = Mode::Watch(WatchState {
-                sel: 0,
-                note: Some("too tight".into()),
+            a.mode = Mode::Markers(MarkersState {
+                sel: None,
+                composer: Some(MarkerComposer::New {
+                    at: 1.0,
+                    text: "too tight".into(),
+                }),
             });
             a
         }),
@@ -415,8 +423,9 @@ fn panels_take_key_lines_from_hints_for() {
         "no effects yet",
         "the clip is gone",
         "no sequences",
+        "a adds one at the playhead",
     ];
-    // Effect/history/job rows and watch rows are data, not legends.
+    // Effect/history/job rows and marker rows are data, not legends.
     let data_row = |line: &str| {
         line.chars()
             .next()

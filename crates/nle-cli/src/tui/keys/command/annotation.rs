@@ -89,10 +89,8 @@ pub(super) fn marker_command(
 /// The add path returns no notice: `run_action` already set (and logged) the
 /// outcome, and returning it again would make `command_key` set it twice.
 fn add_marker(app: &mut App, player: &dyn Mpv, title: &str) {
-    let action = Action::AnnotationAddAt {
-        track: app.active(),
+    let action = Action::AnnotationAddSequence {
         at: app.playhead,
-        to: None,
         kind: nle_core::AnnotationKind::marker(title),
     };
     run_action(app, player, &action);
@@ -151,12 +149,14 @@ pub(crate) fn step_marker_key(app: &mut App, player: &dyn Mpv, forward: bool) {
 /// Seek to the next (`forward`) or previous marker on the active sequence.
 fn step_marker(app: &mut App, player: &dyn Mpv, forward: bool) -> String {
     let sequence = app.project.active_id();
+    let total = secs(&app.project.timeline.end());
     let mut starts: Vec<f64> = app
         .project
         .annotations_for(sequence)
         .filter(|a| matches!(a.kind, nle_core::AnnotationKind::Marker { .. }))
         .filter_map(|a| app.project.annotation_span(a))
         .map(|(start, _)| secs(&start))
+        .filter(|start| *start < total)
         .collect();
     starts.sort_by(f64::total_cmp);
     let here = app.playhead;

@@ -2,12 +2,12 @@
 
 `Project { media, sequences, active }` holds one or more editable timelines.
 The media pool is shared; `fps`, `video`, `timeline`, `playhead` and `audio`
-belong to a `Sequence`. Project files are v25 (v11 added sequences, v12 media
+belong to a `Sequence`. Project files are v26 (v11 added sequences, v12 media
 groups, v13 annotations, v14 clip-relative timeline anchors, v15 crop windows,
 v16 crop keyframes, v17 render expectations, v18 audio post, v19 subject-box
 checks, v20 per-sequence export presets, v21 chapter marker titles, v22
 sequence fit modes, v23 crop origins, v24 optional crop-keyframe easing, v25
-the sequence audio source); older files are rejected, never migrated.
+the sequence audio source, v26 sequence-level point markers); older files are rejected, never migrated.
 
 ## One active sequence, one undo stack
 
@@ -18,7 +18,7 @@ the sequence audio source); older files are rejected, never migrated.
 - `Document` owns `Histories` keyed by sequence id and routes every edit,
   asset change, undo and redo through `project.active_id()`. Switching
   sequences switches undo; never share one stack across timelines.
-- History sidecars are v28 (`stacks` keyed by id, plus grouped changes,
+- History sidecars are v29 (`stacks` keyed by id, plus grouped changes,
   media groups, annotations, timeline anchors, crop origins/keyframes and
   their easing, sequence audio settings, subject-box checks and chapter marker
   titles).

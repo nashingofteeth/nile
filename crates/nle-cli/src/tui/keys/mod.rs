@@ -25,7 +25,7 @@ use super::motion::{
 };
 use super::sequences::open_sequences;
 use super::{
-    App, Mode, Pending, is_fx, is_history, is_intents, is_jobs, is_pool, is_sequences, is_watch,
+    App, Mode, Pending, is_fx, is_history, is_intents, is_jobs, is_markers, is_pool, is_sequences,
 };
 
 pub(crate) mod command;
@@ -35,11 +35,11 @@ pub(crate) mod fx;
 pub(crate) mod history;
 pub(crate) mod intent;
 pub(crate) mod jobs;
+pub(crate) mod markers;
 pub(crate) mod pool;
 pub(crate) mod sequences;
 pub(crate) mod visual;
-pub(crate) mod watch;
-use self::watch::watch_key;
+use self::markers::markers_key;
 
 pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     // Ctrl-C quits even in raw mode (no SIGINT is generated). One guard for
@@ -73,8 +73,8 @@ pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         intent_key(app, player, key);
     } else if is_sequences(app) {
         sequences_key(app, player, key);
-    } else if is_watch(app) {
-        watch_key(app, player, key);
+    } else if is_markers(app) {
+        markers_key(app, player, key);
     } else {
         normal_key(app, player, key);
     }
@@ -352,6 +352,9 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         KeyCode::Char('v') => visual::enter_visual(app),
         KeyCode::Char('u') => do_undo(app, player),
         KeyCode::Char('m') => open_pool(app, player),
+        // `M` opens marker mode; the list follows the playhead, so the
+        // normal navigation keys keep working inside it.
+        KeyCode::Char('M') => self::markers::open_markers(app),
         // `x` — the effects panel for the clip under the playhead, or the
         // length form when the playhead is inside a transition (a blend owns
         // no clip's effects).

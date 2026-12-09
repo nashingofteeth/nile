@@ -545,3 +545,96 @@ fn expectation_selectors_guard_asset_and_group_removal() {
     p.remove_annotation(subject).unwrap();
     assert!(p.remove_asset(spare).is_ok());
 }
+
+#[test]
+fn a_sequence_marker_can_sit_on_a_gap_and_be_retitled() {
+    let mut p = Project::new();
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("2", 320, 240, "30/1", false),
+        )
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            1,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )),
+        Segment::Gap(crate::timeline::Gap {
+            duration: Seconds::from_integer(2),
+        }),
+    ];
+    let id = p
+        .add_annotation(
+            1,
+            AnnotationKind::marker("gap marker"),
+            Anchor::Sequence {
+                time: Seconds::from_integer(2),
+            },
+            provenance(),
+        )
+        .unwrap();
+    let marker = p.annotation(id).unwrap();
+    assert_eq!(
+        p.annotation_span(marker),
+        Some((Seconds::from_integer(2), Seconds::from_integer(2)))
+    );
+
+    // A blank retitle is a bare marker, and the id/anchor survive.
+    assert!(p.retitle_annotation(id, "  ").unwrap());
+    assert_eq!(p.annotation(id).unwrap().text(), None);
+    assert!(matches!(
+        p.annotation(id).unwrap().anchor,
+        Anchor::Sequence { .. }
+    ));
+    // A no-op retitle records nothing.
+    assert!(!p.retitle_annotation(id, "").unwrap());
+}
+
+#[test]
+fn a_sequence_marker_rejects_a_negative_time_and_survives_shortening() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        1,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ))];
+    assert!(matches!(
+        p.add_annotation(
+            1,
+            AnnotationKind::marker("bad"),
+            Anchor::Sequence {
+                time: Seconds::from_integer(-1),
+            },
+            provenance(),
+        ),
+        Err(ProjectError::Annotation(_, ref e)) if e.contains("negative sequence time")
+    ));
+    let id = p
+        .add_annotation(
+            1,
+            AnnotationKind::marker("late"),
+            Anchor::Sequence {
+                time: Seconds::from_integer(5),
+            },
+            provenance(),
+        )
+        .unwrap();
+    // The timeline is only 2 s; the point is kept for a later grow.
+    assert_eq!(
+        p.annotation_span(p.annotation(id).unwrap()),
+        Some((Seconds::from_integer(5), Seconds::from_integer(5)))
+    );
+    // Shortening further does not drop it.
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Gap(crate::timeline::Gap {
+        duration: Seconds::from_integer(1),
+    })];
+    assert_eq!(
+        p.annotation_span(p.annotation(id).unwrap()),
+        Some((Seconds::from_integer(5), Seconds::from_integer(5)))
+    );
+}

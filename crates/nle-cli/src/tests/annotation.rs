@@ -189,7 +189,11 @@ fn expect_checks_parse_and_take_the_core_defaults() {
 #[test]
 fn annotation_markers_take_a_title_and_a_range() {
     let marker = |argv: &[&str]| match clap_action(argv) {
-        Action::AnnotationAddAt {
+        Action::AnnotationAddSequence {
+            kind: nle_core::AnnotationKind::Marker { text },
+            ..
+        }
+        | Action::AnnotationAddAt {
             kind: nle_core::AnnotationKind::Marker { text },
             ..
         } => text,
@@ -197,10 +201,8 @@ fn annotation_markers_take_a_title_and_a_range() {
     };
     assert_eq!(
         clap_action(&["annotation", "add", "--marker", "--timeline", "--at", "2",]),
-        Action::AnnotationAddAt {
-            track: 0,
+        Action::AnnotationAddSequence {
             at: 2.0,
-            to: None,
             kind: nle_core::AnnotationKind::Marker { text: None },
         }
     );

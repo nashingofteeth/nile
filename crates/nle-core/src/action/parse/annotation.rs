@@ -74,11 +74,20 @@ pub fn annotation_add(a: AnnotationAddArgs) -> Result<Action, ParseError> {
             ));
         }
         let at = at.ok_or_else(|| invalid("annotation add --marker needs --at TIME"))?;
-        return Ok(Action::AnnotationAddAt {
-            track,
-            at,
-            to,
-            kind: AnnotationKind::marker(&marker),
+        // A point marker is sequence-level: it can sit on a gap and survives
+        // the clip being deleted. A range marker keeps its clip-relative
+        // endpoints so trimming follows the footage.
+        return Ok(match to {
+            Some(to) => Action::AnnotationAddAt {
+                track,
+                at,
+                to: Some(to),
+                kind: AnnotationKind::marker(&marker),
+            },
+            None => Action::AnnotationAddSequence {
+                at,
+                kind: AnnotationKind::marker(&marker),
+            },
         });
     }
     if let Some(expect) = expect {
@@ -344,7 +353,8 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                  :annotation add --marker [TEXT] --timeline [--at T] | \
                  :annotation add --expect CHECK --timeline [--at T] | \
                  :annotation ls | :annotation check --report FILE | \
-                 :annotation rm N | :annotation resolve N"
+                 :annotation rm N | :annotation resolve N | \
+                 :annotation retitle N TEXT"
                 .to_string(),
         )
     })?;
@@ -480,12 +490,33 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
             f.finish(":annotation resolve ID")?;
             Ok(Action::AnnotationResolve { id })
         }
+        "retitle" => {
+            let words = f.positionals();
+            let Some((id, text)) = words.split_first() else {
+                return Err(ParseError::Invalid(
+                    ":annotation retitle needs ID and TEXT".to_string(),
+                ));
+            };
+            if text.is_empty() {
+                return Err(ParseError::Invalid(
+                    ":annotation retitle needs TEXT (use \"\" to clear a marker title)".to_string(),
+                ));
+            }
+            let id = id.parse::<u32>().map_err(|_| {
+                ParseError::Invalid(":annotation retitle expects a numeric ID".to_string())
+            })?;
+            f.finish(":annotation retitle ID TEXT")?;
+            Ok(Action::AnnotationRetitle {
+                id,
+                text: text.join(" "),
+            })
+        }
         // Reads, handled by the front-end: `ls` lists annotations,
         // `check` evaluates them against a render report. Neither
         // changes the project, so neither is an action.
         "ls" | "check" => Err(ParseError::Unknown("annotation".to_string())),
         other => Err(ParseError::Invalid(format!(
-            "unknown annotation command {other:?} — use add, ls, check, rm or resolve"
+            "unknown annotation command {other:?} — use add, ls, check, rm, resolve or retitle"
         ))),
     }
 }

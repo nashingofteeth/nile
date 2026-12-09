@@ -228,6 +228,38 @@ fn every_action_is_reachable_from_the_cli() {
             },
         },
         Cmd::Annotation {
+            action: AnnotationCmd::Add {
+                text: None,
+                asset: None,
+                group: None,
+                time: None,
+                timeline: true,
+                at: Some("1".into()),
+                to: None,
+                track: 1,
+                marker: Some("Intro".into()),
+                expect: None,
+                tolerance_frames: None,
+                max_move: None,
+                no_hold_size: false,
+                margin: None,
+                min_coverage: None,
+                transcript: None,
+                product: None,
+                label: None,
+                subject_id: None,
+                min_confidence: None,
+                black: false,
+                min_frames: None,
+            },
+        },
+        Cmd::Annotation {
+            action: AnnotationCmd::Retitle {
+                id: 1,
+                text: "Intro".into(),
+            },
+        },
+        Cmd::Annotation {
             action: AnnotationCmd::Rm { id: 1 },
         },
         Cmd::Annotation {

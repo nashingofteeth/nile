@@ -195,6 +195,7 @@ Fades longer than the timeline are clamped at export.
 | `w` / `b` | Next/previous clip start |
 | `n` / `N` | Next/previous gap |
 | `}` / `{` | Next/previous marker |
+| `M` | Marker mode: playhead-following list; `a` add, enter edit, `x` delete, `c` resolve |
 | `gg` / `G` / `0` | Start / end / start |
 | `<` `>` (`,` `.`) | Clip start / clip end |
 | `+` / `=` / `-` | Zoom timeline in / in / out |
@@ -292,14 +293,16 @@ rejects, `r` reloads, `j`/`k` (or ↑/↓) select, and `q`/Esc closes. The panel
 only touches the intent store; applying stays `nile intent apply ID` so a
 review cannot change the timeline by accident.
 
-`:watch` opens the review panel: every sequence with its duration and
-note/marker count, the active sequence's notes and markers, and a modal note
-line. `j`/`k` select,
-`enter` opens the selected sequence paused, `]`/`[` move to the next/previous
-sequence and autoplay, `space` toggles playback, `h`/`l` (or `←`/`→`) seek
-±5 s, `a` pauses and opens the note line, and `q`/Esc returns to the timeline.
-A saved note is an ordinary timeline annotation, so the clip expert's
-`clipgen feedback` command sees it; `:` leaves watch for the command line.
+`M` (or `:markers`) opens marker mode for the active sequence. The panel
+follows the playhead, so every normal navigation key keeps its meaning: cuts,
+clips, gaps, frames, zoom, playback and `}`/`{` all work. `a` pauses and opens
+the title line, `↑`/`↓` select a marker, `enter` jumps to the selected marker,
+`e` edits its text, `x` removes it, `c` resolves it, and `q`/Esc/`M` closes.
+The timeline title shows the marker count. A point marker is **sequence-level**: it
+can sit on a gap and survives deleting the clip under it; a range marker keeps
+its clip-relative endpoints. A titled marker is feedback for the clip expert's
+`clipgen feedback`; a bare marker is a traditional editing marker. `:` leaves
+for the command line.
 
 ### Extend mode
 
@@ -325,7 +328,7 @@ The `:` line is the CLI grammar, flag for flag:
 :undo / :redo                 :purge
 :history / :hist              # read-only undo/redo log panel
 :intent / :intents            # expert-proposal review panel
-:watch                        # sequence review + note panel
+:markers                      # marker mode (playhead-following list)
 :track add video|audio        :track mute [N] / :track rm N
 :sequence [ls|N|use N]         :sequence add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]
 :seq                          # same as :sequence; bare opens the switcher panel
@@ -338,7 +341,7 @@ The `:` line is the CLI grammar, flag for flag:
 :import PATH|DIR …            :add FILE
 # Tab completes paths; quote paths with spaces, or use the yazi picker (`a`)
 :show / :seek T
-:marker [TEXT] | :marker ls  # chapter at the playhead / list them
+:marker [TEXT] | :marker ls  # sequence-level point marker / list them
 :marker next | :marker prev   # seek between chapters; also } / {
 :export -o FILE [--preset T]  :detect FILE
 #        [--parallel N] (chunked export; opt-in)
@@ -466,9 +469,10 @@ nile annotation add "check the cut" --asset 1 --time 1.5
 nile annotation add "mic check" --group 2 --time 3  # group-clock time
 nile annotation add "look here" --timeline --at 2.5 # clip-relative point
 nile annotation add "this take" --timeline --at 2 --to 5 # range
-nile annotation add --marker "Intro" --timeline --at 0  # chapter marker
+nile annotation add --marker "Intro" --timeline --at 0  # sequence marker
 nile annotation add --marker --timeline --at 12.5       # bare marker
-nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # chapter range
+nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # clip-relative range
+nile annotation retitle 3 "New title"   # blank "" clears a marker title
 # CHECK = cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver
 nile annotation add --expect cam --asset 1 --timeline --at 2 --to 5
 nile annotation add --expect crop-stable --max-move 10 --timeline --at 2 --track 2

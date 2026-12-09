@@ -45,13 +45,35 @@ pub(crate) struct SequenceRow {
     pub details: String,
 }
 
-/// Watch/review panel state: the sequence-list cursor and the open note
-/// form. Notes are ordinary annotations; the mode only owns the cursor and
-/// the in-progress text.
+/// Marker mode state: the open title composer, if any. The panel itself
+/// follows the playhead — it holds no independent cursor, so every timeline
+/// navigation key keeps its Normal meaning.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct WatchState {
-    pub sel: usize,
-    pub note: Option<String>,
+pub(crate) struct MarkersState {
+    /// The selected marker id, independent of the playhead. Up/Down set it;
+    /// Enter jumps to it. `None` follows the marker under the playhead.
+    pub sel: Option<u32>,
+    pub composer: Option<MarkerComposer>,
+}
+
+/// The marker-title editor. New freezes `at` so playback/seek keys cannot
+/// move the timestamp while the text is typed; Edit targets an annotation id.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum MarkerComposer {
+    /// A new sequence-level point marker.
+    New {
+        /// Frozen timeline position in seconds.
+        at: f64,
+        /// In-progress title; empty is a bare marker.
+        text: String,
+    },
+    /// An existing marker's title.
+    Edit {
+        /// Annotation id.
+        id: u32,
+        /// In-progress title; empty clears the title.
+        text: String,
+    },
 }
 
 /// History-review panel state: a snapshot of one sequence's log and the

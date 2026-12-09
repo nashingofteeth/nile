@@ -6,6 +6,11 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
 - **A source anchor is a media time, not a timeline position.** Trims,
   splits, ripples and paste cannot move it. Do not "helpfully" rewrite a
   source time when a clip moves.
+- **A sequence anchor is an absolute timeline point.** `Anchor::Sequence
+  { time }` is the traditional marker: it can sit on a gap or a blend,
+  survives deleting the clip under it, and an edit leaves it at its time.
+  Validation only rejects a negative time; a shortened timeline keeps the
+  marker for a later grow. It has no clip ownership and no range form.
 - **A timeline anchor is `{ clip, source }`, not a timeline offset.** Trims,
   speed changes, ripples and paste keep the same footage; a split re-anchors
   to the piece that owns the source; a deleted endpoint drops the annotation
@@ -37,18 +42,30 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
 
 ## Markers and chapters
 
-- **A chapter is a `Marker` with an optional title.** There is no separate
-  chapter kind: `AnnotationKind::Marker { text: Option<String> }` uses the
-  same timeline anchor, re-anchoring and validation path as a note. A bare
-  marker serializes as `{"kind":"marker"}` (the title is skipped when absent),
-  so existing markers keep their shape. `nile annotation add --marker [TEXT]
-  --timeline [--at T] [--to T]` and `:marker [TEXT]` both build
-  `Action::AnnotationAddAt`.
+- **A marker is a `Marker` with an optional title.** There is no separate
+  chapter kind: `AnnotationKind::Marker { text: Option<String> }` shares the
+  annotation path with a note. A bare marker serializes as `{"kind":"marker"}`
+  (the title is skipped when absent), so existing markers keep their shape.
+  A point marker is sequence-level: `:marker [TEXT]`, marker mode's `a`, and
+  `nile annotation add --marker [TEXT] --timeline --at T` build
+  `Action::AnnotationAddSequence` (`Anchor::Sequence`). A range marker
+  (`--to T`) keeps clip-relative endpoints through `Action::AnnotationAddAt`,
+  so trimming follows the footage. `Action::AnnotationRetitle` replaces a
+  note or marker's text; a blank marker title makes it bare, and a no-op text
+  change records nothing.
+- **Marker mode is a playhead-following lens, not a reduced keymap.** `M` or
+  `:markers` lists the active sequence's markers; every Normal navigation key
+  keeps its meaning, `↑`/`↓` select a marker, Enter jumps to the selected one,
+  `e` retitles it, `a` composes a new title at the playhead, `x` removes and
+  `c` resolves. A titled marker feeds `clipgen feedback`; a bare marker is a
+  traditional edit marker. The timeline title carries the marker count, and
+  the marker row draws `◆` at each point.
 - **`:marker next|prev` are strict.** They seek to the next/previous marker
   **start** on the active sequence (`annotation_span`), not the current one,
   and leave the playhead put when there is none. The `}`/`{` keys call the
   same step. `:marker ls` prints the
-  resolved timecode and title in playback order. `ls`, `next` and `prev` are
+  resolved timecode and title in playback order; points beyond the current
+  end are listed but not stepped to. `ls`, `next` and `prev` are
   reserved as the first word of `:marker`; a chapter with one of those titles
   needs the catalog form (`:annotation add --marker TEXT --timeline --at T`),
   which has no such verbs.

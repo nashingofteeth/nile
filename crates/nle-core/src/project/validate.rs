@@ -172,10 +172,10 @@ impl Project {
             // An expectation is checked against output frames, which only a
             // timeline anchor resolves to; a source anchor would have no
             // render range to judge.
-            if matches!(annotation.anchor, Anchor::Source { .. }) {
+            if !matches!(annotation.anchor, Anchor::Timeline { .. }) {
                 return Err(ProjectError::Annotation(
                     annotation.id,
-                    "an expectation must be anchored to a timeline range, not a source time"
+                    "an expectation must be anchored to a timeline range, not a source or sequence point"
                         .to_string(),
                 ));
             }
@@ -225,6 +225,17 @@ impl Project {
             }
         }
         match &annotation.anchor {
+            Anchor::Sequence { time } => {
+                if *time < Seconds::from_integer(0) {
+                    return Err(ProjectError::Annotation(
+                        annotation.id,
+                        format!("negative sequence time {}", format_seconds(time)),
+                    ));
+                }
+                // No upper bound: a sequence marker is an absolute timeline
+                // point, so shortening the timeline leaves it in place for a
+                // later grow rather than silently dropping it.
+            }
             Anchor::Timeline { start, end } => {
                 let points = [(start, false), (end, start != end)];
                 for (point, closed) in points {

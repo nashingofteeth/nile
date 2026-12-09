@@ -98,6 +98,17 @@ pub enum Anchor {
         #[serde(with = "rational_ser")]
         time: Seconds,
     },
+    /// An absolute point on the sequence timeline, not tied to a clip.
+    ///
+    /// This is the traditional editing marker: it survives clip deletion and
+    /// can sit on a gap, and an edit leaves it at its time. A point marker is
+    /// a frame reference; a range marker stays clip-relative [`Anchor::Timeline`]
+    /// so its endpoints keep the footage.
+    Sequence {
+        /// Timeline time, in exact seconds.
+        #[serde(with = "rational_ser")]
+        time: Seconds,
+    },
     /// A range on the timeline, held by the clips under its endpoints.
     /// Endpoints keep their **source** time, so a trim-in moves the note with
     /// the material instead of sliding it onto different footage. A note or
@@ -149,7 +160,8 @@ pub enum AnnotationStatus {
 }
 
 /// Re-anchor timeline annotations after an edit. `before`/`after` are the
-/// sequence's full track lists; source anchors pass through untouched.
+/// sequence's full track lists; source and sequence anchors pass through
+/// untouched (a sequence marker is an absolute timeline point).
 ///
 /// A matching clip keeps its source point (trims, speed and ripples follow
 /// the material); a split re-anchors to the one new clip with the same asset

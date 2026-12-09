@@ -304,6 +304,8 @@ pub fn reanchors(action: &Action) -> bool {
             | Action::AssetRm { .. }
             | Action::AnnotationAdd { .. }
             | Action::AnnotationAddAt { .. }
+            | Action::AnnotationAddSequence { .. }
+            | Action::AnnotationRetitle { .. }
             | Action::AnnotationRemove { .. }
             | Action::AnnotationResolve { .. }
             | Action::CropKey { .. }
@@ -344,6 +346,14 @@ mod tests {
                 at: 1.0,
                 to: None,
                 kind: AnnotationKind::Marker { text: None },
+            },
+            Action::AnnotationAddSequence {
+                at: 1.0,
+                kind: AnnotationKind::Marker { text: None },
+            },
+            Action::AnnotationRetitle {
+                id: 1,
+                text: "renamed".into(),
             },
             Action::AnnotationRemove { id: 1 },
             Action::AnnotationResolve { id: 1 },

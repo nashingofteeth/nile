@@ -55,16 +55,29 @@ impl Project {
     }
 
     /// A timeline anchor's absolute span in `sequence`, or `None` for a
-    /// source anchor or a range whose endpoints no longer resolve.
+    /// source anchor or a range whose endpoints no longer resolve. A sequence
+    /// anchor resolves to its absolute point even past the current end: a
+    /// shortened timeline must not discard the marker.
     pub fn annotation_span(&self, annotation: &Annotation) -> Option<(Seconds, Seconds)> {
-        let Anchor::Timeline { start, end } = &annotation.anchor else {
-            return None;
-        };
-        let sequence = self.sequence(annotation.sequence)?;
-        let start =
-            crate::timeline::clip_position(&sequence.timeline.tracks, start.clip, start.source)?;
-        let end = crate::timeline::clip_position(&sequence.timeline.tracks, end.clip, end.source)?;
-        (start <= end).then_some((start, end))
+        self.sequence(annotation.sequence)?;
+        match &annotation.anchor {
+            Anchor::Sequence { time } => Some((*time, *time)),
+            Anchor::Timeline { start, end } => {
+                let sequence = self.sequence(annotation.sequence)?;
+                let start = crate::timeline::clip_position(
+                    &sequence.timeline.tracks,
+                    start.clip,
+                    start.source,
+                )?;
+                let end = crate::timeline::clip_position(
+                    &sequence.timeline.tracks,
+                    end.clip,
+                    end.source,
+                )?;
+                (start <= end).then_some((start, end))
+            }
+            Anchor::Source { .. } => None,
+        }
     }
 
     /// Annotations scoped to `sequence`, in project order.
@@ -179,6 +192,52 @@ impl Project {
             return Ok(false);
         }
         annotation.status = crate::annotation::AnnotationStatus::Resolved;
+        Ok(true)
+    }
+
+    /// Replace a note or marker's text. A blank marker clears its title (a
+    /// bare marker); a note needs text and an expectation has no editable
+    /// text. Returns whether anything changed.
+    pub fn retitle_annotation(&mut self, id: u32, text: &str) -> Result<bool, ProjectError> {
+        let index = self
+            .annotations
+            .iter()
+            .position(|a| a.id == id)
+            .ok_or(ProjectError::AnnotationNotFound(id))?;
+        let text = text.trim();
+        let kind = match &self.annotations[index].kind {
+            AnnotationKind::Note { text: old } => {
+                if text.is_empty() {
+                    return Err(ProjectError::Annotation(
+                        id,
+                        "a note needs text".to_string(),
+                    ));
+                }
+                if old == text {
+                    return Ok(false);
+                }
+                AnnotationKind::Note {
+                    text: text.to_string(),
+                }
+            }
+            AnnotationKind::Marker { text: old } => {
+                let new = (!text.is_empty()).then(|| text.to_string());
+                if *old == new {
+                    return Ok(false);
+                }
+                AnnotationKind::Marker { text: new }
+            }
+            AnnotationKind::Expectation { .. } => {
+                return Err(ProjectError::Annotation(
+                    id,
+                    "an expectation has no editable text".to_string(),
+                ));
+            }
+        };
+        let mut next = self.annotations[index].clone();
+        next.kind = kind;
+        self.validate_annotation(&next)?;
+        self.annotations[index] = next;
         Ok(true)
     }
 

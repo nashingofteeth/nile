@@ -53,8 +53,9 @@ pub use fit::Fit;
 /// chapter title to marker annotations; v22 adds the sequence fit mode;
 /// v23 adds the crop origin a split/trim-in advances instead of rewriting
 /// keys; v24 adds optional crop-keyframe easing; v25 adds the per-sequence
-/// audio source (mixed tracks or audio tracks only).
-pub const PROJECT_VERSION: u32 = 25;
+/// audio source (mixed tracks or audio tracks only); v26 adds sequence-level
+/// point markers (an `Anchor::Sequence` with an absolute timeline time).
+pub const PROJECT_VERSION: u32 = 26;
 
 /// Validate a sequence frame rate: positive and small enough that a
 /// full-length timeline's frame count still fits `i64`.

@@ -306,6 +306,12 @@ pub fn run_action(
             to,
             kind,
         } => annotations::add_at(project, history, *track, *at, *to, kind, from),
+        Action::AnnotationAddSequence { at, kind } => {
+            annotations::add_sequence(project, history, *at, kind, from)
+        }
+        Action::AnnotationRetitle { id, text } => {
+            annotations::retitle(project, history, *id, text, from)
+        }
         Action::AnnotationRemove { id } => annotations::remove(project, history, *id, from),
         Action::AnnotationResolve { id } => annotations::resolve(project, history, *id, from),
         Action::Undo => {

@@ -24,8 +24,8 @@ use super::super::actions::{clip_under, run_action};
 use super::super::history::open_history;
 use super::super::intent::open_intents;
 use super::super::jobs::open_jobs;
+use super::super::keys::markers::open_markers;
 use super::super::keys::pool::{leave_pool_command, restore_pool_command};
-use super::super::keys::watch::open_watch;
 use super::super::{App, Mode};
 
 mod annotation;
@@ -43,7 +43,7 @@ pub(crate) use self::import::import_command;
 /// The `:` commands, shown by `:help` and in the Command-mode cheat-sheet.
 /// The edit commands are the CLI's, flag for flag (`--at` defaults to the
 /// playhead here).
-pub(crate) const COMMAND_HELP: &str = "commands — :trim-in|out · :split · :gap · :transition · :effect · :delete · :yank · :paste · :extend · :speed · :undo · :redo · :seek · :track · :sequence · :seq · :media · :cache · :filmstrip · :import · :add · :show · :purge · :detect · :edl-import · :otio-import · :annotation · :note · :marker · :export · :jobs · :history · :intent · :watch · :w · :q";
+pub(crate) const COMMAND_HELP: &str = "commands — :trim-in|out · :split · :gap · :transition · :effect · :delete · :yank · :paste · :extend · :speed · :undo · :redo · :seek · :track · :sequence · :seq · :media · :cache · :filmstrip · :import · :add · :show · :purge · :detect · :edl-import · :otio-import · :annotation · :note · :marker · :markers · :export · :jobs · :history · :intent · :w · :q";
 
 /// The front-end's own (non-edit) commands: queries, imports, and the two
 /// long renders. Everything the *model* can do is an [`Action`] above;
@@ -95,9 +95,9 @@ pub(crate) fn io_command(app: &mut App, player: &dyn Mpv, cmd: &str) -> Option<S
             open_intents(app);
             None
         }
-        "watch" => {
+        "markers" => {
             leave_pool_command(app, player);
-            open_watch(app, player);
+            open_markers(app);
             None
         }
         "seek" => seek_command(app, player, &mut f),
@@ -156,7 +156,7 @@ pub(crate) fn command_key(app: &mut App, player: &dyn Mpv, buf: String, key: Key
                         | Mode::History(_)
                         | Mode::Intents(_)
                         | Mode::Sequences(_)
-                        | Mode::Watch(_)
+                        | Mode::Markers(_)
                 )
             {
                 // A view toggle from the pool leaves the panel (and the asset

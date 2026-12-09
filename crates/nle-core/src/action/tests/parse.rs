@@ -33,7 +33,9 @@ fn every_action_has_a_colon_spelling() {
         "annotation add hi --timeline --at 1",
         "annotation rm 1",
         "annotation resolve 1",
+        "annotation retitle 1 hello",
         "effect crop --clip 1 --at 1 --x 10 --w 90",
+        "annotation add --marker Intro --timeline --at 2",
     ];
     let mut seen = vec![false; SLOTS];
     for spec in SPECS {
@@ -623,7 +625,11 @@ fn a_quoted_path_is_one_argument() {
 #[test]
 fn annotation_markers_take_a_title_range_and_nothing_else() {
     let marker = |spec: &str| match parse(spec, &defaults()) {
-        Ok(Action::AnnotationAddAt {
+        Ok(Action::AnnotationAddSequence {
+            kind: AnnotationKind::Marker { text },
+            ..
+        })
+        | Ok(Action::AnnotationAddAt {
             kind: AnnotationKind::Marker { text },
             ..
         }) => text,
@@ -634,10 +640,8 @@ fn annotation_markers_take_a_title_range_and_nothing_else() {
             "annotation add --marker --timeline --at 2 --track 1",
             &defaults()
         ),
-        Ok(Action::AnnotationAddAt {
-            track: 0,
+        Ok(Action::AnnotationAddSequence {
             at: 2.0,
-            to: None,
             kind: AnnotationKind::Marker { text: None },
         })
     );

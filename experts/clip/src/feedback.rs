@@ -453,6 +453,7 @@ fn annotation_time(project: &Project, annotation: &Annotation) -> Option<(i64, S
             };
             Some((seconds_to_ms(time), clock))
         }
+        Anchor::Sequence { time } => Some((seconds_to_ms(time), "timeline".into())),
         Anchor::Timeline { start, .. } => {
             let sequence = project.sequence(annotation.sequence)?;
             for track in &sequence.timeline.tracks {
@@ -843,5 +844,22 @@ mod tests {
         };
         let project = fixture(vec![annotation]);
         assert!(collect_notes(&project, None).is_empty());
+    }
+    #[test]
+    fn a_sequence_marker_uses_its_absolute_time() {
+        let marker = Annotation {
+            kind: AnnotationKind::Marker {
+                text: Some("intro".into()),
+            },
+            anchor: Anchor::Sequence {
+                time: Seconds::from_integer(2),
+            },
+            ..note(1, "intro", AnnotationStatus::Open)
+        };
+        let project = fixture(vec![marker]);
+        let notes = collect_notes(&project, None);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].time_ms, 2000);
+        assert_eq!(notes[0].clock, "timeline");
     }
 }

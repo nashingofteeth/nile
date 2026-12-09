@@ -332,9 +332,10 @@ nudges and measured crop anchors.
 
 `clipgen feedback` turns note/marker annotations on the active sequence (or
 `--sequence`) into cases under the expert workspace's `cases/`. The editor's
-`:watch` panel writes those notes: it lists every sequence, plays one in the
-monitor, and `a` pauses at the playhead to add a timeline note, so the same
-annotation is what `feedback` reads. It infers a
+`M` marker mode writes them: it follows the playhead, `a` pauses to add a
+sequence-level marker title, and Enter retitles the marker at the playhead. A
+titled marker is the feedback payload; a bare marker is a traditional edit
+marker and is skipped by `feedback`. It infers a
 category (`sync`, `audio`, `exposure`, `angle`, `crop`, `timing`, `other`),
 records the annotation id, time, text and resolved state, and matches the same
 sequence/category within 250 ms to the existing case, so re-flagging one moment

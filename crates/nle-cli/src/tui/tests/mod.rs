@@ -24,6 +24,7 @@ mod intent_panel;
 mod jobs_panel;
 mod keys;
 mod lock;
+mod markers_panel;
 mod motion;
 mod playhead;
 mod pool;
@@ -35,7 +36,6 @@ mod status;
 mod sync;
 mod transition_form;
 mod visual;
-mod watch_panel;
 
 fn asset_project() -> Project {
     // [Clip #1 [0..3) src 1..4] [Gap 2 @3..5] [Clip #2 [5..7) src 0..2],
