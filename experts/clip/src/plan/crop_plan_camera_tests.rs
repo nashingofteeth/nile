@@ -49,21 +49,26 @@ fn the_moving_side_wins_on_a_work_camera() {
 }
 
 #[test]
-fn a_close_up_camera_follows_motion_not_material_clusters() {
+fn a_close_up_prefers_the_vivid_object_over_the_hands_and_motion() {
     let mut frames = FrameSet::new();
     frames.insert(
         3,
-        (0..4)
+        (0..8)
             .map(|index| Frame {
                 cam: Some(3),
-                t: Some(index as f64),
+                t: Some(index as f64 * 0.5),
                 material: Some(Point {
                     x: Some(0.9),
                     y: Some(0.5),
                     frac: Some(0.2),
                 }),
-                motion: Some(Point {
+                vivid: Some(Point {
                     x: Some(0.2),
+                    y: Some(0.5),
+                    frac: Some(0.1),
+                }),
+                motion: Some(Point {
+                    x: Some(0.8),
                     y: Some(0.5),
                     frac: None,
                 }),
@@ -85,7 +90,357 @@ fn a_close_up_camera_follows_motion_not_material_clusters() {
     let base = CropWindow::portrait_9x16(1920, 1080);
     assert!(
         (keys.last().expect("tail").x - (20.0 - base.w / 2.0)).abs() < 0.5,
-        "a close-up follows motion: {keys:?}"
+        "the work object, not the hands, drives a close-up: {keys:?}"
+    );
+}
+
+#[test]
+fn a_measured_subject_outranks_the_hands_on_a_work_camera() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        2,
+        (0..8)
+            .map(|index| Frame {
+                cam: Some(2),
+                t: Some(index as f64 * 0.5),
+                subject: Some(Point {
+                    x: Some(0.35),
+                    y: Some(0.5),
+                    frac: Some(0.3),
+                }),
+                material: Some(Point {
+                    x: Some(0.9),
+                    y: Some(0.5),
+                    frac: Some(0.2),
+                }),
+                motion: Some(Point {
+                    x: Some(0.1),
+                    y: Some(0.5),
+                    frac: None,
+                }),
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let keys = motion_keys_for(
+        &frames,
+        Some(2),
+        None,
+        &[],
+        crate::candidate::CropTarget::Material,
+        Seconds::from_integer(0),
+        Seconds::from_integer(4),
+        1920,
+        1080,
+    );
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    assert!(
+        (keys.last().expect("tail").x - (35.0 - base.w / 2.0)).abs() < 0.5,
+        "the subject, not the gesturing hands, drives the crop: {keys:?}"
+    );
+}
+
+#[test]
+fn a_face_camera_holds_the_speaker_and_cuts_at_the_turn() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (0..21)
+            .map(|index| {
+                let t = index as f64 * 0.5;
+                Frame {
+                    cam: Some(1),
+                    t: Some(t),
+                    faces: vec![
+                        crate::frames::Face {
+                            x: Some(0.25),
+                            w: Some(0.1),
+                            ..Default::default()
+                        },
+                        crate::frames::Face {
+                            x: Some(0.75),
+                            w: Some(0.1),
+                            ..Default::default()
+                        },
+                    ],
+                    material: Some(Point {
+                        // A hand crossing the shot must not drag the crop.
+                        x: Some(if index % 2 == 0 { 0.05 } else { 0.95 }),
+                        y: Some(0.5),
+                        frac: Some(0.2),
+                    }),
+                    ..Frame::default()
+                }
+            })
+            .collect(),
+    );
+    let segments = vec![
+        (
+            Seconds::from_integer(0),
+            Seconds::from_integer(5),
+            Side::Left,
+        ),
+        (
+            Seconds::from_integer(5),
+            Seconds::from_integer(10),
+            Side::Right,
+        ),
+    ];
+    let keys = face_keys_for(
+        &frames,
+        Some(1),
+        Some(Side::Left),
+        &segments,
+        Seconds::from_integer(0),
+        Seconds::from_integer(10),
+        1920,
+        1080,
+        Seconds::new(1, 25),
+    );
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    assert_eq!(keys[0].at, Seconds::from_integer(0));
+    assert!(
+        (keys[0].x - (25.0 - base.w / 2.0)).abs() < 0.5,
+        "the left speaker holds the head: {keys:?}"
+    );
+    assert_eq!(keys.len(), 3, "one hold key plus one cut key: {keys:?}");
+    let cut = keys
+        .iter()
+        .find(|key| secs_f64(&key.at) >= 5.0)
+        .expect("the right speaker's key");
+    assert!(
+        (cut.x - (75.0 - base.w / 2.0)).abs() < 0.5,
+        "the window arrives on the right speaker: {keys:?}"
+    );
+    assert!(
+        secs_f64(&keys[1].at) >= 5.0 - 1.0 / 24.0 - 1e-9,
+        "the outgoing window holds until one frame before the cut: {keys:?}"
+    );
+}
+
+#[test]
+fn a_face_cut_stays_one_frame_after_grid_alignment() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (0..21)
+            .map(|index| Frame {
+                cam: Some(1),
+                t: Some(index as f64 * 0.5),
+                faces: vec![
+                    crate::frames::Face {
+                        x: Some(0.25),
+                        w: Some(0.1),
+                        ..Default::default()
+                    },
+                    crate::frames::Face {
+                        x: Some(0.75),
+                        w: Some(0.1),
+                        ..Default::default()
+                    },
+                ],
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let segments = vec![
+        (
+            Seconds::from_integer(0),
+            Seconds::from_integer(5),
+            Side::Left,
+        ),
+        (
+            Seconds::from_integer(5),
+            Seconds::from_integer(10),
+            Side::Right,
+        ),
+    ];
+    let keys = face_keys_for(
+        &frames,
+        Some(1),
+        Some(Side::Left),
+        &segments,
+        Seconds::from_integer(0),
+        Seconds::from_integer(10),
+        1920,
+        1080,
+        Seconds::new(1, 24),
+    );
+    let aligned = align_crop_keys(keys, Some(Seconds::from_integer(24)));
+    assert_eq!(aligned.len(), 3);
+    let gap = secs_f64(&aligned[2].at) - secs_f64(&aligned[1].at);
+    assert!(
+        (gap - 1.0 / 24.0).abs() < 1e-9,
+        "the cut is exactly one frame after alignment: {aligned:?}"
+    );
+    assert!(aligned[1].x != aligned[2].x, "the cut changes the window");
+    assert!(
+        crop_effect_for(1920, 1080, aligned, Some(Seconds::from_integer(24))).is_ok(),
+        "the aligned cut is a valid delivery effect"
+    );
+}
+
+#[test]
+fn a_face_camera_is_static_without_turns() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (0..10)
+            .map(|index| Frame {
+                cam: Some(1),
+                t: Some(index as f64),
+                faces: vec![crate::frames::Face {
+                    x: Some(0.5),
+                    w: Some(0.12),
+                    ..Default::default()
+                }],
+                material: Some(Point {
+                    x: Some(if index % 2 == 0 { 0.1 } else { 0.9 }),
+                    y: Some(0.5),
+                    frac: Some(0.2),
+                }),
+                motion: Some(Point {
+                    x: Some(0.9),
+                    y: Some(0.5),
+                    frac: None,
+                }),
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let keys = face_keys_for(
+        &frames,
+        Some(1),
+        None,
+        &[],
+        Seconds::from_integer(0),
+        Seconds::from_integer(9),
+        1920,
+        1080,
+        Seconds::new(1, 25),
+    );
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    assert_eq!(keys.len(), 1, "no pan without a speaker change: {keys:?}");
+    assert!((keys[0].x - (50.0 - base.w / 2.0)).abs() < 0.5);
+}
+
+#[test]
+fn a_single_hand_wave_does_not_move_a_work_camera() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        2,
+        (0..10)
+            .map(|index| Frame {
+                cam: Some(2),
+                t: Some(index as f64 * 0.5),
+                material: Some(Point {
+                    x: Some(if index == 4 { 0.85 } else { 0.5 }),
+                    y: Some(0.5),
+                    frac: Some(0.2),
+                }),
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let keys = motion_keys_for(
+        &frames,
+        Some(2),
+        None,
+        &[],
+        crate::candidate::CropTarget::Material,
+        Seconds::from_integer(0),
+        Seconds::from_integer(5),
+        1920,
+        1080,
+    );
+    assert_eq!(
+        keys.len(),
+        1,
+        "a one-sample wave is filtered, not followed: {keys:?}"
+    );
+}
+
+#[test]
+fn a_work_camera_slides_on_a_sustained_move_but_not_every_sample() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        2,
+        (0..20)
+            .map(|index| Frame {
+                cam: Some(2),
+                t: Some(index as f64 * 0.5),
+                material: Some(Point {
+                    x: Some(if index < 5 { 0.3 } else { 0.7 }),
+                    y: Some(0.5),
+                    frac: Some(0.2),
+                }),
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let keys = motion_keys_for(
+        &frames,
+        Some(2),
+        None,
+        &[],
+        crate::candidate::CropTarget::Material,
+        Seconds::from_integer(0),
+        Seconds::from_integer(10),
+        1920,
+        1080,
+    );
+    assert!(
+        keys.len() <= 3,
+        "one hold and one slide, not one key per sample: {keys:?}"
+    );
+    assert!(
+        keys.last().expect("tail").x > keys[0].x + 10.0,
+        "a sustained move still reaches the subject: {keys:?}"
+    );
+    assert!(
+        crop_effect_for(1920, 1080, keys, Some(Seconds::from_integer(24))).is_ok(),
+        "the damped slide is a valid delivery effect"
+    );
+}
+
+#[test]
+fn an_explicit_motion_target_still_follows_the_changed_pixels() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        2,
+        (0..8)
+            .map(|index| Frame {
+                cam: Some(2),
+                t: Some(index as f64 * 0.5),
+                material: Some(Point {
+                    x: Some(0.9),
+                    y: Some(0.5),
+                    frac: Some(0.2),
+                }),
+                motion: Some(Point {
+                    x: Some(0.2),
+                    y: Some(0.5),
+                    frac: None,
+                }),
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let keys = motion_keys_for(
+        &frames,
+        Some(2),
+        None,
+        &[],
+        crate::candidate::CropTarget::Motion,
+        Seconds::from_integer(0),
+        Seconds::from_integer(4),
+        1920,
+        1080,
+    );
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    assert!(
+        (keys.last().expect("tail").x - (20.0 - base.w / 2.0)).abs() < 0.5,
+        "--crop-target motion follows the changed pixels: {keys:?}"
     );
 }
 

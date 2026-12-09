@@ -136,6 +136,70 @@ fn a_frame_tie_keeps_the_later_destination_key() {
 }
 
 #[test]
+fn a_face_pan_is_turned_into_holds_and_cuts() {
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    let key = |at: Seconds, x: f64| CropKey {
+        at,
+        x,
+        y: base.y,
+        w: base.w,
+        h: base.h,
+        ease: Ease::Smoothstep,
+    };
+    let keys = vec![
+        key(Seconds::from_integer(0), 20.0),
+        key(Seconds::new(1, 2), 30.0),
+        key(Seconds::from_integer(1), 40.0),
+        key(Seconds::new(3, 2), 50.0),
+        key(Seconds::from_integer(2), 60.0),
+        key(Seconds::new(5, 2), 60.0),
+        key(Seconds::from_integer(3), 60.0),
+    ];
+    let out = hard_cut_keys(keys, Seconds::new(1, 25));
+    assert!(out.len() >= 2, "the subject really moved: {out:?}");
+    for pair in out.windows(2) {
+        let gap = secs_f64(&pair[1].at) - secs_f64(&pair[0].at);
+        assert!(
+            (pair[0].x - pair[1].x).abs() < 1e-9 || gap <= 1.0 / 24.0 + 1e-9,
+            "every face move is a cut, not a slide: {out:?}"
+        );
+    }
+    assert!(
+        (out.last().expect("tail").x - 60.0).abs() < 0.5,
+        "the window ends on the new position: {out:?}"
+    );
+    assert!(
+        out.iter().all(|key| key.ease == Ease::Linear),
+        "cuts do not use an eased ramp: {out:?}"
+    );
+}
+
+#[test]
+fn face_tracking_jitter_smaller_than_the_deadband_does_not_cut() {
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    let key = |at: Seconds, x: f64| CropKey {
+        at,
+        x,
+        y: base.y,
+        w: base.w,
+        h: base.h,
+        ease: Ease::Linear,
+    };
+    let keys = (0..10)
+        .map(|index| {
+            let x = [20.0, 20.6, 21.2, 20.4, 19.8][index % 5];
+            key(Seconds::new(index as i64, 2), x)
+        })
+        .collect();
+    let out = hard_cut_keys(keys, Seconds::new(1, 25));
+    assert_eq!(
+        out.len(),
+        1,
+        "sub-threshold face drift is not a cut: {out:?}"
+    );
+}
+
+#[test]
 fn a_seat_centres_the_static_window() {
     let base = CropWindow::portrait_9x16(1920, 1080);
     let right = window_at_seat(base, 0.75);

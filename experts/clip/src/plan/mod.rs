@@ -401,9 +401,18 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
             None
         }
     };
+    // One frame on the delivery grid makes a speaker change a straight cut
+    // instead of a visible slide.
+    let frame = project
+        .media
+        .iter()
+        .find(|asset| asset.id == candidate.asset)
+        .and_then(|asset| crate::candidate::timeline_fps(&project, asset))
+        .map(|fps| Seconds::from_integer(1) / fps)
+        .unwrap_or(Seconds::new(1, 25));
     let motion = options.crop_motion && options.crop_analysis.is_none() && crop.is_none();
     let keys = if !motion && !spliced {
-        plan_crop_keys(
+        let keys = plan_crop_keys(
             context,
             options.crop_analysis.as_ref(),
             &candidate,
@@ -411,7 +420,13 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
             crop,
             &anchors,
             hint,
-        )?
+        )?;
+        // The face camera never pans, whichever signal produced the keys.
+        if candidate.camera_number() == Some(options.face_cam) {
+            crate::crop_plan::hard_cut_keys(keys, frame)
+        } else {
+            keys
+        }
     } else {
         Vec::new()
     };
@@ -435,10 +450,13 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                 |span| match crate::candidate::camera_number(&span.asset_name) {
                     Some(cam)
                         if options.work_cams.contains(&cam)
-                            || Some(cam) == candidate.camera_number() =>
+                            || Some(cam) == candidate.camera_number()
+                            || cam == options.face_cam =>
                     {
                         // Only the face camera cares about the speaker's
-                        // side; work cameras follow the moving hands.
+                        // side; work cameras follow the moving hands. The
+                        // face camera holds a seat per turn and cuts; the
+                        // work cameras follow, damped against gestures.
                         let (side_hint, turn_segments) = crop_side_and_turns(
                             cam,
                             options.face_cam,
@@ -446,17 +464,31 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                             work_side,
                             &speaker_segments,
                         );
-                        crate::crop_plan::motion_keys_for(
-                            &motion_frames,
-                            Some(cam),
-                            side_hint,
-                            turn_segments,
-                            options.crop_target,
-                            span.start,
-                            span.end,
-                            source_width,
-                            source_height,
-                        )
+                        if cam == options.face_cam {
+                            crate::crop_plan::face_keys_for(
+                                &motion_frames,
+                                Some(cam),
+                                side_hint,
+                                turn_segments,
+                                span.start,
+                                span.end,
+                                source_width,
+                                source_height,
+                                frame,
+                            )
+                        } else {
+                            crate::crop_plan::motion_keys_for(
+                                &motion_frames,
+                                Some(cam),
+                                side_hint,
+                                turn_segments,
+                                options.crop_target,
+                                span.start,
+                                span.end,
+                                source_width,
+                                source_height,
+                            )
+                        }
                     }
                     _ => Vec::new(),
                 },
