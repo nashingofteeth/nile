@@ -6,6 +6,11 @@
 //! `annotation.check` against the retained render report, and writes the
 //! result under its own workspace.
 
+pub(crate) mod audit;
+pub(crate) mod deliverables;
+pub(crate) mod status;
+pub(crate) mod verify;
+
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 

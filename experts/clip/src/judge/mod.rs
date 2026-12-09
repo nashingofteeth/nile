@@ -5,6 +5,12 @@
 //! camera assets and runs the variety and per-frame backstops. A reply comes
 //! from a recorded fixture or the live model call in `judge_live`.
 
+pub(crate) mod backstops;
+pub(crate) mod cv;
+pub(crate) mod judge_live;
+pub(crate) mod review;
+pub(crate) mod visual;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -12,13 +18,13 @@ use nle_core::analysis::Word;
 use nle_core::{Project, Seconds};
 use serde::{Deserialize, Deserializer};
 
+use self::backstops::apply_backstops;
+use self::visual::PerCam;
 use crate::angles::{AngleSpan, session_part};
-use crate::backstops::apply_backstops;
 use crate::candidate::Candidate;
 use crate::error::Error;
 use crate::frames::FrameSet;
 use crate::variety::{VARIETY_MAX_HOLD, apply_cutaways, variety_cutaways};
-use crate::visual::PerCam;
 
 /// Treat an explicit `null` like a missing field.
 ///

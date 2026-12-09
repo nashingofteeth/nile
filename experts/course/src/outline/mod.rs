@@ -6,6 +6,14 @@
 //! Parsing is order-based on purpose: a typo in the note cannot silently
 //! re-key the analysis.
 
+pub(crate) mod excerpts;
+pub(crate) mod map;
+pub(crate) mod map_run;
+pub(crate) mod merge;
+pub(crate) mod miner;
+pub(crate) mod step_run;
+pub(crate) mod steps;
+
 use serde::{Deserialize, Serialize};
 
 /// One outline item in canonical order.

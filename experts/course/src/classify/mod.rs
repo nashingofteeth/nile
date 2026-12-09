@@ -7,14 +7,18 @@
 //! cited take itself is flawed. `apply_visual` can only mark footage unusable
 //! or ask for a sheet check; it never upgrades craft detail.
 
+pub(crate) mod cv;
+pub(crate) mod verdicts;
+pub(crate) mod visual;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use self::verdicts::{StepClassification, StepCoverage, Verdict, classify_steps};
 use crate::excerpts::Hit;
 use crate::outline::{self, OutlineItem};
-use crate::verdicts::{StepClassification, StepCoverage, Verdict, classify_steps};
 
 /// Minimum hit/signal confidence.
 pub const MIN_CONFIDENCE: f64 = 0.3;

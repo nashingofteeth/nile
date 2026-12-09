@@ -4,9 +4,12 @@
 //! writes the document. Only unresolved steps are named, and every pickup is
 //! grouped by the setup it needs.
 
+pub(crate) mod note;
+pub(crate) mod pickups;
+
 use serde::Deserialize;
 
-use crate::pickups::{PickupBuild, PickupItem, build_pickups};
+use self::pickups::{PickupBuild, PickupItem, build_pickups};
 use crate::verdicts::{StepStatus, step_met};
 
 /// Default directory for contact sheets in the pickup sheet.

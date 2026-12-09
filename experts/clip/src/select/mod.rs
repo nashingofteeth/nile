@@ -16,18 +16,25 @@
 //! that read `11:44` as `11.44` produces a window whose quote matches nothing;
 //! dropping it is the difference between a clip and a random 11-second shot.
 
+pub(crate) mod candidate;
+pub(crate) mod miner;
+pub(crate) mod seed;
+pub(crate) mod selection;
+pub(crate) mod source;
+pub(crate) mod transcript;
+
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, Word, format_seconds};
 use nle_expert_kit::{ArtifactStore, fingerprint};
 
-use crate::error::Error;
-use crate::miner::{MineReply, MineRequest, Miner};
-use crate::review::{ReviewOptions, Reviewer, review_candidates};
-use crate::selection::{
+use self::miner::{MineReply, MineRequest, Miner};
+use self::selection::{
     Constraints, Models, SELECTION_SCHEMA, SelectedClip, Selection, SelectionSource, finalize,
     normalize_candidate,
 };
-use crate::transcript::{annotate_transcript, chunk_text, transcript_lines};
+use self::transcript::{annotate_transcript, chunk_text, transcript_lines};
+use crate::error::Error;
+use crate::review::{ReviewOptions, Reviewer, review_candidates};
 
 /// The built-in prompt when the caller does not pass `--prompt`.
 pub const DEFAULT_PROMPT: &str = "Best self-contained highlights: complete tips, stories, and standout moments that make sense on their own";
@@ -348,10 +355,10 @@ pub fn pick_transcript(transcripts: &[Transcript]) -> Option<&Transcript> {
 
 #[cfg(test)]
 mod tests {
+    use self::miner::{FixtureMiner, MineReply, RawClip};
+    use self::selection::SelectedMoment;
     use super::*;
-    use crate::miner::{FixtureMiner, MineReply, RawClip};
     use crate::review::{FixtureReviewer, ReviewReply, Reviewer, Verdict};
-    use crate::selection::SelectedMoment;
     use nle_expert_kit::ArtifactStore;
     use std::path::Path;
 

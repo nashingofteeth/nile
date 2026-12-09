@@ -110,7 +110,7 @@ fn the_map_prompt_matches_the_reference_byte_for_byte() {
     };
     assert_eq!(
         build_map_prompt(&catalog(), &chunk, 1, "s1"),
-        include_str!("../tests/fixtures/map_prompt.txt")
+        include_str!("../../tests/fixtures/map_prompt.txt")
     );
 }
 

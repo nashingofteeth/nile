@@ -4,6 +4,16 @@
 //! and the sequence step is an `IntentSequence`; the kit sends both to nile,
 //! which owns the model writes and the undo batch.
 
+pub(crate) mod angles;
+pub(crate) mod crop;
+pub(crate) mod crop_plan;
+pub(crate) mod pins;
+pub(crate) mod pins_apply;
+pub(crate) mod pins_remove;
+pub(crate) mod plan_build;
+pub(crate) mod speakers;
+pub(crate) mod subjects;
+
 use std::collections::BTreeMap;
 
 use nle_core::{
@@ -12,17 +22,17 @@ use nle_core::{
 use nle_expert_kit::ExpertContext;
 use serde::{Deserialize, Serialize};
 
-use crate::angles::{AngleSpan, plan_angles};
+use self::angles::{AngleSpan, plan_angles};
+use self::crop_plan::{CropHint, CropProvenance, crop_provenance, plan_crop_keys};
+use self::pins_apply::apply as apply_corrections;
+use self::speakers::{Side, dominant_side, read_turns, speaker_side_map};
+use self::subjects::{Seats, Subjects, read_subjects, subjects_from_frames};
 use crate::candidate::{Candidate, SelectOptions, select_candidate};
-use crate::crop_plan::{CropHint, CropProvenance, crop_provenance, plan_crop_keys};
 use crate::error::Error;
 use crate::frames::{FrameSet, read_frames};
 use crate::judge::{plan_judged_angles_full, read_judge_reply};
 use crate::judge_live::{judge_cameras, judge_prompt, run_live_judge};
-use crate::pins_apply::apply as apply_corrections;
 use crate::source::{candidate_from_selection, read_selection};
-use crate::speakers::{Side, dominant_side, read_turns, speaker_side_map};
-use crate::subjects::{Seats, Subjects, read_subjects, subjects_from_frames};
 use crate::visual::{PerCam, read_per_cam};
 
 /// The opaque payload schema carried by an intent.
@@ -885,7 +895,7 @@ pub(crate) fn plan_judged_angles_with(
 }
 
 /// Read the expert's selection, treating an absent file as "no selection".
-pub use crate::plan_build::{
+pub use self::plan_build::{
     build_plan, build_plan_aspect, build_plan_with_angles, build_plan_with_angles_aspect,
     build_plan_with_crop, propose,
 };
