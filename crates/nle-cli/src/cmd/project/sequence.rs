@@ -281,6 +281,9 @@ pub(crate) fn annotation_anchor_label(
                 format!("group #{id} @ {} s", format_seconds(time))
             }
         },
+        nle_core::Anchor::Sequence { time } => {
+            format!("sequence {} s", format_seconds(time))
+        }
         nle_core::Anchor::Timeline { .. } => match project.annotation_span(annotation) {
             Some((start, end)) if start == end => {
                 format!("timeline {} s", format_seconds(&start))

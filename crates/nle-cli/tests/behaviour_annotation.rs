@@ -195,7 +195,8 @@ fn markers_add_at_a_point_or_range_and_keep_their_title() {
     let listing = s.ok(&["annotation", "ls"]);
     assert!(listing.contains("marker"), "{listing}");
     assert!(listing.contains("Intro"), "{listing}");
-    assert!(listing.contains("timeline 1 s"), "{listing}");
+    assert!(listing.contains("sequence 1 s"), "{listing}");
+    assert!(listing.contains("sequence 2.5 s"), "{listing}");
     assert!(listing.contains("timeline 3–5 s"), "{listing}");
 
     // A bare marker stays the old on-disk shape; a titled one carries text.
@@ -210,14 +211,16 @@ fn markers_add_at_a_point_or_range_and_keep_their_title() {
         serde_json::json!({"kind": "marker"})
     );
 
-    // Markers are timeline annotations: a ripple carries them with the clip.
+    // Point markers are sequence-level: an insert leaves them at their
+    // timeline time. The range marker keeps its clip-relative endpoints, so
+    // it follows the material.
     s.ok(&["gap", "--at", "0", "--frames", "30"]);
-    assert!(
-        s.ok(&["annotation", "ls"]).contains("timeline 2 s"),
-        "the marker follows the material"
-    );
+    let shifted = s.ok(&["annotation", "ls"]);
+    assert!(shifted.contains("sequence 1 s"), "{shifted}");
+    assert!(shifted.contains("sequence 2.5 s"), "{shifted}");
+    assert!(shifted.contains("timeline 4–6 s"), "{shifted}");
     s.ok(&["undo"]);
-    assert!(s.ok(&["annotation", "ls"]).contains("timeline 1 s"));
+    assert!(s.ok(&["annotation", "ls"]).contains("timeline 3–5 s"));
 }
 
 #[test]
@@ -745,4 +748,51 @@ fn work_in_frame_projects_through_the_contain_pad() {
     let outcome = s.ok(&["annotation", "check", "--report", "wide-check.mp4"]);
     assert!(outcome.contains("work_in_frame"), "{outcome}");
     assert!(outcome.contains("1 pass"), "{outcome}");
+}
+
+/// A sequence-level point marker is not owned by the clip under it: deleting
+/// that clip leaves the marker at its timeline time.
+#[test]
+fn a_sequence_marker_survives_deleting_its_clip() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "annotation",
+        "add",
+        "--marker",
+        "keep me",
+        "--timeline",
+        "--at",
+        "1",
+    ]);
+    s.ok(&["delete", "--clip", "1"]);
+    let listing = s.ok(&["annotation", "ls"]);
+    assert!(listing.contains("sequence 1 s"), "{listing}");
+    assert!(listing.contains("keep me"), "{listing}");
+    s.ok(&["undo"]);
+    assert!(s.ok(&["annotation", "ls"]).contains("sequence 1 s"));
+}
+
+/// Retitling replaces a marker's text without losing its id or anchor, and
+/// undo restores the old title.
+#[test]
+fn a_marker_can_be_retitled_and_undone() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "annotation",
+        "add",
+        "--marker",
+        "Intro",
+        "--timeline",
+        "--at",
+        "1",
+    ]);
+    s.ok(&["annotation", "retitle", "1", "Renamed"]);
+    let listing = s.ok(&["annotation", "ls"]);
+    assert!(listing.contains("Renamed"), "{listing}");
+    assert!(listing.contains("sequence 1 s"), "{listing}");
+    s.ok(&["undo"]);
+    let listing = s.ok(&["annotation", "ls"]);
+    assert!(listing.contains("Intro"), "{listing}");
 }

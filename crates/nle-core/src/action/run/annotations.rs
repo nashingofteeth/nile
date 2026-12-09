@@ -79,6 +79,50 @@ pub(super) fn add_at(
     })
 }
 
+/// Add a point marker at an absolute sequence time. No clip is resolved, so
+/// a marker can sit on a gap or a blend and survives the clip being deleted.
+pub(super) fn add_sequence(
+    project: &mut Project,
+    history: &mut History,
+    at: f64,
+    kind: &AnnotationKind,
+    from: f64,
+) -> Result<Outcome, EditError> {
+    let playhead = frame_of(project.fps.as_ref(), from);
+    let sequence = project.active_id();
+    let at = grid_time(project.fps.as_ref(), at);
+    let id = history.add_annotation(
+        project,
+        sequence,
+        kind.clone(),
+        Anchor::Sequence { time: at },
+        playhead,
+    )?;
+    Ok(Outcome {
+        desc: format!("added annotation #{id}"),
+        changed: true,
+        playhead: None,
+    })
+}
+
+/// Replace a note or marker's text.
+pub(super) fn retitle(
+    project: &mut Project,
+    history: &mut History,
+    id: u32,
+    text: &str,
+    from: f64,
+) -> Result<Outcome, EditError> {
+    let playhead = frame_of(project.fps.as_ref(), from);
+    let sequence = project.active_id();
+    let (desc, changed) = history.retitle_annotation(project, sequence, id, text, playhead)?;
+    Ok(Outcome {
+        desc,
+        changed,
+        playhead: None,
+    })
+}
+
 /// Remove an annotation by id.
 pub(super) fn remove(
     project: &mut Project,

@@ -4,6 +4,16 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Marker mode and sequence markers (2026-12-09)
+
+The watch panel is gone; `M`/`:markers` opens a marker panel that follows the
+playhead, so every Normal navigation key keeps working. `a` composes a title,
+Enter retitles the marker at the playhead, `x` removes it and `c` resolves it.
+Point markers are sequence-level (`Anchor::Sequence`): they sit on gaps and
+survive deleting their clip; range markers stay clip-relative. `project v26 /
+history v29` carries the new anchor and `AnnotationRetitle` in the action
+catalog. The composer wraps long titles at the panel width.
+
 ## Refactor slices (2026-12-09)
 
 Six bounded refactors landed with behavior, wire and state formats unchanged:
@@ -21,7 +31,7 @@ M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
 complete; structural pass complete** (module trees, docs lint, line budget,
 per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
-(project v25 / history v28), keyed-crop fit (report v2), the history log,
+(project v26 / history v29), keyed-crop fit (report v2), the history log,
 derived-sequence regeneration, a TUI sequence switcher, capped hardware-first
 proxies, windowed playhead-first previews, ATEM switcher-log import, protocol
 analysis methods, external analysis products, `nile frames` evidence and
@@ -61,7 +71,7 @@ subject-box product. **Clipgen port (2026-12-06): the non-interactive surface is
 Clip: mining/selection, fixture/live judge, backstops, sheets, `cv` frame
 sampling, speaker-aware crop (`subjects`/`speakers`), directives/corrections
 with dismiss/drop, `verify`, `status`, `deliverables`, plan-level `audit`, and
-the TUI `:watch` review mode. Course:
+the TUI marker review mode. Course:
 inventory/plan/outline, map/steps (both `--concurrency`), classify,
 verify/CV/audio, materials/pickup-list and the combined `report`.
 `nile transcribe` ports the ASR/diarization sidecars (`python/ml/transcribe.py`,

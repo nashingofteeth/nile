@@ -148,6 +148,13 @@ pub(crate) enum AnnotationCmd {
         /// Annotation id
         id: u32,
     },
+    /// Replace a note or marker's text (a blank marker text clears its title)
+    Retitle {
+        /// Annotation id
+        id: u32,
+        /// New text
+        text: String,
+    },
 }
 
 /// The `--expect` checks, spelled like the check's wire name.

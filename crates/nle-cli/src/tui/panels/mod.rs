@@ -12,13 +12,13 @@ use self::history::render_history;
 use self::info::render_info;
 use self::intent::render_intents;
 use self::jobs::render_jobs;
+use self::markers::render_markers;
 use self::pool::render_pool;
 use self::sequences::render_sequences;
 use self::status::render_status;
 use self::timeline::{filmstrip_rows, render_timeline, track_has_audio};
-use self::watch::render_watch;
 use super::{
-    App, Mode, fx_state, is_fx, is_history, is_intents, is_jobs, is_pool, is_sequences, is_watch,
+    App, Mode, fx_state, is_fx, is_history, is_intents, is_jobs, is_markers, is_pool, is_sequences,
     pool_strip_active,
 };
 
@@ -27,11 +27,11 @@ pub(super) mod history;
 pub(super) mod info;
 pub(super) mod intent;
 pub(super) mod jobs;
+pub(super) mod markers;
 pub(super) mod pool;
 pub(super) mod sequences;
 pub(super) mod status;
 pub(super) mod timeline;
-pub(super) mod watch;
 
 /// Inner rows the keys panel reserves for the hint sheet (two borders make
 /// the panel eight rows tall). A sheet that wraps past this is dropped whole
@@ -110,8 +110,8 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         render_intents(f, info, app);
     } else if is_sequences(app) {
         render_sequences(f, info, app);
-    } else if is_watch(app) {
-        render_watch(f, info, app);
+    } else if is_markers(app) {
+        render_markers(f, info, app);
     } else {
         render_info(f, info, app);
     }
@@ -244,14 +244,14 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "more    :edl|otio-import :export :jobs :history :intent",
         ];
     }
-    if is_watch(app) {
-        if matches!(&app.mode, Mode::Watch(state) if state.note.is_some()) {
-            return vec!["note — type · enter save · esc cancel"];
+    if is_markers(app) {
+        if matches!(&app.mode, Mode::Markers(state) if state.composer.is_some()) {
+            return vec!["marker title — type · enter save · esc cancel"];
         }
         return vec![
-            "watch — notes are timeline annotations; : drops to normal",
-            "space play · h/l or ←/→ ±5s · a note · ]/[ next/prev sequence",
-            "j/k select · enter open · q close",
+            "markers — ↑/↓ select · enter jump · e edit · a add",
+            "x delete · c resolve · }/{ next/prev · M/q close",
+            "space play · h/l ±1s · j/k cuts · w/b clips · n/N gaps",
         ];
     }
     if matches!(app.mode, Mode::Visual(_)) {

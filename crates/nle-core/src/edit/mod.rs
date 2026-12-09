@@ -72,8 +72,8 @@ pub const MAX_HISTORY: usize = 100;
 /// the subject-box analysis check payload; v26 adds chapter titles to marker
 /// annotations carried inside a change; v27 carries the crop origin that a
 /// split/trim-in advances instead of rewriting keys; v28 carries optional
-/// crop-keyframe easing.
-pub const HISTORY_VERSION: u32 = 28;
+/// crop-keyframe easing; v29 carries sequence-level marker anchors.
+pub const HISTORY_VERSION: u32 = 29;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]
@@ -208,6 +208,9 @@ pub enum EditError {
     /// The annotation belongs to another sequence.
     #[error("annotation #{0} belongs to sequence #{1} — switch to it first")]
     AnnotationSequence(u32, u32),
+    /// The annotation has no editable text (an expectation).
+    #[error("annotation #{0} has no editable text")]
+    AnnotationNotText(u32),
     /// A crop keyframe was added before any crop effect exists.
     #[error("add a crop first — `effect crop --x …`")]
     NoCropEffect,

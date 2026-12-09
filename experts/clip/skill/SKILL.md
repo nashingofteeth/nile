@@ -4,7 +4,7 @@ The clip expert turns a show transcript into reviewable social clips. Selection
 is model-driven (`clipgen select`) and falls back to a deterministic run picker
 for `plan`/`propose`; speaker-aware crops, angle cuts, feedback corrections,
 verification, audit, deliverables and the fixture-backed parity harnesses are
-ported. The interactive reviewer is nile's `:watch` TUI mode.
+ported. The interactive reviewer is nile's `M` marker mode (or `:markers`).
 
 ## What it owns
 

@@ -184,6 +184,8 @@ pub(crate) fn reaction_for(
         | Action::TrackRm { .. }
         | Action::AnnotationAdd { .. }
         | Action::AnnotationAddAt { .. }
+        | Action::AnnotationAddSequence { .. }
+        | Action::AnnotationRetitle { .. }
         | Action::AnnotationRemove { .. }
         | Action::AnnotationResolve { .. } => None,
         Action::Undo | Action::Redo => unreachable!("handled above"),

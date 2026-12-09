@@ -43,7 +43,17 @@ const PARITY_CASES: &[&[&str]] = &[
     &["annotation", "add", "hi", "--asset", "1", "--time", "0"],
     &["annotation", "rm", "1"],
     &["annotation", "resolve", "1"],
+    &["annotation", "retitle", "1", "Intro"],
     &["annotation", "add", "hi", "--timeline", "--at", "1"],
+    &[
+        "annotation",
+        "add",
+        "--marker",
+        "Intro",
+        "--timeline",
+        "--at",
+        "1",
+    ],
     &[
         "effect", "crop", "--clip", "1", "--at", "1", "--x", "10", "--w", "90",
     ],

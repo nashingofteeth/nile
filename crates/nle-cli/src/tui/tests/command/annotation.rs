@@ -285,23 +285,32 @@ fn marker_command_adds_lists_and_steps_between_chapters() {
     ));
     assert!(cmd(&mut app, "marker ls").contains("2 marker(s)"));
 
+    // A point marker is sequence-level: it can sit on a gap, unlike a note.
+    app.playhead = 3.5;
+    let notice = cmd(&mut app, "marker on a gap");
+    assert!(notice.contains("added annotation"), "{notice}");
+    assert_eq!(app.project.annotations.len(), 3);
+    assert!(matches!(
+        app.project.annotations[2].anchor,
+        nle_core::Anchor::Sequence { .. }
+    ));
+    assert!(cmd(&mut app, "marker ls").contains("3 marker(s)"));
+
     // Next/prev are strict: from a marker the next jump is the following one.
     app.playhead = 0.0;
     assert!(cmd(&mut app, "marker next").contains("marker →"));
     assert_eq!(app.playhead, 1.0);
     cmd(&mut app, "marker next");
+    assert_eq!(app.playhead, 3.5);
+    cmd(&mut app, "marker next");
     assert_eq!(app.playhead, 5.0);
     assert!(cmd(&mut app, "marker next").contains("no next marker"));
     assert_eq!(app.playhead, 5.0, "a miss leaves the playhead put");
     cmd(&mut app, "marker prev");
+    assert_eq!(app.playhead, 3.5);
+    cmd(&mut app, "marker prev");
     assert_eq!(app.playhead, 1.0);
     assert!(cmd(&mut app, "marker prev").contains("no previous marker"));
-
-    // A marker needs material: a gap is refused, not silently dropped.
-    app.playhead = 3.5;
-    let notice = cmd(&mut app, "marker on a gap");
-    assert!(!notice.contains("added annotation"), "{notice}");
-    assert_eq!(app.project.annotations.len(), 2);
 
     // The verbs are reserved: a stray word is a usage error, not a chapter.
     let before = app.project.annotations.len();
@@ -449,4 +458,16 @@ fn marker_lines_label_source_anchors_as_media_not_unresolved() {
     let line = crate::tui::keys::command::marker_line(&p, by_id(timeline));
     assert!(line.contains("timeline 0 s"), "{line}");
     assert!(line.contains("timeline chapter"), "{line}");
+}
+
+#[test]
+fn a_marker_at_the_timeline_end_is_not_stepped_to() {
+    let path = temp_project_path("marker-at-end");
+    asset_project().save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+    cmd(&mut app, "annotation add --marker end --timeline --at 7");
+    app.playhead = 0.0;
+    let notice = cmd(&mut app, "marker next");
+    assert!(notice.contains("no next marker"), "{notice}");
+    assert_eq!(app.playhead, 0.0, "a boundary marker is not a frame");
 }

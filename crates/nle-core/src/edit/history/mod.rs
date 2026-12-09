@@ -350,6 +350,43 @@ impl History {
         Ok((desc, true))
     }
 
+    /// Replace a note or marker's text and record the list. A no-op text
+    /// change records nothing, so undo does not step through dead entries.
+    pub fn retitle_annotation(
+        &mut self,
+        project: &mut Project,
+        sequence: u32,
+        id: u32,
+        text: &str,
+        playhead: i64,
+    ) -> Result<(String, bool), EditError> {
+        check_annotation_sequence(project, sequence, id)?;
+        if matches!(
+            project.annotation(id).map(|a| &a.kind),
+            Some(crate::annotation::AnnotationKind::Expectation { .. })
+        ) {
+            return Err(EditError::AnnotationNotText(id));
+        }
+        let before: Vec<Annotation> = project.annotations_for(sequence).cloned().collect();
+        if !project.retitle_annotation(id, text)? {
+            return Ok((format!("annotation #{id} unchanged"), false));
+        }
+        let desc = format!("retitle annotation #{id}");
+        self.push_change(
+            project,
+            Change::Annotations(AnnotationsChange {
+                sequence,
+                before,
+                after: project.annotations_for(sequence).cloned().collect(),
+                desc: desc.clone(),
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
+        project.bump_revision();
+        Ok((desc, true))
+    }
+
     /// Set the active sequence's audio-post settings and record them. A no-op
     /// setting records nothing (no dead undo step); a refused one (a negative
     /// fade from a hand-edited file) leaves the sequence untouched.

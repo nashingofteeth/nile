@@ -54,6 +54,16 @@ fn annotations_are_undoable() {
     let (_, changed) = h.resolve_annotation(&mut p, 1, id, 0).unwrap();
     assert!(!changed, "resolving twice is a no-op");
     assert_eq!(h.depth(), depth, "and records no dead history entry");
+
+    let (desc, changed) = h.retitle_annotation(&mut p, 1, id, "renamed", 0).unwrap();
+    assert!(changed, "{desc}");
+    assert_eq!(p.annotations[0].text(), Some("renamed"));
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.annotations[0].text(), Some("check the cut"));
+    let (_, changed) = h
+        .retitle_annotation(&mut p, 1, id, "check the cut", 0)
+        .unwrap();
+    assert!(!changed, "the same text records nothing");
 }
 
 #[test]
@@ -242,4 +252,39 @@ fn a_track_change_refuses_when_annotations_changed_outside() {
     p.annotations.clear();
     assert!(matches!(h.undo(&mut p), Err(EditError::History(_))));
     assert!(p.annotations.is_empty(), "failed undo left the list alone");
+}
+
+#[test]
+fn retitling_an_expectation_is_refused() {
+    use crate::annotation::{Anchor, AnnotationKind, SourceRef};
+    use crate::expect::Expectation;
+
+    let mut p = fixture();
+    let mut h = History::default();
+    let id = h
+        .add_annotation(
+            &mut p,
+            1,
+            AnnotationKind::Note {
+                text: "note".into(),
+            },
+            Anchor::Source {
+                source: SourceRef::Asset { id: 1 },
+                time: Seconds::from_integer(0),
+            },
+            0,
+        )
+        .unwrap();
+    p.annotations[0].kind = AnnotationKind::Expectation {
+        expect: Expectation::Cam {
+            asset: Some(1),
+            group: None,
+            tolerance_frames: 0,
+        },
+    };
+    assert!(matches!(
+        h.retitle_annotation(&mut p, 1, id, "new", 0),
+        Err(crate::edit::EditError::AnnotationNotText(_))
+    ));
+    assert_eq!(p.annotation(id).unwrap().text(), None);
 }

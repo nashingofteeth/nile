@@ -177,6 +177,24 @@ pub enum Action {
         /// Note or marker, with its text.
         kind: AnnotationKind,
     },
+    /// Add a point marker at an absolute sequence time (`:marker`, and a
+    /// point `annotation add --marker`). Unlike [`Action::AnnotationAddAt`]
+    /// this is not tied to a clip: it can sit on a gap and survives the clip
+    /// being deleted.
+    AnnotationAddSequence {
+        /// Timeline position, in seconds.
+        at: f64,
+        /// Marker, with its optional title.
+        kind: AnnotationKind,
+    },
+    /// Replace a note or marker's text (`:annotation retitle`). A blank
+    /// marker title makes a bare marker; a note refuses blank text.
+    AnnotationRetitle {
+        /// Annotation id.
+        id: u32,
+        /// New text.
+        text: String,
+    },
     /// Add a note or marker at a timeline position (`:annotation add
     /// --timeline`). The core resolves the clip under `at` to a clip-relative
     /// anchor, so a front-end needs no project access to build it.
@@ -466,6 +484,16 @@ action_table! {
         w: 100.0,
         h: 100.0,
         ease: Ease::Smoothstep,
+    },
+    28 => Action::AnnotationAddSequence { .. } => Action::AnnotationAddSequence {
+        at: 1.0,
+        kind: AnnotationKind::Marker {
+            text: Some("chapter".into()),
+        },
+    },
+    29 => Action::AnnotationRetitle { .. } => Action::AnnotationRetitle {
+        id: 1,
+        text: "new title".into(),
     },
 }
 

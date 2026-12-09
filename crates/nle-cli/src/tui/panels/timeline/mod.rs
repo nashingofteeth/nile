@@ -27,7 +27,17 @@ pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
         render_pool_strip(f, area, app, st);
         return;
     }
-    let block = Block::bordered().title(" timeline ");
+    let markers = app
+        .project
+        .annotations_for(app.project.active_id())
+        .filter(|annotation| matches!(annotation.kind, nle_core::AnnotationKind::Marker { .. }))
+        .count();
+    let title = if markers == 0 {
+        " timeline ".to_string()
+    } else {
+        format!(" timeline · {markers} marker(s) ")
+    };
+    let block = Block::bordered().title(title);
     let inner = block.inner(area);
     f.render_widget(block, area);
     if inner.width < 6 || inner.height < 2 {

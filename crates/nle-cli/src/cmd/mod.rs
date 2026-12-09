@@ -536,6 +536,10 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
             })()),
             AnnotationCmd::Rm { id } => Some(Ok(Action::AnnotationRemove { id: *id })),
             AnnotationCmd::Resolve { id } => Some(Ok(Action::AnnotationResolve { id: *id })),
+            AnnotationCmd::Retitle { id, text } => Some(Ok(Action::AnnotationRetitle {
+                id: *id,
+                text: text.clone(),
+            })),
         },
         _ => None,
     }

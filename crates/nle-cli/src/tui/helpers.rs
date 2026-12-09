@@ -86,9 +86,9 @@ pub(crate) fn is_sequences(app: &App) -> bool {
     matches!(app.mode, Mode::Sequences(_))
 }
 
-/// Whether the watch/review panel owns the info area.
-pub(crate) fn is_watch(app: &App) -> bool {
-    matches!(app.mode, Mode::Watch(_))
+/// Whether the marker panel owns the info area.
+pub(crate) fn is_markers(app: &App) -> bool {
+    matches!(app.mode, Mode::Markers(_))
 }
 
 /// A copy of the panel state: the handlers mutate `app` (and call

@@ -193,10 +193,12 @@ segment}` pairs, because clip ids repeat across sequences.
 `annotation.list {sequence?}` returns `{sequence, annotations}` for that
 sequence (default: the active one); an unknown sequence is invalid params.
 Mutations are the catalog actions `annotation_add`, `annotation_add_at`,
-`annotation_remove` and `annotation_resolve`; each is one undo entry on the
-active sequence's stack. A source anchor is a media time (`asset` or group
-clock), so timeline edits do not move it; a timeline anchor is
-`{clip, source}` and follows the clip. This method is additive, so
+`annotation_add_sequence`, `annotation_retitle`, `annotation_remove` and
+`annotation_resolve`; each is one undo entry on the active sequence's stack.
+A source anchor is a media time (`asset` or group clock), so timeline edits do
+not move it; a timeline anchor is `{clip, source}` and follows the clip; a
+sequence anchor is an absolute `{time}` point and stays put (a gap-capable
+traditional marker). This method is additive, so
 `PROTOCOL_VERSION` stays at 5.
 
 `annotation.check {report, sequence?, id?}` evaluates a render report against
@@ -453,12 +455,15 @@ The nested values reuse the model's serde forms, not a separate wire spelling:
   `{"kind":"marker"}`, and `anchor` is `{"on":"source",
   "source":{"of":"asset","id":1},"time":"1/2"}` (or `"of":"group"`) — the
   persisted `Annotation` forms, not a parallel spelling.
+- `annotation_add_sequence`: `{at, kind}`; the core grids `at` and stores
+  `{"on":"sequence","time":…}`. A point marker uses this.
 - `annotation_add_at`: `{track, at, to?, kind}`; `to` is omitted for a point.
   The core resolves the clips under `at`/`to` to
   `{"on":"timeline","start":{"clip":1,"source":"1/2"},"end":…}`, so a client
   needs no project access to build the anchor. A point is a frame reference
   (half-open); a range end resolves closed at a clip's tail, and a range start
   at a cut belongs to the following clip.
+- `annotation_retitle`: `{id, text}`; a blank marker text clears its title.
 - `target`: `{"at":…}`, `{"clip":…}`, `{"segment":…}`.
 - `edge`: `"in"` | `"out"`; `GapLen`: `{"frames":…}` or `{"seconds":…}`;
   `TransitionLen`: `{"frames":…}`, `{"seconds":…}` or `{"percent":…}`.
