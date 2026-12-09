@@ -657,3 +657,136 @@ fn the_smoothstep_overflow_fallback_keeps_the_cut_offset() {
     );
     assert_ne!(plain, cut, "the fallback dropped the cut offset: {plain}");
 }
+
+/// The keyed size-change plan is independent of fit and source aspect: a
+/// 2 s, 30 fps size-changing window is one pass per frame (never more), each
+/// pass crops at 2x the authored window, and the fit only decides how the
+/// cropped window meets the canvas.
+#[test]
+fn a_keyed_size_change_matrix_keeps_one_pass_plan_per_fit_and_aspect() {
+    use nle_core::Fit;
+
+    for (sw, sh) in [(320, 180), (240, 180), (180, 320)] {
+        for fit in [Fit::Stretch, Fit::Contain, Fit::Cover] {
+            let mut p = Project::new();
+            p.fps = Some(Seconds::from_integer(30));
+            p.video = Some(VideoSettings {
+                width: 320,
+                height: 180,
+            });
+            let (asset, _) = p
+                .add_asset(
+                    "/media/cam.mp4".into(),
+                    probe_report("4", sw, sh, "30/1", false),
+                )
+                .expect("asset");
+            let effect = Effect::Crop {
+                x: 0.0,
+                y: 0.0,
+                w: 50.0,
+                h: 100.0,
+                keys: vec![CropKey {
+                    at: Seconds::from_integer(1),
+                    x: 50.0,
+                    y: 0.0,
+                    w: 20.0,
+                    h: 40.0,
+                    ease: Ease::Linear,
+                }],
+                origin: Seconds::from_integer(0),
+            };
+            let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+            clip.effects = vec![effect.clone()];
+            p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+            p.fit = fit;
+
+            let passes =
+                crop_passes_at(&effect, Seconds::from_integer(2), Seconds::from_integer(30));
+            assert!(
+                passes.len() <= 2 * 30 + 1,
+                "{sw}x{sh} {fit:?}: a 2 s, 30 fps window densifies per frame, got {}",
+                passes.len()
+            );
+            let graph = compile_export(&p).unwrap().graph;
+            assert!(
+                graph.contains(&format!("split={}", passes.len())),
+                "{sw}x{sh} {fit:?}: {graph}"
+            );
+            assert!(
+                graph.contains(&format!("concat=n={}:v=1:a=0[v0]", passes.len())),
+                "{sw}x{sh} {fit:?}: {graph}"
+            );
+            // The first pass is the authored 50x100 head at 2x: half the
+            // source width, the full source height, doubled.
+            assert!(
+                graph.contains(&format!("crop={}:{}:", sw, sh * 2)),
+                "{sw}x{sh} {fit:?}: {graph}"
+            );
+            match fit {
+                Fit::Stretch => assert!(
+                    graph.contains("scale=320:180:flags=lanczos,setsar=1,format=yuv420p"),
+                    "{sw}x{sh} stretch: {graph}"
+                ),
+                Fit::Contain => assert!(
+                    graph.contains("force_original_aspect_ratio=decrease")
+                        && graph.contains("pad=320:180"),
+                    "{sw}x{sh} contain: {graph}"
+                ),
+                Fit::Cover => assert!(
+                    graph.contains("force_original_aspect_ratio=increase,crop=320:180"),
+                    "{sw}x{sh} cover: {graph}"
+                ),
+            }
+        }
+    }
+}
+
+/// A speed-changed clip keeps the same per-frame keyed plan over its
+/// shortened timeline span; a following cut adds its own segment.
+#[test]
+fn a_speed_changed_keyed_window_keeps_the_dense_plan_across_a_cut() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("4", 320, 180, "30/1", false),
+        )
+        .expect("asset");
+    let effect = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 100.0,
+        keys: vec![CropKey {
+            at: Seconds::from_integer(1),
+            x: 50.0,
+            y: 0.0,
+            w: 20.0,
+            h: 40.0,
+            ease: Ease::Linear,
+        }],
+        origin: Seconds::from_integer(0),
+    };
+    let mut fast = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+    fast.speed = Seconds::from_integer(2);
+    fast.effects = vec![effect.clone()];
+    let tail = Clip::new(2, asset, Seconds::from_integer(0), Seconds::from_integer(1));
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(fast), Segment::Clip(tail)];
+
+    let passes = crop_passes_at(&effect, Seconds::from_integer(1), Seconds::from_integer(30));
+    assert_eq!(passes.len(), 30, "1 s at 30 fps is one pass per frame");
+    let graph = compile_export(&p).unwrap().graph;
+    assert!(
+        graph.contains(&format!("split={}", passes.len())),
+        "{graph}"
+    );
+    assert!(
+        graph.contains(&format!("concat=n={}:v=1:a=0[v0]", passes.len())),
+        "{graph}"
+    );
+}
