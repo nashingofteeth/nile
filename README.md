@@ -130,6 +130,15 @@ than a vim clone: motions and pending operators use vim vocabulary, while
 edits keep NLE mnemonics (`i`/`o` are trim in/out; `s` splits; `S` opens the
 sequence switcher).
 
+### Monitor in a Rex pane
+
+`nile edit --monitor-pane` opens the mpv monitor in a Rex pane **above** the
+TUI instead of a separate window. It requires macOS, Rex (Ghostty's kitty
+graphics) and the `rex` CLI on `PATH`; the pane takes 40% and keeps focus in
+the TUI. Default `nile edit` is unchanged (a separate mpv window). Quitting
+closes the pane; closing the pane exits the TUI. `--vo=tct` is a debugging
+fallback, not a supported pane mode.
+
 Any length-changing edit on the **first video track** — ripple insert/delete,
 ripple trim, speed, gap insert, extend, transition retime — shifts or removes
 the same span on every other track, so separate audio/overlay tracks stay in

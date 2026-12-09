@@ -709,6 +709,9 @@ pub(crate) enum Cmd {
     /// Interactive editor: TUI dashboard + mpv monitor, vim keys
     #[cfg(feature = "tui")]
     Edit {
+        /// Open the mpv monitor in a Rex pane above the TUI (macOS + Rex)
+        #[arg(long)]
+        monitor_pane: bool,
         /// Render the TUI once, print the state and grid, and exit (diagnostics)
         #[arg(long)]
         dump: bool,

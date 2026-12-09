@@ -723,3 +723,20 @@ fn an_unwritable_tmpdir_cannot_panic_the_dump() {
         merged(&out)
     );
 }
+
+#[cfg(feature = "tui")]
+#[test]
+fn a_dump_ignores_the_monitor_pane_flag_without_rex() {
+    let s = Sandbox::new();
+    s.base();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(s.path())
+        .args(["--project", P, "edit", "--dump", "--monitor-pane"])
+        .output()
+        .expect("spawn nile");
+    assert!(
+        out.status.success(),
+        "dump must not need Rex/mpv: {}",
+        merged(&out)
+    );
+}
