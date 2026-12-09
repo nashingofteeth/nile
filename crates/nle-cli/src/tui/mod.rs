@@ -257,6 +257,10 @@ pub struct App {
     pub(crate) stream: Option<crate::preview::StreamJob>,
     /// mpv's stream position 0 maps to this timeline time.
     stream_offset: Option<f64>,
+    /// Timeline target the cached EDL is loading at after a stream pause/seek.
+    /// Until that load lands, mpv can briefly report the stream's 0 or the old
+    /// file; neither may move the playhead.
+    stream_handoff: Option<f64>,
     /// The last ready EDL, restored on pause/seek while streaming.
     pub(crate) last_preview: Option<crate::preview::PreviewBuild>,
     /// The status-bar crocodile's current reaction (or idle/blink).
@@ -335,6 +339,7 @@ impl App {
             stream_enabled: false,
             stream: None,
             stream_offset: None,
+            stream_handoff: None,
             last_preview: None,
             croc: CrocState::new(),
             seen: Seen::default(),
@@ -473,6 +478,7 @@ impl App {
                 let start = secs_f64(&job.start);
                 self.stream = Some(job);
                 self.stream_offset = Some(start);
+                self.stream_handoff = None;
                 if start != self.playhead {
                     // A transition was snapped to its start.
                     self.playhead = start;
@@ -494,6 +500,7 @@ impl App {
         }
         self.stream_offset = None;
         if let Some(build) = &self.last_preview {
+            self.stream_handoff = Some(target);
             player.load_with_audio(&build.url, Some(target), build.audio.as_deref());
             player.set_pause(!resume);
         }
@@ -527,11 +534,26 @@ impl App {
                 landed = true;
             }
         }
+        // A stream pause/seek swapped in the cached EDL. Ignore mpv's clock
+        // until that file lands near the target (or is paused): the stream's
+        // last report and the EDL's initial 0 would otherwise yank the
+        // playhead backward on pause.
+        if let Some(target) = self.stream_handoff
+            && st.file_loaded
+        {
+            let tol = self.project.fps.as_ref().map_or(0.05, |f| 2.0 / secs(f));
+            if st.paused || st.time_pos.is_some_and(|t| (t - target).abs() <= tol) {
+                self.stream_handoff = None;
+                self.playhead = target.clamp(0.0, self.last_frame());
+                landed = true;
+            }
+        }
         // In extend mode mpv plays the material preview, whose position 0 is
         // the range start: translate back to timeline coordinates.
         if !st.paused
             && st.file_loaded
             && !landed
+            && self.stream_handoff.is_none()
             && let Some(t) = st.time_pos
         {
             if is_pool(self) {
