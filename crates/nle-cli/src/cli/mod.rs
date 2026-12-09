@@ -710,11 +710,8 @@ pub(crate) enum Cmd {
     #[cfg(feature = "tui")]
     Edit {
         /// Open the mpv monitor in a Rex pane above the TUI (macOS + Rex)
-        #[arg(long, conflicts_with = "no_monitor_pane")]
-        monitor_pane: bool,
-        /// Keep the monitor in a separate mpv window instead of a Rex pane
         #[arg(long)]
-        no_monitor_pane: bool,
+        monitor_pane: bool,
         /// Disable the loopback MPEG-TS playback stream
         #[arg(long)]
         no_stream: bool,

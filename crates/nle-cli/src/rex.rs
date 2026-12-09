@@ -45,47 +45,70 @@ pub(crate) enum MonitorMode {
     RexPane { anchor: String },
 }
 
-/// Decide the mode without running Rex. On macOS inside a Rex pane the pane
-/// is the default; `--monitor-pane` makes it required, `--no-monitor-pane`
-/// forces the separate window.
-pub(crate) fn resolve(requested: bool, disabled: bool) -> Result<MonitorMode, RexError> {
+/// Decide the mode without running Rex. `requested` false always wins; the
+/// platform and `REX_BLOCK` checks are the runtime gate.
+pub(crate) fn resolve(requested: bool) -> Result<MonitorMode, RexError> {
     mode_for(
         requested,
-        disabled,
         cfg!(target_os = "macos"),
         std::env::var("REX_BLOCK").ok().as_deref(),
     )
 }
 
-fn mode_for(
-    requested: bool,
-    disabled: bool,
-    macos: bool,
-    anchor: Option<&str>,
-) -> Result<MonitorMode, RexError> {
-    if disabled {
+fn mode_for(requested: bool, macos: bool, anchor: Option<&str>) -> Result<MonitorMode, RexError> {
+    if !requested {
         return Ok(MonitorMode::Window);
     }
-    let anchor = anchor.filter(|anchor| !anchor.is_empty());
     if !macos {
-        return if requested {
-            Err(RexError::Unsupported)
-        } else {
-            Ok(MonitorMode::Window)
-        };
+        return Err(RexError::Unsupported);
     }
-    if requested {
-        let anchor = anchor.ok_or(RexError::NoAnchor)?;
-        return Ok(MonitorMode::RexPane {
-            anchor: anchor.to_string(),
-        });
-    }
-    Ok(match anchor {
-        Some(anchor) => MonitorMode::RexPane {
-            anchor: anchor.to_string(),
-        },
-        None => MonitorMode::Window,
+    let Some(anchor) = anchor.filter(|anchor| !anchor.is_empty()) else {
+        return Err(RexError::NoAnchor);
+    };
+    Ok(MonitorMode::RexPane {
+        anchor: anchor.to_string(),
     })
+}
+
+/// The pixel box the split above `anchor` will get. Rex starts the pane's PTY
+/// at 80x24 and reports no pixel size, so mpv would draw a 320x240 image in
+/// the corner. Ask the anchor for the window metrics *before* splitting and
+/// hand mpv the computed pane box.
+pub(crate) fn pane_pixels(anchor: &str) -> Option<(u32, u32)> {
+    let output = Command::new("rex")
+        .args(["block", "call", "size", "-b", anchor])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let columns = u32::try_from(value.get("columns")?.as_u64()?).ok()?;
+    let rows = u32::try_from(value.get("rows")?.as_u64()?).ok()?;
+    let cell_width = u32::try_from(value.get("cell_width_px")?.as_u64()?).ok()?;
+    let cell_height = u32::try_from(value.get("cell_height_px")?.as_u64()?).ok()?;
+    Some(pane_pixels_for(
+        columns,
+        rows,
+        cell_width,
+        cell_height,
+        PANE_RATIO,
+    ))
+}
+
+/// Split `rows` by the pane ratio, then convert both axes to pixels. Rounding
+/// to nearest keeps the image flush when the split lands on a half row.
+fn pane_pixels_for(
+    columns: u32,
+    rows: u32,
+    cell_width: u32,
+    cell_height: u32,
+    ratio: u8,
+) -> (u32, u32) {
+    let pane_rows = (rows * u32::from(ratio) + 50) / 100;
+    (columns * cell_width, pane_rows.max(1) * cell_height)
 }
 
 /// A successfully split pane plus the `rex split --wait` client.
@@ -368,32 +391,32 @@ mod tests {
     #[test]
     fn mode_for_applies_the_runtime_gate() {
         assert_eq!(
-            mode_for(true, false, true, Some("a")),
+            mode_for(true, true, Some("a")),
             Ok(MonitorMode::RexPane { anchor: "a".into() })
         );
-        assert_eq!(
-            mode_for(false, false, true, Some("a")),
-            Ok(MonitorMode::RexPane { anchor: "a".into() }),
-            "a Rex pane is the macOS default"
-        );
-        assert_eq!(mode_for(false, false, true, None), Ok(MonitorMode::Window));
-        assert_eq!(
-            mode_for(false, true, true, Some("a")),
-            Ok(MonitorMode::Window),
-            "--no-monitor-pane wins"
-        );
+        assert_eq!(mode_for(false, true, Some("a")), Ok(MonitorMode::Window));
         assert!(matches!(
-            mode_for(true, false, false, Some("a")),
+            mode_for(true, false, Some("a")),
             Err(RexError::Unsupported)
         ));
         assert!(matches!(
-            mode_for(true, false, true, None),
+            mode_for(true, true, None),
             Err(RexError::NoAnchor)
         ));
         assert!(matches!(
-            mode_for(true, false, true, Some("")),
+            mode_for(true, true, Some("")),
             Err(RexError::NoAnchor)
         ));
+    }
+
+    #[test]
+    fn pane_pixels_scale_the_anchor_by_the_ratio() {
+        // A 134x77 window at 17x36 cells; the pane takes 40%.
+        assert_eq!(pane_pixels_for(134, 77, 17, 36, 40), (2278, 31 * 36));
+        // Half rows round up so the image reaches the split.
+        assert_eq!(pane_pixels_for(100, 55, 10, 20, 40), (1000, 22 * 20));
+        // Degenerate input still yields a drawable row.
+        assert_eq!(pane_pixels_for(10, 1, 8, 16, 40), (80, 16));
     }
 
     #[test]

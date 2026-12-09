@@ -112,6 +112,15 @@ fn mpv_command(args: Vec<String>) -> Vec<String> {
     command
 }
 
+/// Pin the kitty image to the pane's pixel box. Without these mpv falls back
+/// to a 320x240 image when the split's PTY still reports 80x24.
+fn kitty_size_args(width: u32, height: u32) -> Vec<String> {
+    vec![
+        format!("--vo-kitty-width={width}"),
+        format!("--vo-kitty-height={height}"),
+    ]
+}
+
 fn spawn_args(
     socket_path: &Path,
     window_title: &str,
@@ -136,6 +145,10 @@ fn spawn_args(
         Output::KittyPane => {
             args.push("--force-window=no".to_string());
             args.push("--vo=kitty".to_string());
+            // nile drives every command over IPC. Terminal input would make
+            // mpv enable mouse reporting, and the pane's tty echoes each
+            // report as escape text over the image.
+            args.push("--input-terminal=no".to_string());
         }
     }
     args.push(format!("--input-ipc-server={}", socket_path.display()));
@@ -246,12 +259,14 @@ impl MpvPlayer {
     ) -> Result<Self, MpvError> {
         let socket_path = socket_path(std::process::id())?;
         let _ = std::fs::remove_file(&socket_path);
-        let command = mpv_command(spawn_args(
-            &socket_path,
-            window_title,
-            media_title,
-            Output::KittyPane,
-        ));
+        // Ask the anchor for its window metrics before the split: Rex reports
+        // the new pane's PTY as 80x24, which makes mpv draw a 320x240 image.
+        let pane_pixels = rex::pane_pixels(anchor);
+        let mut args = spawn_args(&socket_path, window_title, media_title, Output::KittyPane);
+        if let Some((width, height)) = pane_pixels {
+            args.extend(kitty_size_args(width, height));
+        }
+        let command = mpv_command(args);
         let pane = rex::split_above(anchor, cwd, &command).map_err(|e| {
             let _ = std::fs::remove_file(&socket_path);
             match e {
@@ -760,8 +775,20 @@ fn kitty_pane_args_use_kitty_and_no_window() {
         "a pane must not ask for a separate window: {args:?}"
     );
     assert!(
+        args.iter().any(|arg| arg == "--input-terminal=no"),
+        "a pane must not enable mouse reporting: {args:?}"
+    );
+    assert!(
         args.iter()
             .any(|arg| arg == "--input-ipc-server=/tmp/nle-mpv-42.sock"),
         "{args:?}"
+    );
+}
+
+#[test]
+fn kitty_size_args_pin_the_pane_pixels() {
+    assert_eq!(
+        kitty_size_args(2278, 1116),
+        vec!["--vo-kitty-width=2278", "--vo-kitty-height=1116"]
     );
 }

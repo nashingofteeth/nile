@@ -118,15 +118,20 @@ no external network.
 
 ## Monitor pane (Rex)
 
-On macOS inside Rex, `nile edit` puts mpv in a Rex pane (`--vo=kitty`) above
-the TUI by default; `--no-monitor-pane` keeps a separate window and
-`--monitor-pane` makes the pane required.
-nile still owns the IPC socket, the reader thread and every playback command;
-Rex only supplies the terminal.
+`nile edit --monitor-pane` puts mpv in a Rex pane (`--vo=kitty`) above the
+TUI; without the flag the monitor is a separate window. It requires macOS and
+`REX_BLOCK`. nile still owns the IPC socket, the reader thread and every
+playback command; Rex only supplies the terminal.
 
-- The pane's mpv must use `--force-window=no --vo=kitty`; the windowed spawn
-  keeps `--force-window=yes` and must never get `--vo=kitty` (it would draw
-  into ratatui).
+- The pane's mpv must use `--force-window=no --vo=kitty --input-terminal=no`;
+  the windowed spawn keeps `--force-window=yes` and must never get `--vo=kitty`
+  (it would draw into ratatui). `--input-terminal=no` matters: mpv otherwise
+  enables mouse reporting, and the pane's tty echoes each report as escape
+  text over the image.
+- A fresh Rex split reports its PTY as 80x24 with no pixel size, so mpv falls
+  back to a 320x240 image in the corner. Before splitting, `rex::pane_pixels`
+  asks the anchor for its columns/rows and cell pixels, then passes
+  `--vo-kitty-width/height` for the 40% pane box.
 - `rex split ... --keep-open --wait --json` prints the creation JSON before
   mpv exits. Parse the first JSON document with
   `serde_json::Deserializer::from_reader`, then drain stdout/stderr on detached
