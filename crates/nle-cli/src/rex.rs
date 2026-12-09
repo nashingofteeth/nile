@@ -107,12 +107,12 @@ pub(crate) fn pane_pixels(anchor: &str) -> Option<PaneBox> {
     ))
 }
 
-/// Split `rows` by the pane ratio. Floor, not round: the divider and the
-/// TUI's share mean the new pane never gets the extra half row, and an image
-/// one row too tall bleeds past the pane. The relay asks for twice these cells
-/// (Retina), so an overestimate doubles the overflow.
+/// Split `rows` by the pane ratio. Floor, then reserve two rows: the divider
+/// and the Retina cell rounding mean the new pane is at least a row shorter
+/// than the naive split, and the relay's 2x placement doubles any overestimate.
+/// Without the margin the frame is clipped at the bottom.
 fn pane_box_for(columns: u32, rows: u32, cell_width: u32, cell_height: u32, ratio: u8) -> PaneBox {
-    let pane_rows = ((rows * u32::from(ratio)) / 100).max(1);
+    let pane_rows = ((rows * u32::from(ratio)) / 100).saturating_sub(2).max(1);
     PaneBox {
         width: columns * cell_width,
         height: pane_rows * cell_height,
@@ -421,24 +421,24 @@ mod tests {
 
     #[test]
     fn pane_pixels_scale_the_anchor_by_the_ratio() {
-        // A 134x77 window at 17x36 cells; the pane takes 40% (floor at 30).
+        // A 134x77 window at 17x36 cells; the pane takes 40%, less the two
+        // rows reserved so the 2x placement cannot clip at the bottom.
         assert_eq!(
             pane_box_for(134, 77, 17, 36, 40),
             PaneBox {
                 width: 2278,
-                height: 30 * 36,
+                height: 28 * 36,
                 columns: 134,
-                rows: 30,
+                rows: 28,
             }
         );
-        // Half rows floor so the image cannot spill past the split.
         assert_eq!(
             pane_box_for(100, 55, 10, 20, 40),
             PaneBox {
                 width: 1000,
-                height: 22 * 20,
+                height: 20 * 20,
                 columns: 100,
-                rows: 22,
+                rows: 20,
             }
         );
         // Degenerate input still yields a drawable row.
