@@ -104,6 +104,14 @@ enum Output {
     KittyPane,
 }
 
+/// A Rex pane command starts with the executable; `spawn_args` only carries
+/// mpv's flags (the windowed path gets the executable from `Command::new`).
+fn mpv_command(args: Vec<String>) -> Vec<String> {
+    let mut command = vec!["mpv".to_string()];
+    command.extend(args);
+    command
+}
+
 fn spawn_args(
     socket_path: &Path,
     window_title: &str,
@@ -238,8 +246,13 @@ impl MpvPlayer {
     ) -> Result<Self, MpvError> {
         let socket_path = socket_path(std::process::id())?;
         let _ = std::fs::remove_file(&socket_path);
-        let args = spawn_args(&socket_path, window_title, media_title, Output::KittyPane);
-        let pane = rex::split_above(anchor, cwd, &args).map_err(|e| {
+        let command = mpv_command(spawn_args(
+            &socket_path,
+            window_title,
+            media_title,
+            Output::KittyPane,
+        ));
+        let pane = rex::split_above(anchor, cwd, &command).map_err(|e| {
             let _ = std::fs::remove_file(&socket_path);
             match e {
                 rex::RexError::Unsupported | rex::RexError::NoAnchor | rex::RexError::NotFound => {
@@ -714,6 +727,23 @@ mod tests {
         assert!(!st.paused && !st.file_loaded && !st.dead);
         assert!(st.time_pos.is_none());
     }
+}
+
+#[test]
+fn a_pane_command_starts_with_the_mpv_executable() {
+    let socket = PathBuf::from("/tmp/nle-mpv-42.sock");
+    let command = mpv_command(spawn_args(
+        &socket,
+        "nile",
+        "nile — preview",
+        Output::KittyPane,
+    ));
+    assert_eq!(command.first().map(String::as_str), Some("mpv"));
+    assert!(command.iter().any(|arg| arg == "--vo=kitty"), "{command:?}");
+    assert!(
+        command.iter().any(|arg| arg == "--force-window=no"),
+        "{command:?}"
+    );
 }
 
 #[test]

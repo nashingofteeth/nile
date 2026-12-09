@@ -8,6 +8,7 @@ pub(crate) fn cmd_edit(
     dump_size: &str,
     dump_keys: &str,
     monitor_pane: bool,
+    no_monitor_pane: bool,
     no_stream: bool,
 ) -> Result<()> {
     // `--dump`: render once and print the state + grid, no monitor needed —
@@ -58,7 +59,8 @@ pub(crate) fn cmd_edit(
     // must not flash a monitor pane it is about to abandon.
     let lock = tui::lock_live_tui(&session)?;
     let title = format!("nile monitor — {}", project_path.display());
-    let mode = crate::rex::resolve(monitor_pane).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    let mode = crate::rex::resolve(monitor_pane, no_monitor_pane)
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
     let player = match mode {
         crate::rex::MonitorMode::Window => mpv::MpvPlayer::spawn(&title, &media_title)?,
         crate::rex::MonitorMode::RexPane { anchor } => {

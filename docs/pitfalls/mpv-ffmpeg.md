@@ -118,7 +118,9 @@ no external network.
 
 ## Monitor pane (Rex)
 
-`nile edit --monitor-pane` puts mpv in a Rex pane (`--vo=kitty`) above the TUI.
+On macOS inside Rex, `nile edit` puts mpv in a Rex pane (`--vo=kitty`) above
+the TUI by default; `--no-monitor-pane` keeps a separate window and
+`--monitor-pane` makes the pane required.
 nile still owns the IPC socket, the reader thread and every playback command;
 Rex only supplies the terminal.
 

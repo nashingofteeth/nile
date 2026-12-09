@@ -45,28 +45,46 @@ pub(crate) enum MonitorMode {
     RexPane { anchor: String },
 }
 
-/// Decide the mode without running Rex. `requested` false always wins; the
-/// platform and `REX_BLOCK` checks are the runtime gate.
-pub(crate) fn resolve(requested: bool) -> Result<MonitorMode, RexError> {
+/// Decide the mode without running Rex. On macOS inside a Rex pane the pane
+/// is the default; `--monitor-pane` makes it required, `--no-monitor-pane`
+/// forces the separate window.
+pub(crate) fn resolve(requested: bool, disabled: bool) -> Result<MonitorMode, RexError> {
     mode_for(
         requested,
+        disabled,
         cfg!(target_os = "macos"),
         std::env::var("REX_BLOCK").ok().as_deref(),
     )
 }
 
-fn mode_for(requested: bool, macos: bool, anchor: Option<&str>) -> Result<MonitorMode, RexError> {
-    if !requested {
+fn mode_for(
+    requested: bool,
+    disabled: bool,
+    macos: bool,
+    anchor: Option<&str>,
+) -> Result<MonitorMode, RexError> {
+    if disabled {
         return Ok(MonitorMode::Window);
     }
+    let anchor = anchor.filter(|anchor| !anchor.is_empty());
     if !macos {
-        return Err(RexError::Unsupported);
+        return if requested {
+            Err(RexError::Unsupported)
+        } else {
+            Ok(MonitorMode::Window)
+        };
     }
-    let Some(anchor) = anchor.filter(|anchor| !anchor.is_empty()) else {
-        return Err(RexError::NoAnchor);
-    };
-    Ok(MonitorMode::RexPane {
-        anchor: anchor.to_string(),
+    if requested {
+        let anchor = anchor.ok_or(RexError::NoAnchor)?;
+        return Ok(MonitorMode::RexPane {
+            anchor: anchor.to_string(),
+        });
+    }
+    Ok(match anchor {
+        Some(anchor) => MonitorMode::RexPane {
+            anchor: anchor.to_string(),
+        },
+        None => MonitorMode::Window,
     })
 }
 
@@ -350,20 +368,30 @@ mod tests {
     #[test]
     fn mode_for_applies_the_runtime_gate() {
         assert_eq!(
-            mode_for(true, true, Some("a")),
+            mode_for(true, false, true, Some("a")),
             Ok(MonitorMode::RexPane { anchor: "a".into() })
         );
-        assert_eq!(mode_for(false, true, Some("a")), Ok(MonitorMode::Window));
+        assert_eq!(
+            mode_for(false, false, true, Some("a")),
+            Ok(MonitorMode::RexPane { anchor: "a".into() }),
+            "a Rex pane is the macOS default"
+        );
+        assert_eq!(mode_for(false, false, true, None), Ok(MonitorMode::Window));
+        assert_eq!(
+            mode_for(false, true, true, Some("a")),
+            Ok(MonitorMode::Window),
+            "--no-monitor-pane wins"
+        );
         assert!(matches!(
-            mode_for(true, false, Some("a")),
+            mode_for(true, false, false, Some("a")),
             Err(RexError::Unsupported)
         ));
         assert!(matches!(
-            mode_for(true, true, None),
+            mode_for(true, false, true, None),
             Err(RexError::NoAnchor)
         ));
         assert!(matches!(
-            mode_for(true, true, Some("")),
+            mode_for(true, false, true, Some("")),
             Err(RexError::NoAnchor)
         ));
     }

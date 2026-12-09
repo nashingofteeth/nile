@@ -141,12 +141,12 @@ file-only path. This is the one local-only TCP path in nile.
 
 ### Monitor in a Rex pane
 
-`nile edit --monitor-pane` opens the mpv monitor in a Rex pane **above** the
-TUI instead of a separate window. It requires macOS, Rex (Ghostty's kitty
-graphics) and the `rex` CLI on `PATH`; the pane takes 40% and keeps focus in
-the TUI. Default `nile edit` is unchanged (a separate mpv window). Quitting
-closes the pane; closing the pane exits the TUI. `--vo=tct` is a debugging
-fallback, not a supported pane mode.
+On macOS inside a Rex pane, `nile edit` opens the mpv monitor in a pane
+**above** the TUI by default; elsewhere (or with `--no-monitor-pane`) it stays
+a separate window. `--monitor-pane` forces the pane and errors when Rex or
+`REX_BLOCK` is unavailable. The pane takes 40% and keeps focus in the TUI.
+Quitting closes the pane; closing the pane exits the TUI. `--vo=tct` is a
+debugging fallback, not a supported pane mode.
 
 Any length-changing edit on the **first video track** — ripple insert/delete,
 ripple trim, speed, gap insert, extend, transition retime — shifts or removes
