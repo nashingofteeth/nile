@@ -42,7 +42,9 @@ pub use render::{proxy_for, proxy_for_with};
 /// 10→11: keyed crops supersample the source at 2x and downscale with lanczos.
 /// 11→12: a keyed zoom's size changes are densified into one-frame passes, so
 /// the same crop JSON renders differently.
-const RENDER_VERSION: u64 = 12;
+/// 12→13: an upper-track transition with a black side fades into the lower
+/// composite instead of painting black over it.
+const RENDER_VERSION: u64 = 13;
 
 #[derive(Debug, Error)]
 pub enum ProxyError {

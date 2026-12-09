@@ -192,6 +192,12 @@ just no longer drags the audio clock with it.
   `yuva420p`, so the export overlay (and the monitor's composite, gated by
   `Effect::masks`) reveals the track below; the single-track export drops to
   black. Opaque padding silently breaks "reveal below".
+- A transition `Black` side on an upper track is also a mask when a lower
+  unmuted video track has picture across the span: the surviving side gets
+  `fade=...:alpha=1` (and `afade`) instead of an xfade to opaque black. The
+  monitor must classify that window as a composite (`preview::composite`
+  mirrors the rule); a missing `Mix` serves the old black blend. `fade` and
+  `dissolve` both become the alpha crossfade over lower picture.
 - Crop is a window `{x, y, w, h}` in percentages of the current picture box
   (`x`/`y` top-left, `w`/`h` size), not four independent insets; later
   effects see the cropped box because the chain threads it forward.

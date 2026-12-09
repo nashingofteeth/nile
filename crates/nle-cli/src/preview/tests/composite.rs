@@ -92,7 +92,7 @@ fn a_composite_span_never_cuts_a_transition() {
 // The composite picks a transition over the layer below (it is rendered
 // material) and routes it through the proxy cache.
 #[test]
-fn composite_plan_treats_a_transition_as_material_to_proxy() {
+fn composite_plan_mixes_a_black_side_over_a_lower_clip() {
     let mut p = Project::new();
     p.fps = Some(Seconds::new(30, 1));
     let (low, _) = p
@@ -119,20 +119,28 @@ fn composite_plan_treats_a_transition_as_material_to_proxy() {
         Window {
             start,
             end,
-            kind: WindowKind::Segment(seg, offset),
+            kind: WindowKind::Mix,
         } => {
-            assert!(matches!(seg, TimelineSegment::Transition(_)));
             assert_eq!(
                 (*start, *end),
                 (Seconds::from_integer(0), Seconds::from_integer(1))
             );
-            assert_eq!(*offset, Seconds::from_integer(0));
-            assert!(
-                crate::proxy::needs_proxy(&p, seg),
-                "a transition is rendered to a proxy"
-            );
         }
-        other => panic!("expected the transition to win, got {other:?}"),
+        other => panic!("expected the black side to composite over the lower clip, got {other:?}"),
+    }
+    // Without lower picture the same transition is ordinary rendered
+    // material (its own proxy).
+    let mut empty = p.clone();
+    empty.timeline.tracks[0].segments = vec![TimelineSegment::Gap(nle_core::timeline::Gap {
+        duration: Seconds::from_integer(4),
+    })];
+    let empty_windows = composite_windows(&empty).unwrap();
+    match &empty_windows[0] {
+        Window {
+            kind: WindowKind::Segment(TimelineSegment::Transition(_), offset),
+            ..
+        } => assert_eq!(*offset, Seconds::from_integer(0)),
+        other => panic!("expected the transition segment over a gap, got {other:?}"),
     }
     // Below the top track's end, the low clip shows through.
     match &windows[1] {

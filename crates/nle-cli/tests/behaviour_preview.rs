@@ -645,3 +645,42 @@ fn a_muted_layer_needs_no_composite() {
     );
     assert!(edl.contains("red.mp4"), "the base still shows:\n{edl}");
 }
+
+/// A fade at the end of an upper-track clip reveals the lower track instead
+/// of fading to opaque black. With lower picture under the blend, the upper
+/// alpha fades out; the lower track's green must show at the midpoint.
+#[test]
+fn an_upper_clip_fades_into_the_lower_track_not_black() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add", "red.mp4", "--track", "2", "--at", "1", "--in", "0", "--out", "2",
+    ]);
+    s.ok(&[
+        "transition",
+        "dissolve",
+        "--at",
+        "3",
+        "--track",
+        "2",
+        "--frames",
+        "15",
+    ]);
+    s.export("upper-fade.mp4");
+    // Before the blend the upper red covers the lower green.
+    s.assert_px(
+        "upper-fade.mp4",
+        2.5,
+        RED,
+        "upper red covers the lower track",
+    );
+    // Mid-blend the lower green shows through; an opaque black side would
+    // leave green at zero.
+    let mid = s.px("upper-fade.mp4", 3.25);
+    assert!(
+        mid[1] > 40,
+        "the lower segment must show through the upper fade: {mid:?}"
+    );
+    s.assert_px("upper-fade.mp4", 3.7, GREEN, "the lower track owns the gap");
+}
