@@ -329,8 +329,8 @@ fixture/CLI patterns.
 | `docs/pitfalls/annotations.md` | Expectation checks and report evaluation |
 | `docs/pitfalls/render-report.md` | Output→source frame map |
 | `docs/pitfalls/sequences.md` | Multiple sequences and history |
-| `crates/nle-protocol/src/call.rs` | The one `wire_catalog!` method list |
-| `crates/nle-protocol/src/transport.rs` | Typed `Client` helpers |
+| `crates/nle-protocol/src/call/mod.rs` | The one `wire_catalog!` method list |
+| `crates/nle-protocol/src/transport/mod.rs` | Typed `Client` helpers |
 | `crates/nle-core/src/action/mod.rs` | Catalog actions and `sample_actions()` |
 | `crates/nle-cli/src/serve/`, `jobs/` | Socket/lock, RPC handlers, job queue |
 | `crates/nle-cli/tests/behaviour_*.rs` | Fixture-backed end-to-end patterns |

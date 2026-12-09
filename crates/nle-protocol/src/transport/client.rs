@@ -1,17 +1,3 @@
-//! Blocking NDJSON transport.
-//!
-//! There is no async runtime and no socket code here: a [`Client`] owns a
-//! reader and a writer and does one request at a time; a [`Server`] reads
-//! one line, dispatches it, writes the response, then writes any events the
-//! handler produced. That is enough for a stdio or Unix-socket front-end to
-//! share a [`Document`] without a second scheduler.
-//!
-//! Timeouts are not imposed here. The owner of a socket sets
-//! `set_read_timeout` before wrapping it in a `BufReader`; a stdio peer waits
-//! until it closes.
-//!
-//! [`Document`]: nle_core::Document
-
 use std::collections::VecDeque;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -28,43 +14,12 @@ use crate::call::{
     AnnotationList, Call, Hello, HistoryList, MediaList, Outcome, Reply, SequenceList,
     SequenceReply,
 };
-use crate::error::{ClientError, ServerError};
+use crate::error::ClientError;
 use crate::event::Event;
 use crate::replies::{AnalysisHash, JobList, JobPruneReply, PlayheadReply, Preview};
-use crate::rpc::{Id, Notification, Request, Response, RpcError};
+use crate::rpc::{Id, Notification, Request, Response};
 
-/// The largest accepted NDJSON payload, excluding the trailing newline.
-///
-/// `project.show` is the largest message; 64 MiB leaves room for a big media
-/// pool while still bounding a hostile peer's allocation.
-pub const MAX_LINE: usize = 64 * 1024 * 1024;
-
-/// The document operations a server exposes. Implementations live outside
-/// this crate (`nile serve`), so the wire crate stays free of project I/O.
-pub trait Handler {
-    /// Apply one decoded call and return its reply; the method's result shape
-    /// is checked by [`Reply::encode`].
-    fn handle(&mut self, call: &Call) -> Result<Reply, RpcError>;
-
-    /// Events produced while handling the last **successful** call. The
-    /// server writes them after the response; an error reply discards them.
-    /// The default is none.
-    fn take_events(&mut self) -> Vec<Event> {
-        Vec::new()
-    }
-}
-
-/// Borrowed handlers compose: a caller can keep the real handler and hand
-/// `&mut` to a server (and get it back when the server is dropped).
-impl<T: Handler + ?Sized> Handler for &mut T {
-    fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
-        (**self).handle(call)
-    }
-
-    fn take_events(&mut self) -> Vec<Event> {
-        (**self).take_events()
-    }
-}
+use super::{LineError, MAX_LINE, SequenceSettings, read_capped};
 
 /// A blocking request/response client. Request ids start at 1 and increase.
 ///
@@ -78,22 +33,6 @@ pub struct Client<R, W> {
     events: VecDeque<Event>,
     skipped: usize,
 }
-
-/// Optional settings a sequence add/derive carries on the wire.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct SequenceSettings {
-    /// Frame rate override; absent keeps the default/source rate.
-    pub fps: Option<Seconds>,
-    /// Picture size override.
-    pub video: Option<VideoSettings>,
-    /// Named canvas; wins over `video` on the server.
-    pub canvas: Option<CanvasPreset>,
-    /// Default export tier.
-    pub preset: Option<ExportPreset>,
-    /// Fit mode.
-    pub fit: Option<Fit>,
-}
-
 impl<R, W> Client<R, W> {
     /// Wrap a reader and writer (typically both halves of a socket or stdio);
     /// no I/O happens until a call is made.
@@ -749,7 +688,7 @@ fn outcome(reply: Result<Reply, ClientError>) -> Result<Outcome, ClientError> {
     }
 }
 
-fn is_notification(value: &Value) -> bool {
+pub(super) fn is_notification(value: &Value) -> bool {
     let Some(object) = value.as_object() else {
         return false;
     };
@@ -766,253 +705,4 @@ fn decode_event(value: &Value) -> Result<Option<Event>, ClientError> {
     let event = Event::from_notification(notification)
         .map_err(|e| ClientError::Decode(format!("bad event: {e}")))?;
     Ok(Some(event))
-}
-
-/// A single-threaded serve loop. One request is handled at a time, in the
-/// order it arrives; the response is flushed before its events so a
-/// request/response client never deadlocks.
-pub struct Server<R, W, H> {
-    reader: R,
-    writer: W,
-    handler: H,
-}
-
-impl<R, W, H> Server<R, W, H> {
-    /// Wrap a reader, writer and handler; call [`Server::serve`] to run.
-    pub fn new(reader: R, writer: W, handler: H) -> Self {
-        Self {
-            reader,
-            writer,
-            handler,
-        }
-    }
-
-    /// Recover the reader, writer and handler the server was built from.
-    pub fn into_inner(self) -> (R, W, H) {
-        (self.reader, self.writer, self.handler)
-    }
-}
-
-impl<R: BufRead, W: Write, H: Handler> Server<R, W, H> {
-    /// Serve until EOF.
-    ///
-    /// A malformed line or a handler error becomes an error *response*; only
-    /// a broken read/write or an over-cap line ends the loop. A successful
-    /// reply is written before its events; a failed call writes only its
-    /// error. A JSON-RPC notification (no id) is ignored, as the spec
-    /// requires; batches are not supported.
-    pub fn serve(&mut self) -> Result<(), ServerError> {
-        let mut line = String::new();
-        loop {
-            match read_capped(&mut self.reader, &mut line, MAX_LINE) {
-                Ok(0) => return Ok(()),
-                Ok(_) => {}
-                Err(LineError::TooLong) => return Err(ServerError::LineTooLong),
-                Err(LineError::InvalidUtf8) => {
-                    let response = Response::Error {
-                        id: None,
-                        error: RpcError::parse_error("line is not valid UTF-8"),
-                    };
-                    self.write_value(&response)?;
-                    continue;
-                }
-                Err(LineError::Io(e)) => return Err(ServerError::Io(e)),
-            }
-            if line.trim().is_empty() {
-                continue;
-            }
-            let response = self.handle_line(&line);
-            let success = matches!(&response, Some(Response::Result { .. }));
-            // Drain on every path so stale events cannot leak into a later
-            // reply. Events belong to a successful call: an error response
-            // (or an ignored notification) drops them.
-            let events = self.handler.take_events();
-            if let Some(response) = response {
-                self.write_value(&response)?;
-                if success {
-                    for event in events {
-                        let notification = event.notification().map_err(ServerError::Encode)?;
-                        self.write_value(&notification)?;
-                    }
-                }
-            }
-        }
-    }
-
-    /// Handle one wire line without any I/O, returning `None` for a
-    /// notification (which must not be answered). Public for embedding (a
-    /// future multiplexer) and for deterministic tests. Events are drained by
-    /// [`Server::serve`], not here.
-    pub fn handle_line(&mut self, line: &str) -> Option<Response> {
-        let value: Value = match serde_json::from_str(line) {
-            Ok(value) => value,
-            Err(e) => {
-                return Some(Response::Error {
-                    id: None,
-                    error: RpcError::parse_error(e.to_string()),
-                });
-            }
-        };
-        if is_notification(&value) {
-            return None;
-        }
-        // The id is echoed even when the rest of the request is invalid, so
-        // the client can match the failure to its call.
-        let id = value
-            .get("id")
-            .and_then(|value| serde_json::from_value::<Id>(value.clone()).ok());
-        let request: Request = match serde_json::from_value(value) {
-            Ok(request) => request,
-            Err(e) => {
-                return Some(Response::Error {
-                    id,
-                    error: RpcError::invalid_request(e.to_string()),
-                });
-            }
-        };
-        let call = match Call::decode(&request.method, request.params) {
-            Ok(call) => call,
-            Err(error) => {
-                return Some(Response::Error {
-                    id: Some(request.id),
-                    error,
-                });
-            }
-        };
-        match self.handler.handle(&call) {
-            Ok(reply) => match reply.encode(&call) {
-                Ok(result) => Some(Response::Result {
-                    id: request.id,
-                    result,
-                }),
-                Err(error) => Some(Response::Error {
-                    id: Some(request.id),
-                    error,
-                }),
-            },
-            Err(error) => Some(Response::Error {
-                id: Some(request.id),
-                error,
-            }),
-        }
-    }
-
-    fn write_value<T: serde::Serialize>(&mut self, value: &T) -> Result<(), ServerError> {
-        let text = serde_json::to_string(value).map_err(ServerError::Encode)?;
-        self.writer.write_all(text.as_bytes())?;
-        self.writer.write_all(b"\n")?;
-        self.writer.flush()?;
-        Ok(())
-    }
-}
-
-/// Why a capped NDJSON line read failed.
-#[derive(Debug)]
-pub enum LineError {
-    /// The underlying reader failed.
-    Io(std::io::Error),
-    /// The line's payload exceeded the caller's cap.
-    TooLong,
-    /// The line was not valid UTF-8.
-    InvalidUtf8,
-}
-
-/// Read one line with a bounded allocation. `cap` counts the payload, not
-/// the trailing newline.
-///
-/// `BufRead::read_line` itself has no cap, so this fills from `fill_buf` and
-/// stops at `cap + 1` bytes. The extra byte distinguishes "exactly at the
-/// cap, no newline yet" from "one byte over". The returned count includes a
-/// trailing newline; `Ok(0)` is EOF.
-///
-/// The server/client transport uses this for its wire frames; a front-end
-/// that speaks the same NDJSON envelope (for example `nile mcp`) shares it
-/// rather than carrying a second capped reader.
-pub fn read_capped<R: BufRead>(
-    reader: &mut R,
-    line: &mut String,
-    cap: usize,
-) -> Result<usize, LineError> {
-    line.clear();
-    let mut bytes = Vec::new();
-    loop {
-        let buf = reader.fill_buf().map_err(LineError::Io)?;
-        if buf.is_empty() {
-            break;
-        }
-        let newline = buf.iter().position(|&b| b == b'\n');
-        let want = newline.map_or(buf.len(), |i| i + 1);
-        let take = want.min((cap + 1).saturating_sub(bytes.len()));
-        if take == 0 {
-            return Err(LineError::TooLong);
-        }
-        let ended = newline.is_some_and(|i| take == i + 1);
-        bytes.extend_from_slice(&buf[..take]);
-        reader.consume(take);
-        if ended {
-            break;
-        }
-        if bytes.len() > cap {
-            return Err(LineError::TooLong);
-        }
-    }
-    if bytes.is_empty() {
-        return Ok(0);
-    }
-    let payload = if bytes.last() == Some(&b'\n') {
-        bytes.len() - 1
-    } else {
-        bytes.len()
-    };
-    if payload > cap {
-        return Err(LineError::TooLong);
-    }
-    *line = String::from_utf8(bytes).map_err(|_| LineError::InvalidUtf8)?;
-    Ok(line.len())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Cursor;
-
-    #[test]
-    fn the_line_cap_accepts_the_limit_and_rejects_one_more() {
-        let mut line = String::new();
-        let mut ok = Cursor::new(b"12345678\n".to_vec());
-        assert!(read_capped(&mut ok, &mut line, 8).is_ok());
-        assert_eq!(line, "12345678\n");
-
-        let mut over = Cursor::new(b"123456789\n".to_vec());
-        assert!(matches!(
-            read_capped(&mut over, &mut line, 8),
-            Err(LineError::TooLong)
-        ));
-
-        let mut exact_no_newline = Cursor::new(b"12345678".to_vec());
-        assert!(read_capped(&mut exact_no_newline, &mut line, 8).is_ok());
-    }
-
-    #[test]
-    fn invalid_utf8_is_a_line_error_not_an_io_error() {
-        let mut line = String::new();
-        let mut bad = Cursor::new(vec![0xff, b'\n']);
-        assert!(matches!(
-            read_capped(&mut bad, &mut line, 8),
-            Err(LineError::InvalidUtf8)
-        ));
-    }
-
-    #[test]
-    fn a_notification_is_a_method_without_an_id() {
-        assert!(is_notification(&serde_json::json!({
-            "jsonrpc": "2.0", "method": "project.show"
-        })));
-        assert!(is_notification(&serde_json::json!({
-            "jsonrpc": "2.0", "method": "project.show", "id": null
-        })));
-        assert!(!is_notification(&serde_json::json!({
-            "jsonrpc": "2.0", "id": 1, "method": "project.show"
-        })));
-    }
 }

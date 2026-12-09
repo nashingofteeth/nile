@@ -19,14 +19,14 @@ if [ "${1:-}" = "--self-test" ]; then
   trap 'rm -rf "$tmp"' EXIT
   mkdir -p "$tmp/crates/nle-core/src/project" "$tmp/crates/nle-core/src/edit" \
     "$tmp/crates/nle-core/src/analysis" "$tmp/crates/nle-core/src/jobs" \
-    "$tmp/crates/nle-protocol/src" "$tmp/crates/nle-cli/src/analysis" \
+    "$tmp/crates/nle-protocol/src/call" "$tmp/crates/nle-cli/src/analysis" \
     "$tmp/docs/pitfalls"
   cp crates/nle-core/src/project/mod.rs "$tmp/crates/nle-core/src/project/"
   cp crates/nle-core/src/edit/mod.rs "$tmp/crates/nle-core/src/edit/"
   cp crates/nle-core/src/analysis/product.rs "$tmp/crates/nle-core/src/analysis/"
   cp crates/nle-core/src/jobs/mod.rs "$tmp/crates/nle-core/src/jobs/"
   cp crates/nle-core/src/report.rs "$tmp/crates/nle-core/src/"
-  cp crates/nle-protocol/src/call.rs "$tmp/crates/nle-protocol/src/"
+  cp crates/nle-protocol/src/call/mod.rs "$tmp/crates/nle-protocol/src/call/"
   cp crates/nle-cli/src/analysis/mod.rs "$tmp/crates/nle-cli/src/analysis/"
   cp PLAN.md "$tmp/PLAN.md"
   cp docs/clipgen-port.md "$tmp/docs/clipgen-port.md"
@@ -87,7 +87,7 @@ const_value() { # file name
       sub(/^.*= /, ""); sub(/;.*/, ""); print; exit
     }' "$1"
 }
-protocol=$(const_value crates/nle-protocol/src/call.rs PROTOCOL_VERSION)
+protocol=$(const_value crates/nle-protocol/src/call/mod.rs PROTOCOL_VERSION)
 sidecar=$(const_value crates/nle-cli/src/analysis/mod.rs PROTOCOL)
 sample=$(const_value crates/nle-core/src/analysis/product.rs SAMPLE_VERSION)
 product=$(const_value crates/nle-core/src/analysis/product.rs PRODUCT_VERSION)
