@@ -4,6 +4,18 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Refactor slices (2026-12-09)
+
+Six bounded refactors landed with behavior, wire and state formats unchanged:
+the clip/course experts grouped by stage; Jev fixture tests plus a
+`scripts/parity/` split; `nle-protocol` call/transport and `nle-core`
+intent/history split; TUI extend/timeline split; a keyed-crop fit × aspect ×
+speed contract matrix; and the expert/roadmap docs split (this file). Each
+slice passed the full gate on its branch and again on `main`
+(3172–3176 tests depending on the added matrix), with CI green after the
+final code push. The one red run (`refactor/jev-tests`) failed downloading
+ffmpeg with an HTTP 500; later pushes covered the same code.
+
 Project and command: **nile**. Status: **M5 shipped; post-M5 polish shipped;
 M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
