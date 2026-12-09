@@ -123,13 +123,16 @@ TUI; without the flag the monitor is a separate window. It requires macOS and
 `REX_BLOCK`. nile still owns the IPC socket, the reader thread and every
 playback command; Rex only supplies the terminal.
 
-- The pane's mpv must use `--force-window=no --vo=kitty --vo-kitty-use-shm=yes
-  --input-terminal=no`; the windowed spawn keeps `--force-window=yes` and must
-  never get `--vo=kitty` (it would draw into ratatui). `--vo-kitty-use-shm=yes`
-  keeps a full-pane frame out of the PTY (Rex's Ghostty core supports
-  shared-memory images); without it playback drops to a crawl.
-  `--input-terminal=no` matters too: mpv otherwise enables mouse reporting,
-  and the pane's tty echoes each report as escape text over the image.
+- The pane's mpv must use `--force-window=no --vo=kitty --input-terminal=no`
+  and `--framedrop=vo`; the windowed spawn keeps `--force-window=yes` and must
+  never get `--vo=kitty` (it would draw into ratatui). `--framedrop=vo` keeps
+  audio/clock real time when the terminal VO trails; the base `--framedrop=no`
+  would play in slow motion. `--input-terminal=no` matters too: mpv otherwise
+  enables mouse reporting, and the pane's tty echoes each report as escape
+  text over the image.
+- Do **not** pass `--vo-kitty-use-shm=yes`: Rex's sandbox rejects SHM images
+  (`EINVAL`), so the pane renders black. The temp-file medium works but mpv
+  has no option for it.
 - A fresh Rex split reports its PTY as 80x24 with no pixel size, so mpv falls
   back to a 320x240 image in the corner. Before splitting, `rex::pane_pixels`
   asks the anchor for its columns/rows and cell pixels, then passes
