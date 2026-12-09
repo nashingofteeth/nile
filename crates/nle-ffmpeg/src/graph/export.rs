@@ -182,6 +182,18 @@ pub fn export_range_quiet(
     run_export(project, spec, false, None, Some((offset, duration)), None)
 }
 
+fn container_args(output: &std::path::Path) -> Vec<String> {
+    if output.to_string_lossy().starts_with("tcp://") {
+        // A URL has no extension for ffmpeg to infer a muxer from; the live
+        // preview stream is always MPEG-TS.
+        return vec!["-f".into(), "mpegts".into()];
+    }
+    if is_mp4(output) {
+        return vec!["-movflags".into(), "+faststart".into()];
+    }
+    Vec::new()
+}
+
 fn is_mp4(path: &std::path::Path) -> bool {
     matches!(
         path.extension().and_then(|e| e.to_str()),
@@ -241,10 +253,7 @@ fn run_export(
             args.push("pcm_s16le".into());
         }
     }
-    if is_mp4(&spec.output) {
-        args.push("-movflags".into());
-        args.push("+faststart".into());
-    }
+    args.extend(container_args(&spec.output));
     // `--` ends option parsing (protects outputs named like options); the
     // helper keeps a protocol-like relative name (`a:b.mp4`) a file too.
     args.push("--".into());
@@ -299,6 +308,16 @@ mod tests {
             frames: 60,
             duration: Seconds::from_integer(2),
         }
+    }
+
+    #[test]
+    fn the_stream_url_forces_mpegts() {
+        assert_eq!(
+            container_args(Path::new("tcp://127.0.0.1:1234?listen=1")),
+            vec!["-f".to_string(), "mpegts".to_string()]
+        );
+        assert!(container_args(Path::new("out.mp4")).contains(&"-movflags".to_string()));
+        assert!(container_args(Path::new("out.mkv")).is_empty());
     }
 
     #[test]

@@ -615,6 +615,7 @@ pub(crate) fn ensure_preview_scope(app: &mut App) {
         || app.preview_dirty
         || is_pool(app)
         || extend_state(app).is_some()
+        || app.stream.is_some()
     {
         return;
     }
@@ -792,6 +793,17 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
                 return;
             }
         }
+    }
+}
+
+/// A stream worker that failed must give the monitor back to the cached EDL;
+/// otherwise mpv keeps a dead TCP source and every key is gated on "loading".
+pub(crate) fn poll_stream(app: &mut App, player: &dyn Mpv) {
+    let failure = app.stream.as_ref().and_then(|job| job.failure());
+    if let Some(why) = failure {
+        let at = app.playhead;
+        app.stop_stream(player, at, false);
+        app.fail(&format!("preview stream: {why}"));
     }
 }
 

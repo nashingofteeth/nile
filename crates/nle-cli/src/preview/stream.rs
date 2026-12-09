@@ -26,13 +26,20 @@ const STREAM_AHEAD: i64 = 60;
 
 pub(crate) struct StreamJob {
     pub(crate) url: String,
+    /// Timeline time mpv's stream position 0 maps to (after transition snap).
+    pub(crate) start: Seconds,
     cancel: Arc<AtomicBool>,
+    failure: Arc<std::sync::Mutex<Option<String>>>,
     worker: Option<JoinHandle<()>>,
 }
 
 impl StreamJob {
     pub(crate) fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn failure(&self) -> Option<String> {
+        self.failure.lock().ok().and_then(|failure| failure.clone())
     }
 }
 
@@ -52,8 +59,19 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
     if at < Seconds::from_integer(0) || at >= total {
         return Err(PreviewError::Empty);
     }
-    let end = (at + Seconds::from_integer(STREAM_AHEAD)).min(total);
-    if end <= at {
+    let mut start = at;
+    let mut end = (at + Seconds::from_integer(STREAM_AHEAD)).min(total);
+    // `slice_tracks` requires a transition to stay whole. A playhead inside
+    // one snaps back to the blend start; the caller moves the model there.
+    for (blend_start, blend_end) in super::composite::transition_spans(project) {
+        if start > blend_start && start < blend_end {
+            start = blend_start;
+        }
+        if end > blend_start && end < blend_end {
+            end = blend_end.min(total);
+        }
+    }
+    if end <= start {
         return Err(PreviewError::Empty);
     }
     project.fps.ok_or(PreviewError::NoFps)?;
@@ -66,7 +84,7 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
         .port();
     drop(listener);
 
-    let tracks = proxy::slice_tracks(project, at, end);
+    let tracks = proxy::slice_tracks(project, start, end);
     let (w, h) = proxy::proxy_canvas((video.width, video.height), secs_f64(&total));
     let mut slice = project.clone();
     slice.timeline.tracks = tracks;
@@ -84,15 +102,21 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
         audio: AudioCodec::Aac,
     };
     let cancel = Arc::new(AtomicBool::new(false));
+    let failure = Arc::new(std::sync::Mutex::new(None));
     let worker_cancel = Arc::clone(&cancel);
+    let worker_failure = Arc::clone(&failure);
     let worker = thread::spawn(move || {
         let mut report = |_| {};
-        if export_quiet_progress_cancel(&slice, &spec, &mut report, &worker_cancel).is_err()
-            && !worker_cancel.load(Ordering::Relaxed)
-        {
+        let first = export_quiet_progress_cancel(&slice, &spec, &mut report, &worker_cancel);
+        if first.is_err() && !worker_cancel.load(Ordering::Relaxed) {
             let mut cpu = spec;
             cpu.encoder = nle_ffmpeg::Encoder::Cpu;
-            let _ = export_quiet_progress_cancel(&slice, &cpu, &mut report, &worker_cancel);
+            if let Err(e) = export_quiet_progress_cancel(&slice, &cpu, &mut report, &worker_cancel)
+                && !worker_cancel.load(Ordering::Relaxed)
+                && let Ok(mut slot) = worker_failure.lock()
+            {
+                *slot = Some(e.to_string());
+            }
         }
     });
     // Let ffmpeg open its listener before mpv connects. The local process is
@@ -100,7 +124,76 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
     thread::sleep(Duration::from_millis(200));
     Ok(StreamJob {
         url: format!("tcp://127.0.0.1:{port}"),
+        start,
         cancel,
+        failure,
         worker: Some(worker),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::timeline::{Clip, Segment};
+    use nle_core::{VideoSettings, media::RawProbe};
+    use std::io::Read;
+    use std::net::TcpStream;
+
+    #[test]
+    fn a_started_stream_accepts_and_emits_mpegts() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("clip.mp4");
+        let status = std::process::Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=320x180:rate=30",
+                "-t",
+                "1",
+                "-pix_fmt",
+                "yuv420p",
+                media.to_str().unwrap(),
+            ])
+            .status()
+            .expect("ffmpeg");
+        assert!(status.success(), "generate fixture");
+
+        let mut project = Project::new();
+        project.fps = Some(Seconds::from_integer(30));
+        project.video = Some(VideoSettings {
+            width: 320,
+            height: 180,
+        });
+        let probe: RawProbe = nle_ffmpeg::probe(&media).unwrap();
+        let (asset, _) = project.add_asset(media, probe).unwrap();
+        project.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+            1,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        ))];
+
+        let job = start(&project, Seconds::from_integer(0)).unwrap();
+        let port: u16 = job
+            .url
+            .trim_start_matches("tcp://127.0.0.1:")
+            .parse()
+            .unwrap();
+        let mut stream = None;
+        for _ in 0..40 {
+            if let Ok(s) = TcpStream::connect(("127.0.0.1", port)) {
+                stream = Some(s);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let mut stream = stream.expect("stream listener accepted");
+        let mut bytes = [0u8; 188];
+        stream.read_exact(&mut bytes).expect("a TS packet");
+        assert_eq!(bytes[0], 0x47, "MPEG-TS sync byte");
+    }
 }

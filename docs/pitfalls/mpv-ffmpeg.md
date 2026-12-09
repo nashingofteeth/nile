@@ -113,8 +113,8 @@ no external network.
   URL. Pause/seek cancel the stream and load the cached EDL at the target:
   the stream is forward-only, so it must never own a seek.
 - `sync` adds the stream's offset back to timeline time; `--no-stream` disables
-  the path. A stream ends after 60 s; Play continues from the playhead with a
-  fresh stream, or restarts at 0 at the real end.
+  the path. A stream window is 60 s; when it ends, press Play again to start a
+  fresh stream at the playhead (or restart at 0 at the real end).
 
 ## Monitor pane (Rex)
 

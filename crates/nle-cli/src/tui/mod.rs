@@ -60,6 +60,7 @@ use state::{
 };
 
 use motion::{TimelineView, Viewport, fmt_timecode, gap_under, secs, snap_to_cut, snap_to_frame};
+use nle_core::time::secs_f64;
 
 // ------------------------------------------------------------ cut motions
 
@@ -469,8 +470,13 @@ impl App {
         let at = nle_core::Seconds::new((self.playhead * 1e6).round() as i64, 1_000_000);
         match crate::preview::stream::start(&self.project, at) {
             Ok(job) => {
+                let start = secs_f64(&job.start);
                 self.stream = Some(job);
-                self.stream_offset = Some(self.playhead);
+                self.stream_offset = Some(start);
+                if start != self.playhead {
+                    // A transition was snapped to its start.
+                    self.playhead = start;
+                }
                 if let Some(job) = &self.stream {
                     player.load(&job.url, None);
                 }
