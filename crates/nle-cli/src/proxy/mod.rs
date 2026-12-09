@@ -39,9 +39,10 @@ pub use render::{proxy_for, proxy_for_with};
 /// goes black under `cover`.
 /// 9→10: proxies now render at a capped 1280-px long edge; a full-canvas entry
 /// from before must not be served (the key alone would still match).
-/// 10→11: keyed crops supersample the source at 2x and downscale with lanczos,
-/// so the same crop JSON renders differently.
-const RENDER_VERSION: u64 = 11;
+/// 10→11: keyed crops supersample the source at 2x and downscale with lanczos.
+/// 11→12: a keyed zoom's size changes are densified into one-frame passes, so
+/// the same crop JSON renders differently.
+const RENDER_VERSION: u64 = 12;
 
 #[derive(Debug, Error)]
 pub enum ProxyError {

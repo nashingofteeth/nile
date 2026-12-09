@@ -584,3 +584,31 @@ fn a_lone_past_end_key_ramps_and_stops_at_the_duration() {
     assert!((pass.window_at(Seconds::from_integer(1)).x - 20.0).abs() < 1e-9);
     assert!((pass.window_at(Seconds::from_integer(2)).x - 40.0).abs() < 1e-9);
 }
+
+#[test]
+fn a_size_change_densifies_to_one_frame_passes() {
+    let effect = crop_effect(
+        (0.0, 0.0, 100.0, 100.0),
+        vec![
+            crop_key(0, 0.0, 0.0, 100.0, 100.0),
+            crop_key(1, 0.0, 0.0, 50.0, 50.0),
+        ],
+    );
+    let sparse = crop_passes(&effect, Seconds::from_integer(2));
+    let dense = crop_passes_at(&effect, Seconds::from_integer(2), Seconds::from_integer(30));
+    assert!(
+        dense.len() > sparse.len(),
+        "the size-changing pass splits into frame passes"
+    );
+    let mid = Seconds::new(1, 2);
+    let pass = dense
+        .iter()
+        .rev()
+        .find(|pass| pass.render_start <= mid)
+        .expect("a pass covers the sample");
+    let window = pass.window_at(mid);
+    assert!(
+        (window.w - 75.0).abs() < 2.0 && (window.h - 75.0).abs() < 2.0,
+        "mid-zoom window is half-way: {window:?}"
+    );
+}

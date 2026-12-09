@@ -13,11 +13,14 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   offset replaces that key. Height snaps to the current rung list at authoring
   only; the model accepts any valid height, so loosening later needs no schema
   change.
-- **`w/h` step, `x/y` animate.** A pass has constant pixel geometry; a key
-  whose size differs from the previous one starts a new pass. Between keys
-  x/y interpolate with a filter expression. Before the first key the static
-  size is held and x/y move toward the first key, clamped to the available
-  travel (the window never pre-shrinks); after the last key it holds.
+- **`w/h` and `x/y` animate on the render lattice.** The authored sparse
+  plan keeps a pass's starting size; the rendered plan
+  (`timeline::crop_passes_at`) splits a size-changing pass into one-frame
+  passes and samples x/y/w/h from the same authored line, so a keyed zoom
+  steps the rectangle by at most one frame instead of holding one size.
+  Before the first key the static size ramps to the first key; after the last
+  key it holds. `crop_passes` stays the authored plan for the UI and cut
+  helpers.
 - **Ease belongs to the destination key.** `CropKey.ease` shapes the move
   *ending* at that key, so the head ramp uses the first key's ease. `linear`
   (the default) keeps the exact-rational model path and the byte-identical
@@ -28,18 +31,20 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   authors linear keys only.
 - **One planner, clamped at every consumer.** `timeline::crop_passes` owns the
   authored ranges, the local visible slice (`render_start`/`render_end`) and
-  the origin: the exporter formats its passes and quantizes the rendered
-  window with `timeline::window_size_pixels` (`crop=pw:ph`), while
+  the origin; `crop_passes_at` densifies size changes for the exporter and the
+  checks. The exporter formats the rendered passes and quantizes each window
+  with `timeline::window_size_pixels` (`crop=pw:ph`), while
   `subject-in-frame` samples `CropPass::window_at`, clamps it
   (`clamp_crop_window`), takes the same even `pw:ph` size and the
   chroma-aligned start, and reserves half a source pixel around the margin
   (a box within it fails); sizing it needs the asset's probed frame size.
   `work-in-frame` judges only a static chain; a keyed window is the output
   picture, not a box placed on a canvas.
-  `crop_stable` takes its movement/rate from the pass plan (the authored
+  `crop_stable` takes its movement/rate from the sparse authored plan (the
   key-pair slope times the ease's peak factor — 1.5 for smoothstep — even when
-  the pass is cut at `render_end`), and
-  `crop_window_at` samples it too. Validation rejects negative/non-increasing
+  the pass is cut at `render_end`) and its size check from the dense render
+  plan; a keyed zoom therefore needs `--no-hold-size`. `crop_window_at`
+  samples the sparse plan for the UI. Validation rejects negative/non-increasing
   keys at load/save **and** the effect edit boundary (`InvalidEffect`); the
   planner asserts that order before sorting and skips a negative start
   defensively in release.
@@ -81,5 +86,5 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   `n` is the project frame lattice; every pass uses the same expression and
   constant frame offset. Authored keys land on the action frame grid, so a cut does not add
   or drop a boundary frame. Proxy hashes serialize the clip, so origin and
-  key list are part of the cache key (`RENDER_VERSION` 10→11 moved for this
+  key list are part of the cache key (`RENDER_VERSION` 11→12 moved for this
   graph change).

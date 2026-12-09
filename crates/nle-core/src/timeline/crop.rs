@@ -2,7 +2,10 @@
 //! checks sample, plus the clip methods that move its origin, cut and retime it.
 
 use super::{Clip, CropKey, Ease, Effect};
-use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub, secs_f64};
+use crate::time::{
+    Seconds, checked_add, checked_div, checked_mul, checked_sub, frame_of,
+    frame_to_seconds_nearest, secs_f64,
+};
 
 /// A resolved crop window, in percentages.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -345,6 +348,117 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
         }
     }
     passes
+}
+
+/// The **rendered** plan at `fps`: a pass whose window size changes is split
+/// into one-frame passes, so a keyed zoom steps the rectangle on the frame
+/// lattice instead of holding one size for the whole pass. x/y and w/h are
+/// sampled from the same authored line; a one-frame pass is linear.
+///
+/// [`crop_passes`] stays the authored plan (the UI and cut helpers sample its
+/// key ranges); the exporter and the CV checks use this function so a zoom's
+/// size and motion cannot drift between render and verification.
+pub fn crop_passes_at(effect: &Effect, duration: Seconds, fps: Seconds) -> Vec<CropPass> {
+    let passes = crop_passes(effect, duration);
+    let Effect::Crop { keys, .. } = effect else {
+        return passes;
+    };
+    let zero = Seconds::from_integer(0);
+    if fps <= zero || keys.is_empty() {
+        return passes;
+    }
+    let mut out = Vec::with_capacity(passes.len());
+    for pass in passes {
+        // A head extension before the authored head holds the base window.
+        if pass.start < zero {
+            out.push(pass);
+            continue;
+        }
+        // The sparse pass ends on the destination key; the key's size is the
+        // endpoint of the size line. The final held pass has no next key.
+        let (w1, h1) = keys
+            .iter()
+            .find(|key| key.at == pass.end)
+            .map_or((pass.w, pass.h), |key| (key.w, key.h));
+        out.extend(densify_pass(pass, w1, h1, fps));
+    }
+    out
+}
+
+/// Split one sparse pass into per-frame passes when its size changes.
+fn densify_pass(pass: CropPass, w1: f64, h1: f64, fps: Seconds) -> Vec<CropPass> {
+    if (w1 - pass.w).abs() < 1e-9 && (h1 - pass.h).abs() < 1e-9 {
+        return vec![pass];
+    }
+    let zero = Seconds::from_integer(0);
+    let span = pass.end - pass.start;
+    if span <= zero {
+        return vec![pass];
+    }
+    let start_frame = frame_of(Some(&fps), secs_f64(&pass.start));
+    let end_frame = frame_of(Some(&fps), secs_f64(&pass.end));
+    if end_frame - start_frame < 2 {
+        return vec![pass];
+    }
+    let mut out = Vec::new();
+    for frame in start_frame..end_frame {
+        // Keep the authored endpoints exact; interior boundaries land on the
+        // frame grid.
+        let t0 = if frame == start_frame {
+            pass.start
+        } else {
+            frame_to_seconds_nearest(frame, fps)
+        };
+        let t1 = if frame + 1 == end_frame {
+            pass.end
+        } else {
+            frame_to_seconds_nearest(frame + 1, fps)
+        };
+        if t1 <= t0 {
+            continue;
+        }
+        let f0 = pass_fraction(pass, t0);
+        let f1 = pass_fraction(pass, t1);
+        let x0 = interpolate_eased(pass.x0, pass.x1, f0, pass.ease);
+        let y0 = interpolate_eased(pass.y0, pass.y1, f0, pass.ease);
+        let w0 = interpolate_eased(pass.w, w1, f0, pass.ease);
+        let h0 = interpolate_eased(pass.h, h1, f0, pass.ease);
+        let x1 = interpolate_eased(pass.x0, pass.x1, f1, pass.ease);
+        let y1 = interpolate_eased(pass.y0, pass.y1, f1, pass.ease);
+        let render_start = (t0 - pass.origin).max(pass.render_start);
+        let render_end = (t1 - pass.origin).min(pass.render_end);
+        if render_start >= render_end {
+            continue;
+        }
+        out.push(CropPass {
+            start: t0,
+            end: t1,
+            render_start,
+            render_end,
+            origin: pass.origin,
+            x0,
+            y0,
+            x1,
+            y1,
+            w: w0,
+            h: h0,
+            ease: Ease::Linear,
+        });
+    }
+    if out.is_empty() { vec![pass] } else { out }
+}
+
+fn pass_fraction(pass: CropPass, at: Seconds) -> Seconds {
+    let zero = Seconds::from_integer(0);
+    let one = Seconds::from_integer(1);
+    let span = pass.end - pass.start;
+    if span <= zero {
+        return one;
+    }
+    checked_sub(&at, &pass.start)
+        .and_then(|elapsed| checked_div(&elapsed, &span))
+        .map(|fraction| fraction.clamp(zero, one))
+        .unwrap_or(one)
 }
 
 /// The authored plan over an ordered key slice, capped at `visible_end`.
