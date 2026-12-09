@@ -160,6 +160,7 @@ fn main() -> Result<()> {
         #[cfg(feature = "tui")]
         Cmd::Edit {
             monitor_pane,
+            no_monitor_pane,
             no_stream,
             dump,
             dump_size,
@@ -171,6 +172,7 @@ fn main() -> Result<()> {
                 dump_size,
                 dump_keys,
                 *monitor_pane,
+                *no_monitor_pane,
                 *no_stream,
             );
         }
