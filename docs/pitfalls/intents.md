@@ -1,6 +1,6 @@
 # Intents and approval
 
-Read before touching `crates/nle-core/src/intent.rs` or the `intent.*` wire
+Read before touching `crates/nle-core/src/intent/mod.rs` or the `intent.*` wire
 methods.
 
 - **Intents are nile state, not project state.** They live under
