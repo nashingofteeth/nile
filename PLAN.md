@@ -111,6 +111,10 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   unready window shows black until `Done`); the final Ready and `Done` can
   both load when the playhead sits in the last window. Parallel proxy windows
   (2–4 workers) remain the fallback if the FIFO path is unavailable.
+- **Monitor pane (landed on the branch):** `nile edit --monitor-pane` puts
+  mpv in a Rex split above the TUI with `--vo=kitty`; the default separate
+  window stay unchanged. Runtime-gated to macOS + Rex; nile keeps the IPC
+  socket and command loop.
 - **Audio normalize (bug):** `LOUDNORM_FILTER` is single-pass
   (`loudnorm=I=-16:TP=-1.5:LRA=11`, `graph/filter.rs`), so quiet speech gets
   dynamic gain pumping (repro: 45 s, −41 LUFS, peaks −25 dBFS). Make

@@ -8,6 +8,7 @@ use std::io::{BufReader, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::Value;
 use thiserror::Error;
@@ -33,6 +34,8 @@ pub(crate) enum RexError {
     Split(String),
     #[error("could not read the pane's creation JSON: {0}")]
     Output(String),
+    #[error("the monitor pane did not report a block within 10 s; pane output:\n{0}")]
+    Timeout(String),
 }
 
 /// The monitor transport selected by `--monitor-pane`.
@@ -68,6 +71,7 @@ fn mode_for(requested: bool, macos: bool, anchor: Option<&str>) -> Result<Monito
 }
 
 /// A successfully split pane plus the `rex split --wait` client.
+#[derive(Debug)]
 pub(crate) struct RexPane {
     pub block_id: String,
     pub client: Child,
@@ -106,21 +110,49 @@ fn split_with(
     let mut child_stderr = child.stderr.take().expect("stderr was piped");
     let captured = Arc::clone(&stderr);
     std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = child_stderr.read_to_string(&mut text);
+        let text = drain_tail(&mut child_stderr, 4096);
         if let Ok(mut tail) = captured.lock() {
-            *tail = tail_of(&text, 4096, usize::MAX);
+            *tail = text;
         }
     });
 
     let mut stdout = child.stdout.take().expect("stdout was piped");
-    let block_id = parse_block_id(&mut stdout)?;
-    // `--wait` keeps stdout open until mpv exits; drain it so a future Rex
-    // write can never block on a full pipe.
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut stdout = stdout;
+        let result = parse_block_id(&mut stdout);
+        let _ = tx.send(result);
+        // `--wait` keeps stdout open until mpv exits; keep draining even
+        // after a parse failure so a future Rex write cannot block.
         let _ = std::io::copy(&mut stdout, &mut std::io::sink());
     });
+
+    let block_id = match rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(Ok(block_id)) => block_id,
+        Ok(Err(e)) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            std::thread::sleep(Duration::from_millis(30));
+            return Err(RexError::Split(with_tail(
+                e.to_string(),
+                stderr
+                    .lock()
+                    .ok()
+                    .map(|tail| tail.clone())
+                    .unwrap_or_default(),
+            )));
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            std::thread::sleep(Duration::from_millis(30));
+            let tail = stderr
+                .lock()
+                .ok()
+                .map(|tail| tail.clone())
+                .unwrap_or_default();
+            return Err(RexError::Timeout(tail));
+        }
+    };
     Ok(RexPane {
         block_id,
         client: child,
@@ -128,7 +160,36 @@ fn split_with(
     })
 }
 
-fn parse_block_id(stdout: impl Read) -> Result<String, RexError> {
+fn with_tail(message: String, tail: String) -> String {
+    let tail = tail.trim();
+    if tail.is_empty() {
+        message
+    } else {
+        format!("{message}; rex: {tail}")
+    }
+}
+
+/// Drain a pipe but keep only its last `max` bytes; a chatty child cannot
+/// grow nile's memory without bound.
+fn drain_tail(reader: &mut impl Read, max: usize) -> String {
+    let mut kept: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                kept.extend_from_slice(&chunk[..n]);
+                if kept.len() > max {
+                    let excess = kept.len() - max;
+                    kept.drain(..excess);
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(&kept).into_owned()
+}
+
+fn parse_block_id(stdout: &mut impl Read) -> Result<String, RexError> {
     let mut stream =
         serde_json::Deserializer::from_reader(BufReader::new(stdout)).into_iter::<Value>();
     let value = stream
@@ -168,13 +229,36 @@ fn split_argv(anchor: &str, cwd: &Path, command: &[String]) -> Vec<String> {
 }
 
 /// Close a pane. A pane the user already closed is success.
-pub(crate) fn close(block_id: &str) {
-    let _ = Command::new("rex")
+pub(crate) fn close(block_id: &str) -> Result<(), RexError> {
+    let output = Command::new("rex")
         .args(["block", "close", block_id])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => RexError::NotFound,
+            _ => RexError::Split(e.to_string()),
+        })?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    close_status(output.status.success(), &stderr)
+}
+
+fn close_status(success: bool, stderr: &str) -> Result<(), RexError> {
+    if success {
+        return Ok(());
+    }
+    let lower = stderr.to_lowercase();
+    if lower.contains("not found")
+        || lower.contains("unknown block")
+        || lower.contains("no such block")
+    {
+        return Ok(());
+    }
+    Err(RexError::Split(with_tail(
+        "could not close the monitor pane".to_string(),
+        stderr.to_string(),
+    )))
 }
 
 /// The last `lines` lines of the pane's screen text, best effort.
@@ -252,13 +336,13 @@ mod tests {
     #[test]
     fn parses_the_block_id_from_pretty_multiline_json() {
         let json = b"{\n  \"block_ids\": [\"b7\"]\n}\n{\"later\":true}\n";
-        assert_eq!(parse_block_id(&json[..]).unwrap(), "b7");
+        assert_eq!(parse_block_id(&mut &json[..]).unwrap(), "b7");
         assert!(matches!(
-            parse_block_id(&b"{}"[..]),
+            parse_block_id(&mut &b"{}"[..]),
             Err(RexError::Output(_))
         ));
         assert!(matches!(
-            parse_block_id(&br#"{"block_ids":[]}"#[..]),
+            parse_block_id(&mut &br#"{"block_ids":[]}"#[..]),
             Err(RexError::Output(_))
         ));
     }
@@ -295,4 +379,28 @@ mod tests {
         let text = "x".repeat(20);
         assert_eq!(tail_of(&text, 10, 1).chars().count(), 10);
     }
+}
+
+#[test]
+fn close_classifies_not_found_as_success() {
+    assert!(close_status(true, "").is_ok());
+    assert!(close_status(false, "error: block not found").is_ok());
+    assert!(close_status(false, "unknown block b7").is_ok());
+    assert!(matches!(
+        close_status(false, "permission denied"),
+        Err(RexError::Split(_))
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_split_reports_stderr() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let rex = dir.path().join("rex");
+    std::fs::write(&rex, "#!/bin/sh\necho boom >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&rex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let err = split_with(&rex, "a", Path::new("."), &[]).unwrap_err();
+    assert!(format!("{err}").contains("boom"), "{err}");
 }

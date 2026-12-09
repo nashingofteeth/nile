@@ -155,14 +155,32 @@ pub struct MpvPlayer {
     reader: Option<std::thread::JoinHandle<()>>,
 }
 
+/// Why a launch did not reach a usable IPC connection.
+enum Failure {
+    Timeout,
+    Exited,
+    Io(std::io::Error),
+}
+
 /// Tear down a launch that never reached its IPC socket.
-fn cleanup_failed(mut launch: Launch, socket_path: &Path, why: &str) -> MpvError {
+fn cleanup_failed(mut launch: Launch, socket_path: &Path, failure: Failure) -> MpvError {
     let _ = std::fs::remove_file(socket_path);
+    let why = match &failure {
+        Failure::Timeout => "socket timeout".to_string(),
+        Failure::Exited => "monitor exited before its socket appeared".to_string(),
+        Failure::Io(e) => e.to_string(),
+    };
     match &mut launch {
         Launch::Window(child) => {
             let _ = child.kill();
             let _ = child.wait();
-            MpvError::SocketTimeout(socket_path.to_path_buf())
+            match failure {
+                Failure::Timeout => MpvError::SocketTimeout(socket_path.to_path_buf()),
+                Failure::Exited => MpvError::Spawn(std::io::Error::other(
+                    "monitor exited before its socket appeared",
+                )),
+                Failure::Io(e) => MpvError::Spawn(e),
+            }
         }
         Launch::Pane(pane) => {
             let tail = rex::screen_tail(&pane.block_id, 20).or_else(|| {
@@ -178,12 +196,12 @@ fn cleanup_failed(mut launch: Launch, socket_path: &Path, why: &str) -> MpvError
                         .join("\n")
                 })
             });
-            rex::close(&pane.block_id);
+            let _ = rex::close(&pane.block_id);
             let _ = pane.client.kill();
             let _ = pane.client.wait();
             let detail = match tail {
                 Some(tail) if !tail.is_empty() => format!("{why}; pane output:\n{tail}"),
-                _ => why.to_string(),
+                _ => why,
             };
             MpvError::PaneStart(detail)
         }
@@ -248,29 +266,25 @@ impl MpvPlayer {
                 Launch::Pane(pane) => pane.client.try_wait().ok().flatten(),
             };
             if exited.is_some() {
-                return Err(cleanup_failed(
-                    launch,
-                    &socket_path,
-                    "monitor exited before its socket appeared",
-                ));
+                return Err(cleanup_failed(launch, &socket_path, Failure::Exited));
             }
             if std::time::Instant::now() >= deadline {
-                return Err(cleanup_failed(launch, &socket_path, "socket timeout"));
+                return Err(cleanup_failed(launch, &socket_path, Failure::Timeout));
             }
             std::thread::sleep(Duration::from_millis(30));
         }
 
         let stream = match UnixStream::connect(&socket_path) {
             Ok(s) => s,
-            Err(e) => return Err(cleanup_failed(launch, &socket_path, &e.to_string())),
+            Err(e) => return Err(cleanup_failed(launch, &socket_path, Failure::Io(e))),
         };
         let reader_stream = match stream.try_clone() {
             Ok(s) => s,
-            Err(e) => return Err(cleanup_failed(launch, &socket_path, &e.to_string())),
+            Err(e) => return Err(cleanup_failed(launch, &socket_path, Failure::Io(e))),
         };
         let reader_writer = match stream.try_clone() {
             Ok(s) => s,
-            Err(e) => return Err(cleanup_failed(launch, &socket_path, &e.to_string())),
+            Err(e) => return Err(cleanup_failed(launch, &socket_path, Failure::Io(e))),
         };
         let state = Arc::new(Mutex::new(PlaybackState::default()));
         let pending_audio = Arc::new(Mutex::new(None));
@@ -444,7 +458,9 @@ impl Drop for MpvPlayer {
                         }
                         std::thread::sleep(Duration::from_millis(25));
                     }
-                    rex::close(&pane.block_id);
+                    if let Err(e) = rex::close(&pane.block_id) {
+                        crate::log::line(&format!("monitor pane close failed: {e}"));
+                    }
                     for _ in 0..20 {
                         if matches!(pane.client.try_wait(), Ok(Some(_))) {
                             break;
@@ -611,6 +627,23 @@ mod tests {
             args.iter()
                 .any(|arg| arg == "--input-ipc-server=/tmp/nle-mpv-42.sock")
         );
+        assert!(
+            args.iter().any(|arg| arg == "--force-window=yes"),
+            "the window branch must ask for a window: {args:?}"
+        );
+        for shared in [
+            "--no-terminal",
+            "--idle=yes",
+            "--keep-open=always",
+            "--pause",
+            "--hr-seek=yes",
+            "--framedrop=no",
+        ] {
+            assert!(
+                args.iter().any(|arg| arg == shared),
+                "missing {shared}: {args:?}"
+            );
+        }
     }
 
     #[test]
