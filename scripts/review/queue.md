@@ -117,7 +117,7 @@ Done when: the cache key is diffed against the full input set.
 
 ### S11 TUI render, keys, hints
 
-`tui/panels/timeline.rs`, `panel_heights`, `marker_col` as the only quantizer,
+`tui/panels/timeline/mod.rs`, `panel_heights`, `marker_col` as the only quantizer,
 `hints_for` as the only hint source, `FakeMpv` routing, digits as counts (`3l`),
 `edit --dump`-backed render tests. Check one narrow (60×18) and one wide
 terminal, plus the count-vs-track-key conflict.
