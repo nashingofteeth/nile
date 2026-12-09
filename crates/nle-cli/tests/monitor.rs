@@ -101,3 +101,42 @@ fn the_monitor_source_is_the_composite_proxy() {
         );
     }
 }
+
+/// A black-side transition on an upper track over a **silent** lower picture
+/// is still a composite: the monitor must not serve the single-track
+/// xfade-to-black proxy while the export reveals the lower segment.
+#[test]
+fn a_silent_lower_track_shows_through_an_upper_black_fade() {
+    let sandbox = Sandbox::new();
+    sandbox.ok(&["init", "--force"]);
+    sandbox.ok(&["import", "video_only.mp4", "red.mp4"]);
+    sandbox.ok(&["add", "video_only.mp4", "--in", "0", "--out", "2"]);
+    sandbox.ok(&["track", "add", "video"]);
+    sandbox.ok(&[
+        "add", "red.mp4", "--track", "2", "--at", "0", "--in", "0", "--out", "1",
+    ]);
+    sandbox.ok(&[
+        "transition",
+        "dissolve",
+        "--at",
+        "1",
+        "--track",
+        "2",
+        "--frames",
+        "15",
+    ]);
+
+    let edl = sandbox.edl();
+    let cache = sandbox.cache_dir().join("proxy");
+    let paths = edl_paths(&edl);
+    let proxy = paths
+        .iter()
+        .find(|path| path.starts_with(&cache))
+        .and_then(|path| path.to_str())
+        .unwrap_or_else(|| panic!("the blend is rendered as a composite span: {edl}"));
+    let mid = sandbox.px(proxy, 0.25);
+    assert!(
+        mid[1] > 20,
+        "the lower orange must show through the fade, got {mid:?}"
+    );
+}

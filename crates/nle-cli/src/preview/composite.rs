@@ -158,17 +158,25 @@ fn masks_edges(project: &Project, seg: &TimelineSegment) -> bool {
                     .is_some_and(|size| Effect::masks(&c.effects, size))
         }
         // A transition side can carry its neighbour's effects; the blend is
-        // rendered material, so ask the same question of both sides.
-        TimelineSegment::Transition(t) => [&t.a, &t.b].into_iter().any(|side| match side {
-            TransitionSource::Clip { asset, effects, .. } => {
-                contain
-                    || project
-                        .asset(*asset)
-                        .and_then(|a| a.video_size())
-                        .is_some_and(|size| Effect::masks(effects, size))
-            }
-            TransitionSource::Black => false,
-        }),
+        // rendered material, so ask the same question of both sides. One
+        // black side on an upper track is an alpha fade to the lower
+        // composite when picture is below (the export does the same), so it
+        // is masked even without an effect.
+        TimelineSegment::Transition(t) => {
+            let one_black =
+                matches!(t.a, TransitionSource::Black) ^ matches!(t.b, TransitionSource::Black);
+            one_black
+                || [&t.a, &t.b].into_iter().any(|side| match side {
+                    TransitionSource::Clip { asset, effects, .. } => {
+                        contain
+                            || project
+                                .asset(*asset)
+                                .and_then(|a| a.video_size())
+                                .is_some_and(|size| Effect::masks(effects, size))
+                    }
+                    TransitionSource::Black => false,
+                })
+        }
         TimelineSegment::Gap(_) => false,
     }
 }

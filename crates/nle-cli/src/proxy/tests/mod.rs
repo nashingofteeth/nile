@@ -803,3 +803,10 @@ fn a_short_proxy_keeps_the_canvas() {
         assert_eq!(proxy_canvas(canvas, 10.0), want, "{canvas:?}");
     }
 }
+
+/// The render meaning is part of the cache key. Bump this with any graph
+/// change, or the monitor keeps serving a stale span after an update.
+#[test]
+fn the_render_version_is_pinned() {
+    assert_eq!(RENDER_VERSION, 13);
+}

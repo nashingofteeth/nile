@@ -435,3 +435,90 @@ fn a_tracks_only_transition_does_not_read_camera_audio() {
         "the silent sides still blend: {g}"
     );
 }
+
+/// A black side on an upper track is a blend to whatever is below when the
+/// lower track has picture under the span: fade the upper alpha instead of
+/// painting opaque black over it. With a lower gap, keep the black side.
+#[test]
+fn an_upper_black_transition_reveals_a_lower_segment() {
+    let build = |lower_picture: bool, kind: TransitionKind| {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        p.video = Some(VideoSettings {
+            width: 320,
+            height: 180,
+        });
+        let (asset, _) = p
+            .add_asset(
+                "/media/cam.mp4".into(),
+                probe_report("4", 320, 180, "30/1", true),
+            )
+            .expect("asset");
+        p.timeline.video_track_mut().unwrap().segments = vec![if lower_picture {
+            Segment::Clip(Clip::new(
+                1,
+                asset,
+                Seconds::from_integer(0),
+                Seconds::from_integer(2),
+            ))
+        } else {
+            Segment::Gap(Gap {
+                duration: Seconds::from_integer(2),
+            })
+        }];
+        let ti = p.timeline.add_track(TrackKind::Video);
+        p.timeline.tracks[ti].segments = vec![
+            Segment::Transition(Transition {
+                id: 2,
+                dur: Seconds::from_integer(1),
+                kind,
+                a: TransitionSource::Black,
+                b: TransitionSource::Clip {
+                    asset,
+                    src_in: Seconds::from_integer(0),
+                    src_out: Seconds::from_integer(1),
+                    effects: Vec::new(),
+                },
+            }),
+            Segment::Clip(Clip::new(
+                3,
+                asset,
+                Seconds::from_integer(1),
+                Seconds::from_integer(2),
+            )),
+        ];
+        compile_export(&p).unwrap().graph
+    };
+
+    let over_picture = build(true, TransitionKind::Dissolve);
+    assert!(
+        over_picture.contains("fade=t=in:st=0:d=1:alpha=1"),
+        "the upper side fades in over the lower picture:\n{over_picture}"
+    );
+    assert!(
+        over_picture.contains("afade=t=in:st=0:d=1"),
+        "its audio fades with it:\n{over_picture}"
+    );
+    assert!(
+        !over_picture.contains("xfade"),
+        "no xfade to an opaque black source:\n{over_picture}"
+    );
+
+    let over_gap = build(false, TransitionKind::Dissolve);
+    assert!(
+        over_gap.contains("xfade=transition=fade:"),
+        "a lower gap keeps the black-side blend:\n{over_gap}"
+    );
+    assert!(
+        over_gap.contains("color=c=black:s=320x180"),
+        "the black source is still there over a gap:\n{over_gap}"
+    );
+
+    // A black side over lower picture makes both transition kinds an alpha
+    // crossfade to the lower composite; `fadeblack` would hide it.
+    let fadeblack = build(true, TransitionKind::FadeBlack);
+    assert!(
+        fadeblack.contains("fade=t=in:st=0:d=1:alpha=1") && !fadeblack.contains("xfade"),
+        "a black side over picture reveals the lower segment for both kinds:\n{fadeblack}"
+    );
+}

@@ -275,10 +275,43 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
                     }
                     let dur = tr.dur;
                     let dur_s = format_seconds(&dur);
+                    // A black side on an upper layer is the usual
+                    // clip-at-the-edge blend. When a lower layer carries
+                    // picture across the span, the blend is between that
+                    // upper segment and the lower composite: a black side
+                    // would paint over it. Fade the surviving side's alpha
+                    // instead, so the overlay reveals the lower layer.
+                    let a_black = matches!(tr.a, TransitionSource::Black);
+                    let b_black = matches!(tr.b, TransitionSource::Black);
+                    let start = track.start_of(idx);
+                    let alpha = if is_video
+                        && Some(ti) != base_video
+                        && (a_black ^ b_black)
+                        && lower_has_picture(project, ti, start, start + dur)
+                    {
+                        Some(if a_black {
+                            (&tr.b, true)
+                        } else {
+                            (&tr.a, false)
+                        })
+                    } else {
+                        None
+                    };
+                    let sides: Vec<(&TransitionSource, &str, Option<bool>)> = match alpha {
+                        Some((side, fade_in)) => vec![(side, "x", Some(fade_in))],
+                        None => vec![(&tr.a, "a", None), (&tr.b, "b", None)],
+                    };
                     let (mut vl, mut al) = (Vec::new(), Vec::new());
-                    for (side, tag) in [(&tr.a, "a"), (&tr.b, "b")] {
+                    for (side, tag, fade_in) in sides {
                         let v = format!("t{ti}_{idx}_v{tag}");
                         let a = format!("t{ti}_{idx}_a{tag}");
+                        let fade = fade_in.map(|fade_in| {
+                            let direction = if fade_in { "in" } else { "out" };
+                            (
+                                format!(",fade=t={direction}:st=0:d={dur_s}:alpha=1"),
+                                format!(",afade=t={direction}:st=0:d={dur_s}"),
+                            )
+                        });
                         match side {
                             TransitionSource::Black => {
                                 graph.push_str(&format!(
@@ -314,16 +347,20 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
                                 // effects apply here too (the monitor proxy and
                                 // the export use this same chain).
                                 let fx = effect_chain(effects, asset, (w, h))?;
+                                let (vfade, afade) = fade
+                                    .as_ref()
+                                    .map(|(video, audio)| (video.as_str(), audio.as_str()))
+                                    .unwrap_or(("", ""));
                                 graph.push_str(&format!(
                                     "[{input}:v]trim=start={src_start}:duration={src_dur},\
                                      {setpts},{fx}{scale},setsar=1,fps={fps_s},\
-                                     format=yuva420p[{v}];\n",
+                                     format=yuva420p{vfade}[{v}];\n",
                                     setpts = video_setpts(&speed)
                                 ));
                                 if asset.probe.has_audio() && (!tracks_only || !is_video) {
                                     graph.push_str(&format!(
                                         "[{input}:a]atrim=start={src_start}:duration={src_dur},\
-                                         asetpts=PTS-STARTPTS{atempo},aformat=sample_rates={rate}:\
+                                         asetpts=PTS-STARTPTS{atempo}{afade},aformat=sample_rates={rate}:\
                                          channel_layouts={layout}[{a}];\n",
                                         atempo = audio_atempo(&speed),
                                         rate = AUDIO_RATE,
@@ -342,21 +379,28 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
                         vl.push(v);
                         al.push(a);
                     }
-                    let xfade = match tr.kind {
-                        TransitionKind::Dissolve => "fade",
-                        TransitionKind::FadeBlack => "fadeblack",
-                    };
-                    graph.push_str(&format!(
-                        "[{}][{}]xfade=transition={xfade}:duration={dur_s}:offset=0,\
-                         format=yuva420p[v{ti}_{idx}];\n",
-                        vl[0], vl[1]
-                    ));
-                    graph.push_str(&format!(
-                        "[{}][{}]acrossfade=d={dur_s}[a{ti}_{idx}];\n",
-                        al[0], al[1]
-                    ));
-                    v_labels.push(format!("[v{ti}_{idx}]"));
-                    a_labels.push(format!("[a{ti}_{idx}]"));
+                    if alpha.is_some() {
+                        // One side with an alpha fade, composited over the
+                        // lower track: no black source and no xfade.
+                        v_labels.push(format!("[{}]", vl[0]));
+                        a_labels.push(format!("[{}]", al[0]));
+                    } else {
+                        let xfade = match tr.kind {
+                            TransitionKind::Dissolve => "fade",
+                            TransitionKind::FadeBlack => "fadeblack",
+                        };
+                        graph.push_str(&format!(
+                            "[{}][{}]xfade=transition={xfade}:duration={dur_s}:offset=0,\
+                             format=yuva420p[v{ti}_{idx}];\n",
+                            vl[0], vl[1]
+                        ));
+                        graph.push_str(&format!(
+                            "[{}][{}]acrossfade=d={dur_s}[a{ti}_{idx}];\n",
+                            al[0], al[1]
+                        ));
+                        v_labels.push(format!("[v{ti}_{idx}]"));
+                        a_labels.push(format!("[a{ti}_{idx}]"));
+                    }
                 }
                 Segment::Clip(c) => {
                     let asset = project
@@ -480,6 +524,29 @@ pub(super) fn compile_multi_track(project: &Project) -> Result<ExportPlan, Compi
         frames,
         duration: total,
     })
+}
+
+/// Whether any lower, unmuted video track has picture (a clip or a blend)
+/// anywhere in `[start, end)`. A gap is transparent there, so a black side
+/// still means black.
+fn lower_has_picture(project: &Project, ti: usize, start: Seconds, end: Seconds) -> bool {
+    project
+        .timeline
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(index, track)| *index < ti && track.kind == TrackKind::Video && !track.muted)
+        .any(|(_, track)| {
+            let mut at = Seconds::from_integer(0);
+            for segment in &track.segments {
+                let next = at + segment.duration();
+                if next > start && at < end && !matches!(segment, Segment::Gap(_)) {
+                    return true;
+                }
+                at = next;
+            }
+            false
+        })
 }
 
 /// Output geometry shared by the multi-track emit helpers.

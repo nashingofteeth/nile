@@ -61,7 +61,12 @@ the export's `xfade` chain.
   head; blends wholly inside the range disappear with it. If no clip handle is
   restored beside a gap, the removed span joins that gap, and the two seam gaps
   fold, so the `two adjacent gaps` invariant still holds.
-- **A blend is opaque and video-only.** An insert/paste at/over one is refused
+- **A blend is opaque in the edit model and video-only.** The export can still
+  reveal lower picture through a black side: on an upper track with picture
+  below the span, the surviving side fades its alpha (and audio) and the
+  overlay shows the lower composite, for both `dissolve` and `fade`. With no
+  lower picture, or on the base track, a black side stays the xfade-to-black.
+  An insert/paste at/over one is refused
   (`EditError::Transition`, as `_` does); an overwrite `p` consumes it whole;
   `add_transition` refuses a non-video track because the export graph emits
   video `xfade` chains an audio track never consumes. A composite span is
