@@ -1,5 +1,7 @@
 //! Pure audio health, clipping events and sync correlation.
 
+pub(crate) mod audio_scan;
+
 use serde::{Deserialize, Serialize};
 
 /// Mic health thresholds.

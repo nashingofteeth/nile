@@ -1,18 +1,21 @@
 //! Build the inventory: probe facts, groups, liveness, audio and transcripts.
 
+pub(crate) mod frames;
+pub(crate) mod model;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use nle_core::{MediaGroup, Project, Seconds, format_seconds};
 use nle_protocol::MediaList;
 
-use crate::error::CourseError;
-use crate::frames::{self, Evidence};
-use crate::model::{
+use self::frames::Evidence;
+use self::model::{
     AssetInventory, AudioHealth, CameraInventory, GroupKey, Inventory, LivenessSummary,
     MicInventory, PartInventory, Role, ShootInventory, Span, SyncNote, TranscriptCoverage,
     transcript_gap,
 };
+use crate::error::CourseError;
 use crate::nile::{CourseNile, audio_windows};
 use crate::switcher;
 use crate::transcript::best_transcript;

@@ -230,7 +230,7 @@ pub struct AudioHealth {
     pub peak_milli: u32,
     /// Loudest window RMS, millionths of full scale.
     pub rms_milli: u32,
-    /// Windows whose peak reached [`CLIP_PEAK_MILLI`].
+    /// Windows whose peak reached `CLIP_PEAK_MILLI`.
     pub clipped_windows: u64,
     /// Classified status.
     pub status: AudioStatus,
@@ -378,7 +378,7 @@ pub struct Inventory {
     /// Pool assets no group references.
     pub ungrouped: Vec<AssetInventory>,
     /// Switcher-log summary, when a log was supplied.
-    pub switcher: Option<super::switcher::SwitcherSummary>,
+    pub switcher: Option<crate::switcher::SwitcherSummary>,
     /// Non-fatal observations.
     pub notes: Vec<String>,
 }
