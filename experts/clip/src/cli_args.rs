@@ -235,7 +235,7 @@ pub(crate) struct Common {
     /// Subject-box product (`a1-...`) for a keyed crop
     #[arg(long, value_name = "HASH")]
     pub(crate) crop_analysis: Option<String>,
-    /// Pan the 9:16 crop to the per-frame work/motion signal (`--frames`)
+    /// Follow the work with the 9:16 crop: the face camera cuts on turns, the work cameras slide (`--frames`)
     #[arg(long, requires = "frames")]
     pub(crate) crop_motion: bool,
     /// Split a long overhead hold into close-up / overhead / close-up

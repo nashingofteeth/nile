@@ -7,6 +7,10 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v29 (history v29). The schema pair
 (project v26 / history v29) is recorded in `docs/history.md`.
 
+**Next up:** the preview FIFO/MPEG-TS stream (720p, seek cancels to the
+cached EDL), two-pass/static audio normalization and a playable migration
+path for old project/history anchors. Details under “Open / deferred”.
+
 **Remaining:** the local Ollama transport; batch `assemble` is
 blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
 vertical reframing is not ported (the crop stays full-height); the media
@@ -62,8 +66,10 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
 ### Model decisions (settled)
 - **Segment model:** a track is a sequence of `Segment = Clip{..} | Gap(dur)`;
   clip start is a prefix sum; overlaps unrepresentable; trailing gap ordinary.
-- **No backward compatibility** (detail in AGENTS.md): format bumps reject
-  old files; never migrate — rebuild via `./demo.sh`.
+- **No silent compatibility** (detail in AGENTS.md): a format bump rejects
+  old files and there is no automatic migration. An explicit one-way
+  `nile project migrate` may rewrite project/history anchors in place;
+  rebuilding via `./demo.sh` remains the fallback until that ships.
 - **Media pool** shared by id: `add_asset` / `asset_usage` / guarded `remove_asset`.
 - **Id allocation** is checked: allocators issue ids from 1, never assign
   `u32::MAX`, and their last assignable id is `u32::MAX - 1`.
@@ -92,13 +98,31 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).
-- **Windowed preview follow-ups:** seek-triggered re-focus and build
-  cancellation (a seek into an unready window shows black until `Done`); the
-  final Ready and `Done` can both load when the playhead sits in the last
-  window.
-- **Parallel proxy windows (deferred):** render the independent window files
-  on 2–4 workers; do not use a live pipe/growing file (mpv needs a seekable
-  input and the EDL model assumes complete files).
+- **Preview stream (next):** add a FIFO/MPEG-TS path to mpv for playback, at
+  720p, instead of waiting for a proxy file to close. Stream only while
+  playing; any seek/pause cancels the stream and loads the cached EDL at the
+  target immediately, so seeking stays instant. Keep the windowed cache for
+  scrubbing/replay, and keep the bounded 1 s focus chunk as the fallback when
+  no cache exists. Audio can ride the TS stream; the continuous master stays
+  optional.
+- **Windowed preview follow-ups:** build cancellation on seek (a seek into an
+  unready window shows black until `Done`); the final Ready and `Done` can
+  both load when the playhead sits in the last window. Parallel proxy windows
+  (2–4 workers) remain the fallback if the FIFO path is unavailable.
+- **Audio normalize (bug):** `LOUDNORM_FILTER` is single-pass
+  (`loudnorm=I=-16:TP=-1.5:LRA=11`, `graph/filter.rs`), so quiet speech gets
+  dynamic gain pumping (repro: 45 s, −41 LUFS, peaks −25 dBFS). Make
+  `sequence audio --normalize` two-pass or static: measure integrated
+  loudness/true peak, then one static `volume` plus a true-peak limiter
+  (`alimiter=limit=0.7:level=false`). Add an explicit `--gain-db`/volume
+  effect, warn when the required gain exceeds ~18 dB, and keep the dynamic
+  loudnorm as an opt-in mode for programmes with genuinely variable levels.
+- **Migration gap (v25→v26 anchors, v28→v29 history):** point markers moved
+  from `Anchor::Timeline` to `Anchor::Sequence`, so a v25 project needs 15
+  hand conversions, and the v28 undo sidecar is incompatible (backed up and
+  reset). Add `nile project migrate` (project + history) or a documented
+  conversion command; at minimum the version error should print the exact
+  steps and the backup path instead of only “version not supported”.
 - **Audit remediation:** batches one through eight from the durable ledger
   (`~/.local/state/nile/review/`) are merged: batch one — F02.1 state key,
   F04.1 no-op effects, F06.1 time parse, F12.1 gap anchor, F15.1 planner

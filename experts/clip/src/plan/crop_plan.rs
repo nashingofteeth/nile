@@ -247,12 +247,33 @@ fn window_at_seat(base: CropWindow, seat: f64) -> CropWindow {
     out
 }
 
-/// Crop keys that pan the portrait window to follow the moving work.
+/// Ignore target drift smaller than this share of the source width.
+const WORK_DEADBAND: f64 = 3.0;
+/// A move must persist this long before the window follows it.
+const WORK_SETTLE: f64 = 0.5;
+/// Minimum time between two moves on a work camera.
+const WORK_HOLD: f64 = 1.0;
+/// A move slides over this many seconds (the last key holds, then ramps).
+const WORK_RAMP: f64 = 0.75;
+/// A diarized turn shorter than this is a backchannel, not a reason to cut.
+const FACE_MIN_TURN: f64 = 0.4;
+/// Ignore face-tracking drift smaller than this share of the source width.
+const FACE_CUT_DEADBAND: f64 = 2.0;
+/// A new face position must hold this long before the face camera cuts to it.
+const FACE_CUT_SETTLE: f64 = 0.5;
+
+/// Crop keys that slide the portrait window with the work.
 ///
 /// `motion` rows come from the CV sidecar's changed-pixel centroid (hands,
-/// tools, material). The busiest camera in the window wins; rows without a
-/// centroid or outside the candidate are ignored. Targets are smoothed over
-/// three samples and clamped so the window never leaves the source.
+/// tools, material). A face camera needs [`face_keys_for`] instead: this path
+/// is for the hands/work cameras. The busiest camera in the window wins; rows
+/// without a centroid or outside the candidate are ignored.
+///
+/// Gesturing hands are the noisiest signal in a close-up, so targets are
+/// median-filtered over five samples, a drift smaller than [`WORK_DEADBAND`]
+/// is ignored, a move must persist for [`WORK_SETTLE`] and moves are at least
+/// [`WORK_HOLD`] apart. Each move holds the outgoing window then slides over
+/// [`WORK_RAMP`] seconds instead of stepping on every sampled frame.
 #[cfg(test)]
 pub(crate) fn motion_keys(
     frames: &crate::frames::FrameSet,
@@ -389,18 +410,34 @@ pub(crate) fn motion_keys_for(
                     Some(Side::Right) => row.material_right.as_ref().or(row.material.as_ref()),
                     _ => nearest,
                 };
+                // `vivid` is the saturated work object. A speck of colour is
+                // not a subject; require it to cover a little of the frame.
+                let vivid = row
+                    .vivid
+                    .as_ref()
+                    .filter(|point| point.frac.is_none_or(|frac| frac >= 0.01));
+                let subject_x = row.subject.as_ref().and_then(|point| point.x);
                 let x = if target == crate::candidate::CropTarget::Motion {
+                    // An explicit motion target still follows the changed
+                    // pixels; that is the historical "follow the action" mode.
                     motion_x
                         .or_else(|| material.and_then(|point| point.x))
-                        .or_else(|| row.vivid.as_ref().and_then(|point| point.x))?
+                        .or_else(|| vivid.and_then(|point| point.x))?
+                } else if let Some(x) = subject_x {
+                    // A measured subject outranks the hand regions.
+                    x
                 } else if close_up {
-                    motion_x
+                    // A close-up's subject is the work itself. The changed
+                    // pixels are the gesturing hands, which smear across the
+                    // frame; the vivid object is the stable thing to frame.
+                    vivid
+                        .and_then(|point| point.x)
                         .or_else(|| material.and_then(|point| point.x))
-                        .or_else(|| row.vivid.as_ref().and_then(|point| point.x))?
+                        .or(motion_x)?
                 } else {
                     material
                         .and_then(|point| point.x)
-                        .or_else(|| row.vivid.as_ref().and_then(|point| point.x))
+                        .or_else(|| vivid.and_then(|point| point.x))
                         .or(motion_x)?
                 };
                 x.is_finite().then_some((t, x.clamp(0.0, 1.0)))
@@ -420,50 +457,281 @@ pub(crate) fn motion_keys_for(
         return Vec::new();
     }
     samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // A median over five samples removes a single-frame hand wave without
+    // delaying a real, sustained move.
+    let xs: Vec<f64> = samples.iter().map(|(_, x)| *x).collect();
+    let smoothed = median_filter(&xs, 2);
     let base = CropWindow::portrait_9x16(width, height);
     let limit = (100.0 - base.w).max(0.0);
     let target = |x: f64| (x * 100.0 - base.w / 2.0).clamp(0.0, limit);
-    let mut keys = Vec::with_capacity(samples.len());
-    for index in 0..samples.len() {
-        let low = index.saturating_sub(1);
-        let high = (index + 2).min(samples.len());
-        let mean = samples[low..high]
-            .iter()
-            .map(|(_, x)| target(*x))
-            .sum::<f64>()
-            / (high - low) as f64;
-        let at = Seconds::new(((samples[index].0 - start) * 1000.0).round() as i64, 1000)
-            .max(Seconds::from_integer(0));
-        if keys.last().is_some_and(|key: &CropKey| key.at == at) {
+    let mut current = target(smoothed[0]);
+    let mut keys = vec![crop_key_at(0.0, current, base)];
+    let mut pending: Option<(f64, f64)> = None;
+    let mut last_move = 0.0_f64;
+    for index in 1..samples.len() {
+        let at = (samples[index].0 - start).max(0.0);
+        let want = target(smoothed[index]);
+        if (want - current).abs() <= WORK_DEADBAND {
+            pending = None;
             continue;
         }
-        keys.push(CropKey {
-            at,
-            x: mean,
-            y: base.y,
-            w: base.w,
-            h: base.h,
-            ease: Ease::Linear,
-        });
-    }
-    if keys
-        .first()
-        .is_none_or(|key| key.at > Seconds::from_integer(0))
-    {
-        let x = keys.first().map_or((100.0 - base.w) / 2.0, |key| key.x);
-        keys.insert(
-            0,
-            CropKey {
-                at: Seconds::from_integer(0),
-                x,
-                y: base.y,
-                w: base.w,
-                h: base.h,
-                ease: Ease::Linear,
-            },
-        );
+        match pending {
+            Some((_, seen)) if (want - seen).abs() <= WORK_DEADBAND => {}
+            _ => pending = Some((at, want)),
+        }
+        let Some((since, want)) = pending else {
+            continue;
+        };
+        if at - since < WORK_SETTLE || at - last_move < WORK_HOLD {
+            continue;
+        }
+        let last_at = keys.last().map_or(0.0, |key| secs_f64(&key.at));
+        let ramp_at = (at - WORK_RAMP).max(last_at);
+        if ramp_at > last_at {
+            keys.push(crop_key_at(ramp_at, current, base));
+        }
+        keys.push(crop_key_at(at, want, base));
+        current = want;
+        last_move = at;
+        pending = None;
     }
     keys
+}
+
+/// Crop keys for the face camera: hold on the speaker, cut between turns.
+///
+/// A face camera frames people, not the work. Hands gesture across the shot
+/// and the material/motion centroids jump even when nobody changes seat, so
+/// this path never pans: it reads the tracked subject (or the detected face on
+/// the speaking side), holds that window for each diarized turn, and cuts at
+/// the turn boundary. The one-frame move renders as a straight cut; there are
+/// no sliding pans on this camera.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn face_keys_for(
+    frames: &crate::frames::FrameSet,
+    cam: Option<u32>,
+    side: Option<Side>,
+    segments: &[(Seconds, Seconds, Side)],
+    window_start: Seconds,
+    window_end: Seconds,
+    width: u32,
+    height: u32,
+    frame: Seconds,
+) -> Vec<CropKey> {
+    let start = secs_f64(&window_start);
+    let end = secs_f64(&window_end);
+    if end <= start {
+        return Vec::new();
+    }
+    let rows: Vec<&crate::frames::Frame> = match cam {
+        Some(cam) => frames
+            .get(&cam)
+            .map(|rows| rows.iter().collect())
+            .unwrap_or_default(),
+        None => frames.values().flatten().collect(),
+    };
+    let side_at = |t: f64| {
+        segments
+            .iter()
+            .find(|(turn_start, turn_end, _)| t >= secs_f64(turn_start) && t < secs_f64(turn_end))
+            .map(|(_, _, side)| *side)
+            .or(side)
+    };
+    let samples: Vec<(f64, f64)> = rows
+        .iter()
+        .filter_map(|row| {
+            let t = row.t?;
+            if t < start || t > end {
+                return None;
+            }
+            let x = face_sample_x(row, side_at(t))?;
+            x.is_finite().then_some((t, x.clamp(0.0, 1.0)))
+        })
+        .collect();
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let base = CropWindow::portrait_9x16(width, height);
+    let limit = (100.0 - base.w).max(0.0);
+    let target = |x: f64| (x * 100.0 - base.w / 2.0).clamp(0.0, limit);
+    let all_x: Vec<f64> = samples.iter().map(|(_, x)| *x).collect();
+    let default_x = target(median(&all_x).unwrap_or(0.5));
+    let mut turns: Vec<(f64, f64, f64)> = Vec::new();
+    for (turn_start, turn_end, _turn_side) in segments {
+        let from = secs_f64(turn_start).max(start);
+        let to = secs_f64(turn_end).min(end);
+        if to - from < FACE_MIN_TURN {
+            continue;
+        }
+        let turn_x: Vec<f64> = samples
+            .iter()
+            .filter(|(t, _)| *t >= from && *t < to)
+            .map(|(_, x)| *x)
+            .collect();
+        let Some(x) = median(&turn_x) else {
+            continue;
+        };
+        turns.push((from, to, target(x)));
+    }
+    turns.sort_by(|left, right| left.0.total_cmp(&right.0));
+    let mut current = turns
+        .iter()
+        .rfind(|(from, to, _)| *from <= start && start < *to)
+        .map_or(default_x, |(_, _, x)| *x);
+    let mut keys = vec![crop_key_at(0.0, current, base)];
+    let frame = secs_f64(&frame).max(0.001);
+    for (from, _, x) in turns {
+        // A turn that already started (or ended) before the head is
+        // represented by `current` at key zero; never retro-cut.
+        if from <= start {
+            continue;
+        }
+        if (x - current).abs() < 1.0 {
+            current = x;
+            continue;
+        }
+        let at = from - start;
+        let last_at = keys.last().map_or(0.0, |key| secs_f64(&key.at));
+        if at <= last_at {
+            continue;
+        }
+        // Hold the outgoing window until one frame before the turn, then
+        // arrive on the newcomer's first frame: a straight cut, not a pan.
+        let hold_at = (at - frame).max(last_at);
+        if hold_at > last_at {
+            keys.push(crop_key_at(hold_at, current, base));
+        }
+        keys.push(crop_key_at(at, x, base));
+        current = x;
+    }
+    keys
+}
+
+/// Refuse a pan on the face camera: hold the window, then jump when the
+/// subject settles somewhere new.
+///
+/// Smooth subject-box tracking moves x a little on every sample, which reads
+/// as a drifting camera on a person. `keys` are clip-relative and sorted; a
+/// destination key gets a hold key one frame earlier so the move happens
+/// between two frames — a straight cut, never a slide.
+pub(crate) fn hard_cut_keys(keys: Vec<CropKey>, frame: Seconds) -> Vec<CropKey> {
+    if keys.len() < 2 {
+        return keys;
+    }
+    let template = keys[0].clone();
+    let frame = secs_f64(&frame).max(0.001);
+    let xs: Vec<f64> = keys.iter().map(|key| key.x).collect();
+    let smoothed = median_filter(&xs, 2);
+    let mut current = smoothed[0];
+    let mut out = vec![cut_key_at(0.0, current, &template)];
+    let mut pending: Option<(f64, f64)> = None;
+    for index in 1..keys.len() {
+        let at = secs_f64(&keys[index].at);
+        let want = smoothed[index];
+        if (want - current).abs() <= FACE_CUT_DEADBAND {
+            pending = None;
+            continue;
+        }
+        match pending {
+            Some((_, seen)) if (want - seen).abs() <= FACE_CUT_DEADBAND => {}
+            _ => pending = Some((at, want)),
+        }
+        let Some((since, want)) = pending else {
+            continue;
+        };
+        // A detector that wavers for one sample is not a seat change.
+        if at - since < FACE_CUT_SETTLE {
+            continue;
+        }
+        let last_at = out.last().map_or(0.0, |key| secs_f64(&key.at));
+        let hold_at = (at - frame).max(last_at);
+        if hold_at > last_at {
+            out.push(cut_key_at(hold_at, current, &template));
+        }
+        out.push(cut_key_at(at, want, &template));
+        current = want;
+        pending = None;
+    }
+    out
+}
+
+/// A linear key at `seconds`, keeping the face camera's fixed window size.
+fn cut_key_at(seconds: f64, x: f64, template: &CropKey) -> CropKey {
+    CropKey {
+        at: Seconds::new((seconds.max(0.0) * 1000.0).round() as i64, 1000),
+        x,
+        y: template.y,
+        w: template.w,
+        h: template.h,
+        ease: Ease::Linear,
+    }
+}
+
+/// The subject x on this row: a tracked subject, else a face chosen by the
+/// speaking side, else the work regions as a last resort.
+fn face_sample_x(row: &crate::frames::Frame, side: Option<Side>) -> Option<f64> {
+    if let Some(x) = row.subject.as_ref().and_then(|point| point.x) {
+        return Some(x);
+    }
+    let faces: Vec<(f64, f64)> = row
+        .faces
+        .iter()
+        .filter_map(|face| face.x.map(|x| (x, face.w.unwrap_or(0.0))))
+        .collect();
+    if !faces.is_empty() {
+        let picked = match side {
+            Some(Side::Left) => faces.iter().min_by(|a, b| a.0.total_cmp(&b.0)),
+            Some(Side::Right) => faces.iter().max_by(|a, b| a.0.total_cmp(&b.0)),
+            _ => faces
+                .iter()
+                .max_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0))),
+        };
+        if let Some((x, _)) = picked {
+            return Some(*x);
+        }
+    }
+    row.material
+        .as_ref()
+        .and_then(|point| point.x)
+        .or_else(|| row.vivid.as_ref().and_then(|point| point.x))
+}
+
+/// A linear key at `seconds` (clip-relative) with the base window's size.
+fn crop_key_at(seconds: f64, x: f64, base: CropWindow) -> CropKey {
+    CropKey {
+        at: Seconds::new((seconds.max(0.0) * 1000.0).round() as i64, 1000),
+        x,
+        y: base.y,
+        w: base.w,
+        h: base.h,
+        ease: Ease::Linear,
+    }
+}
+
+/// Median of each sample's neighbourhood (inclusive), a robust smoother that
+/// a single gesturing hand cannot drag.
+fn median_filter(values: &[f64], radius: usize) -> Vec<f64> {
+    (0..values.len())
+        .map(|index| {
+            // Look only backwards at the head: a future sample would drag the
+            // first window into a move that has not happened yet.
+            let (low, high) = if index < radius {
+                (0, index + 1)
+            } else {
+                (index - radius, (index + radius + 1).min(values.len()))
+            };
+            median(&values[low..high]).unwrap_or(values[index])
+        })
+        .collect()
+}
+
+fn median(values: &[f64]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    Some(sorted[sorted.len() / 2])
 }
 
 fn head_key(base: CropWindow) -> CropKey {

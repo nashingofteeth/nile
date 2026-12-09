@@ -439,16 +439,29 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   (`x`/`y`/`frac`), the centroid of changed pixels across consecutive
   samples, plus `vivid`/`material` work-region centroids (warm/skin columns
   for the hands and pale material; saturated objects). `plan --crop-motion
-  --frames FILE` uses the material centre first, then vivid, then the motion
-  centroid to pan the
-  9:16 window with the work (hands, tools) instead of a static centre crop;
-  a manual crop nudge or `--crop-analysis` still wins. On a composite or an
-  angle cut the keys are rebuilt per pasted span from that span's own camera
-  rows, so a close-up pans while a wide host shot stays centred; a face
-  camera is not panned by hand motion. Work cameras use their own per-span
-  moving-hands lock; diarized speaker turns apply only to the face camera (a
-  former whole-clip side lock let the close-up's clusters pull the overhead
-  crop to the speaker's seat). Rows that carry only luma/activity
+  --frames FILE` slides the 9:16 window with the work instead of a static
+  centre crop; a manual crop nudge or `--crop-analysis` still wins.
+  Behaviour depends on the camera's role:
+
+  - **Face camera** (`--face-cam`, default 1): never pans. It holds the
+    tracked subject box, or the detected face on the diarized speaker's side,
+    for each turn and **cuts** at the turn boundary (a one-frame move). Hand
+    gestures and the changed-pixel centroid cannot drag this camera.
+  - **Work cameras** (`--work-cams`, default 2,3): follow the work with a
+    dead-band and hysteresis: targets are median-filtered over five samples,
+    a drift under 3% of the source width is ignored, a move must persist
+    0.5 s and moves are at least 1 s apart, then slide over 0.75 s. A
+    measured `subject` region outranks the hands; a close-up prefers the
+    vivid work object over the material region (hands) and the motion
+    centroid; `--crop-target motion` still follows the changed pixels
+    explicitly.
+
+  On a composite or an angle cut the keys are rebuilt per pasted span from
+  that span's own camera rows, so a close-up slides while a wide host shot
+  stays centred. Work cameras use their own per-span moving-hands lock;
+  diarized speaker turns apply only to the face camera (a former whole-clip
+  side lock let the close-up's clusters pull the overhead crop to the
+  speaker's seat). Rows that carry only luma/activity
   (no `vivid`/`material`/`subject`, faces or `luma3`) do not drive the visual
   backstops: absent data is not an empty shot, and re-angling every work span
   to the face camera would collapse a judged multicam plan to one shot. `--out`/`--sheet` are workspace-relative;
