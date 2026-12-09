@@ -244,6 +244,12 @@ pub struct App {
     preview_enabled: bool,
     /// Progress for the status row while `preview` runs.
     pub preview_progress: Option<PreviewProgress>,
+    /// The timeline range the current preview warms; playback crossing it
+    /// starts a focused rebuild instead of rendering the whole sequence.
+    pub(crate) preview_scope: Option<(f64, f64)>,
+    /// Whether the current preview had any proxy render; a clean build clears
+    /// the scope so playback never reloads the EDL for no reason.
+    preview_had_render: bool,
     /// The status-bar crocodile's current reaction (or idle/blink).
     pub(crate) croc: CrocState,
     /// Session files as we last read/wrote them (see [`Seen`]).
@@ -315,6 +321,8 @@ impl App {
             preview_dirty: false,
             preview_enabled: false,
             preview_progress: None,
+            preview_scope: None,
+            preview_had_render: false,
             croc: CrocState::new(),
             seen: Seen::default(),
             reload_pending: false,

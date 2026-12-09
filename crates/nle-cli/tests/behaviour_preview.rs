@@ -328,10 +328,10 @@ fn a_long_proxy_clip_previews_in_windows() {
     s.assert_dur(&proxies[1].display().to_string(), 1.0, "the tail window");
 }
 
-/// A short sequence keeps its canvas in the proxy, so a slow move is never
-/// upscaled from 1280 in the monitor.
+/// A short 1080p sequence also caps its proxy at 1280×720; the monitor is a
+/// small window and 1080p proxies made the first play slow.
 #[test]
-fn a_short_sequence_proxy_keeps_the_canvas() {
+fn a_short_sequence_proxy_is_capped_at_720p() {
     let s = Sandbox::new();
     s.ok(&["init", "--force"]);
     s.ok(&[
@@ -348,8 +348,8 @@ fn a_short_sequence_proxy_keeps_the_canvas() {
     assert_eq!(proxies.len(), 1, "{edl}");
     assert_eq!(
         s.size(&proxies[0].display().to_string()),
-        (1920, 1080),
-        "a short sequence's proxy keeps the canvas"
+        (1280, 720),
+        "even a short sequence's proxy caps the long edge"
     );
 }
 

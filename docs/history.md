@@ -4,6 +4,18 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Bounded preview warmup (2026-12-09)
+
+The monitor no longer warms an entire active sequence. It renders a 6 s
+behind / 30 s ahead scope around the playhead, cuts the six-second chunk
+containing the playhead into 1 s chunks for a fast first picture, and starts a
+new focused build when playback reaches the warmed edge; the old EDL keeps
+playing until the new playhead window is ready. Scoped builds skip the
+whole-timeline audio master, which on an 84-minute 8-camera show dominated
+startup; the full build still computes it. Every preview proxy now caps its
+long edge at 1280 px (720p for a 16:9 show), including sequences under 30 s,
+so a 28 s 1080p camera clip no longer renders at full canvas.
+
 ## Refactor slices (2026-12-09)
 
 Six bounded refactors landed with behavior, wire and state formats unchanged:

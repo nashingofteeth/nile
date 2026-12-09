@@ -16,8 +16,8 @@ use crate::session::lock::{Owner, SessionLock};
 use super::actions::clip_under;
 use super::import_picker;
 use super::jobs::{
-    poll_filmstrips, poll_import, poll_job, poll_jobs, poll_keyframes, poll_preview,
-    poll_thumbnails, poll_waveforms, start_filmstrips, start_import, start_preview,
+    ensure_preview_scope, poll_filmstrips, poll_import, poll_job, poll_jobs, poll_keyframes,
+    poll_preview, poll_thumbnails, poll_waveforms, start_filmstrips, start_import, start_preview,
 };
 use super::keys::handle_key;
 use super::motion::secs;
@@ -306,6 +306,7 @@ pub fn run<P: Mpv>(session: Session, player: P) -> anyhow::Result<()> {
         poll_job(&mut app, &player);
         poll_import(&mut app, &player);
         poll_preview(&mut app, &player);
+        ensure_preview_scope(&mut app);
         poll_waveforms(&mut app);
         poll_keyframes(&mut app);
         poll_thumbnails(&mut app);

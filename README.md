@@ -357,8 +357,11 @@ slither transitions, and hiss errors. It blinks when idle and swims while
 playing; pausing returns it to idle, and muting closes its eyes.
 
 While the monitor rebuilds, the status row shows a spinner and
-`proxies 2/5 · 43%`; the monitor keeps the previous frame until the new proxy
-is ready.
+`proxies 2/5 · 43%`. Only a window around the playhead is warmed (6 s behind,
+30 s ahead), and the window containing the playhead is cut into 1 s chunks, so
+the first picture lands before the rest of the sequence renders. Playback
+extends that window when it reaches the edge; seeking uses the cached windows
+immediately.
 
 ### Undo history log
 
@@ -556,10 +559,11 @@ Effects are rendered at export; the monitor plays a cached proxy for clips
 with effects, speed changes, transitions, or a picture size that differs from
 the sequence. Every unmuted audio-bearing track also gets a cached peak
 waveform row directly beneath it (the active track is brighter).
-When the EDL has gaps or proxy entries, the preview also
-renders one continuous audio master; mpv plays that as an external audio
-track, so an EDL source switch does not restart the audio chain and stall the
-picture.
+When the EDL has gaps or proxy entries, the full preview renders one
+continuous audio master; mpv plays that as an external audio track, so an EDL
+source switch does not restart the audio chain and stall the picture. The
+monitor's scoped build skips that whole-timeline render on long shows and
+plays each EDL segment's own audio instead.
 
 ### Import, detect, and export
 

@@ -296,6 +296,7 @@ pub fn composite_segments_with(
         project_path,
         &units,
         Seconds::from_integer(0),
+        None,
         false,
         progress,
         &mut |_, _| {},

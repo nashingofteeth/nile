@@ -63,18 +63,25 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   each window is an ordinary cache entry with its own hash. A window never
   cuts a transition: a boundary inside `[ts, te)` moves to `te` (a longer
   window, because a partial crossfade isn't expressible).
-- **Playhead first.** The TUI passes its playhead; the plan renders the window
-  containing it first, then the nearest remaining windows by distance from the
-  focus (backward as well as forward). After each window the worker sends a
-  *ready* EDL: finished windows are entries, pending ones are black gaps, and
-  it carries the single continuous audio master computed up front. The TUI
-  loads that EDL only when the playhead is inside the window that just
-  finished (paused is not a bypass: reloading every window would restart the
-  file), and the full build on `Done`; a window elsewhere never interrupts
-  playback. Bare `nile edl` (the composite the monitor plays) renders the same
-  windows synchronously, so the two name the same files; `nile edl --track N`
-  stays the unwindowed per-track debugging view, and a clip of 6 s or less is
-  unchanged.
+- **Playhead first, and only around the playhead.** The TUI passes its
+  playhead and a warm scope (`PREVIEW_BEHIND` 6 s, `PREVIEW_AHEAD` 30 s). The
+  plan splits the six-second chunk containing the playhead into **one-second**
+  chunks so the first picture lands sooner, renders that window first, then
+  the nearest remaining scoped windows. A full `nile edl` still renders every
+  window synchronously and names the same files; `nile edl --track N` stays
+  the unwindowed per-track view.
+- **Playback extends the scope on demand.** After each window the worker sends
+  a *ready* EDL (finished windows are entries, pending ones are black gaps).
+  The TUI loads it only when the playhead is inside the finished window; a
+  window elsewhere never interrupts playback. When the playhead crosses
+  `PREVIEW_REBUILD_MARGIN` (8 s) before the warmed edge, the event loop starts
+  a new focused build; the old EDL keeps playing until the new playhead window
+  is ready. A build that needed no proxy clears the scope, so raw playback is
+  never reloaded for no reason.
+- **Scoped builds skip the whole-timeline audio master.** On a long show the
+  master render can dominate startup; a scoped build plays each EDL segment's
+  own audio instead (seam hiccups remain, see below). The full build still
+  computes the continuous master.
 - A composite span is widened to contain a transition whole and the slice
   keeps it whole — a partial crossfade isn't expressible in one `edl://`
   entry. A window that is itself a slice of a transition (another track cut

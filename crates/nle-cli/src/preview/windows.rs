@@ -106,6 +106,18 @@ impl Unit<'_> {
 /// Build the windowed plan in **timeline order**. Every unit's range is
 /// disjoint and contiguous, so the units sum to the timeline exactly.
 pub(super) fn plan(project: &Project, window: Seconds) -> Result<Vec<Unit<'_>>, PreviewError> {
+    plan_focus(project, window, None, window)
+}
+
+/// [`plan`] with a shorter window around `focus`: the unit containing the
+/// playhead is cut into `focus_window` chunks so the first picture lands
+/// sooner, while the rest of the timeline keeps the larger window.
+pub(super) fn plan_focus(
+    project: &Project,
+    window: Seconds,
+    focus: Option<Seconds>,
+    focus_window: Seconds,
+) -> Result<Vec<Unit<'_>>, PreviewError> {
     assert!(
         window > Seconds::from_integer(0),
         "a proxy window must be positive"
@@ -131,7 +143,7 @@ pub(super) fn plan(project: &Project, window: Seconds) -> Result<Vec<Unit<'_>>, 
                     }
                     // Only spans render other tracks, so their transitions are
                     // the only ones a segment window must avoid cutting.
-                    _ => split(w.start, w.end, window, &[]),
+                    _ => split_for(w.start, w.end, window, focus, focus_window, &[]),
                 };
                 for (start, end) in bounds {
                     let kind = match &w.kind {
@@ -169,7 +181,7 @@ pub(super) fn plan(project: &Project, window: Seconds) -> Result<Vec<Unit<'_>>, 
                 // The span renderer widens each window to contain a whole
                 // transition; `split` snaps a boundary that would land inside
                 // one to its end.
-                for (a, b) in split(start, end, window, &transitions) {
+                for (a, b) in split_for(start, end, window, focus, focus_window, &transitions) {
                     units.push(Unit {
                         start: a,
                         end: b,
@@ -200,6 +212,29 @@ pub(super) fn raw_unit<'a>(w: Window<'a>) -> Unit<'a> {
             }
         },
     }
+}
+
+fn split_for(
+    start: Seconds,
+    end: Seconds,
+    window: Seconds,
+    focus: Option<Seconds>,
+    focus_window: Seconds,
+    transitions: &[(Seconds, Seconds)],
+) -> Vec<(Seconds, Seconds)> {
+    let base = split(start, end, window, transitions);
+    let Some(focus) = focus.filter(|focus| *focus >= start && *focus < end) else {
+        return base;
+    };
+    let mut out = Vec::new();
+    for (a, b) in base {
+        if a <= focus && focus < b {
+            out.extend(split(a, b, focus_window.min(window), transitions));
+        } else {
+            out.push((a, b));
+        }
+    }
+    out
 }
 
 /// Cut `[start, end)` into chunks of at most `window`, moving a boundary that
@@ -257,16 +292,22 @@ fn distance(unit: &Unit<'_>, focus: Seconds) -> Seconds {
 ///
 /// `with_audio` is false for `nile edl` (it only prints the video EDL) and
 /// true for the monitor, which needs the continuous audio master.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     project: &Project,
     project_path: &Path,
     units: &[Unit<'_>],
     focus: Seconds,
+    scope: Option<(Seconds, Seconds)>,
     with_audio: bool,
     progress: ProgressFn<'_>,
     ready: ReadyFn<'_>,
 ) -> Result<(Vec<Segment>, Option<PathBuf>), PreviewError> {
-    let total = units.iter().filter(|u| u.needs_render()).count();
+    let order: Vec<usize> = render_order(units, focus)
+        .into_iter()
+        .filter(|&i| scope.is_none_or(|(start, end)| units[i].end > start && units[i].start < end))
+        .collect();
+    let total = order.len();
     // Announce the plan before the first render, so a fully cached build still
     // shows "0/2" instead of "building…" until it finishes.
     progress(0, total, 0.0);
@@ -287,7 +328,7 @@ pub(super) fn run(
 
     // `None` means "not rendered yet"; raw/gap units never need a render.
     let mut rendered: Vec<Option<Segment>> = vec![None; units.len()];
-    for (done, i) in render_order(units, focus).into_iter().enumerate() {
+    for (done, i) in order.into_iter().enumerate() {
         let mut report = |f: f64| progress(done, total, f);
         rendered[i] = Some(render_unit(project, project_path, &units[i], &mut report)?);
         let segs = assemble(project, units, &rendered)?;

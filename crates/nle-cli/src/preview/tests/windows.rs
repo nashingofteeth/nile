@@ -6,7 +6,7 @@
 use super::*;
 
 use crate::preview::composite::{Window, WindowKind};
-use crate::preview::windows::{UnitKind, plan, raw_unit, render_order};
+use crate::preview::windows::{UnitKind, plan, plan_focus, raw_unit, render_order};
 
 use nle_core::VideoSettings;
 use nle_core::media::{RawProbe, RawStream};
@@ -299,6 +299,7 @@ fn the_focus_window_is_ready_before_the_rest() {
         &project_path,
         Seconds::new(3, 2),
         secs(1),
+        None,
         &mut |_, _, _| {},
         &mut ready,
     )
@@ -384,6 +385,7 @@ fn a_transition_slice_seeks_into_the_whole_proxy() {
         &project_path,
         secs(0),
         secs(6),
+        None,
         &mut |_, _, _| {},
         &mut |_, _| {},
     )
@@ -421,4 +423,26 @@ fn a_mix_window_outside_a_span_is_a_planning_bug() {
         kind: WindowKind::Mix,
     };
     let _ = raw_unit(window);
+}
+
+// The unit containing the focus is cut into one-second chunks so the first
+// playable window lands sooner; the rest keep the six-second window.
+#[test]
+fn the_focus_unit_is_cut_into_short_chunks() {
+    let mut p = video_project();
+    p.timeline.tracks[0].segments = vec![effect_clip(1, 1, secs(0), secs(12))];
+    let units = plan_focus(&p, secs(6), Some(secs(7)), secs(1)).expect("plan");
+    let ranges: Vec<(Seconds, Seconds)> = units.iter().map(|u| (u.start, u.end)).collect();
+    assert_eq!(
+        ranges,
+        vec![
+            (secs(0), secs(6)),
+            (secs(6), secs(7)),
+            (secs(7), secs(8)),
+            (secs(8), secs(9)),
+            (secs(9), secs(10)),
+            (secs(10), secs(11)),
+            (secs(11), secs(12)),
+        ]
+    );
 }
