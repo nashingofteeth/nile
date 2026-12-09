@@ -160,11 +160,19 @@ fn main() -> Result<()> {
         #[cfg(feature = "tui")]
         Cmd::Edit {
             monitor_pane,
+            no_stream,
             dump,
             dump_size,
             dump_keys,
         } => {
-            return cmd_edit(&project, *dump, dump_size, dump_keys, *monitor_pane);
+            return cmd_edit(
+                &project,
+                *dump,
+                dump_size,
+                dump_keys,
+                *monitor_pane,
+                *no_stream,
+            );
         }
         Cmd::Edl { track, sequence } => return cmd_edl(&project, *track, *sequence),
         Cmd::Serve { stdio } => return serve::cmd_serve(&project, *stdio),

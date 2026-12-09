@@ -8,6 +8,7 @@ pub(crate) fn cmd_edit(
     dump_size: &str,
     dump_keys: &str,
     monitor_pane: bool,
+    no_stream: bool,
 ) -> Result<()> {
     // `--dump`: render once and print the state + grid, no monitor needed —
     // the diagnostic path (a rendering or placement question needs no mpv).
@@ -69,6 +70,6 @@ pub(crate) fn cmd_edit(
     // The TUI builds the monitor's EDL off-thread (proxy renders can be
     // seconds), so it appears immediately with progress instead of hanging
     // here before the terminal is initialized.
-    tui::run(session, player, lock)?;
+    tui::run(session, player, lock, !no_stream)?;
     Ok(())
 }

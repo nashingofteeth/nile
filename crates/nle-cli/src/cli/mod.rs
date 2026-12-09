@@ -712,6 +712,9 @@ pub(crate) enum Cmd {
         /// Open the mpv monitor in a Rex pane above the TUI (macOS + Rex)
         #[arg(long)]
         monitor_pane: bool,
+        /// Disable the loopback MPEG-TS playback stream
+        #[arg(long)]
+        no_stream: bool,
         /// Render the TUI once, print the state and grid, and exit (diagnostics)
         #[arg(long)]
         dump: bool,

@@ -17,7 +17,8 @@ use super::actions::clip_under;
 use super::import_picker;
 use super::jobs::{
     ensure_preview_scope, poll_filmstrips, poll_import, poll_job, poll_jobs, poll_keyframes,
-    poll_preview, poll_thumbnails, poll_waveforms, start_filmstrips, start_import, start_preview,
+    poll_preview, poll_stream, poll_thumbnails, poll_waveforms, start_filmstrips, start_import,
+    start_preview,
 };
 use super::keys::handle_key;
 use super::motion::secs;
@@ -245,9 +246,11 @@ pub(crate) fn run<P: Mpv>(
     session: Session,
     player: P,
     _lock: Option<SessionLock>,
+    stream_enabled: bool,
 ) -> anyhow::Result<()> {
     let mut terminal = ratatui::init(); // raw mode + alternate screen + panic hook
     let mut app = App::with_session(session);
+    app.stream_enabled = stream_enabled;
     // Open where `nile seek` (or the last session) left the playhead.
     app.playhead = secs(&app.project.playhead);
     // Restore the session viewport and active track after the playhead: don't
@@ -307,6 +310,7 @@ pub(crate) fn run<P: Mpv>(
         poll_job(&mut app, &player);
         poll_import(&mut app, &player);
         poll_preview(&mut app, &player);
+        poll_stream(&mut app, &player);
         ensure_preview_scope(&mut app);
         poll_waveforms(&mut app);
         poll_keyframes(&mut app);

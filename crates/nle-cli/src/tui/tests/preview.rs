@@ -398,3 +398,16 @@ fn the_warmed_scope_rebuilds_before_its_edge() {
     assert!(scope_needs_rebuild(scope, 28.1), "the rebuild margin");
     assert!(scope_needs_rebuild(scope, 5.9), "behind the warm range");
 }
+
+#[test]
+fn play_streams_only_when_a_proxy_and_an_edl_exist() {
+    let mut app = App::new(asset_project(), temp_project_path("stream-ready"));
+    app.stream_enabled = true;
+    assert!(!app.needs_stream(), "no proxy render yet");
+    app.preview_had_render = true;
+    assert!(!app.needs_stream(), "no cached EDL to seek back to");
+    app.last_preview = Some(crate::preview::PreviewBuild::from("edl://"));
+    assert!(app.needs_stream());
+    app.stream_enabled = false;
+    assert!(!app.needs_stream(), "--no-stream wins");
+}

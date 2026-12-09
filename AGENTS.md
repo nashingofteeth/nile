@@ -35,8 +35,8 @@ see "Learning Rust along the way".
 | long audits, `/audit` | `docs/review-loop.md` |
 
 Low-dependency stance: **the runtime set is frozen** — no runtime dep without
-explicit justification (hand-rolled ~50 lines beats a tree), zero network
-code. **`tui` is a default Cargo feature**: keep
+explicit justification (hand-rolled ~50 lines beats a tree), no external
+network except the loopback preview stream. **`tui` is a default Cargo feature**: keep
 `cargo build/test --no-default-features` green. ffmpeg/ffprobe/mpv are the
 attack surface: no shell, `--` before positional paths, isolated mpv config
 and IPC socket; `Cargo.toml`/`Cargo.lock`/`.cargo/config.toml` own deps,

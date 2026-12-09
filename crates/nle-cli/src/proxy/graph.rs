@@ -43,7 +43,7 @@ pub fn composite_proxy_with(
 /// segment is cut *inside* — but a boundary from one track can fall inside
 /// another track's clip, so edge segments are trimmed to fit. Transitions are
 /// never cut: `composite_spans` widens a span to contain any it straddles.
-pub(super) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> Vec<Track> {
+pub(crate) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> Vec<Track> {
     let span = end - start;
     let mut sliced: Vec<Track> = project
         .timeline

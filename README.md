@@ -130,6 +130,15 @@ than a vim clone: motions and pending operators use vim vocabulary, while
 edits keep NLE mnemonics (`i`/`o` are trim in/out; `s` splits; `S` opens the
 sequence switcher).
 
+### Playback stream
+
+When a sequence needs proxy renders, pressing Play starts a 720p MPEG-TS
+stream over **loopback TCP** (`127.0.0.1`) at the playhead, so the monitor
+starts on the first encoded GOP instead of waiting for a proxy file. Audio is
+muxed into the stream. Pause or any seek cancels it and returns to the cached
+EDL at once, so seeking stays instant; `nile edit --no-stream` keeps the
+file-only path. This is the one local-only TCP path in nile.
+
 ### Monitor in a Rex pane
 
 `nile edit --monitor-pane` opens the mpv monitor in a Rex pane **above** the
