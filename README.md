@@ -453,6 +453,8 @@ nile sequence fit 2 contain               # stretch|contain|cover
 nile sequence audio-source 2 tracks       # mix (default) | tracks only
 nile sequence preset 2 preview            # its default export tier
 nile sequence use 2                       # edits, undo and export follow it
+nile sequence rename 2 "Vertical v2"      # display name; revision bump
+nile sequence rm 2                        # timeline + notes + undo; last is refused
 nile sequence audio --normalize           # -16 LUFS / -1.5 dBTP on the mix
 nile sequence audio --fade-in 0.5 --fade-out 1  # undoable programme fades
 nile show                                 # or --json (the persisted project)

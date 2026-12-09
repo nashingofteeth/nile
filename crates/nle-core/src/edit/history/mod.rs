@@ -621,6 +621,12 @@ impl Histories {
         self.stacks.insert(sequence, history);
     }
 
+    /// Drop a removed sequence's stack. A removed timeline has no undo steps,
+    /// so the next save writes a sidecar without it.
+    pub fn remove(&mut self, sequence: u32) {
+        self.stacks.remove(&sequence);
+    }
+
     /// Replace `sequence`'s stack with an empty one, keeping the session
     /// actor. Used by whole-sequence writes (regeneration) that are not
     /// undoable and must not leave entries recorded against the old timeline.

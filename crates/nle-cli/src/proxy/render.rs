@@ -10,30 +10,45 @@ use super::cache::{complete, tmp_file};
 use super::key::proxy_hash;
 use super::{ProxyError, proxy_cache_dir};
 
-/// The proxy's longest side. The monitor is a small window, so rendering the
-/// full sequence canvas (a 4K show) makes the first play wait minutes for
-/// pixels nobody sees. A proxy is only ever scaled *down* to this edge.
+/// The proxy's longest side for a long sequence. The monitor is a small
+/// window, so rendering the full sequence canvas (a 4K show) makes the first
+/// play wait minutes for pixels nobody sees. A proxy is only ever scaled
+/// *down* to this edge.
 const PROXY_MAX_EDGE: u32 = 1280;
 
-/// The size a proxy renders at: `canvas` scaled so its long edge is at most
-/// [`PROXY_MAX_EDGE`], both axes by the same factor, rounded to the nearest
-/// even pixel (H.264/yuv420p requires even dimensions).
+/// A sequence at most this long renders its proxy at the sequence canvas: a
+/// short clip's first render is cheap enough, and the monitor then never
+/// upscales a 1280 proxy during a slow move (the shimmer the fast lane is
+/// fixing).
+const PROXY_FULL_DURATION: f64 = 30.0;
+
+fn floor_even(n: u32) -> u32 {
+    (n.max(2)) & !1
+}
+
+fn round_even(n: f64) -> u32 {
+    (((n / 2.0).round() as u32).max(1)) * 2
+}
+
+/// The size a proxy renders at for a sequence of `duration` seconds.
 ///
-/// A canvas already within the cap is never upscaled; its odd axes are floored
-/// to even and a 1-px axis becomes 2 (H.264's minimum).
-pub(crate) fn proxy_canvas(canvas: (u32, u32)) -> (u32, u32) {
+/// A short sequence keeps its full canvas (even axes; never upscaled). A long
+/// sequence caps its long edge at [`PROXY_MAX_EDGE`], both axes by the same
+/// factor, rounded to the nearest even pixel (H.264/yuv420p requires even
+/// dimensions). A canvas already within the cap is never upscaled; a 1-px
+/// axis becomes 2 (H.264's minimum).
+///
+/// Pass the whole sequence's duration, not a render window's: a 4K show cut
+/// into 6 s preview windows must still cap at [`PROXY_MAX_EDGE`].
+pub(crate) fn proxy_canvas(canvas: (u32, u32), duration: f64) -> (u32, u32) {
     let (w, h) = canvas;
     let long = w.max(h);
-    if long <= PROXY_MAX_EDGE {
-        // No scale: floored even keeps the no-upscale rule (1 → 2 is the
-        // encoder's floor, not a resize).
-        let floor_even = |n: u32| (n.max(2)) & !1;
+    if duration <= PROXY_FULL_DURATION || long <= PROXY_MAX_EDGE {
         return (floor_even(w), floor_even(h));
     }
     let factor = PROXY_MAX_EDGE as f64 / long as f64;
     // Round to the *nearest* even pixel, not down to the previous one: 720 px
     // scaled by 1280/1281 is 719.44, and flooring would lose 2 px of height.
-    let round_even = |n: f64| (((n / 2.0).round() as u32).max(1)) * 2;
     (round_even(w as f64 * factor), round_even(h as f64 * factor))
 }
 
@@ -45,6 +60,7 @@ pub(super) fn render_cached(
     project: &Project,
     hash: u64,
     duration: f64,
+    size: (u32, u32),
     progress: &mut dyn FnMut(f64),
     project_path: &Path,
 ) -> Result<PathBuf, ProxyError> {
@@ -54,13 +70,12 @@ pub(super) fn render_cached(
     if complete(&path) {
         return Ok(path);
     }
-    // The proxy is capped to the monitor's useful resolution; the hash still
-    // keys the sequence canvas, so the cap is derived deterministically below.
+    // The caller chose this size from the canvas and duration, and hashed it.
     let mut p = project.clone();
-    if let Some(video) = &project.video {
-        let (width, height) = proxy_canvas((video.width, video.height));
-        p.video = Some(VideoSettings { width, height });
-    }
+    p.video = Some(VideoSettings {
+        width: size.0,
+        height: size.1,
+    });
     let tmp = dir.join(tmp_file(&format!("{hash:x}")));
     let mut spec = ExportSpec {
         output: tmp.clone(),
@@ -125,8 +140,9 @@ pub fn proxy_for_with(
     if project.fps.is_none() {
         return Err(ProxyError::NoSettings);
     }
-    let hash = proxy_hash(project, seg, w, h);
     let duration = secs_f64(&seg.duration());
+    let (pw, ph) = proxy_canvas((w, h), secs_f64(&project.timeline.end()));
+    let hash = proxy_hash(project, seg, pw, ph);
 
     let mut p = project.clone();
     p.timeline.tracks = vec![Track {
@@ -134,5 +150,5 @@ pub fn proxy_for_with(
         muted: false,
         segments: vec![seg.clone()],
     }];
-    render_cached(&p, hash, duration, progress, project_path)
+    render_cached(&p, hash, duration, (pw, ph), progress, project_path)
 }

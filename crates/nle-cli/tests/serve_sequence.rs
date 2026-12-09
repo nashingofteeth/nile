@@ -855,3 +855,35 @@ fn sequence_audio_source_round_trips_through_the_server() {
     );
     assert_eq!(stale["error"]["code"], -32001);
 }
+
+#[test]
+fn sequence_rename_and_remove_round_trip() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    sandbox.ok(&[
+        "sequence",
+        "add",
+        "Placeholder",
+        "--width",
+        "320",
+        "--height",
+        "240",
+    ]);
+    let renamed = sandbox.ok(&["sequence", "rename", "2", "Vertical"]);
+    assert!(renamed.contains("Vertical"), "{renamed}");
+    let listed = sandbox.ok(&["sequence", "ls"]);
+    assert!(listed.contains("Vertical"), "{listed}");
+
+    let removed = sandbox.ok(&["sequence", "rm", "2"]);
+    assert!(removed.contains("removed"), "{removed}");
+    let listed = sandbox.ok(&["sequence", "ls"]);
+    assert!(!listed.contains("Vertical"), "{listed}");
+
+    // The last sequence has nowhere to fall back to.
+    let out = sandbox.run(&["sequence", "rm", "1"]);
+    assert!(
+        !out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

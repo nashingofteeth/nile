@@ -399,10 +399,10 @@ below.)
   plays the proxy; the hash covers the segment + geometry + frame rate +
   each asset's path **and mtime**. The render puts the segment on its own
   track and reuses the export graph compiler, so there's no second
-  filter-graph to drift. A proxy is capped at a **1280-px long edge** (the
-  monitor upscales; exports and checks never read proxies), prefers the
-  platform hardware encoder with one CPU `ultrafast` retry, and
-  `RENDER_VERSION` 10 abandons older full-res entries. A long proxy-needed
+  filter-graph to drift. A proxy is capped at a **1280-px long edge** for a
+  long sequence (a short one keeps its canvas so a slow move never shimmers),
+  prefers the platform hardware encoder with one CPU `ultrafast` retry, and
+  `RENDER_VERSION` 11 abandons older full-res entries. A long proxy-needed
   segment or composite span renders in **6 s windows**, playhead first, and
   the monitor loads a ready EDL (ready windows + black gaps) after each
   window, so playback starts after the first window instead of the whole
@@ -729,7 +729,8 @@ shared by the TUI and agents — with no clipgen code present.
   same authored frame lattice. The keyed pass graph
   scales/pads its crop window directly onto the output through the sequence
   fit (`contain`/`cover`), so a portrait window fills the deliverable instead
-  of being centre-cropped out of a source canvas; `RENDER_VERSION` 9 abandons
+  of being centre-cropped out of a source canvas; keyed crops now supersample
+  the source at 2× and downscale with lanczos, so `RENDER_VERSION` 11 abandons
   older proxies. **Audio post** is
   per-sequence
   `AudioSettings` (project v18, history v24): `nile sequence audio --normalize/--fade-in/--fade-out`,

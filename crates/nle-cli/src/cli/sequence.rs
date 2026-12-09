@@ -84,6 +84,18 @@ pub(crate) enum SequenceCmd {
         #[arg(long)]
         force: bool,
     },
+    /// Rename a sequence
+    Rename {
+        /// Sequence id (from `nile sequence ls`)
+        id: u32,
+        /// New display name
+        name: String,
+    },
+    /// Remove a sequence, its annotations and its undo stack
+    Rm {
+        /// Sequence id (from `nile sequence ls`); the last sequence is refused
+        id: u32,
+    },
     /// Make a sequence active (edits and undo follow it)
     Use {
         /// Sequence id (from `nile sequence ls`)

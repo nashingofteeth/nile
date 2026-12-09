@@ -160,6 +160,23 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             say!("✓ {desc}");
             Ok(())
         }
+        SequenceCmd::Rename { id, name } => {
+            let mut doc = Document::new(Project::load(project_path)?);
+            let desc = doc.rename_sequence(*id, name.clone())?;
+            doc.save(project_path)?;
+            say!("✓ {desc}");
+            Ok(())
+        }
+        SequenceCmd::Rm { id } => {
+            let project = Project::load(project_path)?;
+            let histories = edit::Histories::load_project(project_path).unwrap_or_default();
+            let mut doc = Document::with_histories(project, histories);
+            let desc = doc.remove_sequence(*id)?;
+            doc.save(project_path)?;
+            doc.save_history(&edit::Histories::sidecar_path(project_path))?;
+            say!("✓ {desc}");
+            Ok(())
+        }
         SequenceCmd::Use { id } => {
             let mut project = Project::load(project_path)?;
             project.select_sequence(*id)?;

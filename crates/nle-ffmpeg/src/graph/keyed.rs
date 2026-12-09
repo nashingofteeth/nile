@@ -13,7 +13,7 @@ use nle_core::project::Fit;
 use nle_core::timeline::{Clip, Ease, Effect, crop_passes, window_size_pixels};
 
 use super::CompileError;
-use super::filter::{fit_chain, video_setpts};
+use super::filter::{fit_chain_flags, video_setpts};
 
 pub(super) fn keyed_crop(clip: &Clip) -> Option<&Effect> {
     clip.effects.iter().find(|effect| {
@@ -245,8 +245,13 @@ pub(super) fn keyed_crop_video(
         return Err(CompileError::KeyedCropEffects);
     }
     let base = format!("{label}_b");
+    // Render the source at 2x canvas and crop there: the crop x/y has half a
+    // source pixel of resolution, so a slow push-in no longer steps between
+    // integer source pixels. The window is then downscaled with lanczos.
+    let (cw, ch) = (canvas.0.saturating_mul(2), canvas.1.saturating_mul(2));
     let mut graph = format!(
-        "[{input}:v]trim=start={src_start}:duration={src_dur},{},format=yuva420p[{base}];\n",
+        "[{input}:v]trim=start={src_start}:duration={src_dur},{},\
+         format=yuva420p,scale={cw}:{ch}[{base}];\n",
         video_setpts(speed)
     );
     let n = passes.len();
@@ -268,20 +273,21 @@ pub(super) fn keyed_crop_video(
         // as the un-cut clip.
         let offset = (pass.render_start + pass.origin - pass.start).max(Seconds::from_integer(0));
         let (pw, ph) = window_size_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
+        let (pw, ph) = (pw.saturating_mul(2), ph.saturating_mul(2));
         // Keep the moving x/y in fractional pixels: rounding the pass endpoint
         // to an even pixel would change the ramp slope, and a truncated split
         // pass would then differ from the whole one by ±1 px between frames.
         // The expression spans the authored `start..end` even when the pass
         // stops rendering at `render_end` (a cut keeps its key list), so the
         // left half of a split uses the same slope as the un-cut clip.
-        let px0 = canvas.0 as f64 * pass.x0 / 100.0;
-        let py0 = canvas.1 as f64 * pass.y0 / 100.0;
-        let px1 = canvas.0 as f64 * pass.x1 / 100.0;
-        let py1 = canvas.1 as f64 * pass.y1 / 100.0;
+        let px0 = cw as f64 * pass.x0 / 100.0;
+        let py0 = ch as f64 * pass.y0 / 100.0;
+        let px1 = cw as f64 * pass.x1 / 100.0;
+        let py1 = ch as f64 * pass.y1 / 100.0;
         // The pass's own size fixes the travel; a shrinking next key must not
         // push the visible window off the canvas between here and there.
-        let cap_x = (canvas.0 as f64 * (100.0 - pass.w) / 100.0).max(0.0);
-        let cap_y = (canvas.1 as f64 * (100.0 - pass.h) / 100.0).max(0.0);
+        let cap_x = (cw as f64 * (100.0 - pass.w) / 100.0).max(0.0);
+        let cap_y = (ch as f64 * (100.0 - pass.h) / 100.0).max(0.0);
         let xexpr = move_expr(px0, px1, span, offset, fps, cap_x, "n", pass.ease);
         let yexpr = move_expr(py0, py1, span, offset, fps, cap_y, "n", pass.ease);
         let q = if n == 1 {
@@ -301,7 +307,7 @@ pub(super) fn keyed_crop_video(
              {},setsar=1,format={fmt}[{q}];\n",
             format_seconds(&pass.render_start),
             format_seconds(&pass.render_end),
-            fit_chain(out.0, out.1, fit, transparent)
+            fit_chain_flags(out.0, out.1, fit, transparent, Some("lanczos"))
         ));
         q_labels.push(format!("[{q}]"));
     }
