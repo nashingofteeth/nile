@@ -636,6 +636,11 @@ pub(crate) fn start_preview(app: &mut App) {
     if !app.preview_enabled {
         return;
     }
+    // An edit/load invalidates the stream's content; let the new preview
+    // replace it. The TCP ffmpeg dies when the job is dropped.
+    if app.stream.take().is_some() {
+        app.stream_offset = None;
+    }
     start_waveforms(app);
     if app.preview.is_some() {
         app.preview_dirty = true;
@@ -701,6 +706,12 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
                 app.preview_progress = Some(PreviewProgress { done, total, frac });
             }
             Ok(PreviewMsg::Ready { build, range }) => {
+                app.last_preview = Some(build.clone());
+                // While a playback stream owns the monitor, keep the new EDL
+                // ready for the next seek/pause but do not replace the stream.
+                if app.stream.is_some() {
+                    continue;
+                }
                 // A newer edit queued a rebuild, or the pool/extend preview
                 // owns the monitor: this partial EDL is already stale.
                 if app.preview_dirty || is_pool(app) || extend_state(app).is_some() {
@@ -750,6 +761,10 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
                     // (`exit_extend` reloads when extend leaves).
                     match result {
                         Ok(build) => {
+                            app.last_preview = Some(build.clone());
+                            if app.stream.is_some() {
+                                return;
+                            }
                             // Keep ignoring the pooled clock until the EDL's
                             // own file reports the landing (see `sync`).
                             if app.pool_on_monitor {

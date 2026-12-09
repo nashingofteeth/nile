@@ -250,6 +250,14 @@ pub struct App {
     /// Whether the current preview had any proxy render; a clean build clears
     /// the scope so playback never reloads the EDL for no reason.
     preview_had_render: bool,
+    /// Play starts a loopback MPEG-TS stream instead of waiting for a proxy.
+    pub(crate) stream_enabled: bool,
+    /// The live playback stream, if any. Dropping it cancels ffmpeg.
+    pub(crate) stream: Option<crate::preview::StreamJob>,
+    /// mpv's stream position 0 maps to this timeline time.
+    stream_offset: Option<f64>,
+    /// The last ready EDL, restored on pause/seek while streaming.
+    pub(crate) last_preview: Option<crate::preview::PreviewBuild>,
     /// The status-bar crocodile's current reaction (or idle/blink).
     pub(crate) croc: CrocState,
     /// Session files as we last read/wrote them (see [`Seen`]).
@@ -323,6 +331,10 @@ impl App {
             preview_progress: None,
             preview_scope: None,
             preview_had_render: false,
+            stream_enabled: false,
+            stream: None,
+            stream_offset: None,
+            last_preview: None,
             croc: CrocState::new(),
             seen: Seen::default(),
             reload_pending: false,
@@ -435,6 +447,52 @@ impl App {
         self.foreign_file().is_some()
     }
 
+    /// Whether Play should stream: only when the timeline actually needs a
+    /// proxy render and a ready EDL exists to fall back to on seek/pause.
+    pub(crate) fn needs_stream(&self) -> bool {
+        self.stream_enabled
+            && self.preview_had_render
+            && self.last_preview.is_some()
+            && self.stream.is_none()
+    }
+
+    pub(crate) fn streaming(&self) -> bool {
+        self.stream.is_some()
+    }
+
+    /// Start a loopback MPEG-TS stream at the playhead. mpv sees stream time
+    /// 0; `sync` adds `stream_offset` back to timeline coordinates.
+    pub(crate) fn start_stream(&mut self, player: &dyn Mpv) {
+        if self.stream.is_some() {
+            return;
+        }
+        let at = nle_core::Seconds::new((self.playhead * 1e6).round() as i64, 1_000_000);
+        match crate::preview::stream::start(&self.project, at) {
+            Ok(job) => {
+                self.stream = Some(job);
+                self.stream_offset = Some(self.playhead);
+                if let Some(job) = &self.stream {
+                    player.load(&job.url, None);
+                }
+                player.set_pause(false);
+            }
+            Err(e) => self.fail(&format!("preview stream: {e}")),
+        }
+    }
+
+    /// Cancel the stream and restore the cached EDL at `target`. `resume`
+    /// keeps a seek during playback playing; a pause passes false.
+    pub(crate) fn stop_stream(&mut self, player: &dyn Mpv, target: f64, resume: bool) {
+        if self.stream.take().is_none() {
+            return;
+        }
+        self.stream_offset = None;
+        if let Some(build) = &self.last_preview {
+            player.load_with_audio(&build.url, Some(target), build.audio.as_deref());
+            player.set_pause(!resume);
+        }
+    }
+
     pub fn sync(&mut self, st: &PlaybackState) {
         let before = self.playhead;
         // Authority split: while PLAYING, mpv's streamed position drives
@@ -483,7 +541,7 @@ impl App {
                 // landed yet and mpv is still reporting the pooled file.
                 let t = match &self.mode {
                     Mode::Extend(st) => t + st.preview_off,
-                    _ => t,
+                    _ => t + self.stream_offset.unwrap_or(0.0),
                 };
                 let snapped = snap_to_frame(t, self.project.fps.as_ref());
                 self.playhead = match &self.mode {
@@ -723,6 +781,11 @@ impl App {
 
     fn seek_rel(&mut self, player: &dyn Mpv, delta: f64) {
         if self.guard_loaded() {
+            if self.stream.is_some() {
+                let target = (self.playhead + delta).clamp(0.0, self.last_frame());
+                self.seek_to(player, target);
+                return;
+            }
             player.seek_relative(delta);
             // Model-authoritative while paused: h/l moves the playhead by
             // the same arithmetic the display uses.
@@ -737,6 +800,12 @@ impl App {
             // A timeline of `dur` spans `[0, dur)`: clamp onto its last frame,
             // not the end boundary.
             let target = t.clamp(0.0, self.last_frame());
+            // A live stream is forward-only: a seek returns to the cached EDL
+            // first, then moves the playhead. Pause if it was paused.
+            if self.stream.is_some() {
+                let resume = !self.paused;
+                self.stop_stream(player, target, resume);
+            }
             // Model position is authoritative when paused: set it now.
             self.playhead = target;
             self.note_handoff_seek(target);

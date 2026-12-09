@@ -99,6 +99,23 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   keyed zoom size changes into one-frame passes, so an old entry must not be
   served.
 
+## Playback stream (loopback TCP)
+
+mpv cannot read a named pipe, so the Play path uses an MPEG-TS stream over
+`tcp://127.0.0.1:<ephemeral>` when a sequence needs proxy renders. It is the
+only network code in the tree, bound to loopback and started per Play; there is
+no external network.
+
+- `crates/nle-cli/src/preview/stream.rs` slices the project at the playhead, caps the canvas with
+  `proxy_canvas` (720p for a 16:9 show), muxes AAC audio, and runs the export
+  graph into `tcp://127.0.0.1:PORT?listen=1` at `ultrafast`.
+- nile picks an ephemeral port, starts ffmpeg on a worker, then hands mpv the
+  URL. Pause/seek cancel the stream and load the cached EDL at the target:
+  the stream is forward-only, so it must never own a seek.
+- `sync` adds the stream's offset back to timeline time; `--no-stream` disables
+  the path. A stream ends after 60 s; Play continues from the playhead with a
+  fresh stream, or restarts at 0 at the real end.
+
 ## Monitor pane (Rex)
 
 `nile edit --monitor-pane` puts mpv in a Rex pane (`--vo=kitty`) above the TUI.

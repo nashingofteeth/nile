@@ -19,6 +19,7 @@ use thiserror::Error;
 mod audio;
 mod black;
 mod composite;
+pub(crate) mod stream;
 mod windows;
 
 use audio::{edl_from_segments, ensure_audio_master};
@@ -26,6 +27,8 @@ use audio::{edl_from_segments, ensure_audio_master};
 pub use audio::prune_audio;
 pub use black::ensure_black_file;
 pub use composite::{ProgressFn, composite_segments};
+#[cfg(feature = "tui")]
+pub(crate) use stream::StreamJob;
 // The tests are the only in-crate caller of the window length; the TUI names
 // the production function instead. Docs quote it.
 #[allow(unused_imports)]
@@ -54,6 +57,8 @@ pub enum PreviewError {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Proxy(#[from] crate::proxy::ProxyError),
+    #[error("preview stream: {0}")]
+    Stream(String),
 }
 
 /// A monitor build: the video EDL plus an optional continuous audio master.

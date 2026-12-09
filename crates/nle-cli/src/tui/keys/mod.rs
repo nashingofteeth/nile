@@ -163,18 +163,34 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     match code {
         KeyCode::Char(' ') => {
             if app.guard_loaded() {
+                let at = app.playhead;
                 if app.eof {
-                    // At the end: play restarts from the beginning.
-                    player.seek_absolute(0.0);
-                    player.set_pause(false);
-                    app.croc.clear();
+                    if app.streaming() {
+                        // A stream ends after its look-ahead window; carry on
+                        // from the playhead, or restart at 0 at the real end.
+                        app.stop_stream(player, at, false);
+                        if at + 0.001 < app.total() {
+                            app.start_stream(player);
+                        } else {
+                            player.seek_absolute(0.0);
+                            player.set_pause(false);
+                        }
+                    } else {
+                        // At the end: play restarts from the beginning.
+                        player.seek_absolute(0.0);
+                        player.set_pause(false);
+                    }
+                } else if app.streaming() {
+                    // Pause: the cached EDL takes over at this position.
+                    app.stop_stream(player, at, false);
+                } else if app.paused && app.needs_stream() {
+                    app.start_stream(player);
                 } else {
                     player.toggle_pause();
-                    // Both directions return to the ambient state; pausing
-                    // must not blink. Muting still closes the eyes via the
-                    // action map.
-                    app.croc.clear();
                 }
+                // Both directions return to the ambient state; pausing must
+                // not blink. Muting still closes the eyes via the action map.
+                app.croc.clear();
             }
         }
         KeyCode::Char('h') => app.seek_rel(player, -(mult as f64)),
