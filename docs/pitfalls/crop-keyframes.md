@@ -79,5 +79,5 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   `n` is the project frame lattice; every pass uses the same expression and
   constant frame offset. Authored keys land on the action frame grid, so a cut does not add
   or drop a boundary frame. Proxy hashes serialize the clip, so origin and
-  key list are part of the cache key (`RENDER_VERSION` 8→9 moved for this
+  key list are part of the cache key (`RENDER_VERSION` 10→11 moved for this
   graph change).

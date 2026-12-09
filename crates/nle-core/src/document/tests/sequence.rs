@@ -392,3 +392,72 @@ fn setting_an_audio_source_bumps_once_and_a_same_value_pin_does_not() {
     };
     assert_eq!(spec["audio_source"], "tracks");
 }
+
+#[test]
+fn renaming_a_sequence_bumps_the_revision_but_not_manual_edits() {
+    let mut doc = document();
+    let id = second_sequence(&mut doc);
+    let revision = doc.revision();
+    let edits = doc.project.sequence(id).unwrap().manual_edits;
+    let desc = doc.rename_sequence(id, "Vertical").expect("rename");
+    assert!(desc.contains("Vertical"), "{desc}");
+    assert_eq!(doc.project.sequence(id).unwrap().name, "Vertical");
+    assert_eq!(doc.revision(), revision + 1);
+    assert_eq!(
+        doc.project.sequence(id).unwrap().manual_edits,
+        edits,
+        "a rename does not invalidate a derived timeline"
+    );
+    assert_eq!(doc.depth(), 0, "a rename is not undoable");
+    assert!(doc.rename_sequence(id, "  ").is_err(), "empty name refused");
+}
+
+#[test]
+fn removing_a_sequence_drops_its_annotations_and_history() {
+    let mut doc = document();
+    let second = second_sequence(&mut doc);
+    doc.project.annotations.push(crate::annotation::Annotation {
+        id: 1,
+        sequence: second,
+        kind: crate::annotation::AnnotationKind::Note {
+            text: "placeholder".into(),
+        },
+        anchor: crate::annotation::Anchor::Timeline {
+            start: crate::annotation::ClipPoint {
+                clip: 2,
+                source: Seconds::from_integer(0),
+            },
+            end: crate::annotation::ClipPoint {
+                clip: 2,
+                source: Seconds::from_integer(0),
+            },
+        },
+        provenance: crate::provenance::Provenance::now(&crate::provenance::Actor::Human),
+        status: crate::annotation::AnnotationStatus::Open,
+    });
+    let mut register = None;
+    doc.edit(&Action::Split { track: 0, at: 1.0 }, 0.0, &mut register)
+        .expect("split the second sequence");
+    assert!(doc.depth() > 0, "the second sequence has a stack");
+
+    let desc = doc.remove_sequence(second).expect("remove");
+    assert!(desc.contains("removed"), "{desc}");
+    assert_eq!(doc.project.sequences.len(), 1);
+    assert_eq!(doc.project.active_id(), 1, "the survivor becomes active");
+    assert!(doc.project.sequence(second).is_none());
+    assert!(
+        doc.project
+            .annotations
+            .iter()
+            .all(|annotation| annotation.sequence != second),
+        "the removed sequence's annotations are gone"
+    );
+    assert!(
+        doc.histories().get(second).is_none(),
+        "the removed sequence's stack is gone"
+    );
+    assert!(
+        doc.remove_sequence(1).is_err(),
+        "the last sequence is refused"
+    );
+}

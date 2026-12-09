@@ -17,9 +17,8 @@ fn clip() -> Segment {
     ))
 }
 
-/// The monitor is small, so a proxy caps its long edge at 1280 px — both axes
-/// by the same factor, rounded to an even pixel (H.264/yuv420p) and never
-/// upscaled.
+/// A long sequence caps its proxy's long edge at 1280 px — both axes by the
+/// same factor, rounded to an even pixel (H.264/yuv420p) and never upscaled.
 #[test]
 fn proxy_canvas_caps_the_long_edge_and_keeps_the_aspect() {
     for (canvas, want) in [
@@ -37,12 +36,12 @@ fn proxy_canvas_caps_the_long_edge_and_keeps_the_aspect() {
         ((1, 1), (2, 2)),
         ((1279, 719), (1278, 718)),
     ] {
-        assert_eq!(proxy_canvas(canvas), want, "{canvas:?}");
+        assert_eq!(proxy_canvas(canvas, 31.0), want, "{canvas:?}");
     }
     // Tiny or odd canvases still produce a legal H.264 size and never grow
     // past the cap.
     for canvas in [(3, 5), (641, 361), (1280, 720)] {
-        let (w, h) = proxy_canvas(canvas);
+        let (w, h) = proxy_canvas(canvas, 31.0);
         assert!(w % 2 == 0 && h % 2 == 0, "{canvas:?} -> {w}x{h} is even");
         assert!(w >= 2 && h >= 2, "{canvas:?} -> {w}x{h} is at least 2");
         assert!(
@@ -788,4 +787,19 @@ fn a_tracks_only_video_clip_with_audio_needs_a_proxy() {
         !needs_proxy(&p, &mic),
         "an audio track still plays directly"
     );
+}
+
+/// A short sequence keeps its full canvas, so the monitor never upscales a
+/// 1280 proxy during a slow move.
+#[test]
+fn a_short_proxy_keeps_the_canvas() {
+    for (canvas, want) in [
+        ((1920, 1080), (1920, 1080)),
+        ((3840, 2160), (3840, 2160)),
+        ((1080, 1920), (1080, 1920)),
+        ((1921, 1081), (1920, 1080)),
+        ((1, 1), (2, 2)),
+    ] {
+        assert_eq!(proxy_canvas(canvas, 10.0), want, "{canvas:?}");
+    }
 }

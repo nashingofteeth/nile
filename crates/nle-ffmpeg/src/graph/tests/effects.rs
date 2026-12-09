@@ -103,12 +103,12 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
     );
 }
 
-/// The keyed window's `crop=pw:ph` moved into `nle-core` so the CV checks can
-/// read the rendered size. Pin the emitted numbers literally: a rounding
-/// change would move the graph and the check together only if both still call
-/// the one helper, and this line proves the render itself did not shift.
+/// The keyed pass supersamples the source at 2x and crops there, so a slow
+/// move has half-source-pixel steps. Pin the emitted numbers literally: the
+/// CV still judges the source window, while the render doubles it and
+/// downscales with lanczos.
 #[test]
-fn the_keyed_window_pixels_stay_byte_identical() {
+fn the_keyed_window_is_supersampled_at_2x() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
     p.video = Some(VideoSettings {
@@ -139,12 +139,17 @@ fn the_keyed_window_pixels_stay_byte_identical() {
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
 
-    // 320×180: 50% is 160×90 (already even); x/y are 32/18 px. The crop
-    // expression is constant inside the one pass, so it is a stable literal.
+    // 320×180 at 2x: 50% is 320×180; x/y are 64/36 px. The crop expression
+    // is constant inside the one pass, so it is a stable literal.
     let graph = compile_export(&p).unwrap().graph;
+    assert!(graph.contains("scale=640:360"), "2x source: {graph}");
     assert!(
-        graph.contains("crop=160:90:round(32):round(18)"),
+        graph.contains("crop=320:180:round(64):round(36)"),
         "the keyed window's emitted pixels changed:\n{graph}"
+    );
+    assert!(
+        graph.contains("scale=320:180:flags=lanczos"),
+        "the 2x window downscales with lanczos:\n{graph}"
     );
 }
 
@@ -220,11 +225,11 @@ fn a_size_step_clamps_the_pass_to_its_own_travel() {
     // Pin the literal formatting, not a recomputation of `move_expr`: the
     // x raw ramp is rounded before the cap, and the cap itself is rounded.
     assert!(
-        graph.contains("min(round(((30-n)*0+n*288)/30)\\,round(160))"),
+        graph.contains("min(round(((30-n)*0+n*576)/30)\\,round(320))"),
         "x clamped expression:\n{graph}"
     );
     assert!(
-        graph.contains("min(round(((30-n)*0+n*108)/30)\\,round(0))"),
+        graph.contains("min(round(((30-n)*0+n*216)/30)\\,round(0))"),
         "y clamped expression:\n{graph}"
     );
 }
@@ -282,12 +287,13 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
     for pass in &passes {
         let dur = pass.end - pass.start;
         let (pw, ph) = window_size_pixels((320, 180), pass.x0, pass.y0, pass.w, pass.h);
-        let px0 = 320.0 * pass.x0 / 100.0;
-        let py0 = 180.0 * pass.y0 / 100.0;
-        let px1 = 320.0 * pass.x1 / 100.0;
-        let py1 = 180.0 * pass.y1 / 100.0;
-        let cap_x = (320.0 * (100.0 - pass.w) / 100.0).max(0.0);
-        let cap_y = (180.0 * (100.0 - pass.h) / 100.0).max(0.0);
+        let (pw, ph) = (pw * 2, ph * 2);
+        let px0 = 640.0 * pass.x0 / 100.0;
+        let py0 = 360.0 * pass.y0 / 100.0;
+        let px1 = 640.0 * pass.x1 / 100.0;
+        let py1 = 360.0 * pass.y1 / 100.0;
+        let cap_x = (640.0 * (100.0 - pass.w) / 100.0).max(0.0);
+        let cap_y = (360.0 * (100.0 - pass.h) / 100.0).max(0.0);
         let offset = (pass.render_start + pass.origin - pass.start).max(Seconds::from_integer(0));
         let fps = Seconds::from_integer(30);
         let xexpr = move_expr(px0, px1, dur, offset, fps, cap_x, "n", pass.ease);
@@ -365,23 +371,24 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
     );
     assert!(!graph.contains("trim=start=1:end=3"), "{graph}");
     let (pw, ph) = window_size_pixels((320, 180), 0.0, 0.0, 50.0, 50.0);
+    let (pw, ph) = (pw * 2, ph * 2);
     let xexpr = move_expr(
         0.0,
-        320.0,
+        640.0,
         Seconds::from_integer(2),
         Seconds::from_integer(0),
         Seconds::from_integer(30),
-        160.0,
+        320.0,
         "n",
         Ease::Linear,
     );
     let yexpr = move_expr(
         0.0,
-        72.0,
+        144.0,
         Seconds::from_integer(2),
         Seconds::from_integer(0),
         Seconds::from_integer(30),
-        90.0,
+        180.0,
         "n",
         Ease::Linear,
     );
@@ -527,7 +534,7 @@ fn a_keyed_crop_honours_the_sequence_fit() {
     p.fit = nle_core::Fit::Stretch;
     let stretch = compile_export(&p).unwrap().graph;
     assert!(
-        stretch.contains("scale=320:180,setsar=1,format=yuv420p"),
+        stretch.contains("scale=320:180:flags=lanczos,setsar=1,format=yuv420p"),
         "stretch scales the cropped window: {stretch}"
     );
     assert!(

@@ -265,6 +265,63 @@ impl Document {
         Ok(desc)
     }
 
+    /// Rename a sequence. A metadata write: revision bump, no `manual_edits`
+    /// (a rename does not invalidate a derived timeline) and no undo entry; a
+    /// same-name rename changes nothing.
+    pub fn rename_sequence(
+        &mut self,
+        id: u32,
+        name: impl Into<String>,
+    ) -> Result<String, ProjectError> {
+        let name = name.into();
+        if name.trim().is_empty() {
+            return Err(ProjectError::EmptySequenceName);
+        }
+        let current = self
+            .project
+            .sequence(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?
+            .name
+            .clone();
+        if current == name {
+            return Ok(format!("sequence #{id} is already named {name:?}"));
+        }
+        self.project
+            .sequence_mut(id)
+            .expect("just looked up the sequence")
+            .name = name.clone();
+        self.project.bump_revision();
+        Ok(format!(
+            "sequence #{id} renamed from {current:?} to {name:?}"
+        ))
+    }
+
+    /// Remove a sequence, its annotations and its undo stack. A whole-project
+    /// write: the last sequence is refused, the active id moves to the first
+    /// survivor, and the revision bumps. Not undoable.
+    pub fn remove_sequence(&mut self, id: u32) -> Result<String, ProjectError> {
+        let name = self
+            .project
+            .sequence(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?
+            .name
+            .clone();
+        if self.project.sequences.len() <= 1 {
+            return Err(ProjectError::NoSequences);
+        }
+        self.project.sequences.retain(|sequence| sequence.id != id);
+        self.project
+            .annotations
+            .retain(|annotation| annotation.sequence != id);
+        self.histories.remove(id);
+        if self.project.active_id() == id {
+            let next = self.project.sequences[0].id;
+            self.select_sequence(next)?;
+        }
+        self.project.bump_revision();
+        Ok(format!("sequence #{id} {name} removed"))
+    }
+
     /// Set a sequence's fit. A settings write like `set_export_preset`
     /// (revision bump, `manual_edits`, no undo entry); a no-op changes
     /// nothing.
