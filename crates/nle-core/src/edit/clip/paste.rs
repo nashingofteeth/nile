@@ -153,19 +153,28 @@ pub fn paste_on(
     // segment containing the paste's end, or the whole tail when the
     // paste runs off the track.
     let mut notes: Vec<String> = Vec::new();
-    let straddle = if target < track.end() {
-        Some((track.index_at(target).ok_or(EditError::NoSegment)?, target))
+    // A paste ending exactly on a boundary straddles nothing: the next
+    // segment survives whole (a blend must not become a gap). Only a target
+    // strictly inside a segment needs its tail re-created.
+    let (straddle, remove_upto) = if target < track.end() {
+        let ei = track.index_at(target).ok_or(EditError::NoSegment)?;
+        let off = checked_sub(&target, &track.start_of(ei))
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        if off > Seconds::from_integer(0) || matches!(track.segments[ei], Segment::Gap(_)) {
+            // A gap at the boundary is re-created so the payload's gap can
+            // coalesce with it; a clip or blend survives whole.
+            (Some((ei, off)), ei + 1)
+        } else {
+            (None, ei)
+        }
     } else {
-        None
+        (None, track.segments.len())
     };
-    let remove_upto = straddle
-        .map(|(ei, _)| ei + 1)
-        .unwrap_or(track.segments.len());
 
     // Wholly-covered segments between the paste and the end boundary go
     // (the straddled segment is re-created as the right piece, so it has
     // its own note instead).
-    let covered_upto = straddle.map(|(ei, _)| ei).unwrap_or(track.segments.len());
+    let covered_upto = straddle.map(|(ei, _)| ei).unwrap_or(remove_upto);
     for segment in track.segments.iter().take(covered_upto).skip(si + 1) {
         notes.push(format!("replaced {}", segment_note(segment)));
     }
@@ -173,9 +182,7 @@ pub fn paste_on(
     // What survives past the paste: the straddled segment's tail (none
     // when the paste ends exactly on a boundary).
     let right = match straddle {
-        Some((ei, at)) => {
-            let off = checked_sub(&at, &track.start_of(ei))
-                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        Some((ei, off)) => {
             let rem = checked_sub(&track.segments[ei].duration(), &off)
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             if rem > Seconds::from_integer(0) && at_least_a_frame(project, &rem).is_ok() {
