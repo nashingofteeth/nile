@@ -14,10 +14,9 @@ use thiserror::Error;
 
 use crate::project::{Fit, Project, VideoSettings};
 use crate::time::{
-    Seconds, checked_add, checked_mul, format_seconds, frame_to_seconds_nearest, rational_ser,
-    secs_f64,
+    Seconds, checked_add, format_seconds, frame_to_seconds_nearest, rational_ser, secs_f64,
 };
-use crate::timeline::{Segment, TransitionSource};
+use crate::timeline::{Segment, TransitionSource, checked_source_time};
 
 /// The report schema version, independent of `nile.json`/history versions.
 ///
@@ -228,7 +227,7 @@ impl RenderReport {
                 timeline,
                 clip: *clip,
                 asset: *asset,
-                source: checked_add(source_start, &checked_mul(&offset, speed)?)?,
+                source: checked_source_time(*source_start, *speed, offset)?,
             },
             FrameSource::Blend { id, .. } => FrameLocation::Blend { timeline, id: *id },
             FrameSource::Black => FrameLocation::Black { timeline },

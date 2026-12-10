@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Effect, Track};
-use crate::time::{Seconds, checked_div, checked_sub, rational_ser};
+use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub, rational_ser};
 
 /// One piece of media on a track. Its timeline position is derived from
 /// the segments before it — a clip only owns its source range.
@@ -85,7 +85,19 @@ impl Clip {
 /// the one definition of the timeline↔source boundary. A `Clip` calls this;
 /// so does a recorded `FrameSource`, which has no `Clip` to ask.
 pub fn source_time(asset_in: Seconds, speed: Seconds, timeline_offset: Seconds) -> Seconds {
-    asset_in + timeline_offset * speed
+    checked_source_time(asset_in, speed, timeline_offset)
+        .expect("source time needs a validated non-zero speed")
+}
+
+/// [`source_time`] with checked arithmetic: `None` when the source span or
+/// the offset scaled by `speed` is not representable. Readers of a hostile or
+/// not-yet-validated project (a report, an OTIO span) use this.
+pub fn checked_source_time(
+    asset_in: Seconds,
+    speed: Seconds,
+    timeline_offset: Seconds,
+) -> Option<Seconds> {
+    checked_add(&asset_in, &checked_mul(&timeline_offset, &speed)?)
 }
 
 /// The inverse of [`source_time`]: a source time's offset from the span start.
