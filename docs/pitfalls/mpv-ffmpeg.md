@@ -34,8 +34,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
     the export scales it, so the framing would jump at the seam), or a video
     clip whose embedded sound the sequence silences (`audio_source = tracks`,
     the silenced-embedded-audio rule in `proxy::needs_proxy`); hashed by
-    the segment + geometry + fps + fit + `audio_source` + the sequence's audio
-    post + the assets it reads;
+    the segment + geometry + fps + fit + `audio_source` + the assets it reads;
   - a *span* where another track is audible (`proxy::composite_proxy`): every
     unmuted track's slice of it, hashed the same way over the slices. A slice
     advances a keyed crop's origin but never rewrites or truncates its keys;
