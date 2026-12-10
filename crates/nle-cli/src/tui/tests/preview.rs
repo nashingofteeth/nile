@@ -421,7 +421,7 @@ fn a_still_is_wanted_only_for_an_uncovered_paused_playhead() {
     // A cold build (nothing rendered yet) shows a still once it has run past
     // the grace period, so the monitor is not black while the first window
     // renders; a build that just started gets a moment first.
-    app.preview_needs_proxy = false;
+    app.preview_needs_proxy = true;
     app.preview_ready.clear();
     app.still_tried = None;
     let (_tx, rx) = std::sync::mpsc::channel();
@@ -433,7 +433,11 @@ fn a_still_is_wanted_only_for_an_uncovered_paused_playhead() {
     assert_eq!(still_target(&app), Some(3.0), "cold build past the grace");
     let (_tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob::for_test(rx));
-    assert_eq!(still_target(&app), None, "a fresh build gets a moment");
+    assert_eq!(
+        still_target(&app),
+        None,
+        "a fresh build gets a moment even when the timeline needs a proxy"
+    );
 }
 
 /// A build that needed no proxy has already loaded the EDL; a late still must
