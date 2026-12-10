@@ -241,6 +241,15 @@ just no longer drags the audio clock with it.
   restores `fltp`/48 kHz/stereo) before any fade — NaN × 0 is still NaN. The
   export succeeds with silence instead of failing; no second decode pass. A
   fades-only chain is safe on silence and gets no guard.
+- **Previews never measure.** `run_export` measures the programme once for
+  the static gain, but only for a deliverable (`should_measure_normalize` is
+  `!spec.preview`). A proxy window, the Play stream and a still take the fast
+  dynamic path. The measurement decodes the whole programme and ignores the
+  cancel flag, so a preview that measured blocked its worker for minutes — and
+  `stop_stream` joins that worker on the UI thread, freezing the TUI
+  (craft-wrapped: `stop_stream -> join -> measure_normalize_gain`). The join
+  is only safe because every preview step now observes cancel.
+
 - **Chunks defer audio post to the final mux.** A chunk graph renders plain
   PCM with `sub.audio` cleared, and the chunk hash ignores the settings, so a
   loudness/fade change reuses the chunks. `concat` then decodes the joined PCM
