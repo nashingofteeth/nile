@@ -99,6 +99,17 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   entry. A window that is itself a slice of a transition (another track cut
   inside it) plays the whole-blend proxy seeked to the slice start, so two
   windows share one cached file.
+- **A preview seeks each input to its in-point.** `trim=start=<source>` drops
+  frames *after* decoding, so a window at 25 min into an 83 min source decoded
+  the whole file first: ~50 s per 6 s proxy (Kumquat: 778 s for 8 windows).
+  `ExportPlan.input_starts` carries the earliest source time per input, and a
+  preview (`spec.preview`, the still) passes `-ss <start>` before that `-i`
+  plus `-copyts`, so the graph's absolute `trim`/`atrim` starts still match.
+  The same window is now ~0.5 s with identical bytes (md5 checked). A
+  deliverable keeps the plain argv, so the classic path stays byte-identical.
+  `measure_normalize_gain` also decodes the whole programme, by design: an
+  integrated loudness cannot be measured from a slice.
+
 - The hash includes `RENDER_VERSION` (`proxy/mod.rs`): bump it when the *meaning*
   of a segment's JSON changes (a filter rewrite), or stale renders are served.
   The 6→7 bump is the keyed-crop frame-lattice rewrite: an origin-0 clip
