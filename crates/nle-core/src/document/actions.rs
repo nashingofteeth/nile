@@ -49,7 +49,9 @@ impl Document {
         self.histories.get_mut(active).drain_warnings()
     }
 
-    /// Apply a prepared batch (an extend commit builds one before committing).
+    /// Apply a raw batch. The caller owns the track-sync contract: a
+    /// length-changing edit on the base video track must go through
+    /// `Action::Extend` (`apply_synced`), not this raw entry.
     pub fn apply(&mut self, batch: Batch, playhead: i64) -> Result<(), EditError> {
         self.clear_warnings();
         let result = {
