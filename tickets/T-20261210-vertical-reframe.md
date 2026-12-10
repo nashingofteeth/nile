@@ -9,8 +9,8 @@ blocked-by:
 
 ## Context
 The crop is still full-height: a vertical source cannot reach a landscape
-target through the crop/scale path. `PLAN.md` lists this as not ported; the key
-model is `docs/pitfalls/crop-keyframes.md`.
+target through the crop/scale path. `PLAN.md` still records the crop as
+full-height; the key model is `docs/pitfalls/crop-keyframes.md`.
 
 ## Acceptance
 - [ ] A vertical source reframes to the sequence aspect through the existing

@@ -8,8 +8,8 @@ blocked-by:
 # Keep the real-media parity harnesses opt-in
 
 ## Context
-`PLAN.md` notes the real-media parity harnesses are opt-in. Make that a
-documented contract rather than an accident.
+The real-media parity harnesses are opt-in today. Make that a documented
+contract rather than an accident.
 
 ## Acceptance
 - [ ] The docs say which harnesses need real media and how to opt in.

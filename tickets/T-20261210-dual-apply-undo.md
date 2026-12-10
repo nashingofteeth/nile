@@ -9,7 +9,7 @@ blocked-by:
 
 ## Context
 Applying two aspects at once (crop plus scale) still records one undo step.
-`PLAN.md` asks for one undo per aspect; the effect model is
+A dual apply needs one undo per aspect; the effect model is
 `docs/pitfalls/crop-keyframes.md`.
 
 ## Acceptance

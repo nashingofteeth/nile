@@ -74,8 +74,8 @@ explainers and commit-adjacent notes:
 One slice, one branch; each step is the default, and skipping one needs the
 user to say so.
 
-1. **Plan first.** File or claim a `tickets/` item, settle scope, model/API,
-   tests, docs and open choices before editing; no second roadmap. In Plan mode, edit nothing.
+1. **Plan first.** File or claim a `tickets/` item (`tickets/README.md`; a
+   one-commit fix is exempt), settle scope, model/API, tests and docs before editing; no second roadmap. In Plan mode, edit nothing.
 2. **Branch from `main` in a worktree.** `feat/<slice>` or `fix/<slice>` under
    `.worktrees/`; never work or commit on `main`; parallel subagents get one
    worktree each (own target, `CHECK_SKIP_INSTALL=1 scripts/check.sh`), removed

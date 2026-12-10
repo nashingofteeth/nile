@@ -88,13 +88,15 @@ err() {
 check() {
   local fails=0 file base name line nr key val title kind status area branch
   local parent blocked in_done k_kind k_status k_area k_branch k_parent
-  local k_blocked total landed active hit ref rest tf ln
+  local k_blocked total done_count dropped active hit ref rest tf ln
   local list=$work/list ids=$work/ids refs=$work/refs reffiles=$work/reffiles
-  local active_file=$work/active
+  local active_file=$work/active done_file=$work/done dropped_file=$work/dropped
 
   : > "$ids"
   : > "$refs"
   : > "$active_file"
+  : > "$done_file"
+  : > "$dropped_file"
   ticket_files > "$list"
 
   [ -f tickets/_template.md ] \
@@ -195,9 +197,17 @@ check() {
     esac
 
     case $file in
+      tickets/done/*/*)
+        err "$file" 1 "must live directly under tickets/ or tickets/done/"
+        in_done=1 ;;
       tickets/done/*) in_done=1 ;;
+      tickets/*/*)
+        err "$file" 1 "must live directly under tickets/ or tickets/done/"
+        in_done=0 ;;
       tickets/*) in_done=0 ;;
-      *) err "$file" 1 "must live directly under tickets/ or tickets/done/"; in_done=0 ;;
+      *)
+        err "$file" 1 "must live directly under tickets/ or tickets/done/"
+        in_done=0 ;;
     esac
     case $status in
       done | dropped)
@@ -227,6 +237,10 @@ check() {
     if [ "$status" = active ]; then
       printf '%s\n' "$file" >> "$active_file"
     fi
+    case $status in
+      done) printf '%s\n' "$file" >> "$done_file" ;;
+      dropped) printf '%s\n' "$file" >> "$dropped_file" ;;
+    esac
   done < "$list"
 
   # Pass 3: parent/blocked-by ids resolve, and no self-reference.
@@ -269,16 +283,16 @@ check() {
   )
 
   total=$(wc -l < "$list" | tr -d ' ')
-  landed=$(grep -c '^tickets/done/' "$list" 2>/dev/null || true)
-  landed=${landed:-0}
   active=$(wc -l < "$active_file" | tr -d ' ')
+  done_count=$(wc -l < "$done_file" | tr -d ' ')
+  dropped=$(wc -l < "$dropped_file" | tr -d ' ')
 
   if [ "$fails" -ne 0 ]; then
     printf 'tickets: %d error(s)\n' "$fails" >&2
     return 1
   fi
-  printf 'tickets: %d open, %d active, %d landed\n' \
-    "$((total - landed))" "$active" "$landed"
+  printf 'tickets: %d open, %d active, %d done, %d dropped\n' \
+    "$((total - done_count - dropped))" "$active" "$done_count" "$dropped"
 }
 
 list() {
@@ -335,7 +349,7 @@ new() {
 }
 
 self_test() {
-  local tmp id
+  local tmp id out
   tmp=$work/self
   mkdir -p "$tmp"
 
@@ -455,6 +469,33 @@ EOF
   fixture
   sed 's/^area: transitions/area: nowhere/' "$good" > "$tmp/x" && mv "$tmp/x" "$good"
   expect_fail "unknown area"
+
+  fixture
+  mkdir -p "$tmp/tickets/sub"
+  cp "$good" "$tmp/tickets/sub/T-20260101-nested.md"
+  expect_fail "nested ticket directory"
+
+  fixture
+  cat > "$tmp/tickets/done/T-20260103-dropped.md" <<'EOF'
+kind: todo
+status: dropped
+area: transitions
+
+# Dropped
+
+## Outcome
+Not doing it.
+EOF
+  out=$(TICKETS_ROOT=$tmp "$self" check 2>/dev/null) || {
+    printf 'tickets: self-test: a dropped ticket was rejected\n' >&2
+    exit 1
+  }
+  case $out in
+    *"0 done, 1 dropped"*) ;;
+    *)
+      printf 'tickets: self-test: dropped counted as landed: %s\n' "$out" >&2
+      exit 1 ;;
+  esac
 
   fixture
   TICKETS_ROOT=$tmp "$self" new todo try-shellcheck >/dev/null

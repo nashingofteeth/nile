@@ -9,8 +9,8 @@ blocked-by:
 
 ## Context
 The crop-stability, duplicate, pumping and rendered-vs-source probes stay
-external today. `PLAN.md` wants a decision per probe: in-tree, or documented as
-external with the reason.
+external today. Decide each one: in-tree, or documented as external with the
+reason.
 
 ## Acceptance
 - [ ] Each of the four probes has an owner line in
