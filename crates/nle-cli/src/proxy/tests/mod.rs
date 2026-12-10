@@ -815,3 +815,23 @@ fn every_proxy_caps_the_long_edge() {
 fn the_render_version_is_pinned() {
     assert_eq!(RENDER_VERSION, 14);
 }
+
+#[test]
+fn an_image_clip_needs_a_proxy() {
+    let mut p = Project::new();
+    let mut probe = probe_size(320, 240);
+    probe.format.format_name = "image2".into();
+    let (asset, _) = p
+        .add_asset("/media/still.jpg".into(), probe)
+        .expect("asset");
+    let seg = Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(5),
+    ));
+    assert!(
+        needs_proxy(&p, &seg),
+        "edl:// cannot hold a still for the clip's length"
+    );
+}

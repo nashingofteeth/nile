@@ -317,6 +317,9 @@ pub fn clamp_project(project: &mut Project) -> Vec<String> {
     let durations: Vec<(u32, Seconds)> = project
         .media
         .iter()
+        // A still image has no source timeline; its clip span is the chosen
+        // still length, so there is no media EOF to clamp to.
+        .filter(|asset| !asset.is_image())
         .filter_map(|asset| asset.duration().map(|duration| (asset.id, duration)))
         .collect();
     let duration = |id: u32| {

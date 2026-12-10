@@ -620,9 +620,14 @@ impl CommandReport {
 }
 
 pub(crate) fn asset_summary(a: &Asset) -> String {
-    let mut s = match a.duration() {
-        Some(d) => format!("{} s", format_seconds(&d)),
-        None => "? s".to_string(),
+    let mut s = if a.is_image() {
+        // A still has no source timeline; its clip length is chosen on insert.
+        "image".to_string()
+    } else {
+        match a.duration() {
+            Some(d) => format!("{} s", format_seconds(&d)),
+            None => "? s".to_string(),
+        }
     };
     if let Some((w, h)) = a.video_size() {
         s += &format!(" · {w}×{h}");

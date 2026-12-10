@@ -32,6 +32,8 @@ use super::keyed::{keyed_crop, keyed_crop_video};
 struct Inputs {
     paths: Vec<PathBuf>,
     starts: Vec<Seconds>,
+    /// Whether each input is a still image (the graph loops it).
+    images: Vec<bool>,
     index_of: HashMap<u32, usize>,
 }
 
@@ -40,20 +42,23 @@ impl Inputs {
         Self {
             paths: Vec::new(),
             starts: Vec::new(),
+            images: Vec::new(),
             index_of: HashMap::new(),
         }
     }
 
-    fn index(&mut self, asset_id: u32, path: &Path, start: Seconds) -> usize {
+    fn index(&mut self, asset_id: u32, path: &Path, start: Seconds, image: bool) -> usize {
         if let Some(&i) = self.index_of.get(&asset_id) {
             if start < self.starts[i] {
                 self.starts[i] = start;
             }
+            self.images[i] |= image;
             return i;
         }
         let i = self.paths.len();
         self.paths.push(path.to_path_buf());
         self.starts.push(start);
+        self.images.push(image);
         self.index_of.insert(asset_id, i);
         i
     }
@@ -117,7 +122,7 @@ pub(super) fn compile_single_video(
                     .ok_or(CompileError::MissingAsset(c.asset))?;
                 // One -i per distinct asset; the graph is sequential, so
                 // inputs are never busy twice.
-                let input = inputs.index(c.asset, &asset.path, c.asset_in);
+                let input = inputs.index(c.asset, &asset.path, c.asset_in, asset.is_image());
                 let keyed = keyed_crop(c).cloned();
                 if !audio_only && keyed.is_some() && c.effects.len() > 1 {
                     return Err(CompileError::KeyedCropEffects);
@@ -237,6 +242,7 @@ pub(super) fn compile_single_video(
     Ok(ExportPlan {
         inputs: inputs.paths,
         input_starts: inputs.starts,
+        input_images: inputs.images,
         graph,
         width: w,
         height: h,
@@ -387,7 +393,8 @@ pub(super) fn compile_multi_track(
                                 let asset = project
                                     .asset(*asset_id)
                                     .ok_or(CompileError::MissingAsset(*asset_id))?;
-                                let input = inputs.index(*asset_id, &asset.path, *src_in);
+                                let input =
+                                    inputs.index(*asset_id, &asset.path, *src_in, asset.is_image());
                                 let src_start = format_seconds(src_in);
                                 let src_dur = format_seconds(&(*src_out - *src_in));
                                 // The span renders into `dur`, so its rate is
@@ -463,7 +470,7 @@ pub(super) fn compile_multi_track(
                     let asset = project
                         .asset(c.asset)
                         .ok_or(CompileError::MissingAsset(c.asset))?;
-                    let input = inputs.index(c.asset, &asset.path, c.asset_in);
+                    let input = inputs.index(c.asset, &asset.path, c.asset_in, asset.is_image());
                     let src_start = format_seconds(&c.asset_in);
                     let src_dur = format_seconds(&c.source_duration());
                     let out_dur = format_seconds(&c.duration());
@@ -580,6 +587,7 @@ pub(super) fn compile_multi_track(
     Ok(ExportPlan {
         inputs: inputs.paths,
         input_starts: inputs.starts,
+        input_images: inputs.images,
         graph,
         width: w,
         height: h,
