@@ -201,3 +201,23 @@ fn visual_paste_inside_a_transition_is_refused() {
     );
     assert!(app.message.contains("transition"), "{}", app.message);
 }
+
+// A visual edit key is neither a motion nor a zoom key: it must take the
+// pending count so `v3yl` moves one second, not three.
+#[test]
+fn a_visual_edit_key_consumes_the_count() {
+    let mut app = visual_app();
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('v'));
+    handle_key(&mut app, &fake, key('3'));
+    assert_eq!(app.count, Some(3));
+    handle_key(&mut app, &fake, key('y'));
+    assert_eq!(app.count, None, "the yank took the count");
+    let before = app.playhead;
+    handle_key(&mut app, &fake, key('l'));
+    assert_eq!(
+        app.playhead,
+        before + 1.0,
+        "the next motion moves one second, not the stale count"
+    );
+}

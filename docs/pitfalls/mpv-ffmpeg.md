@@ -40,8 +40,9 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
     unmuted track's slice of it, hashed the same way over the slices. A slice
     advances a keyed crop's origin but never rewrites or truncates its keys;
     the pass plan only clips the visible window.
-  - an audio-post change re-renders every video proxy (accepted): the proxy
-    bakes the post.
+  - a proxy carries the clip's plain audio; the sequence audio post
+    (normalize/fades) belongs to the one continuous master, so changing it
+    does not re-render a proxy.
 - Each asset's **path and mtime** are in the hash, so a replaced file
   re-renders — and so is each **LUT file** an effect reads (the segment JSON
   carries only its path, so editing a `.cube` in place must re-render too).
@@ -67,9 +68,10 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   playhead and a warm scope (`PREVIEW_BEHIND` 2 s, `PREVIEW_AHEAD` 9 s). The
   plan splits the six-second chunk containing the playhead into **one-second**
   chunks so the first picture lands sooner, renders that window first, then
-  the nearest remaining scoped windows. A full `nile edl` still renders every
-  window synchronously and names the same files; `nile edl --track N` stays
-  the unwindowed per-track view.
+  the nearest remaining scoped windows. A full `nile edl` renders every window
+  synchronously and plays the same content; the TUI cuts its focus chunk into
+  1 s files, so the path lists differ (the pictures do not). `nile edl
+  --track N` stays the unwindowed per-track view.
 - **Playback extends the scope on demand.** After each window the worker sends
   a *ready* EDL (finished windows are entries, pending ones are black gaps).
   The TUI loads it only when the playhead is inside the finished window; a

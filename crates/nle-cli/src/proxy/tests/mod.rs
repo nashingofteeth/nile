@@ -835,3 +835,32 @@ fn an_image_clip_needs_a_proxy() {
         "edl:// cannot hold a still for the clip's length"
     );
 }
+
+#[test]
+fn a_proxy_ignores_the_sequence_audio_post() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(nle_core::VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    p.audio.normalize = true;
+    p.audio.fade_in = Seconds::new(1, 2);
+    let (asset, _) = p
+        .add_asset("/media/a.mp4".into(), probe_size(320, 240))
+        .expect("asset");
+    let seg = Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ));
+    let cleared = without_post(&p);
+    assert_eq!(cleared.audio, nle_core::AudioSettings::default());
+    assert!(p.audio.normalize, "the source project is untouched");
+    assert_ne!(
+        proxy_hash(&p, &seg, 320, 240),
+        proxy_hash(&cleared, &seg, 320, 240),
+        "the proxy key follows the cleared post, so an old post-baked entry is not reused"
+    );
+}

@@ -65,6 +65,9 @@ impl Project {
             {
                 return Err(ProjectError::SequenceNotFound(from));
             }
+            if sequence.playhead < Seconds::from_integer(0) {
+                return Err(ProjectError::NegativePlayhead(sequence.id));
+            }
             if let Some(fps) = sequence.fps {
                 check_sequence_fps(sequence.id, fps)?;
             }

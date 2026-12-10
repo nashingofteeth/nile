@@ -314,6 +314,16 @@ fn spawn_connection(
             }
         };
         let id = bus.connect(sender.clone());
+        // The guard owns the bus id, socket and writer, so a panic inside
+        // `serve` still disconnects and joins the writer. It is declared
+        // before the server: locals drop in reverse order, so the server's
+        // sender closes the channel first and `join` cannot block.
+        let cleanup = ConnectionCleanup {
+            bus,
+            id,
+            stream,
+            writer: Some(writer),
+        };
         let handler = ConnectionHandler {
             shared,
             events: Vec::new(),
@@ -322,11 +332,7 @@ fn spawn_connection(
         let mut server = Server::new(BufReader::new(reader), ChannelWriter::new(sender), handler);
         let result = server.serve();
         drop(server);
-        // Remove this connection before shutting the socket down: a write
-        // already queued to the dead peer fails only its own writer thread.
-        bus.disconnect(id);
-        let _ = stream.shutdown(std::net::Shutdown::Both);
-        let _ = writer.join();
+        drop(cleanup);
         match result {
             Ok(()) => {}
             Err(nle_protocol::ServerError::Io(e)) if e.kind() == io::ErrorKind::TimedOut => {
@@ -338,6 +344,27 @@ fn spawn_connection(
             Err(e) => log::line(&format!("project socket connection ended: {e}")),
         }
     });
+}
+
+/// Disconnect the bus id, shut the socket and join the writer on both the
+/// normal path and a panic inside `serve`.
+#[cfg(unix)]
+struct ConnectionCleanup {
+    bus: Arc<EventBus>,
+    id: u64,
+    stream: std::os::unix::net::UnixStream,
+    writer: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(unix)]
+impl Drop for ConnectionCleanup {
+    fn drop(&mut self) {
+        self.bus.disconnect(self.id);
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        if let Some(writer) = self.writer.take() {
+            let _ = writer.join();
+        }
+    }
 }
 
 /// One connection's event buffer. Calls serialize on the shared handler, so

@@ -90,6 +90,7 @@ pub fn build_args(path: &Path, opts: &DetectOptions) -> Vec<String> {
         filter,
         "-f".into(),
         "null".into(),
+        "--".into(),
         "-".into(),
     ]
 }
@@ -207,6 +208,11 @@ mod tests {
         assert!(vf.contains("blackdetect=d=0.2:pix_th=0.08"));
         assert!(vf.contains("select='gt(scene,0.35)'"));
         assert!(vf.contains("showinfo"));
+        assert_eq!(
+            &args[args.len() - 2..],
+            ["--".to_string(), "-".to_string()],
+            "the fixed `-` sink still follows the `--` convention"
+        );
     }
 
     #[test]

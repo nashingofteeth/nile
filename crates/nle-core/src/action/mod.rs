@@ -1,10 +1,12 @@
-//! The action catalog: one enum per user action, one executor, three
+//! The action catalog: one enum per user action, one executor, four
 //! front-ends.
 //!
-//! Keybinds (TUI), `:cmd` lines (TUI), and CLI subcommands all build the
-//! same [`Action`] values and run them through [`run_action`]. Adding a
-//! variant is a compile error in every front-end that forgets it — the
-//! parity guarantee is the exhaustive `match`, not a checklist.
+//! Keybinds (TUI), `:cmd` lines (TUI), CLI subcommands and the serve/MCP
+//! action method all build the same [`Action`] values and run them through
+//! [`run_action`]. The key and executor matches are exhaustive, so a new
+//! variant is a compile error there; CLI/`:cmd`/serve parsing is a
+//! slot-guarded list, so a new action needs one `action_table!` row and its
+//! parser entry, pinned by the parity tests.
 //!
 //! Purity line: `Action` covers everything that mutates a
 //! [`Project`](crate::project::Project) or its undo

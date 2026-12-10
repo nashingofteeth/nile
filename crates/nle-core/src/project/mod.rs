@@ -138,6 +138,10 @@ pub enum ProjectError {
     /// Two segments in one sequence share an id.
     #[error("sequence #{0}: segment #{1} is duplicated")]
     SegmentDuplicate(u32, u32),
+    /// A sequence's stored playhead is negative (it cannot round-trip: the
+    /// `"n/d"` field parses only a non-negative rational).
+    #[error("sequence #{0} has a negative stored playhead")]
+    NegativePlayhead(u32),
     /// A sequence's frame rate is zero or negative.
     #[error("sequence #{0} has a non-positive frame rate")]
     NonPositiveFps(u32),

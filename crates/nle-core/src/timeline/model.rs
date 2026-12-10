@@ -50,8 +50,12 @@ impl Clip {
     }
 
     /// The timeline span the clip occupies (source scaled by `speed`).
+    /// Timeline duration, `(asset_out - asset_in) / speed`. Validated projects
+    /// only: a zero/hostile speed panics here, so use `checked_duration`
+    /// on a project that has not been through `validate` yet.
     pub fn duration(&self) -> Seconds {
-        self.source_duration() / self.speed
+        self.checked_duration()
+            .expect("clip duration needs a validated non-zero speed")
     }
 
     /// [`Clip::duration`] with checked arithmetic: `None` when the source
@@ -86,7 +90,10 @@ pub fn source_time(asset_in: Seconds, speed: Seconds, timeline_offset: Seconds) 
 
 /// The inverse of [`source_time`]: a source time's offset from the span start.
 pub fn offset_of_source(asset_in: Seconds, speed: Seconds, source: Seconds) -> Seconds {
-    (source - asset_in) / speed
+    // Same validated-project contract as `Clip::duration`: say what failed
+    // rather than panic inside `Ratio`.
+    let span = checked_sub(&source, &asset_in).expect("source offsets stay representable");
+    checked_div(&span, &speed).expect("offset_of_source needs a validated non-zero speed")
 }
 
 /// Absolute timeline position of `clip`'s `source` time, across tracks.
