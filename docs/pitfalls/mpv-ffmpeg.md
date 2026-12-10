@@ -99,10 +99,13 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   pending windows with `cache/black/<w>x<h>_<fps>.mp4`; `start_preview` spawns
   its generation so that ffmpeg does not add to the first picture's wait. A
   cache hit is a stat.
-- **Scoped builds skip the whole-timeline audio master.** On a long show the
-  master render can dominate startup; a scoped build plays each EDL segment's
-  own audio instead (seam hiccups remain, see below). The full build still
-  computes the continuous master.
+- **Scoped builds keep the audio master on a short timeline.** Each proxy
+  carries its own AAC stream, so a hard cut between proxies leaves a ~50 ms
+  near-silent seam (`initial_padding`). `use_audio_master` attaches the
+  continuous master for the full build and for a scoped build when the
+  timeline is at most `PREVIEW_AUDIO_MASTER_MAX_SECS` (600 s); a longer show
+  skips it because the master render would dominate startup and plays the
+  per-segment audio instead (seam hiccups remain).
 - A composite span is widened to contain a transition whole and the slice
   keeps it whole — a partial crossfade isn't expressible in one `edl://`
   entry. A window that is itself a slice of a transition (another track cut

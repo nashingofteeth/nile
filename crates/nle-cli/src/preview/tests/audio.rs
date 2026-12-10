@@ -99,6 +99,41 @@ fn a_continuous_audio_master_is_cached() {
         post.audio.is_some_and(|path| path.is_file()),
         "an active audio setting needs the continuous master"
     );
+
+    // The TUI always passes a scope; a short timeline keeps the master there
+    // too, so a hard cut between proxies has no AAC-priming seam.
+    let scoped = build_composite_preview_windowed_len(
+        &p,
+        &project_path,
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+        Some((Seconds::from_integer(0), Seconds::from_integer(1))),
+        None,
+        &mut |_, _, _| {},
+        &mut |_, _| {},
+    )
+    .unwrap();
+    assert!(
+        scoped.audio.is_some_and(|path| path.is_file()),
+        "a short scoped build carries the continuous master"
+    );
+}
+
+#[test]
+fn the_audio_master_is_only_attached_to_a_short_scoped_build() {
+    let scope = Some((Seconds::from_integer(0), Seconds::from_integer(30)));
+    assert!(
+        use_audio_master(scope, Seconds::from_integer(48)),
+        "a short show can afford the master"
+    );
+    assert!(
+        !use_audio_master(scope, Seconds::from_integer(601)),
+        "a long show keeps the per-segment fallback"
+    );
+    assert!(
+        use_audio_master(None, Seconds::from_integer(601)),
+        "the full build always keeps the master"
+    );
 }
 
 #[test]

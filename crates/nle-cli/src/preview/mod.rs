@@ -320,6 +320,20 @@ pub fn build_composite_preview_with(
     )
 }
 
+/// Longest timeline that still pays the continuous audio master on a scoped
+/// monitor build. Each proxy carries its own AAC stream (`initial_padding`
+/// per file), so hard cuts between proxies leave a ~50 ms near-silent seam;
+/// the continuous master removes it. A short show can afford the render; an
+/// 84-minute one cannot, so it keeps the per-segment audio fallback.
+const PREVIEW_AUDIO_MASTER_MAX_SECS: i64 = 600;
+
+/// Whether a build attaches the continuous audio master. Unscoped (`nile
+/// edl`) always does; a scoped monitor build only when the timeline is short
+/// enough that the master render does not dominate startup.
+pub(crate) fn use_audio_master(scope: Option<(Seconds, Seconds)>, end: Seconds) -> bool {
+    scope.is_none() || end <= Seconds::from_integer(PREVIEW_AUDIO_MASTER_MAX_SECS)
+}
+
 /// The monitor's progressive build: render proxy windows in playhead-first
 /// order, calling `ready` with a playable partial EDL after each window, and
 /// return the completed build. `focus` is the timeline position to serve first
@@ -387,16 +401,17 @@ pub(super) fn build_composite_preview_windowed_len(
     // sooner while the surrounding windows amortise ffmpeg's startup.
     let focus_window = Seconds::new(1, 1);
     let units = windows::plan_focus(project, window, scope.map(|_| focus), focus_window)?;
-    // A scoped monitor build skips the whole-timeline audio master: on an
-    // 84-minute show that render can dominate startup, and EDL segment audio
-    // still plays. The full build keeps the continuous master.
+    // A scoped build on a short timeline keeps the continuous master, so a
+    // hard cut between proxies has no AAC-priming seam; a long show skips it
+    // because the master render would dominate startup. The full build always
+    // keeps it.
     let (segs, audio) = windows::run(
         project,
         project_path,
         &units,
         focus,
         scope,
-        scope.is_none(),
+        use_audio_master(scope, project.timeline.end()),
         cancel,
         progress,
         ready,
