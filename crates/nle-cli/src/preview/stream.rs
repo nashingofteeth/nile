@@ -260,5 +260,18 @@ mod tests {
         let mut bytes = [0u8; 188];
         stream.read_exact(&mut bytes).expect("a TS packet");
         assert_eq!(bytes[0], 0x47, "MPEG-TS sync byte");
+
+        // Dropping the job must kill the worker's ffmpeg, or a quit leaves an
+        // orphan listening on the port (the craft-wrapped leak).
+        drop(job);
+        let mut freed = false;
+        for _ in 0..100 {
+            if !port_owned(port) {
+                freed = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(freed, "the dropped stream no longer owns its port");
     }
 }
