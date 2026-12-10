@@ -77,7 +77,7 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         let fields = fx_state(app)
             .and_then(|st| st.form.as_ref())
             .map_or(0, |form| form.fields.len());
-        2 + fields as u16 + 1 + hints.len() as u16
+        2 + fields as u16 + 1 + wrapped_hint_rows(&hints, f.area().width)
     } else {
         3
     };
@@ -173,8 +173,10 @@ pub(crate) fn panel_heights_with_info(
         .saturating_add(3);
     // The status row is always present; keep the info panel's floor.
     let min_info = info_min.max(3);
-    let max_tl = height.saturating_sub(1 + min_info).max(4);
-    let timeline_h = want_tl.min(max_tl).max(4);
+    // The info floor wins over the timeline's usual four-row minimum: an
+    // open form has no scroll, so shrink the timeline rather than clip it.
+    let max_tl = height.saturating_sub(1 + min_info).max(3);
+    let timeline_h = want_tl.min(max_tl).max(3);
     // Bottom panels only when they fit without squeezing the tracks.
     let leftover = height.saturating_sub(1 + timeline_h + min_info);
     let msg_h = if leftover >= 3 { 3 } else { 0 };
