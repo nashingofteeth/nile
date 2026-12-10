@@ -232,18 +232,25 @@ fn read_owner(path: &Path) -> Option<(u32, Owner)> {
 }
 
 fn pid_alive(pid: u32) -> bool {
-    // `kill -0 4294967295` wraps to the signed `-1` on Linux, which checks
-    // every process and reports success. A real PID never exceeds i32::MAX.
+    // A real PID never exceeds i32::MAX; larger values used to wrap `kill -0`
+    // to -1, which checked every process and reported success.
     if pid == 0 || pid > i32::MAX as u32 {
         return false;
     }
-    std::process::Command::new("kill")
-        .arg("-0")
-        .arg(pid.to_string())
-        .stdout(std::process::Stdio::null())
+    // `kill -0` cannot tell ESRCH ("no such process") from EPERM ("not ours")
+    // or a missing `kill`: all three fail, and treating them as dead lets a
+    // starter unlink a live lock it merely cannot signal. `ps -p` reports a
+    // pid regardless of ownership, so only an empty result proves death.
+    match std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "pid="])
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .output()
+    {
+        Ok(out) => out.stdout.iter().any(|b| !b.is_ascii_whitespace()),
+        // Cannot probe at all: never treat an unknown owner as dead.
+        Err(_) => true,
+    }
 }
 
 #[cfg(test)]
@@ -329,6 +336,13 @@ mod tests {
         let guard = SessionLock::acquire(&path, Owner::Tui).expect("stale lock is replaced");
         assert_eq!(read_owner(&lock).expect("fresh lock").1, Owner::Tui);
         drop(guard);
+    }
+
+    #[test]
+    fn an_unsignalable_live_pid_is_alive() {
+        // pid 1 is live but generally not ours to signal; `kill -0` would
+        // report failure and a stale-lock path would steal it.
+        assert!(pid_alive(1), "pid 1 must not be mistaken for a dead owner");
     }
 
     #[test]
