@@ -8,7 +8,7 @@
 //! show through; the bottom layer's gaps are opaque black.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use nle_core::format_seconds;
 use nle_core::timeline::{Effect, Segment, TrackKind, TransitionKind, TransitionSource};
@@ -22,6 +22,42 @@ use super::filter::{
     secs_f64, video_setpts,
 };
 use super::keyed::{keyed_crop, keyed_crop_video};
+
+/// Distinct input files with the earliest source time each is used at.
+///
+/// A preview render seeks each input there (`-ss` + `-copyts`) instead of
+/// decoding from 0: a 6 s window at 25 min into an 83 min source was ~50 s of
+/// decode per window. Deliverables keep the old argv (see `run_export`), so
+/// their bytes do not change.
+struct Inputs {
+    paths: Vec<PathBuf>,
+    starts: Vec<Seconds>,
+    index_of: HashMap<u32, usize>,
+}
+
+impl Inputs {
+    fn new() -> Self {
+        Self {
+            paths: Vec::new(),
+            starts: Vec::new(),
+            index_of: HashMap::new(),
+        }
+    }
+
+    fn index(&mut self, asset_id: u32, path: &Path, start: Seconds) -> usize {
+        if let Some(&i) = self.index_of.get(&asset_id) {
+            if start < self.starts[i] {
+                self.starts[i] = start;
+            }
+            return i;
+        }
+        let i = self.paths.len();
+        self.paths.push(path.to_path_buf());
+        self.starts.push(start);
+        self.index_of.insert(asset_id, i);
+        i
+    }
+}
 
 /// One flattened segment for the filter graph.
 enum Piece {
@@ -70,8 +106,7 @@ pub(super) fn compile_single_video(
     let scale = fit_chain(w, h, project.fit, false);
 
     let mut pieces: Vec<Piece> = Vec::new();
-    let mut input_of: HashMap<u32, usize> = HashMap::new();
-    let mut inputs: Vec<PathBuf> = Vec::new();
+    let mut inputs = Inputs::new();
 
     for seg in &track.segments {
         match seg {
@@ -82,10 +117,7 @@ pub(super) fn compile_single_video(
                     .ok_or(CompileError::MissingAsset(c.asset))?;
                 // One -i per distinct asset; the graph is sequential, so
                 // inputs are never busy twice.
-                let input = *input_of.entry(c.asset).or_insert_with(|| {
-                    inputs.push(asset.path.clone());
-                    inputs.len() - 1
-                });
+                let input = inputs.index(c.asset, &asset.path, c.asset_in);
                 let keyed = keyed_crop(c).cloned();
                 if !audio_only && keyed.is_some() && c.effects.len() > 1 {
                     return Err(CompileError::KeyedCropEffects);
@@ -203,7 +235,8 @@ pub(super) fn compile_single_video(
 
     let frames = (secs_f64(&duration) * secs_f64(&fps)).round() as i64;
     Ok(ExportPlan {
-        inputs,
+        inputs: inputs.paths,
+        input_starts: inputs.starts,
         graph,
         width: w,
         height: h,
@@ -250,8 +283,7 @@ pub(super) fn compile_multi_track(
         gain_db,
     );
     let mut graph = String::new();
-    let mut input_of: HashMap<u32, usize> = HashMap::new();
-    let mut inputs: Vec<PathBuf> = Vec::new();
+    let mut inputs = Inputs::new();
 
     // Video tracks are always layers (an empty one is a black base or a
     // no-op transparent overlay); an empty audio track would add only
@@ -355,10 +387,7 @@ pub(super) fn compile_multi_track(
                                 let asset = project
                                     .asset(*asset_id)
                                     .ok_or(CompileError::MissingAsset(*asset_id))?;
-                                let input = *input_of.entry(*asset_id).or_insert_with(|| {
-                                    inputs.push(asset.path.clone());
-                                    inputs.len() - 1
-                                });
+                                let input = inputs.index(*asset_id, &asset.path, *src_in);
                                 let src_start = format_seconds(src_in);
                                 let src_dur = format_seconds(&(*src_out - *src_in));
                                 // The span renders into `dur`, so its rate is
@@ -434,10 +463,7 @@ pub(super) fn compile_multi_track(
                     let asset = project
                         .asset(c.asset)
                         .ok_or(CompileError::MissingAsset(c.asset))?;
-                    let input = *input_of.entry(c.asset).or_insert_with(|| {
-                        inputs.push(asset.path.clone());
-                        inputs.len() - 1
-                    });
+                    let input = inputs.index(c.asset, &asset.path, c.asset_in);
                     let src_start = format_seconds(&c.asset_in);
                     let src_dur = format_seconds(&c.source_duration());
                     let out_dur = format_seconds(&c.duration());
@@ -552,7 +578,8 @@ pub(super) fn compile_multi_track(
 
     let frames = (secs_f64(&total) * secs_f64(&fps)).round() as i64;
     Ok(ExportPlan {
-        inputs,
+        inputs: inputs.paths,
+        input_starts: inputs.starts,
         graph,
         width: w,
         height: h,

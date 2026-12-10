@@ -103,6 +103,10 @@ pub enum ExportError {
 pub struct ExportPlan {
     /// Distinct input files, in the order their `-i` args must appear.
     pub inputs: Vec<PathBuf>,
+    /// The earliest source time each input is used at, parallel to `inputs`.
+    /// A preview render seeks here (`-ss` + `-copyts`); a deliverable ignores
+    /// it, so its argv (and bytes) stay as they were.
+    pub input_starts: Vec<nle_core::Seconds>,
     /// The full filter_complex text (for logging/tests).
     pub graph: String,
     /// Output width in pixels.

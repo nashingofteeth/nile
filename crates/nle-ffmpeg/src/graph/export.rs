@@ -156,10 +156,7 @@ pub fn still_quiet(
     let script = NamedTempFile::new()?;
     std::fs::write(script.path(), &graph)?;
     let mut args: Vec<String> = vec!["-y".into()];
-    for path in &plan.inputs {
-        args.push("-i".into());
-        args.push(local_path_arg(path));
-    }
+    input_args(&mut args, &plan, true);
     args.push("-/filter_complex".into());
     args.push(script.path().display().to_string());
     args.push("-map".into());
@@ -251,6 +248,30 @@ fn is_mp4(path: &std::path::Path) -> bool {
     )
 }
 
+/// The `-i` args for a plan. A preview seeks each input to its earliest
+/// source time (`-ss` before `-i`) and keeps original timestamps (`-copyts`)
+/// so the graph's absolute `trim`/`atrim` starts still match. Without this a
+/// window at 25 min into a source decodes the whole file first; a deliverable
+/// keeps the plain argv.
+fn input_args(args: &mut Vec<String>, plan: &ExportPlan, seek: bool) {
+    if seek
+        && plan
+            .input_starts
+            .iter()
+            .any(|s| *s > Seconds::from_integer(0))
+    {
+        args.push("-copyts".into());
+    }
+    for (path, start) in plan.inputs.iter().zip(&plan.input_starts) {
+        if seek && *start > Seconds::from_integer(0) {
+            args.push("-ss".into());
+            args.push(nle_core::format_seconds(start));
+        }
+        args.push("-i".into());
+        args.push(local_path_arg(path));
+    }
+}
+
 fn run_export(
     project: &Project,
     spec: &ExportSpec,
@@ -279,10 +300,7 @@ fn run_export(
     let mut args: Vec<String> = vec!["-y".into()];
     // export decodes in software (filters want sw frames)
     args.extend(device_args(spec.encoder, false));
-    for path in &plan.inputs {
-        args.push("-i".into());
-        args.push(local_path_arg(path));
-    }
+    input_args(&mut args, &plan, spec.preview);
     args.push("-/filter_complex".into());
     args.push(script.path().display().to_string());
     args.push("-map".into());
@@ -355,6 +373,7 @@ mod tests {
     fn plan(inputs: &[&str]) -> ExportPlan {
         ExportPlan {
             inputs: inputs.iter().map(PathBuf::from).collect(),
+            input_starts: vec![nle_core::Seconds::from_integer(0); inputs.len()],
             graph: String::new(),
             width: 320,
             height: 240,
@@ -362,6 +381,24 @@ mod tests {
             frames: 60,
             duration: Seconds::from_integer(2),
         }
+    }
+
+    #[test]
+    fn a_preview_seeks_each_input_but_a_deliverable_does_not() {
+        let mut p = plan(&["/a.mp4", "/b.mp4"]);
+        p.input_starts = vec![
+            nle_core::Seconds::from_integer(0),
+            nle_core::Seconds::new(15425, 10),
+        ];
+        let mut preview = Vec::new();
+        input_args(&mut preview, &p, true);
+        assert_eq!(
+            preview,
+            vec!["-copyts", "-i", "/a.mp4", "-ss", "1542.5", "-i", "/b.mp4"]
+        );
+        let mut deliverable = Vec::new();
+        input_args(&mut deliverable, &p, false);
+        assert_eq!(deliverable, vec!["-i", "/a.mp4", "-i", "/b.mp4"]);
     }
 
     #[test]
