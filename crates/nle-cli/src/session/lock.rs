@@ -73,7 +73,7 @@ impl SessionLock {
     /// a later starter distinguish a live/starting owner from a crash
     /// leftover.
     pub(crate) fn acquire(project_path: &Path, owner: Owner) -> Result<Self> {
-        use std::fs::{self, OpenOptions};
+        use std::fs;
         use std::io::Write as _;
         use std::os::unix::net::UnixStream;
 
@@ -82,45 +82,72 @@ impl SessionLock {
         let dir = state_dir(project_path);
         fs::create_dir_all(&dir).context("create the project state directory")?;
 
+        // Write a complete owner file first, then hard-link it into place:
+        // the lock is never visible empty, so a starter cannot mistake a
+        // just-created lock for a stale leftover.
+        let tmp = dir.join(format!(".serve.lock.{}.tmp", std::process::id()));
+        {
+            let mut file = fs::File::create(&tmp).context("write the session lock")?;
+            writeln!(file, "{}", std::process::id()).context("write the session lock")?;
+            writeln!(file, "{}", owner.name()).context("write the session lock owner")?;
+        }
         for _ in 0..4 {
-            match OpenOptions::new().write(true).create_new(true).open(&lock) {
-                Ok(mut file) => {
-                    writeln!(file, "{}", std::process::id()).context("write the session lock")?;
-                    writeln!(file, "{}", owner.name()).context("write the session lock owner")?;
+            match fs::hard_link(&tmp, &lock) {
+                Ok(()) => {
+                    let _ = fs::remove_file(&tmp);
                     return Ok(Self { path: lock });
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                     match UnixStream::connect(&socket) {
-                        Ok(_) => anyhow::bail!(
-                            "already serving {} (socket {})",
-                            project_path.display(),
-                            socket.display()
-                        ),
+                        Ok(_) => {
+                            let _ = fs::remove_file(&tmp);
+                            anyhow::bail!(
+                                "already serving {} (socket {})",
+                                project_path.display(),
+                                socket.display()
+                            );
+                        }
                         Err(e)
                             if matches!(
                                 e.kind(),
                                 io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
                             ) =>
                         {
-                            let stale = read_owner(&lock);
-                            if let Some((pid, owner)) = stale
-                                && pid_alive(pid)
-                            {
+                            let Some((pid, owner)) = read_owner(&lock) else {
+                                // Present but not yet readable: a starter is
+                                // mid-write (or a foreign writer). Never unlink
+                                // what may be a live owner.
+                                let _ = fs::remove_file(&tmp);
+                                anyhow::bail!(
+                                    "the session lock for {} is being written by another process",
+                                    project_path.display()
+                                );
+                            };
+                            if pid_alive(pid) {
+                                let _ = fs::remove_file(&tmp);
                                 anyhow::bail!("{}", owner.live_message(project_path, pid));
                             }
-                            // Re-read before unlink so a lock re-created between
-                            // the check and removal is not the one we discard.
-                            let unchanged = read_owner(&lock) == stale;
+                            // Re-read before unlink so a lock re-created
+                            // between the check and removal is not the one we
+                            // discard.
+                            let unchanged = read_owner(&lock) == Some((pid, owner));
                             if unchanged {
                                 let _ = fs::remove_file(&lock);
                             }
                         }
-                        Err(e) => return Err(e).context("check the project socket"),
+                        Err(e) => {
+                            let _ = fs::remove_file(&tmp);
+                            return Err(e).context("check the project socket");
+                        }
                     }
                 }
-                Err(e) => return Err(e).context("create the session lock"),
+                Err(e) => {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(e).context("create the session lock");
+                }
             }
         }
+        let _ = fs::remove_file(&tmp);
         anyhow::bail!(
             "could not acquire the session lock for {} ({})",
             project_path.display(),
@@ -263,5 +290,15 @@ mod tests {
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
         std::fs::write(&lock, format!("{}\n", std::process::id())).unwrap();
         assert_eq!(read_owner(&lock), Some((std::process::id(), Owner::Serve)));
+    }
+    #[test]
+    fn an_empty_lock_is_a_starting_owner_not_stale() {
+        let (_dir, path) = project();
+        let lock = session_lock_path(&path);
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        std::fs::File::create(&lock).unwrap(); // empty, as a mid-write create leaves it
+        let error = SessionLock::acquire(&path, Owner::Tui).expect_err("an empty lock refuses");
+        assert!(error.to_string().contains("being written"), "{error}");
+        assert!(lock.exists(), "a starting owner's lock is not unlinked");
     }
 }
