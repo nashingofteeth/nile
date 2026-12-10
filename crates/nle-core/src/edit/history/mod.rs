@@ -40,7 +40,7 @@ use change::{check_annotation_sequence, scoped_annotations};
 /// track, group, annotation and audio setters are the ways in: each
 /// snapshots the affected state before mutating and stores the before/after
 /// pair as a `Change`. Undo and redo verify the live state against the
-/// recorded side (segment id/frame for tracks, exact pool equality for
+/// recorded side (exact segment snapshots for tracks, exact pool equality for
 /// assets) and substitute the other.
 #[derive(Debug, Default, Clone)]
 pub struct History {
