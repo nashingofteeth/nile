@@ -580,6 +580,50 @@ fn sync_applies_grid_and_cut_snapping_while_playing() {
 }
 
 #[test]
+fn a_stream_handoff_ignores_the_new_files_initial_zero() {
+    let mut p = project();
+    p.fps = Some(Seconds::new(30, 1));
+    let mut app = App::new(p, temp_project_path("stream-handoff"));
+    app.playhead = 5.0;
+    app.stream_handoff = Some(5.0);
+    // The cached EDL reports its initial 0 before the load seeks to the target.
+    app.sync(&PlaybackState {
+        time_pos: Some(0.0),
+        paused: false,
+        file_loaded: true,
+        ..Default::default()
+    });
+    assert_eq!(
+        app.playhead, 5.0,
+        "the stale clock must not yank the playhead backward"
+    );
+    // The load lands at the target.
+    app.sync(&PlaybackState {
+        time_pos: Some(5.0),
+        paused: false,
+        file_loaded: true,
+        ..Default::default()
+    });
+    assert_eq!(app.playhead, 5.0);
+    assert!(
+        app.stream_handoff.is_none(),
+        "the handoff clears on landing"
+    );
+
+    // A pause lands as soon as the file is loaded, even before its seek.
+    app.playhead = 6.0;
+    app.stream_handoff = Some(6.0);
+    app.sync(&PlaybackState {
+        time_pos: Some(0.0),
+        paused: true,
+        file_loaded: true,
+        ..Default::default()
+    });
+    assert_eq!(app.playhead, 6.0);
+    assert!(app.stream_handoff.is_none());
+}
+
+#[test]
 fn sync_ignores_mpv_positions_while_paused() {
     let mut p = project();
     p.fps = Some(Seconds::new(30, 1));
@@ -714,6 +758,7 @@ fn a_preview_passes_the_built_audio_master_to_mpv() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: std::time::Instant::now(),
     });
     app.preview_progress = Some(PreviewProgress::default());
@@ -722,6 +767,7 @@ fn a_preview_passes_the_built_audio_master_to_mpv() {
     tx.send(PreviewMsg::Done(Ok(PreviewBuild {
         url: "edl://audible".into(),
         audio: Some(audio.clone()),
+        needs_proxy: true,
     })))
     .unwrap();
     poll_preview(&mut app, &fake);

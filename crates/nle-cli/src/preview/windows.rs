@@ -300,6 +300,7 @@ pub(super) fn run(
     focus: Seconds,
     scope: Option<(Seconds, Seconds)>,
     with_audio: bool,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
     progress: ProgressFn<'_>,
     ready: ReadyFn<'_>,
 ) -> Result<(Vec<Segment>, Option<PathBuf>), PreviewError> {
@@ -308,6 +309,12 @@ pub(super) fn run(
         .filter(|&i| scope.is_none_or(|(start, end)| units[i].end > start && units[i].start < end))
         .collect();
     let total = order.len();
+    let needs_proxy = units.iter().any(Unit::needs_render);
+    if !with_audio && project.audio.is_active() {
+        crate::log::line(
+            "preview: long timeline skips the audio master (audio post is not applied)",
+        );
+    }
     // Announce the plan before the first render, so a fully cached build still
     // shows "0/2" instead of "building…" until it finishes.
     progress(0, total, 0.0);
@@ -325,10 +332,34 @@ pub(super) fn run(
     } else {
         None
     };
+    // The master's loudness measurement is not cancellable; if the scope was
+    // replaced while it ran, stop before rendering the stale plan.
+    if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        return Err(PreviewError::Cancelled);
+    }
 
     // `None` means "not rendered yet"; raw/gap units never need a render.
     let mut rendered: Vec<Option<Segment>> = vec![None; units.len()];
+    // A raw or gap unit at the focus is already playable: hand the EDL over
+    // before any render, so Play there uses it instead of the mid-clip stream.
+    if scope.is_some()
+        && let Some(unit) = units.iter().find(|u| focus >= u.start && focus < u.end)
+        && !unit.needs_render()
+    {
+        let segs = assemble(project, units, &rendered)?;
+        ready(
+            PreviewBuild {
+                url: super::edl_from_segments(project, project_path, &segs)?,
+                audio: audio.clone(),
+                needs_proxy,
+            },
+            (unit.start, unit.end),
+        );
+    }
     for (done, i) in order.into_iter().enumerate() {
+        if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+            return Err(PreviewError::Cancelled);
+        }
         let mut report = |f: f64| progress(done, total, f);
         rendered[i] = Some(render_unit(project, project_path, &units[i], &mut report)?);
         let segs = assemble(project, units, &rendered)?;
@@ -336,6 +367,7 @@ pub(super) fn run(
             PreviewBuild {
                 url: super::edl_from_segments(project, project_path, &segs)?,
                 audio: audio.clone(),
+                needs_proxy,
             },
             (units[i].start, units[i].end),
         );

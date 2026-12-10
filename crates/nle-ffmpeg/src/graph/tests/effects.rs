@@ -793,3 +793,50 @@ fn a_speed_changed_keyed_window_keeps_the_dense_plan_across_a_cut() {
         "{graph}"
     );
 }
+
+/// Preview quality renders the keyed pass at 1x the source (proxies, the
+/// stream and stills); the deliverable keeps the 2x supersample.
+#[test]
+fn a_preview_keyed_window_is_not_supersampled() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam.mp4".into(),
+            probe_report("4", 320, 180, "30/1", false),
+        )
+        .expect("asset");
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
+    clip.effects = vec![Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![CropKey {
+            at: Seconds::from_integer(0),
+            x: 10.0,
+            y: 10.0,
+            w: 50.0,
+            h: 50.0,
+            ease: Ease::Linear,
+        }],
+        origin: Seconds::from_integer(0),
+    }];
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+
+    // 320×180 at 1x: 50% is 160×90; x/y are 32/18 px.
+    let graph = compile_export_with_quality(&p, None, true).unwrap().graph;
+    assert!(graph.contains("scale=320:180"), "1x source: {graph}");
+    assert!(
+        graph.contains("crop=160:90:round(32):round(18)"),
+        "the preview keyed window is half the export's pixels:\n{graph}"
+    );
+    assert!(
+        graph.contains("scale=320:180:flags=lanczos"),
+        "the window still lands on the output canvas:\n{graph}"
+    );
+}

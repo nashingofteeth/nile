@@ -10,7 +10,7 @@ the build refuses); sidecar v29 (history v29). The schema pair
 **Next up:** the preview FIFO/MPEG-TS stream (720p, seek cancels to the
 cached EDL), two-pass/static audio normalization and a playable migration
 path for old project/history anchors. A macOS/Rex monitor-pane path
-(`nile edit`, mpv `--vo=kitty`, default inside Rex) is in flight. Details under
+(`nile edit --monitor-pane`, mpv `--vo=kitty`) is in flight. Details under
 “Open / deferred”.
 
 **Remaining:** the local Ollama transport; batch `assemble` is
@@ -111,10 +111,10 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   unready window shows black until `Done`); the final Ready and `Done` can
   both load when the playhead sits in the last window. Parallel proxy windows
   (2–4 workers) remain the fallback if the FIFO path is unavailable.
-- **Monitor pane (landed on the branch):** on macOS inside Rex, `nile edit`
-  puts mpv in a Rex split above the TUI with `--vo=kitty` by default;
-  `--no-monitor-pane` keeps the separate window and `--monitor-pane` makes
-  the pane required. nile keeps the IPC socket and command loop.
+- **Monitor pane (landed on the branch):** `nile edit --monitor-pane` puts mpv
+  in a Rex split above the TUI with `--vo=kitty`; without the flag the monitor
+  stays the separate window. The image is pinned to the pane's pixel box and
+  terminal mouse reporting is off. nile keeps the IPC socket and command loop.
 - **Audio normalize (bug):** `LOUDNORM_FILTER` is single-pass
   (`loudnorm=I=-16:TP=-1.5:LRA=11`, `graph/filter.rs`), so quiet speech gets
   dynamic gain pumping (repro: 45 s, −41 LUFS, peaks −25 dBFS). Make

@@ -1,0 +1,171 @@
+//! Two-pass static normalize: measure the mixed programme once, then apply one
+//! gain for the whole file. One-pass `loudnorm` follows quiet speech and pumps;
+//! a measured static `volume` plus the true-peak limiter stays constant.
+
+use std::process::{Command, Stdio};
+
+use nle_core::Project;
+
+use super::compile_audio_only;
+use super::export::input_args;
+
+/// The integrated-loudness target for the static gain (LUFS).
+const TARGET_LUFS: f64 = -16.0;
+
+/// Measure the programme and return the one static gain (dB) that brings its
+/// integrated loudness to `TARGET_LUFS`. The graph's limiter catches the
+/// peaks, so a quiet, peaky source still gets a constant lift instead of
+/// loudnorm's dynamic pumping.
+///
+/// `None` when the sequence does not normalize, has no usable audio, or the
+/// measurement fails — the caller then keeps the dynamic fallback.
+pub fn measure_normalize_gain(project: &Project) -> Option<f64> {
+    if !project.audio.normalize {
+        return None;
+    }
+    // Measure the plain mix plus the sequence fades, not the normalize stage.
+    let mut measure = project.clone();
+    measure.audio.normalize = false;
+    let plan = compile_audio_only(&measure, None).ok()?;
+    let mut args: Vec<String> = vec!["-y".into()];
+    // The measurement decodes the whole programme, but not from the file's
+    // start: seek each input to its in-point first.
+    input_args(&mut args, &plan, true);
+    let mut graph = plan.graph;
+    // The video branch is unconnected: give it a sink, or ffmpeg refuses the
+    // graph. Only the audio measurement is mapped.
+    graph.push_str(";\n[vout]nullsink\n");
+    // `loudnorm`'s first pass reports the input values; its output is thrown
+    // away. The label is consumed here, so the export graph itself is intact.
+    graph.push_str(";\n[aout]loudnorm=I=-16:TP=-1.5:print_format=json[measure]\n");
+    let script = tempfile::NamedTempFile::new().ok()?;
+    std::fs::write(script.path(), graph).ok()?;
+
+    args.push("-/filter_complex".into());
+    args.push(script.path().display().to_string());
+    args.push("-map".into());
+    args.push("[measure]".into());
+    args.push("-vn".into());
+    args.push("-f".into());
+    args.push("null".into());
+    args.push("--".into());
+    args.push("-".into());
+
+    let out = Command::new("ffmpeg")
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let start = stderr.rfind('{')?;
+    let end = start + stderr[start..].find('}')? + 1;
+    let value: serde_json::Value = serde_json::from_str(&stderr[start..end]).ok()?;
+    let integrated = number(&value, "input_i")?;
+    // Digital silence reports -inf (or a very low finite value).
+    if !integrated.is_finite() || integrated <= -70.0 {
+        return None;
+    }
+    // One gain for the file. Clamp extreme lifts: +30 dB is already a lot of
+    // noise, and a loud source only needs attenuation.
+    Some((TARGET_LUFS - integrated).clamp(-24.0, 30.0))
+}
+
+fn number(value: &serde_json::Value, key: &str) -> Option<f64> {
+    let field = value.get(key)?;
+    field
+        .as_f64()
+        .or_else(|| field.as_str().and_then(|text| text.parse().ok()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::timeline::{Clip, Segment};
+    use nle_core::{AudioSettings, VideoSettings};
+    use std::path::Path;
+    use std::process::Command;
+
+    fn measured_project(dir: &Path, volume: &str) -> Project {
+        let media = dir.join(format!("tone-{volume}.mp4"));
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=gray:s=320x240:d=2:r=30",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("sine=frequency=1000:duration=2,volume={volume}"),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                media.to_str().expect("utf-8"),
+            ])
+            .status()
+            .expect("ffmpeg");
+        assert!(status.success(), "generate {volume} fixture");
+        let probe = crate::probe(&media).expect("probe");
+        let mut p = Project::new();
+        p.fps = Some(nle_core::Seconds::from_integer(30));
+        p.video = Some(VideoSettings {
+            width: 320,
+            height: 240,
+        });
+        p.audio = AudioSettings {
+            normalize: true,
+            ..AudioSettings::default()
+        };
+        let (asset, _) = p.add_asset(media, probe).expect("asset");
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+            1,
+            asset,
+            nle_core::Seconds::from_integer(0),
+            nle_core::Seconds::from_integer(2),
+        ))];
+        p
+    }
+
+    #[test]
+    fn a_quiet_programme_gets_one_static_lift() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = measured_project(dir.path(), "0.05");
+        let gain = measure_normalize_gain(&p).expect("a measurable programme");
+        assert!(
+            (5.0..=30.0).contains(&gain),
+            "quiet speech lifts by one static gain, got {gain:.1} dB"
+        );
+    }
+
+    #[test]
+    fn a_loud_programme_is_attenuated_statically() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = measured_project(dir.path(), "8.0");
+        let gain = measure_normalize_gain(&p).expect("a measurable programme");
+        assert!(
+            gain < 0.0,
+            "a loud programme is attenuated, got {gain:.1} dB"
+        );
+    }
+
+    #[test]
+    fn a_non_normalizing_sequence_is_not_measured() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = measured_project(dir.path(), "0.05");
+        p.audio.normalize = false;
+        assert_eq!(measure_normalize_gain(&p), None);
+    }
+}

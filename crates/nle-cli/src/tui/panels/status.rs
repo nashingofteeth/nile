@@ -136,7 +136,7 @@ pub(crate) fn render_status(f: &mut Frame, area: Rect, app: &App) {
             .is_some_and(|j| j.started.elapsed() >= PREVIEW_NOTICE_DELAY)
     {
         spans.push(Span::styled(
-            format!(" · {}", preview_indicator(p, app.preview_dirty)),
+            format!(" · {}", preview_indicator(p)),
             style.add_modifier(Modifier::BOLD).fg(Color::Yellow),
         ));
     }
@@ -154,9 +154,9 @@ pub(crate) fn spinner() -> &'static str {
     FRAMES[i]
 }
 
-/// The status-row preview indicator: `⠋ proxies 2/5 · 43% · queued`. The
-/// fraction is (finished + this render's progress) / total.
-pub(crate) fn preview_indicator(p: PreviewProgress, dirty: bool) -> String {
+/// The status-row preview indicator: `⠋ proxies 2/5 · 43%`. The fraction is
+/// (finished + this render's progress) / total.
+pub(crate) fn preview_indicator(p: PreviewProgress) -> String {
     let done = p.done.min(p.total);
     let pct = if p.total > 0 {
         (((p.done as f64 + p.frac) / p.total as f64) * 100.0)
@@ -165,13 +165,9 @@ pub(crate) fn preview_indicator(p: PreviewProgress, dirty: bool) -> String {
     } else {
         0
     };
-    let mut s = if p.total > 0 {
+    if p.total > 0 {
         format!("{} proxies {done}/{} · {pct}%", spinner(), p.total)
     } else {
         format!("{} building preview…", spinner())
-    };
-    if dirty {
-        s.push_str(" · queued");
     }
-    s
 }

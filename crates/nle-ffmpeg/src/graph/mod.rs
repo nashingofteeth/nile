@@ -28,7 +28,7 @@ mod keyed;
 mod track;
 pub use export::{
     AudioCodec, ExportSpec, export, export_audio_quiet, export_quiet, export_quiet_progress,
-    export_quiet_progress_cancel, export_range_quiet,
+    export_quiet_progress_cancel, export_range_quiet, still_quiet,
 };
 #[cfg(test)]
 use export::{apply_encoder_tail, explain_old_ffmpeg};
@@ -39,8 +39,10 @@ pub use filter::{
 };
 #[cfg(test)]
 use keyed::move_expr;
+pub mod normalize;
 #[cfg(test)]
 use nle_core::timeline::window_size_pixels;
+pub use normalize::measure_normalize_gain;
 use track::{compile_multi_track, compile_single_video};
 
 /// Why a project could not be compiled into a filter graph.
@@ -101,6 +103,10 @@ pub enum ExportError {
 pub struct ExportPlan {
     /// Distinct input files, in the order their `-i` args must appear.
     pub inputs: Vec<PathBuf>,
+    /// The earliest source time each input is used at, parallel to `inputs`.
+    /// A preview render seeks here (`-ss` + `-copyts`); a deliverable ignores
+    /// it, so its argv (and bytes) stay as they were.
+    pub input_starts: Vec<nle_core::Seconds>,
     /// The full filter_complex text (for logging/tests).
     pub graph: String,
     /// Output width in pixels.
@@ -130,6 +136,17 @@ pub fn compile_export_with_gain(
     project: &Project,
     gain_db: Option<f64>,
 ) -> Result<ExportPlan, CompileError> {
+    compile_export_with_quality(project, gain_db, false)
+}
+
+/// [`compile_export_with_gain`] with preview quality: keyed crops render at 1x
+/// the source instead of the export's 2x supersample. Proxies, the stream and
+/// stills pass `true`; a deliverable passes `false`.
+pub fn compile_export_with_quality(
+    project: &Project,
+    gain_db: Option<f64>,
+    preview: bool,
+) -> Result<ExportPlan, CompileError> {
     // The fast path (one video track, no audio) ignores the mute flag, so a
     // muted sole video track exported as if unmuted. There is no video to
     // render either way: say so.
@@ -150,9 +167,34 @@ pub fn compile_export_with_gain(
         && !has_transition
         && project.audio_source == nle_core::AudioSource::Mix
     {
-        return compile_single_video(project, gain_db);
+        return compile_single_video(project, gain_db, preview, false);
     }
-    compile_multi_track(project, gain_db)
+    compile_multi_track(project, gain_db, preview, false)
+}
+
+/// Compile only the audio side of the same mix, with black video sources.
+/// The monitor's continuous audio master and the normalize measurement map
+/// `[aout]`; rendering the real video (keyed crops included) to a nullsink was
+/// the dominant cost of a full preview build.
+pub fn compile_audio_only(
+    project: &Project,
+    gain_db: Option<f64>,
+) -> Result<ExportPlan, CompileError> {
+    let video_count = project.timeline.video_tracks().count();
+    let audio_count = project.timeline.audio_tracks().count();
+    let has_transition = project.timeline.tracks.iter().any(|t| {
+        t.segments
+            .iter()
+            .any(|s| matches!(s, Segment::Transition(_)))
+    });
+    if video_count <= 1
+        && audio_count == 0
+        && !has_transition
+        && project.audio_source == nle_core::AudioSource::Mix
+    {
+        return compile_single_video(project, gain_db, true, true);
+    }
+    compile_multi_track(project, gain_db, true, true)
 }
 
 #[cfg(test)]

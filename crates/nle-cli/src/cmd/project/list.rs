@@ -80,6 +80,7 @@ pub(crate) fn cmd_cache(project_path: &Path, action: &CacheCmd) -> Result<()> {
             let max_age = std::time::Duration::from_secs(days.saturating_mul(86_400));
             let report = proxy::prune(project_path, max_age, *dry_run)?;
             let audio = crate::preview::prune_audio(project_path, max_age, *dry_run)?;
+            let still = crate::preview::still::prune_still(project_path, max_age, *dry_run)?;
             let wave = crate::waveform::prune(project_path, max_age, *dry_run)?;
             let keyframes = crate::keyframes::prune(project_path, max_age, *dry_run)?;
             let thumbs = crate::thumbnails::prune(project_path, max_age, *dry_run)?;
@@ -89,9 +90,10 @@ pub(crate) fn cmd_cache(project_path: &Path, action: &CacheCmd) -> Result<()> {
             let transcribe = crate::cmd::transcribe::prune(project_path, max_age, *dry_run)?;
             let prefix = if *dry_run { "prune --dry-run" } else { "prune" };
             say!(
-                "{prefix}: {}; audio: {}; wave: {}; keyframes: {}; thumbs: {}; filmstrip: {}; export: {}; analysis: {}; transcribe: {}",
+                "{prefix}: {}; audio: {}; still: {}; wave: {}; keyframes: {}; thumbs: {}; filmstrip: {}; export: {}; analysis: {}; transcribe: {}",
                 report.summary_named(*dry_run, "proxy render"),
                 audio.summary_named(*dry_run, "preview audio"),
+                still.summary_named(*dry_run, "preview still"),
                 wave.summary_named(*dry_run, "waveform"),
                 keyframes.summary_named(*dry_run, "keyframe list"),
                 thumbs.summary_named(*dry_run, "thumbnail"),

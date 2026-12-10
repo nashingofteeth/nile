@@ -613,6 +613,19 @@ pub(crate) enum Cmd {
         #[arg(long = "external-task", value_name = "NAME")]
         external_task: Vec<String>,
     },
+    /// Internal: relay mpv's kitty images through temp files (Rex pane monitor)
+    #[command(hide = true)]
+    KittyRelay {
+        /// Pane width in terminal cells (0 = do not scale)
+        #[arg(long, default_value_t = 0)]
+        columns: u32,
+        /// Pane height in terminal cells (0 = do not scale)
+        #[arg(long, default_value_t = 0)]
+        rows: u32,
+        /// Command to run behind the relay
+        #[arg(last = true, required = true, num_args = 1.., allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
     /// Detect the cuts in a rendered file and rebuild an editable timeline
     DetectEdits {
         /// The rendered/edited video to analyze
@@ -710,11 +723,8 @@ pub(crate) enum Cmd {
     #[cfg(feature = "tui")]
     Edit {
         /// Open the mpv monitor in a Rex pane above the TUI (macOS + Rex)
-        #[arg(long, conflicts_with = "no_monitor_pane")]
-        monitor_pane: bool,
-        /// Keep the monitor in a separate mpv window instead of a Rex pane
         #[arg(long)]
-        no_monitor_pane: bool,
+        monitor_pane: bool,
         /// Disable the loopback MPEG-TS playback stream
         #[arg(long)]
         no_stream: bool,

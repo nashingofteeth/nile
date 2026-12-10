@@ -17,7 +17,10 @@ use crate::trim::{
 };
 
 use super::filter::secs_f64;
-use super::{ExportError, ExportPlan, compile_export, compile_export_with_gain};
+use super::normalize::measure_normalize_gain;
+use super::{
+    CompileError, ExportError, ExportPlan, compile_audio_only, compile_export_with_quality,
+};
 
 /// Hardware encoders can't sit directly after a software filter graph —
 /// route [vout] through hw surfaces first. Returns (graph, video label).
@@ -98,6 +101,10 @@ pub struct ExportSpec {
     /// Explicit static pre-gain in dB, applied through a true-peak limiter
     /// instead of dynamic normalization. `None` follows `audio.normalize`.
     pub gain_db: Option<f64>,
+    /// Preview quality: the keyed crop renders at 1x the source instead of the
+    /// export's 2x supersample. Proxies, the stream and stills set this; a
+    /// deliverable never does.
+    pub preview: bool,
 }
 
 /// Compile the graph and run the export. Returns the plan on success.
@@ -117,7 +124,10 @@ pub fn export_quiet(project: &Project, spec: &ExportSpec) -> Result<ExportPlan, 
 /// encoded; this is the continuous audio master used by the monitor to avoid
 /// mpv reinitialising its audio chain at every EDL source switch.
 pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan, ExportError> {
-    let plan = compile_export(project)?;
+    // Measure once for a constant master; without it `loudnorm` would pump on
+    // quiet speech and the monitor would hear the level move. Audio-only keeps
+    // the keyed-crop video work out of the master entirely.
+    let plan = compile_audio_only(project, measure_normalize_gain(project))?;
     let mut graph = plan.graph.clone();
     graph.push_str(";\n[vout]nullsink\n");
     let script = NamedTempFile::new()?;
@@ -128,15 +138,48 @@ pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan
     Ok(plan)
 }
 
+/// Render one composite frame at `at` to `output` (a PNG). Preview quality,
+/// no audio measurement: this is the instant picture while a window proxy
+/// renders. The audio branch is a nullsink so the graph is complete.
+pub fn still_quiet(
+    project: &Project,
+    at: Seconds,
+    output: &Path,
+) -> Result<ExportPlan, ExportError> {
+    let mut p = project.clone();
+    p.audio.normalize = false;
+    let plan = compile_export_with_quality(&p, None, true)?;
+    let fps = project.fps.ok_or(CompileError::NoFps)?;
+    let frame = Seconds::new(*fps.denom(), *fps.numer());
+    let (mut graph, vout, aout) = apply_output_range(plan.graph.clone(), at, frame);
+    graph.push_str(&format!(";\n[{aout}]anullsink\n"));
+    let script = NamedTempFile::new()?;
+    std::fs::write(script.path(), &graph)?;
+    let mut args: Vec<String> = vec!["-y".into()];
+    input_args(&mut args, &plan, true);
+    args.push("-/filter_complex".into());
+    args.push(script.path().display().to_string());
+    args.push("-map".into());
+    args.push(format!("[{vout}]"));
+    args.push("-frames:v".into());
+    args.push("1".into());
+    args.push("-update".into());
+    args.push("1".into());
+    args.push("-an".into());
+    args.push("--".into());
+    args.push(local_path_arg(output));
+    run_ffmpeg_opt(&args, false)?;
+    Ok(plan)
+}
+
 /// The audio-master argv: every `-i` guarded by [`local_path_arg`], the
 /// positional output behind `--`. Split out so the monitor's render (which no
 /// export test exercises when the project has no audio track) is pinned.
 fn audio_master_args(plan: &ExportPlan, script: &Path, output: &Path) -> Vec<String> {
     let mut args: Vec<String> = vec!["-y".into()];
-    for path in &plan.inputs {
-        args.push("-i".into());
-        args.push(local_path_arg(path));
-    }
+    // Seek each input to its in-point like a preview render: a master at 25 min
+    // into an 83 min source otherwise decodes the whole file first.
+    input_args(&mut args, plan, true);
     args.push("-/filter_complex".into());
     args.push(script.display().to_string());
     args.push("-map".into());
@@ -204,6 +247,50 @@ fn is_mp4(path: &std::path::Path) -> bool {
     )
 }
 
+/// The `-i` args for a plan. A preview seeks each input to its earliest
+/// source time (`-ss` before `-i`) and keeps original timestamps (`-copyts`)
+/// so the graph's absolute `trim`/`atrim` starts still match. Without this a
+/// window at 25 min into a source decodes the whole file first; a deliverable
+/// keeps the plain argv.
+pub(super) fn input_args(args: &mut Vec<String>, plan: &ExportPlan, seek: bool) {
+    if seek
+        && plan
+            .input_starts
+            .iter()
+            .any(|s| *s > Seconds::from_integer(0))
+    {
+        args.push("-copyts".into());
+    }
+    for (path, start) in plan.inputs.iter().zip(&plan.input_starts) {
+        if seek && *start > Seconds::from_integer(0) {
+            args.push("-ss".into());
+            args.push(nle_core::format_seconds(start));
+        }
+        args.push("-i".into());
+        args.push(local_path_arg(path));
+    }
+}
+
+/// Deliverables measure the programme once for the static normalize gain;
+/// previews (proxy windows, the stream, stills) never do. The measurement
+/// decodes the whole programme and does not observe a cancel flag, so a
+/// preview that measured would block its worker — and `StreamJob::drop` joins
+/// that worker on the UI thread, freezing the TUI.
+fn should_measure_normalize(spec: &ExportSpec) -> bool {
+    !spec.preview
+}
+
+fn static_gain(spec: &ExportSpec, project: &Project) -> Option<f64> {
+    if let Some(gain) = spec.gain_db {
+        return Some(gain);
+    }
+    if should_measure_normalize(spec) {
+        measure_normalize_gain(project)
+    } else {
+        None
+    }
+}
+
 fn run_export(
     project: &Project,
     spec: &ExportSpec,
@@ -212,7 +299,11 @@ fn run_export(
     range: Option<(Seconds, Seconds)>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<ExportPlan, ExportError> {
-    let plan = compile_export_with_gain(project, spec.gain_db)?;
+    // The explicit `--gain-db` wins; otherwise measure the programme once and
+    // bake that one gain in, so a quiet mix does not pump. A failed
+    // measurement falls back to the dynamic `loudnorm` path.
+    let gain = static_gain(spec, project);
+    let plan = compile_export_with_quality(project, gain, spec.preview)?;
     let (graph, vout, aout) = match range {
         Some((offset, duration)) => apply_output_range(plan.graph.clone(), offset, duration),
         None => (plan.graph.clone(), "vout", "aout"),
@@ -228,10 +319,7 @@ fn run_export(
     let mut args: Vec<String> = vec!["-y".into()];
     // export decodes in software (filters want sw frames)
     args.extend(device_args(spec.encoder, false));
-    for path in &plan.inputs {
-        args.push("-i".into());
-        args.push(local_path_arg(path));
-    }
+    input_args(&mut args, &plan, spec.preview);
     args.push("-/filter_complex".into());
     args.push(script.path().display().to_string());
     args.push("-map".into());
@@ -304,6 +392,7 @@ mod tests {
     fn plan(inputs: &[&str]) -> ExportPlan {
         ExportPlan {
             inputs: inputs.iter().map(PathBuf::from).collect(),
+            input_starts: vec![nle_core::Seconds::from_integer(0); inputs.len()],
             graph: String::new(),
             width: 320,
             height: 240,
@@ -311,6 +400,41 @@ mod tests {
             frames: 60,
             duration: Seconds::from_integer(2),
         }
+    }
+
+    #[test]
+    fn a_preview_never_measures_normalize() {
+        let mut spec = ExportSpec {
+            output: PathBuf::from("/tmp/out.mp4"),
+            encoder: Encoder::Cpu,
+            crf: 18,
+            preset: "ultrafast".into(),
+            bitrate: "8M".into(),
+            audio: AudioCodec::Aac,
+            gain_db: None,
+            preview: true,
+        };
+        assert!(!should_measure_normalize(&spec), "a preview skips it");
+        spec.preview = false;
+        assert!(should_measure_normalize(&spec), "a deliverable measures");
+    }
+
+    #[test]
+    fn a_preview_seeks_each_input_but_a_deliverable_does_not() {
+        let mut p = plan(&["/a.mp4", "/b.mp4"]);
+        p.input_starts = vec![
+            nle_core::Seconds::from_integer(0),
+            nle_core::Seconds::new(15425, 10),
+        ];
+        let mut preview = Vec::new();
+        input_args(&mut preview, &p, true);
+        assert_eq!(
+            preview,
+            vec!["-copyts", "-i", "/a.mp4", "-ss", "1542.5", "-i", "/b.mp4"]
+        );
+        let mut deliverable = Vec::new();
+        input_args(&mut deliverable, &p, false);
+        assert_eq!(deliverable, vec!["-i", "/a.mp4", "-i", "/b.mp4"]);
     }
 
     #[test]

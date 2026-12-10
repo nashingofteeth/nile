@@ -300,6 +300,7 @@ fn the_focus_window_is_ready_before_the_rest() {
         Seconds::new(3, 2),
         secs(1),
         None,
+        None,
         &mut |_, _, _| {},
         &mut ready,
     )
@@ -386,6 +387,7 @@ fn a_transition_slice_seeks_into_the_whole_proxy() {
         secs(0),
         secs(6),
         None,
+        None,
         &mut |_, _, _| {},
         &mut |_, _| {},
     )
@@ -445,4 +447,106 @@ fn the_focus_unit_is_cut_into_short_chunks() {
             (secs(11), secs(12)),
         ]
     );
+}
+
+// A far seek cancels the stale plan between windows: nothing renders, and the
+// caller sees `Cancelled` so it can drop the result instead of showing it.
+#[test]
+fn a_cancelled_build_renders_nothing() {
+    use std::sync::atomic::AtomicBool;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let media = write_media(dir.path(), "cancel.mp4", "3");
+
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let probe = nle_ffmpeg::probe(&media).expect("probe");
+    let (asset, _) = p.add_asset(media, probe).expect("asset");
+    p.timeline.tracks[0].segments = vec![effect_clip(1, asset, secs(0), secs(3))];
+    let project_path = dir.path().join("nile.json");
+
+    let cancel = AtomicBool::new(true);
+    let mut readies = 0;
+    let result = build_composite_preview_windowed_len(
+        &p,
+        &project_path,
+        secs(0),
+        secs(1),
+        None,
+        Some(&cancel),
+        &mut |_, _, _| {},
+        &mut |_, _| readies += 1,
+    );
+    assert!(matches!(
+        result,
+        Err(crate::preview::PreviewError::Cancelled)
+    ));
+    assert_eq!(readies, 0);
+}
+
+// A blend cannot be sliced to one frame; the still skips it and the window
+// proxy owns the transition.
+#[test]
+fn a_playhead_inside_a_blend_is_a_transition() {
+    let mut p = video_project();
+    p.timeline.tracks[0].segments = vec![TimelineSegment::Transition(Transition {
+        id: 1,
+        dur: secs(2),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset: 1,
+            src_in: secs(0),
+            src_out: secs(2),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Clip {
+            asset: 1,
+            src_in: secs(2),
+            src_out: secs(4),
+            effects: Vec::new(),
+        },
+    })];
+    assert!(crate::preview::in_transition(&p, secs(1)));
+    assert!(!crate::preview::in_transition(&p, secs(3)));
+}
+
+// A scoped build that renders nothing at the focus must still report that the
+// timeline needs a proxy, so the warm scope survives and playback rebuilds
+// when it reaches the far effect. The raw focus is handed over immediately.
+#[test]
+fn a_scoped_build_keeps_needs_proxy_for_a_far_effect() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let media = write_media(dir.path(), "scope.mp4", "12");
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let probe = nle_ffmpeg::probe(&media).expect("probe");
+    let (asset, _) = p.add_asset(media, probe).expect("asset");
+    p.timeline.tracks[0].segments = vec![
+        clip(1, asset, secs(0), secs(1)),
+        TimelineSegment::Gap(TimelineGap { duration: secs(9) }),
+        effect_clip(2, asset, secs(10), secs(11)),
+    ];
+    let project_path = dir.path().join("nile.json");
+    let mut readies = Vec::new();
+    let build = build_composite_preview_windowed_len(
+        &p,
+        &project_path,
+        secs(0),
+        secs(1),
+        Some((secs(0), secs(1))),
+        None,
+        &mut |_, _, _| {},
+        &mut |_, range| readies.push(range),
+    )
+    .expect("scoped build");
+    assert!(build.needs_proxy, "the far effect needs a proxy");
+    assert_eq!(readies, vec![(secs(0), secs(1))], "the raw focus is ready");
 }
