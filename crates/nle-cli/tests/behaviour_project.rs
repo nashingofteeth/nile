@@ -511,6 +511,24 @@ fn a_cli_edit_keeps_the_stored_playhead_inside_the_timeline() {
     );
 }
 
+// A clip-addressed action has no time of its own. The undo anchor is the
+// stored cursor, not frame 0: `nile seek 4; effect ... --clip 1; undo` must
+// return to 4, or every one-shot edit parks the next session at the start.
+#[test]
+fn a_cli_effect_undo_restores_the_stored_playhead() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["seek", "4"]);
+    s.ok(&["effect", "eq", "--clip", "1", "--brightness", "0.1"]);
+    let out = s.ok(&["undo"]);
+    let loaded = nle_core::Project::load(&s.file(P)).expect("the undo persisted");
+    assert_eq!(
+        loaded.playhead,
+        nle_core::Seconds::from_integer(4),
+        "undo returned to frame 0 instead of the stored cursor:\n{out}"
+    );
+}
+
 // A LUT path crosses two parsers: `:` splits filter options, `,` separates
 // option values and `'` closes the graph quote, so each needs its own escape.
 // The unit test pins the emitted string; only a real ffmpeg run proves the
