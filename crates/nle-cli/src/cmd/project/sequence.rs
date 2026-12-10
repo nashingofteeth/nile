@@ -152,7 +152,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
         }
         SequenceCmd::Regenerate { id, force } => {
             let project = Project::load(project_path)?;
-            let histories = edit::Histories::load_project(project_path).unwrap_or_default();
+            let histories = edit::Histories::load_project_or_empty(project_path)?;
             let mut doc = Document::with_histories(project, histories);
             let desc = doc.regenerate_sequence(*id, *force)?;
             doc.save(project_path)?;
@@ -169,7 +169,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
         }
         SequenceCmd::Rm { id } => {
             let project = Project::load(project_path)?;
-            let histories = edit::Histories::load_project(project_path).unwrap_or_default();
+            let histories = edit::Histories::load_project_or_empty(project_path)?;
             let mut doc = Document::with_histories(project, histories);
             let desc = doc.remove_sequence(*id)?;
             doc.save(project_path)?;
@@ -212,7 +212,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                 audio.fade_out = parse_time(fade_out)
                     .with_context(|| format!("invalid --fade-out {fade_out:?}"))?;
             }
-            let histories = edit::Histories::load_project(project_path).unwrap_or_default();
+            let histories = edit::Histories::load_project_or_empty(project_path)?;
             let mut doc = Document::with_histories(project, histories);
             let playhead = frame_of(doc.fps.as_ref(), secs_f64(&doc.playhead));
             let desc = doc.set_audio(audio, playhead)?;
@@ -255,7 +255,7 @@ pub(crate) fn cmd_group(project_path: &Path, action: &GroupCmd) -> Result<()> {
         }
         GroupCmd::Rm { id } => {
             let project = Project::load(project_path)?;
-            let histories = edit::Histories::load_project(project_path).unwrap_or_default();
+            let histories = edit::Histories::load_project_or_empty(project_path)?;
             let mut doc = Document::with_histories(project, histories);
             let playhead = frame_of(doc.fps.as_ref(), secs_f64(&doc.playhead));
             let desc = doc.remove_group(*id, playhead)?;

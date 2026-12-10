@@ -12,7 +12,7 @@ pub(crate) fn cmd_add(
 ) -> Result<()> {
     let mut doc = Document::with_histories(
         Project::load(project_path)?,
-        edit::Histories::load_project(project_path).unwrap_or_default(),
+        edit::Histories::load_project_or_empty(project_path)?,
     );
     // `--track` is 1-based (matching the `v1`/`a1` labels); 0 internally.
     // 0 is not a track number — it used to silently mean "track 1".

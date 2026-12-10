@@ -78,9 +78,21 @@ fn migrate(project_path: &Path) -> Result<()> {
         }
     }
 
+    // Write through the one safe path: validate, clamp every sequence, resolve
+    // a symlink to the real file, carry the existing mode, and rename a temp
+    // into place. A structurally invalid body is refused before the write, not
+    // left as a v26 file the loader will reject.
+    let mut migrated: Project =
+        serde_json::from_value(value).context("migrated project body does not match the model")?;
+    let notes = nle_core::edit::clamp_project_all(&mut migrated);
     let backup = backup(project_path, "v25")?;
-    write_atomic(project_path, &value)?;
+    migrated
+        .save(project_path)
+        .with_context(|| format!("write migrated project {}", project_path.display()))?;
     say!("converted {converted_count} point marker(s) to sequence anchors");
+    for note in notes {
+        say!("{note}");
+    }
     say!("backup: {}", backup.display());
     reset_history(project_path)?;
     Ok(())
@@ -126,19 +138,6 @@ fn backup(path: &Path, tag: &str) -> Result<PathBuf> {
     Ok(candidate)
 }
 
-fn write_atomic(path: &Path, value: &Value) -> Result<()> {
-    let mut bytes = serde_json::to_vec_pretty(value)?;
-    bytes.push(b'\n');
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let temp = tempfile::NamedTempFile::new_in(dir)?;
-    std::fs::write(temp.path(), bytes)?;
-    temp.persist(path).map_err(|e| e.error)?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,9 +149,26 @@ mod tests {
     fn v25_fixture(dir: &Path) -> (PathBuf, u32) {
         let mut p = Project::new();
         p.fps = Some(Seconds::from_integer(30));
+        let probe = nle_core::media::RawProbe {
+            streams: vec![nle_core::media::RawStream {
+                index: 0,
+                codec_type: Some("video".into()),
+                codec_name: Some("h264".into()),
+                width: Some(320),
+                height: Some(240),
+                r_frame_rate: Some("30/1".into()),
+                ..Default::default()
+            }],
+            format: nle_core::media::RawFormat {
+                format_name: "mp4".into(),
+                duration: Some("10".into()),
+                ..Default::default()
+            },
+        };
+        let (asset, _) = p.add_asset("/media/a.mp4".into(), probe).unwrap();
         p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
             1,
-            1,
+            asset,
             Seconds::from_integer(0),
             Seconds::from_integer(10),
         ))];
@@ -218,5 +234,84 @@ mod tests {
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         assert!(!sidecar.exists());
         assert!(sidecar.with_extension("json.v28.bak").exists());
+    }
+    fn rewrite(path: &Path, value: &Value) {
+        std::fs::write(path, serde_json::to_string_pretty(value).unwrap()).unwrap();
+    }
+
+    fn version(path: &Path) -> u64 {
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        value["version"].as_u64().unwrap()
+    }
+
+    #[test]
+    fn migrate_refuses_a_body_that_would_not_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = v25_fixture(dir.path());
+        let mut value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["asset"] = json!(99);
+        rewrite(&path, &value);
+
+        let err = cmd_project(&path, &ProjectCmd::Migrate).unwrap_err();
+        assert!(format!("{err:#}").contains("asset #99"), "{err:#}");
+        assert_eq!(
+            version(&path),
+            25,
+            "a refused migration leaves v25 in place"
+        );
+    }
+
+    #[test]
+    fn a_damaged_v25_is_refused_before_the_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = v25_fixture(dir.path());
+        let mut value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let sequences = value["sequences"].as_array_mut().expect("sequences");
+        let first = sequences[0].clone();
+        sequences.push(first);
+        rewrite(&path, &value);
+
+        let err = cmd_project(&path, &ProjectCmd::Migrate).unwrap_err();
+        assert!(format!("{err:#}").contains("duplicated"), "{err:#}");
+        assert_eq!(version(&path), 25, "the damaged v25 is not rewritten");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn migrating_through_a_symlink_updates_the_real_file() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let real_dir = dir.path().join("real");
+        std::fs::create_dir_all(&real_dir).unwrap();
+        let (real, _) = v25_fixture(&real_dir);
+        let alias = dir.path().join("alias.json");
+        symlink(&real, &alias).unwrap();
+
+        cmd_project(&alias, &ProjectCmd::Migrate).unwrap();
+        assert!(
+            std::fs::symlink_metadata(&alias)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the alias stays a symlink"
+        );
+        assert_eq!(version(&real), 26, "the real file is migrated");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn migrating_preserves_an_existing_projects_mode() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = v25_fixture(dir.path());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        cmd_project(&path, &ProjectCmd::Migrate).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644, "the atomic replace carries the old mode");
     }
 }

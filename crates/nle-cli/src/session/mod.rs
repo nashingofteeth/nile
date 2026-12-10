@@ -101,7 +101,7 @@ impl Session {
     /// Load the file-backed project, its history sidecar and register.
     pub fn load(path: &Path) -> Result<Self, SessionError> {
         let project = Project::load(path)?;
-        let histories = Histories::load_project(path).unwrap_or_default();
+        let histories = Histories::load_project_or_empty(path)?;
         Ok(Self::from_histories(project, histories, path.to_path_buf()))
     }
 
@@ -137,6 +137,24 @@ impl Session {
             path,
             register_stamp,
         }
+    }
+
+    /// A read-only command's session: load the project and current sidecars
+    /// without the legacy copy-in, so `nile intent ls/show` never writes
+    /// `.nile/`.
+    pub fn load_readonly(path: &Path) -> Result<Self, SessionError> {
+        let project = Project::load(path)?;
+        let histories = Histories::load_current_or_empty(path)?;
+        let register = nle_core::load_register_without_migration(path);
+        let register_stamp = file_stamp(&register_path(path));
+        Ok(Self {
+            backend: Backend::Direct {
+                document: Document::with_histories(project, histories),
+                register,
+            },
+            path: path.to_path_buf(),
+            register_stamp,
+        })
     }
 
     /// Adopt a single stack for the active sequence (tests, scratch dumps).

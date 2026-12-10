@@ -21,8 +21,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::time::Seconds;
-use crate::timeline::{Clip, Gap, Segment, Timeline, Track, TrackKind, source_time};
+use crate::time::{Seconds, checked_add, checked_div, checked_mul};
+use crate::timeline::{Clip, Gap, Segment, Timeline, Track, TrackKind};
 
 /// Why an OTIO document could not be parsed.
 #[derive(Debug, Error, PartialEq)]
@@ -56,6 +56,12 @@ pub enum OtioError {
     /// A clip has no `source_range`.
     #[error("clip {name:?}: missing a source range")]
     MissingRange {
+        /// The clip's name.
+        name: String,
+    },
+    /// A clip/range rate is non-positive or not representable exactly.
+    #[error("clip {name:?}: an unrepresentable or non-positive rate")]
+    BadRate {
         /// The clip's name.
         name: String,
     },
@@ -129,15 +135,19 @@ fn secs_of(v: f64) -> Option<Seconds> {
 fn time_seconds(v: &Value) -> Option<Seconds> {
     let value = v.get("value")?.as_f64()?;
     let rate = v.get("rate")?.as_f64()?;
-    if rate == 0.0 {
+    if !rate.is_finite() || rate <= 0.0 {
         return None;
     }
-    Some(secs_of(value)? / secs_of(rate)?)
+    checked_div(&secs_of(value)?, &secs_of(rate)?)
 }
 
 /// A `RationalTime`'s `rate` field → `Seconds`.
 fn time_rate(v: &Value) -> Option<Seconds> {
-    secs_of(v.get("rate")?.as_f64()?)
+    let rate = v.get("rate")?.as_f64()?;
+    if !rate.is_finite() || rate <= 0.0 {
+        return None;
+    }
+    secs_of(rate)
 }
 
 /// A `TimeRange`'s rate (from its `duration`, else `start_time`).
@@ -301,46 +311,76 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
     };
 
     let src_rate = range_rate(sr).unwrap_or_else(|| Seconds::from_integer(1));
-    let (url, media_rate) = media_reference(ch);
+    let (url, media_rate) = media_reference(ch, &name)?;
     let url = url.ok_or_else(|| OtioError::MissingUrl { name: name.clone() })?;
     // No media reference rate: treat the source as already at the project rate.
     let media_rate = media_rate.unwrap_or(src_rate);
-    let speed = src_rate / media_rate;
+    let bad = || OtioError::BadRate { name: name.clone() };
+    let speed = checked_div(&src_rate, &media_rate)
+        .filter(|speed| *speed > Seconds::from_integer(0))
+        .ok_or_else(bad)?;
+    let end = checked_add(&start, &dur).ok_or_else(bad)?;
+    let asset_in = checked_mul(&start, &speed).ok_or_else(bad)?;
+    let asset_out = checked_mul(&end, &speed).ok_or_else(bad)?;
 
     Ok(OtioClip {
         path: url_to_path(&url),
         name,
         // The range is in project frames; scale into media seconds.
-        asset_in: source_time(Seconds::from_integer(0), speed, start),
-        asset_out: source_time(Seconds::from_integer(0), speed, start + dur),
+        asset_in,
+        asset_out,
         speed,
     })
 }
 
 /// Pull `(target_url, media_rate)` out of a clip's media reference. Handles
 /// both the `Clip.2` `media_references` map and the `Clip.1` singular form.
-fn media_reference(ch: &Value) -> (Option<String>, Option<Seconds>) {
+fn media_reference(ch: &Value, name: &str) -> Result<(Option<String>, Option<Seconds>), OtioError> {
     let mr = ch
         .get("media_references")
         .and_then(Value::as_object)
         .and_then(|m| m.get("DEFAULT_MEDIA").or_else(|| m.values().next()))
         .or_else(|| ch.get("media_reference").filter(|v| !v.is_null()));
     let Some(mr) = mr else {
-        return (None, None);
+        return Ok((None, None));
     };
     if schema(mr) != "ExternalReference" {
-        return (None, None);
+        return Ok((None, None));
     }
     let url = mr
         .get("target_url")
         .and_then(Value::as_str)
         .map(str::to_string)
         .filter(|s| !s.is_empty());
-    let rate = mr
-        .get("available_range")
-        .filter(|v| !v.is_null())
-        .and_then(range_rate);
-    (url, rate)
+    let rate = match mr.get("available_range").filter(|v| !v.is_null()) {
+        Some(ar) => {
+            let dur_declared = ar.get("duration").and_then(|d| d.get("rate")).is_some();
+            let start_declared = ar.get("start_time").and_then(|s| s.get("rate")).is_some();
+            let dur = ar.get("duration").and_then(time_rate);
+            let start = ar.get("start_time").and_then(time_rate);
+            match dur {
+                Some(rate) => Some(rate),
+                // A declared-but-invalid duration rate is refused even when the
+                // start rate is valid; `range_rate` would otherwise hide it.
+                None if dur_declared => {
+                    return Err(OtioError::BadRate {
+                        name: name.to_string(),
+                    });
+                }
+                None => match (start, start_declared) {
+                    (Some(rate), _) => Some(rate),
+                    (None, true) => {
+                        return Err(OtioError::BadRate {
+                            name: name.to_string(),
+                        });
+                    }
+                    (None, false) => None,
+                },
+            }
+        }
+        None => None,
+    };
+    Ok((url, rate))
 }
 
 /// `file://` URL or plain path → filesystem path.
@@ -493,6 +533,53 @@ mod tests {
         }
         assert_eq!(items[1], OtioItem::Gap(Seconds::from_integer(1)));
         assert!(doc.warnings.is_empty());
+    }
+
+    #[test]
+    fn refuses_a_zero_media_rate() {
+        let bad = CUTS.replace(
+            "\"rate\": 24.0, \"value\": 240.0",
+            "\"rate\": 0.0, \"value\": 240.0",
+        );
+        assert_eq!(
+            parse(&bad),
+            Err(OtioError::BadRate {
+                name: "a.mp4".into()
+            })
+        );
+    }
+
+    #[test]
+    fn refuses_a_tiny_media_rate_instead_of_overflowing() {
+        let bad = CUTS.replace(
+            "\"rate\": 24.0, \"value\": 240.0",
+            "\"rate\": 1e-18, \"value\": 240.0",
+        );
+        assert_eq!(
+            parse(&bad),
+            Err(OtioError::BadRate {
+                name: "a.mp4".into()
+            })
+        );
+    }
+
+    #[test]
+    fn refuses_a_source_span_sum_that_overflows() {
+        let bad = CUTS
+            .replace(
+                "\"rate\": 24.0, \"value\": 48.0 },\n              \"duration\"",
+                "\"rate\": 1.0, \"value\": 4000000000000000000.0 },\n              \"duration\"",
+            )
+            .replace(
+                "\"rate\": 24.0, \"value\": 48.0 } },",
+                "\"rate\": 1.0, \"value\": 6000000000000000000.0 } },",
+            );
+        assert_eq!(
+            parse(&bad),
+            Err(OtioError::BadRate {
+                name: "a.mp4".into()
+            })
+        );
     }
 
     #[test]

@@ -71,6 +71,28 @@ impl Histories {
         }
     }
 
+    /// Load only the current sidecar, with no legacy copy-in: a read-only
+    /// command must not create `.nile/`. A missing file is an empty stack; a
+    /// corrupt or older-version one is refused.
+    pub fn load_current_or_empty(project_path: &Path) -> Result<Self, std::io::Error> {
+        match Self::load(&Self::sidecar_path(project_path)) {
+            Ok(histories) => Ok(histories),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Load a sidecar on a path that is about to be written: a missing file
+    /// is an empty stack, but a corrupt or older-version one is refused so a
+    /// write never silently resets the user's undo history.
+    pub fn load_project_or_empty(project_path: &Path) -> Result<Self, std::io::Error> {
+        match Self::load_project(project_path) {
+            Ok(histories) => Ok(histories),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Atomic save to the sidecar file (crash can't corrupt it).
     pub fn save(&self, path: &Path) -> Result<(), std::io::Error> {
         let mut json = serde_json::to_string_pretty(&self.state())?;
