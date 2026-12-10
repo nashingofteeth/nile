@@ -345,9 +345,11 @@ pub fn build_composite_preview_with(
 /// 84-minute one cannot, so it keeps the per-segment audio fallback.
 const PREVIEW_AUDIO_MASTER_MAX_SECS: i64 = 600;
 
-/// Whether a build attaches the continuous audio master. Unscoped (`nile
-/// edl`) always does; a scoped monitor build only when the timeline is short
-/// enough that the master render does not dominate startup.
+/// Whether a build attaches the continuous audio master. An unscoped build
+/// (the non-progressive [`build_composite_preview_with`], tests and callers
+/// that want one EDL) always does; a scoped monitor build only when the
+/// timeline is short enough that the master render does not dominate startup.
+/// (`nile edl` uses `build_composite_edl`, which prints no audio master.)
 pub(crate) fn use_audio_master(scope: Option<(Seconds, Seconds)>, end: Seconds) -> bool {
     scope.is_none() || end <= Seconds::from_integer(PREVIEW_AUDIO_MASTER_MAX_SECS)
 }
