@@ -808,5 +808,5 @@ fn every_proxy_caps_the_long_edge() {
 /// change, or the monitor keeps serving a stale span after an update.
 #[test]
 fn the_render_version_is_pinned() {
-    assert_eq!(RENDER_VERSION, 13);
+    assert_eq!(RENDER_VERSION, 14);
 }

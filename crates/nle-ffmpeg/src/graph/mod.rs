@@ -132,6 +132,17 @@ pub fn compile_export_with_gain(
     project: &Project,
     gain_db: Option<f64>,
 ) -> Result<ExportPlan, CompileError> {
+    compile_export_with_quality(project, gain_db, false)
+}
+
+/// [`compile_export_with_gain`] with preview quality: keyed crops render at 1x
+/// the source instead of the export's 2x supersample. Proxies, the stream and
+/// stills pass `true`; a deliverable passes `false`.
+pub fn compile_export_with_quality(
+    project: &Project,
+    gain_db: Option<f64>,
+    preview: bool,
+) -> Result<ExportPlan, CompileError> {
     // The fast path (one video track, no audio) ignores the mute flag, so a
     // muted sole video track exported as if unmuted. There is no video to
     // render either way: say so.
@@ -152,9 +163,9 @@ pub fn compile_export_with_gain(
         && !has_transition
         && project.audio_source == nle_core::AudioSource::Mix
     {
-        return compile_single_video(project, gain_db);
+        return compile_single_video(project, gain_db, preview);
     }
-    compile_multi_track(project, gain_db)
+    compile_multi_track(project, gain_db, preview)
 }
 
 #[cfg(test)]

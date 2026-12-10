@@ -233,6 +233,9 @@ pub(super) fn keyed_crop_video(
     // The pass has to be alpha-capable; the base video layer also keeps
     // alpha in the multi-track overlay chain.
     alpha: bool,
+    // Preview quality renders at 1x the source; a deliverable supersamples 2x
+    // so a slow push-in has sub-source-pixel crop resolution.
+    preview: bool,
     fps_s: &str,
     fps: Seconds,
     label: &str,
@@ -248,7 +251,12 @@ pub(super) fn keyed_crop_video(
     // Render the source at 2x canvas and crop there: the crop x/y has half a
     // source pixel of resolution, so a slow push-in no longer steps between
     // integer source pixels. The window is then downscaled with lanczos.
-    let (cw, ch) = (canvas.0.saturating_mul(2), canvas.1.saturating_mul(2));
+    // A preview proxy has no such requirement: 1x is 4x less pixel work.
+    let factor: i64 = if preview { 1 } else { 2 };
+    let (cw, ch) = (
+        canvas.0.saturating_mul(factor as u32),
+        canvas.1.saturating_mul(factor as u32),
+    );
     let mut graph = format!(
         "[{input}:v]trim=start={src_start}:duration={src_dur},{},\
          format=yuva420p,scale={cw}:{ch}[{base}];\n",
@@ -273,7 +281,7 @@ pub(super) fn keyed_crop_video(
         // as the un-cut clip.
         let offset = (pass.render_start + pass.origin - pass.start).max(Seconds::from_integer(0));
         let (pw, ph) = window_size_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
-        let (pw, ph) = (pw.saturating_mul(2), ph.saturating_mul(2));
+        let (pw, ph) = (pw.saturating_mul(factor), ph.saturating_mul(factor));
         // Keep the moving x/y in fractional pixels: rounding the pass endpoint
         // to an even pixel would change the ramp slope, and a truncated split
         // pass would then differ from the whole one by ±1 px between frames.

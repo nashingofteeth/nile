@@ -18,7 +18,7 @@ use crate::trim::{
 
 use super::filter::secs_f64;
 use super::normalize::measure_normalize_gain;
-use super::{ExportError, ExportPlan, compile_export_with_gain};
+use super::{ExportError, ExportPlan, compile_export_with_quality};
 
 /// Hardware encoders can't sit directly after a software filter graph —
 /// route [vout] through hw surfaces first. Returns (graph, video label).
@@ -99,6 +99,10 @@ pub struct ExportSpec {
     /// Explicit static pre-gain in dB, applied through a true-peak limiter
     /// instead of dynamic normalization. `None` follows `audio.normalize`.
     pub gain_db: Option<f64>,
+    /// Preview quality: the keyed crop renders at 1x the source instead of the
+    /// export's 2x supersample. Proxies, the stream and stills set this; a
+    /// deliverable never does.
+    pub preview: bool,
 }
 
 /// Compile the graph and run the export. Returns the plan on success.
@@ -119,8 +123,9 @@ pub fn export_quiet(project: &Project, spec: &ExportSpec) -> Result<ExportPlan, 
 /// mpv reinitialising its audio chain at every EDL source switch.
 pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan, ExportError> {
     // Measure once for a constant master; without it `loudnorm` would pump on
-    // quiet speech and the monitor would hear the level move.
-    let plan = compile_export_with_gain(project, measure_normalize_gain(project))?;
+    // quiet speech and the monitor would hear the level move. The video branch
+    // is only a nullsink, so preview quality keeps that wasted work cheap.
+    let plan = compile_export_with_quality(project, measure_normalize_gain(project), true)?;
     let mut graph = plan.graph.clone();
     graph.push_str(";\n[vout]nullsink\n");
     let script = NamedTempFile::new()?;
@@ -219,7 +224,7 @@ fn run_export(
     // bake that one gain in, so a quiet mix does not pump. A failed
     // measurement falls back to the dynamic `loudnorm` path.
     let gain = spec.gain_db.or_else(|| measure_normalize_gain(project));
-    let plan = compile_export_with_gain(project, gain)?;
+    let plan = compile_export_with_quality(project, gain, spec.preview)?;
     let (graph, vout, aout) = match range {
         Some((offset, duration)) => apply_output_range(plan.graph.clone(), offset, duration),
         None => (plan.graph.clone(), "vout", "aout"),

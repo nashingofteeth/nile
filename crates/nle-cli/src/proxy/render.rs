@@ -75,6 +75,7 @@ pub(super) fn render_cached(
         bitrate: "8M".into(),
         audio: nle_ffmpeg::AudioCodec::Aac,
         gain_db: None,
+        preview: true,
     };
     // Quiet: this runs from the monitor's reload, so ffmpeg's chatter would
     // paint over the TUI. A failure still carries the reason. The render's

@@ -53,6 +53,7 @@ enum Piece {
 pub(super) fn compile_single_video(
     project: &Project,
     gain_db: Option<f64>,
+    preview: bool,
 ) -> Result<ExportPlan, CompileError> {
     let track = project
         .timeline
@@ -147,6 +148,7 @@ pub(super) fn compile_single_video(
                         project.fit,
                         false,
                         false,
+                        preview,
                         &fps_s,
                         fps,
                         &format!("v{i}"),
@@ -215,6 +217,7 @@ pub(super) fn compile_single_video(
 pub(super) fn compile_multi_track(
     project: &Project,
     gain_db: Option<f64>,
+    preview: bool,
 ) -> Result<ExportPlan, CompileError> {
     let fps = project.fps.ok_or(CompileError::NoFps)?;
     let settings = project.video.as_ref().ok_or(CompileError::NoSize)?;
@@ -444,6 +447,7 @@ pub(super) fn compile_multi_track(
                                 project.fit,
                                 transparent,
                                 true,
+                                preview,
                                 &fps_s,
                                 fps,
                                 &format!("v{ti}_{idx}"),
