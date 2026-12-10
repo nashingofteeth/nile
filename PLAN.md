@@ -13,16 +13,17 @@ it. The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
 cached EDL), static/linear audio normalization, `nile project migrate` and the
 macOS Rex monitor pane have landed. Details under “Open / deferred”.
 
-**Remaining:** eight tickets carry the open work —
+**Remaining:** eight near-term tickets carry the current work —
 `T-20261210-intent-assemble-cas` (batch `assemble`),
 `T-20261210-vertical-reframe` (the crop stays full-height),
 `T-20261210-external-media-probes` (`verify`/`audit` probes),
 `T-20261210-transcribe-ranges` (`--audio-group`, `--ranges`, serve/job),
 `T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/`subject`, `--crop-analysis`),
 `T-20261210-dual-apply-undo`, `T-20261210-parity-harness` and
-`T-20261210-agents-wording`. Course `init`/`transcribe` are inputs and
-`--no-steps` is structural (the step pass is `steps-run`). The tickets hold the
-detail; this file only links them.
+`T-20261210-agents-wording`. The rest of the backlog from the 2026-12-09
+project note is in `tickets/` too (`scripts/tickets.sh list`). Course
+`init`/`transcribe` are inputs and `--no-steps` is structural (the step pass is
+`steps-run`). The tickets hold the detail; this file only links them.
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
 
 The README is the user-facing how-to; `AGENTS.md` carries the operating rules;
@@ -152,11 +153,12 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 250 lines against its 250 budget; keep it there.
-- `TrackChange.start_frame` is serialized but unused; a candidate for a later
-  protocol/state cleanup.
+- `TrackChange.start_frame` is serialized but unused;
+  `T-20261210-trackchange-start-frame` covers the cleanup.
 
 ## Open decisions (non-blocking)
 
 1. M7 GUI technology.
 2. Per-track sync lock: let an overlay/audio track opt in or out of the base
-   track's ripple. Current rule: the first video track is always the master.
+   track's ripple. Current rule: the first video track is always the master
+   (`T-20261210-track-sync-lock`).
