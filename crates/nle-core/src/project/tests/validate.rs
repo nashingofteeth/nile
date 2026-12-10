@@ -198,6 +198,26 @@ fn validate_accepts_unique_segment_ids_across_tracks() {
 }
 
 #[test]
+fn validate_refuses_a_negative_playhead() {
+    // The stored playhead serializes as a rational string that `parse_rate`
+    // only reads when non-negative, so a raw `Project::save` of a negative
+    // cursor wrote a file `load` then rejected. Refuse it before writing.
+    let mut p = Project::new();
+    p.playhead = Seconds::from_integer(-5);
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::NegativePlayhead(1))
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    assert!(matches!(
+        p.save(&path),
+        Err(ProjectError::NegativePlayhead(1))
+    ));
+    assert!(!path.exists(), "a refused save writes nothing");
+}
+
+#[test]
 fn validate_rejects_a_non_positive_frame_rate() {
     for rate in [Seconds::from_integer(0), Seconds::from_integer(-30)] {
         let mut p = Project::new();
