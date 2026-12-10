@@ -70,3 +70,40 @@ fn the_transition_form_renders_current_frames() {
     assert!(text.contains("frames"), "{text}");
     assert!(text.contains("was 30"), "{text}");
 }
+
+/// The crop form renders its fields and its only key hints inside the info
+/// area, which has no scroll: on 80x18 the old min-info floor clipped
+/// `height` and the hint lines.
+#[test]
+fn crop_form_keeps_its_fields_and_hints_at_80x18() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("fx-crop-80x18"));
+    app.loaded = true;
+    app.playhead = 1.0;
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, key('c'));
+    assert!(
+        fx_state(&app).is_some_and(|st| st.form.is_some()),
+        "the crop form is open: {:?}",
+        app.message
+    );
+    let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
+    term.draw(|f| render(f, &app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let text: String = (0..18u16)
+        .map(|y| (0..80u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        text.contains("height"),
+        "the fourth field is visible:\n{text}"
+    );
+    for hint in hints_for(&app) {
+        assert!(
+            text.contains(hint.trim()),
+            "hint {hint:?} is clipped at 80x18:\n{text}"
+        );
+    }
+}

@@ -70,13 +70,25 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
             .sum()
     };
     let hints = hints_for(app);
-    let (timeline_h, keys, msg_h) = panel_heights(
+    // The open fx form renders its fields and the only copy of its hints
+    // inside the info area, which has no scroll: reserve what it needs so a
+    // short terminal does not clip `height` or the keys.
+    let info_min = if is_fx(app) && fx_state(app).is_some_and(|st| st.form.is_some()) {
+        let fields = fx_state(app)
+            .and_then(|st| st.form.as_ref())
+            .map_or(0, |form| form.fields.len());
+        2 + fields as u16 + 1 + hints.len() as u16
+    } else {
+        3
+    };
+    let (timeline_h, keys, msg_h) = panel_heights_with_info(
         track_count,
         film_rows,
         wave_rows,
         f.area().width,
         f.area().height,
         &hints,
+        info_min,
     );
     // The add form carries its own key hints (rendered from `hints_for`) and
     // needs the rows for its fields; drop the bottom cheat-sheet while open.
@@ -130,6 +142,7 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
 /// at the real inner width, so a sheet that would wrap past its reserved rows
 /// is dropped whole. Returns `(timeline_h, keys_h, msg_h)`. Pure so sizing is
 /// testable.
+#[cfg(test)]
 pub(crate) fn panel_heights(
     track_count: usize,
     film_rows: usize,
@@ -138,14 +151,28 @@ pub(crate) fn panel_heights(
     height: u16,
     hints: &[&str],
 ) -> (u16, u16, u16) {
+    panel_heights_with_info(track_count, film_rows, wave_rows, width, height, hints, 3)
+}
+
+/// `panel_heights` with an info-area floor: a panel that renders fields (the
+/// open fx form) reserves its rows here, or the timeline would take them.
+pub(crate) fn panel_heights_with_info(
+    track_count: usize,
+    film_rows: usize,
+    wave_rows: usize,
+    width: u16,
+    height: u16,
+    hints: &[&str],
+    info_min: u16,
+) -> (u16, u16, u16) {
     let track_rows = track_count.max(1) as u16;
     // Two borders + one row per track + filmstrip/waveform rows + marker.
     let want_tl = track_rows
         .saturating_add(film_rows as u16)
         .saturating_add(wave_rows as u16)
         .saturating_add(3);
-    // The status row is always present; keep a few rows for the info panel.
-    let min_info = 3u16;
+    // The status row is always present; keep the info panel's floor.
+    let min_info = info_min.max(3);
     let max_tl = height.saturating_sub(1 + min_info).max(4);
     let timeline_h = want_tl.min(max_tl).max(4);
     // Bottom panels only when they fit without squeezing the tracks.
@@ -241,7 +268,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "history :undo :redo · :track add|rm · :sequence|:seq use|preset",
             "media   :import PATH|DIR · :add FILE · :media ls · :media rm N",
             "more    :show :seek :purge :detect",
-            "more    :edl|otio-import :export :jobs :history :intent",
+            "more    :edl-import|otio-import :export :jobs :history :intent",
         ];
     }
     if is_markers(app) {

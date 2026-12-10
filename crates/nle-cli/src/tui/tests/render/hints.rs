@@ -446,3 +446,18 @@ fn panels_take_key_lines_from_hints_for() {
         }
     }
 }
+
+// The Command sheet is a cheat-sheet: a name it advertises must parse. The
+// sheet used to say `:edl`, which the `:` parser rejects (only `:edl-import`
+// exists).
+#[test]
+fn the_command_sheet_names_only_accepted_commands() {
+    let mut app = App::new(asset_project(), temp_project_path("cmd-hints"));
+    app.mode = Mode::Command(String::new());
+    let sheet = hints_for(&app).join("\n");
+    assert!(sheet.contains(":edl-import"), "{sheet}");
+    assert!(
+        !sheet.contains(":edl|") && !sheet.contains(":edl "),
+        "no bare `:edl` (the parser rejects it): {sheet}"
+    );
+}
