@@ -13,8 +13,11 @@ use tempfile::NamedTempFile;
 use thiserror::Error;
 
 use crate::project::{Fit, Project, VideoSettings};
-use crate::time::{Seconds, format_seconds, frame_to_seconds_nearest, rational_ser, secs_f64};
-use crate::timeline::{Segment, TransitionSource, source_time};
+use crate::time::{
+    Seconds, checked_add, checked_mul, format_seconds, frame_to_seconds_nearest, rational_ser,
+    secs_f64,
+};
+use crate::timeline::{Segment, TransitionSource};
 
 /// The report schema version, independent of `nile.json`/history versions.
 ///
@@ -175,7 +178,10 @@ impl RenderReport {
                     "a timeline span ends before it starts".into(),
                 ));
             }
-            cursor = span.start_frame + span.frames;
+            cursor = span
+                .start_frame
+                .checked_add(span.frames)
+                .ok_or_else(|| ReportError::Invalid("a frame span overflows".into()))?;
         }
         let mut cursor = 0;
         for window in &self.windows {
@@ -184,16 +190,21 @@ impl RenderReport {
                     "render windows must be positive and ordered".into(),
                 ));
             }
-            cursor = window.start_frame + window.frames;
+            cursor = window
+                .start_frame
+                .checked_add(window.frames)
+                .ok_or_else(|| ReportError::Invalid("a render window overflows".into()))?;
         }
         Ok(())
     }
 
     /// The span covering output frame `frame`.
     pub fn span_at(&self, frame: i64) -> Option<&FrameSpan> {
-        self.frame_map
-            .iter()
-            .find(|span| frame >= span.start_frame && frame < span.start_frame + span.frames)
+        self.frame_map.iter().find(|span| {
+            frame
+                .checked_sub(span.start_frame)
+                .is_some_and(|offset| offset >= 0 && offset < span.frames)
+        })
     }
 
     /// Output frame → timeline time + the material visible there.
@@ -204,8 +215,8 @@ impl RenderReport {
         let span = self.span_at(frame)?;
         // Checked: a report can carry a hostile fps, and `(frame /
         // span.start_frame) / fps` would panic in `Ratio` at an extreme rate.
-        let offset = frame_to_seconds_nearest(frame - span.start_frame, self.fps);
-        let timeline = span.timeline_start + offset;
+        let offset = frame_to_seconds_nearest(frame.checked_sub(span.start_frame)?, self.fps);
+        let timeline = checked_add(&span.timeline_start, &offset)?;
         Some(match &span.source {
             FrameSource::Clip {
                 clip,
@@ -217,7 +228,7 @@ impl RenderReport {
                 timeline,
                 clip: *clip,
                 asset: *asset,
-                source: source_time(*source_start, *speed, offset),
+                source: checked_add(source_start, &checked_mul(&offset, speed)?)?,
             },
             FrameSource::Blend { id, .. } => FrameLocation::Blend { timeline, id: *id },
             FrameSource::Black => FrameLocation::Black { timeline },
@@ -694,6 +705,25 @@ mod tests {
         let mut value = serde_json::to_value(&report).unwrap();
         value.as_object_mut().unwrap().remove("fit");
         assert!(serde_json::from_value::<RenderReport>(value).is_err());
+    }
+
+    #[test]
+    fn a_frame_span_that_overflows_is_refused() {
+        let project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
+        let mut report = RenderReport::build(&project, Path::new("out.mp4"), 60, None);
+        let span = report.frame_map.first_mut().expect("a span");
+        span.start_frame = i64::MAX;
+        span.frames = 1;
+        assert!(matches!(report.validate(), Err(ReportError::Invalid(_))));
+    }
+
+    #[test]
+    fn locate_refuses_an_unrepresentable_timeline_sum() {
+        let project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
+        let mut report = RenderReport::build(&project, Path::new("out.mp4"), 60, None);
+        let span = report.frame_map.first_mut().expect("a span");
+        span.timeline_start = Seconds::from_integer(i64::MAX);
+        assert!(report.locate(1).is_none(), "checked, not a panic or wrap");
     }
 
     #[test]

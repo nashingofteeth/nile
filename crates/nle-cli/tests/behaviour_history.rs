@@ -149,3 +149,26 @@ fn history_sequence_reads_a_stack_without_switching() {
             .contains("no sequence #99")
     );
 }
+
+/// A write path must refuse an old/corrupt sidecar, not reset it: the next
+/// save would otherwise overwrite the user's undo history with one entry.
+#[test]
+fn a_write_refuses_an_old_sidecar_instead_of_resetting_it() {
+    let s = Sandbox::new();
+    s.base();
+    let current = s.state_dir().join("history.json");
+    std::fs::create_dir_all(current.parent().expect("state dir")).expect("state dir");
+    let old = br#"{"version":9999,"stacks":{}}"#;
+    std::fs::write(&current, old).expect("write old sidecar");
+
+    let err = s.err(&["trim-in", "--at", "0.5"]);
+    assert!(
+        err.contains("history version 9999 unsupported"),
+        "the write refuses the old sidecar:\n{err}"
+    );
+    assert_eq!(
+        std::fs::read(&current).expect("read sidecar"),
+        old,
+        "the old sidecar is not overwritten"
+    );
+}

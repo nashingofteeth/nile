@@ -16,7 +16,12 @@ use crate::session::Session;
 use crate::IntentCmd;
 
 pub(crate) fn cmd_intent(project_path: &Path, action: &IntentCmd) -> Result<()> {
-    let mut session = Session::load(project_path)?;
+    // List/show are reads: load without the legacy sidecar copy-in so a read
+    // cannot create `.nile/`.
+    let mut session = match action {
+        IntentCmd::Ls { .. } | IntentCmd::Show { .. } => Session::load_readonly(project_path)?,
+        _ => Session::load(project_path)?,
+    };
     match action {
         IntentCmd::Ls { json, sequence } => {
             let summaries = session.list_intents(*sequence)?;
