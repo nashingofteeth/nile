@@ -36,6 +36,10 @@ pub(crate) fn cache_command(app: &App, f: &mut action::Flags) -> Option<String> 
         Ok(report) => report,
         Err(e) => return Some(format!("prune failed: {e}")),
     };
+    let still = match crate::preview::still::prune_still(app.project.path(), age, dry_run) {
+        Ok(report) => report,
+        Err(e) => return Some(format!("prune failed: {e}")),
+    };
     let wave = match crate::waveform::prune(app.project.path(), age, dry_run) {
         Ok(report) => report,
         Err(e) => return Some(format!("prune failed: {e}")),
@@ -65,9 +69,10 @@ pub(crate) fn cache_command(app: &App, f: &mut action::Flags) -> Option<String> 
         Err(e) => return Some(format!("prune failed: {e}")),
     };
     Some(format!(
-        "{}; audio: {}; wave: {}; keyframes: {}; thumbs: {}; filmstrip: {}; export: {}; analysis: {}; transcribe: {}",
+        "{}; audio: {}; still: {}; wave: {}; keyframes: {}; thumbs: {}; filmstrip: {}; export: {}; analysis: {}; transcribe: {}",
         proxy.summary_named(dry_run, "proxy render"),
         audio.summary_named(dry_run, "preview audio"),
+        still.summary_named(dry_run, "preview still"),
         wave.summary_named(dry_run, "waveform"),
         keyframes.summary_named(dry_run, "keyframe list"),
         thumbs.summary_named(dry_run, "thumbnail"),

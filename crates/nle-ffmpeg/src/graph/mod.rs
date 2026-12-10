@@ -28,7 +28,7 @@ mod keyed;
 mod track;
 pub use export::{
     AudioCodec, ExportSpec, export, export_audio_quiet, export_quiet, export_quiet_progress,
-    export_quiet_progress_cancel, export_range_quiet,
+    export_quiet_progress_cancel, export_range_quiet, still_quiet,
 };
 #[cfg(test)]
 use export::{apply_encoder_tail, explain_old_ffmpeg};

@@ -21,6 +21,7 @@ fn the_status_row_shows_preview_progress() {
     let (_tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     app.preview_progress = Some(PreviewProgress {
@@ -37,10 +38,6 @@ fn the_status_row_shows_preview_progress() {
     }
     let mid = status_row(&app);
     assert!(mid.contains("proxies 1/3 · 50%"), "{mid}");
-
-    app.preview_dirty = true;
-    let queued = status_row(&app);
-    assert!(queued.contains("50% · queued"), "{queued}");
 
     // Before the plan counts its renders, it says it is building.
     app.preview_progress = Some(PreviewProgress::default());

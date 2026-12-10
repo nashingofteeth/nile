@@ -467,6 +467,7 @@ fn a_pool_close_pauses_at_the_landing() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     tx.send(PreviewMsg::Done(Ok("edl://timeline".into())))
@@ -495,6 +496,7 @@ fn poll_preview_records_the_pool_landing() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     tx.send(PreviewMsg::Done(Ok("edl://timeline".into())))
@@ -518,6 +520,7 @@ fn a_preview_finishing_in_the_pool_does_not_steal_the_monitor() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     tx.send(PreviewMsg::Done(Ok("edl://timeline".into())))
@@ -539,6 +542,7 @@ fn a_failed_handoff_in_the_pool_keeps_the_flags() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     tx.send(PreviewMsg::Done(Err("worker boom".into())))

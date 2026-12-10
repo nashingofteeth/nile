@@ -758,6 +758,7 @@ fn a_preview_passes_the_built_audio_master_to_mpv() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: std::time::Instant::now(),
     });
     app.preview_progress = Some(PreviewProgress::default());

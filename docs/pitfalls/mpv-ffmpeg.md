@@ -64,7 +64,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   cuts a transition: a boundary inside `[ts, te)` moves to `te` (a longer
   window, because a partial crossfade isn't expressible).
 - **Playhead first, and only around the playhead.** The TUI passes its
-  playhead and a warm scope (`PREVIEW_BEHIND` 6 s, `PREVIEW_AHEAD` 30 s). The
+  playhead and a warm scope (`PREVIEW_BEHIND` 2 s, `PREVIEW_AHEAD` 9 s). The
   plan splits the six-second chunk containing the playhead into **one-second**
   chunks so the first picture lands sooner, renders that window first, then
   the nearest remaining scoped windows. A full `nile edl` still renders every
@@ -74,10 +74,22 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   a *ready* EDL (finished windows are entries, pending ones are black gaps).
   The TUI loads it only when the playhead is inside the finished window; a
   window elsewhere never interrupts playback. When the playhead crosses
-  `PREVIEW_REBUILD_MARGIN` (8 s) before the warmed edge, the event loop starts
+  `PREVIEW_REBUILD_MARGIN` (3 s) before the warmed edge, the event loop starts
   a new focused build; the old EDL keeps playing until the new playhead window
   is ready. A build that needed no proxy clears the scope, so raw playback is
   never reloaded for no reason.
+- **A far seek cancels the stale build.** Each `PreviewJob` owns a cancel flag;
+  starting a new scope sets it, and `windows::run` checks between windows and
+  returns `PreviewError::Cancelled` (the TUI drops it). Without it a far seek
+  queued behind the whole stale plan and the picture never caught up.
+- **A still fills the gap while a window renders.** Paused outside every
+  rendered window, the TUI renders one frame through the same preview graph
+  (`nle_ffmpeg::still_quiet`, `preview/still.rs`) and loads it paused, keyed by
+  the same sliced composite and cached under `cache/still`. Play hands the
+  still to the stream; a window proxy landing over it reloads the EDL. A
+  still's one-frame EOF must not read as the sequence's end (`sync` gates
+  `eof` on `still_on_monitor`). Only with streaming enabled: `--no-stream` has
+  no Play path to take over from a PNG.
 - **Scoped builds skip the whole-timeline audio master.** On a long show the
   master render can dominate startup; a scoped build plays each EDL segment's
   own audio instead (seam hiccups remain, see below). The full build still

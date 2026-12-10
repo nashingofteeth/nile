@@ -18,7 +18,9 @@ use crate::trim::{
 
 use super::filter::secs_f64;
 use super::normalize::measure_normalize_gain;
-use super::{ExportError, ExportPlan, compile_audio_only, compile_export_with_quality};
+use super::{
+    CompileError, ExportError, ExportPlan, compile_audio_only, compile_export_with_quality,
+};
 
 /// Hardware encoders can't sit directly after a software filter graph —
 /// route [vout] through hw surfaces first. Returns (graph, video label).
@@ -132,6 +134,43 @@ pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan
     std::fs::write(script.path(), &graph)?;
 
     let args = audio_master_args(&plan, script.path(), output);
+    run_ffmpeg_opt(&args, false)?;
+    Ok(plan)
+}
+
+/// Render one composite frame at `at` to `output` (a PNG). Preview quality,
+/// no audio measurement: this is the instant picture while a window proxy
+/// renders. The audio branch is a nullsink so the graph is complete.
+pub fn still_quiet(
+    project: &Project,
+    at: Seconds,
+    output: &Path,
+) -> Result<ExportPlan, ExportError> {
+    let mut p = project.clone();
+    p.audio.normalize = false;
+    let plan = compile_export_with_quality(&p, None, true)?;
+    let fps = project.fps.ok_or(CompileError::NoFps)?;
+    let frame = Seconds::new(*fps.denom(), *fps.numer());
+    let (mut graph, vout, aout) = apply_output_range(plan.graph.clone(), at, frame);
+    graph.push_str(&format!(";\n[{aout}]anullsink\n"));
+    let script = NamedTempFile::new()?;
+    std::fs::write(script.path(), &graph)?;
+    let mut args: Vec<String> = vec!["-y".into()];
+    for path in &plan.inputs {
+        args.push("-i".into());
+        args.push(local_path_arg(path));
+    }
+    args.push("-/filter_complex".into());
+    args.push(script.path().display().to_string());
+    args.push("-map".into());
+    args.push(format!("[{vout}]"));
+    args.push("-frames:v".into());
+    args.push("1".into());
+    args.push("-update".into());
+    args.push("1".into());
+    args.push("-an".into());
+    args.push("--".into());
+    args.push(local_path_arg(output));
     run_ffmpeg_opt(&args, false)?;
     Ok(plan)
 }

@@ -16,6 +16,7 @@ fn poll_preview_loads_the_built_edl() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     app.preview_progress = Some(PreviewProgress::default());
@@ -57,6 +58,7 @@ fn a_ready_preview_loads_before_the_build_finishes() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     app.playhead = 1.5;
@@ -83,6 +85,7 @@ fn a_ready_window_elsewhere_does_not_interrupt_playback() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     app.playhead = 1.5;
@@ -112,6 +115,7 @@ fn a_paused_monitor_does_not_reload_every_ready_window() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     app.playhead = 1.5;
@@ -147,26 +151,6 @@ fn a_paused_monitor_does_not_reload_every_ready_window() {
 
 // A Ready that arrives after a newer edit is stale like a Done: the queued
 // rebuild owns the monitor.
-#[test]
-fn a_stale_ready_preview_is_not_loaded() {
-    let fake = FakeMpv::new();
-    let mut app = App::new(asset_project(), temp_project_path("t"));
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        started: Instant::now(),
-    });
-    app.playhead = 1.5;
-    app.preview_dirty = true;
-    tx.send(PreviewMsg::Ready {
-        build: "edl://stale".into(),
-        range: (1.0, 2.0),
-    })
-    .unwrap();
-    poll_preview(&mut app, &fake);
-    assert!(fake.calls().is_empty(), "the stale EDL is not loaded");
-    assert!(app.preview.is_some(), "the queued build still runs");
-}
 
 // The pool owns the monitor; a timeline window must not replace the asset.
 #[test]
@@ -178,6 +162,7 @@ fn a_ready_while_the_pool_owns_the_monitor_is_ignored() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     tx.send(PreviewMsg::Ready {
@@ -209,6 +194,7 @@ fn a_ready_in_extend_mode_is_ignored() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     tx.send(PreviewMsg::Ready {
@@ -229,6 +215,7 @@ fn a_ready_applies_pending_pause_and_done_still_takes_it() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     app.playhead = 1.5;
@@ -265,25 +252,6 @@ fn a_ready_applies_pending_pause_and_done_still_takes_it() {
 
 // A build that finishes after a newer edit is discarded — its EDL is
 // stale — and the queued build starts instead.
-#[test]
-fn an_obsolete_preview_is_not_loaded() {
-    let fake = FakeMpv::new();
-    let mut p = asset_project();
-    p.timeline.tracks[0].segments.remove(1); // C1 | C2: no gap, no proxy
-    let mut app = App::new(p, temp_project_path("preview-stale"));
-    app.preview_enabled = true;
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        started: Instant::now(),
-    });
-    app.preview_dirty = true;
-    tx.send(PreviewMsg::Done(Ok("edl://old".into()))).unwrap();
-    poll_preview(&mut app, &fake);
-    assert!(fake.calls().is_empty(), "the stale EDL is not loaded");
-    assert!(app.preview.is_some(), "the queued build starts");
-    assert!(!app.preview_dirty);
-}
 
 // A monitor failure must not erase what happened to the timeline: the
 // notice is kept and the reason appended.
@@ -295,6 +263,7 @@ fn a_preview_failure_keeps_the_edit_notice() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     tx.send(PreviewMsg::Done(Err("boom".into()))).unwrap();
@@ -326,6 +295,7 @@ fn a_preview_finishing_in_extend_mode_does_not_steal_the_monitor() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     tx.send(PreviewMsg::Done(Ok("edl://timeline".into())))
@@ -333,7 +303,6 @@ fn a_preview_finishing_in_extend_mode_does_not_steal_the_monitor() {
     poll_preview(&mut app, &fake);
     assert!(fake.calls().is_empty(), "the material preview stays");
     assert!(app.preview.is_none(), "the build is not queued to restart");
-    assert!(!app.preview_dirty);
 }
 
 // Seeking while the monitor is still showing the pooled file / material
@@ -376,6 +345,7 @@ fn a_failed_handoff_gives_the_hand_off_up() {
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob {
         rx,
+        cancel: Default::default(),
         started: Instant::now(),
     });
     tx.send(PreviewMsg::Done(Err("ffmpeg: no such file".into())))
@@ -392,11 +362,11 @@ fn a_failed_handoff_gives_the_hand_off_up() {
 
 #[test]
 fn the_warmed_scope_rebuilds_before_its_edge() {
-    let scope = (6.0, 36.0);
-    assert!(!scope_needs_rebuild(scope, 10.0));
-    assert!(!scope_needs_rebuild(scope, 27.0));
-    assert!(scope_needs_rebuild(scope, 28.1), "the rebuild margin");
-    assert!(scope_needs_rebuild(scope, 5.9), "behind the warm range");
+    let scope = (2.0, 9.0);
+    assert!(!scope_needs_rebuild(scope, 3.0));
+    assert!(!scope_needs_rebuild(scope, 5.9));
+    assert!(scope_needs_rebuild(scope, 6.1), "the rebuild margin");
+    assert!(scope_needs_rebuild(scope, 1.9), "behind the warm range");
 }
 
 #[test]
@@ -410,4 +380,91 @@ fn play_streams_only_when_a_proxy_and_an_edl_exist() {
     assert!(app.needs_stream());
     app.stream_enabled = false;
     assert!(!app.needs_stream(), "--no-stream wins");
+}
+
+/// A finished still loads paused at the playhead it was rendered for.
+#[test]
+fn a_finished_still_loads_paused_at_the_playhead() {
+    use super::super::jobs::{StillJob, poll_still};
+
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("still-load"));
+    app.paused = true;
+    app.playhead = 2.0;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.still = Some(StillJob { rx, at: 2.0 });
+    tx.send(Some(std::path::PathBuf::from("/cache/still/x.png")))
+        .unwrap();
+    poll_still(&mut app, &fake);
+    assert!(app.still_on_monitor);
+    assert!(app.still.is_none());
+    let calls = fake.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| matches!(call, Call::Load(url, _) if url.ends_with("x.png"))),
+        "{calls:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|call| matches!(call, Call::SetPause(true))),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn a_still_is_wanted_only_for_an_uncovered_paused_playhead() {
+    use super::super::jobs::still_target;
+
+    let mut app = App::new(asset_project(), temp_project_path("still-target"));
+    app.stream_enabled = true;
+    app.preview_had_render = true;
+    app.paused = true;
+    app.playhead = 2.0;
+    app.preview_ready = vec![(0.0, 5.0)];
+    assert_eq!(still_target(&app), None, "inside a rendered window");
+
+    app.preview_ready = vec![(0.0, 1.0)];
+    assert_eq!(still_target(&app), Some(2.0), "outside every window");
+
+    app.paused = false;
+    assert_eq!(still_target(&app), None, "playing hands off to the stream");
+
+    app.paused = true;
+    app.still_on_monitor = true;
+    app.still_at = Some(2.0);
+    assert_eq!(still_target(&app), None, "already showing this still");
+
+    app.still_on_monitor = false;
+    app.still_tried = Some(2.0);
+    assert_eq!(
+        still_target(&app),
+        None,
+        "a failed attempt does not respawn"
+    );
+    app.playhead = 3.0;
+    assert_eq!(still_target(&app), Some(3.0), "moving retries");
+}
+
+#[test]
+fn a_still_is_not_the_end_of_the_sequence() {
+    let mut app = App::new(project(), temp_project_path("still-eof"));
+    app.still_on_monitor = true;
+    app.sync(&PlaybackState {
+        eof: true,
+        paused: true,
+        file_loaded: true,
+        ..Default::default()
+    });
+    assert!(!app.eof, "a one-frame PNG is not the sequence's end");
+
+    app.still_on_monitor = false;
+    app.sync(&PlaybackState {
+        eof: true,
+        paused: true,
+        file_loaded: true,
+        ..Default::default()
+    });
+    assert!(app.eof);
 }

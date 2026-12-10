@@ -73,8 +73,8 @@ mod sequences;
 
 use croc::{CrocAct, CrocState};
 use jobs::{
-    FilmstripJob, ImportJob, Job, KeyframeJob, PreviewJob, PreviewProgress, ThumbnailJob, WaveJob,
-    start_filmstrips,
+    FilmstripJob, ImportJob, Job, KeyframeJob, PreviewJob, PreviewProgress, StillJob, ThumbnailJob,
+    WaveJob, start_filmstrips,
 };
 #[cfg(test)]
 pub(crate) use jobs::{poll_job, poll_preview};
@@ -238,8 +238,6 @@ pub struct App {
     /// The monitor's EDL being built off-thread (proxy renders); `None` when
     /// idle.
     preview: Option<PreviewJob>,
-    /// An edit landed while a preview rendered: build again when it ends.
-    preview_dirty: bool,
     /// Off in tests and `--dump` (no worker, no monitor): only the real TUI
     /// pays for proxy renders.
     preview_enabled: bool,
@@ -248,6 +246,18 @@ pub struct App {
     /// The timeline range the current preview warms; playback crossing it
     /// starts a focused rebuild instead of rendering the whole sequence.
     pub(crate) preview_scope: Option<(f64, f64)>,
+    /// Ranges already rendered by this build; a seek inside one needs no
+    /// still fallback.
+    pub(crate) preview_ready: Vec<(f64, f64)>,
+    /// A one-frame still rendering for an unproxied playhead.
+    pub(crate) still: Option<StillJob>,
+    /// The monitor is showing a still (until the window proxy or a stream).
+    pub(crate) still_on_monitor: bool,
+    /// The playhead position that still belongs to.
+    pub(crate) still_at: Option<f64>,
+    /// The playhead a still was last attempted for, so a failed render does
+    /// not respawn ffmpeg every tick.
+    pub(crate) still_tried: Option<f64>,
     /// Whether the current preview had any proxy render; a clean build clears
     /// the scope so playback never reloads the EDL for no reason.
     preview_had_render: bool,
@@ -333,10 +343,14 @@ impl App {
             filmstrip_job: None,
             filmstrip_enabled: false,
             preview: None,
-            preview_dirty: false,
             preview_enabled: false,
             preview_progress: None,
             preview_scope: None,
+            preview_ready: Vec::new(),
+            still: None,
+            still_on_monitor: false,
+            still_at: None,
+            still_tried: None,
             preview_had_render: false,
             stream_enabled: false,
             stream: None,
@@ -589,7 +603,9 @@ impl App {
         self.paused = st.paused;
         self.loaded = st.file_loaded;
         self.dead = st.dead;
-        self.eof = st.eof;
+        // A one-frame still is always "at EOF"; that must not read as the
+        // sequence's end (Space would restart at 0 instead of playing on).
+        self.eof = st.eof && !self.still_on_monitor;
         // Pool at EOF: pin the asset clock to its last frame so the strip
         // marker and the status don't read a couple frames short of the
         // probe duration. The timeline cursor is untouched (and restored on

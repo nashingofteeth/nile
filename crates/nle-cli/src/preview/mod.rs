@@ -20,6 +20,7 @@ mod audio;
 mod black;
 mod composite;
 pub(crate) mod kitty_relay;
+pub(crate) mod still;
 pub(crate) mod stream;
 mod windows;
 
@@ -60,6 +61,9 @@ pub enum PreviewError {
     Proxy(#[from] crate::proxy::ProxyError),
     #[error("preview stream: {0}")]
     Stream(String),
+    /// The TUI replaced this build with a newer scope.
+    #[error("preview build cancelled")]
+    Cancelled,
 }
 
 /// A monitor build: the video EDL plus an optional continuous audio master.
@@ -328,12 +332,36 @@ pub fn build_composite_preview_windowed(
     progress: ProgressFn<'_>,
     ready: ReadyFn<'_>,
 ) -> Result<PreviewBuild, PreviewError> {
+    build_composite_preview_windowed_cancel(
+        project,
+        project_path,
+        focus,
+        scope,
+        None,
+        progress,
+        ready,
+    )
+}
+
+/// [`build_composite_preview_windowed`] with a cancel flag: the TUI sets it
+/// when a far seek replaces the scope, so the old worker stops between windows
+/// instead of rendering the whole stale plan.
+pub fn build_composite_preview_windowed_cancel(
+    project: &Project,
+    project_path: &Path,
+    focus: Seconds,
+    scope: Option<(Seconds, Seconds)>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    progress: ProgressFn<'_>,
+    ready: ReadyFn<'_>,
+) -> Result<PreviewBuild, PreviewError> {
     build_composite_preview_windowed_len(
         project,
         project_path,
         focus,
         windows::proxy_window(),
         scope,
+        cancel,
         progress,
         ready,
     )
@@ -342,12 +370,16 @@ pub fn build_composite_preview_windowed(
 /// [`build_composite_preview_windowed`] with an explicit window length: the
 /// production constant is 6 s, but a test can shrink it to prove the ready
 /// callback's shape without rendering six seconds per window.
+// The internal seam carries the plan, scope, cancel and both callbacks; the
+// public wrappers keep the surface small.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_composite_preview_windowed_len(
     project: &Project,
     project_path: &Path,
     focus: Seconds,
     window: Seconds,
     scope: Option<(Seconds, Seconds)>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
     progress: ProgressFn<'_>,
     ready: ReadyFn<'_>,
 ) -> Result<PreviewBuild, PreviewError> {
@@ -365,6 +397,7 @@ pub(super) fn build_composite_preview_windowed_len(
         focus,
         scope,
         scope.is_none(),
+        cancel,
         progress,
         ready,
     )?;

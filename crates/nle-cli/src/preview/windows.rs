@@ -300,6 +300,7 @@ pub(super) fn run(
     focus: Seconds,
     scope: Option<(Seconds, Seconds)>,
     with_audio: bool,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
     progress: ProgressFn<'_>,
     ready: ReadyFn<'_>,
 ) -> Result<(Vec<Segment>, Option<PathBuf>), PreviewError> {
@@ -329,6 +330,9 @@ pub(super) fn run(
     // `None` means "not rendered yet"; raw/gap units never need a render.
     let mut rendered: Vec<Option<Segment>> = vec![None; units.len()];
     for (done, i) in order.into_iter().enumerate() {
+        if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+            return Err(PreviewError::Cancelled);
+        }
         let mut report = |f: f64| progress(done, total, f);
         rendered[i] = Some(render_unit(project, project_path, &units[i], &mut report)?);
         let segs = assemble(project, units, &rendered)?;
