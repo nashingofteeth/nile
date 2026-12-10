@@ -320,20 +320,41 @@ pub fn land_batch(
 /// where it is — an anchor taken against the old active track would otherwise
 /// resolve against the wrong one (`track rm` re-indexes).
 pub fn reanchors(action: &Action) -> bool {
-    !matches!(
-        action,
+    // Exhaustive on purpose: a new action must be classified as media-moving
+    // or keeping, not silently default to reanchoring (which would resolve an
+    // anchor against the wrong track after a re-index).
+    match action {
         Action::TrackAdd { .. }
-            | Action::TrackMute { .. }
-            | Action::TrackRm { .. }
-            | Action::AssetRm { .. }
-            | Action::AnnotationAdd { .. }
-            | Action::AnnotationAddAt { .. }
-            | Action::AnnotationAddSequence { .. }
-            | Action::AnnotationRetitle { .. }
-            | Action::AnnotationRemove { .. }
-            | Action::AnnotationResolve { .. }
-            | Action::CropKey { .. }
-    )
+        | Action::TrackMute { .. }
+        | Action::TrackRm { .. }
+        | Action::AssetRm { .. }
+        | Action::AnnotationAdd { .. }
+        | Action::AnnotationAddAt { .. }
+        | Action::AnnotationAddSequence { .. }
+        | Action::AnnotationRetitle { .. }
+        | Action::AnnotationRemove { .. }
+        | Action::AnnotationResolve { .. }
+        | Action::CropKey { .. }
+        | Action::Undo
+        | Action::Redo => false,
+        Action::TrimIn { .. }
+        | Action::TrimOut { .. }
+        | Action::Split { .. }
+        | Action::InsertGap { .. }
+        | Action::Delete { .. }
+        | Action::Yank { .. }
+        | Action::Paste { .. }
+        | Action::DeleteRange { .. }
+        | Action::YankRange { .. }
+        | Action::PasteRange { .. }
+        | Action::SetSpeed { .. }
+        | Action::Extend { .. }
+        | Action::Transition { .. }
+        | Action::AddEffect { .. }
+        | Action::RemoveEffect { .. }
+        | Action::ClearEffects { .. }
+        | Action::PurgeStumps { .. } => true,
+    }
 }
 
 #[cfg(test)]
@@ -343,7 +364,7 @@ mod tests {
     use nle_core::annotation::{Anchor as AnnotationAnchor, AnnotationKind, SourceRef};
     use nle_core::timeline::{Ease, Gap, Timeline, TrackKind};
 
-    /// The negative list in `reanchors` is the contract, so every excluded
+    /// The keep list in `reanchors` is the contract, so every excluded
     /// variant must classify as "leave it put". `TrackRm` is the
     /// discriminating case: it re-indexes the track list, so an anchor taken
     /// against the old active track would resolve against the wrong one.
@@ -391,6 +412,8 @@ mod tests {
                 h: 50.0,
                 ease: Ease::Linear,
             },
+            Action::Undo,
+            Action::Redo,
         ];
         for action in &excluded {
             assert!(!reanchors(action), "{action:?} leaves the playhead put");
