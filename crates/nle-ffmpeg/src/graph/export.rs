@@ -272,6 +272,26 @@ fn input_args(args: &mut Vec<String>, plan: &ExportPlan, seek: bool) {
     }
 }
 
+/// Deliverables measure the programme once for the static normalize gain;
+/// previews (proxy windows, the stream, stills) never do. The measurement
+/// decodes the whole programme and does not observe a cancel flag, so a
+/// preview that measured would block its worker — and `StreamJob::drop` joins
+/// that worker on the UI thread, freezing the TUI.
+fn should_measure_normalize(spec: &ExportSpec) -> bool {
+    !spec.preview
+}
+
+fn static_gain(spec: &ExportSpec, project: &Project) -> Option<f64> {
+    if let Some(gain) = spec.gain_db {
+        return Some(gain);
+    }
+    if should_measure_normalize(spec) {
+        measure_normalize_gain(project)
+    } else {
+        None
+    }
+}
+
 fn run_export(
     project: &Project,
     spec: &ExportSpec,
@@ -283,7 +303,7 @@ fn run_export(
     // The explicit `--gain-db` wins; otherwise measure the programme once and
     // bake that one gain in, so a quiet mix does not pump. A failed
     // measurement falls back to the dynamic `loudnorm` path.
-    let gain = spec.gain_db.or_else(|| measure_normalize_gain(project));
+    let gain = static_gain(spec, project);
     let plan = compile_export_with_quality(project, gain, spec.preview)?;
     let (graph, vout, aout) = match range {
         Some((offset, duration)) => apply_output_range(plan.graph.clone(), offset, duration),
@@ -381,6 +401,23 @@ mod tests {
             frames: 60,
             duration: Seconds::from_integer(2),
         }
+    }
+
+    #[test]
+    fn a_preview_never_measures_normalize() {
+        let mut spec = ExportSpec {
+            output: PathBuf::from("/tmp/out.mp4"),
+            encoder: Encoder::Cpu,
+            crf: 18,
+            preset: "ultrafast".into(),
+            bitrate: "8M".into(),
+            audio: AudioCodec::Aac,
+            gain_db: None,
+            preview: true,
+        };
+        assert!(!should_measure_normalize(&spec), "a preview skips it");
+        spec.preview = false;
+        assert!(should_measure_normalize(&spec), "a deliverable measures");
     }
 
     #[test]
