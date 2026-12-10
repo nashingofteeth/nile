@@ -826,3 +826,31 @@ fn transport_records_monitor_calls() {
         other => panic!("f must seek the monitor to the model frame, got {other:?}"),
     }
 }
+
+/// Between `start_stream` and `poll_stream` loading the URL, mpv is still on
+/// the cached EDL and reports absolute timeline time; adding `stream_offset`
+/// there would double it.
+#[test]
+fn a_starting_stream_does_not_double_the_old_edls_clock() {
+    let mut p = project();
+    p.fps = Some(Seconds::new(30, 1));
+    let mut app = App::new(p, temp_project_path("stream-start"));
+    app.stream_offset = Some(5.0);
+    app.stream_loaded = false;
+    app.sync(&PlaybackState {
+        time_pos: Some(6.0),
+        paused: false,
+        file_loaded: true,
+        ..Default::default()
+    });
+    assert_eq!(app.playhead, 6.0, "the old EDL clock is timeline time");
+
+    app.stream_loaded = true;
+    app.sync(&PlaybackState {
+        time_pos: Some(1.0),
+        paused: false,
+        file_loaded: true,
+        ..Default::default()
+    });
+    assert_eq!(app.playhead, 6.0, "the stream's zero maps to the offset");
+}

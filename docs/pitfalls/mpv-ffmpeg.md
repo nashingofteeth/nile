@@ -120,8 +120,9 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   plus `-copyts`, so the graph's absolute `trim`/`atrim` starts still match.
   The same window is now ~0.5 s with identical bytes (md5 checked). A
   deliverable keeps the plain argv, so the classic path stays byte-identical.
-  `measure_normalize_gain` also decodes the whole programme, by design: an
-  integrated loudness cannot be measured from a slice.
+  `measure_normalize_gain` still decodes every used span (an integrated
+  loudness needs the programme) but seeks each input to its in-point first,
+  so a long source is not read from 0.
 
 - The hash includes `RENDER_VERSION` (`proxy/mod.rs`): bump it when the *meaning*
   of a segment's JSON changes (a filter rewrite), or stale renders are served.

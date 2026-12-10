@@ -601,7 +601,11 @@ impl App {
                 // landed yet and mpv is still reporting the pooled file.
                 let t = match &self.mode {
                     Mode::Extend(st) => t + st.preview_off,
-                    _ => t + self.stream_offset.unwrap_or(0.0),
+                    // Until `poll_stream` has loaded the URL, mpv is still
+                    // reporting the cached EDL's absolute clock: adding the
+                    // stream offset there would double it.
+                    _ if self.stream_loaded => t + self.stream_offset.unwrap_or(0.0),
+                    _ => t,
                 };
                 let snapped = snap_to_frame(t, self.project.fps.as_ref());
                 self.playhead = match &self.mode {
