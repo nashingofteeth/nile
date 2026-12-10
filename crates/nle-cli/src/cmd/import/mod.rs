@@ -27,7 +27,7 @@ pub(crate) fn cmd_import(
 ) -> Result<()> {
     let mut doc = Document::with_histories(
         Project::load(project_path)?,
-        edit::Histories::load_project(project_path).unwrap_or_default(),
+        edit::Histories::load_project_or_empty(project_path)?,
     );
     let playhead = frame_of(doc.fps.as_ref(), secs_f64(&doc.playhead));
     let (files, mut errors) = expand_import_paths(files);

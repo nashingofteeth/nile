@@ -129,7 +129,7 @@ pub(crate) fn reload_project(
     }
     let path = app.project.path().to_path_buf();
     let project = Project::load(&path)?;
-    let histories = Histories::load_project(&path).unwrap_or_default();
+    let histories = Histories::load_project_or_empty(&path)?;
     app.project = Session::from_histories(project, histories, path);
     app.active_track = app
         .active_track
