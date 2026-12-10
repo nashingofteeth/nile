@@ -401,6 +401,17 @@ mod tests {
             target: Target::At(4.0),
             ripple: true,
         }));
+        // Every catalog slot must be classified: a new track-list action that
+        // forgets the exclude table would otherwise default to reanchoring.
+        let excluded_slots: HashSet<usize> = excluded.iter().map(Action::slot).collect();
+        for action in nle_core::action::sample_actions() {
+            let slot = action.slot();
+            assert_eq!(
+                reanchors(&action),
+                !excluded_slots.contains(&slot),
+                "slot {slot} is missing from the reanchor table: {action:?}"
+            );
+        }
     }
 
     fn shortened_project() -> Project {

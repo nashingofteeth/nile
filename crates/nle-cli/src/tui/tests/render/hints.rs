@@ -291,7 +291,7 @@ fn narrow_terminals_drop_the_keys_panel_instead_of_clipping_it() {
     };
 
     let app = App::new(asset_project(), temp_project_path("narrow"));
-    for (width, height) in [(76u16, 24u16), (60, 30)] {
+    for (width, height) in [(76u16, 24u16), (60, 30), (60, 18)] {
         let text = render_text(&app, width, height);
         visible(&text, &app, &format!("{width}x{height}"));
         assert!(
