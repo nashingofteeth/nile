@@ -44,6 +44,8 @@ pub(crate) enum ExtendPreviewSpec {
         src_start: Seconds,
         length: Seconds,
         origin: f64,
+        /// Source seconds per timeline second (the clip's rate).
+        speed: f64,
     },
     Black {
         origin: f64,

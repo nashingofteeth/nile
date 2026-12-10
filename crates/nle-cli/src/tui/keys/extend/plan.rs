@@ -114,6 +114,7 @@ pub(crate) fn plan_for_armed(
                         src_start: Seconds::from_integer(0),
                         length: Seconds::new((length * 1e6).round() as i64, 1_000_000),
                         origin: edge - timeline(src_at_edge),
+                        speed,
                     }
                 }
                 None => ExtendPreviewSpec::Clip {
@@ -121,6 +122,7 @@ pub(crate) fn plan_for_armed(
                     src_start: Seconds::new((ain * 1e6).round() as i64, 1_000_000),
                     length: Seconds::new(((aout - ain) * 1e6).round() as i64, 1_000_000),
                     origin: s,
+                    speed,
                 },
             };
             Ok(ExtendPlan {

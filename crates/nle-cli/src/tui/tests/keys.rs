@@ -30,6 +30,7 @@ fn ctrl_c_quits_from_every_panel() {
                 hi: Some(9.0),
                 mat: None,
                 preview_off: -1.0,
+                preview_speed: 1.0,
             });
             a
         }),

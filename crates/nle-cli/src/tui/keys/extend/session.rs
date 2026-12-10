@@ -28,15 +28,16 @@ pub(crate) fn enter_extend(app: &mut App, player: &dyn Mpv, ripple: bool) {
 /// Hand the monitor over to an extend plan's material preview and enter
 /// the mode. Shared by entry and by swapping sides at a shared cut.
 pub(crate) fn apply_extend_plan(app: &mut App, player: &dyn Mpv, plan: ExtendPlan, ripple: bool) {
-    let (url, origin) = match &plan.preview {
+    let (url, origin, speed) = match &plan.preview {
         ExtendPreviewSpec::Clip {
             path,
             src_start,
             length,
             origin,
+            speed,
         } => {
             let pv = preview::build_clip_preview(path, *src_start, *length, *origin);
-            (pv.url, pv.origin)
+            (pv.url, pv.origin, *speed)
         }
         ExtendPreviewSpec::Black { origin } => {
             // Bounded ranges (leading gap) cover just the gap; unbounded
@@ -50,11 +51,11 @@ pub(crate) fn apply_extend_plan(app: &mut App, player: &dyn Mpv, plan: ExtendPla
                     app.fail(&format!("preview failed: {e}"));
                     return;
                 }
-                Ok(pv) => (pv.url, pv.origin),
+                Ok(pv) => (pv.url, pv.origin, 1.0),
             }
         }
     };
-    player.load(&url, Some((app.playhead - origin).max(0.0)));
+    player.load(&url, Some(((app.playhead - origin) * speed).max(0.0)));
     // The material preview is not the pooled file; its clock maps back
     // through `preview_off` (see `sync`).
     app.pool_on_monitor = false;
@@ -71,6 +72,7 @@ pub(crate) fn apply_extend_plan(app: &mut App, player: &dyn Mpv, plan: ExtendPla
         hi: plan.hi,
         mat: plan.mat,
         preview_off: origin,
+        preview_speed: speed,
     });
 }
 
@@ -175,7 +177,7 @@ pub(crate) fn seek_to_mode(app: &mut App, player: &dyn Mpv, st: &ExtendState, t:
     app.follow_timeline();
     // mpv can't seek before its file start; the gap head can push the
     // mapped position negative, so clamp (the preview is black anyway).
-    player.seek_absolute((target - st.preview_off + 0.004).max(0.0));
+    player.seek_absolute(((target - st.preview_off) * st.preview_speed + 0.004).max(0.0));
 }
 
 pub(crate) fn seek_rel_mode(app: &mut App, player: &dyn Mpv, st: &ExtendState, delta: f64) {
