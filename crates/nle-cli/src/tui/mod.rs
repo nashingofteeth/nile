@@ -255,6 +255,8 @@ pub struct App {
     pub(crate) stream_enabled: bool,
     /// The live playback stream, if any. Dropping it cancels ffmpeg.
     pub(crate) stream: Option<crate::preview::StreamJob>,
+    /// The stream's URL has been handed to mpv (the listener is up).
+    pub(crate) stream_loaded: bool,
     /// mpv's stream position 0 maps to this timeline time.
     stream_offset: Option<f64>,
     /// Timeline target the cached EDL is loading at after a stream pause/seek.
@@ -338,6 +340,7 @@ impl App {
             preview_had_render: false,
             stream_enabled: false,
             stream: None,
+            stream_loaded: false,
             stream_offset: None,
             stream_handoff: None,
             last_preview: None,
@@ -468,7 +471,7 @@ impl App {
 
     /// Start a loopback MPEG-TS stream at the playhead. mpv sees stream time
     /// 0; `sync` adds `stream_offset` back to timeline coordinates.
-    pub(crate) fn start_stream(&mut self, player: &dyn Mpv) {
+    pub(crate) fn start_stream(&mut self) {
         if self.stream.is_some() {
             return;
         }
@@ -483,10 +486,10 @@ impl App {
                     // A transition was snapped to its start.
                     self.playhead = start;
                 }
-                if let Some(job) = &self.stream {
-                    player.load(&job.url, None);
-                }
-                player.set_pause(false);
+                // Do not block Play waiting for ffmpeg: `poll_stream` hands the
+                // URL to mpv once the loopback listener is actually up.
+                self.stream_loaded = false;
+                self.set_message("starting preview…");
             }
             Err(e) => self.fail(&format!("preview stream: {e}")),
         }
@@ -499,6 +502,7 @@ impl App {
             return;
         }
         self.stream_offset = None;
+        self.stream_loaded = false;
         if let Some(build) = &self.last_preview {
             self.stream_handoff = Some(target);
             player.load_with_audio(&build.url, Some(target), build.audio.as_deref());

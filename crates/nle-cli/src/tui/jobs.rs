@@ -799,6 +799,29 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
 /// A stream worker that failed must give the monitor back to the cached EDL;
 /// otherwise mpv keeps a dead TCP source and every key is gated on "loading".
 pub(crate) fn poll_stream(app: &mut App, player: &dyn Mpv) {
+    if !app.stream_loaded && app.stream.as_ref().is_some_and(|job| job.ready()) {
+        if let Some(job) = &app.stream {
+            let url = job.url.clone();
+            player.load(&url, None);
+        }
+        player.set_pause(false);
+        app.stream_loaded = true;
+    } else if !app.stream_loaded && app.stream.as_ref().is_some_and(|job| job.timed_out()) {
+        let why = app
+            .stream
+            .as_ref()
+            .and_then(|job| job.failure())
+            .unwrap_or_else(|| {
+                format!(
+                    "ffmpeg did not open its loopback listener within {} s; it is still running",
+                    crate::preview::stream::wait_secs().as_secs()
+                )
+            });
+        let at = app.playhead;
+        app.stop_stream(player, at, false);
+        app.fail(&format!("preview stream: {why}"));
+        return;
+    }
     let failure = app.stream.as_ref().and_then(|job| job.failure());
     if let Some(why) = failure {
         let at = app.playhead;

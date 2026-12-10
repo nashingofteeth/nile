@@ -109,9 +109,12 @@ no external network.
 - `crates/nle-cli/src/preview/stream.rs` slices the project at the playhead, caps the canvas with
   `proxy_canvas` (720p for a 16:9 show), muxes AAC audio, and runs the export
   graph into `tcp://127.0.0.1:PORT?listen=1` at `ultrafast`.
-- nile picks an ephemeral port, starts ffmpeg on a worker, then hands mpv the
-  URL. Pause/seek cancel the stream and load the cached EDL at the target:
-  the stream is forward-only, so it must never own a seek.
+- nile picks an ephemeral port and starts ffmpeg on a worker. Play does not
+  block waiting for the listener: the TUI polls the port (a non-consuming
+  bind probe) and hands mpv the URL only when ffmpeg owns it. The wait is 30 s,
+  override with `NILE_STREAM_WAIT_SECS`; a timeout reports whether ffmpeg is
+  still running or failed. Pause/seek cancel the stream and load the cached
+  EDL at the target: the stream is forward-only, so it must never own a seek.
 - `sync` adds the stream's offset back to timeline time; `--no-stream` disables
   the path. A stream window is 60 s; when it ends, press Play again to start a
   fresh stream at the playhead (or restart at 0 at the real end).
