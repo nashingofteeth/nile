@@ -279,6 +279,18 @@ fn a_muted_sole_video_track_is_not_silently_unmuted() {
 }
 
 #[test]
+fn audio_only_refuses_a_fully_muted_timeline() {
+    // The monitor's audio master is built through `compile_audio_only`; a
+    // muted video track must be silent even though its file has audio.
+    let mut p = project_with_two_clips();
+    p.timeline.tracks[0].muted = true;
+    assert!(matches!(
+        compile_audio_only(&p, None),
+        Err(CompileError::AllMuted)
+    ));
+}
+
+#[test]
 fn muted_tracks_are_skipped() {
     let mut p = project_with_two_clips();
     let a = p.media[0].id;
