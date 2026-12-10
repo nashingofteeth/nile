@@ -377,7 +377,18 @@ fn play_streams_only_when_a_proxy_and_an_edl_exist() {
     app.preview_had_render = true;
     assert!(!app.needs_stream(), "no cached EDL to seek back to");
     app.last_preview = Some(crate::preview::PreviewBuild::from("edl://"));
-    assert!(app.needs_stream());
+    assert!(
+        app.needs_stream(),
+        "the playhead is outside every ready window"
+    );
+    app.preview_ready = vec![(0.0, 5.0)];
+    app.playhead = 2.0;
+    assert!(
+        !app.needs_stream(),
+        "a ready window plays the EDL frame-exactly, no stream"
+    );
+    app.playhead = 6.0;
+    assert!(app.needs_stream(), "past the ready window the EDL is black");
     app.stream_enabled = false;
     assert!(!app.needs_stream(), "--no-stream wins");
 }

@@ -185,6 +185,10 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                     app.stop_stream(player, at, false);
                 } else if app.paused && app.needs_stream() {
                     app.start_stream();
+                } else if app.still_on_monitor && !app.needs_stream() {
+                    // The monitor is a one-frame still and no EDL has landed
+                    // yet; playing it would just hit its EOF.
+                    app.set_message("building preview…");
                 } else {
                     player.toggle_pause();
                 }

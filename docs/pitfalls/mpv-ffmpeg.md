@@ -150,6 +150,14 @@ no external network.
   override with `NILE_STREAM_WAIT_SECS`; a timeout reports whether ffmpeg is
   still running or failed. Pause/seek cancel the stream and load the cached
   EDL at the target: the stream is forward-only, so it must never own a seek.
+- **Play prefers the cached EDL when the playhead is in a rendered window.**
+  `needs_stream` is false there, so Space unpauses the EDL instead of starting
+  a stream. Each EDL proxy is a whole clip (or a frame-aligned window), so a
+  hard cut and a scale change at it land on the same frame as the model. The
+  stream is only for an unrendered window (the EDL would be black). Slicing at
+  a mid-clip playhead resamples a near-30 fps source from a different phase and
+  can land a frame off; the export can also drift a frame at an off-grid
+  in-point, so matching its bytes is not the goal here — matching the model is.
 - `sync` adds the stream's offset back to timeline time; `--no-stream` disables
   the path. A stream window is 60 s; when it ends, press Play again to start a
   fresh stream at the playhead (or restart at 0 at the real end).

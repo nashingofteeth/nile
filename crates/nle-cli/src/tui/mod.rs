@@ -477,6 +477,18 @@ impl App {
             && self.preview_had_render
             && self.last_preview.is_some()
             && self.stream.is_none()
+            && !self.playhead_is_ready()
+    }
+
+    /// Is the playhead inside a window this build already rendered? The
+    /// cached EDL plays those frame-exactly (each proxy is a whole clip, so a
+    /// cut and a scale change land on the same frame as the export), and the
+    /// continuous audio master removes the seam. A playhead in an unrendered
+    /// window would be black, so only then does Play need the stream.
+    fn playhead_is_ready(&self) -> bool {
+        self.preview_ready
+            .iter()
+            .any(|(start, end)| self.playhead >= *start && self.playhead < *end)
     }
 
     pub(crate) fn streaming(&self) -> bool {
