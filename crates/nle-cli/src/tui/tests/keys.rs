@@ -345,7 +345,7 @@ fn play_unpauses_the_edl_inside_a_ready_window() {
     let fake = FakeMpv::new();
     let mut app = App::new(watchable_project(), temp_project_path("ready-play"));
     app.stream_enabled = true;
-    app.preview_had_render = true;
+    app.preview_needs_proxy = true;
     app.last_preview = Some(crate::preview::PreviewBuild::from("edl://ready"));
     app.preview_ready = vec![(0.0, 5.0)];
     app.playhead = 2.0;

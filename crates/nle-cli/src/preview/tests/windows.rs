@@ -487,3 +487,66 @@ fn a_cancelled_build_renders_nothing() {
     ));
     assert_eq!(readies, 0);
 }
+
+// A blend cannot be sliced to one frame; the still skips it and the window
+// proxy owns the transition.
+#[test]
+fn a_playhead_inside_a_blend_is_a_transition() {
+    let mut p = video_project();
+    p.timeline.tracks[0].segments = vec![TimelineSegment::Transition(Transition {
+        id: 1,
+        dur: secs(2),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset: 1,
+            src_in: secs(0),
+            src_out: secs(2),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Clip {
+            asset: 1,
+            src_in: secs(2),
+            src_out: secs(4),
+            effects: Vec::new(),
+        },
+    })];
+    assert!(crate::preview::in_transition(&p, secs(1)));
+    assert!(!crate::preview::in_transition(&p, secs(3)));
+}
+
+// A scoped build that renders nothing at the focus must still report that the
+// timeline needs a proxy, so the warm scope survives and playback rebuilds
+// when it reaches the far effect. The raw focus is handed over immediately.
+#[test]
+fn a_scoped_build_keeps_needs_proxy_for_a_far_effect() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let media = write_media(dir.path(), "scope.mp4", "12");
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let probe = nle_ffmpeg::probe(&media).expect("probe");
+    let (asset, _) = p.add_asset(media, probe).expect("asset");
+    p.timeline.tracks[0].segments = vec![
+        clip(1, asset, secs(0), secs(1)),
+        TimelineSegment::Gap(TimelineGap { duration: secs(9) }),
+        effect_clip(2, asset, secs(10), secs(11)),
+    ];
+    let project_path = dir.path().join("nile.json");
+    let mut readies = Vec::new();
+    let build = build_composite_preview_windowed_len(
+        &p,
+        &project_path,
+        secs(0),
+        secs(1),
+        Some((secs(0), secs(1))),
+        None,
+        &mut |_, _, _| {},
+        &mut |_, range| readies.push(range),
+    )
+    .expect("scoped build");
+    assert!(build.needs_proxy, "the far effect needs a proxy");
+    assert_eq!(readies, vec![(secs(0), secs(1))], "the raw focus is ready");
+}

@@ -38,7 +38,11 @@ pub(crate) fn still_target(app: &App) -> Option<f64> {
         .preview
         .as_ref()
         .is_some_and(|job| job.started.elapsed() >= STILL_AFTER);
-    if !building && !app.preview_had_render {
+    if !building && !app.preview_needs_proxy {
+        return None;
+    }
+    // A one-frame slice cannot cut a crossfade; the window proxy owns it.
+    if crate::preview::in_transition(&app.project, preview_time(app.playhead)) {
         return None;
     }
     if app
@@ -98,7 +102,7 @@ pub(crate) fn poll_still(app: &mut App, player: &dyn Mpv) {
                 .preview_ready
                 .iter()
                 .any(|(start, end)| app.playhead >= *start && app.playhead < *end);
-            let wanted = app.preview.is_some() || app.preview_had_render;
+            let wanted = app.preview.is_some() || app.preview_needs_proxy;
             if (app.playhead - at).abs() <= 0.5
                 && !covered
                 && wanted

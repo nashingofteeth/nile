@@ -334,7 +334,7 @@ fn play_streams_only_when_a_proxy_and_an_edl_exist() {
     let mut app = App::new(asset_project(), temp_project_path("stream-ready"));
     app.stream_enabled = true;
     assert!(!app.needs_stream(), "no proxy render yet");
-    app.preview_had_render = true;
+    app.preview_needs_proxy = true;
     assert!(!app.needs_stream(), "no cached EDL to seek back to");
     app.last_preview = Some(crate::preview::PreviewBuild::from("edl://"));
     assert!(
@@ -361,7 +361,7 @@ fn a_finished_still_loads_paused_at_the_playhead() {
     let fake = FakeMpv::new();
     let mut app = App::new(asset_project(), temp_project_path("still-load"));
     app.paused = true;
-    app.preview_had_render = true;
+    app.preview_needs_proxy = true;
     app.playhead = 2.0;
     let (tx, rx) = std::sync::mpsc::channel();
     app.still = Some(StillJob { rx, at: 2.0 });
@@ -391,7 +391,7 @@ fn a_still_is_wanted_only_for_an_uncovered_paused_playhead() {
 
     let mut app = App::new(asset_project(), temp_project_path("still-target"));
     app.stream_enabled = true;
-    app.preview_had_render = true;
+    app.preview_needs_proxy = true;
     app.paused = true;
     app.playhead = 2.0;
     app.preview_ready = vec![(0.0, 5.0)];
@@ -421,7 +421,7 @@ fn a_still_is_wanted_only_for_an_uncovered_paused_playhead() {
     // A cold build (nothing rendered yet) shows a still once it has run past
     // the grace period, so the monitor is not black while the first window
     // renders; a build that just started gets a moment first.
-    app.preview_had_render = false;
+    app.preview_needs_proxy = false;
     app.preview_ready.clear();
     app.still_tried = None;
     let (_tx, rx) = std::sync::mpsc::channel();
@@ -446,7 +446,7 @@ fn a_still_does_not_cover_a_finished_no_proxy_build() {
     let mut app = App::new(asset_project(), temp_project_path("still-no-proxy"));
     app.paused = true;
     app.preview = None;
-    app.preview_had_render = false;
+    app.preview_needs_proxy = false;
     app.playhead = 2.0;
     let (tx, rx) = std::sync::mpsc::channel();
     app.still = Some(StillJob { rx, at: 2.0 });
@@ -477,4 +477,38 @@ fn a_still_is_not_the_end_of_the_sequence() {
         ..Default::default()
     });
     assert!(app.eof);
+}
+
+/// A one-frame still cannot cut a blend; the window proxy owns the crossfade.
+#[test]
+fn a_still_skips_a_blend() {
+    use super::super::jobs::still_target;
+    use nle_core::timeline::{
+        Segment as TimelineSegment, Transition, TransitionKind, TransitionSource,
+    };
+
+    let mut p = asset_project();
+    p.timeline.tracks[0].segments = vec![TimelineSegment::Transition(Transition {
+        id: 1,
+        dur: Seconds::new(2, 1),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset: 1,
+            src_in: Seconds::from_integer(0),
+            src_out: Seconds::from_integer(2),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Clip {
+            asset: 1,
+            src_in: Seconds::from_integer(2),
+            src_out: Seconds::from_integer(4),
+            effects: Vec::new(),
+        },
+    })];
+    let mut app = App::new(p, temp_project_path("still-blend"));
+    app.stream_enabled = true;
+    app.preview_needs_proxy = true;
+    app.paused = true;
+    app.playhead = 1.0;
+    assert_eq!(still_target(&app), None, "the blend is not a still target");
 }

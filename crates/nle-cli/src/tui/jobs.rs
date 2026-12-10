@@ -675,8 +675,10 @@ pub(crate) fn start_preview(app: &mut App) {
         preview_time(app.playhead + PREVIEW_AHEAD),
     );
     app.preview_scope = Some((secs_f64(&scope.0), secs_f64(&scope.1)));
-    app.preview_ready.clear();
-    app.preview_had_render = false;
+    // `preview_ready` and `preview_needs_proxy` describe the monitor's EDL,
+    // not this build: a rebuild at the warm edge keeps the old EDL playable,
+    // so clearing them would route Play to the (mid-clip) stream meanwhile.
+
     // The first ready EDL fills its pending windows with the black file;
     // generating it here, off-thread, keeps its ffmpeg out of the first
     // picture's wait. A cache hit is just a stat.
@@ -725,6 +727,19 @@ pub(crate) fn start_preview(app: &mut App) {
     });
 }
 
+/// Record a window the monitor has an EDL for. Merge with a touching range so
+/// a long session's played region stays one entry instead of one per window.
+fn push_ready_range(ready: &mut Vec<(f64, f64)>, range: (f64, f64)) {
+    for (start, end) in ready.iter_mut() {
+        if range.0 <= *end && range.1 >= *start {
+            *start = start.min(range.0);
+            *end = end.max(range.1);
+            return;
+        }
+    }
+    ready.push(range);
+}
+
 /// Drain the preview worker: progress feeds the status row, and a completed
 /// (non-stale) build loads the monitor at wherever the playhead is now. While
 /// the pool is open its asset keeps the monitor — `close_pool` rebuilds.
@@ -736,13 +751,11 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
         };
         match res {
             Ok(PreviewMsg::Progress { done, total, frac }) => {
-                if total > 0 {
-                    app.preview_had_render = true;
-                }
                 app.preview_progress = Some(PreviewProgress { done, total, frac });
             }
             Ok(PreviewMsg::Ready { build, range }) => {
-                app.preview_ready.push(range);
+                app.preview_needs_proxy = build.needs_proxy;
+                push_ready_range(&mut app.preview_ready, range);
                 app.last_preview = Some(build.clone());
                 // While a playback stream owns the monitor, keep the new EDL
                 // ready for the next seek/pause but do not replace the stream.
@@ -781,7 +794,10 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
                 let extending = extend_state(app).is_some();
                 app.preview = None;
                 app.preview_progress = None;
-                if !app.preview_had_render {
+                if let Ok(build) = &result {
+                    app.preview_needs_proxy = build.needs_proxy;
+                }
+                if !app.preview_needs_proxy {
                     // No proxy was needed: the EDL plays the whole timeline,
                     // so a scope would only cause pointless rebuilds.
                     app.preview_scope = None;
@@ -841,6 +857,8 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
 /// In the pool the pooled asset legitimately owns the monitor: there the
 /// flag stands.
 pub(crate) fn preview_failed(app: &mut App, why: &str) {
+    app.still_on_monitor = false;
+    app.still_at = None;
     if !is_pool(app) {
         app.pool_on_monitor = false;
         app.pool_handoff = None;

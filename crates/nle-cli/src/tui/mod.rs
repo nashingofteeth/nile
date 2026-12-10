@@ -260,7 +260,7 @@ pub struct App {
     pub(crate) still_tried: Option<f64>,
     /// Whether the current preview had any proxy render; a clean build clears
     /// the scope so playback never reloads the EDL for no reason.
-    preview_had_render: bool,
+    preview_needs_proxy: bool,
     /// Play starts a loopback MPEG-TS stream instead of waiting for a proxy.
     pub(crate) stream_enabled: bool,
     /// The live playback stream, if any. Dropping it cancels ffmpeg.
@@ -351,7 +351,7 @@ impl App {
             still_on_monitor: false,
             still_at: None,
             still_tried: None,
-            preview_had_render: false,
+            preview_needs_proxy: false,
             stream_enabled: false,
             stream: None,
             stream_loaded: false,
@@ -474,7 +474,7 @@ impl App {
     /// proxy render and a ready EDL exists to fall back to on seek/pause.
     pub(crate) fn needs_stream(&self) -> bool {
         self.stream_enabled
-            && self.preview_had_render
+            && self.preview_needs_proxy
             && self.last_preview.is_some()
             && self.stream.is_none()
             && !self.playhead_is_ready()
@@ -529,6 +529,8 @@ impl App {
         }
         self.stream_offset = None;
         self.stream_loaded = false;
+        self.still_on_monitor = false;
+        self.still_at = None;
         if let Some(build) = &self.last_preview {
             self.stream_handoff = Some(target);
             player.load_with_audio(&build.url, Some(target), build.audio.as_deref());

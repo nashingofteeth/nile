@@ -66,6 +66,15 @@ pub enum PreviewError {
     Cancelled,
 }
 
+/// Is `at` inside a blend? A one-frame slice cannot express a partial
+/// crossfade (`slice_tracks` keeps the whole blend), so the still skips it and
+/// the window proxy handles the transition.
+pub(crate) fn in_transition(project: &Project, at: Seconds) -> bool {
+    composite::transition_spans(project)
+        .iter()
+        .any(|(start, end)| at >= *start && at < *end)
+}
+
 /// A monitor build: the video EDL plus an optional continuous audio master.
 /// The audio master is played as an external file so mpv does not rebuild its
 /// audio chain at every EDL source switch. It lives under `cache/audio`.
@@ -73,11 +82,19 @@ pub enum PreviewError {
 pub struct PreviewBuild {
     pub url: String,
     pub audio: Option<PathBuf>,
+    /// The **whole** plan has a unit that needs a proxy render, even if this
+    /// scoped build rendered none. Keeps the warm scope alive so playback
+    /// rebuilds when it reaches an unrendered effect.
+    pub needs_proxy: bool,
 }
 
 impl From<String> for PreviewBuild {
     fn from(url: String) -> Self {
-        Self { url, audio: None }
+        Self {
+            url,
+            audio: None,
+            needs_proxy: false,
+        }
     }
 }
 
@@ -86,6 +103,7 @@ impl From<&str> for PreviewBuild {
         Self {
             url: url.to_string(),
             audio: None,
+            needs_proxy: false,
         }
     }
 }
@@ -417,7 +435,11 @@ pub(super) fn build_composite_preview_windowed_len(
         ready,
     )?;
     let url = edl_from_segments(project, project_path, &segs)?;
-    Ok(PreviewBuild { url, audio })
+    Ok(PreviewBuild {
+        url,
+        audio,
+        needs_proxy: units.iter().any(windows::Unit::needs_render),
+    })
 }
 #[cfg(test)]
 mod tests;

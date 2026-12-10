@@ -105,7 +105,8 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   continuous master for the full build and for a scoped build when the
   timeline is at most `PREVIEW_AUDIO_MASTER_MAX_SECS` (600 s); a longer show
   skips it because the master render would dominate startup and plays the
-  per-segment audio instead (seam hiccups remain).
+  per-segment audio instead — seam hiccups remain **and audio post
+  (normalize/fades) is not applied**; a log line says so.
 - A composite span is widened to contain a transition whole and the slice
   keeps it whole — a partial crossfade isn't expressible in one `edl://`
   entry. A window that is itself a slice of a transition (another track cut
@@ -270,8 +271,10 @@ just no longer drags the audio clock with it.
   (`AUDIO_PREVIEW_VERSION` bumped), so changing them re-renders the preview
   mix, and `export_audio_quiet` uses the same graph as the deliverable.
   An active setting forces the master even on a clean-cut timeline (no
-  seam to hide); `ensure_audio_master` still returns `None` when no source
-  has an audio stream.
+  seam to hide) **when the build attaches it** — a scoped build over 600 s
+  deliberately skips the master, so its preview has no audio post; the log
+  names it. `ensure_audio_master` still returns `None` when no source has an
+  audio stream.
 
 ## Paths
 

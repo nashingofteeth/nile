@@ -767,6 +767,7 @@ fn a_preview_passes_the_built_audio_master_to_mpv() {
     tx.send(PreviewMsg::Done(Ok(PreviewBuild {
         url: "edl://audible".into(),
         audio: Some(audio.clone()),
+        needs_proxy: true,
     })))
     .unwrap();
     poll_preview(&mut app, &fake);
