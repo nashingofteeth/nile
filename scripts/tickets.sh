@@ -278,7 +278,9 @@ check() {
   done < <(
     while IFS= read -r file; do
       [ -n "$file" ] || continue
-      [ -f "$file" ] && grep -HnoE "$ref_re" "$file" 2>/dev/null || true
+      if [ -f "$file" ]; then
+        grep -HnoE "$ref_re" "$file" 2>/dev/null || true
+      fi
     done < "$reffiles"
   )
 
