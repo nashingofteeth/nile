@@ -1,9 +1,10 @@
 //! Undo/redo history: what changed, how to invert it, and the sidecar that
 //! carries both stacks across processes.
 //!
-//! `History::apply` (timeline) and the asset add/remove methods (pool) are
-//! the only ways in: each snapshots the affected state before mutating and
-//! records the before/after pair as a `Change`. Undo and redo verify the
+//! Every model mutation is recorded: `History::apply` for a timeline batch,
+//! and the asset add/remove, `edit_tracks`, media-group, annotation and
+//! sequence-audio methods. Each snapshots the affected state before mutating
+//! and records the before/after pair as a `Change`. Undo and redo verify the
 //! live state against the recorded side and substitute the other.
 //!
 //! The data types live in `change`; applying and substituting live in
@@ -35,12 +36,12 @@ pub use change::{
 };
 use change::{check_annotation_sequence, scoped_annotations};
 
-/// Undo/redo stack of project changes. `apply` (timeline) and the asset
-/// add/remove methods (pool) are the only ways in: each snapshots the
-/// affected state before mutating and stores the before/after pair as a
-/// `Change`. Undo and redo verify the live state against the recorded side
-/// (segment id/frame for tracks, exact pool equality for assets) and
-/// substitute the other.
+/// Undo/redo stack of project changes. `apply` (timeline) and the asset,
+/// track, group, annotation and audio setters are the ways in: each
+/// snapshots the affected state before mutating and stores the before/after
+/// pair as a `Change`. Undo and redo verify the live state against the
+/// recorded side (segment id/frame for tracks, exact pool equality for
+/// assets) and substitute the other.
 #[derive(Debug, Default, Clone)]
 pub struct History {
     done: Vec<Change>,

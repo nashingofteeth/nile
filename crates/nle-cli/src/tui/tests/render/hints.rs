@@ -291,7 +291,7 @@ fn narrow_terminals_drop_the_keys_panel_instead_of_clipping_it() {
     };
 
     let app = App::new(asset_project(), temp_project_path("narrow"));
-    for (width, height) in [(76u16, 24u16), (60, 30)] {
+    for (width, height) in [(76u16, 24u16), (60, 30), (60, 18)] {
         let text = render_text(&app, width, height);
         visible(&text, &app, &format!("{width}x{height}"));
         assert!(
@@ -445,4 +445,19 @@ fn panels_take_key_lines_from_hints_for() {
             );
         }
     }
+}
+
+// The Command sheet is a cheat-sheet: a name it advertises must parse. The
+// sheet used to say `:edl`, which the `:` parser rejects (only `:edl-import`
+// exists).
+#[test]
+fn the_command_sheet_names_only_accepted_commands() {
+    let mut app = App::new(asset_project(), temp_project_path("cmd-hints"));
+    app.mode = Mode::Command(String::new());
+    let sheet = hints_for(&app).join("\n");
+    assert!(sheet.contains(":edl-import"), "{sheet}");
+    assert!(
+        !sheet.contains(":edl|") && !sheet.contains(":edl "),
+        "no bare `:edl` (the parser rejects it): {sheet}"
+    );
 }

@@ -226,8 +226,8 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
         _ => app.playhead,
     };
     let playhead_before = app.playhead;
-    // The sequence this action applies to, before it can change the active
-    // one (undoing a `:sequence use` does).
+    // The sequence this action applies to. `apply_action` never switches the
+    // active sequence, so this is also the one it ran on.
     let active_before = app.project.active_id();
     match app.project.apply_action(action, from) {
         Ok(outcome) => {

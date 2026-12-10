@@ -485,3 +485,59 @@ fn composite_is_black_only_when_every_track_is_a_gap() {
         }]
     );
 }
+
+#[test]
+fn a_tracks_only_video_track_is_not_an_audible_mix() {
+    // Two video layers with embedded audio. `Mix` hears the overlap; `Tracks`
+    // drops a video track's embedded sound, so the overlap is not a mix.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let mut with_audio = probe_report("10");
+    with_audio.streams.push(RawStream {
+        index: 1,
+        codec_type: Some("audio".into()),
+        codec_name: Some("aac".into()),
+        ..Default::default()
+    });
+    let _low = p
+        .add_asset("/media/low.mp4".into(), with_audio.clone())
+        .expect("asset")
+        .0;
+    let high = p
+        .add_asset("/media/high.mp4".into(), with_audio)
+        .expect("asset")
+        .0;
+    p.timeline.tracks[0].segments = vec![seg_clip(1, 0, 4)];
+    let ti = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(1),
+        }),
+        TimelineSegment::Clip(TimelineClip {
+            id: 2,
+            asset: high,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    let mixed = |p: &Project| {
+        composite_windows(p)
+            .unwrap()
+            .iter()
+            .map(|w| matches!(w.kind, WindowKind::Mix))
+            .collect::<Vec<_>>()
+    };
+    p.audio_source = nle_core::AudioSource::Mix;
+    assert_eq!(mixed(&p), vec![false, true, false], "mix hears the overlap");
+    p.audio_source = nle_core::AudioSource::Tracks;
+    assert_eq!(
+        mixed(&p),
+        vec![false, false, false],
+        "tracks drops a video track's embedded sound"
+    );
+}

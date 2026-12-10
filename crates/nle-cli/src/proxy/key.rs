@@ -23,8 +23,9 @@ pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u6
     // key too: the same segment in a 24 fps and a 30 fps project must not
     // share an entry.
     project.fps.hash(&mut hasher);
-    // …and so does the sequence's audio post (`loudnorm`, `afade`), which the
-    // export chain applies to this render after the mix.
+    // The proxy clears the sequence's audio post (the master owns it), so
+    // this hashes the default; an audio-post change must not invalidate the
+    // picture/plain-audio proxy.
     project.audio.hash(&mut hasher);
     // …and the sequence fit, which changes the clip's scale/pad/crop.
     project.fit.hash(&mut hasher);

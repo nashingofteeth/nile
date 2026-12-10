@@ -113,7 +113,15 @@ pub(super) fn composite_windows(project: &Project) -> Result<Vec<Window<'_>>, Pr
 }
 
 /// Does this segment carry sound? (A transition carries its sides'.)
-fn audible(project: &Project, seg: &TimelineSegment) -> bool {
+/// With `audio_source = Tracks` the export drops a video track's embedded
+/// sound, so a video-track clip is not an audible mix even when the file has
+/// an audio stream.
+fn audible(project: &Project, kind: nle_core::timeline::TrackKind, seg: &TimelineSegment) -> bool {
+    if project.audio_source == nle_core::AudioSource::Tracks
+        && kind == nle_core::timeline::TrackKind::Video
+    {
+        return false;
+    }
     let heard = |id: u32| project.asset(id).is_some_and(|a| a.probe.has_audio());
     match seg {
         TimelineSegment::Clip(c) => heard(c.asset),
@@ -133,15 +141,16 @@ fn other_track_has_audio(
     at: Seconds,
     picked: Option<usize>,
 ) -> bool {
-    let audible_at = |t: &Track| {
+    let audible_at = |t: &Track, kind: nle_core::timeline::TrackKind| {
         t.index_at(at)
-            .is_some_and(|si| audible(project, &t.segments[si]))
+            .is_some_and(|si| audible(project, kind, &t.segments[si]))
     };
+    use nle_core::timeline::TrackKind;
     video
         .iter()
         .enumerate()
-        .any(|(vi, t)| Some(vi) != picked && audible_at(t))
-        || audio.iter().any(|t| audible_at(t))
+        .any(|(vi, t)| Some(vi) != picked && audible_at(t, TrackKind::Video))
+        || audio.iter().any(|t| audible_at(t, TrackKind::Audio))
 }
 
 /// Does this segment leave transparent canvas (a crop, a scale-down, or a
@@ -291,8 +300,10 @@ pub(super) enum Step<'a> {
 /// [`composite_segments`] with render progress: `(finished, total, fraction of
 /// the one in flight)`. Every proxy-needed segment/span is cut into windows
 /// (see [`super::windows`]); this synchronous path renders all of them, in the
-/// same order the monitor warms them, so bare `nile edl` prints exactly what
-/// the monitor's composite plays. (`nile edl --track N` stays unwindowed.)
+/// same order the monitor warms them, so bare `nile edl` plays the same
+/// content the monitor's composite plays (the TUI cuts its focus chunk into
+/// 1 s files, so the path lists differ). (`nile edl --track N` stays
+/// unwindowed.)
 pub fn composite_segments_with(
     project: &Project,
     project_path: &Path,

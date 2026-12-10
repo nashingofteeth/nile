@@ -7,13 +7,13 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v29 (history v29). The schema pair
 (project v26 / history v29) is recorded in `docs/history.md`.
 
-**Next up:** the preview FIFO/MPEG-TS stream (720p, seek cancels to the
-cached EDL), two-pass/static audio normalization and a playable migration
-path for old project/history anchors. A macOS/Rex monitor-pane path
-(`nile edit --monitor-pane`, mpv `--vo=kitty`) is in flight. Details under
-“Open / deferred”.
+**Next up:** the local Ollama transport, then batch `assemble` when the intent
+base-revision CAS allows it. The preview stream (720p MPEG-TS over loopback
+TCP, seek cancels to the cached EDL), static/linear audio normalization,
+`nile project migrate` and the macOS Rex monitor pane have landed. Details
+under “Open / deferred”.
 
-**Remaining:** the local Ollama transport; batch `assemble` is
+**Remaining:** batch `assemble` is
 blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
 vertical reframing is not ported (the crop stays full-height); the media
 probes behind `verify`/`audit` (crop stability, duplicates, pumping,
@@ -69,9 +69,10 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
 - **Segment model:** a track is a sequence of `Segment = Clip{..} | Gap(dur)`;
   clip start is a prefix sum; overlaps unrepresentable; trailing gap ordinary.
 - **No silent compatibility** (detail in AGENTS.md): a format bump rejects
-  old files and there is no automatic migration. An explicit one-way
-  `nile project migrate` may rewrite project/history anchors in place;
-  rebuilding via `./demo.sh` remains the fallback until that ships.
+  old files and nothing migrates automatically. `nile project migrate` is the
+  explicit one-way rewrite for v25 point markers (and backs up/resets a v28
+  history sidecar); rebuilding via `./demo.sh` remains the fallback for other
+  bumps.
 - **Media pool** shared by id: `add_asset` / `asset_usage` / guarded `remove_asset`.
 - **Id allocation** is checked: allocators issue ids from 1, never assign
   `u32::MAX`, and their last assignable id is `u32::MAX - 1`.
@@ -100,36 +101,26 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).
-- **Preview stream (next):** add a FIFO/MPEG-TS path to mpv for playback, at
-  720p, instead of waiting for a proxy file to close. Stream only while
-  playing; any seek/pause cancels the stream and loads the cached EDL at the
-  target immediately, so seeking stays instant. Keep the windowed cache for
-  scrubbing/replay, and keep the bounded 1 s focus chunk as the fallback when
-  no cache exists. Audio can ride the TS stream; the continuous master stays
-  optional.
-- **Windowed preview follow-ups:** build cancellation on seek (a seek into an
-  unready window shows black until `Done`); the final Ready and `Done` can
-  both load when the playhead sits in the last window. Parallel proxy windows
-  (2–4 workers) remain the fallback if the FIFO path is unavailable.
-- **Monitor pane (landed on the branch):** `nile edit --monitor-pane` puts mpv
-  in a Rex split above the TUI with `--vo=kitty`; without the flag the monitor
-  stays the separate window. The image is pinned to the pane's pixel box and
-  terminal mouse reporting is off. nile keeps the IPC socket and command loop.
-- **Audio normalize (bug):** `LOUDNORM_FILTER` is single-pass
-  (`loudnorm=I=-16:TP=-1.5:LRA=11`, `graph/filter.rs`), so quiet speech gets
-  dynamic gain pumping (repro: 45 s, −41 LUFS, peaks −25 dBFS). Make
-  `sequence audio --normalize` two-pass or static: measure integrated
-  loudness/true peak, then one static `volume` plus a true-peak limiter
-  (`alimiter=limit=0.7:level=false`). Add an explicit `--gain-db`/volume
-  effect, warn when the required gain exceeds ~18 dB, and keep the dynamic
-  loudnorm as an opt-in mode for programmes with genuinely variable levels.
-- **Migration gap (v25→v26 anchors, v28→v29 history):** point markers moved
-  from `Anchor::Timeline` to `Anchor::Sequence`, so a v25 project needs 15
-  hand conversions, and the v28 undo sidecar is incompatible (backed up and
-  reset). Add `nile project migrate` (project + history) or a documented
-  conversion command; at minimum the version error should print the exact
-  steps and the backup path instead of only “version not supported”.
-- **Audit remediation:** batches one through eight from the durable ledger
+- **Preview stream (landed):** Play streams 720p MPEG-TS over loopback TCP
+  from the playhead, muxes AAC, and pause/seek cancels straight back to the
+  cached EDL. A stream window is 60 s; press Play again for a fresh one.
+  Parallel proxy windows (2–4 workers) remain the fallback when the stream
+  cannot start, and the windowed cache keeps scrubbing/replay instant.
+- **Monitor pane (landed):** `nile edit --monitor-pane` puts mpv in a Rex split
+  above the TUI with `--vo=kitty`; without the flag the monitor stays the
+  separate window. The image is pinned to the pane's pixel box and terminal
+  mouse reporting is off. nile keeps the IPC socket and command loop.
+- **Audio normalize (landed):** `LOUDNORM_FILTER`
+  (`loudnorm=I=-16:TP=-1.5:LRA=11`, `graph/filter.rs`) runs with
+  `linear=true`: the gain stays static when the programme can reach the target
+  inside the peak ceiling, and dynamic gain is only the fallback for genuinely
+  variable levels. `nile export --gain-db DB` is the explicit static path (one
+  `volume` plus `alimiter=limit=0.7:level=false`) and warns above ~18 dB.
+- **Migration (landed):** `nile project migrate` converts v25 point markers
+  from `Anchor::Timeline` to `Anchor::Sequence` and backs up/resets a v28
+  history sidecar; the version error names the command and backup path. There
+  is still no silent migration, by design.
+- **Audit remediation:** batches one through nine from the durable ledger
   (`~/.local/state/nile/review/`) are merged: batch one — F02.1 state key,
   F04.1 no-op effects, F06.1 time parse, F12.1 gap anchor, F15.1 planner
   rate, plus the long-name/live-session and extreme-fps follow-ups; batch two
@@ -146,11 +137,18 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   sub-frame video, id collision, empty project and planner snap; batch nine
   — one action table drives slot/SLOTS/sample and clap flags are pinned per
   verb with bool cross-parse. The documentation-drift sweep and the approved
-  AGENTS quantizer/speed/catalog wording are merged. The remaining ledger is
-  F00.1's environment gap (the local gate warns when `shellcheck` is absent;
-  the scripts were verified with 0.12 and its SC2337 warnings fixed) and the
-  documented hostile/identity limits; each fix must re-verify its repro
-  against the current tree before it is trusted.
+  AGENTS quantizer/speed/catalog wording are merged. A second sweep (the
+  61-finding ledger) landed in batches A–E: A — checked OTIO/report arithmetic,
+  history-sidecar refusal and safe migrate writes; B — the ripple-delete seam,
+  paste over a blend and extend-plan timeline seconds; C — proxies carry plain
+  audio, tracks-only audibility and black-cache naming; D — visual count
+  consumption, crop-form rows, serve panic cleanup, the atomic session lock and
+  the fixed sink's `--`; E — the documentation drift (F00/F01/F02/F04/F07/F09/
+  F12/F14). The remaining ledger is the `AGENTS.md` wording that needs explicit
+  approval, the local gate's `shellcheck` environment gap (the scripts were
+  verified with 0.12 and its SC2337 warnings fixed), and the documented
+  hostile/identity limits; each fix must re-verify its repro against the
+  current tree before it is trusted.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 250 lines against its 250 budget; keep it there.

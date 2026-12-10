@@ -23,7 +23,11 @@ pub fn ensure_black_file(
 ) -> Result<PathBuf, std::io::Error> {
     let dir = black_cache_dir(project_path);
     fs::create_dir_all(&dir)?;
-    let name = format!("{width}x{height}_{}_{}.mp4", fps.numer(), fps.denom());
+    let name = format!(
+        "{width}x{height}_{}_{}_{BLACK_FILE_SECS}.mp4",
+        fps.numer(),
+        fps.denom()
+    );
     let path = dir.join(name.clone());
     // A cache hit must be a *complete* file (see the proxy cache): a
     // zero-length one would be served forever.

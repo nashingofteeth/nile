@@ -805,11 +805,15 @@ fn non_reanchoring_actions_leave_the_playhead_put() {
             },
             kind: AnnotationKind::Marker { text: None },
         }),
-        ("annotation add at", |_| Action::AnnotationAddAt {
-            track: 0,
-            at: 1.0,
-            to: None,
-            kind: AnnotationKind::Marker { text: None },
+        ("annotation add sequence", |_| {
+            Action::AnnotationAddSequence {
+                at: 1.0,
+                kind: AnnotationKind::Marker { text: None },
+            }
+        }),
+        ("annotation retitle", |app| Action::AnnotationRetitle {
+            id: seeded_annotation(app),
+            text: "new title".into(),
         }),
         ("annotation remove", remove_annotation),
         ("annotation resolve", resolve_annotation),

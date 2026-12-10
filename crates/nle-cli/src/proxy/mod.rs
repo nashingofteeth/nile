@@ -91,6 +91,15 @@ pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
     }
 }
 
+/// A proxy carries the picture and the clip's plain audio; the sequence's
+/// audio post (normalize/fades) belongs to the one continuous master. Baking
+/// it per window would fade/loudnorm every boundary of a long scoped build.
+pub(crate) fn without_post(project: &Project) -> Project {
+    let mut p = project.clone();
+    p.audio = nle_core::AudioSettings::default();
+    p
+}
+
 /// A tracks-only sequence drops a video clip's embedded sound; the monitor
 /// must render it rather than let `edl://` play the camera audio.
 fn silenced_embedded_audio(project: &Project, clip: &nle_core::Clip) -> bool {

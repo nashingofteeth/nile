@@ -5,6 +5,20 @@ use super::*;
 // the CLI's `to_action` is a separate hand-written mapping, and the parity
 // tests keep the two flag for flag.
 #[test]
+fn the_colon_defaults_use_the_active_track() {
+    let mut p = asset_project();
+    let ti = p.timeline.add_track(TrackKind::Video);
+    let mut app = App::new(p, temp_project_path("cmd-active"));
+    app.active_track = ti;
+    app.playhead = 1.0;
+    assert_eq!(
+        action::parse("split", &parse_defaults(&app)).unwrap(),
+        Action::Split { track: ti, at: 1.0 },
+        "an omitted --track uses the active track, not 0"
+    );
+}
+
+#[test]
 fn the_command_line_runs_catalog_actions() {
     let mut app = App::new(asset_project(), temp_project_path("cmd-grammar"));
     app.playhead = 1.0;

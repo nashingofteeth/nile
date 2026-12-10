@@ -566,7 +566,8 @@ owner's state; the lock's second line names the owner (`serve`, `tui` or
 not run them alongside the server; `nile edit` attaches to the socket when it
 is live. Foreign-change adoption is not implemented for file writers. The
 socket path is `sun_path`-limited (about 108 bytes on Linux), so very deep
-project trees fail at bind. Action mutations go through one `apply`, which
+project trees fail in the pre-bind liveness `UnixStream::connect` (context
+"check the project socket"), before `UnixListener::bind`. Action mutations go through one `apply`, which
 owns CAS, the edit, playhead conversion, saving, and events.
 `sequence.use`/`sequence.add`, `media.add` and `job.submit` are separate
 paths, but they use the same writeability, revision and save/poison helpers.
@@ -641,12 +642,14 @@ queued (no dispatcher), the lock, unknown tool/method, malformed JSON and an
 explicit stale-CAS override. Unit tests cover the notification envelope, the
 capped line reader (invalid UTF-8 and over-`MAX_LINE`).
 
-`crates/nle-protocol/tests/wire_{call,catalog,rpc,event,transport}.rs`
+`crates/nle-protocol/tests/wire_{call,catalog,rpc,event,transport,intent}.rs`
 share `tests/common/mod.rs`: `wire_call` pins golden requests, omitted
 params, and the summarized sequence origin/manual-edit fields,
 `wire_catalog` walks every action slot, `wire_rpc` the handler round trips
 and revision conflicts, `wire_event` notification ordering and replay,
-`wire_transport` envelopes, ids, parse errors and notifications. The line
+`wire_transport` envelopes, ids, parse errors and notifications, and
+`wire_intent` the intent call/apply round trip plus the summary list and its
+alternate counts. The line
 cap is unit-tested in `transport.rs`
 (`the_line_cap_accepts_the_limit_and_rejects_one_more`).
 `crates/nle-core/src/action/tests/wire.rs` covers every action slot.
