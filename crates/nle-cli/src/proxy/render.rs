@@ -132,9 +132,8 @@ pub fn proxy_for_with(
     }
     let duration = secs_f64(&seg.duration());
     let (pw, ph) = proxy_canvas((w, h), secs_f64(&project.timeline.end()));
-    let hash = proxy_hash(project, seg, pw, ph);
-
-    let mut p = project.clone();
+    let mut p = super::without_post(project);
+    let hash = proxy_hash(&p, seg, pw, ph);
     p.timeline.tracks = vec![Track {
         kind: TrackKind::Video,
         muted: false,

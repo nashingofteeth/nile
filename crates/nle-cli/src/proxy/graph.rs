@@ -29,12 +29,11 @@ pub fn composite_proxy_with(
     if project.fps.is_none() {
         return Err(ProxyError::NoSettings);
     }
-    let tracks = slice_tracks(project, start, end);
     let duration = secs_f64(&(end - start));
     let (pw, ph) = super::render::proxy_canvas((w, h), secs_f64(&project.timeline.end()));
-    let hash = span_hash(project, &tracks, pw, ph);
-    let mut p = project.clone();
-    p.timeline.tracks = tracks;
+    let mut p = super::without_post(project);
+    p.timeline.tracks = slice_tracks(project, start, end);
+    let hash = span_hash(&p, &p.timeline.tracks, pw, ph);
     render_cached(&p, hash, duration, (pw, ph), progress, project_path)
 }
 
