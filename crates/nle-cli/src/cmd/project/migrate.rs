@@ -84,6 +84,12 @@ fn migrate(project_path: &Path) -> Result<()> {
     // left as a v26 file the loader will reject.
     let mut migrated: Project =
         serde_json::from_value(value).context("migrated project body does not match the model")?;
+    // This body came from a file that was never through `load`, so validate
+    // before `clamp_project_all` selects its sequences: a bad `active` (or an
+    // empty list) must refuse, not panic inside the clamp.
+    migrated
+        .validate()
+        .context("migrated project body is invalid")?;
     let notes = nle_core::edit::clamp_project_all(&mut migrated);
     let backup = backup(project_path, "v25")?;
     migrated

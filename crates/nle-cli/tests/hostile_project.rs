@@ -360,6 +360,37 @@ fn hostile_sequence_shapes() {
     }
 }
 
+// `nile project migrate` deserializes a v25 body without `load`'s validate
+// gate, then clamps every sequence. A bad `active` must refuse there, not
+// panic in `select_sequence(...).expect`.
+#[test]
+fn migrate_refuses_an_invalid_active_without_panicking() {
+    let s = Sandbox::new();
+    type Case = (&'static str, fn(&mut serde_json::Value), &'static str);
+    let cases: &[Case] = &[
+        (
+            "active id is missing",
+            |project| project["active"] = json!(99),
+            "not found",
+        ),
+        (
+            "empty sequence list",
+            |project| project["sequences"] = json!([]),
+            "no sequences",
+        ),
+    ];
+    for &(label, mutate, expected) in cases {
+        s.hostile_base();
+        let mut project: serde_json::Value =
+            serde_json::from_str(&s.read(P)).expect("the base project");
+        project["version"] = json!(25);
+        mutate(&mut project);
+        s.write(P, &serde_json::to_string_pretty(&project).expect("json"));
+        let text = s.insist(label, P, &["project", "migrate"]);
+        assert!(text.contains(expected), "[{label}] {text}");
+    }
+}
+
 /// The global `--project` is a path, so a raw-byte spelling must behave like
 /// any other symlink to the project: commands and undo land on the real
 /// `p.json`, and `state_dir`'s `canonicalize` keeps history and the register
