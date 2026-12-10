@@ -26,8 +26,9 @@ branch, needs a plan, or must be visible to the next agent.
 
 ## Header
 
-The block before the `# <title>` heading is `key: value`, one per line.
-`#` starts an inline comment; unknown or duplicate keys are errors.
+The block before the `# <title>` heading is `key: value`, one per line. A
+whitespace-preceded `#` starts an inline comment; unknown or duplicate keys are
+errors.
 
 | Key | Value |
 |---|---|
@@ -44,11 +45,11 @@ never race a counter.
 
 ## Gate
 
-`scripts/tickets.sh check` runs in `scripts/check.sh` and both CI docs jobs:
-names, header keys and enums, required sections, `done/` placement, resolved
-`parent`/`blocked-by`, and every `T-...` reference in `PLAN.md`, `AGENTS.md`,
-`README.md` and `docs/**`. `tickets.sh list [--open|--active|--area <area>]`
-prints the open items.
+`scripts/tickets.sh check` runs in `scripts/check.sh`, both `check.yml` jobs
+and `docs.yml`: names, header keys and enums, required sections, `done/`
+placement, resolved `parent`/`blocked-by`, and every `T-...` reference in
+`PLAN.md`, `AGENTS.md`, `README.md` and `docs/**`.
+`tickets.sh list [--open|--active|--area <area>]` prints the open items.
 
 Ticket bodies are exempt from `docs-paths.sh`, like `PLAN.md`: a planned path
 may legitimately not exist yet. `tickets/README.md` is scanned.

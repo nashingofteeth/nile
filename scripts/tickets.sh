@@ -12,6 +12,7 @@
 # Ticket bodies are exempt from docs-paths (planned paths may not exist yet),
 # but every `T-...` reference in the repo docs must resolve.
 set -euo pipefail
+set -f # never let a blocked-by value glob the working tree
 
 self_dir=$(cd "$(dirname "$0")" && pwd -P)
 self=$self_dir/$(basename "$0")
