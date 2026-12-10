@@ -44,15 +44,18 @@ fn the_dump_does_not_touch_the_project() {
 #[test]
 fn the_dump_clamps_its_scratch_copy_without_touching_the_source() {
     let path = temp_project_path("dump-clamp");
-    let mut p = asset_project();
-    let TimelineSegment::Clip(clip) = &mut p.timeline.tracks[0].segments[0] else {
+    let p = asset_project();
+    p.save(&path).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    // The loaded file is valid; an in-memory session can still carry a
+    // bound the media later shortens. The dump clamps its scratch copy.
+    let mut loaded = Project::load(&path).unwrap();
+    let TimelineSegment::Clip(clip) = &mut loaded.timeline.tracks[0].segments[0] else {
         panic!("the fixture starts with clip #1")
     };
     clip.asset_out = Seconds::from_integer(20); // the asset is 10 s
-    p.save(&path).unwrap(); // valid, but not clamped
-    let before = std::fs::read(&path).unwrap();
 
-    let out = dump(Project::load(&path).unwrap(), path.clone(), (40, 8), "").unwrap();
+    let out = dump(loaded, path.clone(), (40, 8), "").unwrap();
     assert!(
         out.contains("(src 1–10)"),
         "the scratch model is clamped to the asset:\n{out}"
