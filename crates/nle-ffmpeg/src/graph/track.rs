@@ -54,6 +54,7 @@ pub(super) fn compile_single_video(
     project: &Project,
     gain_db: Option<f64>,
     preview: bool,
+    audio_only: bool,
 ) -> Result<ExportPlan, CompileError> {
     let track = project
         .timeline
@@ -86,7 +87,7 @@ pub(super) fn compile_single_video(
                     inputs.len() - 1
                 });
                 let keyed = keyed_crop(c).cloned();
-                if keyed.is_some() && c.effects.len() > 1 {
+                if !audio_only && keyed.is_some() && c.effects.len() > 1 {
                     return Err(CompileError::KeyedCropEffects);
                 }
                 pieces.push(Piece::Clip {
@@ -96,7 +97,7 @@ pub(super) fn compile_single_video(
                     out_dur: format_seconds(&c.duration()),
                     duration: c.duration(),
                     speed: c.speed,
-                    effects: if keyed.is_some() {
+                    effects: if audio_only || keyed.is_some() {
                         String::new()
                     } else {
                         clip_effects(c, asset, (w, h))?
@@ -135,7 +136,11 @@ pub(super) fn compile_single_video(
                 canvas,
                 has_audio,
             } => {
-                if let Some(effect) = keyed {
+                if audio_only {
+                    graph.push_str(&format!(
+                        "color=c=black:s={w}x{h}:r={fps_s}:d={out_dur},format=yuv420p[v{i}];\n"
+                    ));
+                } else if let Some(effect) = keyed {
                     graph.push_str(&keyed_crop_video(
                         *input,
                         src_start,
@@ -218,6 +223,7 @@ pub(super) fn compile_multi_track(
     project: &Project,
     gain_db: Option<f64>,
     preview: bool,
+    audio_only: bool,
 ) -> Result<ExportPlan, CompileError> {
     let fps = project.fps.ok_or(CompileError::NoFps)?;
     let settings = project.video.as_ref().ok_or(CompileError::NoSize)?;
@@ -358,20 +364,27 @@ pub(super) fn compile_multi_track(
                                 // The span renders into `dur`, so its rate is
                                 // source-per-timeline = src_dur / dur.
                                 let speed = (*src_out - *src_in) / dur;
-                                // The side is the neighbour's material, so its
-                                // effects apply here too (the monitor proxy and
-                                // the export use this same chain).
-                                let fx = effect_chain(effects, asset, (w, h))?;
                                 let (vfade, afade) = fade
                                     .as_ref()
                                     .map(|(video, audio)| (video.as_str(), audio.as_str()))
                                     .unwrap_or(("", ""));
-                                graph.push_str(&format!(
-                                    "[{input}:v]trim=start={src_start}:duration={src_dur},\
-                                     {setpts},{fx}{scale},setsar=1,fps={fps_s},\
-                                     format=yuva420p{vfade}[{v}];\n",
-                                    setpts = video_setpts(&speed)
-                                ));
+                                if audio_only {
+                                    graph.push_str(&format!(
+                                        "color=c=black:s={w}x{h}:r={fps_s}:d={dur_s},\
+                                         format=yuva420p[{v}];\n"
+                                    ));
+                                } else {
+                                    // The side is the neighbour's material, so its
+                                    // effects apply here too (the monitor proxy and
+                                    // the export use this same chain).
+                                    let fx = effect_chain(effects, asset, (w, h))?;
+                                    graph.push_str(&format!(
+                                        "[{input}:v]trim=start={src_start}:duration={src_dur},\
+                                         {setpts},{fx}{scale},setsar=1,fps={fps_s},\
+                                         format=yuva420p{vfade}[{v}];\n",
+                                        setpts = video_setpts(&speed)
+                                    ));
+                                }
                                 if asset.probe.has_audio() && (!tracks_only || !is_video) {
                                     graph.push_str(&format!(
                                         "[{input}:a]atrim=start={src_start}:duration={src_dur},\
@@ -429,36 +442,43 @@ pub(super) fn compile_multi_track(
                     let src_dur = format_seconds(&c.source_duration());
                     let out_dur = format_seconds(&c.duration());
                     if is_video {
-                        if keyed_crop(c).is_some() && c.effects.len() > 1 {
-                            return Err(CompileError::KeyedCropEffects);
-                        }
-                        if let Some(effect) = keyed_crop(c) {
-                            graph.push_str(&keyed_crop_video(
-                                input,
-                                &src_start,
-                                &src_dur,
-                                c.duration(),
-                                &c.speed,
-                                effect,
-                                asset
-                                    .video_size()
-                                    .ok_or(CompileError::MissingGeometry(c.asset))?,
-                                (w, h),
-                                project.fit,
-                                transparent,
-                                true,
-                                preview,
-                                &fps_s,
-                                fps,
-                                &format!("v{ti}_{idx}"),
-                            )?);
-                        } else {
+                        if audio_only {
                             graph.push_str(&format!(
-                                "[{input}:v]trim=start={src_start}:duration={src_dur},{setpts},{effects}\
-                                 {scale},setsar=1,fps={fps_s},format=yuva420p[v{ti}_{idx}];\n",
-                                setpts = video_setpts(&c.speed),
-                                effects = clip_effects(c, asset, (w, h))?,
+                                "color=c=black:s={w}x{h}:r={fps_s}:d={out_dur},\
+                                 format=yuva420p[v{ti}_{idx}];\n"
                             ));
+                        } else {
+                            if keyed_crop(c).is_some() && c.effects.len() > 1 {
+                                return Err(CompileError::KeyedCropEffects);
+                            }
+                            if let Some(effect) = keyed_crop(c) {
+                                graph.push_str(&keyed_crop_video(
+                                    input,
+                                    &src_start,
+                                    &src_dur,
+                                    c.duration(),
+                                    &c.speed,
+                                    effect,
+                                    asset
+                                        .video_size()
+                                        .ok_or(CompileError::MissingGeometry(c.asset))?,
+                                    (w, h),
+                                    project.fit,
+                                    transparent,
+                                    true,
+                                    preview,
+                                    &fps_s,
+                                    fps,
+                                    &format!("v{ti}_{idx}"),
+                                )?);
+                            } else {
+                                graph.push_str(&format!(
+                                    "[{input}:v]trim=start={src_start}:duration={src_dur},{setpts},{effects}\
+                                     {scale},setsar=1,fps={fps_s},format=yuva420p[v{ti}_{idx}];\n",
+                                    setpts = video_setpts(&c.speed),
+                                    effects = clip_effects(c, asset, (w, h))?,
+                                ));
+                            }
                         }
                         v_labels.push(format!("[v{ti}_{idx}]"));
                     }

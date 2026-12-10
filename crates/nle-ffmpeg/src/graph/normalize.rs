@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 use nle_core::Project;
 
-use super::compile_export;
+use super::compile_audio_only;
 use crate::paths::local_path_arg;
 
 /// The integrated-loudness target for the static gain (LUFS).
@@ -26,7 +26,7 @@ pub fn measure_normalize_gain(project: &Project) -> Option<f64> {
     // Measure the plain mix plus the sequence fades, not the normalize stage.
     let mut measure = project.clone();
     measure.audio.normalize = false;
-    let plan = compile_export(&measure).ok()?;
+    let plan = compile_audio_only(&measure, None).ok()?;
     let mut graph = plan.graph;
     // The video branch is unconnected: give it a sink, or ffmpeg refuses the
     // graph. Only the audio measurement is mapped.

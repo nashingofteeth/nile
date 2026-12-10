@@ -18,7 +18,7 @@ use crate::trim::{
 
 use super::filter::secs_f64;
 use super::normalize::measure_normalize_gain;
-use super::{ExportError, ExportPlan, compile_export_with_quality};
+use super::{ExportError, ExportPlan, compile_audio_only, compile_export_with_quality};
 
 /// Hardware encoders can't sit directly after a software filter graph —
 /// route [vout] through hw surfaces first. Returns (graph, video label).
@@ -123,9 +123,9 @@ pub fn export_quiet(project: &Project, spec: &ExportSpec) -> Result<ExportPlan, 
 /// mpv reinitialising its audio chain at every EDL source switch.
 pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan, ExportError> {
     // Measure once for a constant master; without it `loudnorm` would pump on
-    // quiet speech and the monitor would hear the level move. The video branch
-    // is only a nullsink, so preview quality keeps that wasted work cheap.
-    let plan = compile_export_with_quality(project, measure_normalize_gain(project), true)?;
+    // quiet speech and the monitor would hear the level move. Audio-only keeps
+    // the keyed-crop video work out of the master entirely.
+    let plan = compile_audio_only(project, measure_normalize_gain(project))?;
     let mut graph = plan.graph.clone();
     graph.push_str(";\n[vout]nullsink\n");
     let script = NamedTempFile::new()?;

@@ -163,9 +163,34 @@ pub fn compile_export_with_quality(
         && !has_transition
         && project.audio_source == nle_core::AudioSource::Mix
     {
-        return compile_single_video(project, gain_db, preview);
+        return compile_single_video(project, gain_db, preview, false);
     }
-    compile_multi_track(project, gain_db, preview)
+    compile_multi_track(project, gain_db, preview, false)
+}
+
+/// Compile only the audio side of the same mix, with black video sources.
+/// The monitor's continuous audio master and the normalize measurement map
+/// `[aout]`; rendering the real video (keyed crops included) to a nullsink was
+/// the dominant cost of a full preview build.
+pub fn compile_audio_only(
+    project: &Project,
+    gain_db: Option<f64>,
+) -> Result<ExportPlan, CompileError> {
+    let video_count = project.timeline.video_tracks().count();
+    let audio_count = project.timeline.audio_tracks().count();
+    let has_transition = project.timeline.tracks.iter().any(|t| {
+        t.segments
+            .iter()
+            .any(|s| matches!(s, Segment::Transition(_)))
+    });
+    if video_count <= 1
+        && audio_count == 0
+        && !has_transition
+        && project.audio_source == nle_core::AudioSource::Mix
+    {
+        return compile_single_video(project, gain_db, true, true);
+    }
+    compile_multi_track(project, gain_db, true, true)
 }
 
 #[cfg(test)]
