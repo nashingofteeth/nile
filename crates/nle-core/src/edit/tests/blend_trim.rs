@@ -1,7 +1,8 @@
 use super::*;
 use crate::time::Seconds;
 use crate::timeline::{
-    Clip, Segment, Track, TrackKind, Transition, TransitionKind, TransitionSource,
+    Clip, CropKey, Ease, Effect, Segment, Track, TrackKind, Transition, TransitionKind,
+    TransitionSource, source_time,
 };
 
 // The transition is part of both neighbours: `o`/`O` moves the blend's
@@ -621,6 +622,54 @@ fn speed_retimes_the_transition_sides_it_owns() {
         "b plays at the clip's rate"
     );
     assert_eq!(side_rate(&q, 1, true), 1.into(), "a keeps the other clip's");
+}
+
+// A keyed crop's key must stay on its source frame. A duration ratio only
+// works while the clip's `asset_in` is fixed; a blend on the armed side moves
+// it, so map through the source boundary instead.
+#[test]
+fn speed_keeps_crop_keys_on_their_source_frame_across_a_blend() {
+    let mut p = clip_pair();
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let keyed = Segment::Clip(Clip {
+        effects: vec![Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 50.0,
+            h: 50.0,
+            keys: vec![CropKey {
+                at: Seconds::from_integer(1),
+                x: 0.0,
+                y: 0.0,
+                w: 50.0,
+                h: 50.0,
+                ease: Ease::Linear,
+            }],
+            origin: Seconds::from_integer(0),
+        }],
+        ..clip_by_id(&p, 1)
+    });
+    p.timeline.video_track_mut().unwrap().segments[0] = keyed;
+    let old = clip_by_id(&p, 1);
+    let batch = set_speed(&p, 1, Seconds::from_integer(2)).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let c = clip_by_id(&p, 1);
+    let Effect::Crop { keys, .. } = &c.effects[0] else {
+        panic!("expected the keyed crop")
+    };
+    let mapped = source_time(c.asset_in, c.speed, keys[0].at);
+    let want = source_time(old.asset_in, old.speed, Seconds::from_integer(1));
+    assert_eq!(mapped, want, "the key still points at source 1 s");
 }
 
 /// A clip between two transitions is retimed as one rate across all three
