@@ -73,12 +73,22 @@ pub(crate) fn visual_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     }
     match key.code {
         KeyCode::Esc | KeyCode::Char('v') => {
+            app.count = None;
             app.mode = Mode::Normal;
             app.set_message("timeline");
         }
-        KeyCode::Char('d') => delete_selected(app, player, state),
-        KeyCode::Char('y') => yank_selected(app, player, state),
-        KeyCode::Char('p') => paste_selected(app, player, state),
+        KeyCode::Char('d') => {
+            app.count = None;
+            delete_selected(app, player, state);
+        }
+        KeyCode::Char('y') => {
+            app.count = None;
+            yank_selected(app, player, state);
+        }
+        KeyCode::Char('p') => {
+            app.count = None;
+            paste_selected(app, player, state);
+        }
         KeyCode::Char('+') | KeyCode::Char('=') => {
             app.count = None;
             app.zoom_timeline(1.5);
@@ -94,6 +104,7 @@ pub(crate) fn visual_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         // `V` selects the whole current segment (which is already the seed);
         // useful after extending the range.
         KeyCode::Char('V') => {
+            app.count = None;
             app.mode = Mode::Visual(VisualState {
                 anchor: state.cursor,
                 ..state
@@ -135,7 +146,9 @@ pub(crate) fn visual_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                 .unwrap_or(0);
             app.mode = Mode::Visual(VisualState { cursor, ..state });
         }
-        _ => {}
+        // A key that is neither a motion nor a counted edit still consumes a
+        // pending count, so it cannot ride into the next normal-mode motion.
+        _ => app.count = None,
     }
 }
 
