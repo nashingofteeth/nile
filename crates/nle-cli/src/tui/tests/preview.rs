@@ -390,6 +390,7 @@ fn a_finished_still_loads_paused_at_the_playhead() {
     let fake = FakeMpv::new();
     let mut app = App::new(asset_project(), temp_project_path("still-load"));
     app.paused = true;
+    app.preview_had_render = true;
     app.playhead = 2.0;
     let (tx, rx) = std::sync::mpsc::channel();
     app.still = Some(StillJob { rx, at: 2.0 });
@@ -445,6 +446,48 @@ fn a_still_is_wanted_only_for_an_uncovered_paused_playhead() {
     );
     app.playhead = 3.0;
     assert_eq!(still_target(&app), Some(3.0), "moving retries");
+
+    // A cold build (nothing rendered yet) shows a still once it has run past
+    // the grace period, so the monitor is not black while the first window
+    // renders; a build that just started gets a moment first.
+    app.preview_had_render = false;
+    app.preview_ready.clear();
+    app.still_tried = None;
+    let (_tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        cancel: Default::default(),
+        started: Instant::now() - std::time::Duration::from_millis(500),
+    });
+    assert_eq!(still_target(&app), Some(3.0), "cold build past the grace");
+    let (_tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob {
+        rx,
+        cancel: Default::default(),
+        started: Instant::now(),
+    });
+    assert_eq!(still_target(&app), None, "a fresh build gets a moment");
+}
+
+/// A build that needed no proxy has already loaded the EDL; a late still must
+/// not replace it with a single frame.
+#[test]
+fn a_still_does_not_cover_a_finished_no_proxy_build() {
+    use super::super::jobs::{StillJob, poll_still};
+
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("still-no-proxy"));
+    app.paused = true;
+    app.preview = None;
+    app.preview_had_render = false;
+    app.playhead = 2.0;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.still = Some(StillJob { rx, at: 2.0 });
+    tx.send(Some(std::path::PathBuf::from("/cache/still/x.png")))
+        .unwrap();
+    poll_still(&mut app, &fake);
+    assert!(fake.calls().is_empty(), "the EDL stays");
+    assert!(!app.still_on_monitor);
 }
 
 #[test]

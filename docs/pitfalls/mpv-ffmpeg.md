@@ -85,11 +85,20 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
 - **A still fills the gap while a window renders.** Paused outside every
   rendered window, the TUI renders one frame through the same preview graph
   (`nle_ffmpeg::still_quiet`, `preview/still.rs`) and loads it paused, keyed by
-  the same sliced composite and cached under `cache/still`. Play hands the
-  still to the stream; a window proxy landing over it reloads the EDL. A
-  still's one-frame EOF must not read as the sequence's end (`sync` gates
-  `eof` on `still_on_monitor`). Only with streaming enabled: `--no-stream` has
-  no Play path to take over from a PNG.
+  the same sliced composite and cached under `cache/still`. This includes a
+  *cold open*: once a build has run `STILL_AFTER` (150 ms) without a ready
+  window, a still shows the playhead frame instead of black. A no-proxy
+  project's EDL lands inside that grace period, so it is never covered; and a
+  late still is dropped if the build finished with no proxy (`poll_still`
+  checks `preview.is_some() || preview_had_render`). Play hands the still to
+  the stream; a window proxy landing over it reloads the EDL. A still's
+  one-frame EOF must not read as the sequence's end (`sync` gates `eof` on
+  `still_on_monitor`). Only with streaming enabled: `--no-stream` has no Play
+  path to take over from a PNG.
+- **The black filler is warmed off-thread.** The first ready EDL fills its
+  pending windows with `cache/black/<w>x<h>_<fps>.mp4`; `start_preview` spawns
+  its generation so that ffmpeg does not add to the first picture's wait. A
+  cache hit is a stat.
 - **Scoped builds skip the whole-timeline audio master.** On a long show the
   master render can dominate startup; a scoped build plays each EDL segment's
   own audio instead (seam hiccups remain, see below). The full build still

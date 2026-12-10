@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nle_core::Seconds;
 use nle_core::media::RawProbe;
@@ -612,6 +612,11 @@ const PREVIEW_AHEAD: f64 = 9.0;
 /// run into the black gap while ffmpeg starts.
 const PREVIEW_REBUILD_MARGIN: f64 = 3.0;
 
+/// Wait this long for a cold build to finish before rendering a still: a
+/// no-proxy project's EDL lands in a few frames, and a still would flash over
+/// it. A proxy build runs longer, so the still fills the gap.
+const STILL_AFTER: Duration = Duration::from_millis(150);
+
 fn preview_time(seconds: f64) -> Seconds {
     Seconds::new((seconds.max(0.0) * 1e6).round() as i64, 1_000_000)
 }
@@ -667,6 +672,20 @@ pub(crate) fn start_preview(app: &mut App) {
     app.preview_scope = Some((secs_f64(&scope.0), secs_f64(&scope.1)));
     app.preview_ready.clear();
     app.preview_had_render = false;
+    // The first ready EDL fills its pending windows with the black file;
+    // generating it here, off-thread, keeps its ffmpeg out of the first
+    // picture's wait. A cache hit is just a stat.
+    if let (Some(video), Some(fps)) = (app.project.video.as_ref(), app.project.fps.as_ref()) {
+        let (w, h, fps, path) = (
+            video.width,
+            video.height,
+            *fps,
+            app.project.path().to_path_buf(),
+        );
+        std::thread::spawn(move || {
+            let _ = crate::preview::ensure_black_file(w, h, &fps, &path);
+        });
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     app.preview = Some(PreviewJob {
@@ -812,12 +831,17 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
 /// playhead outside every window this build has rendered. Pure, so the
 /// decision is testable without spawning ffmpeg.
 pub(crate) fn still_target(app: &App) -> Option<f64> {
-    if !app.paused
-        || !app.stream_enabled
-        || app.still.is_some()
-        || !app.preview_had_render
-        || app.stream.is_some()
-    {
+    if !app.paused || !app.stream_enabled || app.still.is_some() || app.stream.is_some() {
+        return None;
+    }
+    // A cold build's first window is a second or two; show a still now. But
+    // give a no-proxy project's EDL a moment first, or a still would flash
+    // over the picture that already landed.
+    let building = app
+        .preview
+        .as_ref()
+        .is_some_and(|job| job.started.elapsed() >= STILL_AFTER);
+    if !building && !app.preview_had_render {
         return None;
     }
     if app
@@ -877,8 +901,10 @@ pub(crate) fn poll_still(app: &mut App, player: &dyn Mpv) {
                 .preview_ready
                 .iter()
                 .any(|(start, end)| app.playhead >= *start && app.playhead < *end);
+            let wanted = app.preview.is_some() || app.preview_had_render;
             if (app.playhead - at).abs() <= 0.5
                 && !covered
+                && wanted
                 && app.paused
                 && let Some(url) = path.to_str()
             {
