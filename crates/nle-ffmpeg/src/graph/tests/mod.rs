@@ -18,6 +18,7 @@ use nle_core::timeline::{
 mod audio;
 mod compile;
 mod effects;
+mod effects_audio;
 mod export;
 
 fn probe_report(duration: &str, w: u32, h: u32, rate: &str, audio: bool) -> RawProbe {

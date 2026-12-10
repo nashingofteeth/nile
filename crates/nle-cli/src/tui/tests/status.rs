@@ -19,11 +19,7 @@ fn the_status_row_shows_preview_progress() {
     // A build younger than the notice delay is not announced: a warm cache
     // finishes in milliseconds and must not flash.
     let (_tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     app.preview_progress = Some(PreviewProgress {
         done: 1,
         total: 3,

@@ -14,11 +14,7 @@ fn poll_preview_loads_the_built_edl() {
     let fake = FakeMpv::new();
     let mut app = App::new(asset_project(), temp_project_path("t"));
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     app.preview_progress = Some(PreviewProgress::default());
 
     tx.send(PreviewMsg::Progress {
@@ -56,11 +52,7 @@ fn a_ready_preview_loads_before_the_build_finishes() {
     let fake = FakeMpv::new();
     let mut app = App::new(asset_project(), temp_project_path("t"));
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     app.playhead = 1.5;
     app.paused = false;
     tx.send(PreviewMsg::Ready {
@@ -83,11 +75,7 @@ fn a_ready_window_elsewhere_does_not_interrupt_playback() {
     let fake = FakeMpv::new();
     let mut app = App::new(asset_project(), temp_project_path("t"));
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     app.playhead = 1.5;
     app.paused = false;
     tx.send(PreviewMsg::Ready {
@@ -113,11 +101,7 @@ fn a_paused_monitor_does_not_reload_every_ready_window() {
     let fake = FakeMpv::new();
     let mut app = App::new(asset_project(), temp_project_path("t"));
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     app.playhead = 1.5;
     app.paused = true;
     for (build, range) in [
@@ -160,11 +144,7 @@ fn a_ready_while_the_pool_owns_the_monitor_is_ignored() {
     open_pool_mode(&mut app, 0);
     app.playhead = 1.5;
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     tx.send(PreviewMsg::Ready {
         build: "edl://timeline".into(),
         range: (1.0, 2.0),
@@ -192,11 +172,7 @@ fn a_ready_in_extend_mode_is_ignored() {
     });
     app.playhead = 1.5;
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     tx.send(PreviewMsg::Ready {
         build: "edl://timeline".into(),
         range: (1.0, 2.0),
@@ -213,11 +189,7 @@ fn a_ready_applies_pending_pause_and_done_still_takes_it() {
     let fake = FakeMpv::new();
     let mut app = App::new(asset_project(), temp_project_path("t"));
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     app.playhead = 1.5;
     app.paused = false;
     app.pending_pause = Some(true);
@@ -261,11 +233,7 @@ fn a_preview_failure_keeps_the_edit_notice() {
     let mut app = App::new(asset_project(), temp_project_path("t"));
     app.set_message("effect on clip #1");
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     tx.send(PreviewMsg::Done(Err("boom".into()))).unwrap();
     poll_preview(&mut app, &fake);
     assert_eq!(app.message, "effect on clip #1 — preview failed: boom");
@@ -293,11 +261,7 @@ fn a_preview_finishing_in_extend_mode_does_not_steal_the_monitor() {
         preview_off: -1.0,
     });
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     tx.send(PreviewMsg::Done(Ok("edl://timeline".into())))
         .unwrap();
     poll_preview(&mut app, &fake);
@@ -343,11 +307,7 @@ fn a_failed_handoff_gives_the_hand_off_up() {
     app.pool_on_monitor = true;
     app.pool_handoff = Some(2.0);
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     tx.send(PreviewMsg::Done(Err("ffmpeg: no such file".into())))
         .unwrap();
     poll_preview(&mut app, &fake);
@@ -472,11 +432,7 @@ fn a_still_is_wanted_only_for_an_uncovered_paused_playhead() {
     });
     assert_eq!(still_target(&app), Some(3.0), "cold build past the grace");
     let (_tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        cancel: Default::default(),
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     assert_eq!(still_target(&app), None, "a fresh build gets a moment");
 }
 

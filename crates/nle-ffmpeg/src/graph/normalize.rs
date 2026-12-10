@@ -13,7 +13,7 @@ use super::export::input_args;
 const TARGET_LUFS: f64 = -16.0;
 
 /// Measure the programme and return the one static gain (dB) that brings its
-/// integrated loudness to [`TARGET_LUFS`]. The graph's limiter catches the
+/// integrated loudness to `TARGET_LUFS`. The graph's limiter catches the
 /// peaks, so a quiet, peaky source still gets a constant lift instead of
 /// loudnorm's dynamic pumping.
 ///
