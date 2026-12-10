@@ -34,11 +34,14 @@ pub(crate) fn still_target(app: &App) -> Option<f64> {
     // A cold build's first window is a second or two; show a still now. But
     // give a no-proxy project's EDL a moment first, or a still would flash
     // over the picture that already landed.
-    let building = app
-        .preview
-        .as_ref()
-        .is_some_and(|job| job.started.elapsed() >= STILL_AFTER);
-    if !building && !app.preview_needs_proxy {
+    // A build in flight always gets the grace period, even when the previous
+    // build already reported that the timeline needs a proxy; with no build,
+    // a timeline that needs no proxy has its EDL picture already.
+    if let Some(job) = &app.preview {
+        if job.started.elapsed() < STILL_AFTER {
+            return None;
+        }
+    } else if !app.preview_needs_proxy {
         return None;
     }
     // A one-frame slice cannot cut a crossfade; the window proxy owns it.
