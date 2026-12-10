@@ -177,10 +177,9 @@ pub fn still_quiet(
 /// export test exercises when the project has no audio track) is pinned.
 fn audio_master_args(plan: &ExportPlan, script: &Path, output: &Path) -> Vec<String> {
     let mut args: Vec<String> = vec!["-y".into()];
-    for path in &plan.inputs {
-        args.push("-i".into());
-        args.push(local_path_arg(path));
-    }
+    // Seek each input to its in-point like a preview render: a master at 25 min
+    // into an 83 min source otherwise decodes the whole file first.
+    input_args(&mut args, plan, true);
     args.push("-/filter_complex".into());
     args.push(script.display().to_string());
     args.push("-map".into());
@@ -253,7 +252,7 @@ fn is_mp4(path: &std::path::Path) -> bool {
 /// so the graph's absolute `trim`/`atrim` starts still match. Without this a
 /// window at 25 min into a source decodes the whole file first; a deliverable
 /// keeps the plain argv.
-fn input_args(args: &mut Vec<String>, plan: &ExportPlan, seek: bool) {
+pub(super) fn input_args(args: &mut Vec<String>, plan: &ExportPlan, seek: bool) {
     if seek
         && plan
             .input_starts

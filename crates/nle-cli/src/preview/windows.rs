@@ -326,6 +326,11 @@ pub(super) fn run(
     } else {
         None
     };
+    // The master's loudness measurement is not cancellable; if the scope was
+    // replaced while it ran, stop before rendering the stale plan.
+    if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        return Err(PreviewError::Cancelled);
+    }
 
     // `None` means "not rendered yet"; raw/gap units never need a render.
     let mut rendered: Vec<Option<Segment>> = vec![None; units.len()];

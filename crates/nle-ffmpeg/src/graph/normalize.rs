@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use nle_core::Project;
 
 use super::compile_audio_only;
-use crate::paths::local_path_arg;
+use super::export::input_args;
 
 /// The integrated-loudness target for the static gain (LUFS).
 const TARGET_LUFS: f64 = -16.0;
@@ -27,6 +27,10 @@ pub fn measure_normalize_gain(project: &Project) -> Option<f64> {
     let mut measure = project.clone();
     measure.audio.normalize = false;
     let plan = compile_audio_only(&measure, None).ok()?;
+    let mut args: Vec<String> = vec!["-y".into()];
+    // The measurement decodes the whole programme, but not from the file's
+    // start: seek each input to its in-point first.
+    input_args(&mut args, &plan, true);
     let mut graph = plan.graph;
     // The video branch is unconnected: give it a sink, or ffmpeg refuses the
     // graph. Only the audio measurement is mapped.
@@ -37,11 +41,6 @@ pub fn measure_normalize_gain(project: &Project) -> Option<f64> {
     let script = tempfile::NamedTempFile::new().ok()?;
     std::fs::write(script.path(), graph).ok()?;
 
-    let mut args: Vec<String> = vec!["-y".into()];
-    for path in &plan.inputs {
-        args.push("-i".into());
-        args.push(local_path_arg(path));
-    }
     args.push("-/filter_complex".into());
     args.push(script.path().display().to_string());
     args.push("-map".into());
