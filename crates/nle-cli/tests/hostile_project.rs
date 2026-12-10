@@ -87,6 +87,31 @@ fn odd_projects() {
     s.write("old.json", r#"{"version": 3}"#);
     s.insist("show an old-version project", "old.json", &["show"]);
     s.insist("show a missing project", "nope.json", &["show"]);
+
+    // A clip past the asset's end is not a "valid" loaded project: it must
+    // refuse rather than let a later save clamp it and bump the revision.
+    s.hostile_base();
+    let mut past: serde_json::Value = serde_json::from_str(&s.read(P)).expect("the hostile base");
+    let segments = past["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array_mut()
+        .expect("segments");
+    let clip = segments
+        .iter_mut()
+        .find_map(|segment| segment.get_mut("Clip"))
+        .expect("a clip in the hostile base");
+    clip["asset_out"] = json!("99/1");
+    s.write(
+        "past.json",
+        &serde_json::to_string_pretty(&past).expect("json"),
+    );
+    for argv in [&["show"][..], &["seek", "1"][..]] {
+        let out = s.run_on("past.json", argv);
+        let text = merged(&out);
+        assert_eq!(out.status.code(), Some(1), "{argv:?}: {text}");
+        assert!(text.contains("outside the asset"), "{argv:?}: {text}");
+        assert!(!text.contains("panicked"), "{argv:?}: {text}");
+    }
+
     s.assert_loads("odd projects", "");
 }
 
