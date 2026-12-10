@@ -512,11 +512,9 @@ recovers both position and terminal state, so a watcher that suspects a
 dropped event re-reads the job. A terminal
 transition triggered by a call — a queued `job.cancel` — is broadcast, so a
 watcher on another connection exits instead of blocking forever.
-`remove`/`prune` leave the durable model unchanged for a live watcher (the
-record was already terminal), so those stay request-path events in
-`QueueState.events` and are returned on the calling connection's reply; another
-client sees the durable state via `job.list`/`job.get`. An error reply drops
-only those request events. One writer thread per connection keeps stdout
+`remove`/`prune` are request-path calls: their replies carry the removed job or
+the prune report, and the bus drops that job's buffered events; another client
+sees the durable state via `job.list`/`job.get`. One writer thread per connection keeps stdout
 protocol-only; the reader thread keeps the partial-frame deadline and
 `serve.lock` semantics.
 
@@ -545,8 +543,9 @@ protocol-only; the reader thread keeps the partial-frame deadline and
 
 ## Serve
 
-`nile serve` loads the project, its history sidecar, and the yank register,
-then listens on `.nile/<project-id>/session.sock` (or one stdin/stdout connection
+`nile serve` binds `.nile/<project-id>/session.sock` and takes its lock, then
+loads the project, its history sidecar, and the yank register (or uses one
+stdin/stdout connection
 with `--stdio`). It is a **single-writer** interface: a `serve.lock` beside
 the socket serializes startup, one server owns the socket, a second server
 refuses, and multiple client connections are serialized through one handler
