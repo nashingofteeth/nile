@@ -107,8 +107,8 @@ user to say so.
 
 - **Compatibility: none, by design.** `nile.json` and `.nile/project-<file>/` are
   local state: old files are **rejected** with a clear error, never misread —
-  rebuild with `./demo.sh`; bump the version, no migration. Times are exact
-  rationals (`"30000/1001"`); floats only at ffmpeg/IPC.
+  rebuild (`./demo.sh`; v25: `nile project migrate`); bump the version, no
+  silent migration. Times are exact rationals (`"30000/1001"`); floats only at ffmpeg/IPC.
 - **Frames are 0-based everywhere** (`f0` = first frame); a `dur` timeline
   spans `[0, dur)`, last at `dur - 1/fps`. Frame→seconds use
   `checked_frames_to_seconds` (typed refusal, never a panic).
@@ -190,8 +190,8 @@ user to say so.
 - **One action catalog, four front-ends.** Every timeline edit is an `Action`
   (`nle-core/src/action/mod.rs`) run by `run_action`; keys, `:cmd`, the CLI and
   serve use it, and `:cmd` *is* the CLI grammar (`--at`/`--track`/`--clip` default
-  to playhead/active track/clip-under). A new action = variant + one
-  `action_table!` row (`slot => pattern => sample`) + both parity tests; the
+  to playhead/active track/clip-under, except `:effect --at`, which keyframes a
+  static effect). A new action = variant + one `action_table!` row (`slot => pattern => sample`) + both parity tests; the
   macro derives `slot`, `SLOTS` and `sample_actions()`. Session state is not
   an action; the catalog is the wire DTO, so no parallel action request type.
 - **CLI, TUI, and serve share one session.** Load/edit/save go through
