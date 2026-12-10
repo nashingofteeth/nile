@@ -7,22 +7,22 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v29 (history v29). The schema pair
 (project v26 / history v29) is recorded in `docs/history.md`.
 
-**Next up:** the local Ollama transport, then batch `assemble` when the intent
-base-revision CAS allows it. The preview stream (720p MPEG-TS over loopback
-TCP, seek cancels to the cached EDL), static/linear audio normalization,
-`nile project migrate` and the macOS Rex monitor pane have landed. Details
-under “Open / deferred”.
+**Next up:** the local Ollama transport, then batch `assemble`
+(`T-20261210-intent-assemble-cas`) when the intent base-revision CAS allows
+it. The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
+cached EDL), static/linear audio normalization, `nile project migrate` and the
+macOS Rex monitor pane have landed. Details under “Open / deferred”.
 
-**Remaining:** batch `assemble` is
-blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
-vertical reframing is not ported (the crop stays full-height); the media
-probes behind `verify`/`audit` (crop stability, duplicates, pumping,
-rendered-vs-source) stay external; transcribe still needs
-`--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
-needs richer `luma3`/`vivid`/`subject` rows and `--crop-analysis`; a dual
-apply still needs one undo per aspect; real-media parity harnesses are
-opt-in; course `init`/`transcribe` are inputs and `--no-steps` is structural
-(the step pass is `steps-run`).
+**Remaining:** eight tickets carry the open work —
+`T-20261210-intent-assemble-cas` (batch `assemble`),
+`T-20261210-vertical-reframe` (the crop stays full-height),
+`T-20261210-external-media-probes` (`verify`/`audit` probes),
+`T-20261210-transcribe-ranges` (`--audio-group`, `--ranges`, serve/job),
+`T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/`subject`, `--crop-analysis`),
+`T-20261210-dual-apply-undo`, `T-20261210-parity-harness` and
+`T-20261210-agents-wording`. Course `init`/`transcribe` are inputs and
+`--no-steps` is structural (the step pass is `steps-run`). The tickets hold the
+detail; this file only links them.
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
 
 The README is the user-facing how-to; `AGENTS.md` carries the operating rules;
