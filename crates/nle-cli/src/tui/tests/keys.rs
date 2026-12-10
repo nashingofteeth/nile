@@ -337,3 +337,25 @@ fn marker_key_refuses_a_foreign_write() {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
 }
+
+/// Inside a rendered window the cached EDL plays; Play must not start a
+/// stream (the stream slices mid-clip and lands a frame off the model).
+#[test]
+fn play_unpauses_the_edl_inside_a_ready_window() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(watchable_project(), temp_project_path("ready-play"));
+    app.stream_enabled = true;
+    app.preview_had_render = true;
+    app.last_preview = Some(crate::preview::PreviewBuild::from("edl://ready"));
+    app.preview_ready = vec![(0.0, 5.0)];
+    app.playhead = 2.0;
+    app.paused = true;
+    app.loaded = true;
+    handle_key(&mut app, &fake, key(' '));
+    assert!(app.stream.is_none(), "the ready EDL plays, no stream");
+    assert!(
+        fake.calls().iter().any(|c| matches!(c, Call::TogglePause)),
+        "{:?}",
+        fake.calls()
+    );
+}
