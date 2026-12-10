@@ -306,6 +306,7 @@ pub fn composite_segments_with(
         Seconds::from_integer(0),
         None,
         false,
+        None,
         progress,
         &mut |_, _| {},
     )?;

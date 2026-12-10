@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nle_core::time::secs_f64;
 use nle_core::{Project, Seconds, VideoSettings};
@@ -31,6 +31,10 @@ pub(crate) struct StreamJob {
     cancel: Arc<AtomicBool>,
     failure: Arc<std::sync::Mutex<Option<String>>>,
     worker: Option<JoinHandle<()>>,
+    /// The loopback port ffmpeg was told to listen on.
+    port: u16,
+    /// When the worker started; the TUI gives it [`wait_secs`] to bind.
+    started: Instant,
 }
 
 impl StreamJob {
@@ -40,6 +44,45 @@ impl StreamJob {
 
     pub(crate) fn failure(&self) -> Option<String> {
         self.failure.lock().ok().and_then(|failure| failure.clone())
+    }
+
+    /// Has ffmpeg bound the loopback port? The TUI polls this instead of
+    /// blocking Play: a cold graph can take longer than a fixed sleep.
+    pub(crate) fn ready(&self) -> bool {
+        port_owned(self.port)
+    }
+
+    /// Has the worker had long enough to bind? A still-running ffmpeg is
+    /// reported separately from a failed one.
+    pub(crate) fn timed_out(&self) -> bool {
+        self.started.elapsed() >= wait_secs()
+    }
+}
+
+/// How long Play waits for ffmpeg to open the loopback listener. Override with
+/// `NILE_STREAM_WAIT_SECS`; a cold, effect-heavy graph can take well over 5 s.
+pub(crate) fn wait_secs() -> Duration {
+    wait_secs_from(std::env::var("NILE_STREAM_WAIT_SECS").ok().as_deref())
+}
+
+fn wait_secs_from(value: Option<&str>) -> Duration {
+    Duration::from_secs(
+        value
+            .and_then(|text| text.trim().parse::<u64>().ok())
+            .filter(|secs| *secs > 0)
+            .unwrap_or(30),
+    )
+}
+
+/// A second bind fails with `AddrInUse` exactly when ffmpeg holds the port;
+/// probing never consumes the one client connection `listen=1` accepts.
+fn port_owned(port: u16) -> bool {
+    match TcpListener::bind(("127.0.0.1", port)) {
+        Ok(probe) => {
+            drop(probe);
+            false
+        }
+        Err(e) => e.kind() == std::io::ErrorKind::AddrInUse,
     }
 }
 
@@ -101,6 +144,7 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
         bitrate: "8M".into(),
         audio: AudioCodec::Aac,
         gain_db: None,
+        preview: true,
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let failure = Arc::new(std::sync::Mutex::new(None));
@@ -120,15 +164,16 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
             }
         }
     });
-    // Let ffmpeg open its listener before mpv connects. The local process is
-    // already starting; this is the one unavoidable startup handshake.
-    thread::sleep(Duration::from_millis(200));
+    // Return immediately; the TUI polls `ready()` and only then hands the URL
+    // to mpv. Blocking Play here froze the whole TUI for the graph's startup.
     Ok(StreamJob {
         url: format!("tcp://127.0.0.1:{port}"),
         start,
         cancel,
         failure,
         worker: Some(worker),
+        port,
+        started: Instant::now(),
     })
 }
 
@@ -139,6 +184,25 @@ mod tests {
     use nle_core::{VideoSettings, media::RawProbe};
     use std::io::Read;
     use std::net::TcpStream;
+
+    #[test]
+    fn the_ready_probe_sees_an_owned_port_without_consuming_it() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(port_owned(port));
+        // The probe must leave the listener's one pending connection for mpv.
+        let client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let (_server, _) = listener.accept().unwrap();
+        drop(client);
+    }
+
+    #[test]
+    fn the_stream_wait_defaults_to_thirty_seconds_and_honours_the_env() {
+        assert_eq!(wait_secs_from(None), Duration::from_secs(30));
+        assert_eq!(wait_secs_from(Some("45")), Duration::from_secs(45));
+        assert_eq!(wait_secs_from(Some("0")), Duration::from_secs(30));
+        assert_eq!(wait_secs_from(Some("nope")), Duration::from_secs(30));
+    }
 
     #[test]
     fn a_started_stream_accepts_and_emits_mpegts() {
@@ -196,5 +260,18 @@ mod tests {
         let mut bytes = [0u8; 188];
         stream.read_exact(&mut bytes).expect("a TS packet");
         assert_eq!(bytes[0], 0x47, "MPEG-TS sync byte");
+
+        // Dropping the job must kill the worker's ffmpeg, or a quit leaves an
+        // orphan listening on the port (the craft-wrapped leak).
+        drop(job);
+        let mut freed = false;
+        for _ in 0..100 {
+            if !port_owned(port) {
+                freed = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(freed, "the dropped stream no longer owns its port");
     }
 }

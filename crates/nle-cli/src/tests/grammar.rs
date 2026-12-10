@@ -520,7 +520,7 @@ fn every_clap_strict_bool_is_a_strict_colon_bool() {
     // walk; `--dump` exists only with the `tui` feature.
     assert_eq!(
         clap_bools.len(),
-        nle_core::action::BOOL_FLAGS.len() - if cfg!(feature = "tui") { 0 } else { 4 },
+        nle_core::action::BOOL_FLAGS.len() - if cfg!(feature = "tui") { 0 } else { 3 },
         "the clap walk and BOOL_FLAGS must name the same flags: {clap_bools:?}"
     );
     // `--normalize` is the optional pair (`[BOOL]`), so it takes a value

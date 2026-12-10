@@ -73,8 +73,8 @@ mod sequences;
 
 use croc::{CrocAct, CrocState};
 use jobs::{
-    FilmstripJob, ImportJob, Job, KeyframeJob, PreviewJob, PreviewProgress, ThumbnailJob, WaveJob,
-    start_filmstrips,
+    FilmstripJob, ImportJob, Job, KeyframeJob, PreviewJob, PreviewProgress, StillJob, ThumbnailJob,
+    WaveJob, start_filmstrips,
 };
 #[cfg(test)]
 pub(crate) use jobs::{poll_job, poll_preview};
@@ -238,8 +238,6 @@ pub struct App {
     /// The monitor's EDL being built off-thread (proxy renders); `None` when
     /// idle.
     preview: Option<PreviewJob>,
-    /// An edit landed while a preview rendered: build again when it ends.
-    preview_dirty: bool,
     /// Off in tests and `--dump` (no worker, no monitor): only the real TUI
     /// pays for proxy renders.
     preview_enabled: bool,
@@ -248,15 +246,33 @@ pub struct App {
     /// The timeline range the current preview warms; playback crossing it
     /// starts a focused rebuild instead of rendering the whole sequence.
     pub(crate) preview_scope: Option<(f64, f64)>,
+    /// Ranges already rendered by this build; a seek inside one needs no
+    /// still fallback.
+    pub(crate) preview_ready: Vec<(f64, f64)>,
+    /// A one-frame still rendering for an unproxied playhead.
+    pub(crate) still: Option<StillJob>,
+    /// The monitor is showing a still (until the window proxy or a stream).
+    pub(crate) still_on_monitor: bool,
+    /// The playhead position that still belongs to.
+    pub(crate) still_at: Option<f64>,
+    /// The playhead a still was last attempted for, so a failed render does
+    /// not respawn ffmpeg every tick.
+    pub(crate) still_tried: Option<f64>,
     /// Whether the current preview had any proxy render; a clean build clears
     /// the scope so playback never reloads the EDL for no reason.
-    preview_had_render: bool,
+    preview_needs_proxy: bool,
     /// Play starts a loopback MPEG-TS stream instead of waiting for a proxy.
     pub(crate) stream_enabled: bool,
     /// The live playback stream, if any. Dropping it cancels ffmpeg.
     pub(crate) stream: Option<crate::preview::StreamJob>,
+    /// The stream's URL has been handed to mpv (the listener is up).
+    pub(crate) stream_loaded: bool,
     /// mpv's stream position 0 maps to this timeline time.
     stream_offset: Option<f64>,
+    /// Timeline target the cached EDL is loading at after a stream pause/seek.
+    /// Until that load lands, mpv can briefly report the stream's 0 or the old
+    /// file; neither may move the playhead.
+    stream_handoff: Option<f64>,
     /// The last ready EDL, restored on pause/seek while streaming.
     pub(crate) last_preview: Option<crate::preview::PreviewBuild>,
     /// The status-bar crocodile's current reaction (or idle/blink).
@@ -327,14 +343,20 @@ impl App {
             filmstrip_job: None,
             filmstrip_enabled: false,
             preview: None,
-            preview_dirty: false,
             preview_enabled: false,
             preview_progress: None,
             preview_scope: None,
-            preview_had_render: false,
+            preview_ready: Vec::new(),
+            still: None,
+            still_on_monitor: false,
+            still_at: None,
+            still_tried: None,
+            preview_needs_proxy: false,
             stream_enabled: false,
             stream: None,
+            stream_loaded: false,
             stream_offset: None,
+            stream_handoff: None,
             last_preview: None,
             croc: CrocState::new(),
             seen: Seen::default(),
@@ -452,9 +474,21 @@ impl App {
     /// proxy render and a ready EDL exists to fall back to on seek/pause.
     pub(crate) fn needs_stream(&self) -> bool {
         self.stream_enabled
-            && self.preview_had_render
+            && self.preview_needs_proxy
             && self.last_preview.is_some()
             && self.stream.is_none()
+            && !self.playhead_is_ready()
+    }
+
+    /// Is the playhead inside a window this build already rendered? The
+    /// cached EDL plays those frame-exactly (each proxy is a whole clip, so a
+    /// cut and a scale change land on the same frame as the export), and the
+    /// continuous audio master removes the seam. A playhead in an unrendered
+    /// window would be black, so only then does Play need the stream.
+    fn playhead_is_ready(&self) -> bool {
+        self.preview_ready
+            .iter()
+            .any(|(start, end)| self.playhead >= *start && self.playhead < *end)
     }
 
     pub(crate) fn streaming(&self) -> bool {
@@ -463,7 +497,7 @@ impl App {
 
     /// Start a loopback MPEG-TS stream at the playhead. mpv sees stream time
     /// 0; `sync` adds `stream_offset` back to timeline coordinates.
-    pub(crate) fn start_stream(&mut self, player: &dyn Mpv) {
+    pub(crate) fn start_stream(&mut self) {
         if self.stream.is_some() {
             return;
         }
@@ -473,14 +507,15 @@ impl App {
                 let start = secs_f64(&job.start);
                 self.stream = Some(job);
                 self.stream_offset = Some(start);
+                self.stream_handoff = None;
                 if start != self.playhead {
                     // A transition was snapped to its start.
                     self.playhead = start;
                 }
-                if let Some(job) = &self.stream {
-                    player.load(&job.url, None);
-                }
-                player.set_pause(false);
+                // Do not block Play waiting for ffmpeg: `poll_stream` hands the
+                // URL to mpv once the loopback listener is actually up.
+                self.stream_loaded = false;
+                self.set_message("starting preview…");
             }
             Err(e) => self.fail(&format!("preview stream: {e}")),
         }
@@ -493,7 +528,11 @@ impl App {
             return;
         }
         self.stream_offset = None;
+        self.stream_loaded = false;
+        self.still_on_monitor = false;
+        self.still_at = None;
         if let Some(build) = &self.last_preview {
+            self.stream_handoff = Some(target);
             player.load_with_audio(&build.url, Some(target), build.audio.as_deref());
             player.set_pause(!resume);
         }
@@ -527,11 +566,26 @@ impl App {
                 landed = true;
             }
         }
+        // A stream pause/seek swapped in the cached EDL. Ignore mpv's clock
+        // until that file lands near the target (or is paused): the stream's
+        // last report and the EDL's initial 0 would otherwise yank the
+        // playhead backward on pause.
+        if let Some(target) = self.stream_handoff
+            && st.file_loaded
+        {
+            let tol = self.project.fps.as_ref().map_or(0.05, |f| 2.0 / secs(f));
+            if st.paused || st.time_pos.is_some_and(|t| (t - target).abs() <= tol) {
+                self.stream_handoff = None;
+                self.playhead = target.clamp(0.0, self.last_frame());
+                landed = true;
+            }
+        }
         // In extend mode mpv plays the material preview, whose position 0 is
         // the range start: translate back to timeline coordinates.
         if !st.paused
             && st.file_loaded
             && !landed
+            && self.stream_handoff.is_none()
             && let Some(t) = st.time_pos
         {
             if is_pool(self) {
@@ -563,7 +617,9 @@ impl App {
         self.paused = st.paused;
         self.loaded = st.file_loaded;
         self.dead = st.dead;
-        self.eof = st.eof;
+        // A one-frame still is always "at EOF"; that must not read as the
+        // sequence's end (Space would restart at 0 instead of playing on).
+        self.eof = st.eof && !self.still_on_monitor;
         // Pool at EOF: pin the asset clock to its last frame so the strip
         // marker and the status don't read a couple frames short of the
         // probe duration. The timeline cursor is untouched (and restored on

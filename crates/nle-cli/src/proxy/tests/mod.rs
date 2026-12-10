@@ -624,25 +624,27 @@ fn prune_removes_old_entries_and_only_entries() {
     entry(dir.path(), "abcd.mp4", 10, old, now);
     entry(dir.path(), "beef.tmp-77.mp4", 5, old, now); // crashed render
     entry(dir.path(), "dead.mkv", 7, old, now); // export chunk
+    entry(dir.path(), "f00d.png", 4, old, now); // preview still
     entry(dir.path(), "cafe.mp4", 20, young, now);
     entry(dir.path(), "notes.txt", 3, old, now); // not ours
     std::fs::create_dir(dir.path().join("sub")).unwrap();
 
     let r = prune_at(dir.path(), Duration::from_secs(30 * 24 * 3600), now, false).unwrap();
-    assert_eq!(r.removed, 3, "{r:?}");
-    assert_eq!(r.bytes, 22);
+    assert_eq!(r.removed, 4, "{r:?}");
+    assert_eq!(r.bytes, 26);
     assert_eq!(r.kept, 1);
     assert_eq!(r.kept_bytes, 20);
     assert_eq!(r.failed, 0);
     assert!(!dir.path().join("abcd.mp4").exists());
     assert!(!dir.path().join("beef.tmp-77.mp4").exists());
     assert!(!dir.path().join("dead.mkv").exists());
+    assert!(!dir.path().join("f00d.png").exists());
     assert!(dir.path().join("cafe.mp4").exists());
     assert!(dir.path().join("notes.txt").exists());
     assert!(dir.path().join("sub").is_dir());
     assert!(
         r.summary(false)
-            .starts_with("removed 3 proxy renders (0 KB)")
+            .starts_with("removed 4 proxy renders (0 KB)")
     );
 }
 
@@ -707,6 +709,8 @@ fn entry_names_are_narrow() {
         "dead.jsonl",
         "dead.rgb",
         "dead.raw",
+        "dead.png",
+        "dead.tmp-1.png",
         "dead.tmp-1.mkv",
         "dead.tmp-A1b2.mkv",
         "dead.tmp-1.json",
@@ -727,6 +731,7 @@ fn entry_names_are_narrow() {
         "notes.json", // not a cache hash
         "notes.rgb",
         "notes.raw",
+        "notes.png",
         "dead.tmp-.raw",
     ] {
         assert!(!is_entry_name(no), "{no}");
@@ -808,5 +813,5 @@ fn every_proxy_caps_the_long_edge() {
 /// change, or the monitor keeps serving a stale span after an update.
 #[test]
 fn the_render_version_is_pinned() {
-    assert_eq!(RENDER_VERSION, 13);
+    assert_eq!(RENDER_VERSION, 14);
 }

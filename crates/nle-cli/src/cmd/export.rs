@@ -147,6 +147,7 @@ impl ExportOptions {
             bitrate,
             audio: AudioCodec::Aac,
             gain_db: self.gain_db,
+            preview: false,
         }
     }
 
@@ -165,6 +166,7 @@ impl ExportOptions {
             bitrate: spec.bitrate.clone(),
             audio: spec.audio,
             gain_db: spec.gain_db,
+            preview: spec.preview,
         }
     }
 }

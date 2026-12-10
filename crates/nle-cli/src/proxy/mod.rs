@@ -28,6 +28,7 @@ pub use cache::{PruneReport, prune, prune_at, tmp_file};
 pub use graph::composite_proxy_with;
 pub(crate) use graph::slice_tracks;
 pub(crate) use graph::trim_segment;
+pub(crate) use key::still_hash;
 pub(crate) use render::proxy_canvas;
 pub use render::{proxy_for, proxy_for_with};
 
@@ -46,7 +47,9 @@ pub use render::{proxy_for, proxy_for_with};
 /// the same crop JSON renders differently.
 /// 12→13: an upper-track transition with a black side fades into the lower
 /// composite instead of painting black over it.
-const RENDER_VERSION: u64 = 13;
+/// 13→14: preview keyed crops render at 1x the source (proxies, the stream and
+/// stills); a deliverable keeps the 2x supersample.
+const RENDER_VERSION: u64 = 14;
 
 #[derive(Debug, Error)]
 pub enum ProxyError {

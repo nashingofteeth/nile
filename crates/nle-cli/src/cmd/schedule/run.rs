@@ -89,13 +89,19 @@ pub(crate) fn run(
         Err(e) => return Err(e),
     };
 
+    // Measure the whole programme once and hand that one gain to the final
+    // mux; the chunks stay a plain mix. A failed measurement falls back to
+    // loudnorm (dynamic) rather than dropping the normalize.
+    let gain = spec
+        .gain_db
+        .or_else(|| nle_ffmpeg::measure_normalize_gain(project));
     concat(
         &paths,
         output,
         &project.timeline.end(),
         quiet,
         encoder,
-        nle_ffmpeg::audio_post_filter_with_gain(project, spec.gain_db).as_deref(),
+        nle_ffmpeg::audio_post_filter_with_gain(project, gain).as_deref(),
     )?;
     let shown = nle_ffmpeg::probe(output)?
         .format

@@ -19,10 +19,7 @@ fn the_status_row_shows_preview_progress() {
     // A build younger than the notice delay is not announced: a warm cache
     // finishes in milliseconds and must not flash.
     let (_tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     app.preview_progress = Some(PreviewProgress {
         done: 1,
         total: 3,
@@ -37,10 +34,6 @@ fn the_status_row_shows_preview_progress() {
     }
     let mid = status_row(&app);
     assert!(mid.contains("proxies 1/3 · 50%"), "{mid}");
-
-    app.preview_dirty = true;
-    let queued = status_row(&app);
-    assert!(queued.contains("50% · queued"), "{queued}");
 
     // Before the plan counts its renders, it says it is building.
     app.preview_progress = Some(PreviewProgress::default());

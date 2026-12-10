@@ -465,10 +465,7 @@ fn a_pool_close_pauses_at_the_landing() {
     );
 
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     tx.send(PreviewMsg::Done(Ok("edl://timeline".into())))
         .unwrap();
     poll_preview(&mut app, &fake);
@@ -493,10 +490,7 @@ fn poll_preview_records_the_pool_landing() {
     app.playhead = 2.0;
     app.pool_on_monitor = true;
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     tx.send(PreviewMsg::Done(Ok("edl://timeline".into())))
         .unwrap();
     poll_preview(&mut app, &fake);
@@ -516,10 +510,7 @@ fn a_preview_finishing_in_the_pool_does_not_steal_the_monitor() {
     let mut app = App::new(asset_project(), temp_project_path("t"));
     open_pool_mode(&mut app, 0);
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     tx.send(PreviewMsg::Done(Ok("edl://timeline".into())))
         .unwrap();
     poll_preview(&mut app, &fake);
@@ -537,10 +528,7 @@ fn a_failed_handoff_in_the_pool_keeps_the_flags() {
     open_pool_mode(&mut app, 0);
     app.set_message("media");
     let (tx, rx) = std::sync::mpsc::channel();
-    app.preview = Some(PreviewJob {
-        rx,
-        started: Instant::now(),
-    });
+    app.preview = Some(PreviewJob::for_test(rx));
     tx.send(PreviewMsg::Done(Err("worker boom".into())))
         .unwrap();
     poll_preview(&mut app, &fake);

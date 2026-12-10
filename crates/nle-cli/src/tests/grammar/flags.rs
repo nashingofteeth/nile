@@ -62,6 +62,7 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         ("import-otio", "rebuild a project from OTIO"),
         ("state-path", "internal path print"),
         ("analysis-analyzer", "hidden analyzer child process"),
+        ("kitty-relay", "internal kitty image relay child process"),
         ("detect-edits", "ffmpeg analysis + project rebuild"),
         ("bench", "export benchmark"),
         ("export", "render process"),

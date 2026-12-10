@@ -80,7 +80,8 @@ pub fn prune(
 /// per-project caches use — `.mp4` proxies, `.mkv` export chunks, `.m4a`
 /// audio masters, `.wave` waveforms, `.wav` transcribe proxies, `.json`
 /// keyframe lists, sampler metadata and transcribe turns markers, `.jsonl`
-/// transcribe sidecar output, `.rgb` thumbnails and `.raw` sampled buffers.
+/// transcribe sidecar output, `.rgb` thumbnails, `.raw` sampled buffers and
+/// `.png` stills.
 /// The black filler
 /// files live in a sibling directory (`nle/black/`) and are never touched;
 /// neither is any other file that happens to share the directory.
@@ -141,7 +142,7 @@ pub(super) fn is_entry_name(name: &str) -> bool {
     };
     if !matches!(
         ext,
-        "mp4" | "mkv" | "m4a" | "wave" | "wav" | "json" | "jsonl" | "rgb" | "raw"
+        "mp4" | "mkv" | "m4a" | "wave" | "wav" | "json" | "jsonl" | "rgb" | "raw" | "png"
     ) {
         return false;
     }

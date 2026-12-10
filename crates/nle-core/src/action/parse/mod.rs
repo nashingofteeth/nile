@@ -62,7 +62,6 @@ pub const BOOL_FLAGS: &[&str] = &[
     "list",
     "maps",
     "monitor-pane",
-    "no-monitor-pane",
     "no-stream",
     "no-gaps",
     "no-hold-size",

@@ -64,7 +64,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   cuts a transition: a boundary inside `[ts, te)` moves to `te` (a longer
   window, because a partial crossfade isn't expressible).
 - **Playhead first, and only around the playhead.** The TUI passes its
-  playhead and a warm scope (`PREVIEW_BEHIND` 6 s, `PREVIEW_AHEAD` 30 s). The
+  playhead and a warm scope (`PREVIEW_BEHIND` 2 s, `PREVIEW_AHEAD` 9 s). The
   plan splits the six-second chunk containing the playhead into **one-second**
   chunks so the first picture lands sooner, renders that window first, then
   the nearest remaining scoped windows. A full `nile edl` still renders every
@@ -74,19 +74,55 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   a *ready* EDL (finished windows are entries, pending ones are black gaps).
   The TUI loads it only when the playhead is inside the finished window; a
   window elsewhere never interrupts playback. When the playhead crosses
-  `PREVIEW_REBUILD_MARGIN` (8 s) before the warmed edge, the event loop starts
+  `PREVIEW_REBUILD_MARGIN` (3 s) before the warmed edge, the event loop starts
   a new focused build; the old EDL keeps playing until the new playhead window
   is ready. A build that needed no proxy clears the scope, so raw playback is
   never reloaded for no reason.
-- **Scoped builds skip the whole-timeline audio master.** On a long show the
-  master render can dominate startup; a scoped build plays each EDL segment's
-  own audio instead (seam hiccups remain, see below). The full build still
-  computes the continuous master.
+- **A far seek cancels the stale build.** Each `PreviewJob` owns a cancel flag;
+  starting a new scope sets it, and `windows::run` checks between windows and
+  returns `PreviewError::Cancelled` (the TUI drops it). Without it a far seek
+  queued behind the whole stale plan and the picture never caught up.
+- **A still fills the gap while a window renders.** Paused outside every
+  rendered window, the TUI renders one frame through the same preview graph
+  (`nle_ffmpeg::still_quiet`, `preview/still.rs`) and loads it paused, keyed by
+  the same sliced composite and cached under `cache/still`. This includes a
+  *cold open*: once a build has run `STILL_AFTER` (150 ms) without a ready
+  window, a still shows the playhead frame instead of black. A no-proxy
+  project's EDL lands inside that grace period, so it is never covered; and a
+  late still is dropped if the build finished with no proxy (`poll_still`
+  checks `preview.is_some() || preview_had_render`). Play hands the still to
+  the stream; a window proxy landing over it reloads the EDL. A still's
+  one-frame EOF must not read as the sequence's end (`sync` gates `eof` on
+  `still_on_monitor`). Only with streaming enabled: `--no-stream` has no Play
+  path to take over from a PNG.
+- **The black filler is warmed off-thread.** The first ready EDL fills its
+  pending windows with `cache/black/<w>x<h>_<fps>.mp4`; `start_preview` spawns
+  its generation so that ffmpeg does not add to the first picture's wait. A
+  cache hit is a stat.
+- **Scoped builds keep the audio master on a short timeline.** Each proxy
+  carries its own AAC stream, so a hard cut between proxies leaves a ~50 ms
+  near-silent seam (`initial_padding`). `use_audio_master` attaches the
+  continuous master for the full build and for a scoped build when the
+  timeline is at most `PREVIEW_AUDIO_MASTER_MAX_SECS` (600 s); a longer show
+  skips it because the master render would dominate startup and plays the
+  per-segment audio instead — seam hiccups remain **and audio post
+  (normalize/fades) is not applied**; a log line says so.
 - A composite span is widened to contain a transition whole and the slice
   keeps it whole — a partial crossfade isn't expressible in one `edl://`
   entry. A window that is itself a slice of a transition (another track cut
   inside it) plays the whole-blend proxy seeked to the slice start, so two
   windows share one cached file.
+- **A preview seeks each input to its in-point.** `trim=start=<source>` drops
+  frames *after* decoding, so a window at 25 min into an 83 min source decoded
+  the whole file first: ~50 s per 6 s proxy (Kumquat: 778 s for 8 windows).
+  `ExportPlan.input_starts` carries the earliest source time per input, and a
+  preview (`spec.preview`, the still) passes `-ss <start>` before that `-i`
+  plus `-copyts`, so the graph's absolute `trim`/`atrim` starts still match.
+  The same window is now ~0.5 s with identical bytes (md5 checked). A
+  deliverable keeps the plain argv, so the classic path stays byte-identical.
+  `measure_normalize_gain` also decodes the whole programme, by design: an
+  integrated loudness cannot be measured from a slice.
+
 - The hash includes `RENDER_VERSION` (`proxy/mod.rs`): bump it when the *meaning*
   of a segment's JSON changes (a filter rewrite), or stale renders are served.
   The 6→7 bump is the keyed-crop frame-lattice rewrite: an origin-0 clip
@@ -109,24 +145,53 @@ no external network.
 - `crates/nle-cli/src/preview/stream.rs` slices the project at the playhead, caps the canvas with
   `proxy_canvas` (720p for a 16:9 show), muxes AAC audio, and runs the export
   graph into `tcp://127.0.0.1:PORT?listen=1` at `ultrafast`.
-- nile picks an ephemeral port, starts ffmpeg on a worker, then hands mpv the
-  URL. Pause/seek cancel the stream and load the cached EDL at the target:
-  the stream is forward-only, so it must never own a seek.
+- nile picks an ephemeral port and starts ffmpeg on a worker. Play does not
+  block waiting for the listener: the TUI polls the port (a non-consuming
+  bind probe) and hands mpv the URL only when ffmpeg owns it. The wait is 30 s,
+  override with `NILE_STREAM_WAIT_SECS`; a timeout reports whether ffmpeg is
+  still running or failed. Pause/seek cancel the stream and load the cached
+  EDL at the target: the stream is forward-only, so it must never own a seek.
+- **Play prefers the cached EDL when the playhead is in a rendered window.**
+  `needs_stream` is false there, so Space unpauses the EDL instead of starting
+  a stream. Each EDL proxy is a whole clip (or a frame-aligned window), so a
+  hard cut and a scale change at it land on the same frame as the model. The
+  stream is only for an unrendered window (the EDL would be black). Slicing at
+  a mid-clip playhead resamples a near-30 fps source from a different phase and
+  can land a frame off; the export can also drift a frame at an off-grid
+  in-point, so matching its bytes is not the goal here — matching the model is.
 - `sync` adds the stream's offset back to timeline time; `--no-stream` disables
   the path. A stream window is 60 s; when it ends, press Play again to start a
   fresh stream at the playhead (or restart at 0 at the real end).
 
 ## Monitor pane (Rex)
 
-On macOS inside Rex, `nile edit` puts mpv in a Rex pane (`--vo=kitty`) above
-the TUI by default; `--no-monitor-pane` keeps a separate window and
-`--monitor-pane` makes the pane required.
-nile still owns the IPC socket, the reader thread and every playback command;
-Rex only supplies the terminal.
+`nile edit --monitor-pane` puts mpv in a Rex pane (`--vo=kitty`) above the
+TUI; without the flag the monitor is a separate window. It requires macOS and
+`REX_BLOCK`. nile still owns the IPC socket, the reader thread and every
+playback command; Rex only supplies the terminal.
 
-- The pane's mpv must use `--force-window=no --vo=kitty`; the windowed spawn
-  keeps `--force-window=yes` and must never get `--vo=kitty` (it would draw
-  into ratatui).
+- The pane's mpv must use `--force-window=no --vo=kitty --input-terminal=no`
+  and `--framedrop=vo`; the windowed spawn keeps `--force-window=yes` and must
+  never get `--vo=kitty` (it would draw into ratatui). `--framedrop=vo` keeps
+  audio/clock real time when the terminal VO trails; the base `--framedrop=no`
+  would play in slow motion. `--input-terminal=no` matters too: mpv otherwise
+  enables mouse reporting, and the pane's tty echoes each report as escape
+  text over the image.
+- Do **not** pass `--vo-kitty-use-shm=yes`: Rex's sandbox rejects SHM images
+  (`EINVAL`), so the pane renders black. The temp-file medium works but mpv
+  has no option for it.
+- The pane runs mpv behind `nile kitty-relay`: the relay decodes each direct
+  kitty image, box-filters images wider than 1280 down, and hands the terminal
+  a `tty-graphics-protocol` temp file with `c`/`r` for twice the pane's logical
+  cell grid. Rex's image placement is scaled in the Retina backing grid, so
+  the reduced frame fills the pane; the extra row/column is clipped. Inline
+  image replacement is too slow at a full-pane size. The relay is transparent
+  to the IPC client; a frame whose base64 is corrupted by an interleaved
+  terminal escape is dropped, not fatal.
+- A fresh Rex split reports its PTY as 80x24 with no pixel size, so mpv falls
+  back to a 320x240 image in the corner. Before splitting, `rex::pane_pixels`
+  asks the anchor for its columns/rows and cell pixels, then passes
+  `--vo-kitty-width/height` for the 40% pane box.
 - `rex split ... --keep-open --wait --json` prints the creation JSON before
   mpv exits. Parse the first JSON document with
   `serde_json::Deserializer::from_reader`, then drain stdout/stderr on detached
@@ -188,6 +253,15 @@ just no longer drags the audio clock with it.
   restores `fltp`/48 kHz/stereo) before any fade — NaN × 0 is still NaN. The
   export succeeds with silence instead of failing; no second decode pass. A
   fades-only chain is safe on silence and gets no guard.
+- **Previews never measure.** `run_export` measures the programme once for
+  the static gain, but only for a deliverable (`should_measure_normalize` is
+  `!spec.preview`). A proxy window, the Play stream and a still take the fast
+  dynamic path. The measurement decodes the whole programme and ignores the
+  cancel flag, so a preview that measured blocked its worker for minutes — and
+  `stop_stream` joins that worker on the UI thread, freezing the TUI
+  (craft-wrapped: `stop_stream -> join -> measure_normalize_gain`). The join
+  is only safe because every preview step now observes cancel.
+
 - **Chunks defer audio post to the final mux.** A chunk graph renders plain
   PCM with `sub.audio` cleared, and the chunk hash ignores the settings, so a
   loudness/fade change reuses the chunks. `concat` then decodes the joined PCM
@@ -197,8 +271,10 @@ just no longer drags the audio clock with it.
   (`AUDIO_PREVIEW_VERSION` bumped), so changing them re-renders the preview
   mix, and `export_audio_quiet` uses the same graph as the deliverable.
   An active setting forces the master even on a clean-cut timeline (no
-  seam to hide); `ensure_audio_master` still returns `None` when no source
-  has an audio stream.
+  seam to hide) **when the build attaches it** — a scoped build over 600 s
+  deliberately skips the master, so its preview has no audio post; the log
+  names it. `ensure_audio_master` still returns `None` when no source has an
+  audio stream.
 
 ## Paths
 
