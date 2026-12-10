@@ -10,7 +10,9 @@
 //! The lock is a guard: [`SessionLock::acquire`] creates it and `Drop` removes
 //! it on normal exit, error return and panic unwind. A killed owner leaves it
 //! behind, and the next acquire clears a dead PID exactly as `nile serve`
-//! always has — one PID policy, not one per front-end.
+//! always has — one PID policy, not one per front-end. A hard link places the
+//! lock atomically; exFAT/FAT/SMB, which cannot hard-link, fall back to an
+//! exclusive create (`place_lock`).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -73,86 +75,144 @@ impl SessionLock {
     /// a later starter distinguish a live/starting owner from a crash
     /// leftover.
     pub(crate) fn acquire(project_path: &Path, owner: Owner) -> Result<Self> {
-        use std::fs;
-        use std::io::Write as _;
+        Self::acquire_with(project_path, owner, |from, to| std::fs::hard_link(from, to))
+    }
+
+    /// [`Self::acquire`] with the link operation injected. Hard links are the
+    /// default because they never expose an empty lock; a filesystem that
+    /// cannot provide them (exFAT/FAT/SMB) falls back to an exclusive create.
+    fn acquire_with(
+        project_path: &Path,
+        owner: Owner,
+        link: impl Fn(&Path, &Path) -> io::Result<()>,
+    ) -> Result<Self> {
         use std::os::unix::net::UnixStream;
 
         let socket = session_socket_path(project_path);
         let lock = session_lock_path(project_path);
         let dir = state_dir(project_path);
-        fs::create_dir_all(&dir).context("create the project state directory")?;
+        std::fs::create_dir_all(&dir).context("create the project state directory")?;
+        let pid = std::process::id();
 
-        // Write a complete owner file first, then hard-link it into place:
-        // the lock is never visible empty, so a starter cannot mistake a
-        // just-created lock for a stale leftover.
-        let tmp = dir.join(format!(".serve.lock.{}.tmp", std::process::id()));
-        {
-            let mut file = fs::File::create(&tmp).context("write the session lock")?;
-            writeln!(file, "{}", std::process::id()).context("write the session lock")?;
-            writeln!(file, "{}", owner.name()).context("write the session lock owner")?;
-        }
+        // The staging file is removed on every exit, including errors.
+        let tmp = TempOwner(dir.join(format!(".serve.lock.{pid}.tmp")));
         for _ in 0..4 {
-            match fs::hard_link(&tmp, &lock) {
-                Ok(()) => {
-                    let _ = fs::remove_file(&tmp);
-                    return Ok(Self { path: lock });
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    match UnixStream::connect(&socket) {
-                        Ok(_) => {
-                            let _ = fs::remove_file(&tmp);
+            match place_lock(&tmp.0, &lock, pid, owner, &link) {
+                Ok(Placement::Placed) => return Ok(Self { path: lock }),
+                Ok(Placement::Exists) => match UnixStream::connect(&socket) {
+                    Ok(_) => anyhow::bail!(
+                        "already serving {} (socket {})",
+                        project_path.display(),
+                        socket.display()
+                    ),
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                        ) =>
+                    {
+                        let Some((owner_pid, existing)) = read_owner(&lock) else {
+                            // Present but not yet readable: a starter is
+                            // mid-write (or a foreign writer). Never unlink
+                            // what may be a live owner.
                             anyhow::bail!(
-                                "already serving {} (socket {})",
-                                project_path.display(),
-                                socket.display()
+                                "the session lock for {} is being written by another process",
+                                project_path.display()
                             );
+                        };
+                        if pid_alive(owner_pid) {
+                            anyhow::bail!("{}", existing.live_message(project_path, owner_pid));
                         }
-                        Err(e)
-                            if matches!(
-                                e.kind(),
-                                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-                            ) =>
-                        {
-                            let Some((pid, owner)) = read_owner(&lock) else {
-                                // Present but not yet readable: a starter is
-                                // mid-write (or a foreign writer). Never unlink
-                                // what may be a live owner.
-                                let _ = fs::remove_file(&tmp);
-                                anyhow::bail!(
-                                    "the session lock for {} is being written by another process",
-                                    project_path.display()
-                                );
-                            };
-                            if pid_alive(pid) {
-                                let _ = fs::remove_file(&tmp);
-                                anyhow::bail!("{}", owner.live_message(project_path, pid));
-                            }
-                            // Re-read before unlink so a lock re-created
-                            // between the check and removal is not the one we
-                            // discard.
-                            let unchanged = read_owner(&lock) == Some((pid, owner));
-                            if unchanged {
-                                let _ = fs::remove_file(&lock);
-                            }
-                        }
-                        Err(e) => {
-                            let _ = fs::remove_file(&tmp);
-                            return Err(e).context("check the project socket");
+                        // Re-read before unlink so a lock re-created between
+                        // the check and removal is not the one we discard.
+                        if read_owner(&lock) == Some((owner_pid, existing)) {
+                            let _ = std::fs::remove_file(&lock);
                         }
                     }
-                }
-                Err(e) => {
-                    let _ = fs::remove_file(&tmp);
-                    return Err(e).context("create the session lock");
-                }
+                    Err(e) => return Err(e).context("check the project socket"),
+                },
+                Err(e) => return Err(e).context("create the session lock"),
             }
         }
-        let _ = fs::remove_file(&tmp);
         anyhow::bail!(
             "could not acquire the session lock for {} ({})",
             project_path.display(),
             lock.display()
         )
+    }
+}
+
+/// Whether the link operation reached the lock path.
+enum Placement {
+    Placed,
+    Exists,
+}
+
+/// Remove the staging file however placement ends, including errors.
+struct TempOwner(PathBuf);
+
+impl Drop for TempOwner {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn write_owner(file: &mut std::fs::File, pid: u32, owner: Owner) -> io::Result<()> {
+    use std::io::Write as _;
+    writeln!(file, "{pid}")?;
+    writeln!(file, "{}", owner.name())?;
+    file.flush()
+}
+
+fn write_owner_file(path: &Path, pid: u32, owner: Owner) -> io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    write_owner(&mut file, pid, owner)
+}
+
+/// exFAT/FAT/SMB cannot hard-link (ENOTSUP); some mounts report EPERM instead.
+/// Either way, fall back to an exclusive create and an in-place write.
+fn link_unsupported(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
+    )
+}
+
+/// Put a complete owner file at `lock`. The hard link keeps the lock from ever
+/// being visible empty; the fallback's short empty window is covered by the
+/// caller's "being written" refusal.
+fn place_lock(
+    tmp: &Path,
+    lock: &Path,
+    pid: u32,
+    owner: Owner,
+    link: &impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<Placement> {
+    write_owner_file(tmp, pid, owner)?;
+    match link(tmp, lock) {
+        Ok(()) => Ok(Placement::Placed),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(Placement::Exists),
+        Err(e) if link_unsupported(&e) => {
+            let mut file = match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(lock)
+            {
+                Ok(file) => file,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    return Ok(Placement::Exists);
+                }
+                Err(e) => return Err(e),
+            };
+            if let Err(e) = write_owner(&mut file, pid, owner) {
+                // We created this lock, so a partial write is ours to clear;
+                // leaving it would block every later starter as "starting".
+                let _ = std::fs::remove_file(lock);
+                return Err(e);
+            }
+            Ok(Placement::Placed)
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -300,5 +360,84 @@ mod tests {
         let error = SessionLock::acquire(&path, Owner::Tui).expect_err("an empty lock refuses");
         assert!(error.to_string().contains("being written"), "{error}");
         assert!(lock.exists(), "a starting owner's lock is not unlinked");
+    }
+
+    fn no_link(kind: io::ErrorKind) -> impl Fn(&Path, &Path) -> io::Result<()> {
+        move |_, _| Err(io::Error::from(kind))
+    }
+
+    #[test]
+    fn a_filesystem_without_hard_links_falls_back_to_exclusive_create() {
+        for kind in [io::ErrorKind::Unsupported, io::ErrorKind::PermissionDenied] {
+            let (_dir, path) = project();
+            let lock = session_lock_path(&path);
+            let guard = SessionLock::acquire_with(&path, Owner::Tui, no_link(kind))
+                .unwrap_or_else(|e| panic!("{kind:?} must fall back: {e}"));
+            assert_eq!(
+                read_owner(&lock),
+                Some((std::process::id(), Owner::Tui)),
+                "{kind:?}: the fallback writes the PID and owner"
+            );
+            let leftovers: Vec<_> = std::fs::read_dir(lock.parent().unwrap())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| name.contains(".tmp"))
+                .collect();
+            assert!(
+                leftovers.is_empty(),
+                "{kind:?}: temp left behind: {leftovers:?}"
+            );
+            drop(guard);
+            assert!(!lock.exists(), "{kind:?}: drop removes the lock");
+        }
+    }
+
+    #[test]
+    fn the_hard_link_fallback_refuses_a_live_owner() {
+        let (_dir, path) = project();
+        let _held =
+            SessionLock::acquire_with(&path, Owner::Tui, no_link(io::ErrorKind::Unsupported))
+                .expect("first fallback lock");
+        let error =
+            SessionLock::acquire_with(&path, Owner::Tui, no_link(io::ErrorKind::Unsupported))
+                .expect_err("a live owner must refuse");
+        assert!(
+            error.to_string().contains("a TUI is already editing"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_hard_link_fallback_replaces_a_dead_owner() {
+        let (_dir, path) = project();
+        let lock = session_lock_path(&path);
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        std::fs::write(&lock, format!("{}\ntui\n", u32::MAX)).unwrap();
+        let guard =
+            SessionLock::acquire_with(&path, Owner::Tui, no_link(io::ErrorKind::Unsupported))
+                .expect("a dead owner is replaced");
+        assert_eq!(read_owner(&lock), Some((std::process::id(), Owner::Tui)));
+        drop(guard);
+    }
+
+    #[test]
+    fn a_failed_link_removes_the_temp_file() {
+        let (_dir, path) = project();
+        let lock = session_lock_path(&path);
+        let error = SessionLock::acquire_with(&path, Owner::Tui, |_, _| {
+            Err(io::Error::from(io::ErrorKind::Other))
+        })
+        .expect_err("an unhandled link error must fail");
+        assert!(
+            error.to_string().contains("create the session lock"),
+            "{error}"
+        );
+        assert!(!lock.exists(), "no lock was placed");
+        let leftovers: Vec<_> = std::fs::read_dir(lock.parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp left behind: {leftovers:?}");
     }
 }
