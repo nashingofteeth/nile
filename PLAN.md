@@ -7,22 +7,23 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v29 (history v29). The schema pair
 (project v26 / history v29) is recorded in `docs/history.md`.
 
-**Next up:** the local Ollama transport, then batch `assemble` when the intent
-base-revision CAS allows it. The preview stream (720p MPEG-TS over loopback
-TCP, seek cancels to the cached EDL), static/linear audio normalization,
-`nile project migrate` and the macOS Rex monitor pane have landed. Details
-under “Open / deferred”.
+**Next up:** the local Ollama transport, then batch `assemble`
+(`T-20261210-intent-assemble-cas`) when the intent base-revision CAS allows
+it. The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
+cached EDL), static/linear audio normalization, `nile project migrate` and the
+macOS Rex monitor pane have landed. Details under “Open / deferred”.
 
-**Remaining:** batch `assemble` is
-blocked by the intent base-revision CAS (deliver, re-propose, re-approve);
-vertical reframing is not ported (the crop stays full-height); the media
-probes behind `verify`/`audit` (crop stability, duplicates, pumping,
-rendered-vs-source) stay external; transcribe still needs
-`--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
-needs richer `luma3`/`vivid`/`subject` rows and `--crop-analysis`; a dual
-apply still needs one undo per aspect; real-media parity harnesses are
-opt-in; course `init`/`transcribe` are inputs and `--no-steps` is structural
-(the step pass is `steps-run`).
+**Remaining:** eight near-term tickets carry the current work —
+`T-20261210-intent-assemble-cas` (batch `assemble`),
+`T-20261210-vertical-reframe` (the crop stays full-height),
+`T-20261210-external-media-probes` (`verify`/`audit` probes),
+`T-20261210-transcribe-ranges` (`--audio-group`, `--ranges`, serve/job),
+`T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/`subject`, `--crop-analysis`),
+`T-20261210-dual-apply-undo`, `T-20261210-parity-harness` and
+`T-20261210-agents-wording`. The rest of the backlog from the 2026-12-09
+project note is in `tickets/` too (`scripts/tickets.sh list`). Course
+`init`/`transcribe` are inputs and `--no-steps` is structural (the step pass is
+`steps-run`). The tickets hold the detail; this file only links them.
 Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
 
 The README is the user-facing how-to; `AGENTS.md` carries the operating rules;
@@ -152,11 +153,12 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 250 lines against its 250 budget; keep it there.
-- `TrackChange.start_frame` is serialized but unused; a candidate for a later
-  protocol/state cleanup.
+- `TrackChange.start_frame` is serialized but unused;
+  `T-20261210-trackchange-start-frame` covers the cleanup.
 
 ## Open decisions (non-blocking)
 
 1. M7 GUI technology.
 2. Per-track sync lock: let an overlay/audio track opt in or out of the base
-   track's ripple. Current rule: the first video track is always the master.
+   track's ripple. Current rule: the first video track is always the master
+   (`T-20261210-track-sync-lock`).

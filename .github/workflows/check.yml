@@ -82,9 +82,11 @@ jobs:
           ./scripts/docs-paths.sh
           ./scripts/version-check.sh --self-test
           ./scripts/version-check.sh
+          ./scripts/tickets.sh --self-test
+          ./scripts/tickets.sh check
 
       - name: Shell scripts
-        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/fast.sh scripts/harden.sh scripts/refuse-live-session scripts/version-check.sh demo.sh .githooks/pre-push
+        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/fast.sh scripts/harden.sh scripts/refuse-live-session scripts/tickets.sh scripts/version-check.sh demo.sh .githooks/pre-push
 
       - name: Live-session guard
         run: |
@@ -183,9 +185,11 @@ jobs:
           ./scripts/docs-paths.sh
           ./scripts/version-check.sh --self-test
           ./scripts/version-check.sh
+          ./scripts/tickets.sh --self-test
+          ./scripts/tickets.sh check
 
       - name: Shell scripts
-        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/fast.sh scripts/harden.sh scripts/refuse-live-session scripts/version-check.sh demo.sh .githooks/pre-push
+        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/fast.sh scripts/harden.sh scripts/refuse-live-session scripts/tickets.sh scripts/version-check.sh demo.sh .githooks/pre-push
 
       - name: Live-session guard
         run: |
