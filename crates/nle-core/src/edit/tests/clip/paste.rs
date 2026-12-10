@@ -485,3 +485,133 @@ fn a_ripple_paste_desc_names_the_id_it_spent() {
         batch.desc
     );
 }
+
+// An overwrite paste that starts inside a blend consumes the blend (opaque),
+// but its head and tail become gaps: the payload still starts at the
+// playhead and the track keeps its length. The old code dropped the left
+// remainder, so the payload slid to the blend's start and followers shrank.
+#[test]
+fn overwrite_paste_inside_a_blend_keeps_the_playhead() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset,
+            asset_in: Seconds::from_integer(2),
+            asset_out: Seconds::from_integer(4),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+    ];
+    let mut h = History::default();
+    let blend = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, blend, 0).unwrap();
+    let before = p.timeline.end();
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 3);
+
+    let batch = paste(&p, &Segment::Clip(clip_by_id(&p, 2)), 1.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let track = p.timeline.video_track().unwrap();
+    assert_eq!(
+        p.timeline.end(),
+        before,
+        "a replace-paste does not shorten the track"
+    );
+    assert!(
+        matches!(&track.segments[1], Segment::Gap(g) if *g == Gap { duration: Seconds::new(1, 2) }),
+        "the blend's head before 1.5 is a gap: {:?}",
+        track.segments
+    );
+    assert_eq!(
+        track.start_of(2),
+        Seconds::new(3, 2),
+        "the payload starts at the playhead: {:?}",
+        track.segments
+    );
+    assert!(matches!(&track.segments[2], Segment::Clip(_)));
+    assert!(
+        matches!(&track.segments[3], Segment::Clip(c) if c.id == 2),
+        "C2's tail survives: {:?}",
+        track.segments
+    );
+}
+
+/// A paste that *ends* inside a blend must also keep the blend's tail: the
+/// old straddle branch returned `None` for a transition and silently shortened
+/// the track. The unconsumed right half becomes a gap.
+#[test]
+fn overwrite_paste_ending_inside_a_blend_keeps_the_tail() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset,
+            asset_in: Seconds::from_integer(2),
+            asset_out: Seconds::from_integer(4),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+    ];
+    let mut h = History::default();
+    let blend = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, blend, 0).unwrap();
+    let before = p.timeline.end();
+
+    // A 1 s payload at 0.5 covers [0.5, 1.5): it ends inside the blend [1,2).
+    let one = Segment::Clip(Clip {
+        id: 0,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let batch = paste(&p, &one, 0.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let track = p.timeline.video_track().unwrap();
+    assert_eq!(
+        p.timeline.end(),
+        before,
+        "a paste ending inside a blend does not shorten the track"
+    );
+    assert!(
+        matches!(&track.segments[2], Segment::Gap(g) if *g == Gap { duration: Seconds::new(1, 2) }),
+        "the blend's tail after 1.5 is a gap: {:?}",
+        track.segments
+    );
+    assert!(matches!(&track.segments[3], Segment::Clip(c) if c.id == 2));
+}

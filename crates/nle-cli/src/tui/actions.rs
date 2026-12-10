@@ -69,7 +69,7 @@ pub(crate) fn clip_anchor(project: &Project, playhead: f64) -> Option<MediaAncho
 #[cfg(test)]
 pub(crate) fn reanchor_playhead(app: &mut App, anchor: Option<Anchor>) {
     app.playhead =
-        crate::session::playhead::reanchor(&app.project, app.playhead, app.active(), anchor);
+        crate::session::playhead::reanchor(&app.project, app.playhead, app.active(), anchor, None);
 }
 
 /// The playhead's position on the project's frame grid, as Seconds.

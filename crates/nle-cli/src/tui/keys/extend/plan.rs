@@ -42,6 +42,14 @@ pub(crate) fn plan_for_armed(
                 .ok_or_else(|| format!("asset #{} is missing", asset_id.asset))?;
             let ain = secs(&asset_id.asset_in);
             let aout = secs(&asset_id.asset_out);
+            let speed = secs(&asset_id.speed);
+            if speed <= 0.0 {
+                return Err("clip speed must be positive".to_string());
+            }
+            // `lo`/`hi`/`mat`/preview `origin` are timeline seconds; the clip's
+            // source room is measured in source seconds, so divide by the
+            // rate. (`clip_span` already returns timeline `s`/`e`.)
+            let timeline = |source: f64| source / speed;
             let idx = track
                 .clip_index(id)
                 .ok_or_else(|| "clip vanished".to_string())?;
@@ -55,14 +63,22 @@ pub(crate) fn plan_for_armed(
                 // grows, followers shift right), so its lower bound goes
                 // negative by the head room. Anywhere further right is
                 // capped at 0 — nothing exists left of the origin.
-                let lo = if s <= 0.0 { -ain } else { (s - ain).max(0.0) };
-                (lo, Some(e), dur_opt.map(|d| (s - ain, s + (d - ain))))
+                let lo = if s <= 0.0 {
+                    -timeline(ain)
+                } else {
+                    (s - timeline(ain)).max(0.0)
+                };
+                (
+                    lo,
+                    Some(e),
+                    dur_opt.map(|d| (s - timeline(ain), s + timeline(d - ain))),
+                )
             } else {
                 // Tail material reaches forward to the asset end.
                 (
                     s,
-                    Some(dur_opt.map(|d| e + (d - aout)).unwrap_or(e)),
-                    dur_opt.map(|d| (e - aout, e + (d - aout))),
+                    Some(dur_opt.map(|d| e + timeline(d - aout)).unwrap_or(e)),
+                    dur_opt.map(|d| (e - timeline(aout), e + timeline(d - aout))),
                 )
             };
             // At a blend's far end the edge's material is the transition
@@ -86,7 +102,7 @@ pub(crate) fn plan_for_armed(
                         path: asset.path.clone(),
                         src_start: Seconds::from_integer(0),
                         length: Seconds::new((length * 1e6).round() as i64, 1_000_000),
-                        origin: edge - src_at_edge,
+                        origin: edge - timeline(src_at_edge),
                     }
                 }
                 None => ExtendPreviewSpec::Clip {

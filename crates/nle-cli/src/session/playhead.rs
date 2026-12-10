@@ -161,8 +161,20 @@ fn resolve_anchor(project: &Project, id: u32, source: Seconds, ti: usize) -> Opt
 
 /// Where the playhead lands when the anchored clip is gone. A plain delete
 /// replaces it with a gap of the same length, so keep the same offset; a
-/// ripple delete removes it and closes the gap, so land on the seam.
-fn fallback_position(project: &Project, a: &MediaAnchor, ti: usize) -> f64 {
+/// ripple delete removes it and closes the gap, so land on the seam. The
+/// delete kind is carried in from the action: a surviving gap sliding under
+/// the offset is not proof of a plain delete (a ripple can move one there).
+fn fallback_position(
+    project: &Project,
+    a: &MediaAnchor,
+    ti: usize,
+    delete_ripples: Option<bool>,
+) -> f64 {
+    if let Some(ripple) = delete_ripples {
+        return if ripple { a.start } else { a.at };
+    }
+    // A non-delete removal (e.g. a trim consuming its target): keep the old
+    // gap heuristic.
     if let Some(track) = project.timeline.track(ti)
         && let Some(idx) = track.index_at(nle_core::grid_time(project.fps.as_ref(), a.at))
         && matches!(track.segments[idx], Segment::Gap(_))
@@ -209,13 +221,19 @@ fn anchor_survives(track: &Track, g: &GapAnchor) -> bool {
 /// Apply an anchor to the post-edit project, returning the playhead position
 /// clamped into the current timeline. `playhead` is used when there is no
 /// anchor.
-pub fn reanchor(project: &Project, playhead: f64, ti: usize, anchor: Option<Anchor>) -> f64 {
+pub fn reanchor(
+    project: &Project,
+    playhead: f64,
+    ti: usize,
+    anchor: Option<Anchor>,
+    delete_ripples: Option<bool>,
+) -> f64 {
     let Some(anchor) = anchor else {
         return playhead;
     };
     let pos = match anchor {
         Anchor::Media(a) => resolve_anchor(project, a.id, a.source, ti)
-            .unwrap_or_else(|| fallback_position(project, &a, ti)),
+            .unwrap_or_else(|| fallback_position(project, &a, ti, delete_ripples)),
         Anchor::Gap(g) => {
             let track = project.timeline.track(ti);
             let idx = track.and_then(|track| {
@@ -263,7 +281,13 @@ pub fn land(
     // A track or pool change doesn't move the active track's media, so leave
     // the playhead where it is (just clamped).
     if reanchors(action) {
-        Some(reanchor(project, current, ti, anchor))
+        // A delete's kind decides the fallback when its clip is gone: a plain
+        // delete leaves a gap at the offset, a ripple closes to the seam.
+        let delete_ripples = match action {
+            Action::Delete { ripple, .. } => Some(*ripple),
+            _ => None,
+        };
+        Some(reanchor(project, current, ti, anchor, delete_ripples))
     } else {
         Some(current.clamp(0.0, secs_f64(&project.last_frame())))
     }

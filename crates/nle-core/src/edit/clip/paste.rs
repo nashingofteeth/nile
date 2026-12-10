@@ -180,8 +180,9 @@ pub fn paste_on(
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             if rem > Seconds::from_integer(0) && at_least_a_frame(project, &rem).is_ok() {
                 match &track.segments[ei] {
-                    // A transition is opaque: the paste consumes it whole.
-                    Segment::Transition(_) => None,
+                    // A transition is opaque: the unconsumed tail becomes a
+                    // gap, so the paste cannot silently shorten the track.
+                    Segment::Transition(_) => Some(Segment::Gap(Gap { duration: rem })),
                     Segment::Gap(_) => Some(Segment::Gap(Gap { duration: rem })),
                     Segment::Clip(c) => {
                         // A split keeps the head's id on the left, so the
@@ -212,8 +213,10 @@ pub fn paste_on(
     let mut pieces: Vec<Segment> = Vec::new();
     if left_ok {
         match &seg {
-            // A transition is opaque: the paste consumes it whole.
-            Segment::Transition(_) => {}
+            // A transition is opaque: its head before the playhead becomes a
+            // gap, so the payload still starts at the playhead and the track
+            // keeps its length.
+            Segment::Transition(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
             Segment::Gap(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
             Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(left_len))),
         }
