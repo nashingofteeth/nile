@@ -28,3 +28,5 @@ jobs:
           ./scripts/docs-paths.sh
           ./scripts/version-check.sh --self-test
           ./scripts/version-check.sh
+          ./scripts/tickets.sh --self-test
+          ./scripts/tickets.sh check
