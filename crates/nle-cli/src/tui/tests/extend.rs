@@ -133,6 +133,35 @@ fn plan_extend_clip_bounds() {
     }
 }
 
+// The plan maps source room through the clip's rate; the 1× fixtures hid a
+// missing division (and the promised 2× regression test never existed).
+#[test]
+fn plan_extend_clip_bounds_scale_with_speed() {
+    let mut p = asset_project(); // C1 [0..3) src 1..4 at 1×
+    let TimelineSegment::Clip(c) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("C1 is a clip");
+    };
+    c.speed = Seconds::from_integer(2); // timeline 0..1.5
+    let tail = plan_for_armed(&p, Armed::Clip { id: 1, head: false }, 1.5, 0).unwrap();
+    assert_eq!(
+        (tail.lo, tail.hi),
+        (0.0, Some(4.5)),
+        "tail room is (10 - 4) / 2"
+    );
+    let head = plan_for_armed(&p, Armed::Clip { id: 1, head: true }, 0.0, 0).unwrap();
+    assert_eq!(
+        (head.lo, head.hi),
+        (-0.5, Some(1.5)),
+        "head room is ain / 2"
+    );
+    match head.preview {
+        ExtendPreviewSpec::Clip { origin, .. } => {
+            assert_eq!(origin, -0.5, "preview origin is edge - source / 2");
+        }
+        _ => panic!("expected clip preview"),
+    }
+}
+
 // A timeline-start segment can extend left of time 0 by prepending its
 // head material; the timeline grows at the front.
 #[test]
