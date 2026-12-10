@@ -3,9 +3,10 @@
 #
 # Usage: scripts/docs-paths.sh [--self-test]
 #
-# Scans AGENTS.md, README.md, docs/**/*.md and scripts/review/*.md for
-# backticked words, Markdown link targets and fenced code blocks. PLAN.md is a
-# roadmap, so it is exempt: a planned path may legitimately not exist yet.
+# Scans AGENTS.md, README.md, tickets/README.md, docs/**/*.md and
+# scripts/review/*.md for backticked words, Markdown link targets and fenced
+# code blocks. PLAN.md and ticket bodies are exempt: a planned path may
+# legitimately not exist yet.
 # A path is checked when it names repo content:
 #
 #   crates/... scripts/... docs/... tests/... fixtures/... .github/...
@@ -101,7 +102,7 @@ EOF
 fi
 
 docs=()
-for f in AGENTS.md README.md; do
+for f in AGENTS.md README.md tickets/README.md; do
   [ -f "$f" ] && docs+=("$f")
 done
 if [ -d docs ]; then

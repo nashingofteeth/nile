@@ -44,8 +44,8 @@ profile and lld flags.
 
 ## Keeping the docs current
 
-`README.md` = how to **use** it; `PLAN.md` = where it is **going**;
-`AGENTS.md` = the always-on rules; `docs/` = per-area notes read on demand.
+`README.md` = how to **use** it; `PLAN.md` = where it is **going** (it links
+`tickets/`, the only backlog); `AGENTS.md` = the always-on rules; `docs/` = per-area notes read on demand.
 
 **Agents may always update `PLAN.md`** — status rows, pending lists, the next
 pointer, and a milestone landing's row/status/deferrals — without asking; keep
@@ -74,8 +74,8 @@ explainers and commit-adjacent notes:
 One slice, one branch; each step is the default, and skipping one needs the
 user to say so.
 
-1. **Plan first.** Settle scope, model/API, tests, docs and open choices before
-   editing; offer options, not a second roadmap. In Plan mode, edit nothing.
+1. **Plan first.** File or claim a `tickets/` item (`tickets/README.md`; a
+   one-commit fix is exempt), settle scope, model/API, tests and docs before editing; no second roadmap. In Plan mode, edit nothing.
 2. **Branch from `main` in a worktree.** `feat/<slice>` or `fix/<slice>` under
    `.worktrees/`; never work or commit on `main`; parallel subagents get one
    worktree each (own target, `CHECK_SKIP_INSTALL=1 scripts/check.sh`), removed
@@ -85,9 +85,9 @@ user to say so.
    `docs:`), subject then a short why, naming the Rust concept and its test.
 4. **Verify before the final commit.** Code: focused tests, then
    `scripts/check.sh` (full gate) before pushing. Markdown-only (`README.md`,
-   `PLAN.md`, `AGENTS.md`, `docs/**`) skips it: `git diff --check`, check
-   touched paths/links, smoke-run changed examples; doc comments still need
-   `cargo doc -D warnings`. Push with a clean tree.
+   `PLAN.md`, `AGENTS.md`, `tickets/**`, `docs/**`) skips it: `git diff --check`,
+   `scripts/tickets.sh check`, touched paths/links, smoke-run changed examples;
+   doc comments still need `cargo doc -D warnings`. Push with a clean tree.
 5. **Review, then merge only on request.** Run `/review` (or `nile-review`) on
    the branch and fix findings there; a review is not merge permission, and the
    branch reviewed is the one that merges (no `fix/...-review`). To merge:

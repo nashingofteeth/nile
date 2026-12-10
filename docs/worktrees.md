@@ -38,9 +38,11 @@ shape or `PROJECT_VERSION`/`HISTORY_VERSION`. Land that bump and its version
 history on `main` first; otherwise a sibling branch writes the old number and
 the merge needs a rebase-time edit.
 
-Parallel slices edit only their own `docs/pitfalls/<area>.md`. `PLAN.md`,
-`README.md` and the shared version histories are updated once by the
-integrator after the batch, so two branches cannot conflict on wording.
+Parallel slices edit only their own `docs/pitfalls/<area>.md` and their own
+`tickets/<id>.md` (`tickets/README.md` is the claim/close contract), and claim
+it in an intake commit before dispatch. `PLAN.md`, `README.md` and the shared
+version histories are updated once by the integrator after the batch, so two
+branches cannot conflict on wording.
 
 An implementation agent hands back a review packet: head SHA, the gate's
 `test totals` line, decisions and residual risks, and any public API or
