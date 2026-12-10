@@ -721,3 +721,34 @@ fn remove_span_refuses_a_transition_edge() {
         Err(EditError::Transition)
     ));
 }
+
+/// Deleting the clip side of a fade leaves the transition's span in the
+/// adjacent gap: the black side has no clip handle to restore. This is the
+/// row the delete-a-side matrix was missing (the clip↔clip rows are covered
+/// above; a black-side survivor was not).
+#[test]
+fn deleting_the_clip_side_of_a_fade_joins_the_gap() {
+    let mut p = fixture(); // [C1 0..2][gap 2..3][C2 3..5]
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let before = p.timeline.end();
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 4);
+
+    let batch = delete_clip_by_id_on(&p, 0, 1).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(p.timeline.end(), before, "the fade span stays in the gap");
+    assert!(
+        matches!(&segs[0], Segment::Gap(g) if *g == Gap { duration: Seconds::from_integer(3) }),
+        "C1's span, the fade and the gap fuse into one gap: {segs:?}"
+    );
+    assert_eq!(clip_ids(&p), vec![2]);
+}
