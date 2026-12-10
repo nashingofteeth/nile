@@ -20,6 +20,12 @@ fn playhead_placement_after_each_action() {
     let cases: &[(&str, &str, f64, &str)] = &[
         ("ll", "dd", 2.0, "plain delete keeps the offset in the gap"),
         ("ll", "D", 0.0, "ripple delete lands on the seam"),
+        (
+            "l",
+            "D",
+            0.0,
+            "a ripple delete inside a clip lands on the seam, not the offset",
+        ),
         ("ll", "s", 2.0, "split leaves it"),
         ("ll", "_", 2.0, "insert gap leaves it"),
         ("ll", "i", 2.0, "a gap-left head trim leaves it"),

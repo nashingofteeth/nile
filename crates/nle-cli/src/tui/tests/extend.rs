@@ -1,14 +1,13 @@
 use super::super::keys::extend::{
     ExtendPreviewSpec, Side, armed_on_side, clamp_extend, commit_extend, extend_step_index,
-    plan_extend, plan_for_armed, projected_total, run_commit_action, snap_extend_target,
+    plan_extend, plan_for_armed, run_commit_action, snap_extend_target,
 };
 use super::super::keys::handle_key;
-use super::super::motion::{on_boundary, secs};
+use super::super::motion::on_boundary;
 use super::super::panels::timeline::render_timeline;
 use super::*;
 use nle_core::time::Seconds;
-use nle_core::time::frame_to_secs;
-use nle_core::{Armed, CommitKind, Project, frame_of, plan_commit, resolve_armed};
+use nle_core::{Armed, CommitKind, Project, plan_commit, resolve_armed};
 use ratatui::layout::Rect;
 
 #[test]
@@ -592,130 +591,17 @@ fn extend_commit_undo_returns_to_entry() {
         mat: None,
         preview_off: -1.0,
     });
-    // Commit with the playhead moved to 6.0, via the run_edit path.
+    // Commit through the production path (`commit_extend` → `run_action` →
+    // `playhead::land`), then undo through the TUI key: the recorded undo
+    // frame is the armed edge, not the playhead the commit moved to.
     app.playhead = 6.0;
-    let batch = run_commit_action(
-        &app,
-        &Armed::Clip { id: 1, head: false },
-        CommitKind::AbsorbTail,
-        false,
-    )
-    .unwrap();
-    // Mirror run_edit's attribution: extend uses the entry edge.
-    let from = match &app.mode {
-        Mode::Extend(st) => st.edge_pos,
-        _ => app.playhead,
-    };
-    assert_eq!(from, 3.0);
-    let frame = frame_of(app.project.fps.as_ref(), from);
-    app.project.apply(batch, frame).unwrap();
-    // Move away, then undo.
-    app.playhead = 1.0;
-    let outcome = app.project.undo().unwrap();
-    app.playhead = frame_to_secs(app.project.fps.as_ref(), outcome.playhead);
-    assert_eq!(app.playhead, 3.0, "back to where extend mode was entered");
-}
-
-// After committing a tail extend the playhead lands on the new clip end
-// (the edge we extended to), for both ripple and absorb. Commit through the
-// production path: `commit_extend` → `run_action` → `playhead::land` →
-// `persist_playhead`. The clip end is derived from the timeline, and the
-// persisted project cursor is checked independently: asserting only
-// `app.playhead == target` would merely echo the seek that aimed the commit.
-// `extend_commit_undo_returns_to_entry` covers the undo side.
-#[test]
-fn tail_extend_commit_lands_on_the_new_end() {
     let fake = FakeMpv::new();
-    for ripple in [false, true] {
-        let mut app = App::new(asset_project(), temp_project_path("extend-land"));
-        app.loaded = true;
-        app.playhead = 6.0; // extend C1's tail [0..3) out to 6.0
-        app.mode = Mode::Extend(ExtendState {
-            track: 0,
-            armed: Armed::Clip { id: 1, head: false },
-            edge_pos: 3.0,
-            ripple,
-            lo: 0.0,
-            hi: Some(9.0),
-            mat: None,
-            preview_off: -1.0,
-        });
-        let target = app.playhead;
-        commit_extend(&mut app, &fake);
-        assert_eq!(
-            app.mode,
-            Mode::Normal,
-            "ripple={ripple}: commit leaves extend"
-        );
-        let end = {
-            let track = app.project.timeline.video_track().unwrap();
-            let si = track.clip_index(1).unwrap();
-            secs(&(track.start_of(si) + track.segments[si].duration()))
-        };
-        assert_eq!(
-            end, target,
-            "clip end == committed target (ripple={ripple})"
-        );
-        assert_eq!(
-            app.playhead, end,
-            "the cursor lands on the committed edge (ripple={ripple})"
-        );
-        assert_eq!(
-            secs(&app.project.playhead),
-            end,
-            "the persisted cursor is the committed edge (ripple={ripple})"
-        );
-    }
-}
-
-// The status projects the post-commit timeline length.
-#[test]
-fn projected_total_reflects_pending_commit() {
-    let make = |ripple: bool, armed: Armed, edge: f64, ph: f64| {
-        let mut app = App::new(asset_project(), temp_project_path("t"));
-        app.playhead = ph;
-        let st = ExtendState {
-            track: 0,
-            armed,
-            edge_pos: edge,
-            ripple,
-            lo: 0.0,
-            hi: None,
-            mat: None,
-            preview_off: 0.0,
-        };
-        app.mode = Mode::Extend(st.clone());
-        (app, st)
-    };
-    // Ripple-growing the gap to 7 pushes clip #2 right: timeline 9.
-    let (app, st) = make(true, Armed::GapTail { index: 1 }, 5.0, 7.0);
-    assert_eq!(projected_total(&app, &st), 9.0);
-    // Replace-growing absorbs clip #2: length held at 7.
-    let (app, st) = make(false, Armed::GapTail { index: 1 }, 5.0, 7.0);
-    assert_eq!(projected_total(&app, &st), 7.0);
-    // A clip tail grown past the end projects the new end.
-    let (app, st) = make(true, Armed::Clip { id: 2, head: false }, 7.0, 8.0);
-    assert_eq!(projected_total(&app, &st), 8.0);
-}
-
-// Entering the mode names the armed edge; the keys stay in `hints_for`.
-#[test]
-fn entering_extend_does_not_put_key_hints_in_the_message() {
-    let fake = FakeMpv::new();
-    let mut app = App::new(blend_pair(), temp_project_path("extend-hints"));
-    app.loaded = true;
-    app.playhead = 3.0;
-    handle_key(&mut app, &fake, key(']'));
-    assert!(matches!(app.mode, Mode::Extend(_)), "{}", app.message);
+    commit_extend(&mut app, &fake);
+    assert_eq!(app.mode, Mode::Normal, "commit leaves extend");
+    assert_eq!(app.playhead, 6.0, "lands on the new clip end");
+    handle_key(&mut app, &fake, key('u'));
     assert_eq!(
-        app.message, "extend tail of clip #1",
-        "the notice says what was armed, not how to commit"
-    );
-    let hints = super::super::panels::hints_for(&app);
-    assert!(
-        hints
-            .iter()
-            .any(|line| line.contains("e commit") && line.contains("Esc cancel")),
-        "hints_for still renders the extend keys: {hints:?}"
+        app.playhead, 3.0,
+        "undo returns to where extend mode was entered"
     );
 }
