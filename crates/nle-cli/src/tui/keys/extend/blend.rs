@@ -149,6 +149,21 @@ pub(crate) fn blend_far_end(
 /// `a.src_out` (the blend's end), the following clip's head starts on
 /// `b.src_in` (its start). `None` when the edge isn't a blend's far end or
 /// that side is black.
+/// The duration of the transition adjacent to `clip_idx` on the armed side.
+/// The plan cannot offer an extension the commit's `ensure_blend_fits` will
+/// refuse: shifting a blend side needs that much more source.
+pub(crate) fn adjacent_blend_dur(track: &Track, clip_idx: usize, head: bool) -> Option<Seconds> {
+    let ni = if head {
+        clip_idx.checked_sub(1)?
+    } else {
+        clip_idx + 1
+    };
+    match track.segments.get(ni)? {
+        TimelineSegment::Transition(tr) => Some(tr.dur),
+        _ => None,
+    }
+}
+
 pub(crate) fn blend_edge_source(
     track: &Track,
     clip_idx: usize,
