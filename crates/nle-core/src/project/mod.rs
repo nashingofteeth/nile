@@ -285,7 +285,28 @@ pub fn wrong_kind(path: &Path, probe: &RawProbe, kind: TrackKind) -> Option<Stri
     None
 }
 
+/// The timeline length an image clip gets when it is added without an
+/// explicit out-point. Trim/extend/speed edit it like any other clip.
+pub const DEFAULT_STILL_SECONDS: i64 = 5;
+
 impl Asset {
+    /// A still image: the probe is an image demuxer (`image2`, `png_pipe`, …),
+    /// so it has no source timeline. A clip's span is the chosen still
+    /// length, the media clamp leaves it alone, and the graph loops the input
+    /// (`-loop 1`).
+    pub fn is_image(&self) -> bool {
+        matches!(
+            self.probe.format.format_name.as_str(),
+            "image2"
+                | "image2pipe"
+                | "png_pipe"
+                | "bmp_pipe"
+                | "tiff_pipe"
+                | "webp_pipe"
+                | "jpeg_pipe"
+        )
+    }
+
     /// The probed duration, if the format reported one.
     pub fn duration(&self) -> Option<Seconds> {
         self.probe.duration()

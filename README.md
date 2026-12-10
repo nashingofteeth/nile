@@ -83,6 +83,7 @@ nile init
 nile import intro.mp4 b-roll.mov
 nile add intro.mp4 --in 2.5 --out 7      # trimmed clip at the end of track 1
 nile add b-roll.mov --at 10              # creates a gap before it
+nile add card.png --at 20                # a still image: a 5 s clip
 nile edit                                # TUI + mpv monitor
 nile export -o final.mp4
 
@@ -465,6 +466,7 @@ nile import-edl audio.edl --media . --size 1280x720  # canvas for audio-only
 nile import "clip one.mp4" 'b roll.mov'   # quoted paths (the shell eats these)
 nile add intro.mp4 --in 2.5 --out 7       # auto-imports a new file
 nile add b-roll.mov --at 10 --track 2     # tracks are 1-based
+nile add card.png --out 8                 # a still image (default 5 s)
 nile track add video                      # overlay track
 nile track add audio                      # mixed on export
 nile track ls

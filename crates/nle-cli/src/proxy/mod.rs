@@ -77,7 +77,10 @@ pub enum ProxyError {
 pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
     match seg {
         Segment::Clip(c) => {
-            !c.effects.is_empty()
+            // `edl://` cannot hold a still for a clip's length, so an image is
+            // always proxied (the render loops it into a real video).
+            project.asset(c.asset).is_some_and(|a| a.is_image())
+                || !c.effects.is_empty()
                 || c.speed != Seconds::from_integer(1)
                 || project.fit != nle_core::Fit::Stretch
                 || off_geometry(project, c.asset)

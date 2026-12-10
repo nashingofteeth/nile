@@ -107,6 +107,9 @@ pub struct ExportPlan {
     /// A preview render seeks here (`-ss` + `-copyts`); a deliverable ignores
     /// it, so its argv (and bytes) stay as they were.
     pub input_starts: Vec<nle_core::Seconds>,
+    /// Whether each input is a still image, parallel to `inputs`. The graph
+    /// loops it (`-loop 1`) so a clip of any length produces frames.
+    pub input_images: Vec<bool>,
     /// The full filter_complex text (for logging/tests).
     pub graph: String,
     /// Output width in pixels.

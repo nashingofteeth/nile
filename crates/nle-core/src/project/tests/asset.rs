@@ -117,3 +117,24 @@ fn asset_usage_counts_transition_sources() {
         matches!(p.remove_asset(spare), Err(ProjectError::AssetInUse(id, ref v)) if id == spare && v == &vec![99])
     );
 }
+
+#[test]
+fn an_image_probe_is_a_still() {
+    let still = |name: &str, duration: Option<&str>| {
+        let mut probe = probe_report(duration.unwrap_or("0"), 1000, 1000, "25/1", false);
+        probe.format.format_name = name.into();
+        probe.format.duration = duration.map(str::to_owned);
+        Asset {
+            id: 1,
+            path: "/x/a".into(),
+            probe,
+        }
+    };
+    assert!(still("image2", Some("0.04")).is_image());
+    assert!(still("png_pipe", None).is_image());
+    assert!(!still("mp4", Some("10")).is_image());
+    assert!(
+        !still("gif", Some("3")).is_image(),
+        "an animated gif is video"
+    );
+}
