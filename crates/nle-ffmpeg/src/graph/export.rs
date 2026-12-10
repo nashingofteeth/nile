@@ -261,8 +261,17 @@ pub(super) fn input_args(args: &mut Vec<String>, plan: &ExportPlan, seek: bool) 
     {
         args.push("-copyts".into());
     }
-    for (path, start) in plan.inputs.iter().zip(&plan.input_starts) {
-        if seek && *start > Seconds::from_integer(0) {
+    for ((path, start), image) in plan
+        .inputs
+        .iter()
+        .zip(&plan.input_starts)
+        .zip(&plan.input_images)
+    {
+        if *image {
+            // A still has no timeline: loop it so `trim` can span the clip.
+            args.push("-loop".into());
+            args.push("1".into());
+        } else if seek && *start > Seconds::from_integer(0) {
             args.push("-ss".into());
             args.push(nle_core::format_seconds(start));
         }
@@ -393,6 +402,7 @@ mod tests {
         ExportPlan {
             inputs: inputs.iter().map(PathBuf::from).collect(),
             input_starts: vec![nle_core::Seconds::from_integer(0); inputs.len()],
+            input_images: vec![false; inputs.len()],
             graph: String::new(),
             width: 320,
             height: 240,

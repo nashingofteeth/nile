@@ -480,7 +480,14 @@ pub(crate) fn insert_from_pool(app: &mut App, player: &dyn Mpv) {
         app.set_message("no asset selected");
         return;
     };
-    let dur = asset.duration();
+    // A still has no source duration; give it the default clip length.
+    let dur = if asset.is_image() {
+        Some(Seconds::from_integer(
+            nle_core::project::DEFAULT_STILL_SECONDS,
+        ))
+    } else {
+        asset.duration()
+    };
     // Use a whole-frame duration: an asset like blue.mp4 (6.006 s) trimmed
     // to its exact duration would leave a sub-frame stump if a later edit
     // (a split, a paste) lands near the end — floor to the frame grid so

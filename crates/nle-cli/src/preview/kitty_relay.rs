@@ -11,6 +11,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const APC_START: &[u8] = b"\x1b_G";
 const APC_END: &[u8] = b"\x1b\\";
@@ -56,8 +57,13 @@ pub(crate) fn run(command: &[String], columns: u32, rows: u32) -> io::Result<()>
     std::process::exit(status.code().unwrap_or(1));
 }
 
+/// A process-wide relay id: two relays in one process (the tests) must not
+/// share a temp file name.
+static NEXT_RELAY: AtomicU64 = AtomicU64::new(0);
+
 struct Relay {
     dir: PathBuf,
+    token: u64,
     seq: u64,
     pending: Option<Pending>,
     columns: u32,
@@ -83,6 +89,7 @@ impl Relay {
     fn new(dir: PathBuf, columns: u32, rows: u32) -> Self {
         Self {
             dir,
+            token: NEXT_RELAY.fetch_add(1, Ordering::Relaxed),
             seq: 0,
             pending: None,
             columns,
@@ -177,8 +184,9 @@ impl Relay {
         let height = number(value(&control, b"v")).unwrap_or(0);
         let (pixels, width, height) = reduce(pixels, width, height, MAX_WIDTH);
         let path = self.dir.join(format!(
-            "tty-graphics-protocol-nile-{}-{}.rgb",
+            "tty-graphics-protocol-nile-{}-{}-{}.rgb",
             std::process::id(),
+            self.token,
             self.seq
         ));
         self.seq += 1;

@@ -109,8 +109,11 @@ pub(crate) fn stage_clip(
         Some(s) => parse_time(s).with_context(|| format!("invalid --in time: {s:?}"))?,
         None => Seconds::from_integer(0),
     };
+    let image = doc.asset(asset_id).is_some_and(|a| a.is_image());
     let out_t = match out_point {
         Some(s) => parse_time(s).with_context(|| format!("invalid --out time: {s:?}"))?,
+        // A still has no source timeline: give it the default clip length.
+        None if image => Seconds::from_integer(nle_core::project::DEFAULT_STILL_SECONDS),
         None => doc
             .asset(asset_id)
             .and_then(|a| a.duration())
@@ -121,7 +124,9 @@ pub(crate) fn stage_clip(
     if in_t >= out_t {
         bail!("--in must be before --out");
     }
-    if let Some(d) = asset.duration()
+    // An image's span is the chosen still length, not a file duration.
+    if !image
+        && let Some(d) = asset.duration()
         && out_t > d
     {
         bail!("--out {out_point:?} is beyond the asset's duration {d}");

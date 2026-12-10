@@ -107,6 +107,14 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   skips it because the master render would dominate startup and plays the
   per-segment audio instead — seam hiccups remain **and audio post
   (normalize/fades) is not applied**; a log line says so.
+- **An image is a clip with a chosen length.** `Asset::is_image` (`image2`/
+  `png_pipe`/… probes) makes the media clamp skip it (no source EOF), the
+  graph loop the input (`-loop 1`, `ExportPlan.input_images`), and
+  `needs_proxy` always true: `edl://` cannot hold a still for a span, so the
+  monitor plays a looped proxy. `nile add` gives it `DEFAULT_STILL_SECONDS`
+  (5 s) unless `--out` says otherwise; trim/extend/speed then edit it like any
+  clip.
+
 - A composite span is widened to contain a transition whole and the slice
   keeps it whole — a partial crossfade isn't expressible in one `edl://`
   entry. A window that is itself a slice of a transition (another track cut
