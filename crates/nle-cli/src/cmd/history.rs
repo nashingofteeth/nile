@@ -27,6 +27,14 @@ fn load_read_only(project_path: &Path) -> Result<Histories> {
     match Histories::load(&current) {
         Ok(histories) => Ok(histories),
         Err(error) if error.kind() == ErrorKind::NotFound => {
+            let old_stem = nle_core::state::legacy_stem_history_path(project_path);
+            if old_stem.exists() {
+                anyhow::bail!(
+                    "history at {} uses the old .nile/<stem>/ layout; run \
+                     `nile project migrate` to back it up and reset it",
+                    old_stem.display()
+                );
+            }
             let legacy = project_path.with_extension("history.json");
             match Histories::load(&legacy) {
                 Ok(histories) => Ok(histories),

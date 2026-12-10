@@ -33,11 +33,20 @@ impl History {
     }
 }
 
+fn old_layout_error(path: &Path) -> std::io::Error {
+    std::io::Error::other(format!(
+        "history at {} uses the old .nile/<stem>/ layout; run `nile project migrate` \
+         to back it up and reset it",
+        path.display()
+    ))
+}
+
 impl Histories {
     /// Drop every stack and remove the sidecar (a rebuild re-baselines).
     pub fn remove_sidecar(project_path: &Path) {
         let _ = std::fs::remove_file(Self::sidecar_path(project_path));
         let _ = std::fs::remove_file(crate::state::legacy_history_path(project_path));
+        let _ = std::fs::remove_file(crate::state::legacy_stem_history_path(project_path));
     }
 
     /// Sidecar path for a project file (`nile.json` →
@@ -60,6 +69,10 @@ impl Histories {
             Ok(histories) => Ok(histories),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let legacy = crate::state::legacy_history_path(project_path);
+                let old_stem = crate::state::legacy_stem_history_path(project_path);
+                if old_stem.exists() {
+                    return Err(old_layout_error(&old_stem));
+                }
                 if !legacy.exists() {
                     return Err(e);
                 }
@@ -77,7 +90,13 @@ impl Histories {
     pub fn load_current_or_empty(project_path: &Path) -> Result<Self, std::io::Error> {
         match Self::load(&Self::sidecar_path(project_path)) {
             Ok(histories) => Ok(histories),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let old_stem = crate::state::legacy_stem_history_path(project_path);
+                if old_stem.exists() {
+                    return Err(old_layout_error(&old_stem));
+                }
+                Ok(Self::default())
+            }
             Err(e) => Err(e),
         }
     }
