@@ -4,6 +4,7 @@
 mod common;
 
 use std::fs;
+use std::process::Command;
 
 use common::*;
 
@@ -901,5 +902,55 @@ fn normalize_and_fades_compose_in_one_chain() {
     assert!(
         tail < middle - 4.0,
         "normalize + fade-out: tail {tail:.1} dB vs middle {middle:.1} dB"
+    );
+}
+
+/// Normalize measures once and applies one static gain: a quiet source and a
+/// loud source keep their relative level. Dynamic loudnorm would pump the
+/// quiet one up toward the loud one, shrinking the difference.
+#[test]
+fn static_normalize_keeps_the_relative_levels() {
+    let s = Sandbox::new();
+    for (name, volume) in [("quiet.mp4", "0.05"), ("loud.mp4", "8.0")] {
+        let status = Command::new("ffmpeg")
+            .current_dir(s.path())
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=gray:s=320x240:d=2:r=30",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("sine=frequency=1000:duration=2,volume={volume}"),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                name,
+            ])
+            .status()
+            .expect("spawn ffmpeg");
+        assert!(status.success(), "generate {name}");
+    }
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "quiet.mp4", "loud.mp4"]);
+    s.ok(&["add", "quiet.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["add", "loud.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["sequence", "audio", "--normalize"]);
+    s.export("static.mp4");
+
+    let quiet = s.audio_mean_volume("static.mp4", 0.8, 0.4);
+    let loud = s.audio_mean_volume("static.mp4", 2.8, 0.4);
+    assert!(
+        loud - quiet > 15.0,
+        "one static gain keeps the source difference: quiet {quiet:.1} dB, loud {loud:.1} dB"
     );
 }

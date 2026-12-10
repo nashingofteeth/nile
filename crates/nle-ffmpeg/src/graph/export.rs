@@ -17,7 +17,8 @@ use crate::trim::{
 };
 
 use super::filter::secs_f64;
-use super::{ExportError, ExportPlan, compile_export, compile_export_with_gain};
+use super::normalize::measure_normalize_gain;
+use super::{ExportError, ExportPlan, compile_export_with_gain};
 
 /// Hardware encoders can't sit directly after a software filter graph —
 /// route [vout] through hw surfaces first. Returns (graph, video label).
@@ -117,7 +118,9 @@ pub fn export_quiet(project: &Project, spec: &ExportSpec) -> Result<ExportPlan, 
 /// encoded; this is the continuous audio master used by the monitor to avoid
 /// mpv reinitialising its audio chain at every EDL source switch.
 pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan, ExportError> {
-    let plan = compile_export(project)?;
+    // Measure once for a constant master; without it `loudnorm` would pump on
+    // quiet speech and the monitor would hear the level move.
+    let plan = compile_export_with_gain(project, measure_normalize_gain(project))?;
     let mut graph = plan.graph.clone();
     graph.push_str(";\n[vout]nullsink\n");
     let script = NamedTempFile::new()?;
@@ -212,7 +215,11 @@ fn run_export(
     range: Option<(Seconds, Seconds)>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<ExportPlan, ExportError> {
-    let plan = compile_export_with_gain(project, spec.gain_db)?;
+    // The explicit `--gain-db` wins; otherwise measure the programme once and
+    // bake that one gain in, so a quiet mix does not pump. A failed
+    // measurement falls back to the dynamic `loudnorm` path.
+    let gain = spec.gain_db.or_else(|| measure_normalize_gain(project));
+    let plan = compile_export_with_gain(project, gain)?;
     let (graph, vout, aout) = match range {
         Some((offset, duration)) => apply_output_range(plan.graph.clone(), offset, duration),
         None => (plan.graph.clone(), "vout", "aout"),

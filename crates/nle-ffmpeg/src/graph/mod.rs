@@ -39,8 +39,10 @@ pub use filter::{
 };
 #[cfg(test)]
 use keyed::move_expr;
+pub mod normalize;
 #[cfg(test)]
 use nle_core::timeline::window_size_pixels;
+pub use normalize::measure_normalize_gain;
 use track::{compile_multi_track, compile_single_video};
 
 /// Why a project could not be compiled into a filter graph.
