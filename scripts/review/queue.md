@@ -15,8 +15,9 @@ lives in `.opencode/agents/nile-review.md`.
 ### S00 baseline
 
 Record `git rev-parse --short HEAD`, run the fast loop (`cargo test -p
-nle-core`) and the full gate (`scripts/check.sh`) once, and note the wall time,
-any failure, and the per-battery test counts. A red baseline means later
+nle-core`) and the full gate once as `CHECK_SKIP_INSTALL=1 scripts/check.sh`
+(the review worktree must not install over the host's `nile`/`nle`), and note
+the wall time, any failure, and the per-battery test counts. A red baseline means later
 findings are measured against a known-bad tree.
 Before touching: —
 Done when: `state.md` has the hash, the gate verdict, and the counts.
