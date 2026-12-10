@@ -154,3 +154,92 @@ fn a_preview_window_seeks_to_the_clips_in_point() {
         "the clip shows source 1 s (red), not the gap or source 5 s: {rgb:?}"
     );
 }
+
+fn rendered_frames(path: &std::path::Path) -> i64 {
+    let out = std::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-count_frames",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=nb_read_frames",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(path)
+        .output()
+        .expect("ffprobe");
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .expect("a frame count")
+}
+
+/// The end-card split from the craft-wrapped report: one still, three adjacent
+/// source spans summing to 94/15 s (188 frames at 30 fps). The image input must
+/// loop at the sequence rate, or each split adds a frame (190 before the fix).
+#[test]
+fn a_split_still_exports_the_plan_frame_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("still.png");
+    let status = std::process::Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=320x240:d=1",
+            "-frames:v",
+            "1",
+        ])
+        .arg(&png)
+        .status()
+        .expect("ffmpeg");
+    assert!(status.success(), "generate a PNG still");
+
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let probe = crate::probe(&png).unwrap();
+    let (asset, _) = p.add_asset(png, probe).unwrap();
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip::new(1, asset, Seconds::new(1, 5), Seconds::new(14, 3))),
+        Segment::Clip(Clip::new(
+            2,
+            asset,
+            Seconds::new(14, 3),
+            Seconds::new(37, 6),
+        )),
+        Segment::Clip(Clip::new(
+            3,
+            asset,
+            Seconds::new(37, 6),
+            Seconds::new(97, 15),
+        )),
+    ];
+
+    let out = dir.path().join("split.mp4");
+    let spec = ExportSpec {
+        output: out.clone(),
+        encoder: Encoder::Cpu,
+        crf: 18,
+        preset: "ultrafast".into(),
+        bitrate: "8M".into(),
+        audio: AudioCodec::Aac,
+        gain_db: None,
+        preview: false,
+    };
+    export_quiet(&p, &spec).unwrap();
+    assert_eq!(
+        rendered_frames(&out),
+        188,
+        "the split still exports exactly the model's frames"
+    );
+}

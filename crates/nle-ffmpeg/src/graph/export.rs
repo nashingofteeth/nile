@@ -268,9 +268,14 @@ pub(super) fn input_args(args: &mut Vec<String>, plan: &ExportPlan, seek: bool) 
         .zip(&plan.input_images)
     {
         if *image {
-            // A still has no timeline: loop it so `trim` can span the clip.
+            // A still has no timeline: loop it so `trim` can span the clip,
+            // at the sequence's own rate. The image2 default (25) resampled to
+            // a 30 fps sequence gains a frame at every planner split, so a
+            // long still with an in-blend exported 1-5 frames past the model.
             args.push("-loop".into());
             args.push("1".into());
+            args.push("-framerate".into());
+            args.push(format!("{}/{}", plan.fps.numer(), plan.fps.denom()));
         } else if seek && *start > Seconds::from_integer(0) {
             args.push("-ss".into());
             args.push(nle_core::format_seconds(start));
@@ -445,6 +450,26 @@ mod tests {
         let mut deliverable = Vec::new();
         input_args(&mut deliverable, &p, false);
         assert_eq!(deliverable, vec!["-i", "/a.mp4", "-i", "/b.mp4"]);
+
+        // A still loops at the sequence rate so a planner split cannot gain a
+        // frame in the 25→30 resample.
+        p.input_images = vec![false, true];
+        let mut still = Vec::new();
+        input_args(&mut still, &p, true);
+        assert_eq!(
+            still,
+            vec![
+                "-copyts",
+                "-i",
+                "/a.mp4",
+                "-loop",
+                "1",
+                "-framerate",
+                "30/1",
+                "-i",
+                "/b.mp4"
+            ]
+        );
     }
 
     #[test]
