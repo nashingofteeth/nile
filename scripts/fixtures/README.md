@@ -90,6 +90,17 @@ Regenerate by running `scripts/clip-speaker-media.py` with explicit
 new `turns_sha256` into the case. A different stride/fps or changed diarization
 reports the harness run as unverified (exit 2 unless `--allow-skip`).
 
+## Real-media harnesses are opt-in
+
+`scripts/course-parity.py`, `scripts/course-real-media.py`,
+`scripts/clip-parity.py` and `scripts/clip-speaker-media.py` read real
+material. They are never part of `scripts/check.sh` or CI; CI downloads only
+ffmpeg, never shoot media or a clipgen checkout. Run them by hand with the
+environment each harness documents (`CLIPGEN`, `CLIPGEN_ANALYSIS`,
+`COURSE_MEDIA`, `CLIP_MEDIA`, `CLIP_FACE_MODEL`/`CLIP_PYTHON`, …); a missing
+input exits 2 unless `--allow-skip` is passed. The checked-in JSON here is the
+versioned expectation, not the media itself.
+
 ## Validate
 
 ```sh
