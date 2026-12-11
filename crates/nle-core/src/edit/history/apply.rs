@@ -175,12 +175,16 @@ fn batch_tracks(batch: &Batch) -> Vec<usize> {
 
 /// Which track a single-track batch touches.
 fn batch_track(batch: &Batch, project: &Project) -> Result<usize, EditError> {
-    match batch.ops.first() {
+    let track = match batch.ops.first() {
         Some(EditOp::Insert { track, .. })
         | Some(EditOp::Remove { track, .. })
-        | Some(EditOp::Replace { track, .. }) => Ok(*track),
-        None => video_track_index(project),
+        | Some(EditOp::Replace { track, .. }) => *track,
+        None => return video_track_index(project),
+    };
+    if track >= project.timeline.tracks.len() {
+        return Err(EditError::TrackNotFound(track));
     }
+    Ok(track)
 }
 
 /// Verify the live project still matches one side of `change` and substitute
