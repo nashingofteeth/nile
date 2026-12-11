@@ -180,12 +180,23 @@ pub fn save_default_project(cwd: &Path, project: Option<&Path>) -> std::io::Resu
 }
 
 /// Pre-state-directory sidecar locations, used for a one-time copy.
-pub(crate) fn legacy_history_path(project_path: &Path) -> PathBuf {
-    project_path.with_extension("history.json")
+/// The pre-state-directory adjacent history sidecar, resolved beside the
+/// real project file so symlink spellings share it.
+pub fn legacy_history_path(project_path: &Path) -> PathBuf {
+    legacy_adjacent(project_path, "history.json")
 }
 
 pub(crate) fn legacy_clipboard_path(project_path: &Path) -> PathBuf {
-    project_path.with_extension("clipboard.json")
+    legacy_adjacent(project_path, "clipboard.json")
+}
+
+/// The pre-state-directory adjacent sidecar beside the **real** file, so a
+/// symlink alias finds the same legacy source as its target.
+fn legacy_adjacent(project_path: &Path, extension: &str) -> PathBuf {
+    let real = std::fs::canonicalize(project_path).ok();
+    real.as_deref()
+        .unwrap_or(project_path)
+        .with_extension(extension)
 }
 /// The old `.nile/<stem>/history.json` layout. It predates the keyed
 /// `project-<file name>` directory and is not read silently: an old undo
@@ -331,5 +342,18 @@ mod tests {
         std::fs::create_dir_all(dir.path().join(STATE_DIR)).unwrap();
         std::fs::write(config_path(dir.path()), "{not json").unwrap();
         assert!(load_default_project(dir.path()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_project_file_shares_the_adjacent_history_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let real_dir = dir.path().join("real");
+        std::fs::create_dir_all(&real_dir).unwrap();
+        let real = real_dir.join("nile.json");
+        std::fs::write(&real, "{}").unwrap();
+        let alias = dir.path().join("alias.json");
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        assert_eq!(legacy_history_path(&alias), legacy_history_path(&real));
     }
 }
