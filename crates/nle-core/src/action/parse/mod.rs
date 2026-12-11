@@ -53,6 +53,7 @@ pub enum ParseError {
 pub const BOOL_FLAGS: &[&str] = &[
     "append",
     "black",
+    "cache",
     "copy",
     "diarize",
     "dry-run",
@@ -66,6 +67,7 @@ pub const BOOL_FLAGS: &[&str] = &[
     "no-gaps",
     "no-hold-size",
     "range",
+    "refresh",
     "ripple",
     "stdio",
     "timeline",

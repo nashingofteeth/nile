@@ -324,12 +324,15 @@ fn main() -> Result<()> {
         Cmd::Frames {
             asset,
             file,
+            clip,
             start,
             duration,
             fps,
             width,
             height,
             out,
+            cache,
+            refresh,
             manifest,
         } => {
             return cmd::frames::cmd_frames(
@@ -337,12 +340,15 @@ fn main() -> Result<()> {
                 cmd::frames::FramesArgs {
                     asset: *asset,
                     file: file.as_deref(),
+                    clip: *clip,
                     start: start.as_deref(),
                     duration: duration.as_deref(),
                     fps: fps.as_deref(),
                     width: *width,
                     height: *height,
-                    out,
+                    out: out.as_deref(),
+                    cache: *cache,
+                    refresh: *refresh,
                     manifest: manifest.as_deref(),
                 },
             );

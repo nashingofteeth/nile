@@ -430,11 +430,18 @@ pub(crate) enum Cmd {
     /// Write numbered PPM stills plus a JSON manifest for one source window
     Frames {
         /// Asset id (from `nile media ls`)
-        #[arg(long, required_unless_present = "file", conflicts_with = "file")]
+        #[arg(
+            long,
+            required_unless_present_any = ["file", "clip"],
+            conflicts_with_all = ["file", "clip"]
+        )]
         asset: Option<u32>,
         /// Sample a file directly (a rendered clip, not a pooled asset)
-        #[arg(long, value_name = "FILE", required_unless_present = "asset")]
+        #[arg(long, value_name = "FILE", required_unless_present_any = ["asset", "clip"])]
         file: Option<PathBuf>,
+        /// Sample one clip's source span and key each still by clip/source frame
+        #[arg(long, value_name = "ID", conflicts_with_all = ["asset", "file"])]
+        clip: Option<u32>,
         /// Source start (seconds or timecode; default 0)
         #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
         start: Option<String>,
@@ -451,8 +458,14 @@ pub(crate) enum Cmd {
         #[arg(long)]
         height: Option<u32>,
         /// Existing-or-new output directory for the frames and manifest
-        #[arg(long, value_name = "DIR")]
-        out: PathBuf,
+        #[arg(long, value_name = "DIR", required_unless_present = "cache")]
+        out: Option<PathBuf>,
+        /// Write into the project's visual cache instead of --out
+        #[arg(long, requires = "clip", conflicts_with = "out")]
+        cache: bool,
+        /// Discard the cached entry and rewrite every still
+        #[arg(long, requires = "cache")]
+        refresh: bool,
         /// Write the manifest here instead of DIR/manifest.json
         #[arg(long, value_name = "FILE")]
         manifest: Option<PathBuf>,

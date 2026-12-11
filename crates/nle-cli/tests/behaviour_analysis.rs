@@ -542,7 +542,7 @@ fn frames_writes_ppm_stills_and_a_manifest_and_reuses_the_cache() {
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(&manifest_path).expect("manifest"))
             .expect("manifest json");
-    assert_eq!(manifest["version"], 1);
+    assert_eq!(manifest["version"], 2);
     assert_eq!(manifest["format"], "ppm");
     assert_eq!(manifest["grid"]["start"], "0/1");
     assert_eq!(manifest["grid"]["duration"], "1/1");
@@ -578,6 +578,11 @@ fn frames_writes_ppm_stills_and_a_manifest_and_reuses_the_cache() {
             "exact source times"
         );
         assert_eq!(frame["file"], format!("frame_{index:04}.ppm"));
+        assert_eq!(
+            frame["source_frame"],
+            (index * 6) as u64,
+            "0.2 s steps on a 30 fps source"
+        );
         assert_eq!(frame["bytes"], 11 + 8 * 6 * 3, "header + RGB24");
         let ppm = fs::read(out.join(frame["file"].as_str().expect("file"))).expect("a still");
         assert_eq!(&ppm[..11], b"P6\n8 6\n255\n", "a P6 header");
@@ -655,4 +660,86 @@ fn frames_writes_ppm_stills_and_a_manifest_and_reuses_the_cache() {
     assert!(text.contains("1000"), "{text}");
     assert!(text.contains("--duration"), "{text}");
     assert!(!refused_out.exists(), "a refused run writes nothing");
+}
+
+// The agent-facing visual cache: a clip window keyed by clip id and source
+// frame, under the project cache, with the manifest as the refresh authority.
+#[test]
+fn frames_clip_cache_keys_by_clip_and_source_frame_and_prunes_stale() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2 (asset 1), green 2–4 (asset 2), blue 4–6
+    let manifest_path = s
+        .ok(&[
+            "frames", "--clip", "2", "--fps", "2", "--width", "8", "--height", "6", "--cache",
+        ])
+        .trim()
+        .to_string();
+    let manifest_path = std::path::PathBuf::from(manifest_path);
+    let cache = s.cache_dir().join("visual").join("seq-1-clip-2");
+    assert_eq!(
+        manifest_path,
+        cache.join("manifest.json"),
+        "the cache path is stable"
+    );
+
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).expect("manifest"))
+            .expect("manifest json");
+    assert_eq!(manifest["version"], 2);
+    assert_eq!(manifest["clip"]["sequence"], 1);
+    assert_eq!(manifest["clip"]["id"], 2);
+    assert_eq!(manifest["clip"]["asset"], 2);
+    assert_eq!(manifest["clip"]["source_in"], "0/1");
+    assert_eq!(manifest["clip"]["source_out"], "2/1");
+    assert_eq!(manifest["clip"]["timeline_start"], "2/1");
+    assert_eq!(manifest["clip"]["timeline_end"], "4/1");
+    assert_eq!(manifest["clip"]["speed"], "1/1");
+
+    let frames = manifest["frames"].as_array().expect("frames");
+    assert_eq!(frames.len(), 4, "2 s at 2 fps");
+    for (index, frame) in frames.iter().enumerate() {
+        assert_eq!(frame["source_frame"], (index * 15) as u64, "30 fps source");
+        assert_eq!(
+            frame["timeline_frame"],
+            (60 + index * 15) as u64,
+            "clip starts at 2 s on a 30 fps grid"
+        );
+        assert_eq!(
+            frame["timeline_time"],
+            ["2/1", "5/2", "3/1", "7/2"][index],
+            "0.5 s source steps at 1×"
+        );
+        assert!(cache.join(frame["file"].as_str().expect("file")).is_file());
+    }
+
+    // Re-running at a lower rate is the refresh: the manifest shrinks and the
+    // old fourth still is pruned, not left as a stale cache entry.
+    s.ok(&[
+        "frames", "--clip", "2", "--fps", "1", "--width", "8", "--height", "6", "--cache",
+    ]);
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).expect("manifest"))
+            .expect("manifest json");
+    assert_eq!(manifest["frames"].as_array().expect("frames").len(), 2);
+    assert!(cache.join("frame_0000.ppm").is_file());
+    assert!(!cache.join("frame_0003.ppm").exists(), "stale still pruned");
+
+    // --refresh discards and rewrites the entry.
+    s.ok(&[
+        "frames",
+        "--clip",
+        "2",
+        "--fps",
+        "1",
+        "--width",
+        "8",
+        "--height",
+        "6",
+        "--cache",
+        "--refresh",
+    ]);
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).expect("manifest"))
+            .expect("manifest json");
+    assert_eq!(manifest["frames"].as_array().expect("frames").len(), 2);
 }

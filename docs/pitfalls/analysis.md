@@ -474,7 +474,10 @@ window is identical on both paths.
 `nile frames --asset N --start T --duration D --fps R --width W --height H
 --out DIR [--manifest FILE]` writes numbered stills plus a JSON manifest. It is
 the evidence path for an expert's own contact sheet, not an export or analysis
-state.
+state. `--clip ID` samples that clip's whole source span instead and
+`--cache` writes it under `.nile/<project-id>/cache/visual/seq-N-clip-N/`
+(`--refresh` discards and rewrites that entry); the manifest is authoritative,
+so a re-run prunes stills it no longer lists.
 
 - **Cache-backed.** The stills are the same packed RGB24 the analyzers get:
   `SampleCache::frames_entry` under `cache/analysis` is the only decoder
@@ -483,16 +486,20 @@ state.
   absolute and created); no evidence files are written under `.nile/` (the disposable sample cache is). All frames are
   written by hand as **PPM P6** (`P6\nW H\n255\n` + tightly packed RGB24), so
   no image dependency is added.
-- **The manifest is authoritative.** `{"version":1,"format":"ppm","source":
-  {source,source_arg,source_size,source_mtime_secs,source_mtime_nanos},
-  "sample":{version,key,params},"grid":{start,duration,fps,width,height},
-  "frames":[{index,time,file,bytes}]}`. `frames[i].time` is the exact rational
-  source time of sample frame `i`, `index` is its position, and `file` names
-  the still; `grid` records the request's own clock and the sampled geometry,
-  `sample` the cache key it came from, and `source` the recorded signature
-  (offline stills stay explainable). The default manifest is
-  `DIR/manifest.json`; `--manifest` may point elsewhere (its parent is
-  created).
+- **The manifest is authoritative.** `{"version":2,"format":"ppm","clip":
+  {sequence,id,asset,source_in,source_out,timeline_start,timeline_end,speed},
+  "source":{source,source_arg,source_size,source_mtime_secs,
+  source_mtime_nanos},"sample":{version,key,params},
+  "grid":{start,duration,fps,width,height},
+  "frames":[{index,time,source_frame,timeline_time,timeline_frame,file,
+  bytes}]}`. `frames[i].time` is the exact rational source time of sample frame
+  `i`, `index` is its position, and `file` names the still; `source_frame` is
+  the source's own frame index, and `timeline_time`/`timeline_frame` map it
+  through the clip (absent without `--clip`). `grid` records the request's own
+  clock and the sampled geometry, `sample` the cache key it came from, and
+  `source` the recorded signature (offline stills stay explainable). The
+  default manifest is `DIR/manifest.json`; `--manifest` may point elsewhere
+  (its parent is created).
 - **Caps refuse before sampling.** `MAX_EVIDENCE_FRAMES` (1 000) and
   `MAX_EVIDENCE_BYTES` (256 MiB, the sampler ceiling; ~43 stills at 1080p) are checked from the
   requested grid before the cache or ffmpeg is touched, naming the count and
@@ -632,3 +639,6 @@ Landed with external products and frame evidence:
   pins the count, P6 header/size, exact times, geometry, source signature and
   sample key, proves an offline cache hit produces the same manifest without
   a new entry, and refuses an over-cap run before creating the output dir.
+  `frames_clip_cache_keys_by_clip_and_source_frame_and_prunes_stale` pins the
+  `--clip --cache` path, source/timeline frames, a lower-rate refresh and the
+  stale-still prune.
