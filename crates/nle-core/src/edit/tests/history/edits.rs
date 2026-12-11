@@ -74,6 +74,16 @@ fn clamp_notes_are_collected_for_preview() {
 }
 
 #[test]
+fn a_no_op_track_edit_records_nothing() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let before = h.depth();
+    h.edit_tracks(&mut p, 0, |_| Ok("nothing changed".into()))
+        .expect("no-op edit");
+    assert_eq!(h.depth(), before, "a no-op closure is not an undo step");
+}
+
+#[test]
 fn a_clamp_repair_on_another_track_is_recorded() {
     let mut p = fixture();
     let asset = p.media[0].id;

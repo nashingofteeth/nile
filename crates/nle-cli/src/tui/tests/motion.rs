@@ -284,6 +284,7 @@ fn an_extend_seek_keeps_the_playhead_in_view() {
         hi: Some(9.0),
         mat: None,
         preview_off: -1.0,
+        preview_speed: 1.0,
     });
     let fake = FakeMpv::new();
     for _ in 0..6 {
@@ -322,6 +323,7 @@ fn the_extend_notch_is_hidden_when_the_playhead_is_offscreen() {
         hi: Some(9.0),
         mat: None,
         preview_off: -1.0,
+        preview_speed: 1.0,
     });
     app.timeline_view.zoom = 8.0; // span ≈ 0.875 s
     app.timeline_view.start = 5.0; // window [5, 5.875), playhead at 3 s

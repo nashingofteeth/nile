@@ -1,6 +1,6 @@
 use super::cache::is_entry_name;
 use super::graph::slice_tracks;
-use super::key::{proxy_hash, span_hash};
+use super::key::{proxy_hash, span_hash, still_hash};
 use super::render::proxy_canvas;
 use super::*;
 use nle_core::timeline::{
@@ -529,13 +529,13 @@ fn proxy_hash_tracks_the_segment() {
     );
 }
 
-/// The export bakes the sequence's audio post into the render, so the key
-/// must move when each setting changes — otherwise the monitor plays a
-/// programme shaped by the old settings.
+/// The proxy clears the sequence's audio post before hashing: the post is
+/// baked by the one continuous master, so changing it must not invalidate a
+/// picture/plain-audio proxy.
 #[test]
-fn proxy_hash_includes_audio_post_settings() {
+fn proxy_hash_ignores_the_sequence_audio_post() {
     let seg = clip();
-    let plain = proxy_hash(&Project::new(), &seg, 320, 240);
+    let plain = proxy_hash(&without_post(&Project::new()), &seg, 320, 240);
     let audio = |normalize: bool, fade_in: Seconds, fade_out: Seconds| {
         let mut p = Project::new();
         p.audio = nle_core::AudioSettings {
@@ -543,29 +543,28 @@ fn proxy_hash_includes_audio_post_settings() {
             fade_in,
             fade_out,
         };
-        proxy_hash(&p, &seg, 320, 240)
+        proxy_hash(&without_post(&p), &seg, 320, 240)
     };
-    assert_ne!(
+    assert_eq!(
         audio(true, Seconds::from_integer(0), Seconds::from_integer(0)),
         plain,
-        "normalize is part of the key"
+        "normalize is cleared before hashing"
     );
-    assert_ne!(
+    assert_eq!(
         audio(false, Seconds::new(1, 2), Seconds::from_integer(0)),
         plain,
-        "fade-in is part of the key"
+        "fade-in is cleared before hashing"
     );
-    assert_ne!(
+    assert_eq!(
         audio(false, Seconds::from_integer(0), Seconds::new(1, 4)),
         plain,
-        "fade-out is part of the key"
+        "fade-out is cleared before hashing"
     );
 }
 
-/// A composite span is rendered by the export too, so its key carries the
-/// same audio-post settings as a segment's.
+/// A composite span is hashed after the same post clear as a segment.
 #[test]
-fn span_hash_includes_audio_post_settings() {
+fn span_hash_ignores_the_sequence_audio_post() {
     let secs = Seconds::from_integer;
     let mut p = Project::new();
     p.fps = Some(secs(30));
@@ -578,20 +577,24 @@ fn span_hash_includes_audio_post_settings() {
         .expect("asset");
     p.timeline.tracks[0].segments = vec![Segment::Clip(Clip::new(1, a, secs(0), secs(2)))];
     let tracks = slice_tracks(&p, secs(0), secs(2));
-    let span = |p: &Project| span_hash(p, &tracks, 320, 240);
+    let span = |p: &Project| span_hash(&without_post(p), &tracks, 320, 240);
     let plain = span(&p);
 
     let mut normalize = p.clone();
     normalize.audio.normalize = true;
-    assert_ne!(span(&normalize), plain, "normalize is part of the key");
+    assert_eq!(
+        span(&normalize),
+        plain,
+        "normalize is cleared before hashing"
+    );
 
     let mut fade_in = p.clone();
     fade_in.audio.fade_in = Seconds::new(1, 2);
-    assert_ne!(span(&fade_in), plain, "fade-in is part of the key");
+    assert_eq!(span(&fade_in), plain, "fade-in is cleared before hashing");
 
     let mut fade_out = p.clone();
     fade_out.audio.fade_out = Seconds::new(1, 4);
-    assert_ne!(span(&fade_out), plain, "fade-out is part of the key");
+    assert_eq!(span(&fade_out), plain, "fade-out is cleared before hashing");
 
     let mut fit = p.clone();
     fit.fit = nle_core::Fit::Contain;
@@ -603,6 +606,32 @@ fn span_hash_includes_audio_post_settings() {
         span(&tracks_only),
         plain,
         "the sound source is part of the span key"
+    );
+}
+
+/// A still is hashed without the post too: `still_quiet` nullsinks the audio
+/// and strips normalize/fades, so a post change cannot alter the PNG.
+#[test]
+fn still_hash_ignores_the_sequence_audio_post() {
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(nle_core::VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_size(320, 240))
+        .expect("asset");
+    p.timeline.tracks[0].segments = vec![Segment::Clip(Clip::new(1, a, secs(0), secs(2)))];
+    let plain = still_hash(&p, secs(0), secs(1), 320, 240);
+    let mut post = p.clone();
+    post.audio.normalize = true;
+    post.audio.fade_in = Seconds::new(1, 2);
+    assert_eq!(
+        still_hash(&post, secs(0), secs(1), 320, 240),
+        plain,
+        "a still ignores the sequence audio post"
     );
 }
 

@@ -324,12 +324,9 @@ impl Handler for ServeHandler {
     }
 
     fn take_events(&mut self) -> Vec<Event> {
-        // The queue's worker emits progress between calls; merge those into
-        // this call's reply. An error reply drops them (the Server contract),
-        // but `job.list` re-reads the durable state, so nothing is lost.
-        let mut events = std::mem::take(&mut self.events);
-        events.extend(self.jobs.take_events());
-        events
+        // Request-path events for this call's reply (project/playhead/
+        // sequence changes); worker events travel only through the bus.
+        std::mem::take(&mut self.events)
     }
 }
 

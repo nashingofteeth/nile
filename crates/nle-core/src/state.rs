@@ -14,9 +14,10 @@
 //! that does not exist yet (`init`) keeps the literal typed path until it
 //! does.
 //!
-//! Old `.nile/<stem>/` directories are not read or migrated. The only
-//! possible alias is a stale directory whose old stem already equals the new
-//! `project-<file name>` key; it is treated as ordinary state, not merged.
+//! Old `.nile/<stem>/` history is refused, not silently read: an old undo
+//! stack must not look like an empty one, and `nile project migrate` backs it
+//! up before removing it. A stale directory whose old stem already equals the
+//! new `project-<file name>` key is ordinary state, not merged.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
@@ -185,6 +186,23 @@ pub(crate) fn legacy_history_path(project_path: &Path) -> PathBuf {
 
 pub(crate) fn legacy_clipboard_path(project_path: &Path) -> PathBuf {
     project_path.with_extension("clipboard.json")
+}
+/// The old `.nile/<stem>/history.json` layout. It predates the keyed
+/// `project-<file name>` directory and is not read silently: an old undo
+/// stack must be refused (and `nile project migrate` backs it up) rather than
+/// mistaken for an empty one.
+pub fn legacy_stem_history_path(project_path: &Path) -> PathBuf {
+    let real = std::fs::canonicalize(project_path).ok();
+    let project_path = real.as_deref().unwrap_or(project_path);
+    let parent = project_path.parent().filter(|p| !p.as_os_str().is_empty());
+    let stem = project_path
+        .file_stem()
+        .unwrap_or_else(|| OsStr::new("project"));
+    let base = match parent {
+        Some(parent) => parent.join(STATE_DIR),
+        None => PathBuf::from(STATE_DIR),
+    };
+    base.join(stem).join("history.json")
 }
 
 #[cfg(test)]

@@ -521,6 +521,7 @@ fn extend_overlays_the_timeline() {
         hi: plan.hi,
         mat: plan.mat,
         preview_off: 2.0,
+        preview_speed: 1.0,
     });
 
     let mut term = Terminal::new(TestBackend::new(60, 4)).unwrap();

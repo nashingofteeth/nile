@@ -380,9 +380,9 @@ slither transitions, and hiss errors. It blinks when idle and swims while
 playing; pausing returns it to idle, and muting closes its eyes.
 
 While the monitor rebuilds, the status row shows a spinner and
-`proxies 2/5 · 43%`. Only a window around the playhead is warmed (6 s behind,
-30 s ahead), and the window containing the playhead is cut into 1 s chunks, so
-the first picture lands before the rest of the sequence renders. Playback
+`proxies 2/5 · 43%`. Only a window around the playhead is warmed (2 s behind,
+9 s ahead), and the window containing the playhead is cut into chunks of at
+most 6 s, so the first picture lands before the rest of the sequence renders. Playback
 extends that window when it reaches the edge; seeking uses the cached windows
 immediately.
 
@@ -893,6 +893,7 @@ video/
             ├── wave/          # cached audio peaks for the waveform
             ├── keyframes/     # cached video keyframe timestamps
             ├── thumbs/        # cached pool thumbnails (RGB)
+            ├── still/         # cached preview stills
             ├── filmstrip/     # cached timeline filmstrip sprites (RGB)
             ├── transcribe/    # cached transcription sidecars
             ├── export/
@@ -911,8 +912,8 @@ the state directory on first load; old `nle.json` projects still open with
 marks are saved in `view.json` and restored on the next session. The old global
 `~/.cache/nile` is no longer used, and `nile cache prune` only touches the current project’s cache — proxy
 renders, preview audio masters, waveform peaks, keyframe lists, asset
-thumbnails, timeline filmstrips, completed export chunks, transcription
-sidecars, and packed analysis samples plus abandoned
+thumbnails, preview stills, timeline filmstrips, completed export chunks,
+transcription sidecars, and packed analysis samples plus abandoned
 analysis staging directories (never `analysis/products/`).
 
 The TUI watches the project, history, and register; a shell edit or seek is

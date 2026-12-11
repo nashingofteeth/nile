@@ -615,3 +615,62 @@ fn overwrite_paste_ending_inside_a_blend_keeps_the_tail() {
     );
     assert!(matches!(&track.segments[3], Segment::Clip(c) if c.id == 2));
 }
+
+// The same half-open boundary as a range: a paste whose end is exactly the
+// blend's start covers zero of the blend. `index_at` returns the next segment
+// at a boundary, so this used to rebuild the whole transition as a gap.
+#[test]
+fn overwrite_paste_ending_at_a_blend_start_keeps_the_blend() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset,
+            asset_in: Seconds::from_integer(2),
+            asset_out: Seconds::from_integer(4),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+    ];
+    let mut h = History::default();
+    let blend = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, blend, 0).unwrap();
+    let before = p.timeline.end();
+
+    // 0.5 s at 0.5 covers [0.5, 1.0): exactly the blend's [1, 2) start.
+    let half = Segment::Clip(Clip {
+        id: 0,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::new(1, 2),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let batch = paste(&p, &half, 0.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let track = p.timeline.video_track().unwrap();
+    assert_eq!(p.timeline.end(), before, "the track length holds");
+    assert!(
+        matches!(&track.segments[2], Segment::Transition(_)),
+        "the blend at the boundary survives: {:?}",
+        track.segments
+    );
+    assert!(matches!(&track.segments[3], Segment::Clip(c) if c.id == 2));
+}

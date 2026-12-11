@@ -183,6 +183,11 @@ pub fn compile_audio_only(
     project: &Project,
     gain_db: Option<f64>,
 ) -> Result<ExportPlan, CompileError> {
+    // The picture is black when every video track is muted; the audio master
+    // must not carry those tracks' sound either.
+    if project.timeline.video_tracks().all(|t| t.muted) {
+        return Err(CompileError::AllMuted);
+    }
     let video_count = project.timeline.video_tracks().count();
     let audio_count = project.timeline.audio_tracks().count();
     let has_transition = project.timeline.tracks.iter().any(|t| {

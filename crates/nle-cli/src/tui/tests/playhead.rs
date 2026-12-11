@@ -805,6 +805,12 @@ fn non_reanchoring_actions_leave_the_playhead_put() {
             },
             kind: AnnotationKind::Marker { text: None },
         }),
+        ("annotation add at", |_| Action::AnnotationAddAt {
+            track: 0,
+            at: 1.0,
+            to: None,
+            kind: AnnotationKind::Marker { text: None },
+        }),
         ("annotation add sequence", |_| {
             Action::AnnotationAddSequence {
                 at: 1.0,

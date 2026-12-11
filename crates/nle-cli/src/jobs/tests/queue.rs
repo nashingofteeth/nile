@@ -312,10 +312,6 @@ fn prune_removes_terminal_jobs_but_never_running_or_queued() {
         "an unrelated dir is kept"
     );
     assert!(
-        queue.take_events().is_empty(),
-        "a pruned job's queued events are dropped"
-    );
-    assert!(
         queue
             .prune(0, None)
             .expect("nothing left")

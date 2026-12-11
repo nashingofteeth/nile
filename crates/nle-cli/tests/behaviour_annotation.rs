@@ -796,3 +796,18 @@ fn a_marker_can_be_retitled_and_undone() {
     let listing = s.ok(&["annotation", "ls"]);
     assert!(listing.contains("Intro"), "{listing}");
 }
+
+// A middle removal leaves pool ids [1, 3, 4]. Addressing asset 4 must use
+// its id, not `media[4]` (out of bounds) or a renumbered slot.
+#[test]
+fn an_asset_id_hole_is_resolved_by_id_not_index() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4", "blue.mp4", "seven.mp4"]);
+    s.ok(&["media", "rm", "2"]);
+    s.ok(&["annotation", "add", "hi", "--asset", "4", "--time", "1"]);
+    let listing = s.ok(&["annotation", "ls"]);
+    assert!(listing.contains("asset #4 @ 1 s"), "{listing}");
+    let err = s.err(&["media", "rm", "4"]);
+    assert!(err.contains("asset #4 is used"), "{err}");
+}

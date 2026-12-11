@@ -71,8 +71,8 @@ pub enum Atom {
 }
 
 /// One undoable user action. A timeline edit carries the affected track's
-/// before/after topology (verified by segment id/frame counts); a pool edit
-/// carries the media list before/after. The enum keeps undo/redo exhaustive:
+/// exact before/after segment snapshots; a pool edit carries the media list
+/// before/after. The enum keeps undo/redo exhaustive:
 /// a new change kind is a compile error until it is handled.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -149,8 +149,9 @@ impl Change {
     }
 }
 
-/// A timeline edit: the affected track's segments before and after, in
-/// frames. Undo substitutes `before` for `after`; redo does the reverse.
+/// A timeline edit: the affected track's exact segment snapshots before and
+/// after (source times, speed and effects included). Undo substitutes
+/// `before` for `after`; redo does the reverse.
 /// `start_frame` is reserved (whole-track snapshots start at 0) for future
 /// region-scoped entries. `playhead` is the timeline frame the edit was made
 /// from, restored on undo/redo.

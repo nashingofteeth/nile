@@ -34,8 +34,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
     the export scales it, so the framing would jump at the seam), or a video
     clip whose embedded sound the sequence silences (`audio_source = tracks`,
     the silenced-embedded-audio rule in `proxy::needs_proxy`); hashed by
-    the segment + geometry + fps + fit + `audio_source` + the sequence's audio
-    post + the assets it reads;
+    the segment + geometry + fps + fit + `audio_source` + the assets it reads;
   - a *span* where another track is audible (`proxy::composite_proxy`): every
     unmuted track's slice of it, hashed the same way over the slices. A slice
     advances a keyed crop's origin but never rewrites or truncates its keys;
@@ -51,9 +50,10 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
 - **Proxies are capped to a 1280-px long edge** (`proxy_canvas`,
   `proxy/render.rs`): the monitor is a small window and upscales the file
   anyway, so a 3840×2160 sequence renders 1280×720 (and a 4:3 1440×1080 one
-  1280×960) with the same factor on both axes and even pixels. The hash still
-  covers the sequence canvas; the cap is derived from it. Exports and checks
-  never read a proxy.
+  1280×960) with the same factor on both axes and even pixels. The hash
+  covers the capped size, not the sequence canvas: 1920×1080 and 2560×1440
+  both cap to 1280×720 and share an entry. Exports and checks never read a
+  proxy.
 - **Hardware first, CPU fallback.** The render tries
   `nle_ffmpeg::hardware_encoder()` and retries once on `Encoder::Cpu` at the
   same size/settings when *any* hardware attempt fails (no GPU/device node in

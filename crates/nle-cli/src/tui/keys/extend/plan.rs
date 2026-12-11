@@ -54,6 +54,14 @@ pub(crate) fn plan_for_armed(
                 .clip_index(id)
                 .ok_or_else(|| "clip vanished".to_string())?;
             let dur_opt = asset.duration().map(|d| secs(&d));
+            // A blend on the armed side moves with the edge, so it consumes
+            // one blend-duration of the source room the plan was about to
+            // offer. Only a clip side does (a black fade has no handle).
+            let blend = if blend_edge_source(track, idx, edge, head).is_some() {
+                adjacent_blend_dur(track, idx, head).map_or(0.0, |d| secs(&d))
+            } else {
+                0.0
+            };
             // Unknown asset duration: no extension room, trim/delete only,
             // and no material strip to show.
             let (lo, hi, mat) = if head {
@@ -63,10 +71,11 @@ pub(crate) fn plan_for_armed(
                 // grows, followers shift right), so its lower bound goes
                 // negative by the head room. Anywhere further right is
                 // capped at 0 — nothing exists left of the origin.
+                let head_room = (ain - blend).max(0.0);
                 let lo = if s <= 0.0 {
                     -timeline(ain)
                 } else {
-                    (s - timeline(ain)).max(0.0)
+                    (s - timeline(head_room)).max(0.0)
                 };
                 (
                     lo,
@@ -74,10 +83,12 @@ pub(crate) fn plan_for_armed(
                     dur_opt.map(|d| (s - timeline(ain), s + timeline(d - ain))),
                 )
             } else {
-                // Tail material reaches forward to the asset end.
+                // Tail material reaches forward to the asset end, less the
+                // blend side that has to shift with the edge.
+                let room = dur_opt.map(|d| (d - aout - blend).max(0.0));
                 (
                     s,
-                    Some(dur_opt.map(|d| e + timeline(d - aout)).unwrap_or(e)),
+                    Some(room.map(|r| e + timeline(r)).unwrap_or(e)),
                     dur_opt.map(|d| (e - timeline(aout), e + timeline(d - aout))),
                 )
             };
@@ -103,6 +114,7 @@ pub(crate) fn plan_for_armed(
                         src_start: Seconds::from_integer(0),
                         length: Seconds::new((length * 1e6).round() as i64, 1_000_000),
                         origin: edge - timeline(src_at_edge),
+                        speed,
                     }
                 }
                 None => ExtendPreviewSpec::Clip {
@@ -110,6 +122,7 @@ pub(crate) fn plan_for_armed(
                     src_start: Seconds::new((ain * 1e6).round() as i64, 1_000_000),
                     length: Seconds::new(((aout - ain) * 1e6).round() as i64, 1_000_000),
                     origin: s,
+                    speed,
                 },
             };
             Ok(ExtendPlan {

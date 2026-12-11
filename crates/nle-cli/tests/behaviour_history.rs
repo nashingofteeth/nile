@@ -7,6 +7,7 @@ mod common;
 
 use common::*;
 use serde_json::Value;
+use std::path::Path;
 
 #[test]
 fn an_untouched_sequence_has_no_history() {
@@ -103,6 +104,37 @@ fn history_read_does_not_migrate_a_legacy_sidecar() {
         "a read must not migrate (create) the current sidecar"
     );
     assert!(legacy.exists(), "the legacy sidecar is left where it was");
+}
+
+// The middle `.nile/<stem>/history.json` layout shipped before the keyed
+// state dir. It must not look like "no history": a read refuses it, and
+// migrate backs it up/resets it (the v26 project path already runs that).
+#[test]
+fn an_old_stem_history_is_refused_then_migrated() {
+    let s = Sandbox::new();
+    s.base();
+    let old = s.path().join(".nile").join("p").join("history.json");
+    std::fs::create_dir_all(old.parent().expect("old stem dir")).expect("old stem dir");
+    std::fs::write(&old, r#"{"version":28,"stacks":{}}"#).expect("write old history");
+
+    let error = s.err(&["history"]);
+    assert!(
+        error.contains("old .nile/<stem>/ layout") && error.contains("nile project migrate"),
+        "an old-layout sidecar is refused with the fix:\n{error}"
+    );
+
+    let out = s.ok(&["project", "migrate"]);
+    assert!(out.contains("already v26"), "{out}");
+    assert!(!old.exists(), "migrate removed the old-layout sidecar");
+    assert!(
+        Path::new(&format!("{}.v28.bak", old.display())).exists(),
+        "the old-layout sidecar was backed up"
+    );
+    assert_eq!(
+        s.ok(&["history"]),
+        "no history for sequence #1\n",
+        "history reads empty after the reset"
+    );
 }
 
 #[test]

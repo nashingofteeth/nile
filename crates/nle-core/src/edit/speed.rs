@@ -107,19 +107,10 @@ pub fn set_speed_on(
     if let Some(a) = adjacent.iter().find(|a| a.outgoing) {
         after.asset_out = source_time(a.outer, speed, -a.dur);
     }
-    // A key stays on its source frame: timeline position is source/speed, so
-    // the retime maps t -> t * new_duration / old_duration. Both durations
-    // cross the checked divide (a hand-edited speed can overflow it), and a
-    // failure is the same typed refusal as the bounds above.
-    let after_dur = after
-        .checked_duration()
-        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    let before_dur = c
-        .checked_duration()
-        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    let ratio =
-        checked_div(&after_dur, &before_dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    after.scale_crop_keys(ratio);
+    // A key stays on its source frame. The duration ratio is not enough when
+    // a neighbouring transition moved the clip's head (`asset_in`), so map
+    // each key's old source time through the new source boundary.
+    after.retime_crop_keys(c.asset_in, c.speed);
 
     // A slow-down lengthens the track: keep it inside the timeline limit
     // (the validate backstop would call it "corrupt", which it isn't).

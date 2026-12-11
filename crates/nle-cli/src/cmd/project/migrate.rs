@@ -53,6 +53,9 @@ fn migrate(project_path: &Path) -> Result<()> {
     value["version"] = json!(PROJECT_VERSION);
     let project: Project = serde_json::from_value(value.clone())
         .context("v25 project body does not match the model")?;
+    // Resolve/validate before walking anchors: `annotation_span` and the
+    // clamp use the clip source boundary, which divides by `speed`.
+    project.validate().context("v25 project body is invalid")?;
     let mut converted = Vec::new();
     for annotation in &project.annotations {
         if matches!(annotation.kind, AnnotationKind::Marker { .. })
@@ -84,6 +87,12 @@ fn migrate(project_path: &Path) -> Result<()> {
     // left as a v26 file the loader will reject.
     let mut migrated: Project =
         serde_json::from_value(value).context("migrated project body does not match the model")?;
+    // This body came from a file that was never through `load`, so validate
+    // before `clamp_project_all` selects its sequences: a bad `active` (or an
+    // empty list) must refuse, not panic inside the clamp.
+    migrated
+        .validate()
+        .context("migrated project body is invalid")?;
     let notes = nle_core::edit::clamp_project_all(&mut migrated);
     let backup = backup(project_path, "v25")?;
     migrated
@@ -98,22 +107,33 @@ fn migrate(project_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Back up and remove a pre-v29 history sidecar. A current sidecar is left
+/// Back up and remove a pre-v29 history sidecar, in the current keyed
+/// directory and in the old `.nile/<stem>/` layout. A current sidecar is left
 /// alone; a missing one is not an error.
 fn reset_history(project_path: &Path) -> Result<()> {
-    let path = Histories::sidecar_path(project_path);
-    let Ok(text) = std::fs::read_to_string(&path) else {
+    reset_history_at(&Histories::sidecar_path(project_path), false)?;
+    // The old layout is refused by the loader, so back it up and remove it
+    // even when its version looks current.
+    reset_history_at(
+        &nle_core::state::legacy_stem_history_path(project_path),
+        true,
+    )?;
+    Ok(())
+}
+
+fn reset_history_at(path: &Path, force: bool) -> Result<()> {
+    let Ok(text) = std::fs::read_to_string(path) else {
         return Ok(());
     };
     let version = serde_json::from_str::<Value>(&text)
         .ok()
         .and_then(|value| value.get("version").and_then(Value::as_u64))
         .unwrap_or(0);
-    if version >= u64::from(HISTORY_VERSION) {
+    if !force && version >= u64::from(HISTORY_VERSION) {
         return Ok(());
     }
-    let backup = backup(&path, &format!("v{version}"))?;
-    std::fs::remove_file(&path)
+    let backup = backup(path, &format!("v{version}"))?;
+    std::fs::remove_file(path)
         .with_context(|| format!("remove incompatible history {}", path.display()))?;
     say!(
         "history v{version} is incompatible with v{HISTORY_VERSION}; backed up to {} and reset",
@@ -255,6 +275,25 @@ mod tests {
 
         let err = cmd_project(&path, &ProjectCmd::Migrate).unwrap_err();
         assert!(format!("{err:#}").contains("asset #99"), "{err:#}");
+        assert_eq!(
+            version(&path),
+            25,
+            "a refused migration leaves v25 in place"
+        );
+    }
+
+    #[test]
+    fn migrate_refuses_a_zero_speed_body() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = v25_fixture(dir.path());
+        let mut value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["speed"] =
+            json!("0/1");
+        rewrite(&path, &value);
+
+        let err = cmd_project(&path, &ProjectCmd::Migrate).unwrap_err();
+        assert!(format!("{err:#}").contains("non-positive speed"), "{err:#}");
         assert_eq!(
             version(&path),
             25,
