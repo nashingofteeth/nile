@@ -550,3 +550,33 @@ fn a_scoped_build_keeps_needs_proxy_for_a_far_effect() {
     assert!(build.needs_proxy, "the far effect needs a proxy");
     assert_eq!(readies, vec![(secs(0), secs(1))], "the raw focus is ready");
 }
+
+// A raw unit's offset is in timeline seconds; the EDL wants a source start.
+// The raw gate only admits 1× clips today, but the mapping must not assume it.
+#[test]
+fn a_raw_unit_maps_its_offset_through_the_clip_rate() {
+    let mut p = video_project();
+    let mut seg = clip(1, 1, secs(1), secs(5));
+    let TimelineSegment::Clip(c) = &mut seg else {
+        unreachable!()
+    };
+    c.speed = secs(2); // timeline 2 s, source 1..5
+    p.timeline.video_track_mut().unwrap().segments = vec![seg];
+
+    let window = Window {
+        start: secs(0),
+        end: secs(1),
+        kind: WindowKind::Segment(&p.timeline.video_track().unwrap().segments[0], secs(1)),
+    };
+    let ready = raw_unit(window)
+        .ready_segment(&p)
+        .expect("the raw unit resolves");
+    let Segment::Clip { start, .. } = ready else {
+        panic!("a clip stays a clip");
+    };
+    assert_eq!(
+        start,
+        secs(3),
+        "1 s of timeline at 2× is 2 s of source past asset_in 1"
+    );
+}

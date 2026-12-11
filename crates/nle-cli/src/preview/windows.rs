@@ -74,7 +74,7 @@ impl Unit<'_> {
     }
 
     /// The unit's EDL entry when it needs no render (or once rendered).
-    fn ready_segment(&self, project: &Project) -> Result<Segment, PreviewError> {
+    pub(super) fn ready_segment(&self, project: &Project) -> Result<Segment, PreviewError> {
         match &self.kind {
             UnitKind::Gap => Ok(Segment::Gap {
                 length: self.length(),
@@ -92,7 +92,10 @@ impl Unit<'_> {
                     .ok_or(PreviewError::MissingAsset(c.asset))?;
                 Ok(Segment::Clip {
                     path: asset.path.clone(),
-                    start: c.asset_in + *offset,
+                    // Cross through the clip's rate, never raw fields: a raw
+                    // unit is only chosen for a 1× clean clip, but the
+                    // mapping must stay correct if that gate widens.
+                    start: c.source_at(*offset),
                     length: self.length(),
                 })
             }
