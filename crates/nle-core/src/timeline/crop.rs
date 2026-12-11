@@ -1,6 +1,7 @@
 //! Keyed-crop planning: the authored pass plan the exporter renders and the CV
 //! checks sample, plus the clip methods that move its origin, cut and retime it.
 
+use super::model::{offset_of_source, source_time};
 use super::{Clip, CropKey, Ease, Effect};
 use crate::time::{
     Seconds, checked_add, checked_div, checked_mul, checked_sub, frame_of,
@@ -669,9 +670,27 @@ impl Clip {
         right
     }
 
-    /// Scale key offsets and the origin after a retime. `ratio` is new
-    /// duration / old duration, so material that was at timeline `t` stays at
-    /// the same source frame.
+    /// Move key offsets and the origin after a retime, keeping each on the
+    /// same **source frame**. `old_in`/`old_speed` describe the clip before
+    /// the retime; `self` already carries the new rate and (when a blend
+    /// shifted the head) the new `asset_in`. A plain duration ratio is wrong
+    /// once `asset_in` moves.
+    pub fn retime_crop_keys(&mut self, old_in: Seconds, old_speed: Seconds) {
+        for effect in &mut self.effects {
+            if let Effect::Crop { keys, origin, .. } = effect {
+                for key in keys.iter_mut() {
+                    let source = source_time(old_in, old_speed, key.at);
+                    key.at = offset_of_source(self.asset_in, self.speed, source);
+                }
+                let source = source_time(old_in, old_speed, *origin);
+                *origin = offset_of_source(self.asset_in, self.speed, source);
+            }
+        }
+    }
+
+    /// Scale key offsets and the origin by a duration ratio. Only correct
+    /// when the visible head stays on the same source (`Document`'s retime
+    /// uses [`Clip::retime_crop_keys`] when a blend moves it).
     pub fn scale_crop_keys(&mut self, ratio: Seconds) {
         if ratio <= Seconds::from_integer(0) {
             return;

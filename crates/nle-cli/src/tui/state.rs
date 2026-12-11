@@ -98,7 +98,8 @@ pub(crate) struct VisualState {
 /// Extend-mode session state. All bounds are timeline seconds; `hi` is
 /// `None` for unbounded ranges (gap extension past the end). `mat` is
 /// the asset-material span for display (clip-armed only — gaps have no
-/// material). `preview_off` translates seeks: `mpv = playhead - off`.
+/// material). `preview_off`/`preview_speed` translate the monitor clock:
+/// `mpv = (playhead - off) * speed`, `playhead = off + mpv / speed`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtendState {
     /// The track the armed boundary lives on.
@@ -109,7 +110,10 @@ pub(crate) struct ExtendState {
     pub lo: f64,
     pub hi: Option<f64>,
     pub mat: Option<(f64, f64)>,
+    /// Timeline position of the preview's source zero.
     pub preview_off: f64,
+    /// Source seconds per timeline second (the clip's rate); 1 for black.
+    pub preview_speed: f64,
 }
 
 /// Media-pool panel state: the selected row, the preview clock (asset

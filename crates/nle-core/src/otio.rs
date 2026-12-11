@@ -21,7 +21,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::time::{Seconds, checked_add, checked_div, checked_mul};
+use crate::time::{Seconds, checked_add, checked_div};
+use crate::timeline::checked_source_time;
 use crate::timeline::{Clip, Gap, Segment, Timeline, Track, TrackKind};
 
 /// Why an OTIO document could not be parsed.
@@ -320,8 +321,9 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
         .filter(|speed| *speed > Seconds::from_integer(0))
         .ok_or_else(bad)?;
     let end = checked_add(&start, &dur).ok_or_else(bad)?;
-    let asset_in = checked_mul(&start, &speed).ok_or_else(bad)?;
-    let asset_out = checked_mul(&end, &speed).ok_or_else(bad)?;
+    let zero = Seconds::from_integer(0);
+    let asset_in = checked_source_time(zero, speed, start).ok_or_else(bad)?;
+    let asset_out = checked_source_time(zero, speed, end).ok_or_else(bad)?;
 
     Ok(OtioClip {
         path: url_to_path(&url),

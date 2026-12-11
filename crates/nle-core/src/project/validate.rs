@@ -46,19 +46,6 @@ impl Project {
             }
             self.validate_group(group)?;
         }
-        for (i, annotation) in self.annotations.iter().enumerate() {
-            id_has_room("annotation", annotation.id)?;
-            if self.annotations[..i]
-                .iter()
-                .any(|other| other.id == annotation.id)
-            {
-                return Err(ProjectError::Annotation(
-                    annotation.id,
-                    "duplicated id".to_string(),
-                ));
-            }
-            self.validate_annotation(annotation)?;
-        }
         for sequence in &self.sequences {
             if let SequenceOrigin::Derived { from, .. } = sequence.origin
                 && self.sequence(from).is_none()
@@ -133,6 +120,56 @@ impl Project {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+        // Annotations resolve through clips, so validate the timelines first:
+        // a zero-speed clip must be a typed error, not a panic in clip_position.
+        for (i, annotation) in self.annotations.iter().enumerate() {
+            id_has_room("annotation", annotation.id)?;
+            if self.annotations[..i]
+                .iter()
+                .any(|other| other.id == annotation.id)
+            {
+                return Err(ProjectError::Annotation(
+                    annotation.id,
+                    "duplicated id".to_string(),
+                ));
+            }
+            self.validate_annotation(annotation)?;
+        }
+        Ok(())
+    }
+
+    /// Refuse a clip whose source span falls outside its pooled asset. Not
+    /// part of [`Project::validate`] (history may hold a pre-edit span that a
+    /// later clamp repairs), but every load and raw save runs it: `Document`
+    /// clamps before saving, so only a hand-edited or malformed file hits this.
+    pub(crate) fn check_source_bounds(&self) -> Result<(), ProjectError> {
+        for sequence in &self.sequences {
+            for track in &sequence.timeline.tracks {
+                for segment in &track.segments {
+                    let Segment::Clip(clip) = segment else {
+                        continue;
+                    };
+                    let asset = self.pooled(clip.asset)?;
+                    let negative = clip.asset_in < Seconds::from_integer(0);
+                    let past_eof = asset.duration().is_some_and(|end| clip.asset_out > end);
+                    if negative || past_eof {
+                        return Err(ProjectError::Asset(
+                            clip.asset,
+                            format!(
+                                "clip #{} reads {}–{} s, outside the asset's {}",
+                                clip.id,
+                                format_seconds(&clip.asset_in),
+                                format_seconds(&clip.asset_out),
+                                asset
+                                    .duration()
+                                    .map(|d| format!("{} s", format_seconds(&d)))
+                                    .unwrap_or_else(|| "unknown length".to_string())
+                            ),
+                        ));
                     }
                 }
             }

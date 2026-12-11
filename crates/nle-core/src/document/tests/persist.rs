@@ -59,6 +59,24 @@ fn save_clamps_a_playhead_past_the_end() {
 }
 
 #[test]
+fn save_clamps_a_rate_less_playhead_before_the_end() {
+    // An audio-only save has no frame grid; the cursor must still stay inside
+    // `[0, end)`, not land on the exclusive end.
+    let mut doc = document();
+    doc.project.fps = None;
+    doc.project.playhead = Seconds::from_integer(99);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(loaded.playhead, loaded.last_frame());
+    assert!(
+        loaded.playhead < loaded.timeline.end(),
+        "a rate-less cursor never sits on `end`"
+    );
+}
+
+#[test]
 fn save_clamps_sequences_that_are_not_active() {
     let mut doc = document();
     let second = second_sequence(&mut doc);

@@ -507,6 +507,100 @@ fn stdio_partial_frame_cannot_wedge() {
     );
 }
 
+// The socket transport's partial-frame deadline is wired by
+// `set_read_timeout(FRAME_POLL)` + `FrameDeadline`; a peer that sends bytes
+// with no newline must lose its connection, not wedge it forever. The server
+// must still accept a fresh client afterwards.
+#[cfg(unix)]
+#[test]
+fn socket_partial_frame_cannot_wedge() {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::time::{Duration, Instant};
+
+    struct KillOnDrop(std::process::Child);
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let server = KillOnDrop(common::spawn_socket_server(&sandbox, &[]));
+    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+
+    let mut stream = UnixStream::connect(&socket).expect("connect");
+    stream
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1")
+        .expect("write a partial frame");
+    stream.flush().expect("flush");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .expect("read timeout");
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut buf = [0u8; 64];
+    let closed = loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break true,
+            Ok(_) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(_) => break true,
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    assert!(closed, "a partial frame must close its connection");
+
+    let mut second = UnixStream::connect(&socket).expect("second connection");
+    second
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"hello\",\"params\":null}\n")
+        .expect("write hello");
+    second.flush().expect("flush");
+    second
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("read timeout");
+    let mut reply = Vec::new();
+    let mut chunk = [0u8; 256];
+    loop {
+        match second.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                reply.extend_from_slice(&chunk[..n]);
+                if reply.contains(&b'\n') {
+                    break;
+                }
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                break;
+            }
+            Err(_) => break,
+        }
+    }
+    let text = String::from_utf8_lossy(&reply);
+    assert!(
+        text.contains("\"result\""),
+        "the server still answers hello: {text}"
+    );
+
+    drop(server);
+    let _ = std::fs::remove_file(&socket);
+    let _ = std::fs::remove_file(nle_core::state::session_lock_path(&sandbox.file(P)));
+}
+
 #[test]
 fn playhead_set_moves_the_shared_cursor() {
     let sandbox = Sandbox::new();

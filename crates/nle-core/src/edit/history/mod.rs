@@ -40,7 +40,7 @@ use change::{check_annotation_sequence, scoped_annotations};
 /// track, group, annotation and audio setters are the ways in: each
 /// snapshots the affected state before mutating and stores the before/after
 /// pair as a `Change`. Undo and redo verify the live state against the
-/// recorded side (segment id/frame for tracks, exact pool equality for
+/// recorded side (exact segment snapshots for tracks, exact pool equality for
 /// assets) and substitute the other.
 #[derive(Debug, Default, Clone)]
 pub struct History {
@@ -117,13 +117,19 @@ impl History {
             project.replace_annotations(sequence, before_annotations);
             return Err(e.into());
         }
+        let after = project.timeline.tracks.clone();
+        if after == before && annotations_after == before_annotations {
+            // A closure that changed nothing must not consume an undo step or
+            // clear the redo stack.
+            return Ok(desc);
+        }
         self.warnings.extend(dropped);
         self.push_change(
             project,
             Change::Tracks(TracksChange {
                 sequence,
                 before,
-                after: project.timeline.tracks.clone(),
+                after,
                 annotations_before: before_annotations,
                 annotations_after,
                 desc: desc.clone(),

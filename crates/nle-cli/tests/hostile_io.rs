@@ -740,3 +740,26 @@ fn a_dump_ignores_the_monitor_pane_flag_without_rex() {
         merged(&out)
     );
 }
+
+// `edit --dump` is the path users paste from; it must render an audio-only
+// timeline (no video track) rather than assume the one-track base fixture.
+#[cfg(all(unix, feature = "tui"))]
+#[test]
+fn a_dump_renders_an_audio_only_timeline() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["track", "add", "audio"]);
+    s.ok(&["add", "red.mp4", "--track", "2", "--in", "0", "--out", "2"]);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(s.path())
+        .args(["--project", P, "edit", "--dump"])
+        .output()
+        .expect("spawn nile");
+    let text = merged(&out);
+    assert!(
+        out.status.success(),
+        "an audio-only dump must render: {text}"
+    );
+    assert!(text.contains("timeline"), "{text}");
+    assert!(!text.contains("panicked"), "{text}");
+}

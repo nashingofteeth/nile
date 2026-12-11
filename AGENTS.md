@@ -149,7 +149,7 @@ user to say so.
 - **Gaps and the pool.** `Mode::Pool(PoolState)` keeps "pool open" and its
   selection together; tracks are 1-based (0 refused); a shorter track pads
   with a trailing gap. `view.json` keys source marks by asset id;
-  `remember_pool` restores the selected asset, preview clock and timeline.
+  `remember_pool` saves the asset, clock and timeline; `open_pool` restores.
 - **One quantizer per axis.** Draw from the same function the playhead/cut
   indicator uses (`Viewport::col` with the active viewport; `marker_col` is
   its unzoomed fit wrapper), or drawn edges drift from real cuts.
@@ -191,7 +191,7 @@ user to say so.
   (`nle-core/src/action/mod.rs`) run by `run_action`; keys, `:cmd`, the CLI and
   serve use it, and `:cmd` *is* the CLI grammar (`--at`/`--track`/`--clip` default
   to playhead/active track/clip-under, except `:effect --at`, which keyframes a
-  static effect). A new action = variant + one `action_table!` row (`slot => pattern => sample`) + both parity tests; the
+  static effect). A new action = variant + one `action_table!` row (`slot => pattern => sample`, the wire sample) + matching `SPECS`/`Cmd` entries + both parity tests; the
   macro derives `slot`, `SLOTS` and `sample_actions()`. Session state is not
   an action; the catalog is the wire DTO, so no parallel action request type.
 - **CLI, TUI, and serve share one session.** Load/edit/save go through
@@ -219,9 +219,9 @@ user to say so.
   changes retarget `enter` but keep the preview (`select_active_track`).
 - **Import is yazi-first but optional.** `a` runs `yazi --chooser-file`,
   else `:import`; never shell out — it quotes paths and probes on a worker.
-- **The timeline panel sizes to show every track** (`panel_heights`): one row per
-  track, two filmstrip rows per video track when on, waveform rows, marker row and
-  borders; keys/message drop first on a short terminal. Keep hints ≲76 cols.
+- **The timeline panel sizes to show every track** (`panel_heights_with_info`;
+  `panel_heights` is the test wrapper): one row per track, two filmstrip rows
+  per video track when on, waveform rows, marker and borders; keys/message drop first; hints ≲76 cols.
 
 ## Playhead
 

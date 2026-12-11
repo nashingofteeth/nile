@@ -12,8 +12,10 @@ A multi-action batch is the exception: there is no single edge to follow, so
 The playhead is stored in the project (`Project.playhead`), snapped to the
 frame grid and clamped into the timeline. The TUI opens there, adopts the
 file's value on reload, and writes it back through one writer
-(`persist_playhead`): after every edit, from `:seek`, and ~1 s after the
-transport stops moving (plus on quit). It is session state — no history
+(the flush writer, `persist_playhead`): after every edit, from `:seek`, and
+~1 s after the transport stops moving (plus on quit). A sequence switch also
+flushes the leaving sequence's cursor (`select_sequence`), so each keeps its
+own. It is session state — no history
 entry, and edits still take an explicit `--at`.
 
 - The TUI checks `project_changed()` before a project/history write and
@@ -83,7 +85,7 @@ after (`PoolState.resume`, restored by `pool_resume`, for the pool). The per-act
 one row cannot carry have their own guards:
 `tui_undo_restores_the_pre_edit_position_through_run_action` and
 `redo_restores_the_clamped_pre_edit_position` (the undo/redo restore),
-`tail_extend_commit_lands_on_the_new_end` (the committed edge),
+`extend_commit_undo_returns_to_entry` (the committed edge),
 `non_reanchoring_actions_leave_the_playhead_put` (`reanchors`, one row per
 non-media action except `track rm`) and `a_track_removal_leaves_the_playhead_put`
 (the re-index case), the direct classification `non_media_actions_do_not_reanchor`

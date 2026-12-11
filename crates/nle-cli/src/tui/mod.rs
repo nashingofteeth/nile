@@ -600,7 +600,7 @@ impl App {
                 // already Normal, but the asynchronous EDL reload has not
                 // landed yet and mpv is still reporting the pooled file.
                 let t = match &self.mode {
-                    Mode::Extend(st) => t + st.preview_off,
+                    Mode::Extend(st) => st.preview_off + t / st.preview_speed,
                     // Until `poll_stream` has loaded the URL, mpv is still
                     // reporting the cached EDL's absolute clock: adding the
                     // stream offset there would double it.

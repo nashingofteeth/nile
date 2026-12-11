@@ -87,6 +87,31 @@ fn odd_projects() {
     s.write("old.json", r#"{"version": 3}"#);
     s.insist("show an old-version project", "old.json", &["show"]);
     s.insist("show a missing project", "nope.json", &["show"]);
+
+    // A clip past the asset's end is not a "valid" loaded project: it must
+    // refuse rather than let a later save clamp it and bump the revision.
+    s.hostile_base();
+    let mut past: serde_json::Value = serde_json::from_str(&s.read(P)).expect("the hostile base");
+    let segments = past["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array_mut()
+        .expect("segments");
+    let clip = segments
+        .iter_mut()
+        .find_map(|segment| segment.get_mut("Clip"))
+        .expect("a clip in the hostile base");
+    clip["asset_out"] = json!("99/1");
+    s.write(
+        "past.json",
+        &serde_json::to_string_pretty(&past).expect("json"),
+    );
+    for argv in [&["show"][..], &["seek", "1"][..]] {
+        let out = s.run_on("past.json", argv);
+        let text = merged(&out);
+        assert_eq!(out.status.code(), Some(1), "{argv:?}: {text}");
+        assert!(text.contains("outside the asset"), "{argv:?}: {text}");
+        assert!(!text.contains("panicked"), "{argv:?}: {text}");
+    }
+
     s.assert_loads("odd projects", "");
 }
 
@@ -357,6 +382,37 @@ fn hostile_sequence_shapes() {
             let text = s.insist(label, P, argv);
             assert!(text.contains(expected), "[{label}] {argv:?}: {text}");
         }
+    }
+}
+
+// `nile project migrate` deserializes a v25 body without `load`'s validate
+// gate, then clamps every sequence. A bad `active` must refuse there, not
+// panic in `select_sequence(...).expect`.
+#[test]
+fn migrate_refuses_an_invalid_active_without_panicking() {
+    let s = Sandbox::new();
+    type Case = (&'static str, fn(&mut serde_json::Value), &'static str);
+    let cases: &[Case] = &[
+        (
+            "active id is missing",
+            |project| project["active"] = json!(99),
+            "not found",
+        ),
+        (
+            "empty sequence list",
+            |project| project["sequences"] = json!([]),
+            "no sequences",
+        ),
+    ];
+    for &(label, mutate, expected) in cases {
+        s.hostile_base();
+        let mut project: serde_json::Value =
+            serde_json::from_str(&s.read(P)).expect("the base project");
+        project["version"] = json!(25);
+        mutate(&mut project);
+        s.write(P, &serde_json::to_string_pretty(&project).expect("json"));
+        let text = s.insist(label, P, &["project", "migrate"]);
+        assert!(text.contains(expected), "[{label}] {text}");
     }
 }
 

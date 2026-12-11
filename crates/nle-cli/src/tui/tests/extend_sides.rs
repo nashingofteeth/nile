@@ -370,6 +370,44 @@ fn armed_on_side_reads_a_blends_far_edge() {
     );
 }
 
+// The plan must not advertise a target the commit's `ensure_blend_fits`
+// refuses: moving a blend side consumes one blend-duration of source.
+#[test]
+fn plan_bounds_beside_a_blend_leave_room_for_the_shifted_side() {
+    let p = blend_pair(); // C1 src 0..2 · blend 2..3 · C2 src 1..3, 10 s asset
+    let tail = plan_for_armed(&p, Armed::Clip { id: 1, head: false }, 3.0, 0).unwrap();
+    assert_eq!(tail.hi, Some(9.0), "10 - aout 2 - blend 1");
+
+    let mut app = App::new(p.clone(), temp_project_path("blend-plan"));
+    app.loaded = true;
+    let armed = Armed::Clip { id: 1, head: false };
+    app.playhead = 9.0;
+    let kind = plan_commit(&app.project, &armed, 3.0, app.playhead, 0).unwrap();
+    assert!(
+        run_commit_action(&app, &armed, kind, true).is_ok(),
+        "the advertised tail bound commits"
+    );
+    app.playhead = 9.0 + 1.0 / 30.0;
+    let kind = plan_commit(&app.project, &armed, 3.0, app.playhead, 0).unwrap();
+    assert!(
+        run_commit_action(&app, &armed, kind, true).is_err(),
+        "one frame past the bound refuses"
+    );
+
+    let head = plan_for_armed(&p, Armed::Clip { id: 2, head: true }, 2.0, 0).unwrap();
+    assert_eq!(
+        head.lo, 3.0,
+        "the blend needs the only 1 s before C2's in-point"
+    );
+    let armed = Armed::Clip { id: 2, head: true };
+    app.playhead = 3.0 - 1.0 / 30.0;
+    let kind = plan_commit(&app.project, &armed, 2.0, app.playhead, 0).unwrap();
+    assert!(
+        run_commit_action(&app, &armed, kind, true).is_err(),
+        "a target below the blend bound refuses"
+    );
+}
+
 // Entering from either edge of a blend arms the same real edge, and the
 // preview maps the material there: a tail at the blend's end reads
 // `a.src_out`, a head at its start `b.src_in` (it used to be one blend

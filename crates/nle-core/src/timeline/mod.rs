@@ -43,8 +43,8 @@ pub use crop::{
 };
 pub use effects::{CROP_RUNGS, CropKey, Ease, Effect, EffectGeometry};
 pub use model::{
-    Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, clip_position,
-    offset_of_source, source_time,
+    Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, checked_source_time,
+    clip_position, offset_of_source, source_time,
 };
 pub use track::{Timeline, Track, TrackKind};
 

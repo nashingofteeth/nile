@@ -551,8 +551,11 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
 /// history.
 pub(crate) fn run_cli_action(project_path: &Path, action: &Action) -> Result<()> {
     let mut session = Session::load(project_path)?;
-    // The edit is "made from" its own position, so undoing it returns
-    // there (the TUI passes the playhead instead — its session state).
+    // The edit is "made from" its own position when it names one; otherwise
+    // it is made from the stored cursor, so undoing it returns there (the TUI
+    // passes its live playhead instead — its session state). A clip/segment
+    // addressee has no time of its own, so it uses the cursor too.
+    let stored = secs_f64(&session.project().playhead);
     let from = match action {
         Action::TrimIn { at, .. }
         | Action::TrimOut { at, .. }
@@ -562,9 +565,9 @@ pub(crate) fn run_cli_action(project_path: &Path, action: &Action) -> Result<()>
         | Action::PasteRange { at, .. } => *at,
         Action::Delete { target, .. } | Action::Yank { target, .. } => match target {
             Target::At(t) => *t,
-            _ => 0.0,
+            _ => stored,
         },
-        _ => 0.0,
+        _ => stored,
     };
     let outcome = session
         .apply_action(action, from)

@@ -26,12 +26,19 @@ impl Sequence {
 }
 
 /// `dur - 1/fps`, with the exact-rational edge cases documented on
-/// [`Project::last_frame`].
+/// [`Project::last_frame`]. A rate-less timeline has a whole-second grid, so
+/// its bound is the last whole second strictly before `dur` (never `dur`).
 fn last_frame_of(timeline: &Timeline, fps: Option<Seconds>) -> Seconds {
     let end = timeline.end();
     let zero = Seconds::from_integer(0);
     let Some(fps) = fps.filter(|fps| *fps > zero) else {
-        return end;
+        let whole = end.to_integer();
+        let below = if end == Seconds::from_integer(whole) {
+            whole - 1
+        } else {
+            whole
+        };
+        return Seconds::from_integer(below.max(0));
     };
     // `end - 1/fps` = (end.num * fps.num - end.den * fps.den) /
     // (end.den * fps.num), computed in i128. `Rational64` would
@@ -480,6 +487,8 @@ impl Project {
 
     /// The last representable playhead position: a timeline of `dur` spans
     /// `[0, dur)`, so its final frame is `dur - 1/fps` (0 on an empty one).
+    /// Without a frame rate the grid is whole seconds, so the bound is the
+    /// last whole second before `dur` — never `dur` itself.
     pub fn last_frame(&self) -> Seconds {
         self.active_sequence().last_frame()
     }

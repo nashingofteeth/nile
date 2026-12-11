@@ -84,8 +84,8 @@ command timeout.
   `scripts/line-budget.sh --update` to lower or remove them.
 - `scripts/version-check.sh` cross-checks `PROJECT_VERSION`/`HISTORY_VERSION`
   with the newest entries in their comments and the fixed phrases in
-  `PLAN.md` and `docs/pitfalls/sequences.md`; a bump edits all of them in one
-  commit.
+  `PLAN.md`, `docs/pitfalls/sequences.md` and `docs/clipgen-port.md`; a bump
+  edits all of them in one commit.
 - Run `scripts/check.sh --quick` while iterating: the compiler/test half of
   CI (fmt, shellcheck, clippy, rustdoc, `cargo test`, headless tests) without
   the release build, install and demo.

@@ -510,6 +510,7 @@ fn watch_foreign_waits_for_a_mode_to_end() {
         hi: None,
         mat: None,
         preview_off: 0.0,
+        preview_speed: 1.0,
     });
     let mut p = Project::load(&path).unwrap();
     p.set_playhead(2.0);
@@ -661,6 +662,7 @@ fn sync_clamps_to_the_extend_range_while_playing() {
         hi: Some(3.0),
         mat: None,
         preview_off: 0.0,
+        preview_speed: 1.0,
     });
     app.sync(&PlaybackState {
         time_pos: Some(9.0),

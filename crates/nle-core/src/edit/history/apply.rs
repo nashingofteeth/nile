@@ -241,8 +241,8 @@ fn substitute_tracks(
     Ok(())
 }
 
-/// Verify the live track matches one side of `change` (by segment id and
-/// frame counts) and substitute the other.
+/// Verify the live track matches one side of `change` (by exact `Atom`
+/// snapshot) and substitute the other.
 fn substitute_topology(
     project: &mut Project,
     change: &TrackChange,

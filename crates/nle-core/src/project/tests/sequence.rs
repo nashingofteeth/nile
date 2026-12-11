@@ -35,6 +35,27 @@ fn last_frame_is_one_frame_before_the_end_at_a_normal_rate() {
 }
 
 #[test]
+fn a_rate_less_last_frame_is_before_the_end() {
+    // An audio-only sequence keeps `fps: None`; its cursor grid is whole
+    // seconds, so `last_frame` is the last whole second strictly before
+    // `end`, not the exclusive end every save clamps against.
+    let mut p = sample_project(); // 5 s
+    p.fps = None;
+    assert_eq!(p.last_frame(), Seconds::from_integer(4));
+    assert_eq!(p.set_playhead(99.0), 4.0);
+    assert!(p.playhead < p.timeline.end(), "never stores `end`");
+
+    p.timeline.tracks[0].segments = vec![Segment::Gap(Gap {
+        duration: Seconds::new(5, 2),
+    })];
+    assert_eq!(
+        p.last_frame(),
+        Seconds::from_integer(2),
+        "2.5 s floors to 2"
+    );
+}
+
+#[test]
 fn last_frame_falls_back_to_the_end_when_the_inset_is_unrepresentable() {
     let mut p = sample_project(); // 5 s, non-empty
     let end = p.timeline.end();

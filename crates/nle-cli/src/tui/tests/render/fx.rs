@@ -107,3 +107,39 @@ fn crop_form_keeps_its_fields_and_hints_at_80x18() {
         );
     }
 }
+
+// The info floor must count wrapped hint rows, and it must outrank the
+// timeline's four-row minimum: 70x20 wraps the crop hint, 80x15 has only 15
+// rows for one track + the form.
+#[test]
+fn crop_form_keeps_its_hints_on_narrow_and_short_terminals() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    for (width, height, tracks) in [(70u16, 20u16, 3usize), (80, 15, 1)] {
+        let fake = FakeMpv::new();
+        let mut p = asset_project();
+        while p.timeline.tracks.len() < tracks {
+            p.timeline.add_track(nle_core::timeline::TrackKind::Video);
+        }
+        let mut app = App::new(p, temp_project_path(&format!("fx-crop-{width}x{height}")));
+        app.loaded = true;
+        app.playhead = 1.0;
+        handle_key(&mut app, &fake, key('x'));
+        handle_key(&mut app, &fake, key('c'));
+        let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+        term.draw(|f| render(f, &app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let text: String = (0..height)
+            .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            text.contains("height"),
+            "{width}x{height}: the fourth field is clipped:\n{text}"
+        );
+        assert!(
+            text.contains("ctrl-u clears"),
+            "{width}x{height}: the last hint is clipped:\n{text}"
+        );
+    }
+}

@@ -43,6 +43,7 @@ impl Project {
         }
         let project: Project = serde_json::from_str(&text)?;
         project.validate()?;
+        project.check_source_bounds()?;
         Ok(project)
     }
 
@@ -57,6 +58,7 @@ impl Project {
     /// fallback keeps `init`'s not-yet-created path lexical.
     pub fn save(&self, path: &Path) -> Result<(), ProjectError> {
         self.validate()?;
+        self.check_source_bounds()?;
         let real = std::fs::canonicalize(path).ok();
         let path = real.as_deref().unwrap_or(path);
         let mut json = serde_json::to_string_pretty(self)?;

@@ -1,6 +1,7 @@
 use super::super::keys::extend::{
-    ExtendPreviewSpec, Side, armed_on_side, clamp_extend, commit_extend, extend_step_index,
-    plan_extend, plan_for_armed, run_commit_action, snap_extend_target,
+    ExtendPreviewSpec, Side, apply_extend_plan, armed_on_side, clamp_extend, commit_extend,
+    extend_state, extend_step_index, plan_extend, plan_for_armed, run_commit_action, seek_to_mode,
+    snap_extend_target,
 };
 use super::super::keys::handle_key;
 use super::super::motion::on_boundary;
@@ -133,6 +134,71 @@ fn plan_extend_clip_bounds() {
     }
 }
 
+// The monitor clock is source seconds; at 2× the load/seek/sync conversion
+// must multiply by the rate, or the preview sits half a clip off.
+#[test]
+fn a_2x_extend_preview_uses_source_seconds() {
+    let fake = FakeMpv::new();
+    let mut p = asset_project(); // C1 [0..3) src 1..4
+    let TimelineSegment::Clip(c) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("C1 is a clip");
+    };
+    c.speed = Seconds::from_integer(2); // timeline 0..1.5
+    let mut app = App::new(p, temp_project_path("extend-2x-preview"));
+    app.loaded = true;
+    app.playhead = 1.5;
+
+    let plan = plan_for_armed(&app.project, Armed::Clip { id: 1, head: false }, 1.5, 0).unwrap();
+    apply_extend_plan(&mut app, &fake, plan, false);
+    assert!(matches!(app.mode, Mode::Extend(_)), "{}", app.message);
+    let calls = fake.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| matches!(call, Call::Load(_, Some(start)) if (*start - 4.0).abs() < 1e-9)),
+        "the tail edge is source 4.0 at 2×: {calls:?}"
+    );
+
+    let st = extend_state(&app).expect("extend mode");
+    seek_to_mode(&mut app, &fake, &st, 1.0);
+    let calls = fake.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| matches!(call, Call::SeekAbs(target) if (*target - 3.004).abs() < 1e-9)),
+        "seek maps through the rate: {calls:?}"
+    );
+}
+
+// The plan maps source room through the clip's rate; the 1× fixtures hid a
+// missing division (and the promised 2× regression test never existed).
+#[test]
+fn plan_extend_clip_bounds_scale_with_speed() {
+    let mut p = asset_project(); // C1 [0..3) src 1..4 at 1×
+    let TimelineSegment::Clip(c) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("C1 is a clip");
+    };
+    c.speed = Seconds::from_integer(2); // timeline 0..1.5
+    let tail = plan_for_armed(&p, Armed::Clip { id: 1, head: false }, 1.5, 0).unwrap();
+    assert_eq!(
+        (tail.lo, tail.hi),
+        (0.0, Some(4.5)),
+        "tail room is (10 - 4) / 2"
+    );
+    let head = plan_for_armed(&p, Armed::Clip { id: 1, head: true }, 0.0, 0).unwrap();
+    assert_eq!(
+        (head.lo, head.hi),
+        (-0.5, Some(1.5)),
+        "head room is ain / 2"
+    );
+    match head.preview {
+        ExtendPreviewSpec::Clip { origin, .. } => {
+            assert_eq!(origin, -0.5, "preview origin is edge - source / 2");
+        }
+        _ => panic!("expected clip preview"),
+    }
+}
+
 // A timeline-start segment can extend left of time 0 by prepending its
 // head material; the timeline grows at the front.
 #[test]
@@ -184,6 +250,7 @@ fn extend_head_below_zero_renders() {
         hi: plan.hi,
         mat: plan.mat,
         preview_off: -1.0, // edge 0 at source 1
+        preview_speed: 1.0,
     });
     let mut term = Terminal::new(TestBackend::new(60, 4)).unwrap();
     term.draw(|f| {
@@ -263,6 +330,7 @@ fn gap_head_below_zero_renders() {
         hi: plan.hi,
         mat: plan.mat,
         preview_off: 0.0,
+        preview_speed: 1.0,
     });
     let mut term = Terminal::new(TestBackend::new(60, 4)).unwrap();
     term.draw(|f| {
@@ -321,6 +389,7 @@ fn clamp_extend_holds_both_modes() {
         hi: Some(9.0),
         mat: None,
         preview_off: 7.0,
+        preview_speed: 1.0,
     };
     assert_eq!(clamp_extend(&st, 5.0), 7.0);
     assert_eq!(clamp_extend(&st, 8.0), 8.0);
@@ -347,6 +416,7 @@ fn extend_head_nav_clamps_at_segment_end() {
         hi: Some(3.0),
         mat: None,
         preview_off: -1.0,
+        preview_speed: 1.0,
     };
     assert_eq!(
         snap_extend_target(Some(&fps), &st, 99.0),
@@ -442,6 +512,7 @@ fn extend_to_material_end_lands_on_grid() {
         hi: plan.hi,
         mat: plan.mat,
         preview_off: edge - 3.5,
+        preview_speed: 1.0,
     };
     // Navigating past the end clamps to the material bound and snaps
     // to the frame grid, staying within the reachable range.
@@ -590,6 +661,7 @@ fn extend_commit_undo_returns_to_entry() {
         hi: Some(9.0),
         mat: None,
         preview_off: -1.0,
+        preview_speed: 1.0,
     });
     // Commit through the production path (`commit_extend` → `run_action` →
     // `playhead::land`), then undo through the TUI key: the recorded undo

@@ -28,7 +28,6 @@ pub(super) struct ActiveJob {
 #[derive(Default)]
 pub(super) struct QueueState {
     pub(super) active: Option<ActiveJob>,
-    pub(super) events: Vec<Event>,
 }
 
 /// What one retention pass did: the ids deleted (oldest first) and the ones
@@ -203,7 +202,7 @@ impl JobQueue {
     /// queued/running job is not removable: cancel it first, so the worker
     /// cannot write into a directory that vanished underneath it.
     pub(crate) fn remove(&self, id: u64) -> Result<JobRecord, QueueError> {
-        let mut state = self.lock();
+        let state = self.lock();
         if let Some(active) = &state.active
             && active.id == id
         {
@@ -228,10 +227,7 @@ impl JobQueue {
         }
         self.store.remove(id)?;
         // A terminal event for a record that no longer exists would confuse a
-        // poller; drop only this id's queued notifications. Request-path
-        // events live here; worker events are buffered in the bus until a
-        // connection registers, so clear both.
-        state.events.retain(|event| event_job_id(event) != Some(id));
+        // poller; drop only this id's buffered notifications.
         self.bus.discard_buffered_job(id);
         Ok(job)
     }
@@ -249,7 +245,9 @@ impl JobQueue {
         keep: u64,
         older_than_days: Option<u64>,
     ) -> Result<PruneReport, QueueError> {
-        let mut state = self.lock();
+        // Hold the queue lock so `begin_next` cannot promote a queued job
+        // between the plan and the deletions.
+        let _guard = self.lock();
         let jobs = self.store.list()?;
         let keep = usize::try_from(keep).unwrap_or(usize::MAX);
         let planned = nle_core::jobs::prune_plan(&jobs, keep, older_than_days, now_secs());
@@ -258,7 +256,6 @@ impl JobQueue {
             match self.store.remove(id) {
                 Ok(()) => {
                     report.removed.push(id);
-                    state.events.retain(|event| event_job_id(event) != Some(id));
                     self.bus.discard_buffered_job(id);
                 }
                 Err(error) => report.failed.push((id, error.to_string())),
@@ -267,23 +264,8 @@ impl JobQueue {
         Ok(report)
     }
 
-    /// The connection's own request-path events (`job.cancel`, `job.remove`,
-    /// `job.prune`), returned on that connection's reply. Worker progress and
-    /// terminal events travel through [`EventBus`] instead.
-    pub(crate) fn take_events(&self) -> Vec<Event> {
-        std::mem::take(&mut self.lock().events)
-    }
-
     #[cfg(test)]
     pub(crate) fn bus(&self) -> Arc<EventBus> {
         Arc::clone(&self.bus)
-    }
-}
-
-/// The job id a notification refers to, for retention cleanup.
-fn event_job_id(event: &Event) -> Option<u64> {
-    match event {
-        Event::JobProgress { id, .. } | Event::JobChanged { id, .. } => Some(*id),
-        _ => None,
     }
 }

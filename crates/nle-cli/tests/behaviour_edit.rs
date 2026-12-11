@@ -93,6 +93,20 @@ fn delete_keeps_the_length_the_tail_is_black() {
     s.assert_dur("b.mp4", 6.0, "length preserved");
 }
 
+// Deleting the middle clip leaves ids 1 and 3 with two segments. `--clip 3`
+// must still find the surviving id, not `segments[3]` (out of bounds) or a
+// renumbered index.
+#[test]
+fn a_clip_id_hole_is_addressed_by_id() {
+    let s = Sandbox::new();
+    s.base(); // ids 1, 2, 3
+    s.ok(&["delete", "--clip", "2"]);
+    let out = s.ok(&["effect", "eq", "--clip", "3", "--saturation", "0"]);
+    assert!(out.contains("clip #3"), "{out}");
+    let show = s.ok(&["show"]);
+    assert!(show.contains("#3"), "{show}");
+}
+
 // Clip ids and segment indices are different spaces: the overlay clip is
 // id 4 on track 2 *index 0*, deep in the ids but first in its track. Acting
 // by `--clip` must find it by id — reading the number as a track, or as a
