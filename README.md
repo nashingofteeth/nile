@@ -363,6 +363,9 @@ The `:` line is the CLI grammar, flag for flag:
 :show / :seek T
 :marker [TEXT] | :marker ls  # sequence-level point marker / list them
 :marker next | :marker prev   # seek between chapters; also } / {
+:annotation …                 # the annotation family (add/rm/resolve/…)
+:note TEXT                    # quick note at the playhead
+:reload                       # adopt an external project change now
 :export -o FILE [--preset T]  :detect FILE
 #        [--parallel N] (chunked export; opt-in)
 :edl-import / :otio-import    :help / :q

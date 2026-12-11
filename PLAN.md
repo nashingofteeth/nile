@@ -13,14 +13,13 @@ it. The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
 cached EDL), static/linear audio normalization, `nile project migrate` and the
 macOS Rex monitor pane have landed. Details under “Open / deferred”.
 
-**Remaining:** eight near-term tickets carry the current work —
+**Remaining:** six near-term tickets carry the current work —
 `T-20261210-intent-assemble-cas` (batch `assemble`),
 `T-20261210-vertical-reframe` (the crop stays full-height),
 `T-20261210-external-media-probes` (`verify`/`audit` probes),
 `T-20261210-transcribe-ranges` (`--audio-group`, `--ranges`, serve/job),
-`T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/`subject`, `--crop-analysis`),
-`T-20261210-dual-apply-undo`, `T-20261210-parity-harness` and
-`T-20261210-agents-wording`. The rest of the backlog from the 2026-12-09
+`T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/`subject`, `--crop-analysis`)
+and `T-20261210-dual-apply-undo`. The rest of the backlog from the 2026-12-09
 project note is in `tickets/` too (`scripts/tickets.sh list`). Course
 `init`/`transcribe` are inputs and `--no-steps` is structural (the step pass is
 `steps-run`). The tickets hold the detail; this file only links them.
