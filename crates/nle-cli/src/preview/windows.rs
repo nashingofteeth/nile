@@ -90,11 +90,18 @@ impl Unit<'_> {
                 let asset = project
                     .asset(c.asset)
                     .ok_or(PreviewError::MissingAsset(c.asset))?;
+                // A raw unit is only chosen when `needs_proxy` is false,
+                // which keeps non-1× clips out (EDL has no rate): timeline and
+                // source seconds coincide, so `length` stays the timeline
+                // span. Cross the start through the clip anyway rather than
+                // adding raw fields.
+                debug_assert_eq!(
+                    c.speed,
+                    Seconds::from_integer(1),
+                    "a raw EDL unit is only expressible at 1×"
+                );
                 Ok(Segment::Clip {
                     path: asset.path.clone(),
-                    // Cross through the clip's rate, never raw fields: a raw
-                    // unit is only chosen for a 1× clean clip, but the
-                    // mapping must stay correct if that gate widens.
                     start: c.source_at(*offset),
                     length: self.length(),
                 })

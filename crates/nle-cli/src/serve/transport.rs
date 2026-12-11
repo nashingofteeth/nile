@@ -228,9 +228,8 @@ pub(super) fn bind_socket(project_path: &Path) -> Result<BoundSocket> {
     // created inside it afterwards). `SessionLock::acquire` would create the
     // directory anyway; chmod before bind is what closes the race without
     // touching the process umask.
-    fs::create_dir_all(&state_dir).context("create the project state directory")?;
-    fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o700))
-        .context("restrict the project state directory")?;
+    nle_core::state::create_private_dir(&state_dir)
+        .context("create the private project state directory")?;
     let lock = SessionLock::acquire(project_path, Owner::Serve)?;
     // With the lock held, an unconnectable socket is stale and safe to
     // replace; a live one belongs to an older/foreign server.

@@ -147,3 +147,22 @@ fn the_audio_master_key_includes_the_audio_source() {
         "the master changes when camera audio is silenced"
     );
 }
+
+// The master graph reads the asset's probe (does it carry audio?), so the key
+// must move when that probe changes, like the proxy key does.
+#[test]
+fn the_audio_master_key_tracks_the_asset_probe() {
+    let mut p = Project::new();
+    p.media.push(nle_core::project::Asset {
+        id: 1,
+        path: "/media/red.mp4".into(),
+        probe: probe_report("4"),
+    });
+    let before = audio_hash(&p);
+    p.media[0].probe.streams.clear();
+    assert_ne!(
+        audio_hash(&p),
+        before,
+        "a probe change invalidates the audio master"
+    );
+}

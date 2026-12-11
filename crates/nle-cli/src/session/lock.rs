@@ -238,16 +238,9 @@ impl Drop for SessionLock {
 }
 
 /// The state directory holds history, clipboard and analysis; keep it private
-/// even when a permissive umask created it (serve does the same for its
-/// socket directory).
+/// even when a permissive umask created it.
 fn private_dir(dir: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
+    nle_core::state::create_private_dir(dir)
 }
 
 /// The PID and owner of an existing lock. A partial/unreadable file is `None`

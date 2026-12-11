@@ -134,8 +134,11 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   loudness needs the programme) but seeks each input to its in-point first,
   so a long source is not read from 0.
 
-- The hash includes `RENDER_VERSION` (`proxy/mod.rs`): bump it when the *meaning*
-  of a segment's JSON changes (a filter rewrite), or stale renders are served.
+- The hash includes `RENDER_VERSION` (`proxy/mod.rs`), the segment/track JSON,
+  each used asset's path + mtime **and its stored probe** (the graph reads
+  `has_audio`, `is_image`, video size), the LUT path/mtime, geometry, fps,
+  fit, audio post and source. Bump `RENDER_VERSION` when the *meaning* of the
+  graph changes, or stale renders are served.
   The 6→7 bump is the keyed-crop frame-lattice rewrite: an origin-0 clip
   serializes identically, so the JSON hash alone would reuse an old proxy.
   The 7→8 bump made the keyed-crop pass graph honour the sequence fit; 8→9

@@ -179,7 +179,19 @@ pub fn save_default_project(cwd: &Path, project: Option<&Path>) -> std::io::Resu
     Ok(())
 }
 
-/// Pre-state-directory sidecar locations, used for a one-time copy.
+/// Create a state directory owner-only. History, clipboard and analysis are
+/// private; a permissive umask must not expose the directory even for a
+/// one-shot CLI write that never acquires a session lock.
+pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 /// The pre-state-directory adjacent history sidecar, resolved beside the
 /// real project file so symlink spellings share it.
 pub fn legacy_history_path(project_path: &Path) -> PathBuf {
