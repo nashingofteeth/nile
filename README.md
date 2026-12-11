@@ -533,7 +533,10 @@ nile frames --asset 1 --duration 2 --fps 5 --width 64 --height 36 --out stills
 nile frames --clip 2 --fps 2 --cache
 # the clip's source span into .nile/project-<file>/cache/visual/seq-1-clip-2/;
 # manifest v2 keys every still by clip, source frame and timeline frame.
+# --sequence N selects a non-active sequence (ids repeat per sequence).
 # --refresh discards that entry; a re-run prunes stills the manifest drops.
+# The entry owns manifest.json (--manifest is for --out runs); a plain --out
+# is never pruned.
 nile sheet --asset 1 --start 0 --end 4 --cams 1,2,3 --columns 3 --out sheet.jpg
 # one row per camera (at most 12) and one column per sample; rows come from
 # CAM n groups (--cams filters) or explicit --cam N=FILE rows. Feed it to the
