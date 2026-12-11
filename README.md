@@ -527,6 +527,10 @@ nile frames --asset 1 --duration 2 --fps 5 --width 64 --height 36 --out stills
 # numbered PPM (P6) stills from the shared sample cache + stills/manifest.json
 # (exact times, per-frame position, geometry, source signature); capped at 1000 frames
 # and 256 MiB (the sampler ceiling; ~43 stills at 1080p), and refused before sampling. --manifest FILE writes it elsewhere.
+nile frames --clip 2 --fps 2 --cache
+# the clip's source span into .nile/<project-id>/cache/visual/seq-1-clip-2/;
+# manifest v2 keys every still by clip, source frame and timeline frame.
+# --refresh discards that entry; a re-run prunes stills the manifest drops.
 nile sheet --asset 1 --start 0 --end 4 --cams 1,2,3 --columns 3 --out sheet.jpg
 # one row per camera (at most 12) and one column per sample; rows come from
 # CAM n groups (--cams filters) or explicit --cam N=FILE rows. Feed it to the
@@ -894,6 +898,7 @@ video/
             ├── keyframes/     # cached video keyframe timestamps
             ├── thumbs/        # cached pool thumbnails (RGB)
             ├── still/         # cached preview stills
+            ├── visual/        # clip stills + agent-facing manifest
             ├── filmstrip/     # cached timeline filmstrip sprites (RGB)
             ├── transcribe/    # cached transcription sidecars
             ├── export/

@@ -17,13 +17,14 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 use nle_core::analysis::SourceSignature;
-use nle_core::{Project, Seconds};
+use nle_core::timeline::{Segment, TrackKind, offset_of_source};
+use nle_core::{Project, Seconds, frame_of, secs_f64};
 use nle_ffmpeg::sampling::{FrameMode, FrameSpec, SampleCache, SampleMeta};
 
 use crate::{analysis, parse_fps_arg, say};
 
 /// The manifest schema. A new shape means a new number, never a migration.
-pub(crate) const EVIDENCE_VERSION: u32 = 1;
+pub(crate) const EVIDENCE_VERSION: u32 = 2;
 
 /// The most stills one run may write. Evidence is a contact-sheet input, not
 /// an export: a thousand stills is already a very long review.
@@ -43,36 +44,107 @@ pub(crate) const MAX_EVIDENCE_BYTES: u64 =
 pub(crate) struct FramesArgs<'a> {
     pub(crate) asset: Option<u32>,
     pub(crate) file: Option<&'a Path>,
+    pub(crate) clip: Option<u32>,
     pub(crate) start: Option<&'a str>,
     pub(crate) duration: Option<&'a str>,
     pub(crate) fps: Option<&'a str>,
     pub(crate) width: Option<u32>,
     pub(crate) height: Option<u32>,
-    pub(crate) out: &'a Path,
+    pub(crate) out: Option<&'a Path>,
+    pub(crate) cache: bool,
+    pub(crate) refresh: bool,
     pub(crate) manifest: Option<&'a Path>,
+}
+
+/// A clip resolved to its source span and timeline position.
+struct ClipWindow {
+    sequence: u32,
+    id: u32,
+    asset: u32,
+    asset_in: Seconds,
+    asset_out: Seconds,
+    timeline_start: Seconds,
+    timeline_end: Seconds,
+    speed: Seconds,
+}
+
+impl ClipWindow {
+    fn source_duration(&self) -> Seconds {
+        self.asset_out - self.asset_in
+    }
+}
+
+/// Find a clip by its sequence-wide id and resolve its source/timeline span.
+fn clip_window(project: &Project, id: u32) -> Result<ClipWindow> {
+    for track in &project.timeline.tracks {
+        if track.kind != TrackKind::Video {
+            continue;
+        }
+        let mut start = Seconds::from_integer(0);
+        for segment in &track.segments {
+            if let Segment::Clip(clip) = segment
+                && clip.id == id
+            {
+                return Ok(ClipWindow {
+                    sequence: project.active_id(),
+                    id,
+                    asset: clip.asset,
+                    asset_in: clip.asset_in,
+                    asset_out: clip.asset_out,
+                    timeline_start: start,
+                    timeline_end: start + clip.duration(),
+                    speed: clip.speed,
+                });
+            }
+            start += segment.duration();
+        }
+    }
+    bail!("clip #{id} is not on a video track in the active sequence")
 }
 
 /// Write one source window's stills and manifest; print the manifest path.
 pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()> {
     let project = Project::load(project_path)?;
-    let source = match (args.asset, args.file) {
-        (Some(id), None) => {
-            let media = project
-                .asset(id)
-                .with_context(|| format!("asset #{id} is not in the media pool"))?;
-            analysis::AnalysisSource::from_asset(media, project.fps)
+    let clip = args.clip.map(|id| clip_window(&project, id)).transpose()?;
+    if clip.is_some() && (args.start.is_some() || args.duration.is_some()) {
+        bail!("--clip fixes --start/--duration to the clip's source span");
+    }
+    let source = if let Some(clip) = &clip {
+        let media = project
+            .asset(clip.asset)
+            .with_context(|| format!("asset #{} is not in the media pool", clip.asset))?;
+        analysis::AnalysisSource::from_asset(media, project.fps)
+    } else {
+        match (args.asset, args.file) {
+            (Some(id), None) => {
+                let media = project
+                    .asset(id)
+                    .with_context(|| format!("asset #{id} is not in the media pool"))?;
+                analysis::AnalysisSource::from_asset(media, project.fps)
+            }
+            (None, Some(path)) => analysis::AnalysisSource::from_file(path, project.fps)?,
+            _ => bail!("pass exactly one of --asset, --file or --clip"),
         }
-        (None, Some(path)) => analysis::AnalysisSource::from_file(path, project.fps)?,
-        _ => bail!("pass exactly one of --asset or --file"),
     };
-    let spec = analysis::frame_spec(
-        &source,
-        parse_opt_time(args.start, "--start")?,
-        parse_opt_time(args.duration, "--duration")?,
-        args.fps.map(parse_fps_arg).transpose()?,
-        args.width,
-        args.height,
-    )?;
+    let spec = if let Some(clip) = &clip {
+        analysis::frame_spec(
+            &source,
+            Some(clip.asset_in),
+            Some(clip.source_duration()),
+            args.fps.map(parse_fps_arg).transpose()?,
+            args.width,
+            args.height,
+        )?
+    } else {
+        analysis::frame_spec(
+            &source,
+            parse_opt_time(args.start, "--start")?,
+            parse_opt_time(args.duration, "--duration")?,
+            args.fps.map(parse_fps_arg).transpose()?,
+            args.width,
+            args.height,
+        )?
+    };
     check_evidence_budget(&spec)?;
 
     let cache = SampleCache::new(analysis::sample_cache_dir(project_path));
@@ -87,7 +159,27 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
 
     // Create the output only once there is something to write: a sampling
     // failure must leave the filesystem untouched.
-    let out = prepare_dir(args.out)?;
+    let cache_dir = if args.cache {
+        let clip = clip.as_ref().expect("clap requires --clip");
+        Some(
+            nle_core::state::cache_dir(project_path)
+                .join("visual")
+                .join(format!("seq-{}-clip-{}", clip.sequence, clip.id)),
+        )
+    } else {
+        None
+    };
+    if args.refresh
+        && let Some(dir) = &cache_dir
+    {
+        let _ = fs::remove_dir_all(dir);
+    }
+    let out = prepare_dir(
+        cache_dir
+            .as_deref()
+            .or(args.out)
+            .context("clap requires --out or --cache")?,
+    )?;
     let manifest_path = match args.manifest {
         Some(path) => prepare_file(path)?,
         None => out.join("manifest.json"),
@@ -96,6 +188,10 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
     let width = sample.width();
     let height = sample.height();
     let digits = frame_digits(sample.frame_count());
+    let source_fps = source.fps.unwrap_or_else(|| match &spec.mode {
+        FrameMode::Grid { fps, .. } => *fps,
+        FrameMode::Indices { .. } => Seconds::from_integer(1),
+    });
     let mut frames = Vec::with_capacity(sample.frame_count());
     for index in 0..sample.frame_count() {
         let file = format!("frame_{index:0width$}.ppm", width = digits);
@@ -104,9 +200,24 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
             .context("a frame inside the packed sample")?;
         write_ppm(&out.join(&file), width, height, rgb)?;
         let time = sample.time(index).context("a time per packed frame")?;
+        let source_frame = frame_of(Some(&source_fps), secs_f64(time)).max(0) as u64;
+        let (timeline_time, timeline_frame) = match &clip {
+            Some(clip) => {
+                let timeline =
+                    clip.timeline_start + offset_of_source(clip.asset_in, clip.speed, *time);
+                (
+                    Some(rational(&timeline)),
+                    Some(frame_of(project.fps.as_ref(), secs_f64(&timeline)).max(0) as u64),
+                )
+            }
+            None => (None, None),
+        };
         frames.push(ManifestFrame {
             index: index as u64,
             time: rational(time),
+            source_frame,
+            timeline_time,
+            timeline_frame,
             file,
             bytes: ppm_len(width, height)?,
         });
@@ -115,6 +226,16 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
     let manifest = Manifest {
         version: EVIDENCE_VERSION,
         format: "ppm",
+        clip: clip.as_ref().map(|clip| ManifestClip {
+            sequence: clip.sequence,
+            id: clip.id,
+            asset: clip.asset,
+            source_in: rational(&clip.asset_in),
+            source_out: rational(&clip.asset_out),
+            timeline_start: rational(&clip.timeline_start),
+            timeline_end: rational(&clip.timeline_end),
+            speed: rational(&clip.speed),
+        }),
         source: source_signature(&meta),
         sample: ManifestSample {
             version: meta.version,
@@ -293,10 +414,24 @@ fn source_signature(meta: &SampleMeta) -> SourceSignature {
 struct Manifest<'a> {
     version: u32,
     format: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clip: Option<ManifestClip>,
     source: SourceSignature,
     sample: ManifestSample<'a>,
     grid: ManifestGrid,
     frames: Vec<ManifestFrame>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct ManifestClip {
+    sequence: u32,
+    id: u32,
+    asset: u32,
+    source_in: String,
+    source_out: String,
+    timeline_start: String,
+    timeline_end: String,
+    speed: String,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -341,6 +476,11 @@ impl ManifestGrid {
 struct ManifestFrame {
     index: u64,
     time: String,
+    source_frame: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeline_time: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeline_frame: Option<u64>,
     file: String,
     bytes: u64,
 }
@@ -415,6 +555,9 @@ mod tests {
         let frames = vec![ManifestFrame {
             index: 0,
             time: "0/1".into(),
+            source_frame: 0,
+            timeline_time: None,
+            timeline_frame: None,
             file: "frame_0000.ppm".into(),
             bytes: 3,
         }];
