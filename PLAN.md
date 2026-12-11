@@ -13,6 +13,10 @@ it. The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
 cached EDL), static/linear audio normalization, `nile project migrate` and the
 macOS Rex monitor pane have landed. Details under “Open / deferred”.
 
+The fresh 16-slice audit remediation landed as `T-20261211-audit-remediation-2`
+(merged `504be4c8`); its only deferred policy is the fx-form vs timeline
+sizing priority at 60×18/40×8, which needs an AGENTS wording decision.
+
 **Remaining:** six near-term tickets carry the current work —
 `T-20261210-intent-assemble-cas` (batch `assemble`),
 `T-20261210-vertical-reframe` (the crop stays full-height),

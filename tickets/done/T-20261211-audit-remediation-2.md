@@ -1,5 +1,5 @@
 kind: ticket
-status: active      # proposed | active | blocked | review | done | dropped
+status: done        # proposed | active | blocked | review | done | dropped
 area: tooling            # docs/pitfalls/<area>.md, or tooling | docs
 branch: fix/audit-remediation-2               # required for active/review: feat/... or fix/...
 parent:               # optional T-... (the plan this serves)
@@ -40,7 +40,9 @@ Batch 6 — docs/TUI/CI: the remaining README/PLAN/docs drift, prompt/TUI sizing
 and gate-comment/totals/shellcheck duplication.
 
 ## Outcome
-All six batches landed on `fix/audit-remediation-2` (no merge yet), from the
+Merged to `main` as `504be4c8` (`Merge fix/audit-remediation-2: audit
+remediation pass 2`); the branch was reviewed and deleted. All six batches
+landed, from the
 visual-cache commits through the gate/docs batch. Focused tests were added for
 every fixed finding. A three-slice read-only review of the branch then found
 five further issues (gap-at-blend paste, ripple-paste blend handles, add
