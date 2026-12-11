@@ -71,11 +71,14 @@ pub(crate) fn plan_for_armed(
                 // grows, followers shift right), so its lower bound goes
                 // negative by the head room. Anywhere further right is
                 // capped at 0 — nothing exists left of the origin.
-                let head_room = (ain - blend).max(0.0);
+                // `blend` is timeline seconds; source room is divided by the
+                // rate first, then the blend reservation is taken in timeline
+                // seconds.
+                let head_room = (timeline(ain) - blend).max(0.0);
                 let lo = if s <= 0.0 {
                     -timeline(ain)
                 } else {
-                    (s - timeline(head_room)).max(0.0)
+                    (s - head_room).max(0.0)
                 };
                 (
                     lo,
@@ -85,10 +88,10 @@ pub(crate) fn plan_for_armed(
             } else {
                 // Tail material reaches forward to the asset end, less the
                 // blend side that has to shift with the edge.
-                let room = dur_opt.map(|d| (d - aout - blend).max(0.0));
+                let room = dur_opt.map(|d| (timeline(d - aout) - blend).max(0.0));
                 (
                     s,
-                    Some(room.map(|r| e + timeline(r)).unwrap_or(e)),
+                    Some(room.map(|r| e + r).unwrap_or(e)),
                     dur_opt.map(|d| (e - timeline(aout), e + timeline(d - aout))),
                 )
             };
