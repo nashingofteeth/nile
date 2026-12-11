@@ -23,3 +23,9 @@ rustflags = ["-C", "target-cpu=native"]
 
 [target.x86_64-apple-darwin]
 rustflags = ["-C", "target-cpu=native"]
+
+[env]
+# The derived `Cli` enum is large and debug test harness threads default to a
+# 2 MiB stack; match the process stack so a growing command cannot turn a
+# parser test into a stack overflow on Linux.
+RUST_MIN_STACK = "8388608"
