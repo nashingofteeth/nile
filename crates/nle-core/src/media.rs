@@ -99,6 +99,21 @@ impl RawProbe {
         self.audio().is_some()
     }
 
+    /// A still image: an image demuxer (`image2`, `png_pipe`, …), so it has
+    /// no source timeline.
+    pub fn is_image(&self) -> bool {
+        matches!(
+            self.format.format_name.as_str(),
+            "image2"
+                | "image2pipe"
+                | "png_pipe"
+                | "bmp_pipe"
+                | "tiff_pipe"
+                | "webp_pipe"
+                | "jpeg_pipe"
+        )
+    }
+
     /// Container duration in exact seconds.
     pub fn duration(&self) -> Option<Seconds> {
         self.format

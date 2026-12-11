@@ -673,3 +673,23 @@ fn a_symlinked_project_file_shares_one_history() {
         "the alias grew its own state directory: {entries:?}"
     );
 }
+
+// A refused `add` must not leave its probe in the pool: the source range is
+// validated before the recorded import, so the pool and the file stay put.
+#[test]
+fn a_refused_add_leaves_no_phantom_asset() {
+    let s = Sandbox::new();
+    s.base();
+    fs::copy(s.file("red.mp4"), s.file("extra.mp4")).expect("copy media");
+    let before = s.read(P);
+
+    let err = s.err(&["add", "extra.mp4", "--in", "5", "--out", "2"]);
+    assert!(err.contains("--in must be before --out"), "{err}");
+
+    let assets = s.ok(&["media", "ls"]);
+    assert!(
+        !assets.contains("extra.mp4"),
+        "the refused add pooled a phantom asset:\n{assets}"
+    );
+    assert_eq!(s.read(P), before, "a refused add wrote the project");
+}

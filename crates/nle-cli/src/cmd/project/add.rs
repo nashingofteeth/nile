@@ -84,7 +84,10 @@ pub(crate) fn stage_clip(
     validate_import_path(&canonical)?;
 
     let existing = doc.asset_by_path(&canonical).map(|a| a.id);
-    let (asset_id, imported) = match existing {
+    // Probe and validate everything *before* touching the pool: a refused
+    // `:add`/`nile add` must not leave a phantom asset (or sequence
+    // settings) behind for undo to find.
+    let fresh = match existing {
         Some(id) => {
             // Refuse a kind mismatch *before* touching the pool, so the
             // error isn't preceded by a successful import.
@@ -93,47 +96,70 @@ pub(crate) fn stage_clip(
             {
                 bail!("{reason}");
             }
-            (id, false)
+            None
         }
         None => {
             let report = probe(file).with_context(|| format!("importing {}", file.display()))?;
             if let Some(reason) = wrong_kind(&canonical, &report, kind) {
                 bail!("{reason}");
             }
-            let (id, _) = doc.add_asset(canonical, report, playhead)?;
-            (id, true)
+            Some(report)
         }
+    };
+
+    // The probed facts come from the pool entry or the fresh probe; both
+    // shapes expose the same media.
+    let (image, duration, asset_fps, asset_size) = match (existing, &fresh) {
+        (Some(id), _) => {
+            let asset = doc.asset(id).context("asset vanished after import")?;
+            (
+                asset.is_image(),
+                asset.duration(),
+                asset.fps(),
+                asset.video_size(),
+            )
+        }
+        (None, Some(report)) => (
+            report.is_image(),
+            report.duration(),
+            report.fps(),
+            report.size(),
+        ),
+        (None, None) => unreachable!("a new file is probed above"),
     };
 
     let in_t = match in_point {
         Some(s) => parse_time(s).with_context(|| format!("invalid --in time: {s:?}"))?,
         None => Seconds::from_integer(0),
     };
-    let image = doc.asset(asset_id).is_some_and(|a| a.is_image());
     let out_t = match out_point {
         Some(s) => parse_time(s).with_context(|| format!("invalid --out time: {s:?}"))?,
         // A still has no source timeline: give it the default clip length.
         None if image => Seconds::from_integer(nle_core::project::DEFAULT_STILL_SECONDS),
-        None => doc
-            .asset(asset_id)
-            .and_then(|a| a.duration())
-            .ok_or_else(|| anyhow::anyhow!("asset has unknown duration — pass --out"))?,
+        None => {
+            duration.ok_or_else(|| anyhow::anyhow!("asset has unknown duration — pass --out"))?
+        }
     };
-
-    let asset = doc.asset(asset_id).context("asset vanished after import")?;
     if in_t >= out_t {
         bail!("--in must be before --out");
     }
     // An image's span is the chosen still length, not a file duration.
     if !image
-        && let Some(d) = asset.duration()
+        && let Some(d) = duration
         && out_t > d
     {
         bail!("--out {out_point:?} is beyond the asset's duration {d}");
     }
+
+    let (asset_id, imported) = match (existing, fresh) {
+        (Some(id), _) => (id, false),
+        (None, Some(report)) => {
+            let (id, _) = doc.add_asset(canonical, report, playhead)?;
+            (id, true)
+        }
+        (None, None) => unreachable!("a new file is probed above"),
+    };
     // The first clip defines the sequence settings (like a real NLE).
-    let asset_fps = asset.fps();
-    let asset_size = asset.video_size();
     doc.set_sequence(
         asset_fps,
         asset_size.map(|(w, h)| VideoSettings {

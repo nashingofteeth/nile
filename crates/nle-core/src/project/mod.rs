@@ -299,16 +299,7 @@ impl Asset {
     /// length, the media clamp leaves it alone, and the graph loops the input
     /// (`-loop 1`).
     pub fn is_image(&self) -> bool {
-        matches!(
-            self.probe.format.format_name.as_str(),
-            "image2"
-                | "image2pipe"
-                | "png_pipe"
-                | "bmp_pipe"
-                | "tiff_pipe"
-                | "webp_pipe"
-                | "jpeg_pipe"
-        )
+        self.probe.is_image()
     }
 
     /// The probed duration, if the format reported one.
