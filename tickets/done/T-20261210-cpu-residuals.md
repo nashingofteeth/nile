@@ -1,5 +1,5 @@
 kind: todo
-status: proposed
+status: done
 area: render-report
 branch:
 parent:
@@ -14,5 +14,11 @@ The note records four audit residuals: split agents capped at 2–3
 single-worker or the byte-identical simple export as a side effect.
 
 ## Acceptance
-- [ ] Each residual has a decision line with the measured reason; any change
+- [x] Each residual has a decision line with the measured reason; any change
   keeps the default path green.
+
+## Outcome
+All four residuals are settled in `docs/pitfalls/render-report.md`:
+keep the 2–3 split-agent cap, do not pin x264 threads, keep marker/content
+completeness instead of a manifest, and keep the 500 ms jobs poll. No code
+path or default single-worker export changed.
