@@ -39,3 +39,21 @@ path.
   the source asset on its own clock.
 - **A report write failure must not lose the video.** Log it and keep the
   export; the summary says `report failed`.
+
+## CPU residuals (settled)
+
+- **Split agents stay at 2–3.** Each worktree has its own `target/`, and
+  `CARGO_BUILD_JOBS=4` already saturates a loaded box; more agents add memory
+  and fixture-cache contention without a measured gain (`docs/worktrees.md`).
+- **Do not pin x264 `-threads`.** libx264 is already multithreaded; the opt-in
+  `--parallel` scheduler is the throughput path, while auto stays single-worker
+  because local x264/VAAPI short exports showed no gain (`docs/history.md`).
+  Pinning two threads would slow each chunk and add a second control.
+- **Cache completeness is the marker, not a manifest.** Fixture media publishes
+  a complete directory as `<key>.complete`; proxy/analysis caches use content
+  hashes plus their completeness checks. A manifest would be a second source
+  of truth no reader needs.
+- **The 500 ms jobs poll is not a lock.** It is the jobs-panel throttle
+  (`tui/jobs.rs::poll_jobs`); 500 ms keeps `job.list` off the protocol hot path
+  while a progress row stays current. Do not shorten it without a profiled
+  reason.
