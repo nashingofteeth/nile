@@ -64,10 +64,14 @@ impl Owner {
     }
 }
 
-/// The held lock, removed when this value drops.
+/// The held lock, removed when this value drops — but only while the file
+/// still names this process, so a stale-takeover or a second session's lock
+/// is never unlinked by the first owner's exit.
 #[derive(Debug)]
 pub(crate) struct SessionLock {
     path: PathBuf,
+    pid: u32,
+    owner: Owner,
 }
 
 impl SessionLock {
@@ -91,14 +95,20 @@ impl SessionLock {
         let socket = session_socket_path(project_path);
         let lock = session_lock_path(project_path);
         let dir = state_dir(project_path);
-        std::fs::create_dir_all(&dir).context("create the project state directory")?;
+        private_dir(&dir).context("create the project state directory")?;
         let pid = std::process::id();
 
         // The staging file is removed on every exit, including errors.
         let tmp = TempOwner(dir.join(format!(".serve.lock.{pid}.tmp")));
         for _ in 0..4 {
             match place_lock(&tmp.0, &lock, pid, owner, &link) {
-                Ok(Placement::Placed) => return Ok(Self { path: lock }),
+                Ok(Placement::Placed) => {
+                    return Ok(Self {
+                        path: lock,
+                        pid,
+                        owner,
+                    });
+                }
                 Ok(Placement::Exists) => match UnixStream::connect(&socket) {
                     Ok(_) => anyhow::bail!(
                         "already serving {} (socket {})",
@@ -218,8 +228,26 @@ fn place_lock(
 
 impl Drop for SessionLock {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        // Another process may have replaced the lock after ours went stale
+        // (or a second session in this one owns it now): removing blindly
+        // would open the singleton gate.
+        if read_owner(&self.path) == Some((self.pid, self.owner)) {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
+}
+
+/// The state directory holds history, clipboard and analysis; keep it private
+/// even when a permissive umask created it (serve does the same for its
+/// socket directory).
+fn private_dir(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 /// The PID and owner of an existing lock. A partial/unreadable file is `None`
@@ -336,6 +364,32 @@ mod tests {
         let guard = SessionLock::acquire(&path, Owner::Tui).expect("stale lock is replaced");
         assert_eq!(read_owner(&lock).expect("fresh lock").1, Owner::Tui);
         drop(guard);
+    }
+
+    #[test]
+    fn drop_does_not_remove_a_lock_it_no_longer_owns() {
+        let (_dir, path) = project();
+        let lock = session_lock_path(&path);
+        let guard = SessionLock::acquire(&path, Owner::Tui).expect("acquire");
+        // Another owner replaced the file (a stale takeover or a second
+        // session); our Drop must leave it alone.
+        std::fs::write(&lock, "1\nserve\n").expect("replace the lock");
+        drop(guard);
+        assert_eq!(read_owner(&lock), Some((1, Owner::Serve)));
+        assert!(lock.exists(), "the replacement lock survives");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_state_directory_is_private_even_under_a_permissive_umask() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, path) = project();
+        let state = nle_core::state::state_dir(&path);
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _guard = SessionLock::acquire(&path, Owner::Tui).expect("acquire");
+        let mode = std::fs::metadata(&state).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "history and clipboard are owner-only");
     }
 
     #[test]
