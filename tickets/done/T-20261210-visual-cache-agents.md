@@ -1,5 +1,5 @@
 kind: todo
-status: active
+status: done
 area: analysis
 branch: feat/visual-cache
 parent:
@@ -25,5 +25,12 @@ pruned. A behaviour test changes the clip/window spec and asserts old stills
 and manifest rows are gone.
 
 ## Acceptance
-- [ ] One manifest schema keys every image by clip and source frame, with a
+- [x] One manifest schema keys every image by clip and source frame, with a
   refresh command and a stale-entry test.
+
+## Outcome
+Landed in `a02ae47e..ce919a60` (feature commit). `nile frames --clip N
+--cache` writes a manifest v2 under `.nile/<project>/cache/visual/seq-N-clip-N/`
+with one row per still: clip id, source frame, timeline frame and exact source
+time. `--refresh` discards the entry; a re-run prunes stills the manifest
+drops. The asset/file path keeps the same schema without a clip.
