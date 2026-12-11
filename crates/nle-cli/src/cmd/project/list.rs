@@ -88,12 +88,14 @@ pub(crate) fn cmd_cache(project_path: &Path, action: &CacheCmd) -> Result<()> {
             let export = crate::cmd::schedule::prune_export(project_path, max_age, *dry_run)?;
             let analysis = crate::analysis::prune(project_path, max_age, *dry_run)?;
             let transcribe = crate::cmd::transcribe::prune(project_path, max_age, *dry_run)?;
+            let visual = crate::cmd::frames::prune_visual(project_path, max_age, *dry_run)?;
             let prefix = if *dry_run { "prune --dry-run" } else { "prune" };
             say!(
-                "{prefix}: {}; audio: {}; still: {}; wave: {}; keyframes: {}; thumbs: {}; filmstrip: {}; export: {}; analysis: {}; transcribe: {}",
+                "{prefix}: {}; audio: {}; still: {}; visual: {}; wave: {}; keyframes: {}; thumbs: {}; filmstrip: {}; export: {}; analysis: {}; transcribe: {}",
                 report.summary_named(*dry_run, "proxy render"),
                 audio.summary_named(*dry_run, "preview audio"),
                 still.summary_named(*dry_run, "preview still"),
+                visual.summary_named(*dry_run, "visual cache entry"),
                 wave.summary_named(*dry_run, "waveform"),
                 keyframes.summary_named(*dry_run, "keyframe list"),
                 thumbs.summary_named(*dry_run, "thumbnail"),

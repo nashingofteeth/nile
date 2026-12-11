@@ -328,22 +328,41 @@ fn cache_prune_is_explicit_and_age_based() {
     };
     write("aaaa.mp4", 100, Duration::from_secs(31 * 24 * 3600));
     write("bbbb.mp4", 200, Duration::from_secs(3600));
+    // The visual cache is a directory tree, not a flat file.
+    let visual = s.cache_dir().join("visual").join("seq-1-clip-1");
+    fs::create_dir_all(&visual).unwrap();
+    fs::write(visual.join("manifest.json"), b"{}").unwrap();
+    fs::File::open(&visual)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(now - Duration::from_secs(31 * 24 * 3600)))
+        .unwrap();
 
     // An ordinary command sweeps nothing: pruning is explicit.
     s.ok(&["show"]);
     assert!(dir.join("aaaa.mp4").exists(), "no implicit sweep");
+    assert!(visual.exists(), "no implicit visual sweep");
 
     let out = s.ok(&["cache", "prune", "--dry-run"]);
     assert!(out.contains("would remove 1"), "{out}");
+    assert!(
+        out.contains("visual:"),
+        "the visual cache is reported:\n{out}"
+    );
     assert!(dir.join("aaaa.mp4").exists(), "a dry run deletes nothing");
+    assert!(visual.exists(), "a dry run keeps the visual entry");
 
     let out = s.ok(&["cache", "prune"]);
     assert!(out.contains("removed 1"), "{out}");
+    assert!(
+        out.contains("visual:"),
+        "the visual cache is reported:\n{out}"
+    );
     assert!(
         out.contains("analysis:"),
         "the analysis sample sweep is reported too:\n{out}"
     );
     assert!(!dir.join("aaaa.mp4").exists(), "the old entry is gone");
+    assert!(!visual.exists(), "the old visual entry is gone");
     assert!(dir.join("bbbb.mp4").exists(), "the young entry is kept");
 
     let out = s.err(&["cache", "prune", "--days", "0"]);
