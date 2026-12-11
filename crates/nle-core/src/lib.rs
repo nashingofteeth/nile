@@ -33,7 +33,7 @@ mod timemap;
 pub use action::{
     Action, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, Outcome, ParseDefaults, ParseError, Register,
     RegisterEntry, Target, TransitionLen, load_register, load_register_without_migration,
-    register_path, run_action, save_register, track_label,
+    parse_speed_percent, register_path, run_action, save_register, track_label,
 };
 pub use analysis::{
     AnalysisError, AnalysisProduct, AnalysisStores, AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes,

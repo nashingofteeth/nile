@@ -525,7 +525,7 @@ pub use run::{run_action, track_label};
 pub use parse::{
     AnnotationAddArgs, BOOL_FLAGS, EFFECT_USAGE, EffectArgs, ExpectArgs, Flags,
     OPTIONAL_BOOL_FLAGS, ParseDefaults, ParseError, SHORT_FLAGS, TRACK_USAGE, annotation_add,
-    effect_from_args, expect_from_args, parse, parse_ease, split_args,
+    effect_from_args, expect_from_args, parse, parse_ease, parse_speed_percent, split_args,
 };
 pub use register::{
     REGISTER_VERSION, Register, RegisterEntry, load_register, load_register_without_migration,

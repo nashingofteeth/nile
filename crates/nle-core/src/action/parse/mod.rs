@@ -18,7 +18,8 @@ mod transition;
 mod trim;
 mod values;
 
-use values::{opt_u32, opt_usize, parse_pos, parse_rate, parse_target, parse_track, zero_based};
+pub use values::parse_speed_percent;
+use values::{opt_u32, opt_usize, parse_pos, parse_target, parse_track, zero_based};
 
 /// Defaults for the `:cmd` parser — the TUI supplies the playhead, the
 /// active track, and the clip under the playhead so commands can omit
@@ -350,7 +351,7 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
             let rate = f.positional().or_else(|| f.take("rate")).ok_or_else(|| {
                 ParseError::Invalid("usage: :speed PERCENT [--clip N]".to_string())
             })?;
-            let rate = parse_rate(&rate)?;
+            let rate = parse_speed_percent(&rate)?;
             let clip = opt_u32(&mut f, "clip")?.or(d.clip).ok_or_else(|| {
                 ParseError::Invalid(
                     ":speed addresses a clip — pass --clip N (or run it with the playhead on one)"
