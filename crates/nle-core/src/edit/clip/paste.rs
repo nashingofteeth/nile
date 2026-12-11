@@ -307,11 +307,13 @@ pub fn paste_on(
     // old handle is gone). A paste starting at a blend's far edge re-anchors
     // its `b`; one ending at a blend's start re-anchors its `a`.
     let mut blend_ops: Vec<EditOp> = Vec::new();
-    if si > 0
-        && track.start_of(si) == t
-        && matches!(track.segments[si - 1], Segment::Transition(_))
-        && let Segment::Clip(piece) = &pasted
+    if si > 0 && track.start_of(si) == t && matches!(track.segments[si - 1], Segment::Transition(_))
     {
+        // A gap/transition payload cannot supply a blend handle: refuse
+        // rather than leave the side pointing at overwritten material.
+        let Segment::Clip(piece) = &pasted else {
+            return Err(EditError::Transition);
+        };
         let blend = match &track.segments[si - 1] {
             Segment::Transition(tr) => tr,
             _ => unreachable!(),
@@ -328,8 +330,10 @@ pub fn paste_on(
         && let Some(ei) = track.index_at(target)
         && track.start_of(ei) == target
         && matches!(track.segments[ei], Segment::Transition(_))
-        && let Segment::Clip(piece) = &pasted
     {
+        let Segment::Clip(piece) = &pasted else {
+            return Err(EditError::Transition);
+        };
         let blend = match &track.segments[ei] {
             Segment::Transition(tr) => tr,
             _ => unreachable!(),
@@ -460,8 +464,30 @@ pub fn paste_ripple_on(
             (pieces, payload_id)
         }
     };
+    // A blend ending exactly at the insert takes its right handle from the
+    // newly inserted piece, exactly like an overwrite ending there. A gap
+    // cannot supply a handle, so refuse instead of leaving the `b` stale.
+    let mut ops: Vec<EditOp> = Vec::new();
+    if si > 0 && track.start_of(si) == t && matches!(track.segments[si - 1], Segment::Transition(_))
+    {
+        let Segment::Clip(piece) = &pieces[0] else {
+            return Err(EditError::Transition);
+        };
+        let blend = match &track.segments[si - 1] {
+            Segment::Transition(tr) => tr,
+            _ => unreachable!(),
+        };
+        let next = reanchor_pasted_blend(project, blend, false, piece)?;
+        ops.push(EditOp::Replace {
+            track: ti,
+            index: si - 1,
+            before: Segment::Transition(blend.clone()),
+            after: Segment::Transition(next),
+        });
+    }
+    ops.extend(replace_with_many(ti, si, &seg, pieces));
     Ok(Batch {
-        ops: replace_with_many(ti, si, &seg, pieces),
+        ops,
         desc: format!(
             "ripple paste at {} — {}",
             stamp(project, &t),

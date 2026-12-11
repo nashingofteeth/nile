@@ -753,3 +753,96 @@ fn overwrite_paste_starting_at_a_blend_far_edge_reanchors_the_b() {
         track.segments
     );
 }
+
+/// A gap payload at a blend boundary cannot supply a handle: refuse instead
+/// of leaving the blend's side pointing at overwritten material.
+#[test]
+fn overwrite_gap_ending_at_a_blend_start_refuses() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    let clip = |id, in_, out| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(in_),
+            asset_out: Seconds::from_integer(out),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2), clip(2, 2, 4)];
+    let blend = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    History::default().apply(&mut p, blend, 0).unwrap();
+
+    let gap = Segment::Gap(Gap {
+        duration: Seconds::new(1, 2),
+    });
+    assert!(
+        matches!(paste(&p, &gap, 0.5), Err(EditError::Transition)),
+        "a gap beside a blend is refused"
+    );
+}
+
+/// A ripple insert at a blend's far edge re-anchors the `b` side to the new
+/// right neighbour (a distinct source in, so the old b cannot coincide).
+#[test]
+fn ripple_paste_at_a_blend_far_edge_reanchors_the_b() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    let clip = |id, in_, out| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(in_),
+            asset_out: Seconds::from_integer(out),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2), clip(2, 2, 4)];
+    let blend = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    History::default().apply(&mut p, blend, 0).unwrap();
+
+    let payload = clip(0, 2, 3);
+    let batch = paste_ripple(&p, &payload, 2.0).expect("a handle exists at source 2");
+    History::default().apply(&mut p, batch, 0).unwrap();
+
+    let track = p.timeline.video_track().unwrap();
+    let Segment::Transition(blend) = &track.segments[1] else {
+        panic!("the blend survives: {:?}", track.segments);
+    };
+    let Segment::Clip(next) = &track.segments[2] else {
+        panic!(
+            "the inserted clip sits after the blend: {:?}",
+            track.segments
+        );
+    };
+    let TransitionSource::Clip {
+        src_out,
+        asset: side,
+        ..
+    } = &blend.b
+    else {
+        panic!("the blend still has its clip side");
+    };
+    assert_eq!(*side, asset);
+    assert_eq!(
+        next.asset_in, *src_out,
+        "the b side ends on the inserted clip's in: {:?}",
+        track.segments
+    );
+}
