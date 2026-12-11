@@ -27,8 +27,10 @@ entry, and edits still take an explicit `--at`.
   timecode: a ripple head trim moves the playhead **back** by the trim; a
   gap-left head trim and tail trims leave it put.
 - A TUI extend commit lands on the **edge** (the committed target) — otherwise
-  a tail extend lands one frame short; `nile extend` and a serve
-  `action.apply` keep the caller's cursor. Undo/redo restore the **pre-edit**
+  a tail extend lands one frame short; `nile extend` keeps the caller's cursor.
+  A serve `action.apply` applies the shared media-frame policy to a sole
+  `Extend` too (it has no extend mode to suppress the anchor), so it can move
+  with the follower — the generic landing rule, not the TUI's exception. Undo/redo restore the **pre-edit**
   position; an extend commit records the **entry edge** so undo returns where
   you entered the mode.
 - Deletes: plain (`dd`) keeps the same offset in the resulting gap; ripple
@@ -53,9 +55,12 @@ entry, and edits still take an explicit `--at`.
   position into a shorter one — must not park the playhead past the final
   frame (`Project::last_frame`; the same rule as a seek). `Document::save`
   clamps the stored cursor of **every** sequence, not only the active one.
-- **A track or pool change leaves the playhead put** (`reanchors`): it doesn't
-  move the active track's media, and `track rm` re-indexes — an anchor taken
-  against the old active track would resolve against the wrong one.
+- **A track or pool change leaves the playhead put** (`reanchors` for tracks;
+  the pool is a `Mode`, not an `Action`): it doesn't move the active track's
+  media, and `track rm` re-indexes — an anchor taken against the old active
+  track would resolve against the wrong one. The guards are
+  `a_track_removal_leaves_the_playhead_put` and
+  `toggling_the_pool_leaves_the_timeline_playhead_put`.
 - **`:marker next|prev` are explicit seeks.** They land on a marker's resolved
   start, persist through `persist_playhead`, and write no history entry; a
   miss leaves the playhead (and the file) untouched. The `}`/`{` keys call
@@ -87,7 +92,8 @@ one row cannot carry have their own guards:
 `redo_restores_the_clamped_pre_edit_position` (the undo/redo restore),
 `extend_commit_undo_returns_to_entry` (the committed edge),
 `non_reanchoring_actions_leave_the_playhead_put` (`reanchors`, one row per
-non-media action except `track rm`) and `a_track_removal_leaves_the_playhead_put`
+non-media action including the `Yank`/`YankRange` reads, except `track rm`) and
+`a_track_removal_leaves_the_playhead_put`
 (the re-index case), the direct classification `non_media_actions_do_not_reanchor`
 (`session/playhead.rs`), `an_edit_over_a_gap_keeps_the_playhead` (a moved
 surviving gap stays put) and

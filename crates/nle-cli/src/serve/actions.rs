@@ -93,8 +93,9 @@ impl ServeHandler {
             outcome.desc = format!("{} — {}", outcome.desc, batch.warnings.join("; "));
         }
 
-        // One landing rule for every front-end: a single action follows the
-        // media frame; a batch lands on its last explicit frame or clamps.
+        // One landing rule for every front-end (the TUI's extend mode adds
+        // its commit-target exception): a single action follows the media
+        // frame; a batch lands on its last explicit frame or clamps.
         let explicit = outcome.playhead.is_some();
         let target = playhead::land_batch(
             self.session.project(),

@@ -190,6 +190,22 @@ fn sync_ignores_the_pooled_clock_after_leaving_the_pool() {
     assert!((app.playhead - 2.5).abs() < 1e-9);
 }
 
+// Opening and closing the pool is a mode change, not an edit: the timeline
+// cursor stays where it was both ways (opening remembers it, closing
+// restores it), so a pool visit cannot lose the edit position.
+#[test]
+fn toggling_the_pool_leaves_the_timeline_playhead_put() {
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    app.playhead = 1.5;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('m'));
+    assert!(is_pool(&app), "{}", app.message);
+    assert_eq!(app.playhead, 1.5, "opening the pool keeps the cursor");
+    handle_key(&mut app, &fake, key('m'));
+    assert!(!is_pool(&app), "{}", app.message);
+    assert_eq!(app.playhead, 1.5, "closing the pool restores the cursor");
+}
+
 // A pool playthrough must not move the timeline cursor: the pool has its
 // own clock, and EOF only ends the preview. The pre-pool playhead (and the
 // pool's remembered resume) stay put.

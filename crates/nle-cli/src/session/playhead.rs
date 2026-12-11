@@ -335,6 +335,8 @@ pub fn reanchors(action: &Action) -> bool {
         | Action::AnnotationRemove { .. }
         | Action::AnnotationResolve { .. }
         | Action::CropKey { .. }
+        | Action::Yank { .. }
+        | Action::YankRange { .. }
         | Action::Undo
         | Action::Redo => false,
         Action::TrimIn { .. }
@@ -342,10 +344,8 @@ pub fn reanchors(action: &Action) -> bool {
         | Action::Split { .. }
         | Action::InsertGap { .. }
         | Action::Delete { .. }
-        | Action::Yank { .. }
         | Action::Paste { .. }
         | Action::DeleteRange { .. }
-        | Action::YankRange { .. }
         | Action::PasteRange { .. }
         | Action::SetSpeed { .. }
         | Action::Extend { .. }
@@ -411,6 +411,15 @@ mod tests {
                 w: 50.0,
                 h: 50.0,
                 ease: Ease::Linear,
+            },
+            Action::Yank {
+                track: 0,
+                target: Target::Clip(1),
+            },
+            Action::YankRange {
+                track: 0,
+                start: 0,
+                end: 1,
             },
             Action::Undo,
             Action::Redo,
