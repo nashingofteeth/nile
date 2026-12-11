@@ -54,6 +54,11 @@ pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u6
             {
                 t.hash(&mut hasher);
             }
+            // The graph reads probe flags (audio present, still, size); a
+            // hand-edited pool entry must not reuse the old render.
+            if let Ok(probe) = serde_json::to_string(&a.probe) {
+                probe.hash(&mut hasher);
+            }
         }
     }
     hasher.finish()
@@ -128,6 +133,9 @@ pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> 
                         && let Ok(t) = m.modified()
                     {
                         t.hash(&mut hasher);
+                    }
+                    if let Ok(probe) = serde_json::to_string(&a.probe) {
+                        probe.hash(&mut hasher);
                     }
                 }
             }

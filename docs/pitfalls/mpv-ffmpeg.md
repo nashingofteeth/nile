@@ -92,7 +92,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   window, a still shows the playhead frame instead of black. A no-proxy
   project's EDL lands inside that grace period, so it is never covered; and a
   late still is dropped if the build finished with no proxy (`poll_still`
-  checks `preview.is_some() || preview_had_render`). Play hands the still to
+  checks `preview.is_some() || app.preview_needs_proxy`). Play hands the still to
   the stream; a window proxy landing over it reloads the EDL. A still's
   one-frame EOF must not read as the sequence's end (`sync` gates `eof` on
   `still_on_monitor`). Only with streaming enabled: `--no-stream` has no Play
@@ -144,7 +144,10 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   9→10 capped the proxy canvas, abandoning full-resolution entries. 10→11
   supersampled keyed crops at 2x and downscaled with lanczos; 11→12 densified
   keyed zoom size changes into one-frame passes, so an old entry must not be
-  served.
+  served; 12→13 made an upper-track transition's black side fade into the
+  lower composite; 13→14 made preview keyed crops render at 1x (a deliverable
+  keeps the 2x supersample), so an old proxy must not be reused by the
+  preview compiler.
 
 ## Playback stream (loopback TCP)
 

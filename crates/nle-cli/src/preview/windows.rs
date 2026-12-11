@@ -314,9 +314,7 @@ pub(super) fn run(
     let total = order.len();
     let needs_proxy = units.iter().any(Unit::needs_render);
     if !with_audio && project.audio.is_active() {
-        crate::log::line(
-            "preview: long timeline skips the audio master (audio post is not applied)",
-        );
+        crate::log::line("preview: this build skips the audio master (audio post is not applied)");
     }
     // Announce the plan before the first render, so a fully cached build still
     // shows "0/2" instead of "building…" until it finishes.
