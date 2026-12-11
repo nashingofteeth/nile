@@ -1,5 +1,5 @@
 kind: todo
-status: proposed
+status: done
 area: docs
 branch:
 parent:
@@ -13,6 +13,10 @@ quantizer, speed and action catalog. It needs the user's explicit approval
 before it can land.
 
 ## Acceptance
-- [ ] The user approves the wording (or rejects it).
-- [ ] The ledger entry in `~/.local/state/nile/review/state.md` is closed with
+- [x] The user approves the wording (or rejects it).
+- [x] The ledger entry in `~/.local/state/nile/review/state.md` is closed with
   the decision.
+
+## Outcome
+Closed by the second audit remediation (`T-20261210-audit-remediation-2`);
+the approved `AGENTS.md` wording landed in `40e5d593`.
