@@ -475,7 +475,7 @@ window is identical on both paths.
 --out DIR [--manifest FILE]` writes numbered stills plus a JSON manifest. It is
 the evidence path for an expert's own contact sheet, not an export or analysis
 state. `--clip ID` samples that clip's whole source span instead and
-`--cache` writes it under `.nile/<project-id>/cache/visual/seq-N-clip-N/`
+`--cache` writes it under `.nile/project-<file>/cache/visual/seq-N-clip-N/`
 (`--refresh` discards and rewrites that entry); the manifest is authoritative,
 so a re-run prunes stills it no longer lists.
 
@@ -483,7 +483,9 @@ so a re-run prunes stills it no longer lists.
   `SampleCache::frames_entry` under `cache/analysis` is the only decoder
   involved, so a window that was already sampled costs one cache hit and the
   media may even be offline. `--out` is an explicit output directory (made
-  absolute and created); no evidence files are written under `.nile/` (the disposable sample cache is). All frames are
+  absolute and created); no evidence files are written under `.nile/` unless
+  `--cache` is passed, which writes the stills and manifest under
+  `cache/visual/` (the sample cache itself is disposable). All frames are
   written by hand as **PPM P6** (`P6\nW H\n255\n` + tightly packed RGB24), so
   no image dependency is added.
 - **The manifest is authoritative.** `{"version":2,"format":"ppm","clip":
@@ -492,7 +494,7 @@ so a re-run prunes stills it no longer lists.
   source_mtime_nanos},"sample":{version,key,params},
   "grid":{start,duration,fps,width,height},
   "frames":[{index,time,source_frame,timeline_time,timeline_frame,file,
-  bytes}]}`. `frames[i].time` is the exact rational source time of sample frame
+  bytes}]}` (`clip` is absent for `--asset`/`--file` runs). `frames[i].time` is the exact rational source time of sample frame
   `i`, `index` is its position, and `file` names the still; `source_frame` is
   the source's own frame index, and `timeline_time`/`timeline_frame` map it
   through the clip (absent without `--clip`). `grid` records the request's own
