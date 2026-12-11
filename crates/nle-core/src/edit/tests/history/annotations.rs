@@ -224,6 +224,61 @@ fn a_split_reanchors_and_a_delete_drops_the_annotation_undoably() {
 }
 
 #[test]
+fn a_track_removal_drops_its_annotations_and_undo_restores_them() {
+    use crate::annotation::{Anchor, AnnotationKind, ClipPoint};
+
+    let mut p = fixture();
+    let mut h = History::default();
+    let ti = p.timeline.add_track(TrackKind::Video);
+    let mut clip = match p.timeline.tracks[0].segments[0].clone() {
+        Segment::Clip(c) => c,
+        _ => panic!("fixture starts with a clip"),
+    };
+    clip.id = 42;
+    let at = Seconds::from_integer(1);
+    p.timeline.tracks[ti].segments = vec![Segment::Clip(clip)];
+    let id = h
+        .add_annotation(
+            &mut p,
+            1,
+            AnnotationKind::Marker { text: None },
+            Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 42,
+                    source: at,
+                },
+                end: ClipPoint {
+                    clip: 42,
+                    source: at,
+                },
+            },
+            0,
+        )
+        .unwrap();
+    let before = p.timeline.tracks.clone();
+
+    h.edit_tracks(&mut p, 0, |p| {
+        p.timeline.tracks.remove(ti);
+        Ok("remove track".into())
+    })
+    .unwrap();
+    assert!(p.annotation(id).is_none(), "the note went with its track");
+    assert!(
+        h.drain_warnings()
+            .iter()
+            .any(|w| w.contains("dropped annotation")),
+        "the drop is reported"
+    );
+
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.timeline.tracks, before, "the track list is restored");
+    assert!(
+        p.annotation(id).is_some(),
+        "undo restores the annotation with its track"
+    );
+}
+
+#[test]
 fn a_track_change_refuses_when_annotations_changed_outside() {
     use crate::annotation::{Anchor, AnnotationKind, ClipPoint};
 

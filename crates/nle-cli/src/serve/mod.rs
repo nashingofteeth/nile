@@ -71,16 +71,22 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool) -> Result<()> {
             PARTIAL_FRAME_DEADLINE,
             FRAME_POLL,
         ));
-        let mut server = Server::new(reader, events::ChannelWriter::new(sender), handler);
+        let mut server = Server::new(reader, events::ChannelWriter::nonblocking(sender), handler);
         let result = server.serve();
         // Close the channel before dropping the bus registration so the
         // writer thread drains what is already queued and then exits.
         drop(server);
         bus.disconnect(id);
-        // Unlike a socket, stdout has no shutdown to unblock a writer whose
-        // reader stopped draining it; the join then waits until the process
-        // exits (a broken peer is already a broken session).
-        let _ = writer.join();
+        // A full queue means the peer stopped draining stdout, so the writer
+        // may be blocked in `write_all`; joining would wedge the process.
+        // Detach it and let process exit reclaim the thread.
+        let stalled = matches!(
+            &result,
+            Err(nle_protocol::ServerError::Io(e)) if e.kind() == io::ErrorKind::WouldBlock
+        );
+        if !stalled {
+            let _ = writer.join();
+        }
         match result {
             Ok(()) => {}
             Err(nle_protocol::ServerError::Io(e)) if e.kind() == io::ErrorKind::TimedOut => {
@@ -88,6 +94,9 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool) -> Result<()> {
                     "stdio connection closed: partial frame exceeded \
                      {PARTIAL_FRAME_DEADLINE:?} without a newline"
                 ));
+            }
+            Err(nle_protocol::ServerError::Io(e)) if e.kind() == io::ErrorKind::WouldBlock => {
+                log::line(&format!("stdio connection closed: {}", e));
             }
             Err(e) => return Err(e).context("serve the project protocol"),
         }

@@ -459,6 +459,64 @@ fn socket_is_the_default_and_is_single_writer() {
     let _ = std::fs::remove_file(nle_core::state::session_lock_path(&sandbox.file(P)));
 }
 
+// A peer that stops draining stdout must not wedge the stdio server on the
+// blocking writer queue: the reply path reports a full queue and the process
+// exits cleanly instead of waiting on a join it can never satisfy.
+#[test]
+fn stdio_backpressure_does_not_wedge_the_loop() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let sandbox = Sandbox::new();
+    sandbox.ok(&["init"]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(sandbox.path())
+        .args(["--project", P, "serve", "--stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn nile serve --stdio");
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let stdout = child.stdout.take().expect("piped stdout");
+    // Write far more than the 256-slot writer queue + pipe buffer, and never
+    // read the replies. The writer thread may block; the serve loop must not.
+    std::thread::spawn(move || {
+        for id in 0..2000u64 {
+            let request = format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"hello\"}}\n");
+            if stdin.write_all(request.as_bytes()).is_err() || stdin.flush().is_err() {
+                return;
+            }
+        }
+        // Keep the pipe open so the server never sees EOF and exits idle.
+        std::thread::sleep(Duration::from_secs(30));
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            break Some(status);
+        }
+        if Instant::now() >= deadline {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    // Keep stdout open (above) until the verdict so the writer cannot just
+    // see EPIPE; that is the wedge this test is about.
+    drop(stdout);
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let status = status.expect("serve must not wedge on output backpressure");
+    assert!(
+        status.success(),
+        "a peer that stops reading ends the stdio server cleanly: {status:?}"
+    );
+}
+
 /// The stdio transport has no `set_read_timeout`, but it must enforce the same
 /// partial-frame policy as a socket: bytes with no newline end the process,
 /// not an idle wait. The outer bound is generous because the real deadline is 5 s.

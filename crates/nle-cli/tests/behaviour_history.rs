@@ -204,3 +204,19 @@ fn a_write_refuses_an_old_sidecar_instead_of_resetting_it() {
         "the old sidecar is not overwritten"
     );
 }
+
+#[test]
+fn an_adjacent_old_history_is_reset_by_migrate() {
+    let s = Sandbox::new();
+    s.base();
+    let adjacent = s.file("p.history.json");
+    std::fs::write(&adjacent, r#"{"version":28,"stacks":{}}"#).expect("old adjacent");
+    let out = s.ok(&["project", "migrate"]);
+    assert!(out.contains("already v26"), "{out}");
+    assert!(!adjacent.exists(), "migrate removed the adjacent sidecar");
+    assert!(
+        Path::new(&format!("{}.v28.bak", adjacent.display())).exists(),
+        "the adjacent sidecar was backed up"
+    );
+    assert_eq!(s.ok(&["history"]), "no history for sequence #1\n");
+}

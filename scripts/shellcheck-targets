@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# The one shellcheck file list: scripts/check.sh and both CI jobs print it, so
+# a new tracked script is linted everywhere or not at all.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+printf '%s\n' \
+  scripts/check.sh \
+  scripts/docs-paths.sh \
+  scripts/line-budget.sh \
+  scripts/install.sh \
+  scripts/fast.sh \
+  scripts/harden.sh \
+  scripts/refuse-live-session \
+  scripts/shellcheck-targets \
+  scripts/tickets.sh \
+  scripts/version-check.sh \
+  demo.sh \
+  .githooks/pre-push

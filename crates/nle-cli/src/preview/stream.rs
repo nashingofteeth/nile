@@ -86,6 +86,20 @@ fn port_owned(port: u16) -> bool {
     }
 }
 
+/// The project slice one stream window renders. The sequence audio post is
+/// cleared: like a proxy, the window carries plain audio and the continuous
+/// master owns normalize/fades.
+fn stream_slice(project: &Project, start: Seconds, end: Seconds, size: (u32, u32)) -> Project {
+    let tracks = proxy::slice_tracks(project, start, end);
+    let mut slice = proxy::without_post(project);
+    slice.timeline.tracks = tracks;
+    slice.video = Some(VideoSettings {
+        width: size.0,
+        height: size.1,
+    });
+    slice
+}
+
 impl Drop for StreamJob {
     fn drop(&mut self) {
         self.cancel();
@@ -127,14 +141,8 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
         .port();
     drop(listener);
 
-    let tracks = proxy::slice_tracks(project, start, end);
     let (w, h) = proxy::proxy_canvas((video.width, video.height), secs_f64(&total));
-    let mut slice = project.clone();
-    slice.timeline.tracks = tracks;
-    slice.video = Some(VideoSettings {
-        width: w,
-        height: h,
-    });
+    let slice = stream_slice(project, start, end, (w, h));
     let output = PathBuf::from(format!("tcp://127.0.0.1:{port}?listen=1"));
     let spec = ExportSpec {
         output,
@@ -202,6 +210,32 @@ mod tests {
         assert_eq!(wait_secs_from(Some("45")), Duration::from_secs(45));
         assert_eq!(wait_secs_from(Some("0")), Duration::from_secs(30));
         assert_eq!(wait_secs_from(Some("nope")), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_stream_slice_clears_the_sequence_audio_post() {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        p.video = Some(VideoSettings {
+            width: 320,
+            height: 180,
+        });
+        p.audio = nle_core::AudioSettings {
+            normalize: true,
+            fade_in: Seconds::from_integer(1),
+            fade_out: Seconds::from_integer(1),
+        };
+        p.timeline.video_track_mut().unwrap().segments =
+            vec![Segment::Gap(nle_core::timeline::Gap {
+                duration: Seconds::from_integer(1),
+            })];
+        let slice = stream_slice(
+            &p,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+            (320, 180),
+        );
+        assert_eq!(slice.audio, nle_core::AudioSettings::default());
     }
 
     #[test]

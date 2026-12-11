@@ -5,7 +5,7 @@ use crate::time::Seconds;
 use crate::timeline::{Ease, Effect};
 
 use super::super::Action;
-use super::values::{opt_time, opt_u32, opt_usize, parse_track};
+use super::values::{opt_f64, opt_time, opt_u32, opt_usize, parse_track};
 use super::{Flags, ParseDefaults, ParseError};
 
 /// The `:effect` / `nile effect` usage string — one spelling for both
@@ -170,14 +170,17 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                 Some(name) => parse_ease(name)?,
                 None => Ease::Linear,
             };
+            // These are percentages/unit floats, not times: parse them as
+            // plain numbers so `:effect` matches the CLI's `f64` arguments
+            // (a timecode or a rational is refused on both).
             let args = EffectArgs {
-                w: opt_time(f, "w")?,
-                h: opt_time(f, "h")?,
-                x: opt_time(f, "x")?,
-                y: opt_time(f, "y")?,
-                brightness: opt_time(f, "brightness")?,
-                contrast: opt_time(f, "contrast")?,
-                saturation: opt_time(f, "saturation")?,
+                w: opt_f64(f, "w")?,
+                h: opt_f64(f, "h")?,
+                x: opt_f64(f, "x")?,
+                y: opt_f64(f, "y")?,
+                brightness: opt_f64(f, "brightness")?,
+                contrast: opt_f64(f, "contrast")?,
+                saturation: opt_f64(f, "saturation")?,
                 path: f.take("path"),
             };
             let effect = effect_from_args(&kind, args)?;

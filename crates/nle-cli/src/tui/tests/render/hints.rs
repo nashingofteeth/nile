@@ -462,3 +462,37 @@ fn the_command_sheet_names_only_accepted_commands() {
         "no bare `:edl` (the parser rejects it): {sheet}"
     );
 }
+
+// The message panel has one inner row; a notice longer than the panel must
+// say it was cut, not stop mid-word as if that were the whole message.
+#[test]
+fn a_long_message_is_elided_in_the_narrow_panel() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let mut app = App::new(asset_project(), temp_project_path("narrow-message"));
+    app.loaded = true; // no "… loading" status row to satisfy the assert
+    app.message = "playhead is in a gap — clip start/end needs a clip under the cursor".into();
+    let mut term = Terminal::new(TestBackend::new(50, 18)).unwrap();
+    term.draw(|f| render(f, &app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let text: String = (0..18)
+        .map(|y| {
+            (0..50)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let message = text
+        .lines()
+        .find(|line| line.contains("playhead is in a gap"))
+        .expect("the message row");
+    assert!(
+        message.contains('…'),
+        "the cut is marked on the message row:\n{text}"
+    );
+    assert!(
+        !message.contains("cursor"),
+        "the tail is not silently squeezed in:\n{text}"
+    );
+}

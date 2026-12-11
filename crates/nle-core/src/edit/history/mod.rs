@@ -1,7 +1,7 @@
 //! Undo/redo history: what changed, how to invert it, and the sidecar that
 //! carries both stacks across processes.
 //!
-//! Every model mutation is recorded: `History::apply` for a timeline batch,
+//! Every mutation routed through `History` is recorded: `apply` for a timeline batch,
 //! and the asset add/remove, `edit_tracks`, media-group, annotation and
 //! sequence-audio methods. Each snapshots the affected state before mutating
 //! and records the before/after pair as a `Change`. Undo and redo verify the

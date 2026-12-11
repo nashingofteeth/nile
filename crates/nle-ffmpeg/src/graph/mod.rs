@@ -45,6 +45,15 @@ use nle_core::timeline::window_size_pixels;
 pub use normalize::measure_normalize_gain;
 use track::{compile_multi_track, compile_single_video};
 
+/// Whether an unmuted audio track carries any segment (even a gap is a
+/// deliberate silent span).
+fn has_audio_track_material(project: &Project) -> bool {
+    project
+        .timeline
+        .audio_tracks()
+        .any(|track| !track.muted && !track.segments.is_empty())
+}
+
 /// Why a project could not be compiled into a filter graph.
 #[derive(Debug, Error)]
 pub enum CompileError {
@@ -150,10 +159,10 @@ pub fn compile_export_with_quality(
     gain_db: Option<f64>,
     preview: bool,
 ) -> Result<ExportPlan, CompileError> {
-    // The fast path (one video track, no audio) ignores the mute flag, so a
-    // muted sole video track exported as if unmuted. There is no video to
-    // render either way: say so.
-    if project.timeline.video_tracks().all(|t| t.muted) {
+    // A muted picture is black, not absent: an unmuted audio track can still
+    // carry the programme (the monitor renders that composite). Only refuse
+    // when there is no audio material either.
+    if project.timeline.video_tracks().all(|t| t.muted) && !has_audio_track_material(project) {
         return Err(CompileError::AllMuted);
     }
     let video_count = project.timeline.video_tracks().count();
@@ -183,9 +192,10 @@ pub fn compile_audio_only(
     project: &Project,
     gain_db: Option<f64>,
 ) -> Result<ExportPlan, CompileError> {
-    // The picture is black when every video track is muted; the audio master
-    // must not carry those tracks' sound either.
-    if project.timeline.video_tracks().all(|t| t.muted) {
+    // The audio master is the unmuted audio mix; a muted video track simply
+    // contributes nothing. Only an all-muted project with no audio track has
+    // nothing to render.
+    if project.timeline.video_tracks().all(|t| t.muted) && !has_audio_track_material(project) {
         return Err(CompileError::AllMuted);
     }
     let video_count = project.timeline.video_tracks().count();

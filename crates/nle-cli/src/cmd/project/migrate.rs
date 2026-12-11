@@ -118,6 +118,7 @@ fn reset_history(project_path: &Path) -> Result<()> {
         &nle_core::state::legacy_stem_history_path(project_path),
         true,
     )?;
+    reset_history_at(&nle_core::state::legacy_history_path(project_path), false)?;
     Ok(())
 }
 
@@ -135,10 +136,18 @@ fn reset_history_at(path: &Path, force: bool) -> Result<()> {
     let backup = backup(path, &format!("v{version}"))?;
     std::fs::remove_file(path)
         .with_context(|| format!("remove incompatible history {}", path.display()))?;
-    say!(
-        "history v{version} is incompatible with v{HISTORY_VERSION}; backed up to {} and reset",
-        backup.display()
-    );
+    if force {
+        say!(
+            "old-layout history at {}; backed up to {} and reset",
+            path.display(),
+            backup.display()
+        );
+    } else {
+        say!(
+            "history v{version} is incompatible with v{HISTORY_VERSION}; backed up to {} and reset",
+            backup.display()
+        );
+    }
     Ok(())
 }
 

@@ -530,7 +530,10 @@ protocol-only; the reader thread keeps the partial-frame deadline and
   first byte to reach a newline — bytes that keep flowing do not extend it
   (`FrameDeadline` in `crates/nle-cli/src/serve/transport.rs`). On expiry a
   socket connection closes; `--stdio` has one connection, so it ends the
-  process cleanly (exit 0). The **CLI client** sets its own read deadline:
+  process cleanly (exit 0). `--stdio` replies also use a non-blocking writer
+  queue: a peer that stops draining stdout gets a `WouldBlock` clean exit
+  instead of wedging the serve loop and its writer join
+  (`stdio_backpressure_does_not_wedge_the_loop`). The **CLI client** sets its own read deadline:
   30 s per request (`CLIENT_READ_TIMEOUT`) and 120 s of silence in
   `job watch` (`JOB_WATCH_IDLE_TIMEOUT`), before `BufReader` wraps the socket
   (`crates/nle-cli/src/session/remote.rs`, `crates/nle-cli/src/cmd/job.rs`).

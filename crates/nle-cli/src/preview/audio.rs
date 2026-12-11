@@ -192,6 +192,11 @@ pub(super) fn audio_hash_for(project: &Project, version: u64) -> u64 {
     }
     for asset in &project.media {
         asset.path.hash(&mut h);
+        // The master graph reads probe flags (`has_audio`); a hand-edited
+        // pool entry must not keep a stale master.
+        if let Ok(probe) = serde_json::to_string(&asset.probe) {
+            probe.hash(&mut h);
+        }
         if let Ok(meta) = std::fs::metadata(&asset.path) {
             meta.len().hash(&mut h);
             if let Ok(modified) = meta.modified()

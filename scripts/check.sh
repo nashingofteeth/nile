@@ -11,8 +11,10 @@
 #              release build, install and demo. Run the full gate on `main`
 #              before a merge.
 #
-# Each test suite prints a `passed, failed, ignored` line and the run ends
-# with `test totals`; quote those instead of re-running `cargo test` to count.
+# Cargo suites print a `passed, failed, ignored` line and the run ends with
+# `test totals`; quote those instead of re-running `cargo test`. The python
+# suites print `Ran N tests`/`OK` and are not in those totals, and `test
+# totals` counts the headless `-p nile` rerun as its own executions.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -48,7 +50,7 @@ else
   echo "python3 not installed — skipping sidecar unit tests" >&2
 fi
 if command -v shellcheck >/dev/null; then    # CI always has it
-  shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/fast.sh scripts/harden.sh scripts/refuse-live-session scripts/tickets.sh scripts/version-check.sh demo.sh .githooks/pre-push
+  ./scripts/shellcheck-targets | xargs shellcheck
 else
   echo "shellcheck not installed — skipping (CI runs it)" >&2
 fi

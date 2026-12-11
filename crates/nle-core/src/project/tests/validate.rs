@@ -347,3 +347,25 @@ fn validate_rejects_a_transition_side_without_picture() {
         p.validate()
     );
 }
+
+#[test]
+fn source_bounds_refuse_a_transition_side_past_media() {
+    let mut p = sample_project();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Transition(Transition {
+        id: 9,
+        dur: Seconds::from_integer(1),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset,
+            src_in: Seconds::from_integer(0),
+            src_out: Seconds::from_integer(999),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Black,
+    })];
+    assert!(matches!(
+        p.check_source_bounds(),
+        Err(ProjectError::Asset(id, msg)) if id == asset && msg.contains("transition #9")
+    ));
+}

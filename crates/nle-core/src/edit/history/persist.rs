@@ -120,7 +120,7 @@ impl Histories {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(dir)?;
+        crate::state::create_private_dir(dir)?;
         let tmp = NamedTempFile::new_in(dir)?;
         tmp.as_file().write_all(json.as_bytes())?;
         tmp.persist(path).map_err(|e| e.error)?;

@@ -86,7 +86,7 @@ jobs:
           ./scripts/tickets.sh check
 
       - name: Shell scripts
-        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/fast.sh scripts/harden.sh scripts/refuse-live-session scripts/tickets.sh scripts/version-check.sh demo.sh .githooks/pre-push
+        run: scripts/shellcheck-targets | xargs shellcheck
 
       - name: Live-session guard
         run: |
@@ -120,8 +120,8 @@ jobs:
       - name: Test
         run: cargo test --locked
 
-      # The headless variant is a supported build (AGENTS.md): its tests are
-      # the 55 CLI/unit ones that don't need ratatui.
+      # The headless variant is a supported build (AGENTS.md): this reruns the
+      # bin plus every integration battery that does not need ratatui.
       - name: Test headless
         run: cargo test --locked -p nile --no-default-features
 
@@ -189,7 +189,7 @@ jobs:
           ./scripts/tickets.sh check
 
       - name: Shell scripts
-        run: shellcheck scripts/check.sh scripts/docs-paths.sh scripts/line-budget.sh scripts/install.sh scripts/fast.sh scripts/harden.sh scripts/refuse-live-session scripts/tickets.sh scripts/version-check.sh demo.sh .githooks/pre-push
+        run: scripts/shellcheck-targets | xargs shellcheck
 
       - name: Live-session guard
         run: |

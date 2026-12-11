@@ -74,7 +74,7 @@ impl Unit<'_> {
     }
 
     /// The unit's EDL entry when it needs no render (or once rendered).
-    fn ready_segment(&self, project: &Project) -> Result<Segment, PreviewError> {
+    pub(super) fn ready_segment(&self, project: &Project) -> Result<Segment, PreviewError> {
         match &self.kind {
             UnitKind::Gap => Ok(Segment::Gap {
                 length: self.length(),
@@ -90,9 +90,19 @@ impl Unit<'_> {
                 let asset = project
                     .asset(c.asset)
                     .ok_or(PreviewError::MissingAsset(c.asset))?;
+                // A raw unit is only chosen when `needs_proxy` is false,
+                // which keeps non-1× clips out (EDL has no rate): timeline and
+                // source seconds coincide, so `length` stays the timeline
+                // span. Cross the start through the clip anyway rather than
+                // adding raw fields.
+                debug_assert_eq!(
+                    c.speed,
+                    Seconds::from_integer(1),
+                    "a raw EDL unit is only expressible at 1×"
+                );
                 Ok(Segment::Clip {
                     path: asset.path.clone(),
-                    start: c.asset_in + *offset,
+                    start: c.source_at(*offset),
                     length: self.length(),
                 })
             }
@@ -311,9 +321,7 @@ pub(super) fn run(
     let total = order.len();
     let needs_proxy = units.iter().any(Unit::needs_render);
     if !with_audio && project.audio.is_active() {
-        crate::log::line(
-            "preview: long timeline skips the audio master (audio post is not applied)",
-        );
+        crate::log::line("preview: this build skips the audio master (audio post is not applied)");
     }
     // Announce the plan before the first render, so a fully cached build still
     // shows "0/2" instead of "building…" until it finishes.

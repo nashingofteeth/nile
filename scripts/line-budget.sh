@@ -87,6 +87,7 @@ if [ "$update" = 0 ]; then
   ' "$list" "$counts"; then
     exit 1
   fi
+  echo "line-budget: ok"
   exit 0
 fi
 

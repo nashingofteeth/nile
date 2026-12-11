@@ -328,22 +328,41 @@ fn cache_prune_is_explicit_and_age_based() {
     };
     write("aaaa.mp4", 100, Duration::from_secs(31 * 24 * 3600));
     write("bbbb.mp4", 200, Duration::from_secs(3600));
+    // The visual cache is a directory tree, not a flat file.
+    let visual = s.cache_dir().join("visual").join("seq-1-clip-1");
+    fs::create_dir_all(&visual).unwrap();
+    fs::write(visual.join("manifest.json"), b"{}").unwrap();
+    fs::File::open(&visual)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(now - Duration::from_secs(31 * 24 * 3600)))
+        .unwrap();
 
     // An ordinary command sweeps nothing: pruning is explicit.
     s.ok(&["show"]);
     assert!(dir.join("aaaa.mp4").exists(), "no implicit sweep");
+    assert!(visual.exists(), "no implicit visual sweep");
 
     let out = s.ok(&["cache", "prune", "--dry-run"]);
     assert!(out.contains("would remove 1"), "{out}");
+    assert!(
+        out.contains("visual:"),
+        "the visual cache is reported:\n{out}"
+    );
     assert!(dir.join("aaaa.mp4").exists(), "a dry run deletes nothing");
+    assert!(visual.exists(), "a dry run keeps the visual entry");
 
     let out = s.ok(&["cache", "prune"]);
     assert!(out.contains("removed 1"), "{out}");
+    assert!(
+        out.contains("visual:"),
+        "the visual cache is reported:\n{out}"
+    );
     assert!(
         out.contains("analysis:"),
         "the analysis sample sweep is reported too:\n{out}"
     );
     assert!(!dir.join("aaaa.mp4").exists(), "the old entry is gone");
+    assert!(!visual.exists(), "the old visual entry is gone");
     assert!(dir.join("bbbb.mp4").exists(), "the young entry is kept");
 
     let out = s.err(&["cache", "prune", "--days", "0"]);
@@ -653,4 +672,53 @@ fn a_symlinked_project_file_shares_one_history() {
         !s.path().join(".nile").join("alias").exists(),
         "the alias grew its own state directory: {entries:?}"
     );
+}
+
+// A refused `add` must not leave its probe in the pool: the source range is
+// validated before the recorded import, so the pool and the file stay put.
+#[test]
+fn a_refused_add_leaves_no_phantom_asset() {
+    let s = Sandbox::new();
+    s.base();
+    fs::copy(s.file("red.mp4"), s.file("extra.mp4")).expect("copy media");
+    let before = s.read(P);
+
+    let err = s.err(&["add", "extra.mp4", "--in", "5", "--out", "2"]);
+    assert!(err.contains("--in must be before --out"), "{err}");
+
+    let assets = s.ok(&["media", "ls"]);
+    assert!(
+        !assets.contains("extra.mp4"),
+        "the refused add pooled a phantom asset:\n{assets}"
+    );
+    assert_eq!(s.read(P), before, "a refused add wrote the project");
+
+    // The same must hold when the import succeeds but the paste the catalog
+    // refuses does not: at a blend boundary the asset must not persist.
+    s.ok(&["transition", "--at", "2", "--dur", "1"]);
+    let before = s.read(P);
+    let err = s.err(&["add", "extra.mp4", "--at", "1", "--in", "0", "--out", "1"]);
+    assert!(err.contains("transition"), "{err}");
+    let assets = s.ok(&["media", "ls"]);
+    assert!(
+        !assets.contains("extra.mp4"),
+        "a refused paste persisted the import:\n{assets}"
+    );
+    assert_eq!(s.read(P), before, "a refused paste wrote the project");
+}
+
+// A one-shot CLI write creates the state directory without a session lock;
+// history/clipboard/analysis must still be owner-only.
+#[cfg(unix)]
+#[test]
+fn a_one_shot_write_keeps_the_state_directory_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Sandbox::new();
+    s.local_base();
+    let mode = std::fs::metadata(s.state_dir())
+        .expect("state dir")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o700, "history and clipboard are owner-only");
 }

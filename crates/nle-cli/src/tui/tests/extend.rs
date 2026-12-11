@@ -170,6 +170,36 @@ fn a_2x_extend_preview_uses_source_seconds() {
     );
 }
 
+// The reverse map: mpv reports the preview's source clock, so sync divides
+// by the rate and adds the preview offset before snapping to the timeline.
+// The code was already right; this pins the reverse direction.
+#[test]
+fn a_2x_extend_preview_maps_the_monitor_clock_back() {
+    let p = asset_project(); // C1 [0..3) src 1..4
+    let mut app = App::new(p, temp_project_path("extend-2x-sync"));
+    app.mode = Mode::Extend(ExtendState {
+        track: 0,
+        armed: Armed::Clip { id: 1, head: false },
+        edge_pos: 3.0,
+        ripple: false,
+        lo: 0.0,
+        hi: Some(9.0),
+        mat: None,
+        preview_off: -1.0,
+        preview_speed: 2.0,
+    });
+    app.sync(&PlaybackState {
+        time_pos: Some(5.0),
+        paused: false,
+        file_loaded: true,
+        ..Default::default()
+    });
+    assert_eq!(
+        app.playhead, 1.5,
+        "5 s of source at 2× is timeline 2.5, offset by -1"
+    );
+}
+
 // The plan maps source room through the clip's rate; the 1× fixtures hid a
 // missing division (and the promised 2× regression test never existed).
 #[test]
@@ -647,6 +677,35 @@ fn run_commit_maps_kinds_to_ops() {
 
 // An extend commit records its undo position as where the mode was
 // entered (the armed edge), not the playhead it moved to.
+// The committed target, not the media frame: a *rippling* extend moves the
+// follower under the playhead, so an anchor taken at the old cursor would
+// land on the follower's new position. Extend mode must suppress it.
+#[test]
+fn a_rippling_extend_lands_on_the_committed_target() {
+    let p = asset_project(); // C1 tail armed at 3.0
+    let mut app = App::new(p, temp_project_path("extend-ripple-landing"));
+    app.playhead = 3.0;
+    app.mode = Mode::Extend(ExtendState {
+        track: 0,
+        armed: Armed::Clip { id: 1, head: false },
+        edge_pos: 3.0,
+        ripple: true,
+        lo: 0.0,
+        hi: Some(9.0),
+        mat: None,
+        preview_off: -1.0,
+        preview_speed: 1.0,
+    });
+    app.playhead = 6.0; // the committed target, now inside clip #2
+    let fake = FakeMpv::new();
+    commit_extend(&mut app, &fake);
+    assert_eq!(app.mode, Mode::Normal, "{}", app.message);
+    assert_eq!(
+        app.playhead, 6.0,
+        "the playhead stays on the committed target as the follower ripples"
+    );
+}
+
 #[test]
 fn extend_commit_undo_returns_to_entry() {
     let p = asset_project(); // C1 tail armed at 3.0

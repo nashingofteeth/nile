@@ -1,0 +1,262 @@
+//! Behaviour: the agent-facing visual cache.
+//!
+//! `nile frames --clip` writes source stills keyed by clip and source frame
+//! under the project cache; the manifest is the refresh authority.
+
+mod common;
+
+use common::*;
+use std::fs;
+
+// The agent-facing visual cache: a clip window keyed by clip id and source
+// frame, under the project cache, with the manifest as the refresh authority.
+#[test]
+fn frames_clip_cache_keys_by_clip_and_source_frame_and_prunes_stale() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2 (asset 1), green 2–4 (asset 2), blue 4–6
+    let manifest_path = s
+        .ok(&[
+            "frames", "--clip", "2", "--fps", "2", "--width", "8", "--height", "6", "--cache",
+        ])
+        .trim()
+        .to_string();
+    let manifest_path = std::path::PathBuf::from(manifest_path);
+    let cache = s.cache_dir().join("visual").join("seq-1-clip-2");
+    assert_eq!(
+        manifest_path,
+        cache.join("manifest.json"),
+        "the cache path is stable"
+    );
+
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).expect("manifest"))
+            .expect("manifest json");
+    assert_eq!(manifest["version"], 2);
+    assert_eq!(manifest["clip"]["sequence"], 1);
+    assert_eq!(manifest["clip"]["id"], 2);
+    assert_eq!(manifest["clip"]["asset"], 2);
+    assert_eq!(manifest["clip"]["source_in"], "0/1");
+    assert_eq!(manifest["clip"]["source_out"], "2/1");
+    assert_eq!(manifest["clip"]["timeline_start"], "2/1");
+    assert_eq!(manifest["clip"]["timeline_end"], "4/1");
+    assert_eq!(manifest["clip"]["speed"], "1/1");
+
+    let frames = manifest["frames"].as_array().expect("frames");
+    assert_eq!(frames.len(), 4, "2 s at 2 fps");
+    for (index, frame) in frames.iter().enumerate() {
+        assert_eq!(frame["source_frame"], (index * 15) as u64, "30 fps source");
+        assert_eq!(
+            frame["timeline_frame"],
+            (60 + index * 15) as u64,
+            "clip starts at 2 s on a 30 fps grid"
+        );
+        assert_eq!(
+            frame["timeline_time"],
+            ["2/1", "5/2", "3/1", "7/2"][index],
+            "0.5 s source steps at 1×"
+        );
+        assert!(cache.join(frame["file"].as_str().expect("file")).is_file());
+    }
+
+    // Re-running at a lower rate is the refresh: the manifest shrinks and the
+    // old fourth still is pruned, not left as a stale cache entry.
+    s.ok(&[
+        "frames", "--clip", "2", "--fps", "1", "--width", "8", "--height", "6", "--cache",
+    ]);
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).expect("manifest"))
+            .expect("manifest json");
+    assert_eq!(manifest["frames"].as_array().expect("frames").len(), 2);
+    assert!(cache.join("frame_0000.ppm").is_file());
+    assert!(!cache.join("frame_0003.ppm").exists(), "stale still pruned");
+
+    // --refresh discards and rewrites the entry, including foreign droppings.
+    fs::write(cache.join("sentinel"), b"x").expect("sentinel");
+    s.ok(&[
+        "frames",
+        "--clip",
+        "2",
+        "--fps",
+        "1",
+        "--width",
+        "8",
+        "--height",
+        "6",
+        "--cache",
+        "--refresh",
+    ]);
+    assert!(
+        !cache.join("sentinel").exists(),
+        "--refresh clears the entry"
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).expect("manifest"))
+            .expect("manifest json");
+    assert_eq!(manifest["frames"].as_array().expect("frames").len(), 2);
+}
+
+#[test]
+fn frames_refuses_cache_without_clip() {
+    let s = Sandbox::new();
+    s.base();
+    let out = s.err(&["frames", "--asset", "1", "--cache"]);
+    assert!(
+        out.contains("--cache needs --clip"),
+        "the typed refusal, not clap or a panic:\n{out}"
+    );
+    assert!(
+        !out.contains("panicked"),
+        "a refused run must not panic:\n{out}"
+    );
+}
+
+// A clip id is not an asset id, a timeline second, or a segment index.
+#[test]
+fn frames_clip_identity_is_not_the_fixture_coincidence() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["add", "red.mp4", "--at", "2", "--in", "0", "--out", "2"]);
+    s.ok(&["add", "green.mp4", "--at", "4", "--in", "0", "--out", "2"]);
+    let manifest_path = s
+        .ok(&[
+            "frames",
+            "--clip",
+            "2",
+            "--fps",
+            "2",
+            "--width",
+            "8",
+            "--height",
+            "6",
+            "--out",
+            s.file("identity").to_str().expect("path"),
+        ])
+        .trim()
+        .to_string();
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(manifest_path).expect("manifest")).expect("manifest json");
+    assert_eq!(manifest["clip"]["id"], 2);
+    assert_eq!(
+        manifest["clip"]["asset"], 1,
+        "clip #2 is the second red clip"
+    );
+    assert_eq!(manifest["clip"]["timeline_start"], "2/1");
+    assert!(
+        manifest["source"]["source"]
+            .as_str()
+            .is_some_and(|path| path.ends_with("red.mp4")),
+        "{}",
+        manifest["source"]
+    );
+}
+
+// A retime separates the timeline mapping from a raw source-time read.
+#[test]
+fn frames_clip_timeline_mapping_follows_the_rate() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["speed", "2", "200"]);
+    let manifest_path = s
+        .ok(&[
+            "frames",
+            "--clip",
+            "2",
+            "--fps",
+            "2",
+            "--width",
+            "8",
+            "--height",
+            "6",
+            "--out",
+            s.file("retimed").to_str().expect("path"),
+        ])
+        .trim()
+        .to_string();
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(manifest_path).expect("manifest")).expect("manifest json");
+    let frames = manifest["frames"].as_array().expect("frames");
+    for (index, frame) in frames.iter().enumerate() {
+        assert_eq!(frame["timeline_time"], ["2/1", "9/4", "5/2", "11/4"][index]);
+        assert_eq!(frame["timeline_frame"], [60, 68, 75, 83][index]);
+    }
+}
+
+// source_frame is the asset's own frame index, not the project grid.
+#[test]
+fn frames_clip_source_frame_uses_the_asset_rate() {
+    let s = Sandbox::new();
+    s.base();
+    let manifest_path = s
+        .ok(&[
+            "frames",
+            "--clip",
+            "3",
+            "--fps",
+            "2",
+            "--width",
+            "8",
+            "--height",
+            "6",
+            "--out",
+            s.file("rate").to_str().expect("path"),
+        ])
+        .trim()
+        .to_string();
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(manifest_path).expect("manifest")).expect("manifest json");
+    let frames = manifest["frames"].as_array().expect("frames");
+    for (index, frame) in frames.iter().enumerate() {
+        assert_eq!(
+            frame["source_frame"],
+            (index * 30) as u64,
+            "59.94 fps source"
+        );
+    }
+}
+
+// A clip on a second video track still resolves its own timeline start.
+#[test]
+fn frames_clip_finds_a_second_track() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&["add", "red.mp4", "--track", "2", "--in", "0", "--out", "2"]);
+    let manifest_path = s
+        .ok(&[
+            "frames",
+            "--clip",
+            "1",
+            "--fps",
+            "2",
+            "--width",
+            "8",
+            "--height",
+            "6",
+            "--out",
+            s.file("overlay").to_str().expect("path"),
+        ])
+        .trim()
+        .to_string();
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(manifest_path).expect("manifest")).expect("manifest json");
+    assert_eq!(manifest["clip"]["timeline_start"], "0/1");
+}
+
+#[test]
+fn frames_refuses_a_sub_frame_window_before_writing() {
+    let s = Sandbox::new();
+    s.base();
+    let out = s.file("subframe");
+    let err = s.err(&[
+        "frames",
+        "--asset",
+        "1",
+        "--duration",
+        "0.001",
+        "--out",
+        out.to_str().expect("path"),
+    ]);
+    assert!(err.contains("shorter than one frame"), "{err}");
+    assert!(!out.exists(), "a refused run writes nothing");
+}

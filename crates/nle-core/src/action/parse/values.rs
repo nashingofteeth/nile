@@ -175,8 +175,9 @@ pub(super) fn zero_based(n: usize, what: &str) -> Result<usize, ParseError> {
 }
 
 /// A speed percentage: `100` = normal, `50` = half, `200` = double. Returns
-/// the model's rate (`percent / 100`, so 1 = normal).
-pub(super) fn parse_rate(s: &str) -> Result<Seconds, ParseError> {
+/// the model's rate (`percent / 100`, so 1 = normal). The one parser
+/// shared by the `:cmd` grammar and the CLI's `speed` argument.
+pub fn parse_speed_percent(s: &str) -> Result<Seconds, ParseError> {
     let bad = || ParseError::Invalid(format!("invalid speed {s:?} (try 100, 200, or 50)"));
     let percent: f64 = s.parse().map_err(|_| bad())?;
     if !percent.is_finite() || percent <= 0.0 {

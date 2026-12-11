@@ -8,6 +8,8 @@ use nle_core::timeline::{
 };
 use std::time::{Duration, SystemTime};
 
+mod probe;
+
 fn clip() -> Segment {
     Segment::Clip(Clip::new(
         1,

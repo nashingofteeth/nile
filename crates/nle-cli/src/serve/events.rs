@@ -181,6 +181,10 @@ impl EventBus {
 pub(crate) struct ChannelWriter {
     sender: SyncSender<Outgoing>,
     pending: Vec<u8>,
+    /// A socket peer can be told to drain; stdio cannot. The stdio server
+    /// turns a full queue into `WouldBlock` so the loop exits instead of
+    /// wedging on output backpressure.
+    block_on_full: bool,
 }
 
 impl ChannelWriter {
@@ -188,13 +192,37 @@ impl ChannelWriter {
         Self {
             sender,
             pending: Vec::new(),
+            block_on_full: true,
+        }
+    }
+
+    /// Stdio-only: never block the serve loop on a full writer queue.
+    pub(crate) fn nonblocking(sender: SyncSender<Outgoing>) -> Self {
+        Self {
+            sender,
+            pending: Vec::new(),
+            block_on_full: false,
         }
     }
 
     fn send(&self, bytes: Vec<u8>) -> io::Result<()> {
-        self.sender
-            .send(Outgoing::Bytes(bytes))
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "connection writer closed"))
+        let item = Outgoing::Bytes(bytes);
+        if self.block_on_full {
+            return self.sender.send(item).map_err(|_| {
+                io::Error::new(io::ErrorKind::BrokenPipe, "connection writer closed")
+            });
+        }
+        match self.sender.try_send(item) {
+            Ok(()) => Ok(()),
+            Err(std::sync::mpsc::TrySendError::Full(_)) => Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "stdio writer queue is full — the peer is not draining stdout",
+            )),
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "connection writer closed",
+            )),
+        }
     }
 }
 
@@ -416,6 +444,15 @@ mod tests {
         assert_eq!(rx.try_iter().count(), 4, "the queue filled exactly");
         assert_eq!(bus.writer_count(), 1, "a full queue is not a dead peer");
         bus.disconnect(id);
+    }
+
+    #[test]
+    fn a_nonblocking_writer_reports_a_full_queue_instead_of_waiting() {
+        let (tx, _rx) = sync_channel(1);
+        let mut writer = ChannelWriter::nonblocking(tx);
+        writer.write_all(b"{\"id\":1}\n").expect("first frame");
+        let err = writer.write_all(b"{\"id\":2}\n").expect_err("full queue");
+        assert_eq!(err.kind(), io::ErrorKind::WouldBlock);
     }
 
     #[test]

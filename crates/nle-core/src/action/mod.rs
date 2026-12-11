@@ -3,10 +3,12 @@
 //!
 //! Keybinds (TUI), `:cmd` lines (TUI), CLI subcommands and the serve/MCP
 //! action method all build the same [`Action`] values and run them through
-//! [`run_action`]. The key and executor matches are exhaustive, so a new
-//! variant is a compile error there; CLI/`:cmd`/serve parsing is a
-//! slot-guarded list, so a new action needs one `action_table!` row and its
-//! parser entry, pinned by the parity tests.
+//! [`run_action`]. The executor and the audit matches (`reaction_for`,
+//! `reanchors`) are exhaustive, so a new variant is a compile error there;
+//! keybinds are not one match over `Action` (some actions have no key of
+//! their own), and CLI/`:cmd`/serve parsing is a slot-guarded list, so a new
+//! action needs one `action_table!` row and its parser entry, pinned by the
+//! parity tests.
 //!
 //! Purity line: `Action` covers everything that mutates a
 //! [`Project`](crate::project::Project) or its undo
@@ -525,7 +527,7 @@ pub use run::{run_action, track_label};
 pub use parse::{
     AnnotationAddArgs, BOOL_FLAGS, EFFECT_USAGE, EffectArgs, ExpectArgs, Flags,
     OPTIONAL_BOOL_FLAGS, ParseDefaults, ParseError, SHORT_FLAGS, TRACK_USAGE, annotation_add,
-    effect_from_args, expect_from_args, parse, parse_ease, split_args,
+    effect_from_args, expect_from_args, parse, parse_ease, parse_speed_percent, split_args,
 };
 pub use register::{
     REGISTER_VERSION, Register, RegisterEntry, load_register, load_register_without_migration,

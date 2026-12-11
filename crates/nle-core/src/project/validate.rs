@@ -12,7 +12,7 @@ use super::{Asset, Project, ProjectError, SequenceOrigin, check_sequence_fps};
 use crate::annotation::{Anchor, Annotation, AnnotationKind, SourceRef};
 use crate::expect::Expectation;
 use crate::time::{Seconds, format_seconds};
-use crate::timeline::{Segment, TrackKind};
+use crate::timeline::{Segment, TrackKind, TransitionSource};
 
 impl Project {
     /// Structural sanity of the whole project.
@@ -142,37 +142,74 @@ impl Project {
         Ok(())
     }
 
-    /// Refuse a clip whose source span falls outside its pooled asset. Not
-    /// part of [`Project::validate`] (history may hold a pre-edit span that a
-    /// later clamp repairs), but every load and raw save runs it: `Document`
-    /// clamps before saving, so only a hand-edited or malformed file hits this.
+    /// Refuse a clip or transition side whose source span falls outside its
+    /// pooled asset. Not part of [`Project::validate`] for clips (history may
+    /// hold a pre-edit span that a later clamp repairs), but every load and raw
+    /// save runs it: `Document` clamps clips before saving, so only a
+    /// hand-edited or malformed file hits the clip arm. Transition sides are
+    /// never clamp-repaired, so this is the only guard for a foreign blend.
     pub(crate) fn check_source_bounds(&self) -> Result<(), ProjectError> {
         for sequence in &self.sequences {
             for track in &sequence.timeline.tracks {
                 for segment in &track.segments {
-                    let Segment::Clip(clip) = segment else {
-                        continue;
-                    };
-                    let asset = self.pooled(clip.asset)?;
-                    let negative = clip.asset_in < Seconds::from_integer(0);
-                    let past_eof = asset.duration().is_some_and(|end| clip.asset_out > end);
-                    if negative || past_eof {
-                        return Err(ProjectError::Asset(
-                            clip.asset,
-                            format!(
-                                "clip #{} reads {}–{} s, outside the asset's {}",
-                                clip.id,
-                                format_seconds(&clip.asset_in),
-                                format_seconds(&clip.asset_out),
-                                asset
-                                    .duration()
-                                    .map(|d| format!("{} s", format_seconds(&d)))
-                                    .unwrap_or_else(|| "unknown length".to_string())
-                            ),
-                        ));
+                    match segment {
+                        Segment::Clip(clip) => {
+                            self.check_source_span(
+                                clip.asset,
+                                clip.asset_in,
+                                clip.asset_out,
+                                format!("clip #{}", clip.id),
+                            )?;
+                        }
+                        Segment::Transition(tr) => {
+                            for side in [&tr.a, &tr.b] {
+                                if let TransitionSource::Clip {
+                                    asset,
+                                    src_in,
+                                    src_out,
+                                    ..
+                                } = side
+                                {
+                                    self.check_source_span(
+                                        *asset,
+                                        *src_in,
+                                        *src_out,
+                                        format!("transition #{} side", tr.id),
+                                    )?;
+                                }
+                            }
+                        }
+                        Segment::Gap(_) => {}
                     }
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn check_source_span(
+        &self,
+        asset_id: u32,
+        src_in: Seconds,
+        src_out: Seconds,
+        label: String,
+    ) -> Result<(), ProjectError> {
+        let asset = self.pooled(asset_id)?;
+        let negative = src_in < Seconds::from_integer(0);
+        let past_eof = asset.duration().is_some_and(|end| src_out > end);
+        if negative || past_eof {
+            return Err(ProjectError::Asset(
+                asset_id,
+                format!(
+                    "{label} reads {}–{} s, outside the asset's {}",
+                    format_seconds(&src_in),
+                    format_seconds(&src_out),
+                    asset
+                        .duration()
+                        .map(|d| format!("{} s", format_seconds(&d)))
+                        .unwrap_or_else(|| "unknown length".to_string())
+                ),
+            ));
         }
         Ok(())
     }

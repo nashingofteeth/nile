@@ -79,6 +79,8 @@ pub(super) fn trim_blend_on(
     // At the blend's own far edge there is nothing to trim: the neighbour's
     // effective edge is the blend's *other* end, so `o` at the end and `i` at
     // the start are no-ops (they used to collapse the neighbour into a gap).
+    // The other two keys (`i` at the end, `o` at the start) are resolve
+    // targets: `trim_consume_target_on` runs first and deletes the blend.
     if (out && t == end) || (!out && t == start) {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }

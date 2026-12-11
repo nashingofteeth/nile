@@ -43,8 +43,8 @@ Project and command: **nile**. Status: **M5 shipped; post-M5 polish shipped;
 M6 shipped** (presets, bench and the opt-in chunk scheduler/cache; auto stays
 single-worker until a workload shows a win); **pre-merge engine readiness
 complete; structural pass complete** (module trees, docs lint, line budget,
-per-slice gate, fixture cache, monitor PSNR). **Chapter markers, sequence fit
-(project v26 / history v29), keyed-crop fit (report v2), the history log,
+per-slice gate, fixture cache, monitor PSNR). **Chapter markers (project v26 /
+history v29), sequence fit (project v22), keyed-crop fit (report v2), the history log,
 derived-sequence regeneration, a TUI sequence switcher, capped hardware-first
 proxies, windowed playhead-first previews, ATEM switcher-log import, protocol
 analysis methods, external analysis products, `nile frames` evidence and

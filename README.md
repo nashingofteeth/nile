@@ -363,6 +363,9 @@ The `:` line is the CLI grammar, flag for flag:
 :show / :seek T
 :marker [TEXT] | :marker ls  # sequence-level point marker / list them
 :marker next | :marker prev   # seek between chapters; also } / {
+:annotation …                 # the annotation family (add/rm/resolve/…)
+:note TEXT                    # quick note at the playhead
+:reload                       # adopt an external project change now
 :export -o FILE [--preset T]  :detect FILE
 #        [--parallel N] (chunked export; opt-in)
 :edl-import / :otio-import    :help / :q
@@ -528,7 +531,7 @@ nile frames --asset 1 --duration 2 --fps 5 --width 64 --height 36 --out stills
 # (exact times, per-frame position, geometry, source signature); capped at 1000 frames
 # and 256 MiB (the sampler ceiling; ~43 stills at 1080p), and refused before sampling. --manifest FILE writes it elsewhere.
 nile frames --clip 2 --fps 2 --cache
-# the clip's source span into .nile/<project-id>/cache/visual/seq-1-clip-2/;
+# the clip's source span into .nile/project-<file>/cache/visual/seq-1-clip-2/;
 # manifest v2 keys every still by clip, source frame and timeline frame.
 # --refresh discards that entry; a re-run prunes stills the manifest drops.
 nile sheet --asset 1 --start 0 --end 4 --cams 1,2,3 --columns 3 --out sheet.jpg
@@ -917,8 +920,8 @@ the state directory on first load; old `nle.json` projects still open with
 marks are saved in `view.json` and restored on the next session. The old global
 `~/.cache/nile` is no longer used, and `nile cache prune` only touches the current project’s cache — proxy
 renders, preview audio masters, waveform peaks, keyframe lists, asset
-thumbnails, preview stills, timeline filmstrips, completed export chunks,
-transcription sidecars, and packed analysis samples plus abandoned
+thumbnails, preview stills, visual cache entries, timeline filmstrips,
+completed export chunks, transcription sidecars, and packed analysis samples plus abandoned
 analysis staging directories (never `analysis/products/`).
 
 The TUI watches the project, history, and register; a shell edit or seek is

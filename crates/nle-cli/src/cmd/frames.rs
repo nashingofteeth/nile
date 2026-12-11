@@ -80,11 +80,11 @@ fn clip_window(project: &Project, id: u32) -> Result<ClipWindow> {
         if track.kind != TrackKind::Video {
             continue;
         }
-        let mut start = Seconds::from_integer(0);
-        for segment in &track.segments {
+        for (index, segment) in track.segments.iter().enumerate() {
             if let Segment::Clip(clip) = segment
                 && clip.id == id
             {
+                let start = track.start_of(index);
                 return Ok(ClipWindow {
                     sequence: project.active_id(),
                     id,
@@ -96,7 +96,6 @@ fn clip_window(project: &Project, id: u32) -> Result<ClipWindow> {
                     speed: clip.speed,
                 });
             }
-            start += segment.duration();
         }
     }
     bail!("clip #{id} is not on a video track in the active sequence")
@@ -159,13 +158,12 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
 
     // Create the output only once there is something to write: a sampling
     // failure must leave the filesystem untouched.
+    if args.cache && clip.is_none() {
+        bail!("--cache needs --clip (the visual cache is keyed by clip)");
+    }
     let cache_dir = if args.cache {
-        let clip = clip.as_ref().expect("clap requires --clip");
-        Some(
-            nle_core::state::cache_dir(project_path)
-                .join("visual")
-                .join(format!("seq-{}-clip-{}", clip.sequence, clip.id)),
-        )
+        let clip = clip.as_ref().context("--cache needs --clip")?;
+        Some(visual_cache_dir(project_path).join(format!("seq-{}-clip-{}", clip.sequence, clip.id)))
     } else {
         None
     };
@@ -203,8 +201,14 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
         let source_frame = frame_of(Some(&source_fps), secs_f64(time)).max(0) as u64;
         let (timeline_time, timeline_frame) = match &clip {
             Some(clip) => {
+                // One position definition with the annotation resolver; the
+                // fallback only covers a clip that vanished between planning
+                // and writing.
                 let timeline =
-                    clip.timeline_start + offset_of_source(clip.asset_in, clip.speed, *time);
+                    nle_core::timeline::clip_position(&project.timeline.tracks, clip.id, *time)
+                        .unwrap_or_else(|| {
+                            clip.timeline_start + offset_of_source(clip.asset_in, clip.speed, *time)
+                        });
                 (
                     Some(rational(&timeline)),
                     Some(frame_of(project.fps.as_ref(), secs_f64(&timeline)).max(0) as u64),
@@ -250,6 +254,69 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
     prune_stale_frames(&out, &manifest.frames)?;
     say!("{}", manifest_path.display());
     Ok(())
+}
+
+/// The project's agent-facing visual cache root (`cache/visual/`).
+pub(crate) fn visual_cache_dir(project_path: &Path) -> PathBuf {
+    nle_core::state::cache_dir(project_path).join("visual")
+}
+
+/// Prune whole `seq-N-clip-N/` cache entries older than `max_age`. The
+/// entries are directories, so the flat-file proxy sweep cannot see them.
+pub(crate) fn prune_visual(
+    project_path: &Path,
+    max_age: std::time::Duration,
+    dry_run: bool,
+) -> std::io::Result<crate::proxy::PruneReport> {
+    let dir = visual_cache_dir(project_path);
+    let mut report = crate::proxy::PruneReport::default();
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(report),
+        Err(error) => return Err(error),
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        // Never follow a link out of the cache.
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.file_type().is_dir() {
+            continue;
+        }
+        let size = dir_size(&path).unwrap_or(0);
+        let age = meta
+            .modified()
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .unwrap_or_default();
+        if age <= max_age {
+            report.kept += 1;
+            report.kept_bytes += size;
+            continue;
+        }
+        if !dry_run && fs::remove_dir_all(&path).is_err() {
+            report.failed += 1;
+            continue;
+        }
+        report.removed += 1;
+        report.bytes += size;
+    }
+    Ok(report)
+}
+
+fn dir_size(dir: &Path) -> std::io::Result<u64> {
+    let mut bytes: u64 = 0;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let meta = entry.metadata()?;
+        if meta.is_file() {
+            bytes = bytes.saturating_add(meta.len());
+        }
+    }
+    Ok(bytes)
 }
 
 /// Remove `frame_*.ppm` files a previous longer run left behind. Only the

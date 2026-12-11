@@ -613,15 +613,9 @@ pub(crate) fn parse_fps_arg(s: &str) -> Result<Seconds> {
 }
 
 /// A speed is a positive percentage (`100` = normal, `50` = half, `200` = 2×).
+/// The `:cmd` grammar parses the same argument through the same function.
 fn parse_speed_arg(s: &str) -> Result<Seconds> {
-    let bad = || format!("invalid speed {s:?} (try 100, 200, or 50)");
-    let percent: f64 = s.parse().with_context(bad)?;
-    if !percent.is_finite() || percent <= 0.0 {
-        bail!("speed must be positive (got {s:?})");
-    }
-    Seconds::approximate_float(percent / 100.0)
-        .filter(|r| *r > Seconds::from_integer(0))
-        .with_context(bad)
+    nle_core::parse_speed_percent(s).map_err(|e| anyhow::anyhow!(e.to_string()))
 }
 
 // ------------------------------------------------------------ media cmds (M0)

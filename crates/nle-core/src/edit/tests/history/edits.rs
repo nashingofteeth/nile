@@ -84,6 +84,26 @@ fn a_no_op_track_edit_records_nothing() {
 }
 
 #[test]
+fn a_raw_batch_with_a_missing_track_refuses() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let batch = Batch {
+        ops: vec![EditOp::Insert {
+            track: 9,
+            index: 0,
+            segment: Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            }),
+        }],
+        desc: "bad track".into(),
+    };
+    assert!(matches!(
+        h.apply(&mut p, batch, 0),
+        Err(EditError::TrackNotFound(9))
+    ));
+}
+
+#[test]
 fn a_clamp_repair_on_another_track_is_recorded() {
     let mut p = fixture();
     let asset = p.media[0].id;

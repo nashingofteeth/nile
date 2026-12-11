@@ -92,7 +92,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   window, a still shows the playhead frame instead of black. A no-proxy
   project's EDL lands inside that grace period, so it is never covered; and a
   late still is dropped if the build finished with no proxy (`poll_still`
-  checks `preview.is_some() || preview_had_render`). Play hands the still to
+  checks `preview.is_some() || app.preview_needs_proxy`). Play hands the still to
   the stream; a window proxy landing over it reloads the EDL. A still's
   one-frame EOF must not read as the sequence's end (`sync` gates `eof` on
   `still_on_monitor`). Only with streaming enabled: `--no-stream` has no Play
@@ -134,8 +134,11 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   loudness needs the programme) but seeks each input to its in-point first,
   so a long source is not read from 0.
 
-- The hash includes `RENDER_VERSION` (`proxy/mod.rs`): bump it when the *meaning*
-  of a segment's JSON changes (a filter rewrite), or stale renders are served.
+- The hash includes `RENDER_VERSION` (`proxy/mod.rs`), the segment/track JSON,
+  each used asset's path + mtime **and its stored probe** (the graph reads
+  `has_audio`, `is_image`, video size), the LUT path/mtime, geometry, fps,
+  fit, audio post and source. Bump `RENDER_VERSION` when the *meaning* of the
+  graph changes, or stale renders are served.
   The 6→7 bump is the keyed-crop frame-lattice rewrite: an origin-0 clip
   serializes identically, so the JSON hash alone would reuse an old proxy.
   The 7→8 bump made the keyed-crop pass graph honour the sequence fit; 8→9
@@ -144,7 +147,10 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   9→10 capped the proxy canvas, abandoning full-resolution entries. 10→11
   supersampled keyed crops at 2x and downscaled with lanczos; 11→12 densified
   keyed zoom size changes into one-frame passes, so an old entry must not be
-  served.
+  served; 12→13 made an upper-track transition's black side fade into the
+  lower composite; 13→14 made preview keyed crops render at 1x (a deliverable
+  keeps the 2x supersample), so an old proxy must not be reused by the
+  preview compiler.
 
 ## Playback stream (loopback TCP)
 

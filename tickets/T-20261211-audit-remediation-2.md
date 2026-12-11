@@ -16,9 +16,9 @@ speed-unit bugs, history/migrate legacy paths, and serve lock/backpressure.
 The audit itself made no fixes; this ticket is the remediation pass.
 
 ## Acceptance
-- [ ] Every fixed finding has a focused test; the full gate is green.
-- [ ] Remaining findings are explicitly deferred with a reason in `## Outcome`.
-- [ ]
+- [x] Every fixed finding has a focused test; the full gate is green.
+- [x] Remaining findings are explicitly deferred with a reason in `## Outcome`.
+- [x] The audit's duplicate findings are fixed once, not per slice.
 
 ## Plan
 Batch 1 — visual cache: refuse cache-without-clip without a panic, prune
@@ -40,4 +40,24 @@ Batch 6 — docs/TUI/CI: the remaining README/PLAN/docs drift, prompt/TUI sizing
 and gate-comment/totals/shellcheck duplication.
 
 ## Outcome
-Pending.
+All six batches landed on `fix/audit-remediation-2` (no merge yet), from the
+visual-cache commits through the gate/docs batch. Focused tests were added for
+every fixed finding. A three-slice read-only review of the branch then found
+five further issues (gap-at-blend paste, ripple-paste blend handles, add
+preflight saving before the paste, a weak frames refusal test, a weak message
+test, a 1×-only blend bound test, the audio-key probe hole, one-shot state-dir
+mode) — all fixed in the review follow-up commits. Full gate:
+`CHECK_SKIP_INSTALL=1 scripts/check.sh` green, 3398 passed / 0 failed / 0
+ignored (default 2755 + headless 643), release build + demo included.
+
+Deferred with reasons (not fixed):
+- F11.2/F11.3 (fx form vs timeline at 60×18 and 40×8): at those heights the
+  four form fields, the hint sheet and every track row do not fit together.
+  The form's info floor winning is already documented in `panels/mod.rs`; the
+  AGENTS sentence would need approval to add that exception. A later layout
+  slice should decide whether the form scrolls or the timeline clips.
+- F03.2 (P at a blend start): the audit's own slice refuted this as intended
+  (`EditError::Transition`); no change.
+- F15.3 (`FramesArgs` can represent cache-without-clip): the argv path now
+  refuses with a typed error and a test; making it a sum type is a cleanup, not
+  a behaviour fix.
