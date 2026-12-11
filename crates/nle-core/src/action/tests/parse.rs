@@ -397,6 +397,10 @@ fn bad_effect_percentages_are_refused() {
         "effect scale --clip 1 --h 1001",
         "effect offset --clip 1 --x 101",
         "effect offset --clip 1 --y -101",
+        // Percentages are plain numbers: a timecode/rational is not a width
+        // (this used to parse in `:cmd` but not the CLI).
+        "effect crop --clip 1 --w 0:00:50",
+        "effect scale --clip 1 --h 3/2",
     ] {
         assert!(
             matches!(parse(spec, &d), Err(ParseError::Invalid(_))),
