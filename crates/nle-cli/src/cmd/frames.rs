@@ -201,8 +201,14 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
         let source_frame = frame_of(Some(&source_fps), secs_f64(time)).max(0) as u64;
         let (timeline_time, timeline_frame) = match &clip {
             Some(clip) => {
+                // One position definition with the annotation resolver; the
+                // fallback only covers a clip that vanished between planning
+                // and writing.
                 let timeline =
-                    clip.timeline_start + offset_of_source(clip.asset_in, clip.speed, *time);
+                    nle_core::timeline::clip_position(&project.timeline.tracks, clip.id, *time)
+                        .unwrap_or_else(|| {
+                            clip.timeline_start + offset_of_source(clip.asset_in, clip.speed, *time)
+                        });
                 (
                     Some(rational(&timeline)),
                     Some(frame_of(project.fps.as_ref(), secs_f64(&timeline)).max(0) as u64),
