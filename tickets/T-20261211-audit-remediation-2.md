@@ -42,7 +42,13 @@ and gate-comment/totals/shellcheck duplication.
 ## Outcome
 All six batches landed on `fix/audit-remediation-2` (no merge yet), from the
 visual-cache commits through the gate/docs batch. Focused tests were added for
-every fixed finding; `CHECK_SKIP_INSTALL=1 scripts/check.sh --quick` is green.
+every fixed finding. A three-slice read-only review of the branch then found
+five further issues (gap-at-blend paste, ripple-paste blend handles, add
+preflight saving before the paste, a weak frames refusal test, a weak message
+test, a 1×-only blend bound test, the audio-key probe hole, one-shot state-dir
+mode) — all fixed in the review follow-up commits. Full gate:
+`CHECK_SKIP_INSTALL=1 scripts/check.sh` green, 3398 passed / 0 failed / 0
+ignored (default 2755 + headless 643), release build + demo included.
 
 Deferred with reasons (not fixed):
 - F11.2/F11.3 (fx form vs timeline at 60×18 and 40×8): at those heights the
