@@ -692,4 +692,33 @@ fn a_refused_add_leaves_no_phantom_asset() {
         "the refused add pooled a phantom asset:\n{assets}"
     );
     assert_eq!(s.read(P), before, "a refused add wrote the project");
+
+    // The same must hold when the import succeeds but the paste the catalog
+    // refuses does not: at a blend boundary the asset must not persist.
+    s.ok(&["transition", "--at", "2", "--dur", "1"]);
+    let before = s.read(P);
+    let err = s.err(&["add", "extra.mp4", "--at", "1", "--in", "0", "--out", "1"]);
+    assert!(err.contains("transition"), "{err}");
+    let assets = s.ok(&["media", "ls"]);
+    assert!(
+        !assets.contains("extra.mp4"),
+        "a refused paste persisted the import:\n{assets}"
+    );
+    assert_eq!(s.read(P), before, "a refused paste wrote the project");
+}
+
+// A one-shot CLI write creates the state directory without a session lock;
+// history/clipboard/analysis must still be owner-only.
+#[cfg(unix)]
+#[test]
+fn a_one_shot_write_keeps_the_state_directory_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Sandbox::new();
+    s.local_base();
+    let mode = std::fs::metadata(s.state_dir())
+        .expect("state dir")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o700, "history and clipboard are owner-only");
 }

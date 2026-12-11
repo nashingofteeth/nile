@@ -63,6 +63,20 @@ pub(crate) fn add_command(
         Ok(v) => v,
         Err(e) => return Some(format!("add failed: {e}")),
     };
+    let action = Action::Paste {
+        track,
+        at,
+        ripple: true,
+        segment: Some(scratch),
+    };
+    // Preflight before saving: a paste the catalog refuses (a blend boundary,
+    // say) must not persist the import. Roll the in-memory import back too.
+    if let Err(e) = crate::cmd::project::paste_would_apply(document, &action, at) {
+        if imported {
+            let _ = document.undo();
+        }
+        return Some(format!("add failed: {e}"));
+    }
     if imported {
         // A recorded pool addition lands on disk before the edit does, so
         // undo peels the insert and then the import.
@@ -78,16 +92,7 @@ pub(crate) fn add_command(
         app.note_project();
         app.note_history();
     }
-    run_action(
-        app,
-        player,
-        &Action::Paste {
-            track,
-            at,
-            ripple: true,
-            segment: Some(scratch),
-        },
-    );
+    run_action(app, player, &action);
     None
 }
 

@@ -43,8 +43,8 @@ mod migrate;
 mod sequence;
 mod show;
 
-#[allow(unused_imports)] // `stage_clip` is the TUI `:add` path
-pub(crate) use add::{cmd_add, stage_clip};
+#[allow(unused_imports)] // `stage_clip`/preflight are the TUI `:add` path
+pub(crate) use add::{cmd_add, paste_would_apply, stage_clip};
 pub(crate) use init::{cmd_default, cmd_init, resolve_default_project, save_and_reset_history};
 #[cfg(feature = "tui")]
 pub(crate) use launcher::cmd_edit;
