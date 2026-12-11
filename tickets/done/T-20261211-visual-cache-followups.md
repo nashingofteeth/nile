@@ -1,5 +1,5 @@
 kind: ticket
-status: active      # proposed | active | blocked | review | done | dropped
+status: done        # proposed | active | blocked | review | done | dropped
 area: analysis           # docs/pitfalls/<area>.md, or tooling | docs
 branch: fix/visual-cache-followups
 parent:
@@ -41,3 +41,14 @@ prune, but four edges from the audit's deferred list remain:
 3. Gate `prune_stale_frames` on `args.cache`.
 4. Tests: second-sequence clip + cache key, manifest refusal, user still
    survival; document the read-after-prune contract.
+
+## Outcome
+Merged to `main` as `2ed13e74` (`Merge fix/visual-cache-followups:
+sequence-aware frames cache`); the branch was reviewed and deleted. Full gate
+on `main`: 3406 passed / 0 failed (default 2759 + headless 647).
+
+The review found and fixed: `--sequence` silently ignored without `--clip`,
+a second-sequence test that never left sequence 2 active, and the missing
+test-plan index. One pre-existing flake
+(`tui::tests::render::dump::the_dump_carries_the_saved_undo_history`) failed
+once under the full suite and passed 20/20 reruns; untouched by this slice.
