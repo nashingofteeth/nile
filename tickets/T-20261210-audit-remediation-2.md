@@ -17,8 +17,9 @@ branch fixes the non-AGENTS findings in reviewable commits; the user has asked
 that it not be merged until they say so.
 
 ## Acceptance
-- [ ] `CHECK_SKIP_INSTALL=1 scripts/check.sh` is green on the branch tip.
-- [ ] `scripts/tickets.sh check` is green.
+- [x] `CHECK_SKIP_INSTALL=1 scripts/check.sh` is green on the branch tip
+  (`3347 passed, 0 failed`).
+- [x] `scripts/tickets.sh check` is green.
 - [ ] The fixed findings are recorded in the audit ledger; the AGENTS-only
   wording (F01.4/F07.3/F11.3) stays pending explicit approval.
 - [ ] Merge only on the user's instruction; move this file to `tickets/done/`
@@ -31,5 +32,12 @@ audio-master keys; serve transport/lock liveness; TUI form sizing. Each slice
 gets a focused test and keeps the 1×/SPFS byte-identical paths unchanged.
 
 ## Outcome
-Pending. Branch `fix/audit-2` has the fixes through the S12 audit slice; not
-merged by request.
+Ready but unmerged by request. `fix/audit-2` fixes the non-AGENTS findings
+from the second audit: CLI undo anchors, rate-less clamping, migrate/history
+safety, paste/extend blend and speed bounds, speed crop keys, source-bound
+load/save checks, session-lock liveness, proxy/still keys, the muted audio
+master, serve transport/job docs, TUI form sizing, playhead docs, id-hole and
+audio-only dump coverage, and README/PLAN drift. Full gate at `97e40eca`:
+`3347 passed, 0 failed`; claim branch `docs/claim-audit-remediation` is
+pushed. On merge: set `status: done`, move this file to `tickets/done/`, and
+repeat the id in the merge subject.
