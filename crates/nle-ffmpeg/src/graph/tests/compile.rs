@@ -312,6 +312,34 @@ fn muted_tracks_are_skipped() {
 }
 
 #[test]
+fn an_audio_track_exports_over_a_muted_video_timeline() {
+    let mut p = project_with_two_clips();
+    let a = p.media[0].id;
+    let ti = p.timeline.add_track(TrackKind::Audio);
+    p.timeline.tracks[ti].segments = vec![Segment::Clip(Clip {
+        id: 200,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(5),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    p.timeline.tracks[0].muted = true;
+
+    let plan = compile_export(&p).expect("black picture + audio is exportable");
+    assert!(plan.graph.contains("[vbase]"), "{}", plan.graph);
+    assert!(plan.graph.contains("[aout]"), "{}", plan.graph);
+    assert!(
+        !plan.graph.contains("[0:v]"),
+        "the muted video track must not render: {}",
+        plan.graph
+    );
+
+    let audio = compile_audio_only(&p, None).expect("the master still has the audio");
+    assert!(audio.graph.contains("[aout]"), "{}", audio.graph);
+}
+
+#[test]
 fn transition_composes_with_xfade_and_acrossfade() {
     let mut p = project_with_two_clips();
     let a = p.media[0].id;

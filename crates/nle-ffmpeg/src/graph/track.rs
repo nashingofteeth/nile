@@ -310,6 +310,19 @@ pub(super) fn compile_multi_track(
     let mut video_labels: Vec<String> = Vec::new();
     let mut audio_labels: Vec<String> = Vec::new();
 
+    // A fully muted picture is still a black canvas; inject one so the audio
+    // tracks have a layer to sit under (the proxy graph does the same).
+    if included
+        .iter()
+        .all(|&ti| project.timeline.tracks[ti].kind != TrackKind::Video)
+    {
+        graph.push_str(&format!(
+            "color=c=black:s={w}x{h}:r={fps_s}:d={dur},format=yuva420p[vbase];\n",
+            dur = format_seconds(&total)
+        ));
+        video_labels.push("[vbase]".into());
+    }
+
     for &ti in &included {
         let track = &project.timeline.tracks[ti];
         let is_video = track.kind == TrackKind::Video;
