@@ -31,7 +31,7 @@ prune, but four edges from the audit's deferred list remain:
 - [x] `--manifest` is refused with `--cache` (the entry owns its manifest).
 - [x] A plain `--out` run never deletes a user's `frame_*.ppm`.
 - [x] `docs/pitfalls/analysis.md` states the concurrent-prune contract.
-- [ ] Focused tests; full gate on the branch and again on `main` after merge.
+- [x] Focused tests; full gate on the branch and again on `main` after merge.
 
 ## Plan
 1. Add `--sequence ID` (default active, requires `--clip`); resolve the clip on
