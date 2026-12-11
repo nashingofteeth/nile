@@ -46,19 +46,6 @@ impl Project {
             }
             self.validate_group(group)?;
         }
-        for (i, annotation) in self.annotations.iter().enumerate() {
-            id_has_room("annotation", annotation.id)?;
-            if self.annotations[..i]
-                .iter()
-                .any(|other| other.id == annotation.id)
-            {
-                return Err(ProjectError::Annotation(
-                    annotation.id,
-                    "duplicated id".to_string(),
-                ));
-            }
-            self.validate_annotation(annotation)?;
-        }
         for sequence in &self.sequences {
             if let SequenceOrigin::Derived { from, .. } = sequence.origin
                 && self.sequence(from).is_none()
@@ -136,6 +123,21 @@ impl Project {
                     }
                 }
             }
+        }
+        // Annotations resolve through clips, so validate the timelines first:
+        // a zero-speed clip must be a typed error, not a panic in clip_position.
+        for (i, annotation) in self.annotations.iter().enumerate() {
+            id_has_room("annotation", annotation.id)?;
+            if self.annotations[..i]
+                .iter()
+                .any(|other| other.id == annotation.id)
+            {
+                return Err(ProjectError::Annotation(
+                    annotation.id,
+                    "duplicated id".to_string(),
+                ));
+            }
+            self.validate_annotation(annotation)?;
         }
         Ok(())
     }

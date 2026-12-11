@@ -53,6 +53,9 @@ fn migrate(project_path: &Path) -> Result<()> {
     value["version"] = json!(PROJECT_VERSION);
     let project: Project = serde_json::from_value(value.clone())
         .context("v25 project body does not match the model")?;
+    // Resolve/validate before walking anchors: `annotation_span` and the
+    // clamp use the clip source boundary, which divides by `speed`.
+    project.validate().context("v25 project body is invalid")?;
     let mut converted = Vec::new();
     for annotation in &project.annotations {
         if matches!(annotation.kind, AnnotationKind::Marker { .. })
@@ -272,6 +275,25 @@ mod tests {
 
         let err = cmd_project(&path, &ProjectCmd::Migrate).unwrap_err();
         assert!(format!("{err:#}").contains("asset #99"), "{err:#}");
+        assert_eq!(
+            version(&path),
+            25,
+            "a refused migration leaves v25 in place"
+        );
+    }
+
+    #[test]
+    fn migrate_refuses_a_zero_speed_body() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = v25_fixture(dir.path());
+        let mut value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["speed"] =
+            json!("0/1");
+        rewrite(&path, &value);
+
+        let err = cmd_project(&path, &ProjectCmd::Migrate).unwrap_err();
+        assert!(format!("{err:#}").contains("non-positive speed"), "{err:#}");
         assert_eq!(
             version(&path),
             25,
