@@ -45,6 +45,7 @@ pub(crate) struct FramesArgs<'a> {
     pub(crate) asset: Option<u32>,
     pub(crate) file: Option<&'a Path>,
     pub(crate) clip: Option<u32>,
+    pub(crate) sequence: Option<u32>,
     pub(crate) start: Option<&'a str>,
     pub(crate) duration: Option<&'a str>,
     pub(crate) fps: Option<&'a str>,
@@ -75,8 +76,16 @@ impl ClipWindow {
 }
 
 /// Find a clip by its sequence-wide id and resolve its source/timeline span.
-fn clip_window(project: &Project, id: u32) -> Result<ClipWindow> {
-    for track in &project.timeline.tracks {
+/// Segment ids repeat across sequences, so `sequence` selects which one
+/// (default: the active sequence); the cache key already carries `seq-N`.
+fn clip_window(project: &Project, id: u32, sequence: Option<u32>) -> Result<ClipWindow> {
+    let sequence = match sequence {
+        Some(id) => project
+            .sequence(id)
+            .with_context(|| format!("no sequence #{id}"))?,
+        None => project.active_sequence(),
+    };
+    for track in &sequence.timeline.tracks {
         if track.kind != TrackKind::Video {
             continue;
         }
@@ -86,7 +95,7 @@ fn clip_window(project: &Project, id: u32) -> Result<ClipWindow> {
             {
                 let start = track.start_of(index);
                 return Ok(ClipWindow {
-                    sequence: project.active_id(),
+                    sequence: sequence.id,
                     id,
                     asset: clip.asset,
                     asset_in: clip.asset_in,
@@ -98,15 +107,27 @@ fn clip_window(project: &Project, id: u32) -> Result<ClipWindow> {
             }
         }
     }
-    bail!("clip #{id} is not on a video track in the active sequence")
+    bail!(
+        "clip #{id} is not on a video track in sequence #{}",
+        sequence.id
+    )
 }
 
 /// Write one source window's stills and manifest; print the manifest path.
 pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()> {
     let project = Project::load(project_path)?;
-    let clip = args.clip.map(|id| clip_window(&project, id)).transpose()?;
+    let clip = args
+        .clip
+        .map(|id| clip_window(&project, id, args.sequence))
+        .transpose()?;
     if clip.is_some() && (args.start.is_some() || args.duration.is_some()) {
         bail!("--clip fixes --start/--duration to the clip's source span");
+    }
+    // The cache entry's manifest is its authority; moving it elsewhere would
+    // leave `cache/visual/seq-N-clip-N/` without one. `--manifest` stays for
+    // explicit `--out` runs.
+    if args.cache && args.manifest.is_some() {
+        bail!("--manifest cannot move the cache manifest; the entry owns manifest.json");
     }
     let source = if let Some(clip) = &clip {
         let media = project
@@ -201,17 +222,20 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
         let source_frame = frame_of(Some(&source_fps), secs_f64(time)).max(0) as u64;
         let (timeline_time, timeline_frame) = match &clip {
             Some(clip) => {
-                // One position definition with the annotation resolver; the
-                // fallback only covers a clip that vanished between planning
-                // and writing.
+                // One position definition with the annotation resolver, on
+                // the clip's own sequence; the fallback only covers a clip
+                // that vanished between planning and writing.
+                let owning = project
+                    .sequence(clip.sequence)
+                    .unwrap_or_else(|| project.active_sequence());
                 let timeline =
-                    nle_core::timeline::clip_position(&project.timeline.tracks, clip.id, *time)
+                    nle_core::timeline::clip_position(&owning.timeline.tracks, clip.id, *time)
                         .unwrap_or_else(|| {
                             clip.timeline_start + offset_of_source(clip.asset_in, clip.speed, *time)
                         });
                 (
                     Some(rational(&timeline)),
-                    Some(frame_of(project.fps.as_ref(), secs_f64(&timeline)).max(0) as u64),
+                    Some(frame_of(owning.fps.as_ref(), secs_f64(&timeline)).max(0) as u64),
                 )
             }
             None => (None, None),
@@ -251,7 +275,11 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
     };
     let bytes = serde_json::to_vec(&manifest).context("encoding the manifest")?;
     write_atomic(&manifest_path, &bytes)?;
-    prune_stale_frames(&out, &manifest.frames)?;
+    // Only the cache entry is ours to prune; a user's `--out` directory may
+    // hold unrelated `frame_*.ppm` files.
+    if args.cache {
+        prune_stale_frames(&out, &manifest.frames)?;
+    }
     say!("{}", manifest_path.display());
     Ok(())
 }

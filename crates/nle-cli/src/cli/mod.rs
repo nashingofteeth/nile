@@ -460,6 +460,9 @@ pub(crate) enum Cmd {
         /// Existing-or-new output directory for the frames and manifest
         #[arg(long, value_name = "DIR", required_unless_present = "cache")]
         out: Option<PathBuf>,
+        /// Sequence holding --clip (default: the active sequence)
+        #[arg(long, value_name = "N", requires = "clip")]
+        sequence: Option<u32>,
         /// Write into the project's visual cache instead of --out
         #[arg(long, requires = "clip", conflicts_with = "out")]
         cache: bool,

@@ -474,10 +474,13 @@ window is identical on both paths.
 `nile frames --asset N --start T --duration D --fps R --width W --height H
 --out DIR [--manifest FILE]` writes numbered stills plus a JSON manifest. It is
 the evidence path for an expert's own contact sheet, not an export or analysis
-state. `--clip ID` samples that clip's whole source span instead and
-`--cache` writes it under `.nile/project-<file>/cache/visual/seq-N-clip-N/`
-(`--refresh` discards and rewrites that entry); the manifest is authoritative,
-so a re-run prunes stills it no longer lists.
+state. `--clip ID` samples that clip's whole source span instead (`--sequence N`
+selects a non-active sequence; segment ids repeat per sequence) and `--cache`
+writes it under
+`.nile/project-<file>/cache/visual/seq-N-clip-N/` (`--refresh` discards and
+rewrites that entry); the manifest is authoritative, so a re-run prunes stills
+it no longer lists. `--manifest` may move the manifest for an `--out` run, but
+is refused with `--cache`: the entry owns its authority file.
 
 - **Cache-backed.** The stills are the same packed RGB24 the analyzers get:
   `SampleCache::frames_entry` under `cache/analysis` is the only decoder
@@ -501,7 +504,13 @@ so a re-run prunes stills it no longer lists.
   clock and the sampled geometry, `sample` the cache key it came from, and
   `source` the recorded signature (offline stills stay explainable). The
   default manifest is `DIR/manifest.json`; `--manifest` may point elsewhere
-  (its parent is created).
+  for an `--out` run (its parent is created), never for `--cache`.
+- **A cache entry is a disposable snapshot.** Every run rewrites all stills
+  and the manifest, and only the cache-owned directory is pruned; a plain
+  `--out` run never deletes a user's `frame_*.ppm`. Two concurrent `--cache`
+  runs on one clip can therefore drop each other's stills mid-read; treat the
+  manifest as the snapshot and re-run if a listed file is missing. No session
+  lock is taken (a one-shot evidence run must not refuse while a TUI is open).
 - **Caps refuse before sampling.** `MAX_EVIDENCE_FRAMES` (1 000) and
   `MAX_EVIDENCE_BYTES` (256 MiB, the sampler ceiling; ~43 stills at 1080p) are checked from the
   requested grid before the cache or ffmpeg is touched, naming the count and

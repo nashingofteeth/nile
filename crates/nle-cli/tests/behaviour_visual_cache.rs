@@ -260,3 +260,111 @@ fn frames_refuses_a_sub_frame_window_before_writing() {
     assert!(err.contains("shorter than one frame"), "{err}");
     assert!(!out.exists(), "a refused run writes nothing");
 }
+
+// Clip ids are project-wide, so `--clip` can address a clip in a non-active
+// sequence; the cache path and manifest must name that sequence.
+#[test]
+fn frames_clip_addresses_a_second_sequence() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["sequence", "add", "second"]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["add", "green.mp4", "--in", "0", "--out", "2"]);
+
+    let project: serde_json::Value = serde_json::from_str(&s.read(P)).expect("project json");
+    let second = project["sequences"]
+        .as_array()
+        .expect("sequences")
+        .iter()
+        .find(|seq| seq["id"] == 2)
+        .expect("sequence #2");
+    let id = second["timeline"]["tracks"][0]["segments"][0]["Clip"]["id"]
+        .as_u64()
+        .expect("the second sequence's clip id")
+        .to_string();
+    let manifest_path = s
+        .ok(&[
+            "frames",
+            "--clip",
+            &id,
+            "--sequence",
+            "2",
+            "--fps",
+            "2",
+            "--width",
+            "8",
+            "--height",
+            "6",
+            "--cache",
+        ])
+        .trim()
+        .to_string();
+    assert!(
+        manifest_path.contains(&format!("seq-2-clip-{id}")),
+        "the cache key names the owning sequence: {manifest_path}"
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).expect("manifest"))
+            .expect("manifest json");
+    assert_eq!(manifest["clip"]["sequence"], 2);
+    assert_eq!(manifest["clip"]["timeline_start"], "0/1");
+    assert_eq!(manifest["frames"][0]["timeline_frame"], 0);
+}
+
+// The entry owns its manifest: `--cache --manifest` must refuse before
+// sampling, leaving no half-owned entry.
+#[test]
+fn frames_refuses_a_cache_manifest_elsewhere() {
+    let s = Sandbox::new();
+    s.base();
+    let out = s.err(&[
+        "frames",
+        "--clip",
+        "1",
+        "--cache",
+        "--manifest",
+        "elsewhere.json",
+    ]);
+    assert!(
+        out.contains("--manifest cannot move the cache manifest"),
+        "{out}"
+    );
+    assert!(
+        !s.cache_dir().join("visual").exists(),
+        "a refused run writes no cache entry"
+    );
+}
+
+// A plain `--out` directory is the caller's: the stale-frame sweep belongs to
+// the cache entry only.
+#[test]
+fn a_plain_out_run_keeps_a_users_frame_ppm() {
+    let s = Sandbox::new();
+    s.base();
+    let out = s.file("evidence");
+    fs::create_dir_all(&out).expect("out dir");
+    let keep = out.join("frame_9999.ppm");
+    fs::write(&keep, b"user file").expect("user still");
+
+    s.ok(&[
+        "frames",
+        "--asset",
+        "1",
+        "--start",
+        "0",
+        "--duration",
+        "1",
+        "--fps",
+        "1",
+        "--width",
+        "8",
+        "--height",
+        "6",
+        "--out",
+        out.to_str().expect("utf8"),
+    ]);
+    assert!(
+        keep.exists(),
+        "a plain --out run must not prune user stills"
+    );
+}
