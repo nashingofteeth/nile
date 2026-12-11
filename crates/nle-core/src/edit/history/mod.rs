@@ -117,13 +117,19 @@ impl History {
             project.replace_annotations(sequence, before_annotations);
             return Err(e.into());
         }
+        let after = project.timeline.tracks.clone();
+        if after == before && annotations_after == before_annotations {
+            // A closure that changed nothing must not consume an undo step or
+            // clear the redo stack.
+            return Ok(desc);
+        }
         self.warnings.extend(dropped);
         self.push_change(
             project,
             Change::Tracks(TracksChange {
                 sequence,
                 before,
-                after: project.timeline.tracks.clone(),
+                after,
                 annotations_before: before_annotations,
                 annotations_after,
                 desc: desc.clone(),
