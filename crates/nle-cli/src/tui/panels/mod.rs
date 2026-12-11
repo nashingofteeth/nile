@@ -255,10 +255,24 @@ pub(crate) fn render_message(f: &mut Frame, area: Rect, app: &App) {
     } else {
         ("—".to_string(), Style::default().fg(Color::DarkGray))
     };
+    // One inner row: mark a truncation instead of silently stopping
+    // mid-sentence, so a narrow notice still reads as cut.
+    let msg = elide_to_width(&msg, inner.width as usize);
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(msg, style))).wrap(Wrap { trim: false }),
         inner,
     );
+}
+
+/// Fit one line to `width` characters, ending with `…` when it was longer.
+fn elide_to_width(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    let keep = width.saturating_sub(1);
+    let mut out: String = text.chars().take(keep).collect();
+    out.push('…');
+    out
 }
 
 /// The mode-specific key cheat-sheet (single source of truth for hints).
