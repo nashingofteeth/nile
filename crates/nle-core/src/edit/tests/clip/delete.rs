@@ -752,3 +752,61 @@ fn deleting_the_clip_side_of_a_fade_joins_the_gap() {
     );
     assert_eq!(clip_ids(&p), vec![2]);
 }
+
+// A plain `dd` on a gap beside a blend follows the same rule as a ripple
+// delete: the gap goes, the blend goes, and the surviving clip's handle is
+// restored — the timeline shrinks by the gap.
+#[test]
+fn dd_on_a_gap_beside_a_blend_follows_the_ripple_rule() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    let clip = |id, in_, out| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(in_),
+            asset_out: Seconds::from_integer(out),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1, 0, 1),
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(1),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Black,
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        clip(3, 1, 2),
+    ];
+    let mut h = History::default();
+
+    let batch = delete_under(&p, 2.5).expect("a gap beside a blend deletes");
+    assert!(batch.desc.contains("through transitions"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let track = p.timeline.video_track().unwrap();
+    assert_eq!(track.segments.len(), 2, "{:?}", track.segments);
+    assert!(
+        matches!(&track.segments[0], Segment::Clip(c) if c.id == 1
+            && c.asset_out == Seconds::from_integer(2)),
+        "C1's borrowed tail is restored: {:?}",
+        track.segments
+    );
+    assert!(matches!(&track.segments[1], Segment::Clip(c) if c.id == 3));
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(3),
+        "the gap and the blend span are gone"
+    );
+}

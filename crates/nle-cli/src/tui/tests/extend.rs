@@ -170,6 +170,36 @@ fn a_2x_extend_preview_uses_source_seconds() {
     );
 }
 
+// The reverse map: mpv reports the preview's source clock, so sync divides
+// by the rate and adds the preview offset before snapping to the timeline.
+// Before this was unpinned, a 2× clip's playhead ran at twice the rate.
+#[test]
+fn a_2x_extend_preview_maps_the_monitor_clock_back() {
+    let p = asset_project(); // C1 [0..3) src 1..4
+    let mut app = App::new(p, temp_project_path("extend-2x-sync"));
+    app.mode = Mode::Extend(ExtendState {
+        track: 0,
+        armed: Armed::Clip { id: 1, head: false },
+        edge_pos: 3.0,
+        ripple: false,
+        lo: 0.0,
+        hi: Some(9.0),
+        mat: None,
+        preview_off: -1.0,
+        preview_speed: 2.0,
+    });
+    app.sync(&PlaybackState {
+        time_pos: Some(5.0),
+        paused: false,
+        file_loaded: true,
+        ..Default::default()
+    });
+    assert_eq!(
+        app.playhead, 1.5,
+        "5 s of source at 2× is timeline 2.5, offset by -1"
+    );
+}
+
 // The plan maps source room through the clip's rate; the 1× fixtures hid a
 // missing division (and the promised 2× regression test never existed).
 #[test]
