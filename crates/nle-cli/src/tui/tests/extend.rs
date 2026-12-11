@@ -172,7 +172,7 @@ fn a_2x_extend_preview_uses_source_seconds() {
 
 // The reverse map: mpv reports the preview's source clock, so sync divides
 // by the rate and adds the preview offset before snapping to the timeline.
-// Before this was unpinned, a 2× clip's playhead ran at twice the rate.
+// The code was already right; this pins the reverse direction.
 #[test]
 fn a_2x_extend_preview_maps_the_monitor_clock_back() {
     let p = asset_project(); // C1 [0..3) src 1..4

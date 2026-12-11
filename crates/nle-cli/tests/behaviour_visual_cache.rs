@@ -100,7 +100,14 @@ fn frames_refuses_cache_without_clip() {
     let s = Sandbox::new();
     s.base();
     let out = s.err(&["frames", "--asset", "1", "--cache"]);
-    assert!(out.contains("--clip"), "the refusal names --clip:\n{out}");
+    assert!(
+        out.contains("--cache needs --clip"),
+        "the typed refusal, not clap or a panic:\n{out}"
+    );
+    assert!(
+        !out.contains("panicked"),
+        "a refused run must not panic:\n{out}"
+    );
 }
 
 // A clip id is not an asset id, a timeline second, or a segment index.

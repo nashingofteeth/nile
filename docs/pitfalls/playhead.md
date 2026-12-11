@@ -92,7 +92,8 @@ one row cannot carry have their own guards:
 `redo_restores_the_clamped_pre_edit_position` (the undo/redo restore),
 `extend_commit_undo_returns_to_entry` (the committed edge),
 `non_reanchoring_actions_leave_the_playhead_put` (`reanchors`, one row per
-non-media action including the `Yank`/`YankRange` reads, except `track rm`) and
+non-media action except `track rm`; the `Yank`/`YankRange` reads are covered by
+`non_media_actions_do_not_reanchor`) and
 `a_track_removal_leaves_the_playhead_put`
 (the re-index case), the direct classification `non_media_actions_do_not_reanchor`
 (`session/playhead.rs`), `an_edit_over_a_gap_keeps_the_playhead` (a moved

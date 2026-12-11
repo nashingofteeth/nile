@@ -459,9 +459,6 @@ fn socket_is_the_default_and_is_single_writer() {
     let _ = std::fs::remove_file(nle_core::state::session_lock_path(&sandbox.file(P)));
 }
 
-/// The stdio transport has no `set_read_timeout`, but it must enforce the same
-/// partial-frame policy as a socket: bytes with no newline end the process,
-/// not an idle wait. The outer bound is generous because the real deadline is 5 s.
 // A peer that stops draining stdout must not wedge the stdio server on the
 // blocking writer queue: the reply path reports a full queue and the process
 // exits cleanly instead of waiting on a join it can never satisfy.
@@ -520,6 +517,9 @@ fn stdio_backpressure_does_not_wedge_the_loop() {
     );
 }
 
+/// The stdio transport has no `set_read_timeout`, but it must enforce the same
+/// partial-frame policy as a socket: bytes with no newline end the process,
+/// not an idle wait. The outer bound is generous because the real deadline is 5 s.
 #[test]
 fn stdio_partial_frame_cannot_wedge() {
     use std::io::Write;

@@ -370,6 +370,59 @@ fn armed_on_side_reads_a_blends_far_edge() {
     );
 }
 
+// The same bound at 2×: the source room is divided by the rate *before* the
+// one blend-duration (timeline seconds) reservation is taken. The 1× fixture
+// cannot tell the two orders apart.
+#[test]
+fn plan_bounds_beside_a_2x_blend_scale_the_source_room() {
+    let mut p = asset_project();
+    let a = p.media[0].id;
+    let clip = |id| {
+        TimelineSegment::Clip(nle_core::Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(4),
+            speed: Seconds::from_integer(2),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.tracks[0].segments = vec![clip(1), clip(2)];
+    let batch = edit::add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    edit::History::default().apply(&mut p, batch, 0).unwrap();
+
+    // Extend arms the blend's far edge (2.0), not the clip's visible end (1.0).
+    let tail = plan_for_armed(&p, Armed::Clip { id: 1, head: false }, 2.0, 0).unwrap();
+    assert_eq!(
+        tail.hi,
+        Some(4.0),
+        "source room (10 - 2) / 2 less the 1 s blend"
+    );
+
+    let mut app = App::new(p.clone(), temp_project_path("blend-plan-2x"));
+    app.loaded = true;
+    let armed = Armed::Clip { id: 1, head: false };
+    app.playhead = 4.0;
+    let kind = plan_commit(&app.project, &armed, 2.0, app.playhead, 0).unwrap();
+    assert!(
+        run_commit_action(&app, &armed, kind, true).is_ok(),
+        "the advertised 2× bound commits"
+    );
+    app.playhead = 4.0 + 1.0 / 30.0;
+    let kind = plan_commit(&app.project, &armed, 2.0, app.playhead, 0).unwrap();
+    assert!(
+        run_commit_action(&app, &armed, kind, true).is_err(),
+        "one frame past the bound refuses"
+    );
+}
+
 // The plan must not advertise a target the commit's `ensure_blend_fits`
 // refuses: moving a blend side consumes one blend-duration of source.
 #[test]
