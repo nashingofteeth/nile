@@ -25,12 +25,12 @@ prune, but four edges from the audit's deferred list remain:
   snapshot; missing files mean re-run".
 
 ## Acceptance
-- [ ] `--clip N --sequence ID` finds a clip in a non-active sequence, and the
+- [x] `--clip N --sequence ID` finds a clip in a non-active sequence, and the
       manifest/cache path record the owning `sequence` (a `seq-2-clip-N` test
-      with two sequences).
-- [ ] `--manifest` is refused with `--cache` (the entry owns its manifest).
-- [ ] A plain `--out` run never deletes a user's `frame_*.ppm`.
-- [ ] `docs/pitfalls/analysis.md` states the concurrent-prune contract.
+      with two sequences and their own fps).
+- [x] `--manifest` is refused with `--cache` (the entry owns its manifest).
+- [x] A plain `--out` run never deletes a user's `frame_*.ppm`.
+- [x] `docs/pitfalls/analysis.md` states the concurrent-prune contract.
 - [ ] Focused tests; full gate on the branch and again on `main` after merge.
 
 ## Plan

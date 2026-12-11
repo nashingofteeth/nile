@@ -652,4 +652,8 @@ Landed with external products and frame evidence:
   a new entry, and refuses an over-cap run before creating the output dir.
   `frames_clip_cache_keys_by_clip_and_source_frame_and_prunes_stale` pins the
   `--clip --cache` path, source/timeline frames, a lower-rate refresh and the
-  stale-still prune.
+  stale-still prune. `frames_clip_addresses_a_second_sequence` pins
+  `--sequence` + the owning sequence's fps, `frames_refuses_a_cache_manifest_elsewhere`
+  the cache-owned manifest, `frames_refuses_sequence_without_clip` the flag
+  pairing, and `a_plain_out_run_keeps_a_users_frame_ppm` that a plain `--out`
+  is never pruned.

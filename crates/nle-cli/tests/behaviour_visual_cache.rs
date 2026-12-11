@@ -261,15 +261,17 @@ fn frames_refuses_a_sub_frame_window_before_writing() {
     assert!(!out.exists(), "a refused run writes nothing");
 }
 
-// Clip ids are project-wide, so `--clip` can address a clip in a non-active
-// sequence; the cache path and manifest must name that sequence.
+// Segment ids repeat per sequence, so `--sequence` selects the owner; the
+// cache path and manifest must name it, and the sequence's own fps drives
+// `timeline_frame`.
 #[test]
 fn frames_clip_addresses_a_second_sequence() {
     let s = Sandbox::new();
     s.base();
-    s.ok(&["sequence", "add", "second"]);
+    s.ok(&["sequence", "add", "second", "--fps", "24"]);
     s.ok(&["sequence", "use", "2"]);
     s.ok(&["add", "green.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["sequence", "use", "1"]);
 
     let project: serde_json::Value = serde_json::from_str(&s.read(P)).expect("project json");
     let second = project["sequences"]
@@ -308,7 +310,34 @@ fn frames_clip_addresses_a_second_sequence() {
             .expect("manifest json");
     assert_eq!(manifest["clip"]["sequence"], 2);
     assert_eq!(manifest["clip"]["timeline_start"], "0/1");
-    assert_eq!(manifest["frames"][0]["timeline_frame"], 0);
+    let frames = manifest["frames"].as_array().expect("frames");
+    assert_eq!(
+        frames
+            .iter()
+            .map(|f| f["timeline_frame"].as_u64().expect("frame"))
+            .collect::<Vec<_>>(),
+        vec![0, 12, 24, 36],
+        "sequence #2's 24 fps grid, not the active 30 fps"
+    );
+}
+
+// `--sequence` without `--clip` is a caller mistake, not a silently ignored
+// flag (clap's `requires` does not fire when the targets conflict).
+#[test]
+fn frames_refuses_sequence_without_clip() {
+    let s = Sandbox::new();
+    s.base();
+    let out = s.err(&[
+        "frames",
+        "--asset",
+        "1",
+        "--sequence",
+        "2",
+        "--out",
+        "asset99",
+    ]);
+    assert!(out.contains("--sequence needs --clip"), "{out}");
+    assert!(!s.file("asset99").exists(), "a refused run writes nothing");
 }
 
 // The entry owns its manifest: `--cache --manifest` must refuse before

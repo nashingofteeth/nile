@@ -116,6 +116,11 @@ fn clip_window(project: &Project, id: u32, sequence: Option<u32>) -> Result<Clip
 /// Write one source window's stills and manifest; print the manifest path.
 pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()> {
     let project = Project::load(project_path)?;
+    // clap's `requires` is bypassed when `--clip` conflicts with the other
+    // targets, so enforce the pairing here (like `--cache`).
+    if args.sequence.is_some() && args.clip.is_none() {
+        bail!("--sequence needs --clip (it selects the clip's sequence)");
+    }
     let clip = args
         .clip
         .map(|id| clip_window(&project, id, args.sequence))
