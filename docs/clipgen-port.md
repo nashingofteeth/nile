@@ -73,8 +73,9 @@ Port status:
   `nile sheet` contact sheet.
 - Remaining: a local Ollama transport; batch `assemble` is blocked by the
   intent base-revision CAS (deliver, re-propose and re-approve); vertical
-  reframing is not ported; the media probes behind `verify`/`audit` stay
-  external; a mic plan sets the derived sequence to `audio_source=tracks`
+  reframing is not ported; the `verify`/`audit` media probes are split —
+  crop stability is nile's `crop-stable` plan check, the rest stay external
+  (`docs/pitfalls/analysis.md`); a mic plan sets the derived sequence to `audio_source=tracks`
   (mix/tracks is a per-sequence setting); transcribe still needs
   `--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
   needs richer luma/vivid rows and `--crop-analysis`; real-media parity
@@ -230,9 +231,11 @@ returned on the terminal event / record.
 2. **Batch assembly is blocked by the intent CAS.** An approved intent applies
    against its base revision; delivering one makes the others stale, so
    approved clips are delivered/re-proposed one at a time.
-3. **Media probes stay external.** `verify` scores supplied CV frames and
-   `audit` checks the plan; duplicate-frame, pumping and rendered-vs-source
-   scans need sampling of the rendered file.
+3. **Media probes are split by owner.** Crop stability is nile's in-tree
+   `crop-stable` check on the authored plan. `verify` still scores supplied CV
+   frames and `audit` checks the plan; duplicate-frame, pumping and
+   rendered-vs-source scans stay external because they sample the rendered
+   file (`docs/pitfalls/analysis.md`).
 4. **Angle/crop policy is toolkit-side.** `sequence derive` snapshots a
    sequence and `sequence regenerate` refreshes it (recorded fps/video/preset,
    manual-edit gate); neither applies a 9x16/crop preset. Decide the policy and
