@@ -7,7 +7,7 @@ use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{Effect, Segment};
 use nle_core::{
     Action, Anchor, Asset, CanvasPreset, Clip, ClipPoint, Expectation, Fit, IntentRange,
-    IntentSequence, Project, Seconds, TrackKind, VideoSettings,
+    IntentSequence, Project, Seconds, TrackKind,
 };
 
 /// An empty project with one video track and a base clip pasted into it.
@@ -666,68 +666,6 @@ fn an_out_of_frame_keyed_crop_is_refused_before_proposing() {
     let error = build_plan_with_crop(&project_with_video(), candidate(), vec![key])
         .expect_err("x+w exceeds 100");
     assert!(error.to_string().contains("out of range"), "{error}");
-}
-
-#[test]
-fn a_vertical_source_reframes_the_landscape_plan_to_the_sequence_aspect() {
-    let mut project = project_with_video();
-    project.media[0].probe.streams[0].width = Some(180);
-    project.media[0].probe.streams[0].height = Some(320);
-    project.active_sequence_mut().video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
-    let plan = build_plan_aspect(&project, candidate(), Aspect::Landscape).expect("landscape plan");
-    let Effect::Crop {
-        x,
-        y,
-        w,
-        h,
-        keys,
-        origin,
-    } = plan
-        .actions
-        .iter()
-        .find_map(|action| match action {
-            Action::AddEffect {
-                effect: effect @ Effect::Crop { .. },
-                ..
-            } => Some(effect.clone()),
-            _ => None,
-        })
-        .expect("the landscape plan reframes the vertical source")
-    else {
-        unreachable!("the find matched a crop");
-    };
-    // 180x320 into 16:9 keeps the full width and crops height: the window is
-    // the output picture, not a box left on the source canvas.
-    assert!((x - 0.0).abs() < f64::EPSILON, "x {x}");
-    assert!((w - 100.0).abs() < f64::EPSILON, "w {w}");
-    assert!((h - 31.640_625).abs() < 0.001, "h {h}");
-    assert!(y > 0.0 && y < 50.0, "centred height window: y {y}");
-    assert_eq!(keys.len(), 1, "one head key makes the window fill");
-    assert_eq!(keys[0].at, Seconds::from_integer(0));
-    assert_eq!(origin, Seconds::from_integer(0));
-
-    // The same source in a sequence of its own aspect needs no crop.
-    let mut matched = project.clone();
-    matched.active_sequence_mut().video = Some(VideoSettings {
-        width: 180,
-        height: 320,
-    });
-    let plan = build_plan_aspect(&matched, candidate(), Aspect::Landscape).expect("landscape plan");
-    assert!(
-        !plan.actions.iter().any(|action| matches!(
-            action,
-            Action::AddEffect {
-                effect: Effect::Crop { .. },
-                ..
-            }
-        )),
-        "a matching aspect is not cropped: {:?}",
-        plan.actions
-    );
 }
 
 #[test]

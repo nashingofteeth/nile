@@ -82,6 +82,83 @@ fn fit_contain_letterboxes_and_cover_crops_the_band() {
     );
 }
 
+/// A vertical 9:16 source with a red top band, blue middle and green bottom,
+/// so a height crop that keeps the top is visibly not a full-height window.
+fn vertical_source(s: &Sandbox) {
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=green:s=180x320:r=30:d=2",
+            "-vf",
+            "drawbox=x=0:y=0:w=180:h=128:color=red:t=fill,\
+             drawbox=x=0:y=128:w=180:h=64:color=blue:t=fill",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "vertical.mp4",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "vertical source: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn a_vertical_source_reframes_to_the_sequence_aspect() {
+    let s = Sandbox::new();
+    vertical_source(&s);
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "vertical.mp4"]);
+    s.ok(&[
+        "sequence", "add", "Wide", "--width", "320", "--height", "180",
+    ]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["add", "vertical.mp4", "--in", "0", "--out", "1"]);
+    // The keyed window is the output picture: full width, a 33% height band
+    // (the nearest authoring rung to 9:16 in 16:9). The pass graph scales it
+    // to the sequence, so the vertical source fills the landscape frame.
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--x", "0", "--y", "0", "--w", "100", "--h", "100",
+    ]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "0", "--x", "0", "--y", "0", "--w", "100", "--h",
+        "33",
+    ]);
+    s.export("reframed.mp4");
+    assert_eq!(s.size("reframed.mp4"), (320, 180), "the sequence aspect");
+    // The top band fills every corner: no letterbox, no full-height picture
+    // (whose green bottom would show at the lower samples).
+    for (x, y) in [(0, 0), (160, 0), (0, 90), (319, 90), (0, 179), (319, 179)] {
+        let got = pixel_at(&s, "reframed.mp4", 0, x, y);
+        assert!(
+            got[0] > 200 && got[1] < 40 && got[2] < 40,
+            "({x},{y}) is the reframed top band: {got:?}"
+        );
+    }
+
+    // The guard the reframe relies on: a scale cannot be stacked onto the
+    // keyed crop to "fill" it, so the CV path has one picture to judge.
+    let refused = s.err(&["effect", "scale", "--clip", "1", "--w", "100", "--h", "100"]);
+    assert!(
+        refused.contains("keyframed crop must be the only effect"),
+        "{refused}"
+    );
+}
+
 /// A keyed crop's window is the output picture and maps through the sequence
 /// fit directly. A 4:3 source in a portrait `contain` canvas gets letterbox
 /// bars; the window itself fills the width.

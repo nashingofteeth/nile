@@ -61,18 +61,18 @@ impl CropWindow {
     pub fn for_aspect(width: u32, height: u32, target: f64) -> Self {
         let source = width as f64 / height as f64;
         if source > target {
-            let kept = target / source * 100.0;
+            let kept = (target / source * 100.0).clamp(0.0, 100.0);
             Self {
-                x: (100.0 - kept) / 2.0,
+                x: ((100.0 - kept) / 2.0).max(0.0),
                 y: 0.0,
                 w: kept,
                 h: 100.0,
             }
         } else {
-            let kept = source / target * 100.0;
+            let kept = (source / target * 100.0).clamp(0.0, 100.0);
             Self {
                 x: 0.0,
-                y: (100.0 - kept) / 2.0,
+                y: ((100.0 - kept) / 2.0).max(0.0),
                 w: 100.0,
                 h: kept,
             }
@@ -85,8 +85,14 @@ impl CropWindow {
     }
 
     /// The window already is the whole picture, so a crop would be a no-op.
+    /// A sub-pixel aspect difference is treated as the same picture: making a
+    /// clip keyed for a rounding-level crop would block every other effect.
     pub fn is_full(&self) -> bool {
-        self.x == 0.0 && self.y == 0.0 && self.w == 100.0 && self.h == 100.0
+        const EPSILON: f64 = 1e-6;
+        self.x.abs() < EPSILON
+            && self.y.abs() < EPSILON
+            && (self.w - 100.0).abs() < EPSILON
+            && (self.h - 100.0).abs() < EPSILON
     }
 }
 
