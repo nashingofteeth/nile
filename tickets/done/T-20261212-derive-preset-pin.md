@@ -88,7 +88,8 @@ Landed on `fix/derive-preset-pin`:
   `:cmd` tokenizer knows `inherit` is a bare bool.
 - This commit: `docs/pitfalls/sequences.md` replaces the "no record" note with
   the one-time `regenerate --preset` recovery and the remaining ambiguity;
-  ticket moved to `tickets/done/`.
+  `README.md` mirrors the `--inherit`/`--preset` spellings; ticket moved to
+  `tickets/done/`.
 
 Deviations: `sequence.preset`'s wire `preset` became `Option` (absence is now
 legal only with `inherit`) so the inherit call does not carry a dummy tier;
