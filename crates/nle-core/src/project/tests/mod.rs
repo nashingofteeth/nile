@@ -126,5 +126,6 @@ mod diff;
 mod group;
 mod id;
 mod io;
+mod preset;
 mod sequence;
 mod validate;
