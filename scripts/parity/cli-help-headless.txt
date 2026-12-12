@@ -1367,12 +1367,14 @@ Options:
 ########## nile transcribe ##########
 Transcribe audio through the Python ML sidecars (ASR + diarization)
 
-Usage: nile transcribe [OPTIONS] --asset <ASSET> --audio <FILE>
+Usage: nile transcribe [OPTIONS] --asset <ASSET>
 
 Options:
       --asset <ASSET>           Asset id (from `nile media ls`): the pooled video asset whose clock and duration the words use
   -p, --project <FILE>          Project file (default: .nile/config.json, else nile.json)
       --audio <FILE>            Audio source whose clock matches the asset (mic/show recording)
+      --audio-group <ID>        A media group whose parts are concatenated on the group clock
+      --ranges <RANGES>         Source windows to decode, `START:END[,START:END…]`
       --model <REPO>            mlx-whisper model repo [default: mlx-community/whisper-large-v3-turbo]
       --glossary <TEXT>         Domain terms for the decoder's initial prompt
       --language <CODE>         Spoken language code (e.g. en); default: let the model detect

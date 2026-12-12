@@ -140,6 +140,11 @@ from `99893a7d`; `crates total` above is the baseline to compare against.
   passed, 0 failed, 0 ignored`; headless 654 passed; `demo.sh` reached its
   final `Single demo` line.
 
+Post-merge: `main` gained the `transcribe` reply and its `--audio-group` /
+`--ranges` help after the review pin. The reply-kind guard caught the stale
+expectation; `scripts/parity.sh capture` refreshed `wire.json` and both help
+files in the follow-up commit.
+
 **Not done**
 
 - No golden for TUI notices/hints, `RpcError` codes or the wire `Event`
