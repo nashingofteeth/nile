@@ -30,7 +30,7 @@ impl Session {
         }
     }
 
-    #[allow(dead_code)] // the TUI tests read the shared register
+    #[cfg(test)]
     pub fn register(&self) -> Option<&Register> {
         match &self.backend {
             Backend::Direct { register, .. } => register.as_ref(),
@@ -38,7 +38,6 @@ impl Session {
         }
     }
 
-    #[allow(dead_code)] // TUI dump
     pub fn set_register(&mut self, register: Option<Register>) {
         if let Backend::Direct {
             register: current, ..

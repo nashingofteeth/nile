@@ -26,7 +26,9 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use nle_core::edit::{Actor, EditError, Histories, History};
+#[cfg(any(test, feature = "tui"))]
+use nle_core::edit::History;
+use nle_core::edit::{Actor, EditError, Histories};
 use nle_core::{Document, Project, ProjectError, Register, load_register, register_path};
 use nle_protocol::ClientError;
 
@@ -158,7 +160,7 @@ impl Session {
     }
 
     /// Adopt a single stack for the active sequence (tests, scratch dumps).
-    #[allow(dead_code)] // TUI tests/dump
+    #[cfg(any(test, feature = "tui"))]
     pub fn from_history(project: Project, history: History, path: PathBuf) -> Self {
         let active = project.active_id();
         Self::from_histories(project, Histories::from_history(active, history), path)
@@ -168,7 +170,6 @@ impl Session {
         &self.path
     }
 
-    #[allow(dead_code)] // TUI attach
     pub fn is_remote(&self) -> bool {
         matches!(self.backend, Backend::Remote(_))
     }
@@ -207,7 +208,7 @@ impl Session {
     /// The active sequence's undo stack, when this session owns the file.
     /// `None` makes "remote has no local history" a type, not a runtime
     /// convention: callers cannot mistake an empty stack for a live one.
-    #[allow(dead_code)] // the TUI history panel (feature `tui`)
+    #[cfg(feature = "tui")]
     pub fn history(&self) -> Option<&History> {
         self.histories()?.get(self.project().active_id())
     }
@@ -220,7 +221,7 @@ impl Session {
 
     /// The direct document, for process-bound commands (`:add` probes a file
     /// and records the pool insertion). Remote sessions do not expose one.
-    #[allow(dead_code)] // TUI :add
+    #[cfg(feature = "tui")]
     pub fn document_mut(&mut self) -> Option<&mut Document> {
         match &mut self.backend {
             Backend::Direct { document, .. } => Some(document),

@@ -1,8 +1,11 @@
-use nle_core::edit::{EditError, UndoOutcome};
+use nle_core::edit::EditError;
+#[cfg(all(test, feature = "tui"))]
+use nle_core::edit::UndoOutcome;
 use nle_core::{
-    Action, Batch, BatchOutcome, Document, Outcome as ActionOutcome, PreviewOutcome, Project,
-    grid_time,
+    Action, BatchOutcome, Document, Outcome as ActionOutcome, PreviewOutcome, grid_time,
 };
+#[cfg(all(test, feature = "tui"))]
+use nle_core::{Batch, Project};
 use nle_protocol::{Outcome as WireOutcome, Preview as WirePreview};
 
 use super::remote::{remote_action_outcome, remote_edit_error};
@@ -58,7 +61,7 @@ impl Session {
 
     /// Direct-only prepared batch (an extend commit builds one before
     /// committing). The protocol sends catalog actions, not model ops.
-    #[allow(dead_code)] // test fixtures and direct-only paths
+    #[cfg(all(test, feature = "tui"))]
     pub fn apply(&mut self, batch: Batch, playhead: i64) -> Result<(), EditError> {
         match &mut self.backend {
             Backend::Direct { document, .. } => document.apply(batch, playhead),
@@ -117,7 +120,7 @@ impl Session {
         }
     }
 
-    #[allow(dead_code)] // test fixtures and direct-only paths
+    #[cfg(all(test, feature = "tui"))]
     pub fn undo(&mut self) -> Result<UndoOutcome, EditError> {
         match &mut self.backend {
             Backend::Direct { document, .. } => document.undo(),
@@ -129,19 +132,7 @@ impl Session {
         }
     }
 
-    #[allow(dead_code)] // test fixtures and direct-only paths
-    pub fn redo(&mut self) -> Result<UndoOutcome, EditError> {
-        match &mut self.backend {
-            Backend::Direct { document, .. } => document.redo(),
-            Backend::Remote(remote) => {
-                Err(EditError::Remote(remote.failed.clone().unwrap_or_else(
-                    || "undo/redo is not wired for a remote session".into(),
-                )))
-            }
-        }
-    }
-
-    #[allow(dead_code)] // test fixtures and direct-only paths
+    #[cfg(all(test, feature = "tui"))]
     pub fn can_undo(&self) -> bool {
         match &self.backend {
             Backend::Direct { document, .. } => document.can_undo(),
@@ -149,16 +140,8 @@ impl Session {
         }
     }
 
-    #[allow(dead_code)] // test fixtures and direct-only paths
-    pub fn can_redo(&self) -> bool {
-        match &self.backend {
-            Backend::Direct { document, .. } => document.can_redo(),
-            Backend::Remote(_) => false,
-        }
-    }
-
-    /// Direct-only whole-track edit (test fixtures and track actions).
-    #[allow(dead_code)] // test fixtures and direct-only paths
+    /// Direct-only whole-track edit for tests.
+    #[cfg(all(test, feature = "tui"))]
     pub fn edit_tracks<F>(&mut self, playhead: i64, edit: F) -> Result<String, EditError>
     where
         F: FnOnce(&mut Project) -> Result<String, EditError>,

@@ -66,7 +66,6 @@ impl RemoteSession {
         self.failed.clone().or_else(|| self.save_error.take())
     }
 
-    #[allow(dead_code)] // TUI attach
     pub(super) fn connect(path: &Path) -> std::io::Result<Option<Self>> {
         let socket = nle_core::state::session_socket_path(path);
         let stream = match UnixStream::connect(&socket) {
