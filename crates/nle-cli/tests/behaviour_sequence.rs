@@ -4,6 +4,7 @@
 mod common;
 
 use common::*;
+use serde_json::json;
 
 #[test]
 fn two_sequences_export_at_their_own_sizes() {
@@ -350,6 +351,112 @@ fn sequence_presets_default_the_export_tier_and_survive_derive() {
     // `--sequence N` resolves N's tier, not the active sequence's.
     let summary = s.ok(&["export", "--sequence", "4", "-o", "copy-tier.mp4"]);
     assert!(summary.contains("· preview"), "{summary}");
+}
+
+#[test]
+fn sequence_preset_pins_inherits_and_repairs_a_legacy_derived_copy() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["sequence", "preset", "1", "max"]);
+    s.ok(&["sequence", "derive", "--from", "1", "--name", "Copy"]);
+    let sequence = |s: &Sandbox, id: u64| -> serde_json::Value {
+        let json: serde_json::Value =
+            serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+        json["sequences"]
+            .as_array()
+            .expect("sequences")
+            .iter()
+            .find(|seq| seq["id"] == id)
+            .unwrap_or_else(|| panic!("sequence #{id}"))
+            .clone()
+    };
+    assert_eq!(
+        sequence(&s, 2)["origin"]["Derived"]["spec"],
+        json!({"kind": "copy"})
+    );
+
+    // Pin the copy, then change the source: the pin survives regeneration.
+    s.ok(&["sequence", "preset", "2", "preview"]);
+    assert_eq!(sequence(&s, 2)["export_preset"], "preview");
+    assert_eq!(
+        sequence(&s, 2)["origin"]["Derived"]["spec"],
+        json!({"kind": "copy", "preset": "preview"})
+    );
+    s.ok(&["sequence", "preset", "1", "balanced"]);
+    s.ok(&["sequence", "regenerate", "2", "--force"]);
+    assert_eq!(
+        sequence(&s, 2)["export_preset"],
+        "preview",
+        "the recorded pin survives a source change"
+    );
+
+    // Inherit drops it and follows the source; a one-time `--preset` repair
+    // re-pins the copy in the regenerated spec.
+    s.ok(&["sequence", "preset", "2", "--inherit"]);
+    assert_eq!(sequence(&s, 2)["export_preset"], "balanced");
+    assert_eq!(
+        sequence(&s, 2)["origin"]["Derived"]["spec"],
+        json!({"kind": "copy"})
+    );
+    s.ok(&["sequence", "regenerate", "2", "--force", "--preset", "max"]);
+    assert_eq!(sequence(&s, 2)["export_preset"], "max");
+    assert_eq!(
+        sequence(&s, 2)["origin"]["Derived"]["spec"],
+        json!({"kind": "copy", "preset": "max"})
+    );
+    s.ok(&["sequence", "preset", "1", "preview"]);
+    s.ok(&["sequence", "regenerate", "2", "--force"]);
+    assert_eq!(
+        sequence(&s, 2)["export_preset"],
+        "max",
+        "the repaired pin holds"
+    );
+
+    // A hand-written legacy copy without `preset` is repaired once.
+    s.ok(&["sequence", "derive", "--from", "1", "--name", "Legacy"]);
+    assert_eq!(
+        sequence(&s, 3)["origin"]["Derived"]["spec"],
+        json!({"kind": "copy"})
+    );
+    s.ok(&["sequence", "regenerate", "3", "--preset", "balanced"]);
+    assert_eq!(sequence(&s, 3)["export_preset"], "balanced");
+    assert_eq!(
+        sequence(&s, 3)["origin"]["Derived"]["spec"],
+        json!({"kind": "copy", "preset": "balanced"})
+    );
+
+    // `--preset` and `--inherit` conflict; a root sequence cannot inherit.
+    for argv in [
+        &[
+            "sequence",
+            "regenerate",
+            "2",
+            "--preset",
+            "max",
+            "--inherit",
+        ][..],
+        &["sequence", "preset", "2", "max", "--inherit"][..],
+    ] {
+        let out = s.run(argv);
+        assert!(!out.status.success(), "{argv:?} must be refused");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(text.contains("cannot be used with"), "{argv:?}: {text}");
+    }
+    let root = s.run(&["sequence", "preset", "1", "--inherit"]);
+    assert!(!root.status.success(), "root inherit must be refused");
+    assert!(
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&root.stdout),
+            String::from_utf8_lossy(&root.stderr)
+        )
+        .contains("not derived"),
+        "root inherit names the cause"
+    );
 }
 
 #[test]

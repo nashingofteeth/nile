@@ -60,6 +60,7 @@ pub const BOOL_FLAGS: &[&str] = &[
     "dry-run",
     "dump",
     "force",
+    "inherit",
     "json",
     "list",
     "maps",

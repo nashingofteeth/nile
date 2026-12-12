@@ -369,17 +369,107 @@ fn sequence_preset_round_trips_through_the_server() {
     let _ = serve.read();
     let _ = serve.read();
 
-    // Unknown ids and a stale CAS are errors, not writes.
-    let unknown = call(
+    // The pin and inherit choices are explicit wire writes: inherit drops the
+    // spec key (the revision moves even when the live tier happens to match),
+    // and regenerate can re-pin or clear it in the same write.
+    let inherited = call(
         &mut serve,
         8,
         "sequence.preset",
-        Some(json!({"base_revision": after_set + 2, "id": 99, "preset": "max"})),
+        Some(json!({
+            "base_revision": after_set + 2,
+            "id": 4,
+            "inherit": true
+        })),
+    );
+    let after_inherit = inherited["result"]["revision"].as_u64().expect("revision");
+    assert_eq!(after_inherit, after_set + 3);
+    assert_eq!(inherited["result"]["sequence"]["preset"], "preview");
+    let _ = serve.read(); // project.changed
+    let _ = serve.read(); // sequence.changed
+    let show = call(&mut serve, 9, "project.show", None);
+    assert_eq!(
+        show["result"]["sequences"][3]["origin"]["Derived"]["spec"],
+        json!({"kind": "copy"}),
+        "the inherit cleared the spec key"
+    );
+
+    let repinned = call(
+        &mut serve,
+        10,
+        "sequence.regenerate",
+        Some(json!({
+            "base_revision": after_inherit,
+            "id": 4,
+            "force": true,
+            "preset": "max"
+        })),
+    );
+    let after_pin = repinned["result"]["revision"].as_u64().expect("revision");
+    assert_eq!(after_pin, after_inherit + 1);
+    assert_eq!(repinned["result"]["sequence"]["preset"], "max");
+    let _ = serve.read(); // project.changed
+    let _ = serve.read(); // sequence.changed
+    let show = call(&mut serve, 11, "project.show", None);
+    assert_eq!(
+        show["result"]["sequences"][3]["origin"]["Derived"]["spec"],
+        json!({"kind": "copy", "preset": "max"})
+    );
+
+    let cleared = call(
+        &mut serve,
+        12,
+        "sequence.regenerate",
+        Some(json!({
+            "base_revision": after_pin,
+            "id": 4,
+            "force": true,
+            "inherit": true
+        })),
+    );
+    let after_clear = cleared["result"]["revision"].as_u64().expect("revision");
+    assert_eq!(after_clear, after_pin + 1);
+    assert_eq!(cleared["result"]["sequence"]["preset"], "preview");
+    let _ = serve.read(); // project.changed
+    let _ = serve.read(); // sequence.changed
+    let show = call(&mut serve, 13, "project.show", None);
+    assert_eq!(
+        show["result"]["sequences"][3]["origin"]["Derived"]["spec"],
+        json!({"kind": "copy"}),
+        "the regenerate cleared the spec key"
+    );
+
+    let both = call(
+        &mut serve,
+        14,
+        "sequence.regenerate",
+        Some(json!({
+            "base_revision": after_clear,
+            "id": 4,
+            "preset": "max",
+            "inherit": true
+        })),
+    );
+    assert_eq!(both["error"]["code"], -32602, "{both}");
+    let neither = call(
+        &mut serve,
+        15,
+        "sequence.preset",
+        Some(json!({"base_revision": after_clear, "id": 4})),
+    );
+    assert_eq!(neither["error"]["code"], -32602, "{neither}");
+
+    // Unknown ids and a stale CAS are errors, not writes.
+    let unknown = call(
+        &mut serve,
+        16,
+        "sequence.preset",
+        Some(json!({"base_revision": after_clear, "id": 99, "preset": "max"})),
     );
     assert_eq!(unknown["error"]["code"], -32602, "{unknown}");
     let stale = call(
         &mut serve,
-        9,
+        17,
         "sequence.preset",
         Some(json!({"base_revision": revision, "id": 1, "preset": "max"})),
     );
