@@ -1,0 +1,394 @@
+# nile CLI
+
+`nile` (and its `nle` symlink) is the command-line front-end. Every timeline
+edit is also a TUI action; the TUI `:` line takes these flags, with `:speed`
+and `:remove` as its two edit-verb exceptions, and a few process verbs named
+differently — `README.md` lists both. The TUI tour is `README.md`; the wire
+contract is `docs/pitfalls/protocol.md`.
+
+Every command has `--help`. Times accept seconds (`12.5`) or timecodes
+(`0:01:23.500`).
+
+## Project and media
+
+```sh
+nile init
+nile import intro.mp4 b-roll.mov
+nile import footage/                      # immediate media files, one undo step
+nile import --group "CAM 3" part1.mp4 part2.mp4
+# one logical recording from ordered parts; one undo removes both
+nile group ls                             # part count and group end
+nile group rm 1                           # undoable; assets stay pooled
+nile import-edl show.edl --media . --group "CAM 3=cam3_a.mp4,cam3_b.mp4"
+nile import-otio show.otio --group "CAM 3=cam3_a.mp4,cam3_b.mp4"
+nile import-edl extra.edl --media . --append  # add after the sequence end
+nile import-otio extra.otio --append --track 2  # target another video track
+nile import-edl audio.edl --media . --size 1280x720  # canvas for audio-only
+# explicit parts join one recording (argument order; repeatable flag)
+nile import "clip one.mp4" 'b roll.mov'   # quoted paths (the shell eats these)
+nile add intro.mp4 --in 2.5 --out 7       # auto-imports a new file
+nile add b-roll.mov --at 10 --track 2     # tracks are 1-based
+nile add card.png --out 8                 # a still image (default 5 s)
+nile track add video                      # overlay track
+nile track add audio                      # mixed on export
+nile track ls
+nile sequence ls                          # timelines, active marked with *
+nile sequence add Vertical --canvas 9x16 --fit cover --fps 30 --preset max
+nile sequence derive --from 1 --name "Feed" --canvas 4x5 --fit cover --fps 24
+                                          # snapshot copy, own undo, not active
+nile sequence regenerate 2               # refresh the copy from #1's timeline
+nile sequence regenerate 2 --force       # same, discarding the copy's edits
+nile sequence regenerate 2 --preset max  # re-pin a legacy copy once
+nile sequence regenerate 2 --inherit     # follow the source tier again
+nile sequence fit 2 contain               # stretch|contain|cover
+nile sequence audio-source 2 tracks       # mix (default) | tracks only
+nile sequence preset 2 preview            # its default export tier
+nile sequence preset 2 --inherit          # follow #1's tier again
+nile sequence use 2                       # edits, undo and export follow it
+nile sequence rename 2 "Vertical v2"      # display name; revision bump
+nile sequence rm 2                        # timeline + notes + undo; last is refused
+nile sequence audio --normalize           # -16 LUFS / -1.5 dBTP on the mix
+nile sequence audio --fade-in 0.5 --fade-out 1  # undoable programme fades
+nile export -o out.mp4 --gain-db 25       # static pre-gain + true-peak limiter
+# A quiet source (>~18 dB lift) is safer with --gain-db than dynamic normalize.
+nile default trip.json                    # directory default (.nile/config.json)
+nile default --unset                      # back to nile.json
+nile -p other.json show                   # one-command override
+nile show                                 # or --json (the persisted project)
+nile show --json --maps                   # add derived time and group maps
+nile show --sequence 1                    # report another timeline
+
+# Annotations: source notes are edit-proof; timeline notes follow clips
+nile annotation add "check the cut" --asset 1 --time 1.5
+nile annotation add "mic check" --group 2 --time 3  # group-clock time
+nile annotation add "look here" --timeline --at 2.5 # clip-relative point
+nile annotation add "this take" --timeline --at 2 --to 5 # range
+nile annotation add --marker "Intro" --timeline --at 0  # sequence marker
+nile annotation add --marker --timeline --at 12.5       # bare marker
+nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # clip-relative range
+nile annotation retitle 3 "New title"   # blank "" clears a marker title
+nile project migrate                      # v25 point markers -> v26; reset v28 history
+# CHECK = cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver
+nile annotation add --expect cam --asset 1 --timeline --at 2 --to 5
+nile annotation add --expect crop-stable --max-move 10 --timeline --at 2 --track 2
+nile annotation add --expect subject-in-frame --asset 1 --product a1-… \
+  --label red --timeline --at 2 --to 5
+nile annotation check --report final.mp4   # video or .report.json
+nile annotation check --report final.mp4 --sequence 2 --id 3 --json
+# exit 0 pass · 1 fail or unverifiable · 2 error
+nile analysis import --asset 1 take.json    # prints the t1-… transcript hash
+nile transcribe --asset 1 --audio mic.wav --diarize
+nile transcribe --asset 1 --audio-group 2 --ranges "0:600,900..1200"
+# 16 kHz mono proxy -> python/ml sidecars; words use asset 1's clock, prints
+# t1-…, and --diarize writes turns JSONL. --audio-group concatenates a rolling
+# recording on its group clock; --ranges uses the action time grammar
+# (cache/transcribe reused; --force)
+nile analysis analyze --asset 1 --duration 1 --fps 5 --width 32 --height 24
+# samples the source window, runs the bundled mean-luma analyzer as a child
+# process, and prints the a1-… product hash (stored under analysis/products/)
+nile analysis detect --asset 1 --duration 2 --fps 5 --label red
+# the same host, a subject detector; the bundled colour-box child is a test
+# double (exact labels red/green/blue/white/black). For real CV:
+#   nile analysis detect --asset 1 --analyzer /abs/detector --label face
+nile analysis analyze-audio --asset 1 --duration 1 --window 0.1
+# per-window RMS/peak from the asset's audio (millionths of full scale);
+# defaults to the probed rate/channels, else 48 kHz mono. For a real level
+# analyzer: --analyzer /abs/analyzer (or NILE_ANALYZER), same as detect.
+nile frames --asset 1 --duration 2 --fps 5 --width 64 --height 36 --out stills
+# numbered PPM (P6) stills from the shared sample cache + stills/manifest.json
+# (exact times, per-frame position, geometry, source signature); capped at 1000 frames
+# and 256 MiB (the sampler ceiling; ~43 stills at 1080p), and refused before sampling. --manifest FILE writes it elsewhere.
+nile frames --clip 2 --fps 2 --cache
+# the clip's source span into .nile/project-<file>/cache/visual/seq-1-clip-2/;
+# manifest v2 keys every still by clip, source frame and timeline frame.
+# --sequence N selects a non-active sequence (ids repeat per sequence).
+# --refresh discards that entry; a re-run prunes stills the manifest drops.
+# The entry owns manifest.json (--manifest is for --out runs); a plain --out
+# is never pruned.
+nile sheet --asset 1 --start 0 --end 4 --cams 1,2,3 --columns 3 --out sheet.jpg
+# one row per camera (at most 12) and one column per sample; rows come from
+# CAM n groups (--cams filters) or explicit --cam N=FILE rows. Feed it to the
+# clip expert:
+#   clipgen plan --angles --judge-sheet sheet.jpg
+nile annotation add --expect words-complete --timeline --at 2 --to 5 --transcript t1-…
+nile annotation ls                        # id, status, anchor and text
+nile annotation resolve 1                 # undoable; rm deletes instead
+nile remove 2                             # by clip id
+nile media ls
+nile media rm 3                           # only unused assets
+nile cache prune [--days N] [--dry-run]   # this project's disposable cache
+nile seek 12.5                            # shared playhead
+```
+
+## Timeline edits
+
+```sh
+nile split --at 3
+nile trim-in --at 2 --ripple
+nile trim-out --at 6
+nile gap --at 4 --frames 30
+nile delete --at 5
+nile delete --clip 3 --ripple
+nile delete --seg 2
+nile yank --clip 3
+nile paste --at 5 --ripple
+nile delete --from-seg 0 --to-seg 1
+nile yank --from-seg 0 --to-seg 1
+nile paste --range --at 5
+nile extend --clip 3 --edge out --to 8
+nile speed 3 50                           # clip #3 at 50%
+nile transition --at 3 --frames 20
+nile undo / nile redo
+nile history [--sequence N] [--limit N]   # read-only undo/redo log
+nile purge-stumps
+```
+
+`--at` is the playhead in the TUI; `--to` may be negative (a gap head reaching
+back past time 0). `nile show` prints `[i]` segment indices and `#n` clip ids.
+
+## Effects
+
+```sh
+nile effect crop --clip 3 --x 10 --y 5 --w 80 --h 90
+nile effect crop --clip 3 --at 2 --x 50 --y 0 --w 50 --h 75
+# a crop keyframe: x/y move between keys, w/h step at keys
+nile effect crop --clip 3 --at 2 --x 50 --w 50 --ease smoothstep
+# the key's ease shapes the move ending there (linear is the default)
+nile effect scale --clip 3 --w 50 --h 50
+nile effect offset --clip 3 --x 10 --y -5
+nile effect eq --clip 3 --brightness -0.2  # contrast/saturation default to 1
+nile effect eq --clip 3 --index 0          # replace row 0 (0-based)
+nile effect lut --clip 3 --path grade.cube # 3D LUT (TUI: `:effect lut`)
+nile effect rm --clip 3 [--index N]
+nile effect clear --clip 3
+```
+
+Effects are rendered at export; the monitor plays a cached proxy for clips
+with effects, speed changes, transitions, or a picture size that differs from
+the sequence. Every unmuted audio-bearing track gets a cached peak waveform
+row directly beneath it (the active track is brighter). Crop, scale and offset
+are percentages of the picture — `docs/pitfalls/crop-keyframes.md`.
+
+## Import, detect, and export
+
+```sh
+nile import-edl sequence.edl --media ~/footage
+# Cuts only: dissolves/wipes/keys become cuts (each reported); black becomes
+# a gap; zero-length events are skipped. --fps/--src-offset/--map/--size/--force.
+nile import-edl extra.edl --media ~/footage --append
+# --append adds after the current sequence end instead of replacing the
+# project; --track N picks another video track, keeping its mute state. An
+# EDL with only audio channels imports as an empty video track plus audio
+# (no invented picture) and needs --size WxH for export's black canvas.
+nile import-otio sequence.otio
+# OpenTimelineIO e.g. a Kdenlive export; media paths come from the file;
+# --media/--remap/--fps/--size. Kdenlive timewarps import as clip speed.
+nile import-otio extra.otio --append
+# --append is shared by both importers; --force conflicts with it (replace).
+nile import-atem show.jsonl --media ~/footage
+# An ATEM switcher-state log (JSON lines). Camera cuts become one video track,
+# long recordings become numbered parts on one show timeline, and each camera
+# gets one media group. --manifest (or <log dir>/.clipgen/manifest.json)
+# supplies ISOs/part lengths; --map NAME=PATH overrides a source; --audio FILE
+# puts programme sound on a new track. --append/--track/--size work as above.
+# Appending keeps the project's --size and frame rate; a conflicting one is
+# refused. Without a video asset, --size supplies the export canvas.
+nile detect-edits edit.mov [--list]
+nile detect-edits edit.mov --append --track 2
+# One clip per detected shot; black spans become gaps. Tune with
+# --threshold/--min-shot/--black-min/--no-gaps/--video-only/--fps/--force.
+nile export -o final.mp4                   # the active sequence's stored preset
+                                          #   (balanced by default)
+nile export --sequence 2 -o vertical.mp4   # that timeline's own preset
+nile export -o fast.mp4 --preset preview   # explicit flag wins; hardware 6M
+nile export -o master.mp4 --preset max     # x265 medium CRF 20
+# Each sequence stores a default tier (`nile sequence preset ID TIER`);
+# `--preset` overrides it for this export only.
+nile report final.mp4                      # frame map written beside the export
+nile report final.mp4 --json               # the full report sidecar
+# Preview uses VideoToolbox on macOS and the first /dev/dri/renderD* on
+# Linux (override with NLE_VAAPI_DEVICE); a hardware failure retries on CPU.
+# Explicit overrides: --encoder cpu|vaapi|qsv|videotoolbox|x265|svt-av1,
+# --crf N, --encoder-preset P, --bitrate B.
+
+nile export -o final.mp4 --parallel 2      # chunked export, opt-in
+# Chunks split at cut points and transition midpoints, render independently,
+# stream-copy the video and encode the audio once at the final mux. Cached in
+# .nile/<project-id>/cache/export; a repeat export reuses completed chunks. It falls
+# back to one encoder unless segment durations and source cuts are on the frame
+# grid. If a hardware chunk fails, the whole run retries on the CPU rather than
+# mixing encoder heads in one stream-copied file. Auto mode stays single-worker:
+# local tests showed no gain.
+# A sequence with audio post (normalize/fades) also chunks: chunks are plain
+# PCM and the final mux applies the chain once over the joined programme,
+# before its single AAC encode.
+
+nile bench [--runs N] [--preset preview|balanced|max] [--parallel N]
+# Renders to a temp file and reports wall time and effective fps.
+```
+
+## Durable jobs (needs `nile serve`)
+
+```sh
+nile job submit -o final.mp4 [--sequence N] [--preset TIER] [--crf 22]
+nile job batch --output-dir renders/ [--sequence 2 --sequence 1] [--preset TIER]
+# No --preset: submit uses the target sequence's stored tier; batch gives
+# every sequence its own. An explicit flag applies to the whole batch.
+nile job ls                                # id, state, progress, output
+nile job show 1                            # the full record as JSON
+nile job watch 1                           # follow live progress to terminal
+nile job cancel 1                          # drop queued or kill the render
+nile job rm 1                              # delete a terminal record + snapshot
+nile job prune --keep 5 [--older-than 30]  # keep the newest terminal jobs
+```
+
+`nile export` stays synchronous and file-based. `nile job submit` instead
+snapshots the server's current project and queues it: the render keeps working
+after the shell exits, survives a server restart when still queued, and never
+silently resumes a job that was mid-render. One export runs at a time, oldest
+first. A finished job keeps its report beside the output
+(`final.mp4.report.json`) and links it from the record. `nile job watch ID`
+follows one job over the server's live event stream (no polling). The TUI's
+`:jobs` panel is the same queue; `x` cancels, `o` points at the report.
+
+State lives under `.nile/<project-id>/jobs/<id>/` as `job.json` (the record)
+plus `project.json` (the submit-time snapshot); `nile job rm` removes both for
+a terminal job, and queued or running jobs must be cancelled first.
+
+`nile job prune --keep N` deletes **terminal** jobs beyond the newest N;
+`--older-than DAYS` additionally requires a job's finish (or creation, if it
+never started) to be older than that window. Queued and running jobs are never
+pruned, and ids are never recycled (`jobs/.next-id` is the high-water mark).
+
+`nile job batch --output-dir DIR [--sequence ID]...` queues one job per
+sequence into `DIR`, named `sequence-<id>.mp4`: with no `--sequence` it takes
+every sequence, otherwise the given ids in order. Duplicate ids, unknown ids
+and an existing file refuse the batch before any job is submitted. A submit
+also refuses an output that already exists or that another **non-terminal** job
+owns, so two overlapping batches cannot claim one deliverable. A mid-batch
+failure names the jobs already queued and exits nonzero.
+
+Publish, CAS, cancel-race and retention edge cases are specified in
+`docs/pitfalls/protocol.md`.
+
+## Expert intents (propose · approve · apply)
+
+An expert proposes through `intent.propose` (or the typed client); a person
+reviews and applies the proposal. Intents live beside the project under
+`.nile/<project-id>/intents/`, never inside `nile.json`.
+
+```sh
+nile intent ls [--sequence N] [--json]  # id, state, expert, target, counts, alternate
+nile intent show 1 [--json]             # brief, primary + alternate actions, expectations, artifacts
+nile intent approve 1                   # human only
+nile intent skip 1 [--policy ID] [--reason TEXT]
+nile intent reject 1 [--reason TEXT]    # human only
+nile intent apply 1 [--base-revision R] # one undoable edit; CAS against the project
+```
+
+Propose, approve, skip and reject never bump the project revision. The
+approval policy is `.nile/<project-id>/approval.json` (version 1): no file
+means approval is required, a human may skip with a reason, and an `Agent` may
+never approve or skip. `nile intent apply` refuses a stale proposal and a
+moved project, applies the intent's sequence plan and action batch as one undo
+entry, attaches its expectations as ordinary annotations, saves, and marks it
+applied. The policy and store contract is `docs/pitfalls/intents.md`.
+
+The client-side expert toolkit (`crates/nle-expert-kit`) and its API are
+`docs/experts.md`.
+
+## One-shot tools and logging
+
+```sh
+nile probe clip.mp4 [--json]
+nile trim clip.mp4 --in 2.5 --out 7 -o cut.mp4 [--encoder cpu|vaapi|qsv|videotoolbox|x265|svt-av1] [--copy]
+nile edl                                  # composite URL the monitor plays
+nile edl --track N                        # one track (debugging)
+
+NLE_LOG=/tmp/nle.log nile edit            # timestamped diagnostics
+```
+
+## History and diagnostics
+
+```sh
+nile history                        # active sequence, newest applied first
+nile history --sequence 2 --limit 5 # another stack, newest N rows
+nile history --json                 # the history.list shape
+
+nile edit --dump [--dump-size 100x30] [--dump-keys "llx"]
+```
+
+`nile history` reads the project and its undo sidecar like `nile show`: no
+session lock, no save and no revision change. A legacy adjacent
+`<stem>.history.json` is read in place when the current sidecar is absent;
+the read never migrates or rewrites it. A corrupt or old-version sidecar is
+reported as an error, not mistaken for an empty log. Applied edits come first,
+newest first, then redo entries in redo order; `── now ──` separates them.
+Each row carries the 1-based position in its own stack, a relative age
+(`12s`, `3m`, `2h`, `4d`), the actor (`human`, `nile-serve`, `nile-mcp`, or
+`analysis:<name>`), the description and the recorded playhead frame.
+**Provenance** is recorded when an edit happens, not when it is reviewed, so
+undoing or redoing a change never rewrites who made it or when.
+
+`--dump` renders the TUI once without mpv, feeds the keys (`\n` = Enter,
+`\e` = Esc), and prints the model state plus a grid with a column ruler.
+Read-only: it runs on a copy and never changes the project. `nile edit` itself
+takes `--no-stream` (file-only monitor path) and `--monitor-pane` (mpv in a Rex
+pane, macOS); the transport is in `README.md`.
+
+## Server and MCP
+
+```sh
+nile serve                                # .nile/<project-id>/session.sock
+nile serve --stdio                        # pipe mode for scripts/tests
+nile mcp --project nile.json              # Model Context Protocol on stdio
+```
+
+`nile serve` exposes the loaded project over JSON-RPC 2.0, one object per
+line, on the project's Unix socket (or stdin/stdout with `--stdio`). One
+server per project owns the socket; a second `nile serve` refuses. Connections
+serialize their calls through one handler, except analysis runs (they resolve
+under it and sample outside it, so a slow detector does not block other
+clients). Call `hello` first, then `project.show`, `timeline.edl`,
+`sequence.list|use|add|derive|regenerate|preset|fit|audio|audio_source`,
+`media.list|add`, `playhead.set`, `annotation.list|check`,
+`analysis.add|detect|audio|run|list|get`, `action.preview`, `action.apply`,
+`undo`, `redo`, `history.list`,
+`intent.list|get|propose|preview|approve|skip|reject|apply`, or the durable
+`job.submit|list|get|cancel|remove|prune`. Actions apply to the active
+sequence; add media and a second sequence first, then switch to it:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hello"}
+{"jsonrpc":"2.0","id":2,"method":"media.add","params":{"base_revision":4,"paths":["footage/take2.mp4"]}}
+{"jsonrpc":"2.0","id":3,"method":"sequence.add","params":{"base_revision":5,"name":"Vertical","fps":"30/1","video":{"width":1080,"height":1920}}}
+{"jsonrpc":"2.0","id":4,"method":"sequence.use","params":{"id":2}}
+{"jsonrpc":"2.0","id":5,"method":"action.apply","params":{"base_revision":6,"actions":[{"action":"split","track":0,"at":1.0}],"from":"1/2"}}
+```
+
+`action.preview` additionally returns a structural `diff` and clamp
+`warnings`; `action.apply` returns the plain outcome. Analysis calls sample one
+**pooled asset id** and return an `a1-…` product hash; a remote request may name
+only an allowlisted analyzer, never a path. Error codes, sampling rules and the
+event order are in `docs/pitfalls/protocol.md`.
+
+The wire is pre-1.0 and may change. In socket mode one server is the single
+writer for the project; one-shot CLI edits are still file-based and should not
+run alongside it. In `--stdio` mode `stdout` is protocol-only; logs go to
+stderr or `NLE_LOG` in both modes. The full contract, including error codes
+and event order, is `docs/pitfalls/protocol.md`.
+
+`nile mcp` exposes the same project session to an agent over the Model Context
+Protocol (JSON-RPC 2.0, newline-delimited, stdio). It reuses the `nile serve`
+handler in-process — the same action preview/apply seam, undo history, save
+policy and CAS — and takes the project's `serve.lock` with owner `mcp`, so a
+TUI, socket server or second MCP session cannot edit it at the same time.
+
+Tools: `project_show`, `sequence_list`, `sequence_use`, `action_preview`,
+`action_apply`, `annotation_list`, `history_list`, `job_list`, `job_get`.
+Actions are the catalog's wire form (`{"action":"split","track":0,"at":2.0}`),
+applied atomically as one undo step. The adapter carries the model revision as
+`base_revision` and reports a conflict as a tool error (`isError: true`, with
+the expected/actual revision); re-read with `project_show` before rebuilding
+the edit. `job.submit` and live job events are not exposed yet, and MCP reads
+the job store without dispatching it. Tool shapes: `docs/pitfalls/protocol.md`.

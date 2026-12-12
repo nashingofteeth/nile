@@ -7,7 +7,9 @@ process boundary and a validator, with no ML dependency and no network code.
 ## Command
 
 ```text
-nile transcribe --asset <pooled video asset> --audio <file>
+nile transcribe --asset <pooled video asset>
+                (--audio <file> | --audio-group <id>)
+                [--ranges "START:END[,START:END…]"]
                 [--model REPO] [--glossary TEXT] [--language CODE]
                 [--diarize] [--diarization-out PATH] [--force]
 ```
@@ -18,6 +20,22 @@ nile transcribe --asset <pooled video asset> --audio <file>
   audio-only asset is refused before ffmpeg or Python runs.
 - `--audio` is the mic/show recording (or the same video file). It only needs
   to share the asset's clock; nile does not re-time words.
+- `--audio-group <id>` is the split-recording form: the group's parts (a mic
+  that rolled over files, or an ATEM camera) are trimmed to their file windows,
+  delayed to their group starts and summed into one 16 kHz WAV. Disjoint parts
+  stay exact on the group clock; a gap between parts is silence, not a shifted
+  word. An unknown id, an empty group, a missing part or a part with no audio
+  stream is a typed refusal before ffmpeg or Python runs. Exactly one of
+  `--audio`/`--audio-group` is required.
+- `--ranges` restricts the decode to source windows. The value uses the action
+  catalog's time grammar (`START:END`, comma-separated; `START..END` when an
+  end is itself an `mm:ss` value) through
+  `nile_core::action::parse_time_ranges`; nile does not parse floats itself.
+  Negative, empty or reversed ranges are refused before the sidecar runs. The
+  list is sorted and overlapping/adjacent windows are merged (`0:2,1:3` is
+  `0:3`), then passed to `transcribe.py --ranges` and used in the cache key,
+  so equivalent spellings share one decode and a different window cannot
+  reuse an old one.
 - `--model` defaults to `mlx-community/whisper-large-v3-turbo`.
 - `--glossary` becomes whisper's `initial_prompt`; `--language` is passed
   through (`en`, …). Both change the cache key.
@@ -29,10 +47,18 @@ nile transcribe --asset <pooled video asset> --audio <file>
   file is reused only when the audio and diarizer script still match its
   reuse key.
 
-There is one audio file per run. A split mic (`--audio-group`) is deliberately
-a follow-up; concatenating parts in exact PCM/offset order is cheap to add
-later but the single-part runs are. The Python sidecar supports `--ranges`,
-but `nile transcribe` does not expose it yet.
+## Serve request
+
+The additive protocol method `transcribe` carries the same fields
+(`asset`, `audio` or `audio_group`, `ranges` as exact rationals, `model`,
+`glossary`, `language`, `diarize`, `diarization_out`, `force`) and returns
+`{transcript, turns?}`. The server validates and normalizes the ranges, then
+the asset/group/audio, under the handler lock; a reversed/empty span is
+invalid params naming that span. It drops the lock and runs the same
+`run_transcribe` body the CLI uses, so words and turns land in the same
+stores and a slow sidecar cannot stall another connection. Relative `audio`
+and `diarization_out` paths are invalid params: the server's cwd is its own.
+The request is additive, so `PROTOCOL_VERSION` stays 5.
 
 ## Flow
 
@@ -67,10 +93,12 @@ swallowed.
 ## Cache
 
 `.nile/<project-id>/cache/transcribe/<key>.{wav,jsonl}` is derived work, not state.
-The key is `WORK_VERSION` + the audio's canonical path/size/mtime + model +
-glossary + language + the sidecar file's size/mtime. `--force` bypasses the
-hit. A bad JSONL is never renamed into the cache, and a cached file that stops
-parsing is re-decoded.
+The key is `WORK_VERSION` + the audio identity + model + glossary + language +
+the exact range list + the sidecar file's size/mtime. A file's identity is its
+canonical path/size/mtime; a group's is every part's identity plus its
+group/file starts and duration, so moving a part on the group clock reruns it.
+`--force` bypasses the hit. A bad JSONL is never renamed into the cache, and a
+cached file that stops parsing is re-decoded.
 
 The default turns-reuse marker is a cache entry named by the transcript hash.
 It records the transcript hash, the audio/diarizer key and the turns path, and
@@ -142,9 +170,21 @@ fake shell sidecar selected through `NILE_PYTHON`/`NILE_TRANSCRIBE`:
 - proves the default turns are rerun when the audio or diarizer script changes,
   including A→B→A with identical words (B must not be reused by A's marker);
 - proves an audio-only `--asset` is refused before the sidecar log exists;
+- proves `--audio-group` selects a fixture group, builds one WAV, and refuses
+  an unknown id before the sidecar runs;
+- proves `--ranges` accepts the catalog time grammar, forwards the normalized
+  list to the sidecar, and refuses reversed/malformed values;
 - proves the sidecar cache is reused until `--force`;
 - proves crashed `.wav-*.tmp`/`.transcribe-*` temps age out under
   `nile cache prune` (unit test in `cmd/transcribe/tests.rs`).
+
+`crates/nle-cli/tests/serve_transcribe.rs` drives the same group/ranges
+request through `nile serve --stdio` with the fake sidecar and pins the
+`transcribe` reply, the reversed/empty-range `-32602` refusal, and the
+unknown-group/relative-path refusals. It also runs a slow sidecar over the
+socket and proves a second client's `project.show` answers while `transcribe`
+is in flight. The protocol wire form is pinned in
+`nle-protocol/tests/wire_transcribe.rs`.
 
 The Python sidecars are not executed by the Rust tests (no model download);
 `python/ml/README.md` has the manual install/run commands.

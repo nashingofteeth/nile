@@ -461,6 +461,195 @@ fn transcribe_refuses_an_audio_only_asset() {
     assert!(!log.exists(), "the refusal happens before the sidecar runs");
 }
 
+/// A second group whose id differs from asset #1, with its second part moved
+/// to group 4 s so the concatenated WAV has a silent 3–4 s window.
+fn group_with_a_gap(s: &Sandbox) -> u32 {
+    s.ok(&["init"]);
+    s.ok(&["import", "--group", "MIC 1", "cam3_a.mp4", "cam3_b.mp4"]);
+    let path = s.file(P);
+    let mut project: Value =
+        serde_json::from_str(&fs::read_to_string(&path).expect("the project")).expect("JSON");
+    let mut second = project["groups"][0].clone();
+    second["id"] = serde_json::json!(2);
+    second["name"] = serde_json::json!("MIC 2");
+    second["parts"][1]["group_start"] = serde_json::json!("4/1");
+    project["groups"]
+        .as_array_mut()
+        .expect("groups")
+        .push(second);
+    fs::write(&path, serde_json::to_string_pretty(&project).expect("JSON"))
+        .expect("write the project");
+    assert_eq!(
+        1,
+        project["media"][0]["id"]
+            .as_u64()
+            .expect("the first pooled asset id")
+    );
+    2
+}
+
+#[test]
+fn transcribe_concatenates_a_media_group_on_its_clock() {
+    let s = Sandbox::multi_part();
+    let group = group_with_a_gap(&s);
+    let fake = fake_sidecar(&s);
+    let log = s.file("fake-args.log");
+    let out = run_env(
+        &s,
+        &[
+            "transcribe",
+            "--asset",
+            "1",
+            "--audio-group",
+            &group.to_string(),
+        ],
+        &sidecar_env(&fake, &log),
+    );
+    assert!(out.status.success(), "{}", merged(&out));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("t1-"),
+        "a group transcript is stored:\n{stdout}"
+    );
+    let args = fs::read_to_string(&log).expect("the fake sidecar log");
+    let lines: Vec<&str> = args.lines().collect();
+    let wav = lines
+        .iter()
+        .position(|line| *line == "--in")
+        .map(|index| lines[index + 1])
+        .expect("an --in value");
+    assert!(wav.ends_with(".wav"), "the group becomes one WAV: {wav}");
+    let wav = common::wav::read(Path::new(wav));
+    assert!(
+        (wav.duration - 7.0).abs() < 0.01,
+        "group end is 7 s, got {}",
+        wav.duration
+    );
+    assert!(
+        wav.silent_at(3.25, 0.5),
+        "the 3–4 s gap is silence in the group WAV"
+    );
+    assert!(
+        !wav.silent_at(1.0, 0.2),
+        "the fixture's first part still has sound"
+    );
+
+    // The refusal names the id before any sidecar work.
+    let missing = run_env(
+        &s,
+        &["transcribe", "--asset", "1", "--audio-group", "99"],
+        &sidecar_env(&fake, &s.file("missing.log")),
+    );
+    assert!(!missing.status.success(), "{}", merged(&missing));
+    let text = merged(&missing);
+    assert!(
+        text.contains("media group #99") && text.contains("group ls"),
+        "an unknown group is named:\n{text}"
+    );
+}
+
+#[test]
+fn transcribe_ranges_use_the_catalog_time_grammar() {
+    let s = Sandbox::new();
+    s.base();
+    let fake = fake_sidecar(&s);
+    let log = s.file("fake-args.log");
+    let env = sidecar_env(&fake, &log);
+
+    let out = run_env(
+        &s,
+        &[
+            "transcribe",
+            "--asset",
+            "1",
+            "--audio",
+            "red.mp4",
+            "--ranges",
+            "0:1.5,2..3",
+        ],
+        &env,
+    );
+    assert!(out.status.success(), "{}", merged(&out));
+    let args = fs::read_to_string(&log).expect("the fake sidecar log");
+    assert!(
+        args.contains("--ranges\n0:1.5,2:3\n"),
+        "ranges are forwarded to the sidecar:\n{args}"
+    );
+
+    for bad in ["2:1", "nope", "-1:2"] {
+        let refused = run_env(
+            &s,
+            &[
+                "transcribe",
+                "--asset",
+                "1",
+                "--audio",
+                "red.mp4",
+                "--ranges",
+                bad,
+            ],
+            &env,
+        );
+        assert!(!refused.status.success(), "accepted {bad:?}");
+        assert!(
+            merged(&refused).contains("--ranges"),
+            "the refusal names the flag:\n{}",
+            merged(&refused)
+        );
+    }
+}
+
+#[test]
+fn overlapping_ranges_merge_before_the_sidecar_and_cache_key() {
+    let s = Sandbox::new();
+    s.base();
+    let fake = fake_sidecar(&s);
+    let log = s.file("fake-args.log");
+    let env = sidecar_env(&fake, &log);
+    let calls = |log: &Path| {
+        fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| *line == "--out-dir")
+            .count()
+    };
+
+    let overlapping = run_env(
+        &s,
+        &[
+            "transcribe",
+            "--asset",
+            "1",
+            "--audio",
+            "red.mp4",
+            "--ranges",
+            "0:2,1:3",
+        ],
+        &env,
+    );
+    assert!(overlapping.status.success(), "{}", merged(&overlapping));
+    let args = fs::read_to_string(&log).expect("the fake sidecar log");
+    assert!(args.contains("--ranges\n0:3\n"), "{args}");
+    assert_eq!(calls(&log), 1);
+
+    // `0:3` is the same normalized window, so it reuses the cached sidecar.
+    let merged_run = run_env(
+        &s,
+        &[
+            "transcribe",
+            "--asset",
+            "1",
+            "--audio",
+            "red.mp4",
+            "--ranges",
+            "0:3",
+        ],
+        &env,
+    );
+    assert!(merged_run.status.success(), "{}", merged(&merged_run));
+    assert_eq!(calls(&log), 1, "the normalized range hits the cache");
+}
+
 #[test]
 fn transcribe_reuses_the_cached_sidecar_until_forced() {
     let s = Sandbox::new();

@@ -11,6 +11,7 @@
 
 use crate::replies::{
     AnalysisHash, IntentApplied, JobList, JobPruneReply, MediaUsage, PlayheadReply, Preview,
+    TranscribeReply,
 };
 use std::path::PathBuf;
 
@@ -21,7 +22,7 @@ use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
     Action, Actor, Annotation, ArtifactRef, AudioSettings, AudioSource, CanvasPreset, CheckReport,
     Fit, HistoryEntry, Intent, IntentExpectation, IntentScope, IntentSequence, IntentWork, Project,
-    Seconds, VideoSettings,
+    Seconds, TimeRange, VideoSettings,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -35,6 +36,12 @@ pub use crate::sequence_summary::{SequenceList, SequenceSummary};
 /// change. Additive methods and events stay on the current version;
 /// `hello.methods` is the fine-grained capability list.
 pub const PROTOCOL_VERSION: u32 = 5;
+
+/// `#[serde(skip_serializing_if)]` for the additive `inherit` flags: an
+/// explicit `false` stays off the wire, so an old golden call is unchanged.
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 
 wire_catalog! {
     /// A typed request. `base_revision` is the compare-and-swap token: the
@@ -174,6 +181,14 @@ wire_catalog! {
             /// Discard the target's manual edits and reset its undo stack.
             #[serde(default)]
             force: bool,
+            /// Re-pin this export tier in the regenerated spec; absent keeps
+            /// the recorded choice. Conflicts with `inherit`.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            preset: Option<ExportPreset>,
+            /// Clear the recorded pin and follow the source's tier; false
+            /// keeps the recorded choice. Conflicts with `preset`.
+            #[serde(default, skip_serializing_if = "is_false")]
+            inherit: bool,
         } = "sequence.regenerate";
         /// Set the active sequence's audio-post settings; a model write
         /// guarded by CAS.
@@ -190,8 +205,13 @@ wire_catalog! {
             base_revision: u64,
             /// The sequence whose default tier changes.
             id: u32,
-            /// The new default quality tier.
-            preset: ExportPreset,
+            /// The new default quality tier; absent only with `inherit: true`.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            preset: Option<ExportPreset>,
+            /// Drop an explicit derived tier and follow the source's; conflicts
+            /// with `preset`.
+            #[serde(default, skip_serializing_if = "is_false")]
+            inherit: bool,
         } = "sequence.preset";
         /// Set a sequence's fit mode; a model write guarded by CAS.
         SequenceFit {
@@ -407,6 +427,42 @@ wire_catalog! {
             /// A `t1-…` transcript or `a1-…` product address.
             hash: String,
         } = "analysis.get";
+        /// Run the ASR/diarization sidecars over one audio source and store
+        /// the words on the `asset` clock. Not a project write; the reply
+        /// carries the transcript address and, with `diarize`, the turns path.
+        Transcribe {
+            /// The pooled video asset whose clock and duration the words use.
+            asset: u32,
+            /// A single audio file; exactly one of `audio`/`audio_group`.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            audio: Option<PathBuf>,
+            /// A media group concatenated on its own clock; exactly one of
+            /// `audio`/`audio_group`.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            audio_group: Option<u32>,
+            /// Source windows to decode in exact rational seconds; empty
+            /// decodes the whole file.
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            ranges: Vec<TimeRange>,
+            /// mlx-whisper model repo; absent uses the command default.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            model: Option<String>,
+            /// Decoder initial-prompt terms.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            glossary: Option<String>,
+            /// Spoken language code.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            language: Option<String>,
+            /// Also run the Nemotron diarizer.
+            #[serde(default)]
+            diarize: bool,
+            /// Turns JSONL path; absent uses the analysis default.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            diarization_out: Option<PathBuf>,
+            /// Re-run even when a cached transcript/turns exist.
+            #[serde(default)]
+            force: bool,
+        } = "transcribe";
         /// Queue a durable export. The server snapshots the project at
         /// `base_revision` and renders that snapshot; the live document may
         /// move on. `output` must be absolute (the server's cwd is its own).

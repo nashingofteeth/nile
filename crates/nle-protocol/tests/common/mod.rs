@@ -20,7 +20,7 @@ use nle_protocol::{
     Call, Client, ClientError, Event, Handler, HistoryList, Id, IntentApplied, IntentListReply,
     IntentSummary, JobList, JobPruneReply, MediaAsset, MediaList, MediaUsage, Outcome,
     PlayheadReply, Preview, Reply, Request, Response, RpcError, SequenceList,
-    SequenceOriginSummary, SequenceReply, SequenceSummary, Server,
+    SequenceOriginSummary, SequenceReply, SequenceSummary, Server, TranscribeReply,
 };
 
 pub struct Fake {
@@ -192,6 +192,7 @@ impl Handler for Fake {
                 base_revision,
                 id,
                 force,
+                ..
             } => {
                 self.check(*base_revision)?;
                 self.revision += 1;
@@ -228,11 +229,12 @@ impl Handler for Fake {
                 base_revision,
                 id,
                 preset,
+                ..
             } => {
                 self.check(*base_revision)?;
                 self.revision += 1;
                 let mut sequence = summary(*id, "Sequence 1");
-                sequence.preset = *preset;
+                sequence.preset = preset.unwrap_or_default();
                 self.events.push(Event::SequenceChanged {
                     active: 1,
                     revision: self.revision,
@@ -335,6 +337,10 @@ impl Handler for Fake {
             Call::AnalysisGet { hash } => Ok(Reply::AnalysisRecord(AnalysisRecord::Transcript {
                 hash: hash.clone(),
                 transcript: Transcript::new(1, Vec::new()),
+            })),
+            Call::Transcribe { .. } => Ok(Reply::Transcribe(TranscribeReply {
+                transcript: "t1-0000000000000000".to_string(),
+                turns: None,
             })),
             Call::JobSubmit {
                 base_revision,
@@ -644,6 +650,8 @@ pub fn all_calls() -> Vec<Call> {
             base_revision: 0,
             id: 3,
             force: true,
+            preset: Some(ExportPreset::Preview),
+            inherit: false,
         },
         Call::SequenceAudio {
             base_revision: 0,
@@ -656,7 +664,8 @@ pub fn all_calls() -> Vec<Call> {
         Call::SequencePreset {
             base_revision: 0,
             id: 2,
-            preset: ExportPreset::Max,
+            preset: Some(ExportPreset::Max),
+            inherit: false,
         },
         Call::SequenceFit {
             base_revision: 0,
@@ -730,6 +739,18 @@ pub fn all_calls() -> Vec<Call> {
         },
         Call::AnalysisGet {
             hash: "t1-0000000000000000".to_string(),
+        },
+        Call::Transcribe {
+            asset: 1,
+            audio: None,
+            audio_group: Some(2),
+            ranges: Vec::new(),
+            model: Some("mlx-community/whisper-large-v3-turbo".to_string()),
+            glossary: Some("DMC".to_string()),
+            language: Some("en".to_string()),
+            diarize: true,
+            diarization_out: None,
+            force: false,
         },
         Call::JobSubmit {
             base_revision: 0,

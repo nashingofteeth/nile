@@ -483,8 +483,11 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   off-camera gaze is flagged separately), a hands row passes on visible work
   and is unchecked when the detector sees neither. Failure times are
   rendered-clip seconds, rounded to 0.1 s. It prints `checked`, `passed`,
-  `unchecked`, `failures` and `score`. Sampling the render,
-  crop-target/stability checks and brightness/duplicate scans stay external.
+  `unchecked`, `failures` and `score`. Sampling the render and the crop
+  **target** (subject-tracking) check stay external; crop **stability** is
+  nile's in-tree `crop-stable` expectation (it reads the authored plan, not
+  pixels), and the brightness/pumping, duplicate-frame and rendered-vs-source
+  scans stay with `clipgen audit --rendered`.
 
 - `clipgen subjects --frames FILE [--face-cam 1] [--hands 2,3]` derives the
   show-level map from the same CV rows: stable face seats for every sampled
@@ -565,7 +568,8 @@ the active (primary) aspect only, so reverse the alternate separately.
 
 ## Transcripts and diarization
 
-`nile transcribe --asset <pooled video> --audio <file> [--model REPO]
+`nile transcribe --asset <pooled video>
+(--audio <file> | --audio-group <id>) [--ranges "START:END,…"] [--model REPO]
 [--glossary TEXT] [--language CODE] [--diarize] [--diarization-out FILE]
 [--force]` runs the Python ML sidecars. It extracts a 16 kHz mono proxy,
 runs `python/ml/transcribe.py` (chunked mlx-whisper with word timestamps,
@@ -584,7 +588,7 @@ nile --project nile.json transcribe --asset CAM1.mp4 --audio MIC1.wav --diarize
 
 The clip expert reads the stored transcript directly and takes the turns file
 as `--turns`. `seed --jsonl` remains for imported/legacy transcripts. Known
-limits: turns are shape-validated but not duration-bounded; `--ranges` is a
-direct-script option; there is no serve/job variant yet. Full install and
-sidecar details are in `docs/transcribe.md`.
+limits: turns are shape-validated but not duration-bounded.
+`--audio-group`/`--ranges` and a `transcribe` serve request are part of the
+command contract; full install and sidecar details are in `docs/transcribe.md`.
 

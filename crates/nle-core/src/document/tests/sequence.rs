@@ -334,6 +334,53 @@ fn setting_an_export_preset_bumps_once_and_a_no_op_changes_nothing() {
 }
 
 #[test]
+fn pinning_and_inheriting_a_derived_preset_bump_once_and_are_not_undoable() {
+    let mut doc = document();
+    let id = doc.derive_sequence(1, "Copy", None, None).expect("derive");
+    let revision = doc.revision();
+    let edits = doc.project.sequence(id).unwrap().manual_edits;
+
+    let desc = doc
+        .set_export_preset(id, ExportPreset::Max)
+        .expect("pin the tier");
+    assert!(desc.contains("export preset max"), "{desc}");
+    assert_eq!(doc.revision(), revision + 1);
+    assert_eq!(doc.project.sequence(id).unwrap().manual_edits, edits + 1);
+    assert_eq!(doc.depth(), 0, "a settings write is not an undo entry");
+    assert_eq!(
+        doc.project.sequence(id).unwrap().origin,
+        crate::SequenceOrigin::Derived {
+            from: 1,
+            spec: serde_json::json!({ "kind": "copy", "preset": "max" }),
+        }
+    );
+
+    doc.set_export_preset(id, ExportPreset::Max)
+        .expect("same tier");
+    assert_eq!(doc.revision(), revision + 1, "the no-op did not bump");
+    assert_eq!(doc.project.sequence(id).unwrap().manual_edits, edits + 1);
+
+    let desc = doc.inherit_export_preset(id).expect("drop the pin");
+    assert!(desc.contains("inherited"), "{desc}");
+    assert_eq!(doc.revision(), revision + 2);
+    assert_eq!(doc.project.sequence(id).unwrap().manual_edits, edits + 2);
+    assert_eq!(doc.depth(), 0, "inherit is a settings write too");
+    assert_eq!(
+        doc.project.sequence(id).unwrap().origin,
+        crate::SequenceOrigin::Derived {
+            from: 1,
+            spec: serde_json::json!({ "kind": "copy" }),
+        }
+    );
+    doc.inherit_export_preset(id).expect("already inherited");
+    assert_eq!(
+        doc.revision(),
+        revision + 2,
+        "a repeated inherit is a no-op"
+    );
+}
+
+#[test]
 fn setting_a_fit_bumps_once_and_is_not_undoable() {
     let mut doc = document();
     let revision = doc.revision();

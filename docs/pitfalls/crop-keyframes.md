@@ -2,6 +2,12 @@
 
 Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
 
+- **Geometry is a percentage of the picture.** `effect crop` takes `x`/`y` as
+  the top-left and `w`/`h` as the size, percentages of the picture at that
+  point in the chain (a crop after scale sees the scaled picture); scale is a
+  percentage of the same box (100 = unchanged, downscaling pads
+  transparently); offset moves a percentage of the way to the edge (100 =
+  fully off-screen). Effects compose in the order added.
 - **`at` is authored clip-relative timeline seconds after speed**, not source
   time and not sequence time. A crop also carries an `origin`: the authored
   time at the clip's visible head. A whole clip has `origin = 0`; a split or

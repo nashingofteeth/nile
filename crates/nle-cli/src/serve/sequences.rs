@@ -187,14 +187,30 @@ impl ServeHandler {
         base_revision: u64,
         id: u32,
         force: bool,
+        preset: Option<ExportPreset>,
+        inherit: bool,
     ) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
+        let choice = match (preset, inherit) {
+            (Some(_), true) => {
+                return Err(RpcError::invalid_params(
+                    "sequence.regenerate cannot set preset and inherit together",
+                ));
+            }
+            (Some(preset), false) => Some(nle_core::PresetChoice::Pin(preset)),
+            (None, true) => Some(nle_core::PresetChoice::Inherit),
+            (None, false) => None,
+        };
         let active = self.session.project().active_id();
         let before = self.session.project().playhead;
-        self.session
-            .regenerate_sequence(id, force)
-            .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+        let outcome = match choice {
+            Some(choice) => self
+                .session
+                .regenerate_sequence_with_preset(id, force, Some(choice)),
+            None => self.session.regenerate_sequence(id, force),
+        };
+        outcome.map_err(|e| RpcError::invalid_params(e.to_string()))?;
         self.save_or_poison(true, false)?;
         let revision = self.session.revision();
         let sequence = SequenceSummary::of(
@@ -250,13 +266,31 @@ impl ServeHandler {
         &mut self,
         base_revision: u64,
         id: u32,
-        preset: ExportPreset,
+        preset: Option<ExportPreset>,
+        inherit: bool,
     ) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
-        self.session
-            .set_export_preset(id, preset)
-            .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+        match (preset, inherit) {
+            (Some(_), true) => {
+                return Err(RpcError::invalid_params(
+                    "sequence.preset cannot set a preset and inherit together",
+                ));
+            }
+            (None, false) => {
+                return Err(RpcError::invalid_params(
+                    "sequence.preset needs a preset or inherit",
+                ));
+            }
+            (Some(preset), false) => self
+                .session
+                .set_export_preset(id, preset)
+                .map_err(|e| RpcError::invalid_params(e.to_string()))?,
+            (None, true) => self
+                .session
+                .inherit_export_preset(id)
+                .map_err(|e| RpcError::invalid_params(e.to_string()))?,
+        };
         self.save_or_poison(true, false)?;
         let revision = self.session.revision();
         let active = self.session.project().active_id();

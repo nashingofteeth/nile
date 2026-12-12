@@ -25,8 +25,7 @@ use anyhow::{Context, Result, bail};
 use nle_core::Seconds;
 use nle_core::analysis::{Transcript, TranscriptStore, Word};
 use nle_core::time::format_seconds;
-use nle_core::{Project, state::state_dir};
-use nle_ffmpeg::paths::local_path_arg;
+use nle_core::{Project, TimeRange, state::state_dir};
 use serde::Deserialize;
 
 use crate::{say, say_err};
@@ -43,22 +42,77 @@ const TURNS_VERSION: u32 = 1;
 /// argv agree on which model produced the turns.
 const DIARIZATION_MODEL: &str = "nvidia/Nemotron-3-Diarization";
 
-/// `nile transcribe` arguments, already parsed by clap.
-pub(crate) struct TranscribeArgs<'a> {
+/// The ASR model used when neither the CLI nor the wire names one.
+pub(crate) const DEFAULT_MODEL: &str = "mlx-community/whisper-large-v3-turbo";
+
+/// `nile transcribe` arguments, already parsed by clap or the wire.
+#[derive(Debug, Clone)]
+pub(crate) struct TranscribeArgs {
     pub(crate) asset: u32,
-    pub(crate) audio: &'a Path,
-    pub(crate) model: &'a str,
-    pub(crate) glossary: Option<&'a str>,
-    pub(crate) language: Option<&'a str>,
+    pub(crate) audio: Option<PathBuf>,
+    pub(crate) audio_group: Option<u32>,
+    pub(crate) ranges: Vec<TimeRange>,
+    pub(crate) model: String,
+    pub(crate) glossary: Option<String>,
+    pub(crate) language: Option<String>,
     pub(crate) diarize: bool,
-    pub(crate) diarization_out: Option<&'a Path>,
+    pub(crate) diarization_out: Option<PathBuf>,
     pub(crate) force: bool,
 }
 
-/// Transcribe `--audio`, store the words on `--asset`, and print the `t1-…`
-/// hash. With `--diarize`, also write turns JSONL and print its path on the
-/// next line.
-pub(crate) fn cmd_transcribe(project_path: &Path, args: TranscribeArgs<'_>) -> Result<()> {
+/// What a transcribe run stored. The CLI prints it; the server returns it on
+/// the wire, so the same run can be driven either way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TranscribeOutcome {
+    pub(crate) transcript: String,
+    pub(crate) turns: Option<PathBuf>,
+}
+
+/// Transcribe `--audio`/`--audio-group`, store the words on `--asset`, and
+/// print the `t1-…` hash. With `--diarize`, also write turns JSONL and print
+/// its path on the next line.
+pub(crate) fn cmd_transcribe(project_path: &Path, args: TranscribeArgs) -> Result<()> {
+    let outcome = run_transcribe(project_path, args)?;
+    say!("{}", outcome.transcript);
+    if let Some(path) = outcome.turns {
+        say!("{}", path.display());
+    }
+    Ok(())
+}
+
+/// Validate the request's project-side inputs without touching the cache or a
+/// child process. The server calls this under its handler lock, then runs the
+/// command body outside it.
+pub(crate) fn validate_transcribe(project: &Project, args: &TranscribeArgs) -> Result<()> {
+    nle_core::action::normalize_time_ranges(&args.ranges)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let media = project
+        .asset(args.asset)
+        .with_context(|| format!("asset #{} is not in the media pool", args.asset))?;
+    if !media.probe.has_video() {
+        bail!(
+            "asset #{} is not a video asset; --asset names the video whose clock the words use, \
+             so pass the camera/video asset and the mic/show audio in --audio",
+            args.asset
+        );
+    }
+    if media.probe.duration().is_none() {
+        bail!(
+            "asset #{} has no probed duration; cannot validate transcript times",
+            args.asset
+        );
+    }
+    AudioInput::resolve(project, args.audio.as_deref(), args.audio_group).map(|_| ())
+}
+
+/// The command body, without the result printing: the server uses the same
+/// path and returns [`TranscribeOutcome`] as a typed reply.
+pub(crate) fn run_transcribe(
+    project_path: &Path,
+    mut args: TranscribeArgs,
+) -> Result<TranscribeOutcome> {
+    args.ranges = nle_core::action::normalize_time_ranges(&args.ranges)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
     let project = Project::load(project_path)?;
     let media = project
         .asset(args.asset)
@@ -76,13 +130,7 @@ pub(crate) fn cmd_transcribe(project_path: &Path, args: TranscribeArgs<'_>) -> R
             args.asset
         )
     })?;
-
-    let audio_meta = std::fs::metadata(args.audio)
-        .with_context(|| format!("audio file {} is missing", args.audio.display()))?;
-    if !audio_meta.is_file() {
-        bail!("audio path {} is not a file", args.audio.display());
-    }
-    let audio = std::fs::canonicalize(args.audio).unwrap_or_else(|_| args.audio.to_path_buf());
+    let audio = AudioInput::resolve(&project, args.audio.as_deref(), args.audio_group)?;
 
     let python = python_command();
     let transcribe = sidecar_path("NILE_TRANSCRIBE", "transcribe.py")?;
@@ -97,9 +145,10 @@ pub(crate) fn cmd_transcribe(project_path: &Path, args: TranscribeArgs<'_>) -> R
         .with_context(|| format!("creating {}", work_dir.display()))?;
     let key = work_key(
         &audio,
-        args.model,
-        args.glossary,
-        args.language,
+        &args.model,
+        args.glossary.as_deref(),
+        args.language.as_deref(),
+        &args.ranges,
         &transcribe,
     );
     let wav = work_dir.join(format!("{key:016x}.wav"));
@@ -119,15 +168,7 @@ pub(crate) fn cmd_transcribe(project_path: &Path, args: TranscribeArgs<'_>) -> R
     }
     if words.is_none() {
         ensure_wav(&audio, &wav, args.force)?;
-        words = Some(run_transcribe(
-            &python,
-            &transcribe,
-            &wav,
-            &jsonl,
-            args.model,
-            args.glossary,
-            args.language,
-        )?);
+        words = Some(run_asr(&python, &transcribe, &wav, &jsonl, &args)?);
     } else if args.diarize && !is_nonempty(&wav) {
         // The words came from cache, but the diarizer still reads the WAV.
         ensure_wav(&audio, &wav, args.force)?;
@@ -163,7 +204,7 @@ pub(crate) fn cmd_transcribe(project_path: &Path, args: TranscribeArgs<'_>) -> R
     let turns = if let Some(diarizer) = &diarize {
         let explicit = args.diarization_out.is_some();
         let out = match args.diarization_out {
-            Some(path) => path.to_path_buf(),
+            Some(path) => path,
             None => default_turns_path(project_path, &hash),
         };
         let key = turns_key(&audio, diarizer);
@@ -194,12 +235,8 @@ pub(crate) fn cmd_transcribe(project_path: &Path, args: TranscribeArgs<'_>) -> R
         None
     };
 
-    let stored = TranscriptStore::at(project_path).import(&transcript)?;
-    say!("{stored}");
-    if let Some(path) = turns {
-        say!("{}", path.display());
-    }
-    Ok(())
+    let transcript = TranscriptStore::at(project_path).import(&transcript)?;
+    Ok(TranscribeOutcome { transcript, turns })
 }
 
 /// The cache directory for sidecar work beside the project.
@@ -207,23 +244,32 @@ pub(crate) fn transcribe_cache_dir(project_path: &Path) -> PathBuf {
     nle_core::state::cache_dir(project_path).join("transcribe")
 }
 
+mod audio;
 mod cache;
+use audio::{AudioInput, ensure_wav};
 pub(crate) use cache::prune;
+/// Exact rational seconds for a cache key (no float rounding).
+fn exact(t: &Seconds) -> String {
+    format!("{}/{}", t.numer(), t.denom())
+}
+
 /// The stable key for one sidecar run. It covers everything that changes the
 /// bytes the sidecar writes: the audio's identity, the decoder options, and
 /// the sidecar file itself.
 fn work_key(
-    audio: &Path,
+    audio: &AudioInput,
     model: &str,
     glossary: Option<&str>,
     language: Option<&str>,
+    ranges: &[TimeRange],
     script: &Path,
 ) -> u64 {
     let text = format!(
-        "v{WORK_VERSION}\0audio={}\0model={model}\0glossary={}\0language={}\0script={}",
-        file_fingerprint(audio),
+        "v{WORK_VERSION}\0audio={}\0model={model}\0glossary={}\0language={}\0ranges={}\0script={}",
+        audio.fingerprint(),
         glossary.unwrap_or_default(),
         language.unwrap_or_default(),
+        ranges_fingerprint(ranges),
         file_fingerprint(script),
     );
     fnv1a64(text.as_bytes())
@@ -232,13 +278,37 @@ fn work_key(
 /// The key a default turns file was produced from. It includes the audio
 /// identity and the diarizer script, so a changed audio or Python reruns
 /// instead of silently reusing stale turns.
-fn turns_key(audio: &Path, diarizer: &Path) -> u64 {
+fn turns_key(audio: &AudioInput, diarizer: &Path) -> u64 {
     let text = format!(
         "v{TURNS_VERSION}\0audio={}\0model={DIARIZATION_MODEL}\0diarizer={}",
-        file_fingerprint(audio),
+        audio.fingerprint(),
         file_fingerprint(diarizer),
     );
     fnv1a64(text.as_bytes())
+}
+
+/// The sidecar's comma-separated range spelling. Times use the command's
+/// millisecond display precision; the cache key keeps the exact rationals.
+fn ranges_text(ranges: &[TimeRange]) -> String {
+    ranges
+        .iter()
+        .map(|range| {
+            format!(
+                "{}:{}",
+                format_seconds(&range.start),
+                format_seconds(&range.end)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn ranges_fingerprint(ranges: &[TimeRange]) -> String {
+    ranges
+        .iter()
+        .map(|range| format!("{}-{}", exact(&range.start), exact(&range.end)))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// A path's identity for a cache key: canonical spelling, size and mtime.
@@ -320,67 +390,15 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// Extract a mono 16 kHz PCM WAV with the same ffmpeg wrapper the sampler and
-/// exporter use. The output is written beside the cache entry and renamed, so
-/// a crash never leaves a short WAV that a later run would trust.
-fn ensure_wav(audio: &Path, wav: &Path, force: bool) -> Result<()> {
-    if !force && is_nonempty(wav) {
-        return Ok(());
-    }
-    let dir = wav.parent().context("the transcribe cache has no parent")?;
-    let temp = tempfile::Builder::new()
-        .prefix(".wav-")
-        .suffix(".tmp")
-        .tempfile_in(dir)
-        .with_context(|| format!("creating a temp WAV in {}", dir.display()))?;
-    let argv: Vec<String> = vec![
-        "-nostdin".into(),
-        "-hide_banner".into(),
-        "-v".into(),
-        "error".into(),
-        "-y".into(),
-        "-i".into(),
-        local_path_arg(audio),
-        "-map".into(),
-        "0:a:0".into(),
-        "-vn".into(),
-        "-sn".into(),
-        "-dn".into(),
-        "-ac".into(),
-        "1".into(),
-        "-ar".into(),
-        "16000".into(),
-        "-c:a".into(),
-        "pcm_s16le".into(),
-        "-f".into(),
-        "wav".into(),
-        "--".into(),
-        local_path_arg(temp.path()),
-    ];
-    nle_ffmpeg::trim::run_ffmpeg(&argv)
-        .with_context(|| format!("extracting 16 kHz mono audio from {}", audio.display()))?;
-    if !is_nonempty(temp.path()) {
-        bail!(
-            "ffmpeg wrote no audio to the 16 kHz proxy; {} has no readable audio stream?",
-            audio.display()
-        );
-    }
-    temp.persist(wav)
-        .map_err(|error| anyhow::anyhow!("storing {}: {}", wav.display(), error.error))?;
-    Ok(())
-}
-
 /// Run the transcription sidecar into a staging directory, parse its JSONL,
 /// and move it into the cache only after it is a clean decode. A malformed
 /// output leaves no cache entry, so the next run asks the sidecar again.
-fn run_transcribe(
+fn run_asr(
     python: &Path,
     script: &Path,
     wav: &Path,
     jsonl: &Path,
-    model: &str,
-    glossary: Option<&str>,
-    language: Option<&str>,
+    args: &TranscribeArgs,
 ) -> Result<Vec<Word>> {
     let dir = jsonl
         .parent()
@@ -397,18 +415,22 @@ fn run_transcribe(
         .arg("--out-dir")
         .arg(stage.path())
         .arg("--model")
-        .arg(model);
-    if let Some(glossary) = glossary.filter(|text| !text.is_empty()) {
+        .arg(&args.model);
+    if let Some(glossary) = args.glossary.as_deref().filter(|text| !text.is_empty()) {
         command.arg("--glossary").arg(glossary);
     }
-    if let Some(language) = language.filter(|code| !code.is_empty()) {
+    if let Some(language) = args.language.as_deref().filter(|code| !code.is_empty()) {
         command.arg("--language").arg(language);
+    }
+    if !args.ranges.is_empty() {
+        command.arg("--ranges").arg(ranges_text(&args.ranges));
     }
     let status = run_child(command, python, "transcription")?;
     if !status.success() {
         bail!(
             "transcription sidecar failed ({status}); install the ML deps with \
-             `pip install -r python/ml/requirements.txt` and check model {model:?}"
+             `pip install -r python/ml/requirements.txt` and check model {:?}",
+            args.model
         );
     }
     let produced = stage.path().join("transcript.jsonl");

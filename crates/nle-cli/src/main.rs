@@ -358,6 +358,8 @@ fn main() -> Result<()> {
         Cmd::Transcribe {
             asset,
             audio,
+            audio_group,
+            ranges,
             model,
             glossary,
             language,
@@ -365,16 +367,23 @@ fn main() -> Result<()> {
             diarization_out,
             force,
         } => {
+            let ranges = match ranges {
+                Some(text) => nle_core::action::parse_time_ranges(text)
+                    .map_err(|error| anyhow::anyhow!("{error}"))?,
+                None => Vec::new(),
+            };
             return cmd::transcribe::cmd_transcribe(
                 &project,
                 cmd::transcribe::TranscribeArgs {
                     asset: *asset,
-                    audio,
-                    model,
-                    glossary: glossary.as_deref(),
-                    language: language.as_deref(),
+                    audio: audio.clone(),
+                    audio_group: *audio_group,
+                    ranges,
+                    model: model.clone(),
+                    glossary: glossary.clone(),
+                    language: language.clone(),
                     diarize: *diarize,
-                    diarization_out: diarization_out.as_deref(),
+                    diarization_out: diarization_out.clone(),
                     force: *force,
                 },
             );

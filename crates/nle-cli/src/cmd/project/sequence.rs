@@ -143,18 +143,39 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             say!("✓ {desc}");
             Ok(())
         }
-        SequenceCmd::Preset { id, preset } => {
+        SequenceCmd::Preset {
+            id,
+            preset,
+            inherit,
+        } => {
             let mut doc = Document::new(Project::load(project_path)?);
-            let desc = doc.set_export_preset(*id, (*preset).into())?;
+            let desc = match preset {
+                Some(preset) => doc.set_export_preset(*id, (*preset).into())?,
+                None => {
+                    debug_assert!(*inherit, "clap requires one of preset/inherit");
+                    doc.inherit_export_preset(*id)?
+                }
+            };
             doc.save(project_path)?;
             say!("✓ {desc}");
             Ok(())
         }
-        SequenceCmd::Regenerate { id, force } => {
+        SequenceCmd::Regenerate {
+            id,
+            force,
+            preset,
+            inherit,
+        } => {
             let project = Project::load(project_path)?;
             let histories = edit::Histories::load_project_or_empty(project_path)?;
             let mut doc = Document::with_histories(project, histories);
-            let desc = doc.regenerate_sequence(*id, *force)?;
+            let choice = match (preset, inherit) {
+                (Some(preset), false) => Some(nle_core::PresetChoice::Pin((*preset).into())),
+                (None, true) => Some(nle_core::PresetChoice::Inherit),
+                (None, false) => None,
+                (Some(_), true) => unreachable!("clap conflicts --preset with --inherit"),
+            };
+            let desc = doc.regenerate_sequence_with_preset(*id, *force, choice)?;
             doc.save(project_path)?;
             doc.save_history(&edit::Histories::sidecar_path(project_path))?;
             say!("✓ {desc}");
