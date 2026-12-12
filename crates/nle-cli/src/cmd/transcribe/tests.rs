@@ -8,16 +8,7 @@ fn set_modified(path: &Path, time: SystemTime) {
 }
 
 fn video_probe() -> nle_core::RawProbe {
-    nle_core::RawProbe {
-        streams: vec![nle_core::RawStream {
-            codec_type: Some("video".into()),
-            ..Default::default()
-        }],
-        format: nle_core::RawFormat {
-            duration: Some("5".into()),
-            ..Default::default()
-        },
-    }
+    nle_core::testing::probe_video("5")
 }
 
 #[test]

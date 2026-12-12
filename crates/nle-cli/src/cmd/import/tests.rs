@@ -2,24 +2,9 @@
 
 use super::*;
 use nle_core::Seconds;
-use nle_core::media::{RawFormat, RawProbe, RawStream};
 
-fn fake_probe(duration: &str) -> RawProbe {
-    RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(320),
-            height: Some(240),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some(duration.into()),
-            ..Default::default()
-        },
-    }
+fn fake_probe(duration: &str) -> nle_core::RawProbe {
+    nle_core::testing::probe_video(duration)
 }
 
 #[test]

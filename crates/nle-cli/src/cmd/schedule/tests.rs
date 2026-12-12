@@ -59,22 +59,10 @@ fn project() -> Project {
 }
 
 fn probe() -> nle_core::RawProbe {
-    nle_core::RawProbe {
-        streams: vec![nle_core::RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            codec_name: Some("h264".into()),
-            width: Some(320),
-            height: Some(180),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: nle_core::RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("10".into()),
-            ..Default::default()
-        },
-    }
+    nle_core::testing::Probe::new()
+        .size(320, 180)
+        .duration("10")
+        .build()
 }
 
 #[test]

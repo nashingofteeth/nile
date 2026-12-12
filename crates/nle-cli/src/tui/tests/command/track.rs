@@ -30,21 +30,11 @@ fn track_rm_deletes_a_nonempty_track_with_its_clips() {
         std::process::id()
     ));
     let mut p = asset_project();
-    let audio_probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("audio".into()),
-            codec_name: Some("aac".into()),
-            sample_rate: Some("48000".into()),
-            channels: Some(2),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "m4a".into(),
-            duration: Some("10".into()),
-            ..Default::default()
-        },
-    };
+    let audio_probe = nle_core::testing::Probe::new()
+        .duration("10")
+        .audio_only()
+        .format("m4a")
+        .build();
     let (audio, _) = p
         .add_asset("/media/mic.m4a".into(), audio_probe)
         .expect("audio asset");

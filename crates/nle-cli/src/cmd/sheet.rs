@@ -444,36 +444,21 @@ pub(crate) fn cmd_sheet(project_path: &Path, args: SheetArgs<'_>) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nle_core::media::{RawFormat, RawProbe, RawStream};
     use nle_core::{Asset, MediaGroup, MediaPart};
 
     fn asset(id: u32, name: &str, video: bool) -> Asset {
-        let streams = if video {
-            vec![RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..RawStream::default()
-            }]
+        let probe = if video {
+            nle_core::testing::probe_video("10")
         } else {
-            vec![RawStream {
-                index: 0,
-                codec_type: Some("audio".into()),
-                ..RawStream::default()
-            }]
+            nle_core::testing::Probe::new()
+                .duration("10")
+                .audio_only()
+                .build()
         };
         Asset {
             id,
             path: name.into(),
-            probe: RawProbe {
-                streams,
-                format: RawFormat {
-                    duration: Some("10".into()),
-                    ..RawFormat::default()
-                },
-            },
+            probe,
         }
     }
 

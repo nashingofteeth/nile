@@ -1,6 +1,6 @@
 use super::*;
 use nle_core::VideoSettings;
-use nle_core::media::{RawFormat, RawProbe, RawStream};
+use nle_core::media::RawStream;
 use nle_core::timeline::{
     Clip as TimelineClip, Effect, Gap as TimelineGap, Segment as TimelineSegment, Transition,
     TransitionKind, TransitionSource,
@@ -13,20 +13,7 @@ fn a_muted_video_timeline_previews_as_black() {
     let secs = Seconds::from_integer;
     let mut p = Project::new();
     p.fps = Some(secs(30));
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(320),
-            height: Some(240),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("10".into()),
-            ..Default::default()
-        },
-    };
+    let probe = nle_core::testing::probe_video("10");
     p.add_asset("/media/red.mp4".into(), probe).expect("asset");
     p.timeline.tracks[0].segments = vec![seg_clip(1, 0, 2)];
     p.timeline.tracks[0].muted = true;

@@ -31,18 +31,12 @@ fn validate_rejects_missing_asset_refs() {
 
 #[test]
 fn a_clip_must_carry_the_tracks_kind_of_stream() {
-    let audio_only = || RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("audio".into()),
-            codec_name: Some("aac".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "m4a".into(),
-            duration: Some("10".into()),
-            ..Default::default()
-        },
+    let audio_only = || {
+        crate::testing::Probe::new()
+            .duration("10")
+            .audio_only()
+            .format("m4a")
+            .build()
     };
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
@@ -310,19 +304,11 @@ fn validate_rejects_a_transition_side_without_picture() {
     let (music, _) = p
         .add_asset(
             "/media/music.m4a".into(),
-            RawProbe {
-                streams: vec![RawStream {
-                    index: 0,
-                    codec_type: Some("audio".into()),
-                    codec_name: Some("aac".into()),
-                    ..Default::default()
-                }],
-                format: RawFormat {
-                    format_name: "m4a".into(),
-                    duration: Some("10".into()),
-                    ..Default::default()
-                },
-            },
+            crate::testing::Probe::new()
+                .duration("10")
+                .audio_only()
+                .format("m4a")
+                .build(),
         )
         .expect("asset");
     p.timeline

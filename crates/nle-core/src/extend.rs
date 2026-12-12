@@ -415,52 +415,15 @@ pub fn commit_batch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media::{RawFormat, RawProbe, RawStream};
+    use crate::testing::{clip, gap, probe_video};
     use crate::time::Seconds;
-    use crate::timeline::{Clip, Gap, Segment};
-
-    fn probe_report(duration: &str) -> RawProbe {
-        RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                codec_name: Some("h264".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..Default::default()
-            }],
-            format: RawFormat {
-                format_name: "mp4".into(),
-                duration: Some(duration.into()),
-                ..Default::default()
-            },
-        }
-    }
-
-    fn clip(id: u32, asset: u32, in_s: i64, out_s: i64) -> Segment {
-        Segment::Clip(Clip {
-            id,
-            asset,
-            asset_in: Seconds::from_integer(in_s),
-            asset_out: Seconds::from_integer(out_s),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
-        })
-    }
-
-    fn gap(secs: i64) -> Segment {
-        Segment::Gap(Gap {
-            duration: Seconds::from_integer(secs),
-        })
-    }
 
     /// [Gap 1 @0..1] [Clip #1 1..4] [Gap 2 @4..6] [Clip #2 6..8]
     fn fixture() -> Project {
         let mut p = Project::new();
         p.fps = Some(Seconds::from_integer(30));
         let (a, _) = p
-            .add_asset("/media/red.mp4".into(), probe_report("10"))
+            .add_asset("/media/red.mp4".into(), probe_video("10"))
             .expect("asset");
         p.timeline.video_track_mut().unwrap().segments =
             vec![gap(1), clip(1, a, 0, 3), gap(2), clip(2, a, 0, 2)];

@@ -11,7 +11,7 @@ use crate::analysis::{
 };
 use crate::annotation::{Anchor, Annotation, AnnotationKind, AnnotationStatus, ClipPoint};
 use crate::group::MediaPart;
-use crate::media::{RawFormat, RawProbe, RawStream};
+use crate::media::RawProbe;
 use crate::provenance::{Actor, Provenance};
 use crate::report::{FrameSource, REPORT_VERSION, RenderWindow, SourceSide};
 use crate::timeline::{
@@ -35,29 +35,11 @@ fn s(n: i64) -> Seconds {
 }
 
 fn probe(audio: bool) -> RawProbe {
-    let mut streams = vec![RawStream {
-        index: 0,
-        codec_type: Some("video".into()),
-        width: Some(1920),
-        height: Some(1080),
-        r_frame_rate: Some("30/1".into()),
-        ..Default::default()
-    }];
+    let mut probe = crate::testing::Probe::new().size(1920, 1080).duration("60");
     if audio {
-        streams.push(RawStream {
-            index: 1,
-            codec_type: Some("audio".into()),
-            ..Default::default()
-        });
+        probe = probe.audio();
     }
-    RawProbe {
-        streams,
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("60".into()),
-            ..Default::default()
-        },
-    }
+    probe.build()
 }
 
 fn clip(id: u32, asset: u32, out: i64) -> Segment {
@@ -405,33 +387,17 @@ fn with_crop(effect: Effect) -> Project {
 /// The report still carries its own fit/canvas; this fixture exists so a test
 /// can use an odd or aspect-mismatched source size.
 fn sized_project(source: (u32, u32), canvas: (u32, u32), effects: Vec<Effect>) -> Project {
-    let mut project = Project::new();
-    project.fps = Some(Seconds::from_integer(30));
-    project.video = Some(VideoSettings {
-        width: canvas.0,
-        height: canvas.1,
-    });
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(source.0),
-            height: Some(source.1),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("60".into()),
-            ..Default::default()
-        },
-    };
-    let (asset, _) = project
-        .add_asset("/media/sized.mp4".into(), probe)
-        .expect("asset");
-    project.timeline.tracks = vec![track(vec![Segment::Clip(Clip {
+    let mut project = crate::testing::TestProject::new().video(canvas.0, canvas.1);
+    let asset = project.asset(
+        "/media/sized.mp4",
+        crate::testing::Probe::new()
+            .size(source.0, source.1)
+            .duration("60")
+            .build(),
+    );
+    project.project_mut().timeline.tracks = vec![track(vec![Segment::Clip(Clip {
         effects,
         ..Clip::new(1, asset, s(0), s(10))
     })])];
-    project
+    project.into_project()
 }

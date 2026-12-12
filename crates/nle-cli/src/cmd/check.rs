@@ -207,7 +207,6 @@ pub(crate) fn cmd_annotation_check(
 mod tests {
     use super::*;
 
-    use nle_core::media::{RawFormat, RawProbe, RawStream};
     use nle_core::time::Seconds;
     use nle_core::timeline::{Clip, Segment, Track, TrackKind};
     use nle_core::{
@@ -219,30 +218,14 @@ mod tests {
         Seconds::from_integer(n)
     }
 
-    fn probe(audio: bool) -> RawProbe {
-        let mut streams = vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(1920),
-            height: Some(1080),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }];
+    fn probe(audio: bool) -> nle_core::RawProbe {
+        let mut probe = nle_core::testing::Probe::new()
+            .size(1920, 1080)
+            .duration("60");
         if audio {
-            streams.push(RawStream {
-                index: 1,
-                codec_type: Some("audio".into()),
-                ..Default::default()
-            });
+            probe = probe.audio();
         }
-        RawProbe {
-            streams,
-            format: RawFormat {
-                format_name: "mp4".into(),
-                duration: Some("60".into()),
-                ..Default::default()
-            },
-        }
+        probe.build()
     }
 
     /// One 0–10 s video clip (#1) showing `asset`, so a report built from it

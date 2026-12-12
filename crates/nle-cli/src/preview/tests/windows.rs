@@ -8,8 +8,8 @@ use super::*;
 use crate::preview::composite::{Window, WindowKind};
 use crate::preview::windows::{UnitKind, plan, plan_focus, raw_unit, render_order};
 
+use nle_core::RawProbe;
 use nle_core::VideoSettings;
-use nle_core::media::{RawProbe, RawStream};
 use nle_core::timeline::{
     Clip as TimelineClip, Effect, Gap as TimelineGap, Transition, TransitionKind, TransitionSource,
 };
@@ -19,14 +19,7 @@ fn secs(n: i64) -> Seconds {
 }
 
 fn probe_with_audio(duration: &str) -> RawProbe {
-    let mut probe = probe_report(duration);
-    probe.streams.push(RawStream {
-        index: 1,
-        codec_type: Some("audio".into()),
-        codec_name: Some("aac".into()),
-        ..Default::default()
-    });
-    probe
+    nle_core::testing::probe_report(duration)
 }
 
 fn eq_effect() -> Effect {

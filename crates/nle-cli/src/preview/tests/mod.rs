@@ -1,6 +1,5 @@
 use super::*;
 use nle_core::VideoSettings;
-use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{Clip as TimelineClip, Gap as TimelineGap, Segment as TimelineSegment};
 
 use super::audio::{AUDIO_PREVIEW_VERSION, audio_hash, audio_hash_for};
@@ -26,22 +25,7 @@ fn seg_clip(id: u32, ain: i64, aout: i64) -> TimelineSegment {
     })
 }
 fn probe_report(duration: &str) -> nle_core::RawProbe {
-    RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            codec_name: Some("h264".into()),
-            width: Some(320),
-            height: Some(240),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some(duration.into()),
-            ..Default::default()
-        },
-    }
+    nle_core::testing::probe_video(duration)
 }
 fn project_with_gap() -> Project {
     let mut p = Project::new();
