@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed      # proposed | active | blocked | review | done | dropped
+status: active        # proposed | active | blocked | review | done | dropped
 area: sequences
-branch:
+branch: fix/derive-preset-pin               # required for active/review: feat/... or fix/...
 parent:
 blocked-by:
 

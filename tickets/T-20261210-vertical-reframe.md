@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active        # proposed | active | blocked | review | done | dropped
 area: crop-keyframes
-branch:
+branch: feat/vertical-reframe               # required for active/review: feat/... or fix/...
 parent:
 blocked-by:
 
