@@ -178,10 +178,11 @@ pub(super) fn zero_based(n: usize, what: &str) -> Result<usize, ParseError> {
 /// Parse a comma-separated list of `START:END` half-open time ranges using the
 /// same time spelling as every catalog action (`--at`, `--out`, `--to`).
 ///
-/// The CLI's `transcribe --ranges` and the `:cmd` grammar share this parser;
-/// `START..END` is accepted too, so a timecode-like value can name its ends
-/// without competing with the `:` separator. Empty parts, negative starts,
-/// duplicate-ish `end <= start` and unparsable times are typed refusals.
+/// The CLI's `transcribe --ranges` reuses the catalog's `parse_signed_time` and
+/// this parser; `START..END` is accepted too, so a timecode-like value can name
+/// its ends without competing with the `:` separator. Empty parts, negative
+/// starts, reversed/empty spans and unparsable times are typed refusals. The
+/// result is sorted and merged, so `0:2,1:3` and `0:3` are one wire value.
 pub fn parse_time_ranges(s: &str) -> Result<Vec<TimeRange>, ParseError> {
     let mut ranges = Vec::new();
     for part in s.split(',') {
@@ -203,17 +204,6 @@ pub fn parse_time_ranges(s: &str) -> Result<Vec<TimeRange>, ParseError> {
         let end = parse_signed_time(end).map_err(|e| {
             ParseError::Invalid(format!("--ranges end {end:?} is not a time ({e})"))
         })?;
-        if start < Seconds::from_integer(0) {
-            return Err(ParseError::Invalid(format!(
-                "--ranges start must be non-negative, got {}",
-                format_seconds(&start)
-            )));
-        }
-        if end <= start {
-            return Err(ParseError::Invalid(format!(
-                "--ranges needs end > start, got {part:?}"
-            )));
-        }
         ranges.push(TimeRange { start, end });
     }
     if ranges.is_empty() {
@@ -221,7 +211,53 @@ pub fn parse_time_ranges(s: &str) -> Result<Vec<TimeRange>, ParseError> {
             "--ranges needs at least one START:END range".to_string(),
         ));
     }
-    Ok(ranges)
+    normalize_time_ranges(&ranges).map_err(|error| match error {
+        ParseError::Invalid(message) => ParseError::Invalid(format!("--ranges: {message}")),
+        other => other,
+    })
+}
+
+/// Validate, sort and merge half-open time ranges. The CLI parser and the
+/// serve request share this, so a hand-written wire payload cannot reach the
+/// sidecar with a reversed range (which `transcribe.py` would silently turn
+/// back into the whole file) or with two spellings of one covered window.
+pub fn normalize_time_ranges(ranges: &[TimeRange]) -> Result<Vec<TimeRange>, ParseError> {
+    for range in ranges {
+        if range.start < Seconds::from_integer(0) {
+            return Err(ParseError::Invalid(format!(
+                "range {} has a negative start",
+                range_label(range)
+            )));
+        }
+        if range.end <= range.start {
+            return Err(ParseError::Invalid(format!(
+                "range {} must have start < end",
+                range_label(range)
+            )));
+        }
+    }
+    let mut sorted = ranges.to_vec();
+    sorted.sort_by(|a, b| a.start.cmp(&b.start).then(a.end.cmp(&b.end)));
+    let mut merged: Vec<TimeRange> = Vec::with_capacity(sorted.len());
+    for range in sorted {
+        match merged.last_mut() {
+            Some(last) if range.start <= last.end => {
+                if range.end > last.end {
+                    last.end = range.end;
+                }
+            }
+            _ => merged.push(range),
+        }
+    }
+    Ok(merged)
+}
+
+fn range_label(range: &TimeRange) -> String {
+    format!(
+        "{}:{}",
+        format_seconds(&range.start),
+        format_seconds(&range.end)
+    )
 }
 
 /// A speed percentage: `100` = normal, `50` = half, `200` = double. Returns

@@ -18,8 +18,8 @@ mod transition;
 mod trim;
 mod values;
 
+pub use values::{normalize_time_ranges, parse_speed_percent, parse_time_ranges};
 use values::{opt_u32, opt_usize, parse_pos, parse_target, parse_track, zero_based};
-pub use values::{parse_speed_percent, parse_time_ranges};
 
 /// Defaults for the `:cmd` parser — the TUI supplies the playhead, the
 /// active track, and the clip under the playhead so commands can omit

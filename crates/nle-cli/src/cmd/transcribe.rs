@@ -84,6 +84,8 @@ pub(crate) fn cmd_transcribe(project_path: &Path, args: TranscribeArgs) -> Resul
 /// child process. The server calls this under its handler lock, then runs the
 /// command body outside it.
 pub(crate) fn validate_transcribe(project: &Project, args: &TranscribeArgs) -> Result<()> {
+    nle_core::action::normalize_time_ranges(&args.ranges)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
     let media = project
         .asset(args.asset)
         .with_context(|| format!("asset #{} is not in the media pool", args.asset))?;
@@ -107,8 +109,10 @@ pub(crate) fn validate_transcribe(project: &Project, args: &TranscribeArgs) -> R
 /// path and returns [`TranscribeOutcome`] as a typed reply.
 pub(crate) fn run_transcribe(
     project_path: &Path,
-    args: TranscribeArgs,
+    mut args: TranscribeArgs,
 ) -> Result<TranscribeOutcome> {
+    args.ranges = nle_core::action::normalize_time_ranges(&args.ranges)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
     let project = Project::load(project_path)?;
     let media = project
         .asset(args.asset)

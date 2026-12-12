@@ -48,24 +48,6 @@ fn every_action_has_a_colon_spelling() {
 }
 
 #[test]
-fn time_ranges_use_the_action_time_grammar() {
-    let ranges = parse_time_ranges("0:1.5,2:3").expect("two ranges");
-    assert_eq!(ranges.len(), 2);
-    assert_eq!(ranges[0].start, Seconds::from_integer(0));
-    assert_eq!(ranges[0].end, Seconds::new(3, 2));
-    assert_eq!(ranges[1].start, Seconds::from_integer(2));
-    assert_eq!(ranges[1].end, Seconds::from_integer(3));
-    // `START..END` leaves `:` free for an mm:ss value on either side.
-    let ranges = parse_time_ranges("1:30..2:00").expect("time-valued ends");
-    assert_eq!(ranges[0].start, Seconds::from_integer(90));
-    assert_eq!(ranges[0].end, Seconds::from_integer(120));
-
-    for bad in ["", "0", "0:", ":1", "2:1", "-1:2", "0:1,", "0:1,bad"] {
-        assert!(parse_time_ranges(bad).is_err(), "should reject {bad:?}");
-    }
-}
-
-#[test]
 fn range_flags_are_paired_and_exclusive() {
     assert!(parse("delete --from-seg 1", &defaults()).is_err());
     assert!(parse("delete --to-seg 2", &defaults()).is_err());

@@ -7,6 +7,47 @@ fn set_modified(path: &Path, time: SystemTime) {
         .expect("set modified time");
 }
 
+fn video_probe() -> nle_core::RawProbe {
+    nle_core::RawProbe {
+        streams: vec![nle_core::RawStream {
+            codec_type: Some("video".into()),
+            ..Default::default()
+        }],
+        format: nle_core::RawFormat {
+            duration: Some("5".into()),
+            ..Default::default()
+        },
+    }
+}
+
+#[test]
+fn validate_transcribe_refuses_a_reversed_wire_range() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let audio = dir.path().join("mic.wav");
+    std::fs::write(&audio, b"not decoded here").unwrap();
+    let mut project = Project::new();
+    project
+        .add_asset("/media/red.mp4".into(), video_probe())
+        .expect("asset");
+    let args = TranscribeArgs {
+        asset: 1,
+        audio: Some(audio),
+        audio_group: None,
+        ranges: vec![TimeRange {
+            start: Seconds::from_integer(2),
+            end: Seconds::from_integer(1),
+        }],
+        model: DEFAULT_MODEL.to_string(),
+        glossary: None,
+        language: None,
+        diarize: false,
+        diarization_out: None,
+        force: false,
+    };
+    let error = validate_transcribe(&project, &args).expect_err("a reversed range");
+    assert!(error.to_string().contains("2:1"), "{error}");
+}
+
 #[test]
 fn sidecar_says_and_words_are_exact_milliseconds() {
     assert_eq!(
