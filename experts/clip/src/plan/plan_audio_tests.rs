@@ -2,7 +2,6 @@
 
 use super::tests::{candidate, project_with_pasted_clip};
 use super::*;
-use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::Segment;
 use nle_core::{Action, Asset, Clip, Project, Seconds, TrackKind};
 
@@ -13,19 +12,10 @@ fn project_with_split_mic() -> Project {
         project.media.push(Asset {
             id,
             path: path.into(),
-            probe: RawProbe {
-                streams: vec![RawStream {
-                    index: 0,
-                    codec_type: Some("audio".into()),
-                    sample_rate: Some("48000".into()),
-                    channels: Some(2),
-                    ..RawStream::default()
-                }],
-                format: RawFormat {
-                    duration: Some("30".into()),
-                    ..RawFormat::default()
-                },
-            },
+            probe: nle_core::testing::Probe::new()
+                .duration("30")
+                .audio_only()
+                .build(),
         });
     }
     let audio_track = project
@@ -267,19 +257,10 @@ fn project_with_three_part_conformed_mic() -> Project {
     project.media.push(Asset {
         id: 2,
         path: "mic.wav".into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("audio".into()),
-                sample_rate: Some("48000".into()),
-                channels: Some(2),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("30".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new()
+            .duration("30")
+            .audio_only()
+            .build(),
     });
     let Segment::Clip(base) = &mut project.active_sequence_mut().timeline.tracks[0].segments[0]
     else {
@@ -385,19 +366,10 @@ fn a_window_across_a_base_cut_uses_the_mic_session_clock() {
     project.media.push(Asset {
         id: 2,
         path: "mic.wav".into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("audio".into()),
-                sample_rate: Some("48000".into()),
-                channels: Some(2),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("10".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new()
+            .duration("10")
+            .audio_only()
+            .build(),
     });
     let audio = project
         .active_sequence_mut()
@@ -464,19 +436,10 @@ fn a_window_in_a_later_part_uses_the_part_offset() {
     project.media.push(Asset {
         id: 3,
         path: "mic.wav".into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("audio".into()),
-                sample_rate: Some("48000".into()),
-                channels: Some(2),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("100".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new()
+            .duration("100")
+            .audio_only()
+            .build(),
     });
     let audio = project
         .active_sequence_mut()
@@ -506,19 +469,10 @@ fn a_grouped_asset_without_a_part_is_refused() {
     project.media.push(Asset {
         id: 2,
         path: "mic.wav".into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("audio".into()),
-                sample_rate: Some("48000".into()),
-                channels: Some(2),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("100".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new()
+            .duration("100")
+            .audio_only()
+            .build(),
     });
     project.groups.push(nle_core::MediaGroup {
         id: 1,
@@ -566,19 +520,10 @@ fn two_part_offsets_for_one_asset_are_refused_not_guessed() {
     project.media.push(Asset {
         id: 3,
         path: "mic.wav".into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("audio".into()),
-                sample_rate: Some("48000".into()),
-                channels: Some(2),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("100".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new()
+            .duration("100")
+            .audio_only()
+            .build(),
     });
     let audio = project
         .active_sequence_mut()
@@ -614,19 +559,10 @@ fn an_off_air_window_uses_the_asset_shared_offset() {
     project.media.push(Asset {
         id: 3,
         path: "mic.wav".into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("audio".into()),
-                sample_rate: Some("48000".into()),
-                channels: Some(2),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("100".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new()
+            .duration("100")
+            .audio_only()
+            .build(),
     });
     let audio = project
         .active_sequence_mut()
@@ -663,19 +599,10 @@ fn a_group_less_off_base_candidate_uses_the_clip_origin_for_the_mic_clock() {
     project.media.push(Asset {
         id: 2,
         path: "mic.wav".into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("audio".into()),
-                sample_rate: Some("48000".into()),
-                channels: Some(2),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("10".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new()
+            .duration("10")
+            .audio_only()
+            .build(),
     });
     let audio = project
         .active_sequence_mut()

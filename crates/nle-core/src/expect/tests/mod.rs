@@ -387,8 +387,8 @@ fn with_crop(effect: Effect) -> Project {
 /// The report still carries its own fit/canvas; this fixture exists so a test
 /// can use an odd or aspect-mismatched source size.
 fn sized_project(source: (u32, u32), canvas: (u32, u32), effects: Vec<Effect>) -> Project {
-    let mut project = crate::testing::TestProject::new().video(canvas.0, canvas.1);
-    let asset = project.asset(
+    let mut project = crate::testing::TestProject::new().with_canvas(canvas.0, canvas.1);
+    let asset = project.add_media(
         "/media/sized.mp4",
         crate::testing::Probe::new()
             .size(source.0, source.1)

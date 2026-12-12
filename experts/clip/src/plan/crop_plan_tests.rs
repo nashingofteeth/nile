@@ -1,6 +1,5 @@
 use super::*;
 use nle_core::Asset;
-use nle_core::media::{RawFormat, RawProbe, RawStream};
 
 #[test]
 fn motion_keys_follow_the_changed_pixels_and_stay_in_frame() {
@@ -355,20 +354,7 @@ fn a_crop_product_must_be_fresh_and_for_this_asset() {
     let asset = Asset {
         id: 1,
         path: "cam_a.mp4".into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("6".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new().duration("6").build(),
     };
     let mut product = crate::crop::test_product(&[(0.2, 0.1)]);
     product.sample.source.source = media.to_string_lossy().into_owned();

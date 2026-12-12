@@ -52,7 +52,7 @@ impl Probe {
     }
 
     /// Container duration in ffprobe's string form (`"10"`, `"1.5"`).
-    pub fn duration(mut self, seconds: &str) -> Self {
+    pub fn duration(mut self, seconds: impl Into<String>) -> Self {
         self.probe.format.duration = Some(seconds.into());
         self
     }
@@ -132,8 +132,15 @@ impl Probe {
         self
     }
 
+    /// Drop every stream: a probe that could not read the file.
+    pub fn bare(mut self) -> Self {
+        self.probe.streams.clear();
+        self
+    }
+
     /// Replace the audio stream's codec name (`"pcm"`, `"opus"`).
     pub fn audio_codec(mut self, codec_name: &str) -> Self {
+        self = self.audio();
         if let Some(audio) = self
             .probe
             .streams
@@ -141,6 +148,49 @@ impl Probe {
             .find(|s| s.codec_type.as_deref() == Some("audio"))
         {
             audio.codec_name = Some(codec_name.into());
+        }
+        self
+    }
+
+    /// Set the audio sample rate (`"48000"`).
+    pub fn sample_rate(mut self, rate: &str) -> Self {
+        self = self.audio();
+        if let Some(audio) = self
+            .probe
+            .streams
+            .iter_mut()
+            .find(|s| s.codec_type.as_deref() == Some("audio"))
+        {
+            audio.sample_rate = Some(rate.into());
+        }
+        self
+    }
+
+    /// Set the audio channel count.
+    pub fn channels(mut self, channels: u32) -> Self {
+        self = self.audio();
+        if let Some(audio) = self
+            .probe
+            .streams
+            .iter_mut()
+            .find(|s| s.codec_type.as_deref() == Some("audio"))
+        {
+            audio.channels = Some(channels);
+        }
+        self
+    }
+
+    /// Drop the audio sample rate/channels, as an unreadable probe would.
+    /// A no-op when there is no audio stream.
+    pub fn audio_unknown_shape(mut self) -> Self {
+        if let Some(audio) = self
+            .probe
+            .streams
+            .iter_mut()
+            .find(|s| s.codec_type.as_deref() == Some("audio"))
+        {
+            audio.sample_rate = None;
+            audio.channels = None;
         }
         self
     }
@@ -184,21 +234,25 @@ impl TestProject {
         });
         Self { project }
     }
-
     /// Replace the frame rate (`"30000/1001"`, `"24"`).
-    pub fn fps(mut self, rate: &str) -> Self {
-        self.project.fps = Some(parse_rate(rate).expect("test fps"));
+    pub fn with_fps(mut self, rate: &str) -> Self {
+        let rate = if rate.contains('/') {
+            rate.to_string()
+        } else {
+            format!("{rate}/1")
+        };
+        self.project.fps = Some(parse_rate(&rate).expect("test fps"));
         self
     }
 
     /// Replace the canvas size.
-    pub fn video(mut self, width: u32, height: u32) -> Self {
+    pub fn with_canvas(mut self, width: u32, height: u32) -> Self {
         self.project.video = Some(VideoSettings { width, height });
         self
     }
 
     /// Add an asset and return its id.
-    pub fn asset(&mut self, path: &str, probe: RawProbe) -> u32 {
+    pub fn add_media(&mut self, path: &str, probe: RawProbe) -> u32 {
         self.project
             .add_asset(PathBuf::from(path), probe)
             .expect("test asset")
@@ -206,13 +260,13 @@ impl TestProject {
     }
 
     /// Add the common both-streams asset and return its id.
-    pub fn asset_secs(&mut self, path: &str, duration: &str) -> u32 {
-        self.asset(path, probe_report(duration))
+    pub fn add_media_secs(&mut self, path: &str, duration: &str) -> u32 {
+        self.add_media(path, probe_report(duration))
     }
 
     /// Add a video-only asset and return its id.
-    pub fn asset_video(&mut self, path: &str, duration: &str) -> u32 {
-        self.asset(path, probe_video(duration))
+    pub fn add_media_video(&mut self, path: &str, duration: &str) -> u32 {
+        self.add_media(path, probe_video(duration))
     }
 
     /// The project under construction.
@@ -228,6 +282,20 @@ impl TestProject {
     /// Finish the fixture.
     pub fn into_project(self) -> Project {
         self.project
+    }
+}
+
+impl std::ops::Deref for TestProject {
+    type Target = Project;
+
+    fn deref(&self) -> &Project {
+        &self.project
+    }
+}
+
+impl std::ops::DerefMut for TestProject {
+    fn deref_mut(&mut self) -> &mut Project {
+        &mut self.project
     }
 }
 
@@ -268,4 +336,22 @@ pub fn without_revision(project: &Project) -> Project {
         sequence.manual_edits = 0;
     }
     project
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_setters_create_the_stream_they_address() {
+        let probe = Probe::new().sample_rate("96000").channels(6).build();
+        let audio = probe.audio().expect("audio stream");
+        assert_eq!(audio.sample_rate.as_deref(), Some("96000"));
+        assert_eq!(audio.channels, Some(6));
+    }
+
+    #[test]
+    fn bare_drops_every_stream() {
+        assert!(Probe::new().duration("1").bare().build().streams.is_empty());
+    }
 }

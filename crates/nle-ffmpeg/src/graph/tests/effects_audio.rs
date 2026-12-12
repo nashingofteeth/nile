@@ -1,23 +1,14 @@
 //! The audio-only master graph must skip the keyed video chain.
 
 use super::*;
+use nle_core::testing::TestProject;
 
 /// The monitor's audio master must not render the keyed-crop video chain:
 /// black video sources plus the same audio mix.
 #[test]
 fn audio_only_skips_the_keyed_video_chain() {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::from_integer(30));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    let (asset, _) = p
-        .add_asset(
-            "/media/cam.mp4".into(),
-            probe_report("4", 320, 180, "30/1", true),
-        )
-        .expect("asset");
+    let mut p = TestProject::new().with_fps("30").with_canvas(320, 180);
+    let asset = p.add_media("/media/cam.mp4", probe_report("4", 320, 180, "30/1", true));
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
     clip.effects = vec![Effect::Crop {
         x: 0.0,

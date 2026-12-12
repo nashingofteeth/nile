@@ -614,35 +614,22 @@ fn receive(
 mod tests {
     use super::*;
     use nle_core::Project;
-    use nle_core::media::{RawFormat, RawProbe, RawStream};
 
     fn asset(duration: f64, video: bool) -> Asset {
-        let streams = if video {
-            vec![RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..RawStream::default()
-            }]
+        let probe = if video {
+            nle_core::testing::Probe::new()
+                .duration(duration.to_string())
+                .build()
         } else {
-            vec![RawStream {
-                index: 0,
-                codec_type: Some("audio".into()),
-                ..RawStream::default()
-            }]
+            nle_core::testing::Probe::new()
+                .duration(duration.to_string())
+                .audio_only()
+                .build()
         };
         Asset {
             id: 1,
             path: PathBuf::from("cam_a.mp4"),
-            probe: RawProbe {
-                streams,
-                format: RawFormat {
-                    duration: Some(duration.to_string()),
-                    ..RawFormat::default()
-                },
-            },
+            probe,
         }
     }
 

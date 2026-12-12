@@ -44,3 +44,7 @@ list, read when the compiler or clippy pushes back.
   subcommand printed the long form. Snapshot the real process output
   (`nile <path> --help`) instead of choosing between `render_help` and
   `render_long_help`.
+- A test-fixture wrapper with `Deref<Target = Project>` shadows same-named
+  `Project` methods: a builder `fps()` made `tp.fps()` a hard arity error.
+  Name builder methods `with_*`/`add_media*` so the wrapper and the project
+  accessors cannot collide.
