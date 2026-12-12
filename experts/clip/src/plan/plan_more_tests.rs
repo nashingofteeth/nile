@@ -135,3 +135,34 @@ fn a_vertical_source_reframes_the_landscape_plan_to_the_sequence_aspect() {
         plan.actions
     );
 }
+
+#[test]
+fn a_wide_source_reframes_to_a_wider_sequence_aspect() {
+    // The rule is generic, not vertical-only: 4:3 into a 16:9 sequence keeps
+    // the full width and crops height to 75%.
+    let mut project = project_with_video();
+    project.active_sequence_mut().video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
+    let plan = build_plan_aspect(&project, candidate(), Aspect::Landscape).expect("landscape plan");
+    let Effect::Crop { y, w, h, keys, .. } = plan
+        .actions
+        .iter()
+        .find_map(|action| match action {
+            Action::AddEffect {
+                effect: effect @ Effect::Crop { .. },
+                ..
+            } => Some(effect.clone()),
+            _ => None,
+        })
+        .expect("a 4:3 source in 16:9 is cropped")
+    else {
+        unreachable!("the find matched a crop");
+    };
+    assert!((w - 100.0).abs() < f64::EPSILON, "w {w}");
+    assert!((h - 75.0).abs() < 0.001, "h {h}");
+    assert!((y - 12.5).abs() < 0.001, "y {y}");
+    assert_eq!(keys.len(), 1, "the window is the output picture");
+}
