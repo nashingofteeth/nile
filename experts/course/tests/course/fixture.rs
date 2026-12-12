@@ -6,9 +6,7 @@ use std::path::{Path, PathBuf};
 
 use course_expert::{AudioHealth, BuildOptions, CourseError, CourseNile};
 use nle_core::analysis::TranscriptSummary;
-use nle_core::{
-    MediaPart, Project, RawFormat, RawProbe, RawStream, Seconds, Transcript, TranscriptInput, Word,
-};
+use nle_core::{MediaPart, Project, RawProbe, Seconds, Transcript, TranscriptInput, Word};
 use nle_protocol::{MediaAsset, MediaList};
 
 /// A scripted answer for one `analysis.audio` window.
@@ -387,57 +385,30 @@ fn add_audio(
 ) -> (u32, PathBuf) {
     let path = root.join(name);
     std::fs::write(&path, b"fixture").unwrap();
-    let (sample_rate, channels) = shape.map_or((None, None), |(rate, channels)| {
-        (Some(rate.to_string()), Some(channels))
-    });
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("audio".into()),
-            codec_name: Some("pcm_s16le".into()),
-            sample_rate,
-            channels,
-            ..Default::default()
-        }],
-        format: RawFormat {
-            duration: Some(duration.into()),
-            ..Default::default()
-        },
-    };
-    let id = project.add_asset(path.clone(), probe).unwrap().0;
+    let mut probe = nle_core::testing::Probe::new()
+        .duration(duration)
+        .audio_only()
+        .audio_codec("pcm_s16le");
+    if let Some((rate, channels)) = shape {
+        probe = probe.sample_rate(rate).channels(channels);
+    } else {
+        probe = probe.audio_unknown_shape();
+    }
+    let id = project.add_asset(path.clone(), probe.build()).unwrap().0;
     (id, path)
 }
 
 fn probe(video: bool, audio: bool, duration: &str) -> RawProbe {
-    let mut streams = Vec::new();
-    if video {
-        streams.push(RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            codec_name: Some("h264".into()),
-            width: Some(640),
-            height: Some(360),
-            r_frame_rate: Some("2/1".into()),
-            ..Default::default()
-        });
+    let mut probe = nle_core::testing::Probe::new()
+        .size(640, 360)
+        .rate("2/1")
+        .duration(duration);
+    if !video {
+        probe = probe.audio_only().audio_codec("pcm_s16le").stereo_layout();
+    } else if audio {
+        probe = probe.audio().audio_codec("pcm_s16le").stereo_layout();
     }
-    if audio {
-        streams.push(RawStream {
-            index: if video { 1 } else { 0 },
-            codec_type: Some("audio".into()),
-            codec_name: Some("pcm_s16le".into()),
-            sample_rate: Some("48000".into()),
-            channels: Some(2),
-            ..Default::default()
-        });
-    }
-    RawProbe {
-        streams,
-        format: RawFormat {
-            duration: Some(duration.into()),
-            ..Default::default()
-        },
-    }
+    probe.build()
 }
 
 fn part(asset: u32, group_start: i64, duration: i64) -> MediaPart {

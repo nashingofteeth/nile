@@ -1,22 +1,13 @@
 //! Effect chains and keyed-crop passes: geometry, ordering and clamping.
 
 use super::*;
+use nle_core::testing::TestProject;
 use nle_core::timeline::crop_passes_at;
 
 #[test]
 fn a_keyed_crop_refuses_other_effects() {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::from_integer(30));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    let (asset, _) = p
-        .add_asset(
-            "/media/cam.mp4".into(),
-            probe_report("4", 320, 180, "30/1", false),
-        )
-        .expect("asset");
+    let mut p = TestProject::new().video(320, 180);
+    let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", false));
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
     clip.effects = vec![
         Effect::Crop {
@@ -49,18 +40,8 @@ fn a_keyed_crop_refuses_other_effects() {
 
 #[test]
 fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::from_integer(30));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    let (asset, _) = p
-        .add_asset(
-            "/media/cam.mp4".into(),
-            probe_report("4", 320, 180, "30/1", false),
-        )
-        .expect("asset");
+    let mut p = TestProject::new().video(320, 180);
+    let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", false));
     let keys = vec![
         CropKey {
             at: Seconds::from_integer(0),
@@ -119,18 +100,8 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
 /// downscales with lanczos.
 #[test]
 fn the_keyed_window_is_supersampled_at_2x() {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::from_integer(30));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    let (asset, _) = p
-        .add_asset(
-            "/media/cam.mp4".into(),
-            probe_report("4", 320, 180, "30/1", false),
-        )
-        .expect("asset");
+    let mut p = TestProject::new().video(320, 180);
+    let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", false));
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
     clip.effects = vec![Effect::Crop {
         x: 0.0,
@@ -197,18 +168,8 @@ fn smoothstep_expands_the_same_authored_frame_lattice() {
 
 #[test]
 fn a_size_step_is_densified_per_frame() {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::from_integer(30));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    let (asset, _) = p
-        .add_asset(
-            "/media/cam.mp4".into(),
-            probe_report("4", 320, 180, "30/1", false),
-        )
-        .expect("asset");
+    let mut p = TestProject::new().video(320, 180);
+    let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", false));
     // A 50×100 head window moves toward a 10×40 key: the sparse plan held
     // 50×100 and could overhang; the dense plan shrinks the window on the same
     // frame lattice, so each pass has its own travel.
@@ -248,18 +209,8 @@ fn a_size_step_is_densified_per_frame() {
 
 #[test]
 fn keyed_crop_filters_follow_the_shared_pass_planner() {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::from_integer(30));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    let (asset, _) = p
-        .add_asset(
-            "/media/cam.mp4".into(),
-            probe_report("4", 320, 180, "30/1", false),
-        )
-        .expect("asset");
+    let mut p = TestProject::new().video(320, 180);
+    let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", false));
     let effect = Effect::Crop {
         x: 0.0,
         y: 0.0,
@@ -330,18 +281,8 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
 
 #[test]
 fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::from_integer(30));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    let (asset, _) = p
-        .add_asset(
-            "/media/cam.mp4".into(),
-            probe_report("4", 320, 180, "30/1", false),
-        )
-        .expect("asset");
+    let mut p = TestProject::new().video(320, 180);
+    let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", false));
     // Authored keys at 1 and 3, but the clip ends at 2: the second pass
     // interpolates over 1→3 and renders only to 2.
     let effect = Effect::Crop {
@@ -506,18 +447,8 @@ fn a_transition_side_applies_the_neighbours_effects() {
 /// directly onto the output. `Stretch` stays the plain `scale`.
 #[test]
 fn a_keyed_crop_honours_the_sequence_fit() {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::from_integer(30));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    let (asset, _) = p
-        .add_asset(
-            "/media/cam.mp4".into(),
-            probe_report("4", 320, 180, "30/1", false),
-        )
-        .expect("asset");
+    let mut p = TestProject::new().video(320, 180);
+    let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", false));
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
     clip.effects = vec![Effect::Crop {
         x: 0.0,
@@ -669,18 +600,8 @@ fn a_keyed_size_change_matrix_keeps_one_pass_plan_per_fit_and_aspect() {
 
     for (sw, sh) in [(320, 180), (240, 180), (180, 320)] {
         for fit in [Fit::Stretch, Fit::Contain, Fit::Cover] {
-            let mut p = Project::new();
-            p.fps = Some(Seconds::from_integer(30));
-            p.video = Some(VideoSettings {
-                width: 320,
-                height: 180,
-            });
-            let (asset, _) = p
-                .add_asset(
-                    "/media/cam.mp4".into(),
-                    probe_report("4", sw, sh, "30/1", false),
-                )
-                .expect("asset");
+            let mut p = TestProject::new().video(320, 180);
+            let asset = p.asset("/media/cam.mp4", probe_report("4", sw, sh, "30/1", false));
             let effect = Effect::Crop {
                 x: 0.0,
                 y: 0.0,
@@ -747,18 +668,8 @@ fn a_keyed_size_change_matrix_keeps_one_pass_plan_per_fit_and_aspect() {
 /// shortened timeline span; a following cut adds its own segment.
 #[test]
 fn a_speed_changed_keyed_window_keeps_the_dense_plan_across_a_cut() {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::from_integer(30));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    let (asset, _) = p
-        .add_asset(
-            "/media/cam.mp4".into(),
-            probe_report("4", 320, 180, "30/1", false),
-        )
-        .expect("asset");
+    let mut p = TestProject::new().video(320, 180);
+    let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", false));
     let effect = Effect::Crop {
         x: 0.0,
         y: 0.0,
@@ -798,18 +709,8 @@ fn a_speed_changed_keyed_window_keeps_the_dense_plan_across_a_cut() {
 /// stream and stills); the deliverable keeps the 2x supersample.
 #[test]
 fn a_preview_keyed_window_is_not_supersampled() {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::from_integer(30));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 180,
-    });
-    let (asset, _) = p
-        .add_asset(
-            "/media/cam.mp4".into(),
-            probe_report("4", 320, 180, "30/1", false),
-        )
-        .expect("asset");
+    let mut p = TestProject::new().video(320, 180);
+    let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", false));
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
     clip.effects = vec![Effect::Crop {
         x: 0.0,

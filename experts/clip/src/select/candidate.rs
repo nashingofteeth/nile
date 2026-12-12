@@ -418,7 +418,6 @@ pub fn camera_number(name: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nle_core::media::{RawFormat, RawProbe, RawStream};
     use nle_core::{Asset, Project};
 
     fn word(text: &str, start: (i64, i64), end: (i64, i64)) -> Word {
@@ -434,20 +433,7 @@ mod tests {
         project.media.push(Asset {
             id: 1,
             path: "cam_a.mp4".into(),
-            probe: RawProbe {
-                streams: vec![RawStream {
-                    index: 0,
-                    codec_type: Some("video".into()),
-                    width: Some(320),
-                    height: Some(240),
-                    r_frame_rate: Some("30/1".into()),
-                    ..RawStream::default()
-                }],
-                format: RawFormat {
-                    duration: Some("6".into()),
-                    ..RawFormat::default()
-                },
-            },
+            probe: nle_core::testing::Probe::new().duration("6").build(),
         });
         project
     }

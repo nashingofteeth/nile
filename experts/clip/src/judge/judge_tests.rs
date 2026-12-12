@@ -1,7 +1,6 @@
 use super::*;
 use crate::angles::plan_angles;
 use crate::candidate::{Candidate, CandidateSource};
-use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{Clip, Segment, TrackKind};
 use nle_core::{Asset, MediaGroup, MediaPart, Project};
 
@@ -9,20 +8,9 @@ fn asset(id: u32, name: &str, seconds: u32) -> Asset {
     Asset {
         id,
         path: name.into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some(seconds.to_string()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new()
+            .duration(seconds.to_string())
+            .build(),
     }
 }
 

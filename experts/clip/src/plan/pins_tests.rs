@@ -1,7 +1,6 @@
 use super::*;
 use crate::angles::AngleSpan;
 use crate::pins_apply::apply;
-use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{Clip, Gap};
 use nle_core::{Asset, MediaGroup, MediaPart, Seconds};
 use nle_expert_kit::CaseState;
@@ -10,20 +9,7 @@ fn asset(id: u32, name: &str) -> Asset {
     Asset {
         id,
         path: name.into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("60".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new().duration("60").build(),
     }
 }
 

@@ -52,7 +52,7 @@ impl Probe {
     }
 
     /// Container duration in ffprobe's string form (`"10"`, `"1.5"`).
-    pub fn duration(mut self, seconds: &str) -> Self {
+    pub fn duration(mut self, seconds: impl Into<String>) -> Self {
         self.probe.format.duration = Some(seconds.into());
         self
     }
@@ -145,6 +145,46 @@ impl Probe {
         self
     }
 
+    /// Set the audio sample rate (`"48000"`).
+    pub fn sample_rate(mut self, rate: &str) -> Self {
+        if let Some(audio) = self
+            .probe
+            .streams
+            .iter_mut()
+            .find(|s| s.codec_type.as_deref() == Some("audio"))
+        {
+            audio.sample_rate = Some(rate.into());
+        }
+        self
+    }
+
+    /// Set the audio channel count.
+    pub fn channels(mut self, channels: u32) -> Self {
+        if let Some(audio) = self
+            .probe
+            .streams
+            .iter_mut()
+            .find(|s| s.codec_type.as_deref() == Some("audio"))
+        {
+            audio.channels = Some(channels);
+        }
+        self
+    }
+
+    /// Drop the audio sample rate/channels, as an unreadable probe would.
+    pub fn audio_unknown_shape(mut self) -> Self {
+        if let Some(audio) = self
+            .probe
+            .streams
+            .iter_mut()
+            .find(|s| s.codec_type.as_deref() == Some("audio"))
+        {
+            audio.sample_rate = None;
+            audio.channels = None;
+        }
+        self
+    }
+
     /// The finished report.
     pub fn build(self) -> RawProbe {
         self.probe
@@ -184,10 +224,14 @@ impl TestProject {
         });
         Self { project }
     }
-
     /// Replace the frame rate (`"30000/1001"`, `"24"`).
     pub fn fps(mut self, rate: &str) -> Self {
-        self.project.fps = Some(parse_rate(rate).expect("test fps"));
+        let rate = if rate.contains('/') {
+            rate.to_string()
+        } else {
+            format!("{rate}/1")
+        };
+        self.project.fps = Some(parse_rate(&rate).expect("test fps"));
         self
     }
 
@@ -228,6 +272,20 @@ impl TestProject {
     /// Finish the fixture.
     pub fn into_project(self) -> Project {
         self.project
+    }
+}
+
+impl std::ops::Deref for TestProject {
+    type Target = Project;
+
+    fn deref(&self) -> &Project {
+        &self.project
+    }
+}
+
+impl std::ops::DerefMut for TestProject {
+    fn deref_mut(&mut self) -> &mut Project {
+        &mut self.project
     }
 }
 
