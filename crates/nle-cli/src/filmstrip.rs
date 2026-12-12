@@ -14,7 +14,7 @@ use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use thiserror::Error;
 
@@ -193,19 +193,6 @@ fn filmstrip_hash(asset: &Asset, src_in: &Seconds, src_out: &Seconds) -> u64 {
     h.finish()
 }
 
-pub fn prune(
-    project_path: &Path,
-    max_age: Duration,
-    dry_run: bool,
-) -> Result<crate::proxy::PruneReport, crate::proxy::ProxyError> {
-    crate::proxy::prune_at(
-        &cache_dir(project_path),
-        max_age,
-        SystemTime::now(),
-        dry_run,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,10 +294,13 @@ mod tests {
         .unwrap();
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_times(
-            std::fs::FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(3600)),
+            std::fs::FileTimes::new()
+                .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)),
         )
         .unwrap();
-        let report = prune(&project_path, Duration::ZERO, false).unwrap();
+        let report =
+            crate::cache_prune::prune_filmstrips(&project_path, std::time::Duration::ZERO, false)
+                .unwrap();
         assert_eq!(report.removed, 1, "{report:?}");
         assert!(!path.exists(), "the stale strip is gone");
     }

@@ -17,24 +17,27 @@ mod preview;
 // preview uses it, so it shares preview's fate outside the TUI.
 #[cfg_attr(not(feature = "tui"), allow(dead_code))]
 mod proxy;
-// Keyframe timestamps back the pool's J/K keys; `prune` is used headless.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
+// Keyframe timestamps back the pool's J/K keys; `cache prune` uses
+// `cache_prune`, so the module itself is TUI-only.
+#[cfg(feature = "tui")]
 mod keyframes;
 #[cfg(feature = "tui")]
 mod tui;
-// Timeline filmstrips back the video rows; `prune` is used headless.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
+// Timeline filmstrips back the video rows; `cache prune` uses `cache_prune`.
+#[cfg(feature = "tui")]
 mod filmstrip;
-// Asset thumbnails back the pool preview; `prune` is used headless.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
+// Asset thumbnails back the pool preview; `cache prune` uses `cache_prune`.
+#[cfg(feature = "tui")]
 mod thumbnails;
-// Waveform peaks back the timeline's audio row; `prune` is used headless.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
+// Waveform peaks back the timeline's audio row; `cache prune` uses
+// `cache_prune`.
+#[cfg(feature = "tui")]
 mod waveform;
 // The analysis sidecar host and the hidden analyzer child.
 mod analysis;
 
 // `say!`/`say_err!` are imported by path via `pub(crate) use`; order is irrelevant.
+mod cache_prune;
 mod cmd;
 mod history_view;
 mod jobs;

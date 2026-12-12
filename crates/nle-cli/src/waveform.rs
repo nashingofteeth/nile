@@ -10,7 +10,7 @@ use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -157,20 +157,6 @@ fn asset_hash(asset: &Asset) -> u64 {
         }
     }
     h.finish()
-}
-
-/// Prune this project's cached waveforms.
-pub fn prune(
-    project_path: &Path,
-    max_age: Duration,
-    dry_run: bool,
-) -> Result<crate::proxy::PruneReport, crate::proxy::ProxyError> {
-    crate::proxy::prune_at(
-        &cache_dir(project_path),
-        max_age,
-        SystemTime::now(),
-        dry_run,
-    )
 }
 
 #[cfg(test)]
