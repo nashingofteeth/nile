@@ -14,7 +14,7 @@ project I/O, process, or socket.
 `media.list`, `media.add`, `playhead.set`,
 `annotation.list`, `annotation.check`, `analysis.add`, `analysis.detect`,
 `analysis.audio`, `analysis.run`, `analysis.list`, `analysis.get`,
-`intent.list`, `intent.get`, `intent.propose`, `intent.preview`,
+`transcribe`, `intent.list`, `intent.get`, `intent.propose`, `intent.preview`,
 `intent.approve`, `intent.skip`, `intent.reject`, `intent.apply`, `job.submit`,
 `job.list`, `job.get`, `job.cancel`, `job.remove`, `job.prune`. The internal
 `wire_catalog!` macro
@@ -281,6 +281,19 @@ it, and then samples and runs the child; a slow detector cannot stall a second
 connection's `project.show`. A poisoned handler still serves analysis reads
 and runs (they touch `analysis/`, never the project model); it stays read-only
 for project writes.
+
+`transcribe {asset, audio?, audio_group?, ranges?, model?, glossary?,
+language?, diarize?, diarization_out?, force?}` runs the same ASR/diarization
+body as `nile transcribe` and returns `{transcript, turns?}`. Exactly one of
+`audio`/`audio_group` is required; `ranges` are exact rational
+`{start,end}` windows, validated and merged before the sidecar (a reversed or
+empty span is invalid params naming that span, never a silent whole-file
+fallback); relative `audio`/`diarization_out` paths are invalid params because
+the server's cwd is its own. It writes analysis state only
+(cache, transcripts, turns), so no project save, revision bump, history entry
+or event. The command resolves the project-side inputs under the handler lock
+and runs ffmpeg/Python outside it, like the analysis jobs. Additive, so
+`PROTOCOL_VERSION` stays 5.
 
 ## Intents
 

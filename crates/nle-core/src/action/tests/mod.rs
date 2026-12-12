@@ -13,6 +13,7 @@ mod parse;
 mod parse_ease;
 mod register;
 mod run;
+mod time_ranges;
 mod wire;
 
 fn defaults() -> ParseDefaults {

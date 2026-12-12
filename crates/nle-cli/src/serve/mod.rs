@@ -38,6 +38,7 @@ mod jobs;
 mod media;
 mod sequences;
 mod state;
+mod transcribe;
 mod transport;
 
 pub(crate) use analysis::AnalyzerAllowlist;
@@ -277,6 +278,12 @@ impl Handler for ServeHandler {
             }
             Call::AnalysisList { kind } => self.analysis_list(*kind),
             Call::AnalysisGet { hash } => self.analysis_get(hash),
+            // The shared `transcribe` run is heavy (ffmpeg + Python); socket
+            // mode intercepts it and drops the lock before `run`.
+            Call::Transcribe { .. } => match self.prepare_transcribe(call)? {
+                Some(job) => job.run(),
+                None => unreachable!("only a transcribe call prepares a transcribe job"),
+            },
             Call::JobSubmit {
                 base_revision,
                 output,

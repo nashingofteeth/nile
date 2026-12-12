@@ -85,6 +85,16 @@ pub struct AnalysisHash {
     pub hash: String,
 }
 
+/// A stored transcription and its optional diarization product.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranscribeReply {
+    /// The transcript's content address (`t1-…`).
+    pub transcript: String,
+    /// The turns JSONL path, when `diarize` ran or reused one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<std::path::PathBuf>,
+}
+
 /// `action.preview` result: the would-be outcome, a structural diff and the
 /// clamp warnings a real apply would have to repair. The outcome fields are
 /// flattened, so the JSON stays the same flat shape as before.

@@ -4,7 +4,8 @@
 //! the defaults, the 1-based track rule and the "exactly one target" check
 //! live here rather than being repeated per family.
 
-use crate::time::{Seconds, parse_signed_time, secs_f64};
+use crate::expect::TimeRange;
+use crate::time::{Seconds, format_seconds, parse_signed_time, secs_f64};
 
 use super::super::Target;
 use super::{Flags, ParseDefaults, ParseError};
@@ -172,6 +173,92 @@ pub(super) fn zero_based(n: usize, what: &str) -> Result<usize, ParseError> {
     } else {
         Err(ParseError::Invalid(format!("{what} is 1-based, got {n}")))
     }
+}
+
+/// Parse a comma-separated list of `START:END` half-open time ranges using the
+/// same time spelling as every catalog action (`--at`, `--out`, `--to`).
+///
+/// The CLI's `transcribe --ranges` reuses the catalog's `parse_signed_time` and
+/// this parser; `START..END` is accepted too, so a timecode-like value can name
+/// its ends without competing with the `:` separator. Empty parts, negative
+/// starts, reversed/empty spans and unparsable times are typed refusals. The
+/// result is sorted and merged, so `0:2,1:3` and `0:3` produce one sidecar
+/// argument and one cache key.
+pub fn parse_time_ranges(s: &str) -> Result<Vec<TimeRange>, ParseError> {
+    let mut ranges = Vec::new();
+    for part in s.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            return Err(ParseError::Invalid(format!(
+                "--ranges has an empty range in {s:?}"
+            )));
+        }
+        let (start, end) = part
+            .split_once("..")
+            .or_else(|| part.split_once(':'))
+            .ok_or_else(|| {
+                ParseError::Invalid(format!("--ranges expects START:END, got {part:?}"))
+            })?;
+        let start = parse_signed_time(start).map_err(|e| {
+            ParseError::Invalid(format!("--ranges start {start:?} is not a time ({e})"))
+        })?;
+        let end = parse_signed_time(end).map_err(|e| {
+            ParseError::Invalid(format!("--ranges end {end:?} is not a time ({e})"))
+        })?;
+        ranges.push(TimeRange { start, end });
+    }
+    if ranges.is_empty() {
+        return Err(ParseError::Invalid(
+            "--ranges needs at least one START:END range".to_string(),
+        ));
+    }
+    normalize_time_ranges(&ranges).map_err(|error| match error {
+        ParseError::Invalid(message) => ParseError::Invalid(format!("--ranges: {message}")),
+        other => other,
+    })
+}
+
+/// Validate, sort and merge half-open time ranges. The CLI parser and the
+/// serve request share this, so a hand-written wire payload cannot reach the
+/// sidecar with a reversed range (which `transcribe.py` would silently turn
+/// back into the whole file) or with two spellings of one covered window.
+pub fn normalize_time_ranges(ranges: &[TimeRange]) -> Result<Vec<TimeRange>, ParseError> {
+    for range in ranges {
+        if range.start < Seconds::from_integer(0) {
+            return Err(ParseError::Invalid(format!(
+                "range {} has a negative start",
+                range_label(range)
+            )));
+        }
+        if range.end <= range.start {
+            return Err(ParseError::Invalid(format!(
+                "range {}: end must be after start",
+                range_label(range)
+            )));
+        }
+    }
+    let mut sorted = ranges.to_vec();
+    sorted.sort_by(|a, b| a.start.cmp(&b.start).then(a.end.cmp(&b.end)));
+    let mut merged: Vec<TimeRange> = Vec::with_capacity(sorted.len());
+    for range in sorted {
+        match merged.last_mut() {
+            Some(last) if range.start <= last.end => {
+                if range.end > last.end {
+                    last.end = range.end;
+                }
+            }
+            _ => merged.push(range),
+        }
+    }
+    Ok(merged)
+}
+
+fn range_label(range: &TimeRange) -> String {
+    format!(
+        "{}:{}",
+        format_seconds(&range.start),
+        format_seconds(&range.end)
+    )
 }
 
 /// A speed percentage: `100` = normal, `50` = half, `200` = double. Returns

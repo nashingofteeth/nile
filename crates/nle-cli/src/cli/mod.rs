@@ -402,8 +402,24 @@ pub(crate) enum Cmd {
         #[arg(long)]
         asset: u32,
         /// Audio source whose clock matches the asset (mic/show recording)
-        #[arg(long, value_name = "FILE")]
-        audio: PathBuf,
+        #[arg(
+            long,
+            value_name = "FILE",
+            required_unless_present = "audio_group",
+            conflicts_with = "audio_group"
+        )]
+        audio: Option<PathBuf>,
+        /// A media group whose parts are concatenated on the group clock
+        #[arg(long, value_name = "ID", conflicts_with = "audio")]
+        audio_group: Option<u32>,
+        /// Source windows to decode, `START:END[,START:END…]`
+        #[arg(
+            long,
+            value_name = "RANGES",
+            allow_negative_numbers = true,
+            allow_hyphen_values = true
+        )]
+        ranges: Option<String>,
         /// mlx-whisper model repo
         #[arg(
             long,

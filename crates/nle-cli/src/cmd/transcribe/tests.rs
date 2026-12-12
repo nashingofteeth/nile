@@ -7,6 +7,47 @@ fn set_modified(path: &Path, time: SystemTime) {
         .expect("set modified time");
 }
 
+fn video_probe() -> nle_core::RawProbe {
+    nle_core::RawProbe {
+        streams: vec![nle_core::RawStream {
+            codec_type: Some("video".into()),
+            ..Default::default()
+        }],
+        format: nle_core::RawFormat {
+            duration: Some("5".into()),
+            ..Default::default()
+        },
+    }
+}
+
+#[test]
+fn validate_transcribe_refuses_a_reversed_wire_range() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let audio = dir.path().join("mic.wav");
+    std::fs::write(&audio, b"not decoded here").unwrap();
+    let mut project = Project::new();
+    project
+        .add_asset("/media/red.mp4".into(), video_probe())
+        .expect("asset");
+    let args = TranscribeArgs {
+        asset: 1,
+        audio: Some(audio),
+        audio_group: None,
+        ranges: vec![TimeRange {
+            start: Seconds::from_integer(2),
+            end: Seconds::from_integer(1),
+        }],
+        model: DEFAULT_MODEL.to_string(),
+        glossary: None,
+        language: None,
+        diarize: false,
+        diarization_out: None,
+        force: false,
+    };
+    let error = validate_transcribe(&project, &args).expect_err("a reversed range");
+    assert!(error.to_string().contains("2:1"), "{error}");
+}
+
 #[test]
 fn sidecar_says_and_words_are_exact_milliseconds() {
     assert_eq!(
@@ -55,17 +96,36 @@ fn the_work_key_moves_with_the_decoder_options_and_sources() {
     set_modified(&audio, t0);
     set_modified(&script, t0);
 
-    let base = work_key(&audio, "m", Some("DMC"), Some("en"), &script);
+    let file = || AudioInput::File(audio.clone());
+    let base = work_key(&file(), "m", Some("DMC"), Some("en"), &[], &script);
     assert_eq!(
         base,
-        work_key(&audio, "m", Some("DMC"), Some("en"), &script)
+        work_key(&file(), "m", Some("DMC"), Some("en"), &[], &script)
     );
     assert_ne!(
         base,
-        work_key(&audio, "m2", Some("DMC"), Some("en"), &script)
+        work_key(&file(), "m2", Some("DMC"), Some("en"), &[], &script)
     );
-    assert_ne!(base, work_key(&audio, "m", None, Some("en"), &script));
-    assert_ne!(base, work_key(&audio, "m", Some("DMC"), None, &script));
+    assert_ne!(base, work_key(&file(), "m", None, Some("en"), &[], &script));
+    assert_ne!(
+        base,
+        work_key(&file(), "m", Some("DMC"), None, &[], &script)
+    );
+    assert_ne!(
+        base,
+        work_key(
+            &file(),
+            "m",
+            Some("DMC"),
+            Some("en"),
+            &[TimeRange {
+                start: Seconds::from_integer(0),
+                end: Seconds::from_integer(2),
+            }],
+            &script
+        ),
+        "ranges are part of the sidecar's bytes"
+    );
 
     // A different audio path with the same bytes and mtime.
     let other_audio = dir.path().join("mic2.m4a");
@@ -73,7 +133,14 @@ fn the_work_key_moves_with_the_decoder_options_and_sources() {
     set_modified(&other_audio, t0);
     assert_ne!(
         base,
-        work_key(&other_audio, "m", Some("DMC"), Some("en"), &script)
+        work_key(
+            &AudioInput::File(other_audio),
+            "m",
+            Some("DMC"),
+            Some("en"),
+            &[],
+            &script
+        )
     );
 
     // A changed audio size (mtime held equal).
@@ -81,7 +148,7 @@ fn the_work_key_moves_with_the_decoder_options_and_sources() {
     set_modified(&audio, t0);
     assert_ne!(
         base,
-        work_key(&audio, "m", Some("DMC"), Some("en"), &script)
+        work_key(&file(), "m", Some("DMC"), Some("en"), &[], &script)
     );
     std::fs::write(&audio, b"audio").unwrap();
     set_modified(&audio, t0);
@@ -90,7 +157,7 @@ fn the_work_key_moves_with_the_decoder_options_and_sources() {
     set_modified(&audio, t1);
     assert_ne!(
         base,
-        work_key(&audio, "m", Some("DMC"), Some("en"), &script)
+        work_key(&file(), "m", Some("DMC"), Some("en"), &[], &script)
     );
     set_modified(&audio, t0);
 
@@ -100,7 +167,7 @@ fn the_work_key_moves_with_the_decoder_options_and_sources() {
     set_modified(&other_script, t0);
     assert_ne!(
         base,
-        work_key(&audio, "m", Some("DMC"), Some("en"), &other_script)
+        work_key(&file(), "m", Some("DMC"), Some("en"), &[], &other_script)
     );
 
     // A changed script size (mtime held equal).
@@ -108,7 +175,7 @@ fn the_work_key_moves_with_the_decoder_options_and_sources() {
     set_modified(&script, t0);
     assert_ne!(
         base,
-        work_key(&audio, "m", Some("DMC"), Some("en"), &script)
+        work_key(&file(), "m", Some("DMC"), Some("en"), &[], &script)
     );
     std::fs::write(&script, b"script").unwrap();
     set_modified(&script, t0);
@@ -117,12 +184,12 @@ fn the_work_key_moves_with_the_decoder_options_and_sources() {
     set_modified(&script, t1);
     assert_ne!(
         base,
-        work_key(&audio, "m", Some("DMC"), Some("en"), &script)
+        work_key(&file(), "m", Some("DMC"), Some("en"), &[], &script)
     );
     set_modified(&script, t0);
     assert_eq!(
         base,
-        work_key(&audio, "m", Some("DMC"), Some("en"), &script)
+        work_key(&file(), "m", Some("DMC"), Some("en"), &[], &script)
     );
 }
 

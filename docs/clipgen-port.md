@@ -75,10 +75,11 @@ Port status:
   intent base-revision CAS (deliver, re-propose and re-approve); vertical
   reframing is not ported; the `verify`/`audit` media probes are split —
   crop stability is nile's `crop-stable` plan check, the rest stay external
-  (`docs/pitfalls/analysis.md`); a mic plan sets the derived sequence to `audio_source=tracks`
-  (mix/tracks is a per-sequence setting); transcribe still needs
-  `--audio-group`, CLI `--ranges` and a serve/job variant; `clipgen cv` still
-  needs richer luma/vivid rows and `--crop-analysis`; real-media parity
+  (`docs/pitfalls/analysis.md`); a mic plan sets the derived sequence to
+  `audio_source=tracks` (mix/tracks is a per-sequence setting); transcribe now
+  takes `--audio-group`/`--ranges` and has a `transcribe` serve request;
+  `clipgen cv` still needs richer luma/vivid rows and `--crop-analysis`;
+  real-media parity
   harnesses are opt-in; course `init`/`transcribe` are workspace inputs and
   `--no-steps` is structural (`steps-run`).
 

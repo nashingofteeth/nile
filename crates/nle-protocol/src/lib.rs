@@ -50,7 +50,7 @@ pub use event::{EVENTS, Event};
 pub use intent_summary::{IntentListReply, IntentSummary, IntentWorkSummary};
 pub use replies::{
     AnalysisHash, IntentApplied, JobList, JobPruneFailure, JobPruneReply, MediaUsage,
-    PlayheadReply, Preview,
+    PlayheadReply, Preview, TranscribeReply,
 };
 pub use rpc::{
     INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, Id, METHOD_NOT_FOUND, Notification,
