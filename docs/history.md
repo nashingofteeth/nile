@@ -4,6 +4,19 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Fixture centralization (2026-12-12)
+
+T2 landed as `T-20261212-test-support` (merged `42925552`): a feature-gated
+`nle-core::testing` module (`Probe`, `TestProject`, shared `clip`/`gap`/
+`probe_report`), dev-only `testing` features in `nle-ffmpeg`/`nle-cli`, and
+the probe-helper migration in core/ffmpeg/cli. Measured −370 lines against
+`b194b192`; the original −2,000 estimate was re-scoped after the duplicate
+windows turned out to be mostly assertion bodies. Its expert/scaffold follow-up
+(`T-20261212-scaffold-fixtures`, merged `6ab0bbda`) added the `testing`
+dev-dependency to both experts, replaced ~19 expert probes, and moved 14
+ffmpeg graph scaffolds to `TestProject`; −307 lines, for a combined −677 from
+`b194b192`. Both gates: 3,456 passed / 0 failed, headless 661, demo included.
+
 ## Parity harness (2026-12-12)
 
 T1 of `T-20261212-code-reduction-parity` landed as

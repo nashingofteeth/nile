@@ -23,8 +23,10 @@ an AGENTS wording decision.
 parity-locked slices. T1 (`T-20261212-code-parity-harness`, merged
 `ba928aaa`) froze the recursive CLI help, `:cmd` help and wire catalog, and
 re-measured the baseline (56,656 production / 68,403 test lines in
-`crates/`). T2 (`T-20261212-test-support`) is next; T3
-(`T-20261212-api-surface`) follows. The plan holds the measurements and
+`crates/`). T2 (`T-20261212-test-support`, merged `42925552`) and its
+expert/scaffold follow-up (`T-20261212-scaffold-fixtures`, merged `6ab0bbda`)
+centralized the probe/project fixtures for **−677 lines** from the T2 base;
+T3 (`T-20261212-api-surface`) is next. The plan holds the measurements and
 kill criteria; the child tickets hold the acceptance.
 
 **Remaining:** three near-term tickets carry the current work —
