@@ -81,6 +81,7 @@ This plan parents six tickets:
 |---|---|---|
 | T1 parity harness | `T-20261212-code-parity-harness` | — |
 | T2 test support | `T-20261212-test-support` | T1 |
+| T2b expert/scaffold fixtures | `T-20261212-scaffold-fixtures` | T2 |
 | T3 dead surface + API | `T-20261212-api-surface` | T1 |
 | T4 CLI/`:cmd` schema | `T-20261212-cli-cmd-schema` | T1, T3 |
 | T5 edit twins | `T-20261212-edit-twins` | T1, T2 |
