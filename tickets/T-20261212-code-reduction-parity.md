@@ -27,6 +27,13 @@ the 800-line budget and `scripts/line-budget.txt` has no Rust exceptions, so
 the one-session rule and the golden fixture harness are all in place. This is
 a mature tree, not an accidental one.
 
+T1 (`T-20261212-code-parity-harness`) re-measured `main` after fixing the
+test-file classification: **56,656 production / 68,403 test** lines in
+`crates/` (125,059 total), 696 `pub` items in `nle-core`, 32
+`allow(dead_code)`. Use `scripts/measure-code.sh` and the `scripts/parity/`
+goldens as the baseline for T2–T6; the table below is the older
+`99893a7d` snapshot kept for history.
+
 **Therefore the honest ceiling is modest.** Removing features or tests would
 violate parity. A credible target is **3–6% fewer code lines** plus a smaller
 public/dead-code surface and one fewer hand-maintained grammar. Anything
