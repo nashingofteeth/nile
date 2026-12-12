@@ -182,14 +182,18 @@ expectations and default preset, and the optional `--size`/`--canvas`/`--fit`/
 stretch|contain|cover` decides how the picture meets it — stretch is the
 historical default, contain pads (transparent on an overlay), cover
 centre-crops. A non-stretch fit forces the monitor proxy. Once the source
-changes, `nile sequence regenerate ID [--force]` (`:sequence regenerate ID
-[--force]`) refreshes a derived sequence from it: the copy keeps its id, name,
-active flag and clamped playhead, and reapplies the fps/size/preset recorded
-in the derive spec (a copy derived before presets were recorded follows the
-source's current tier). A copy with manual edits refuses unless `--force` is
-passed; regeneration is not undoable, and it replaces the copy's notes and
-markers with fresh copies of the source's expectations. `:sequence preset ID TIER`
-changes one sequence's default tier. Switching sequences saves `active`,
+changes, `nile sequence regenerate ID [--force] [--preset TIER|--inherit]`
+(`:sequence regenerate ID [--force] [--preset TIER|--inherit]`) refreshes a
+derived sequence from it: the copy keeps its id, name, active flag and clamped
+playhead, and reapplies the fps/size/preset recorded in the derive spec. A
+copy derived before presets were recorded has no pin, so it follows the
+source's current tier; repair it once with `regenerate --preset TIER` (the
+choice is recorded from then on). `--inherit` drops the pin and follows the
+source again. A copy with manual edits refuses unless `--force` is passed;
+regeneration is not undoable, and it replaces the copy's notes and markers
+with fresh copies of the source's expectations. `:sequence preset ID
+[TIER|--inherit]` pins or clears one sequence's default tier (root sequences
+refuse `--inherit` — they have no source). Switching sequences saves `active`,
 adopts that timeline's playhead, resets the active track and reloads the
 monitor. Undo is per sequence: an edit made on one timeline never replays on
 another.
@@ -354,8 +358,8 @@ The `:` line is the CLI grammar, flag for flag:
 :seq                          # same as :sequence; bare opens the switcher panel
 :sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]
 :sequence fit ID FIT
-:sequence regenerate ID [--force]
-:sequence preset ID TIER      :sequence audio [--normalize [BOOL]] [--fade-in S --fade-out S]
+:sequence regenerate ID [--force] [--preset T|--inherit]
+:sequence preset ID [TIER|--inherit]      :sequence audio [--normalize [BOOL]] [--fade-in S --fade-out S]
 :media ls|rm                  :cache prune [--days N] [--dry-run]
 :filmstrip [on|off]           # timeline strips (session-only; needs preview)
 :import PATH|DIR …            :add FILE
@@ -479,9 +483,11 @@ nile sequence derive --from 1 --name "Feed" --canvas 4x5 --fit cover --fps 24
                                           # snapshot copy, own undo, not active
 nile sequence regenerate 2               # refresh the copy from #1's timeline
 nile sequence regenerate 2 --force       # same, discarding the copy's edits
+nile sequence regenerate 2 --preset max  # re-pin a legacy copy once
 nile sequence fit 2 contain               # stretch|contain|cover
 nile sequence audio-source 2 tracks       # mix (default) | tracks only
 nile sequence preset 2 preview            # its default export tier
+nile sequence preset 2 --inherit          # follow #1's tier again
 nile sequence use 2                       # edits, undo and export follow it
 nile sequence rename 2 "Vertical v2"      # display name; revision bump
 nile sequence rm 2                        # timeline + notes + undo; last is refused

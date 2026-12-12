@@ -230,7 +230,9 @@ impl Handler for ServeHandler {
                 base_revision,
                 id,
                 force,
-            } => self.sequence_regenerate(*base_revision, *id, *force),
+                preset,
+                inherit,
+            } => self.sequence_regenerate(*base_revision, *id, *force, *preset, *inherit),
             Call::SequenceAudio {
                 base_revision,
                 audio,
@@ -239,7 +241,8 @@ impl Handler for ServeHandler {
                 base_revision,
                 id,
                 preset,
-            } => self.sequence_preset(*base_revision, *id, *preset),
+                inherit,
+            } => self.sequence_preset(*base_revision, *id, *preset, *inherit),
             Call::SequenceFit {
                 base_revision,
                 id,

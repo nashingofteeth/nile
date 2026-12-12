@@ -409,6 +409,57 @@ fn work_in_frame_passes_a_cover_keyed_crop_it_can_fill() {
     assert!(outcome.contains("1 pass"), "{outcome}");
 }
 
+/// `crop-stable` is the in-tree crop probe: it reads the authored pass plan
+/// (the same `crop_passes` the exporter formats), not the rendered pixels. A
+/// keyed crop that pans 10%→50% in one second moves 40 %/s and fails a 25 %/s
+/// budget; the same key slowed to 5 %/s passes after a fresh export. A keyed
+/// crop is never sampled as if it were source.
+#[test]
+fn annotation_check_crop_stable_reads_the_authored_plan() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6 at 30 fps
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--x", "10", "--y", "10", "--w", "50", "--h", "50",
+    ]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "1", "--x", "50", "--y", "10", "--w", "50", "--h",
+        "50",
+    ]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "crop-stable",
+        "--max-move",
+        "25",
+        "--timeline",
+        "--at",
+        "0.25",
+        "--to",
+        "0.75",
+    ]);
+
+    s.export("fast.mp4");
+    let out = s.run(&["annotation", "check", "--report", "fast.mp4", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["summary"]["fail"], 1, "{report}");
+    let detail = report["checks"][0]["detail"].as_str().expect("detail");
+    assert!(detail.contains("crop moves"), "{detail}");
+    assert!(detail.contains("40.00 %/s"), "{detail}");
+
+    // The same key slowed to 15% over one second is 5 %/s: re-export and pass.
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "1", "--x", "15", "--y", "10", "--w", "50", "--h",
+        "50",
+    ]);
+    s.export("slow.mp4");
+    let out = s.run(&["annotation", "check", "--report", "slow.mp4", "--json"]);
+    assert!(out.status.success(), "{}", merged(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["summary"]["pass"], 1, "{report}");
+}
+
 #[test]
 fn annotation_check_counts_unverifiable_and_resolved_failures_as_failed() {
     let s = Sandbox::new();

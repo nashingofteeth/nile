@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use common::{Fake, exchange, responses, summary};
 use nle_core::jobs::{ExportPreset, JobExport};
-use nle_core::{Action, AudioSettings, CanvasPreset, Fit, ProjectDiff, Seconds};
+use nle_core::{Action, AudioSettings, CanvasPreset, Fit, PresetChoice, ProjectDiff, Seconds};
 use nle_protocol::{
     Call, Client, ClientError, Handler, INTERNAL_ERROR, Id, Outcome, PROTOCOL_VERSION, Preview,
     REVISION_CONFLICT, Reply, Response, RevisionConflict, RpcError, SequenceSettings,
@@ -234,6 +234,8 @@ fn typed_sequence_helpers_match_their_calls() {
             base_revision: 7,
             id: 3,
             force: true,
+            preset: None,
+            inherit: false,
         },
     );
     let mut client = Client::new(Cursor::new(output), Vec::new());
@@ -243,6 +245,41 @@ fn typed_sequence_helpers_match_their_calls() {
     assert_eq!(regenerated.revision, 8);
     assert_eq!(regenerated.sequence.id, 3);
     assert_eq!(regenerated.sequence.name, "Regenerated (forced)");
+
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::SequenceRegenerate {
+            base_revision: 7,
+            id: 3,
+            force: false,
+            preset: Some(ExportPreset::Preview),
+            inherit: false,
+        },
+    );
+    let mut client = Client::new(Cursor::new(output), Vec::new());
+    client
+        .regenerate_sequence_with_preset(
+            7,
+            3,
+            false,
+            Some(PresetChoice::Pin(ExportPreset::Preview)),
+        )
+        .expect("regenerate with a pin");
+
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::SequenceRegenerate {
+            base_revision: 7,
+            id: 3,
+            force: false,
+            preset: None,
+            inherit: true,
+        },
+    );
+    let mut client = Client::new(Cursor::new(output), Vec::new());
+    client
+        .regenerate_sequence_with_preset(7, 3, false, Some(PresetChoice::Inherit))
+        .expect("regenerate with inherit");
 
     let (_, output) = exchange(&mut Fake::new(7), Call::MediaList);
     let mut client = Client::new(Cursor::new(output), Vec::new());
@@ -272,7 +309,8 @@ fn typed_sequence_helpers_match_their_calls() {
         Call::SequencePreset {
             base_revision: 7,
             id: 2,
-            preset: ExportPreset::Max,
+            preset: Some(ExportPreset::Max),
+            inherit: false,
         },
     );
     let mut client = Client::new(Cursor::new(output), Vec::new());
@@ -282,6 +320,25 @@ fn typed_sequence_helpers_match_their_calls() {
     assert_eq!(preset.revision, 8);
     assert_eq!(preset.sequence.id, 2);
     assert_eq!(preset.sequence.preset, ExportPreset::Max);
+
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::SequencePreset {
+            base_revision: 7,
+            id: 2,
+            preset: None,
+            inherit: true,
+        },
+    );
+    let mut client = Client::new(Cursor::new(output), Vec::new());
+    let inherited = client.inherit_preset(7, 2).expect("sequence inherit");
+    assert_eq!(inherited.revision, 8);
+    assert_eq!(inherited.sequence.id, 2);
+    assert_eq!(
+        inherited.sequence.preset,
+        ExportPreset::Balanced,
+        "the fake has no source, so inherit reports the model default"
+    );
 
     let (_, output) = exchange(
         &mut Fake::new(7),

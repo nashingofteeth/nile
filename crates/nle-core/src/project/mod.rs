@@ -33,6 +33,7 @@ pub use audio_source::AudioSource;
 pub use canvas::CanvasPreset;
 pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 pub use fit::Fit;
+pub use sequence::PresetChoice;
 
 /// Project file format version. No migration path is kept (see
 /// README "Compatibility: none, by design"): old files are rejected,
@@ -123,8 +124,9 @@ pub enum ProjectError {
     /// A sequence name cannot be empty.
     #[error("a sequence name cannot be empty")]
     EmptySequenceName,
-    /// Only a `Derived` sequence can be regenerated from a source.
-    #[error("sequence #{0} is not derived — only a derived sequence can be regenerated")]
+    /// Only a `Derived` sequence has a source to regenerate from or inherit
+    /// an export tier from.
+    #[error("sequence #{0} has no source sequence")]
     SequenceNotDerived(u32),
     /// A derived sequence carries edits a regeneration would discard.
     #[error("sequence #{0} has {1} manual edit(s) — pass --force to regenerate and discard them")]

@@ -68,13 +68,16 @@ pub(crate) enum SequenceCmd {
         /// Sound source: mix (embedded video audio plus audio tracks) or tracks
         source: AudioSource,
     },
-    /// Set a sequence's default export tier
+    /// Set a sequence's default export tier, or drop a derived pin
     Preset {
         /// Sequence id (from `nile sequence ls`)
         id: u32,
         /// Quality tier: preview, balanced, max
-        #[arg(value_enum)]
-        preset: QualityPreset,
+        #[arg(value_enum, required_unless_present = "inherit")]
+        preset: Option<QualityPreset>,
+        /// Drop an explicit tier and inherit the (derived) source's choice
+        #[arg(long, conflicts_with = "preset")]
+        inherit: bool,
     },
     /// Regenerate a derived sequence from its current source
     Regenerate {
@@ -83,6 +86,12 @@ pub(crate) enum SequenceCmd {
         /// Discard the target's manual edits and reset its undo history
         #[arg(long)]
         force: bool,
+        /// Re-pin this default export tier while regenerating
+        #[arg(long, value_enum, conflicts_with = "inherit")]
+        preset: Option<QualityPreset>,
+        /// Drop the recorded tier and follow the source again
+        #[arg(long, conflicts_with = "preset")]
+        inherit: bool,
     },
     /// Rename a sequence
     Rename {

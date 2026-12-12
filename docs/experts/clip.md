@@ -481,8 +481,11 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   off-camera gaze is flagged separately), a hands row passes on visible work
   and is unchecked when the detector sees neither. Failure times are
   rendered-clip seconds, rounded to 0.1 s. It prints `checked`, `passed`,
-  `unchecked`, `failures` and `score`. Sampling the render,
-  crop-target/stability checks and brightness/duplicate scans stay external.
+  `unchecked`, `failures` and `score`. Sampling the render and the crop
+  **target** (subject-tracking) check stay external; crop **stability** is
+  nile's in-tree `crop-stable` expectation (it reads the authored plan, not
+  pixels), and the brightness/pumping, duplicate-frame and rendered-vs-source
+  scans stay with `clipgen audit --rendered`.
 
 - `clipgen subjects --frames FILE [--face-cam 1] [--hands 2,3]` derives the
   show-level map from the same CV rows: stable face seats for every sampled

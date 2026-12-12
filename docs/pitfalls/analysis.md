@@ -389,6 +389,35 @@ signature are recorded in the product. `evaluate`/`evaluate_with` take an
 `AnalysisStores` bundle (transcripts + products); the report-only `evaluate`
 uses empty stores, so it stays pure.
 
+## Media probes (`verify`/`audit`)
+
+The clip expert's `verify`/`audit` media probes are resolved by owner. Each
+answer names one owner, and no probe samples a keyed crop or a blend frame as
+if it were source.
+
+- **Crop stability — in-tree.** `Expectation::CropStable` (`crop-stable`,
+  `crates/nle-core/src/expect/crop_stable.rs`) judges the authored pass plan:
+  movement in `%/s` from `crop_passes` (multiplied by the ease's peak factor)
+  and, with `hold_size`, the dense per-frame sizes from `crop_passes_at`. It
+  is computed from the project and the render report, never from pixels, so a
+  keyed crop needs no source sample. The `verify` crop-*target* check (does
+  the window keep the subject?) is a different question and stays external:
+  it needs detector boxes on the rendered clip.
+- **Duplicate frames — external.** Owner: `clipgen audit --rendered FILE`
+  (clip expert), fed by `nile frames --file`. Per-frame pixel equality of the
+  composited export is a plan-quality signal (a repeated frame means a bad
+  cut or hold) used to re-plan; nile's `mean_luma`/`subject_boxes` products
+  describe a source window, not the composite, and its evaluator is pure.
+- **Pumping — external.** Owner: `clipgen audit --rendered` (and
+  `clipgen plan --frames`). Luma sigma over a window *inside each shot* comes
+  from the same rendered-frame rows; nile keeps the integer `mean_luma`
+  primitive and evidence, but the re-angle decision belongs to the planner.
+- **Rendered vs source — external.** Owner: `clipgen audit --rendered FILE
+  --source FILE --source-start T`. The mean absolute luma difference is a
+  plan/pipeline check against a source window; nile's source checks map frames
+  through the report and typed products (`subject-in-frame`), never a pixel
+  diff of the composite (which a crop, fit or blend would skew).
+
 ## Security and failure rules
 
 - Malformed JSON, an unknown method, a missing/wrong-typed field, a relative
@@ -657,3 +686,10 @@ Landed with external products and frame evidence:
   the cache-owned manifest, `frames_refuses_sequence_without_clip` the flag
   pairing, and `a_plain_out_run_keeps_a_users_frame_ppm` that a plain `--out`
   is never pruned.
+
+Landed with the media-probe ownership decision:
+- **Crop stability:** `annotation_check_crop_stable_reads_the_authored_plan`
+  (`behaviour_annotation.rs`) fails a keyed pan at 40 %/s against a 25 %/s
+  budget and passes the same key at 5 %/s after a re-export; the check reads
+  `crop_passes`, not the rendered pixels. The three external probes add no
+  in-tree code or test; their owners are named above.

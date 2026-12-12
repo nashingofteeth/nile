@@ -133,11 +133,10 @@ by `edl://`, so the monitor proxies it; the proxy hash includes the fit.
   [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset TIER]`,
   `:sequence derive --from N --name NAME [--size WxH|--canvas P] [--fit F]
   [--fps RATE] [--preset TIER]`, `:sequence fit ID FIT`, `:sequence
-  audio-source ID mix|tracks`, `:sequence preset ID TIER`, `:sequence
-  regenerate ID [--force]`. Switching resets the active
-  track (tracks are per sequence),
-  adopts the target's stored playhead, saves the project, and rebuilds the
-  monitor.
+  audio-source ID mix|tracks`, `:sequence preset ID [TIER|--inherit]`,
+  `:sequence regenerate ID [--force] [--preset TIER|--inherit]`. Switching
+  resets the active track (tracks are per sequence), adopts the target's
+  stored playhead, saves the project, and rebuilds the monitor.
   `S` and bare `:sequence`/`:seq` open a **snapshot** switcher: rows and
   details are read on open and on `r`, Enter switches through the same
   `select_sequence`, and `a`/`D`/`R` only prefill the add/derive/regenerate
@@ -173,7 +172,16 @@ revision and `manual_edits`, and records no undo entry; **it does not save**.
 The CLI saves after calling it, while the TUI lets `persist_and_refresh` run
 its foreign-write check first (a shell write is adopted, not clobbered).
 `set_export_preset` is id-addressed, so a command can configure a non-active
-sequence; a repeat of the same tier is a no-op.
+sequence; a repeat of the same tier is a no-op. On a `Derived` sequence the
+tier is also pinned in `origin.derived.spec.preset`; a same-value set still
+writes that pin without bumping the revision (like `set_audio_source`).
+
+`Document::inherit_export_preset(id)` is the explicit clear: it removes the
+spec key, moves the live tier to the source's current tier, and bumps
+revision/`manual_edits` only on a real change. A root sequence has no source
+to inherit, so it refuses with `SequenceNotDerived`. The CLI spelling is
+`nile sequence preset ID --inherit` (the TUI `:sequence preset ID --inherit`,
+the wire `sequence.preset {inherit:true}`); `--inherit` conflicts with a tier.
 
 - `nile export` (and `:export`) with no `--preset` resolves the selected
   sequence's tier after `--sequence N` selects it; an explicit `--preset`
@@ -184,8 +192,8 @@ sequence; a repeat of the same tier is a no-op.
   not re-resolve from the snapshot.
 - `sequence.add` accepts an optional `preset` (missing = balanced) and
   `sequence.derive` copies the source tier unless its optional `preset`
-  overrides. `sequence.preset {base_revision, id, preset}` is the CAS setter;
-  `sequence.list`/`SequenceSummary` carry `preset`. Additive, so
+  overrides. `sequence.preset {base_revision, id, preset|inherit}` is the CAS
+  setter; `sequence.list`/`SequenceSummary` carry `preset`. Additive, so
   `PROTOCOL_VERSION` stays 5.
 - The CLI's `nile sequence ls` prints `· preset <tier>` on every row; the
   TUI's `:sequence ls` row prints `· <tier>` without the word `preset`.
@@ -221,18 +229,23 @@ derivation:
   regeneration can distinguish an inherited canvas from a chosen one.
   An explicit `--preset` is recorded as `spec.preset`; an inherited tier is
   **absence**, not a copied value, so regeneration can tell "keep the source
-  tier" from "keep preview". A copy derived before `spec.preset` existed has
-  no record of its chosen tier, so a regeneration follows the source's
-  current one.
+  tier" from "keep preview". A copy derived before `spec.preset` existed
+  cannot be told apart from an inherited one, so a plain regeneration follows
+  the source's current tier. Repair it once with
+  `nile sequence regenerate ID --preset TIER` (add `--force` if the copy has
+  manual edits): the command records the pin from then on. A tier that
+  happened to equal the source at derive time is still ambiguous until the
+  user re-pins it, because the spec never recorded which choice was made.
 - `sequence.derive` exposes the same operation over the protocol. Additive, so
   `PROTOCOL_VERSION` stays 5.
 
 ## Regenerating a derived sequence
 
-`nile sequence regenerate ID [--force]` (TUI:
-`:sequence regenerate ID [--force]`, protocol: `sequence.regenerate
-{base_revision, id, force}`) refreshes a `Derived` snapshot from its **current**
-source. `Project::regenerate_sequence` builds a candidate project and swaps it
+`nile sequence regenerate ID [--force] [--preset TIER|--inherit]` (TUI:
+`:sequence regenerate ID [--force] [--preset TIER|--inherit]`, protocol:
+`sequence.regenerate {base_revision, id, force, preset|inherit}`) refreshes a
+`Derived` snapshot from its **current** source.
+`Project::regenerate_sequence` builds a candidate project and swaps it
 in only after validation, so every refusal leaves the original untouched;
 `Document::regenerate_sequence` then resets the target's stack and bumps the
 revision.
@@ -240,6 +253,9 @@ revision.
 - It copies the source's timeline, `fps`, `video`, `audio` and default preset,
   then reapplies the spec's explicit `fps`/`video`/`preset`: a chosen override
   survives a source change, and an absent one tracks the source.
+- `--preset TIER` re-pins the tier in the regenerated spec (the one-time
+  legacy repair); `--inherit` removes the key and follows the source again.
+  The two flags conflict; without either the recorded choice is untouched.
 - The target keeps its id, name and active flag. Its playhead is preserved but
   clamped to `Sequence::last_frame` on the new timeline.
 - **Manual edits gate:** `manual_edits > 0` refuses with
