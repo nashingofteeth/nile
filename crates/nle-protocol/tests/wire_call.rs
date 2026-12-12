@@ -102,6 +102,8 @@ fn golden_sequence_calls_and_events() {
         base_revision: 7,
         id: 3,
         force: true,
+        preset: None,
+        inherit: false,
     };
     let request = Request::new(
         Id::from(2u64),
@@ -111,6 +113,50 @@ fn golden_sequence_calls_and_events() {
     assert_eq!(
         serde_json::to_string(&request).expect("serialize"),
         r#"{"jsonrpc":"2.0","id":2,"method":"sequence.regenerate","params":{"base_revision":7,"force":true,"id":3}}"#
+    );
+    assert_eq!(
+        Call::decode(call.method(), call.params().expect("params")).expect("decode"),
+        call
+    );
+
+    // The one-time regenerate choice is additive: absent keeps the recorded
+    // spec choice, a pin and an inherit are explicit wire fields.
+    let call = Call::SequenceRegenerate {
+        base_revision: 7,
+        id: 3,
+        force: false,
+        preset: Some(ExportPreset::Max),
+        inherit: false,
+    };
+    let request = Request::new(
+        Id::from(2u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":2,"method":"sequence.regenerate","params":{"base_revision":7,"force":false,"id":3,"preset":"max"}}"#
+    );
+    assert_eq!(
+        Call::decode(call.method(), call.params().expect("params")).expect("decode"),
+        call
+    );
+
+    let call = Call::SequenceRegenerate {
+        base_revision: 7,
+        id: 3,
+        force: false,
+        preset: None,
+        inherit: true,
+    };
+    let request = Request::new(
+        Id::from(2u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":2,"method":"sequence.regenerate","params":{"base_revision":7,"force":false,"id":3,"inherit":true}}"#
     );
     assert_eq!(
         Call::decode(call.method(), call.params().expect("params")).expect("decode"),
@@ -142,7 +188,8 @@ fn golden_sequence_calls_and_events() {
     let call = Call::SequencePreset {
         base_revision: 7,
         id: 2,
-        preset: ExportPreset::Max,
+        preset: Some(ExportPreset::Max),
+        inherit: false,
     };
     let request = Request::new(
         Id::from(3u64),
@@ -152,6 +199,27 @@ fn golden_sequence_calls_and_events() {
     assert_eq!(
         serde_json::to_string(&request).expect("serialize"),
         r#"{"jsonrpc":"2.0","id":3,"method":"sequence.preset","params":{"base_revision":7,"id":2,"preset":"max"}}"#
+    );
+    assert_eq!(
+        Call::decode(call.method(), call.params().expect("params")).expect("decode"),
+        call
+    );
+
+    // `inherit` is the explicit clear; `preset` is then absent.
+    let call = Call::SequencePreset {
+        base_revision: 7,
+        id: 2,
+        preset: None,
+        inherit: true,
+    };
+    let request = Request::new(
+        Id::from(3u64),
+        call.method(),
+        call.params().expect("params"),
+    );
+    assert_eq!(
+        serde_json::to_string(&request).expect("serialize"),
+        r#"{"jsonrpc":"2.0","id":3,"method":"sequence.preset","params":{"base_revision":7,"id":2,"inherit":true}}"#
     );
     assert_eq!(
         Call::decode(call.method(), call.params().expect("params")).expect("decode"),

@@ -192,6 +192,7 @@ impl Handler for Fake {
                 base_revision,
                 id,
                 force,
+                ..
             } => {
                 self.check(*base_revision)?;
                 self.revision += 1;
@@ -228,11 +229,12 @@ impl Handler for Fake {
                 base_revision,
                 id,
                 preset,
+                ..
             } => {
                 self.check(*base_revision)?;
                 self.revision += 1;
                 let mut sequence = summary(*id, "Sequence 1");
-                sequence.preset = *preset;
+                sequence.preset = preset.unwrap_or_default();
                 self.events.push(Event::SequenceChanged {
                     active: 1,
                     revision: self.revision,
@@ -644,6 +646,8 @@ pub fn all_calls() -> Vec<Call> {
             base_revision: 0,
             id: 3,
             force: true,
+            preset: Some(ExportPreset::Preview),
+            inherit: false,
         },
         Call::SequenceAudio {
             base_revision: 0,
@@ -656,7 +660,8 @@ pub fn all_calls() -> Vec<Call> {
         Call::SequencePreset {
             base_revision: 0,
             id: 2,
-            preset: ExportPreset::Max,
+            preset: Some(ExportPreset::Max),
+            inherit: false,
         },
         Call::SequenceFit {
             base_revision: 0,

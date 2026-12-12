@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use nle_core::analysis::Word;
 use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
 use nle_core::{
-    Action, AudioSettings, AudioSource, CanvasPreset, CheckReport, Fit, Project, Seconds,
-    VideoSettings,
+    Action, AudioSettings, AudioSource, CanvasPreset, CheckReport, Fit, PresetChoice, Project,
+    Seconds, VideoSettings,
 };
 use serde_json::Value;
 
@@ -493,10 +493,29 @@ impl<R: BufRead, W: Write> Client<R, W> {
         id: u32,
         force: bool,
     ) -> Result<SequenceReply, ClientError> {
+        self.regenerate_sequence_with_preset(base_revision, id, force, None)
+    }
+
+    /// Like [`regenerate_sequence`](Self::regenerate_sequence), with a
+    /// one-time pin (`Pin`) or clear (`Inherit`) of the recorded export tier.
+    pub fn regenerate_sequence_with_preset(
+        &mut self,
+        base_revision: u64,
+        id: u32,
+        force: bool,
+        choice: Option<PresetChoice>,
+    ) -> Result<SequenceReply, ClientError> {
+        let (preset, inherit) = match choice {
+            Some(PresetChoice::Pin(preset)) => (Some(preset), false),
+            Some(PresetChoice::Inherit) => (None, true),
+            None => (None, false),
+        };
         match self.call(Call::SequenceRegenerate {
             base_revision,
             id,
             force,
+            preset,
+            inherit,
         })? {
             Reply::Sequence(reply) => Ok(reply),
             other => Err(ClientError::UnexpectedReply(other.kind())),
@@ -514,7 +533,26 @@ impl<R: BufRead, W: Write> Client<R, W> {
         match self.call(Call::SequencePreset {
             base_revision,
             id,
-            preset,
+            preset: Some(preset),
+            inherit: false,
+        })? {
+            Reply::Sequence(reply) => Ok(reply),
+            other => Err(ClientError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Drop a derived sequence's pinned tier and follow its source
+    /// (`sequence.preset` with `inherit`).
+    pub fn inherit_preset(
+        &mut self,
+        base_revision: u64,
+        id: u32,
+    ) -> Result<SequenceReply, ClientError> {
+        match self.call(Call::SequencePreset {
+            base_revision,
+            id,
+            preset: None,
+            inherit: true,
         })? {
             Reply::Sequence(reply) => Ok(reply),
             other => Err(ClientError::UnexpectedReply(other.kind())),

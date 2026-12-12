@@ -36,6 +36,12 @@ pub use crate::sequence_summary::{SequenceList, SequenceSummary};
 /// `hello.methods` is the fine-grained capability list.
 pub const PROTOCOL_VERSION: u32 = 5;
 
+/// `#[serde(skip_serializing_if)]` for the additive `inherit` flags: an
+/// explicit `false` stays off the wire, so an old golden call is unchanged.
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 wire_catalog! {
     /// A typed request. `base_revision` is the compare-and-swap token: the
     /// handler refuses a mutation if the live document has moved on.
@@ -174,6 +180,14 @@ wire_catalog! {
             /// Discard the target's manual edits and reset its undo stack.
             #[serde(default)]
             force: bool,
+            /// Re-pin this export tier in the regenerated spec; absent keeps
+            /// the recorded choice. Conflicts with `inherit`.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            preset: Option<ExportPreset>,
+            /// Clear the recorded pin and follow the source's tier; false
+            /// keeps the recorded choice. Conflicts with `preset`.
+            #[serde(default, skip_serializing_if = "is_false")]
+            inherit: bool,
         } = "sequence.regenerate";
         /// Set the active sequence's audio-post settings; a model write
         /// guarded by CAS.
@@ -190,8 +204,13 @@ wire_catalog! {
             base_revision: u64,
             /// The sequence whose default tier changes.
             id: u32,
-            /// The new default quality tier.
-            preset: ExportPreset,
+            /// The new default quality tier; absent means `inherit`.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            preset: Option<ExportPreset>,
+            /// Drop an explicit derived tier and follow the source's; conflicts
+            /// with `preset`.
+            #[serde(default, skip_serializing_if = "is_false")]
+            inherit: bool,
         } = "sequence.preset";
         /// Set a sequence's fit mode; a model write guarded by CAS.
         SequenceFit {
