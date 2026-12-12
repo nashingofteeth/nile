@@ -40,3 +40,6 @@ list, read when the compiler or clippy pushes back.
   binary. Check the named target (`cargo test -p nile --test
   behaviour_sequence <name>`) or `-- --list`; a workspace-wide 0-match is not
   proof the test is missing.
+- clap's `--help` as the binary renders it matches `Command::render_help`, not
+  `render_long_help` (long form expands every option). Snapshot the short form
+  when comparing against `nile --help`.
