@@ -462,25 +462,10 @@ fn side(source: &TransitionSource) -> Option<SourceSide> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media::{RawFormat, RawProbe, RawStream};
     use crate::timeline::{Clip, Gap, Track, TrackKind, Transition, TransitionKind};
 
-    fn probe() -> RawProbe {
-        RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..Default::default()
-            }],
-            format: RawFormat {
-                format_name: "mp4".into(),
-                duration: Some("10".into()),
-                ..Default::default()
-            },
-        }
+    fn probe() -> crate::RawProbe {
+        crate::testing::probe_video("10")
     }
 
     fn clip(id: u32, asset: u32, in_: i64, out: i64) -> Segment {

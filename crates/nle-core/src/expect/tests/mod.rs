@@ -35,29 +35,11 @@ fn s(n: i64) -> Seconds {
 }
 
 fn probe(audio: bool) -> RawProbe {
-    let mut streams = vec![RawStream {
-        index: 0,
-        codec_type: Some("video".into()),
-        width: Some(1920),
-        height: Some(1080),
-        r_frame_rate: Some("30/1".into()),
-        ..Default::default()
-    }];
+    let mut probe = crate::testing::Probe::new().size(1920, 1080).duration("60");
     if audio {
-        streams.push(RawStream {
-            index: 1,
-            codec_type: Some("audio".into()),
-            ..Default::default()
-        });
+        probe = probe.audio();
     }
-    RawProbe {
-        streams,
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("60".into()),
-            ..Default::default()
-        },
-    }
+    probe.build()
 }
 
 fn clip(id: u32, asset: u32, out: i64) -> Segment {
