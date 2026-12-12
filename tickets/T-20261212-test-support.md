@@ -23,6 +23,14 @@ goal is fewer copies, **not** fewer distinguishing cases: `AGENTS.md`
 explicitly warns that a one-item fixture where id == index hides id-vs-index
 bugs.
 
+**Measured re-scope.** The shared probe builder is ~300 documented lines and
+the probe copies it replaced were ~300, so the net is a few hundred lines,
+not the original 2,000 estimate: the 1,989 duplicate windows were mostly
+assertion bodies and single-line validation fixtures, not setup. This slice
+therefore lands as fixture centralization with a recorded delta; the
+project-scaffold and expert-test migrations are a later, separately measured
+slice.
+
 ## Acceptance
 
 - [ ] `cargo test --workspace` is green and the `test result:` totals are
@@ -31,11 +39,15 @@ bugs.
 - [ ] The shared builders live behind a non-default `testing` feature in
       `nle-core` (and the equivalents below); the normal dependency graph and
       `Cargo.lock` are unchanged.
-- [ ] Net code lines are down ≥2,000 against the T1 measurement, measured with
-      `scripts/measure-code.sh`.
-- [ ] A grep for the old fixture names (`probe_report`, `clip_pair`,
-      `two_clip_project`, the ad-hoc `Project::new` scaffold) finds only the
-      shared definition, not copies.
+- [ ] The net line delta against the `b194b192` base is recorded in
+      `## Outcome`; the original −2,000 estimate assumed the duplicate
+      windows were fixtures, but most were test bodies. A measured,
+      documented delta replaces it, and no assertion is deleted to force a
+      number.
+- [ ] The migrated crates have no local `probe_report`/`probe_size`/
+      `fake_probe` body left: only the shared `testing` definitions and thin
+      one-line wrappers remain. Expert tests are explicitly out of this slice
+      (they have no `testing` dev-dependency yet).
 - [ ] At least one two-asset/two-clip test per battery still uses the
       distinguishing fixture, not the convenience one.
 
