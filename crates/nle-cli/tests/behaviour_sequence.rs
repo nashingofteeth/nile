@@ -261,7 +261,11 @@ fn sequence_regenerate_refreshes_and_gates_manual_edits() {
     // A root sequence is a typed refusal.
     let out = s.run(&["sequence", "regenerate", "1"]);
     assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
-    assert!(merged(&out).contains("not derived"), "{}", merged(&out));
+    assert!(
+        merged(&out).contains("has no source sequence"),
+        "{}",
+        merged(&out)
+    );
 }
 
 #[test]
@@ -454,7 +458,7 @@ fn sequence_preset_pins_inherits_and_repairs_a_legacy_derived_copy() {
             String::from_utf8_lossy(&root.stdout),
             String::from_utf8_lossy(&root.stderr)
         )
-        .contains("not derived"),
+        .contains("has no source sequence"),
         "root inherit names the cause"
     );
 }

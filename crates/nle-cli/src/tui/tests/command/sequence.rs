@@ -316,7 +316,7 @@ fn sequence_regenerate_gates_manual_edits_and_force_resets_the_stack() {
 
     // A root sequence is a typed refusal, not a panic.
     let root = cmd(&mut app, "sequence regenerate 1");
-    assert!(root.contains("not derived"), "{root}");
+    assert!(root.contains("has no source sequence"), "{root}");
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
@@ -510,7 +510,10 @@ fn sequence_preset_sets_adds_derives_and_lists() {
         "inherit removes the key"
     );
     let root_inherit = cmd(&mut app, "sequence preset 1 --inherit");
-    assert!(root_inherit.contains("not derived"), "{root_inherit}");
+    assert!(
+        root_inherit.contains("has no source sequence"),
+        "{root_inherit}"
+    );
     let conflict = cmd(&mut app, "sequence preset 3 max --inherit");
     assert!(conflict.contains("conflicts"), "{conflict}");
 

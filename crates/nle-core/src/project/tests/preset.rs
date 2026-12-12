@@ -99,15 +99,90 @@ fn a_root_sequence_preset_stays_out_of_the_origin_and_cannot_inherit() {
     let mut p = sample_project();
     assert!(p.set_export_preset(1, ExportPreset::Max).unwrap());
     assert_eq!(p.active_sequence().origin, SequenceOrigin::Root);
-    assert!(matches!(
-        p.inherit_export_preset(1),
-        Err(ProjectError::SequenceNotDerived(1))
-    ));
+    let error = p.inherit_export_preset(1).expect_err("root inherit");
+    assert!(matches!(error, ProjectError::SequenceNotDerived(1)));
+    assert_eq!(
+        error.to_string(),
+        "sequence #1 has no source sequence",
+        "the wording covers regenerate and inherit"
+    );
     assert_eq!(
         p.active_sequence().export_preset,
         ExportPreset::Max,
         "a refused inherit leaves the root tier alone"
     );
+}
+
+#[test]
+fn repairing_a_preset_leaves_the_other_spec_overrides_alone() {
+    let mut p = sample_project();
+    p.fps = Some(Seconds::from_integer(30));
+    let source = p.active_id();
+    p.sequence_mut(source).unwrap().export_preset = ExportPreset::Max;
+    let copy = p
+        .derive_sequence_with_fit(
+            source,
+            "Vertical",
+            Some(Seconds::from_integer(24)),
+            None,
+            Some(ExportPreset::Max),
+            Some(crate::Fit::Cover),
+        )
+        .expect("derive");
+    assert_eq!(
+        p.sequence(copy).unwrap().origin,
+        SequenceOrigin::Derived {
+            from: source,
+            spec: serde_json::json!({
+                "kind": "copy",
+                "fps": "24/1",
+                "preset": "max",
+                "fit": "cover",
+            }),
+        }
+    );
+
+    // `Pin` mutates only the preset key: a regression that rebuilds the spec
+    // would drop the fps/fit overrides and silently re-inherit them.
+    p.regenerate_sequence_with_preset(copy, false, Some(PresetChoice::Pin(ExportPreset::Preview)))
+        .expect("regenerate with a pin");
+    assert_eq!(
+        p.sequence(copy).unwrap().origin,
+        SequenceOrigin::Derived {
+            from: source,
+            spec: serde_json::json!({
+                "kind": "copy",
+                "fps": "24/1",
+                "preset": "preview",
+                "fit": "cover",
+            }),
+        }
+    );
+    assert_eq!(
+        p.sequence(copy).unwrap().fps,
+        Some(Seconds::from_integer(24))
+    );
+    assert_eq!(p.sequence(copy).unwrap().fit, crate::Fit::Cover);
+
+    // `Inherit` removes only the preset key; the explicit fps/fit survive.
+    p.regenerate_sequence_with_preset(copy, false, Some(PresetChoice::Inherit))
+        .expect("regenerate with inherit");
+    assert_eq!(
+        p.sequence(copy).unwrap().origin,
+        SequenceOrigin::Derived {
+            from: source,
+            spec: serde_json::json!({
+                "kind": "copy",
+                "fps": "24/1",
+                "fit": "cover",
+            }),
+        }
+    );
+    assert_eq!(
+        p.sequence(copy).unwrap().fps,
+        Some(Seconds::from_integer(24))
+    );
+    assert_eq!(p.sequence(copy).unwrap().fit, crate::Fit::Cover);
 }
 
 #[test]
