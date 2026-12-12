@@ -180,8 +180,11 @@ fake shell sidecar selected through `NILE_PYTHON`/`NILE_TRANSCRIBE`:
 
 `crates/nle-cli/tests/serve_transcribe.rs` drives the same group/ranges
 request through `nile serve --stdio` with the fake sidecar and pins the
-`transcribe` reply plus the unknown-group/relative-path refusals. The protocol
-wire form is pinned in `nle-protocol/tests/wire_transcribe.rs`.
+`transcribe` reply, the reversed/empty-range `-32602` refusal, and the
+unknown-group/relative-path refusals. It also runs a slow sidecar over the
+socket and proves a second client's `project.show` answers while `transcribe`
+is in flight. The protocol wire form is pinned in
+`nle-protocol/tests/wire_transcribe.rs`.
 
 The Python sidecars are not executed by the Rust tests (no model download);
 `python/ml/README.md` has the manual install/run commands.

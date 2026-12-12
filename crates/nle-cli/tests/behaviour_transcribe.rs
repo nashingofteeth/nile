@@ -479,7 +479,12 @@ fn group_with_a_gap(s: &Sandbox) -> u32 {
         .push(second);
     fs::write(&path, serde_json::to_string_pretty(&project).expect("JSON"))
         .expect("write the project");
-    assert_ne!(2, project["media"][0]["id"].as_u64().unwrap_or(0));
+    assert_eq!(
+        1,
+        project["media"][0]["id"]
+            .as_u64()
+            .expect("the first pooled asset id")
+    );
     2
 }
 

@@ -42,8 +42,8 @@ Tests: `behaviour_transcribe` proves a second group (id ≠ asset) with a
 moved part builds a 7 s WAV whose 3–4 s window is silent, the unknown-group
 refusal, overlap/adjacent range merging (with the same cache key), forwarded
 ranges and malformed/reversed refusals; `serve_transcribe.rs` drives a fake
-sidecar through `nile serve --stdio` (including reversed-range refusal) and
-proves a socket `project.show` answers while a slow transcribe runs;
+sidecar through `nile serve --stdio` (including reversed/empty-range refusal)
+and proves a socket `project.show` answers while a slow transcribe runs;
 `wire_transcribe` pins the golden request/reply; the core parser and
 `validate_transcribe` have unit tests.
 

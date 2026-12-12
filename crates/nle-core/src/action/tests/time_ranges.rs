@@ -27,7 +27,7 @@ fn time_ranges_use_the_action_time_grammar() {
     assert_eq!(adjacent[0].start, Seconds::from_integer(0));
     assert_eq!(adjacent[0].end, Seconds::from_integer(2));
 
-    for bad in ["", "0", "0:", ":1", "2:1", "-1:2", "0:1,", "0:1,bad"] {
+    for bad in ["", "0", "0:", ":1", "2:1", "1:1", "-1:2", "0:1,", "0:1,bad"] {
         assert!(parse_time_ranges(bad).is_err(), "should reject {bad:?}");
     }
     let reversed = [TimeRange {

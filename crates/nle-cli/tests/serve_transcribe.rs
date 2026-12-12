@@ -164,6 +164,27 @@ fn serve_transcribes_a_media_group_and_refuses_bad_inputs() {
         "{refused}"
     );
 
+    // An empty span is the same caller error: `1:1` must not reach the
+    // sidecar and silently become the whole file.
+    let refused = call(
+        &mut serve,
+        6,
+        "transcribe",
+        Some(json!({
+            "asset": 1,
+            "audio_group": group,
+            "ranges": [{"start": "1/1", "end": "1/1"}]
+        })),
+    );
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("1:1"),
+        "{refused}"
+    );
+
     // An unknown group is the caller's error, before any child runs.
     let refused = call(
         &mut serve,

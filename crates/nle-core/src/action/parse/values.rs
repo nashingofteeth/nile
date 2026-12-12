@@ -182,7 +182,8 @@ pub(super) fn zero_based(n: usize, what: &str) -> Result<usize, ParseError> {
 /// this parser; `START..END` is accepted too, so a timecode-like value can name
 /// its ends without competing with the `:` separator. Empty parts, negative
 /// starts, reversed/empty spans and unparsable times are typed refusals. The
-/// result is sorted and merged, so `0:2,1:3` and `0:3` are one wire value.
+/// result is sorted and merged, so `0:2,1:3` and `0:3` produce one sidecar
+/// argument and one cache key.
 pub fn parse_time_ranges(s: &str) -> Result<Vec<TimeRange>, ParseError> {
     let mut ranges = Vec::new();
     for part in s.split(',') {
@@ -231,7 +232,7 @@ pub fn normalize_time_ranges(ranges: &[TimeRange]) -> Result<Vec<TimeRange>, Par
         }
         if range.end <= range.start {
             return Err(ParseError::Invalid(format!(
-                "range {} must have start < end",
+                "range {}: end must be after start",
                 range_label(range)
             )));
         }
