@@ -1,0 +1,74 @@
+kind: ticket
+status: proposed      # proposed | active | blocked | review | done | dropped
+area: sequences
+branch:
+parent:
+blocked-by:
+
+# Pin a derived sequence's export tier across regeneration
+
+## Context
+
+A derived sequence records its origin as `Derived { from, spec }`.
+`sequence derive --preset TIER` writes the tier into `spec.preset`; an
+inherited tier is the **absence** of the key, so regeneration can tell "keep
+the source tier" from "keep this tier" (`project/sequence.rs:259-276`).
+
+Two paths lose a user's choice:
+
+- A copy derived before `spec.preset` existed has no record of an explicit
+  tier. `sequence regenerate` uses
+  `target.export_preset = preset.unwrap_or(source.export_preset)`
+  (`project/sequence.rs:361`), so the copy follows the source's current tier.
+  The choice was never persisted and cannot be inferred — this is the
+  "not recoverable" note in `docs/pitfalls/sequences.md`.
+- Even for a current copy, `sequence preset` changes
+  `Sequence.export_preset` without touching `origin.spec`; the next
+  regeneration overwrites that change.
+
+Rendering itself is correct: `nile export` falls back to the sequence tier
+only when `--preset` is absent (`cmd/export.rs:201-206`). This ticket is
+about the origin record, not the encoder choice.
+
+## Acceptance
+
+- [ ] `nile sequence preset ID TIER` on a `Derived` sequence writes
+      `origin.derived.spec.preset = TIER` (and keeps
+      `Sequence.export_preset` in sync); a `Root` sequence is unchanged.
+- [ ] `nile sequence preset ID --inherit` removes the pin and restores
+      source-tier inheritance; the TUI `:sequence preset` and the wire
+      `sequence.preset` expose the same explicit inherit choice.
+- [ ] `nile sequence regenerate ID --preset TIER` applies the tier and
+      records it in the regenerated spec; `--inherit` clears it. The
+      existing refuse-manual-edits-without-`--force` rule still applies.
+- [ ] Tests: derive with/without `--preset` then change the source tier;
+      a hand-written legacy spec without `preset` is repaired once with
+      `regenerate --preset`; preset pin and inherit round-trip; root
+      sequences are unaffected; the setting write stays non-undoable
+      (revision/`manual_edits` as today).
+- [ ] Wire/TUI parity: `sequence.preset` and `sequence.regenerate` cases
+      in `nile-protocol`/serve tests; the `:cmd` grammar and
+      `COMMAND_HELP` stay in step.
+- [ ] `docs/pitfalls/sequences.md` replaces "not recoverable" with the
+      one-time recovery command and states the ambiguity that remains
+      when an explicit tier happened to equal the source tier.
+
+## Plan
+
+- Keep `origin.spec` as JSON: `preset` is already a known key in
+  `derive_overrides`, so this needs no project/history bump. The wire
+  change is optional-field additive; protocol v5 stays.
+- Centralize the origin edit in `Project::set_export_preset` (or a
+  `set_derived_preset` helper) so CLI, TUI and serve cannot drift; it
+  already returns `changed` for the no-op setting write.
+- Add an optional `preset` to `sequence.regenerate` (and the CLI/TUI
+  spellings). `Some(tier)` writes the pin and uses it; `None` keeps
+  today's inherit behavior; an explicit `inherit` removes the key.
+- Do **not** infer an explicit tier from `copy.export_preset !=
+  source.export_preset`: a source change would silently freeze an
+  inherited tier. Legacy copies get a one-time, user-chosen re-pin.
+- The truly ambiguous case (explicit tier equal to the source at derive
+  time) cannot be recovered; the user re-pins once and the command
+  records it from then on.
+
+## Outcome
