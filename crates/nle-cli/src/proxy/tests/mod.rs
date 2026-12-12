@@ -54,16 +54,7 @@ fn proxy_canvas_caps_the_long_edge_and_keeps_the_aspect() {
 }
 
 fn probe_size(w: u32, h: u32) -> nle_core::RawProbe {
-    nle_core::RawProbe {
-        streams: vec![nle_core::RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(w),
-            height: Some(h),
-            ..Default::default()
-        }],
-        ..Default::default()
-    }
+    nle_core::testing::Probe::new().size(w, h).build()
 }
 
 #[test]

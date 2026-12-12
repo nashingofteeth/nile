@@ -10,3 +10,6 @@ nle-core = { path = "../nle-core" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+nle-core = { path = "../nle-core", features = ["testing"] }
