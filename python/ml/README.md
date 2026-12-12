@@ -16,8 +16,9 @@ sidecars; the decoders are intentionally unchanged:
 - cuts at the quietest 0.1 s point near each chunk target,
 - word timestamps in `transcript.jsonl` plus a human `transcript.srt`,
 - an optional glossary as the initial prompt and an optional language code,
-- optional `--ranges "0:722,722:5556"` camera-covered windows (direct-script
-  only; `nile transcribe` does not pass it yet).
+- optional `--ranges "0:722,722:5556"` camera-covered windows; `nile
+  transcribe --ranges` parses the action catalog's time grammar and forwards
+  the normalized list.
 
 `diarize.py` writes one JSON object per line:
 `{"start":s,"end":e,"speaker":"speaker_0"}`.

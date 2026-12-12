@@ -14,8 +14,9 @@ Long-form decoding is CHUNKED. A single 110-minute call let one bad (music /
 silent slate) window derail the decoder for 16+ minutes; each chunk now stands
 on its own (conditioning off) and cuts are placed in the quietest 0.1s window
 within +/-5s of the target, so a chunk never opens mid-word. ``--ranges`` is a
-direct-script option for callers that know the covered spans; ``nile
-transcribe`` does not pass it yet, so it decodes the whole file.
+comma-separated list of covered spans; ``nile transcribe --ranges`` parses the
+action catalog's time grammar and passes the normalized list, while an absent
+value decodes the whole file.
 
 This is a port of the clipgen reference sidecar. The decoder call and the
 chunking/quiet-cut behaviour are intentionally unchanged.
