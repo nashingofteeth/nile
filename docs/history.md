@@ -4,6 +4,20 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Parallel ticket batch (2026-12-12)
+
+Four claimed tickets landed together. Derived sequences can pin an export tier
+in `origin.derived.spec.preset` and clear it with `--inherit`; regeneration can
+re-pin a legacy copy once. Crop stability moved in-tree as the authored-plan
+`crop-stable` check, while duplicate, pumping and rendered-vs-source probes
+stay with `clipgen audit`. `transcribe` gained `--audio-group` and catalog-time
+`--ranges` plus an additive synchronous `transcribe` serve request (no durable
+job record). The clip expert now reframes any target-aspect mismatch with a
+keyed, half-pixel-safe centred crop; the audit's percent-height check and seat
+limit were corrected at the same time. Integration full gate on `main`: 3446
+passed / 0 failed / 0 ignored (default 2787 + headless 659), release build and
+demo included.
+
 ## Bounded preview warmup (2026-12-09)
 
 The monitor no longer warms an entire active sequence. It renders a 6 s
