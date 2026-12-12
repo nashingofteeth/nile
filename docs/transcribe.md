@@ -32,8 +32,10 @@ nile transcribe --asset <pooled video asset>
   end is itself an `mm:ss` value) through
   `nile_core::action::parse_time_ranges`; nile does not parse floats itself.
   Negative, empty or reversed ranges are refused before the sidecar runs. The
-  normalized list is passed to `transcribe.py --ranges` and joins the cache
-  key, so a different window cannot reuse an old decode.
+  list is sorted and overlapping/adjacent windows are merged (`0:2,1:3` is
+  `0:3`), then passed to `transcribe.py --ranges` and used in the cache key,
+  so equivalent spellings share one decode and a different window cannot
+  reuse an old one.
 - `--model` defaults to `mlx-community/whisper-large-v3-turbo`.
 - `--glossary` becomes whisper's `initial_prompt`; `--language` is passed
   through (`en`, …). Both change the cache key.
@@ -50,10 +52,12 @@ nile transcribe --asset <pooled video asset>
 The additive protocol method `transcribe` carries the same fields
 (`asset`, `audio` or `audio_group`, `ranges` as exact rationals, `model`,
 `glossary`, `language`, `diarize`, `diarization_out`, `force`) and returns
-`{transcript, turns?}`. The server validates the asset/group/audio under the
-handler lock, drops it, and then runs the same `run_transcribe` body the CLI
-uses, so words and turns land in the same stores. Relative `audio` and
-`diarization_out` paths are invalid params: the server's cwd is its own.
+`{transcript, turns?}`. The server validates and normalizes the ranges, then
+the asset/group/audio, under the handler lock; a reversed/empty span is
+invalid params naming that span. It drops the lock and runs the same
+`run_transcribe` body the CLI uses, so words and turns land in the same
+stores and a slow sidecar cannot stall another connection. Relative `audio`
+and `diarization_out` paths are invalid params: the server's cwd is its own.
 The request is additive, so `PROTOCOL_VERSION` stays 5.
 
 ## Flow
@@ -177,7 +181,7 @@ fake shell sidecar selected through `NILE_PYTHON`/`NILE_TRANSCRIBE`:
 `crates/nle-cli/tests/serve_transcribe.rs` drives the same group/ranges
 request through `nile serve --stdio` with the fake sidecar and pins the
 `transcribe` reply plus the unknown-group/relative-path refusals. The protocol
-wire form is pinned in `nle-protocol/tests/wire_call.rs`.
+wire form is pinned in `nle-protocol/tests/wire_transcribe.rs`.
 
 The Python sidecars are not executed by the Rust tests (no model download);
 `python/ml/README.md` has the manual install/run commands.

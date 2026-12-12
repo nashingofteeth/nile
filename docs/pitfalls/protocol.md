@@ -282,8 +282,10 @@ for project writes.
 language?, diarize?, diarization_out?, force?}` runs the same ASR/diarization
 body as `nile transcribe` and returns `{transcript, turns?}`. Exactly one of
 `audio`/`audio_group` is required; `ranges` are exact rational
-`{start,end}` windows; relative `audio`/`diarization_out` paths are invalid
-params because the server's cwd is its own. It writes analysis state only
+`{start,end}` windows, validated and merged before the sidecar (a reversed or
+empty span is invalid params naming that span, never a silent whole-file
+fallback); relative `audio`/`diarization_out` paths are invalid params because
+the server's cwd is its own. It writes analysis state only
 (cache, transcripts, turns), so no project save, revision bump, history entry
 or event. The command resolves the project-side inputs under the handler lock
 and runs ffmpeg/Python outside it, like the analysis jobs. Additive, so

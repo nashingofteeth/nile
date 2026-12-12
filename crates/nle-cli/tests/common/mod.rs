@@ -21,6 +21,7 @@ pub mod behaviour;
 pub mod fixtures;
 pub mod hostile;
 pub mod rpc;
+pub mod wav;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
