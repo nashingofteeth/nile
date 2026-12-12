@@ -31,7 +31,9 @@ working directory (`session_move`), or pass absolute paths.
 Plan one slice, branch it in a worktree, commit reviewable steps, run the
 worktree gate, then a `/review` pass (`nile-review` subagent) before merging.
 Fix findings on the same branch. Independent slices may run as parallel
-subagents, one worktree per agent; merge only with explicit approval.
+subagents, one worktree per agent, but **at most two at a time** on this host;
+a docs/decision-only ticket belongs to the integrator, not a worktree. Merge
+only with explicit approval.
 
 Before branching parallel slices, check whether one changes a serialized
 shape or `PROJECT_VERSION`/`HISTORY_VERSION`. Land that bump and its version
@@ -47,8 +49,9 @@ branches cannot conflict on wording.
 An implementation agent hands back a review packet: head SHA, the gate's
 `test totals` line, decisions and residual risks, and any public API or
 serialized-shape change. A `nile-review` agent reads that packet and runs
-targeted repros; it does not re-run the full gate the implementation already
-ran. The integrator re-reads only the model/serialization diff.
+targeted repros; it does not re-run the full gate or workspace-wide
+clippy/tests the implementation already ran. The integrator re-reads only the
+model/serialization diff.
 
 Never let an interactive git command wait for an editor in an agent shell.
 `git rebase --continue`, `git commit --amend` and `git cherry-pick -e` can
@@ -75,9 +78,11 @@ command timeout.
   binary stamp and the `template.rs` recipe hash.
 - Per-slice loop: `cargo check -p <crate>` per cut, one focused test at the
   branch end, and the full `cargo test -p nile` only for CLI/integration
-  changes. On a loaded box run at most 2–3 concurrent split agents with
-  `CARGO_BUILD_JOBS=4` each; `cargo test -p nile --test fixtures` on a warm
-  shared media key is cheap enough for a focused run.
+  changes. Run at most two concurrent split agents on this host, each with
+  `CARGO_BUILD_JOBS=4` and `nice -n 10`; Cargo's default is one job per core,
+  so four default builds oversubscribe a 16-core box (load 27 observed).
+  `cargo test -p nile --test fixtures` on a warm shared media key is cheap
+  enough for a focused run.
 - `scripts/line-budget.sh` runs in both gates: a new Rust file is capped at
   800 code lines (blank and `//` comments excluded), and the entries in
   `scripts/line-budget.txt` may only shrink. After a split run
@@ -91,15 +96,18 @@ command timeout.
   the release build, install and demo.
 - Before pushing for review (and before a merge) run the full
   `CHECK_SKIP_INSTALL=1 scripts/check.sh` in the worktree; `--quick` is the
-  iteration gate, not a substitute. It adds the release build and `demo.sh`
+  iteration gate, not a substitute. For a batch of independent slices, run
+  the quick gate per branch and **one** full integration gate on the merged
+  tree before pushing `main`; rerun it only when `main` advanced with code or
+  the merge resolved conflicts. It adds the release build and `demo.sh`
   but skips `scripts/install.sh` — that would `cargo install` the worktree
   binary into `~/.cargo/bin` and repoint the global `nile`/`nle`. `demo.sh`
   still uses the worktree's `target/release/nile`. A live `nile serve` or
   standalone `nile edit` in the worktree owns `demo-sandbox` and makes the
   gate's `refuse-live-session` step fail until it exits.
 - The main checkout keeps running the full gate (with install) before a merge.
-- A debug target is ~1–3 GB (more with release); remove the tree after merge to
-  reclaim it.
+- A debug target is several GB (6–13 GB with integration tests); remove the
+  tree after merge to reclaim it.
 
 ## CI waits
 
