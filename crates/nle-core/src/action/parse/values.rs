@@ -4,7 +4,8 @@
 //! the defaults, the 1-based track rule and the "exactly one target" check
 //! live here rather than being repeated per family.
 
-use crate::time::{Seconds, parse_signed_time, secs_f64};
+use crate::expect::TimeRange;
+use crate::time::{Seconds, format_seconds, parse_signed_time, secs_f64};
 
 use super::super::Target;
 use super::{Flags, ParseDefaults, ParseError};
@@ -172,6 +173,55 @@ pub(super) fn zero_based(n: usize, what: &str) -> Result<usize, ParseError> {
     } else {
         Err(ParseError::Invalid(format!("{what} is 1-based, got {n}")))
     }
+}
+
+/// Parse a comma-separated list of `START:END` half-open time ranges using the
+/// same time spelling as every catalog action (`--at`, `--out`, `--to`).
+///
+/// The CLI's `transcribe --ranges` and the `:cmd` grammar share this parser;
+/// `START..END` is accepted too, so a timecode-like value can name its ends
+/// without competing with the `:` separator. Empty parts, negative starts,
+/// duplicate-ish `end <= start` and unparsable times are typed refusals.
+pub fn parse_time_ranges(s: &str) -> Result<Vec<TimeRange>, ParseError> {
+    let mut ranges = Vec::new();
+    for part in s.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            return Err(ParseError::Invalid(format!(
+                "--ranges has an empty range in {s:?}"
+            )));
+        }
+        let (start, end) = part
+            .split_once("..")
+            .or_else(|| part.split_once(':'))
+            .ok_or_else(|| {
+                ParseError::Invalid(format!("--ranges expects START:END, got {part:?}"))
+            })?;
+        let start = parse_signed_time(start).map_err(|e| {
+            ParseError::Invalid(format!("--ranges start {start:?} is not a time ({e})"))
+        })?;
+        let end = parse_signed_time(end).map_err(|e| {
+            ParseError::Invalid(format!("--ranges end {end:?} is not a time ({e})"))
+        })?;
+        if start < Seconds::from_integer(0) {
+            return Err(ParseError::Invalid(format!(
+                "--ranges start must be non-negative, got {}",
+                format_seconds(&start)
+            )));
+        }
+        if end <= start {
+            return Err(ParseError::Invalid(format!(
+                "--ranges needs end > start, got {part:?}"
+            )));
+        }
+        ranges.push(TimeRange { start, end });
+    }
+    if ranges.is_empty() {
+        return Err(ParseError::Invalid(
+            "--ranges needs at least one START:END range".to_string(),
+        ));
+    }
+    Ok(ranges)
 }
 
 /// A speed percentage: `100` = normal, `50` = half, `200` = double. Returns
