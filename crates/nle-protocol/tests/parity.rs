@@ -120,6 +120,7 @@ fn expected_reply_kinds() -> BTreeSet<&'static str> {
         "intents",
         "intent",
         "intent apply",
+        "transcribe",
     ]
     .into_iter()
     .collect()

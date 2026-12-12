@@ -230,6 +230,7 @@
           "analysis.run",
           "analysis.list",
           "analysis.get",
+          "transcribe",
           "job.submit",
           "job.list",
           "job.get",
@@ -1225,6 +1226,21 @@
         "track": null
       },
       "result": "TITLE: fake None"
+    },
+    {
+      "method": "transcribe",
+      "params": {
+        "asset": 1,
+        "audio_group": 2,
+        "diarize": true,
+        "force": false,
+        "glossary": "DMC",
+        "language": "en",
+        "model": "mlx-community/whisper-large-v3-turbo"
+      },
+      "result": {
+        "transcript": "t1-0000000000000000"
+      }
     },
     {
       "method": "undo",
