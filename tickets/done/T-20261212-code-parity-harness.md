@@ -64,76 +64,84 @@ and the script only orchestrates them.
 
 ## Outcome
 
-Landed on `refactor/code-parity-harness` on top of `c9200efc` (code commit
-`dc67c9e1`; this ticket close follows it).
+Landed on `refactor/code-parity-harness` on top of `c9200efc` (initial
+`dc67c9e1`, review fixes in the commits that follow).
 
 **What exists now**
 
-- `crates/nle-cli/src/tests/grammar/help.rs` renders the recursive clap tree
-  with `Command::render_help` (the form the binary's `--help` prints) and
-  snapshots it to `scripts/parity/cli-help.txt` (55 KB, 1,474 lines).
-  `crates/nle-cli/tests/help.rs` runs the real binary for `nile --help` and
-  compares the top-level section, proving the render and the process agree.
-- The same module snapshots `COMMAND_HELP`, `EFFECT_USAGE` and `TRACK_USAGE`
+- `crates/nle-cli/src/tests/grammar/help.rs` enumerates the visible command
+  paths from `Cli::command()` and snapshots them to
+  `scripts/parity/cli-paths.txt` / `cli-paths-headless.txt`.
+- `crates/nle-cli/tests/help.rs` runs the real binary for every path
+  (`nile <path> --help`) and snapshots the output to
+  `scripts/parity/cli-help.txt` / `cli-help-headless.txt` (94 / 93 sections).
+  This pins the long form, the `Usage: nile <path>` line and long-only text
+  (e.g. the export encoder docs), not a guessed short render.
+- The unit module snapshots `COMMAND_HELP`, `EFFECT_USAGE` and `TRACK_USAGE`
   to `scripts/parity/cmd-help.txt`.
-- `crates/nle-protocol/tests/parity.rs` serializes every sample from
-  `all_calls()` through `Reply::encode` into `scripts/parity/wire.json`
-  (42 methods). It asserts the sampled method set equals `Hello::methods`, so
-  a newly added catalog method that `all_calls` forgot fails the test.
-- `scripts/parity.sh [check|capture]` runs the three narrow tests;
-  `UPDATE_PARITY=1` rewrites the tracked files for review.
-- `scripts/measure-code.sh` prints a stable table: per-group files/raw/prod/
-  test lines, `pub` items, `allow(dead_code)`, the `line-budget.sh` verdict and
-  the largest production functions.
+- `crates/nle-protocol/tests/parity.rs` snapshots every `all_calls()` sample
+  through `Reply::encode` into `scripts/parity/wire.json` (42 methods), with
+  set-equality guards for both methods and reply kinds, plus
+  `scripts/parity/actions.json` covering all 30 `sample_actions()` rows.
+- `scripts/parity.sh [check|capture]` runs both feature sets. Capture needs
+  `UPDATE_PARITY=1` **and** `PARITY_CAPTURE=1`; `scripts/check.sh` unsets both,
+  so a stray marker cannot rewrite the goldens during the gate.
+- `scripts/measure-code.sh` prints the stable table (and now actually scans
+  production functions; `main` is the self-check).
 
-**Baseline at `c9200efc`**
+**Baseline at `ceb345d0`**
 
 | Measure | Value |
 |---|---:|
-| crates prod / test lines | 57,570 / 67,184 |
-| crates total (prod+test) | 124,754 |
-| all Rust prod / test lines | 92,553 / 79,929 |
+| crates prod / test lines | 56,656 / 68,403 |
+| crates total (prod+test) | 125,059 |
+| all Rust prod / test lines | 80,698 / 92,089 |
 | `nle-core` `pub` items | 696 |
 | `allow(dead_code)` (all files) | 32 |
 | `cfg_attr(not(feature = "tui"), allow(dead_code))` | 6 |
 | `scripts/line-budget.sh` | ok |
 
-The plan's 123,763 / 494 / 2,019 came from the older `99893a7d` tree; the
-in-flight merges (`external-media-probes`, etc.) moved the counts, so the
-script's output above is the new baseline. `crates total` is the number to
-compare against the plan.
+The earlier 57,570 / 92,553 prod counts treated `tests.rs` / `*_tests.rs`
+modules as production; the classification fix moves 11,855 lines to the test
+column (the totals were already right). The plan's 123,763 / 494 / 2,019 came
+from `99893a7d`; `crates total` above is the baseline to compare against.
+
+**Review pass**
+
+`nile-review` at `ceb345d0` found F01.1–F01.8; all are fixed:
+
+- F01.1/F01.8: the snapshot is now the real binary output for every path, not
+  `render_help` on a cloned subcommand; `docs/rust-notes.md` says so.
+- F01.2: `is_test_path` was tested instead of called; the function table is
+  populated and the script refuses a report that misses `main`.
+- F01.3: `tests.rs` / `*_tests.rs` are classified as tests.
+- F01.4: the reply-kind set is asserted alongside the method set.
+- F01.5: headless snapshots exist and run in the `--no-default-features` gate.
+- F01.6: capture requires both markers; `check.sh` unsets them.
+- F01.7: `actions.json` pins every Action variant's field names and units.
 
 **Deviations**
 
-- The measurement script uses python3 for the brace-aware function scan; it
-  is a reporting tool, not part of `scripts/check.sh`, so the gate does not
-  depend on it. Shellcheck still covers the wrapper.
-- The CLI help snapshot is default-features (TUI) only: the headless binary
-  has a smaller command tree and `flags.rs` already pins its action flags in
-  both builds. The integration `--help` test is gated the same way.
+- The measurement script uses python3 for the brace-aware scan; it is a
+  reporting tool, not part of `scripts/check.sh`.
 - The wire snapshot normalizes wall-clock intent fields (`created`,
-  `updated`, numeric `at`) to zero; the fake handler stamps them at capture
-  time, and the snapshot pins the schema, not the clock.
-- `render_long_help` did not match the binary's `--help`; the short
-  `render_help` does. Recorded in `docs/rust-notes.md`.
-- The wire file lives at `scripts/parity/wire.json` (the plan said
-  `tests/parity/wire.json`) so all three snapshots sit together.
+  `updated`, numeric `at`) to zero; the fake stamps them at capture time.
+- The wire/action files live under `scripts/parity/` (the plan said
+  `tests/parity/wire.json`) so all goldens sit together.
 
 **Verified**
 
-- `scripts/parity.sh check`: 2 + 1 + 1 tests, all pass; re-running it after a
-  capture is byte-identical.
-- Failure mode proven: changing `:split` in `COMMAND_HELP` failed the `:cmd`
-  snapshot test; reverted before continuing.
-- `scripts/check.sh --quick`: 3,428 passed, 0 failed, 0 ignored (includes the
-  headless rerun).
-- Full `CHECK_SKIP_INSTALL=1 scripts/check.sh`: completed through the
-  release build and `demo.sh`'s final "Single demo" line (the same 3,428-test
-  suite as `--quick`; the full run adds the release build and demo only).
+- `scripts/parity.sh check`: 2 + 1 + 1 + 1 + 2 tests, green; capture→check is
+  byte-identical and leaves the tree clean.
+- Failure modes proven: a changed `bench` help line fails with `line 46 in
+  nile`; a lone `UPDATE_PARITY=1` does not rewrite `wire.json`.
+- `scripts/check.sh --quick`: 3,431 passed, 0 failed, 0 ignored.
+- Full `CHECK_SKIP_INSTALL=1 scripts/check.sh`: exit 0; `test totals: 3,431
+  passed, 0 failed, 0 ignored`; headless 654 passed; `demo.sh` reached its
+  final `Single demo` line.
 
 **Not done**
 
-- No help snapshot for the headless command tree (see deviations).
-- No `scripts/check.sh` wiring for `scripts/parity.sh` itself; the snapshots
-  are ordinary tests, so `cargo test` already enforces them.
+- No golden for TUI notices/hints, `RpcError` codes or the wire `Event`
+  catalog (parent contract items 3–4; later follow-ups).
 - T2–T6 remain proposed.
