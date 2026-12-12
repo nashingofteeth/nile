@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active        # proposed | active | blocked | review | done | dropped
 area: annotations
-branch:
+branch: feat/transcribe-ranges               # required for active/review: feat/... or fix/...
 parent:
 blocked-by:
 
