@@ -4,6 +4,20 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Parity harness (2026-12-12)
+
+T1 of `T-20261212-code-reduction-parity` landed as
+`T-20261212-code-parity-harness` (merged `ba928aaa`). It snapshots the real
+`nile <path> --help` output for every visible command in the default and
+headless builds, the TUI `:help`/usage text, the 42-method wire catalog with a
+reply-kind set, and all 30 action JSON rows under `scripts/parity/`;
+`scripts/parity.sh` captures/checks them and `scripts/measure-code.sh` records
+the baseline. A review pass found and fixed eight gaps (long-form help,
+headless coverage, capture-marker leakage, `tests.rs` classification,
+reply/action coverage, and the scanner's function-table bug). Baseline on
+`main`: 56,656 production / 68,403 test lines in `crates/`; full gate 3,431
+passed / 0 failed (headless 654), release build and demo included.
+
 ## Parallel ticket batch (2026-12-12)
 
 Four claimed tickets landed together. Derived sequences can pin an export tier

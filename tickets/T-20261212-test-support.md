@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: tooling
-branch:
+branch: refactor/test-support
 parent: T-20261212-code-reduction-parity
 blocked-by: T-20261212-code-parity-harness
 

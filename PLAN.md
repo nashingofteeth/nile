@@ -19,6 +19,14 @@ The fresh 16-slice audit remediation landed as `T-20261211-audit-remediation-2`
 policy is the fx-form vs timeline sizing priority at 60×18/40×8, which needs
 an AGENTS wording decision.
 
+**Code reduction:** `T-20261212-code-reduction-parity` filed six
+parity-locked slices. T1 (`T-20261212-code-parity-harness`, merged
+`ba928aaa`) froze the recursive CLI help, `:cmd` help and wire catalog, and
+re-measured the baseline (56,656 production / 68,403 test lines in
+`crates/`). T2 (`T-20261212-test-support`) is next; T3
+(`T-20261212-api-surface`) follows. The plan holds the measurements and
+kill criteria; the child tickets hold the acceptance.
+
 **Remaining:** three near-term tickets carry the current work —
 `T-20261210-intent-assemble-cas` (batch `assemble`),
 `T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/`subject`, `--crop-analysis`)
