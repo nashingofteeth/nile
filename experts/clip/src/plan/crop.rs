@@ -10,8 +10,11 @@
 //! The port keeps clipgen's conservative rules: a face narrower than 4% of the
 //! frame is an edge sliver, fewer than three samples is not evidence, and a
 //! wide horizontal spread means several people, where no side hint means
-//! centre. Vertical reframing is not ported yet; the full-height window keeps
-//! native 1080p.
+//! centre. [`CropWindow::for_aspect`] is the one window rule: a target wider
+//! than the source keeps the full height and crops width (the 9:16 portrait
+//! window); a target narrower than the source keeps the full width and crops
+//! height (a vertical source reframed to the sequence's landscape aspect).
+//! Only the pan is horizontal; a height window is still placed by `y`.
 
 use std::collections::BTreeMap;
 
@@ -51,10 +54,12 @@ pub struct CropWindow {
 }
 
 impl CropWindow {
-    /// The centre window for a source of `width`×`height`.
-    pub fn portrait_9x16(width: u32, height: u32) -> Self {
+    /// The centre window for a source of `width`×`height` whose picture has
+    /// the target aspect. Cropping one axis keeps the other at full size, so
+    /// a wide source keeps its native height and a vertical source keeps its
+    /// native width (the vertical reframe).
+    pub fn for_aspect(width: u32, height: u32, target: f64) -> Self {
         let source = width as f64 / height as f64;
-        let target = 9.0 / 16.0;
         if source > target {
             let kept = target / source * 100.0;
             Self {
@@ -72,6 +77,16 @@ impl CropWindow {
                 h: kept,
             }
         }
+    }
+
+    /// The centre 9:16 window for a source of `width`×`height`.
+    pub fn portrait_9x16(width: u32, height: u32) -> Self {
+        Self::for_aspect(width, height, 9.0 / 16.0)
+    }
+
+    /// The window already is the whole picture, so a crop would be a no-op.
+    pub fn is_full(&self) -> bool {
+        self.x == 0.0 && self.y == 0.0 && self.w == 100.0 && self.h == 100.0
     }
 }
 
@@ -383,6 +398,25 @@ mod tests {
         assert!((wide.x - 34.179_687_5).abs() < 0.001);
         let tall = CropWindow::portrait_9x16(1080, 1920);
         assert!((tall.h - 100.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn a_vertical_source_keeps_its_width_and_crops_height() {
+        let landscape = 16.0 / 9.0;
+        let vertical = CropWindow::for_aspect(1080, 1920, landscape);
+        assert!((vertical.w - 100.0).abs() < f64::EPSILON, "{vertical:?}");
+        assert!((vertical.h - 31.640_625).abs() < 0.001, "{vertical:?}");
+        assert!((vertical.y - 34.179_687_5).abs() < 0.001, "{vertical:?}");
+        assert!(!vertical.is_full());
+
+        // A source already at the target aspect is the whole picture.
+        let same = CropWindow::for_aspect(1920, 1080, landscape);
+        assert!(same.is_full(), "{same:?}");
+
+        // A wide source into a portrait target keeps its height.
+        let portrait = CropWindow::for_aspect(1920, 1080, 9.0 / 16.0);
+        assert_eq!(portrait, CropWindow::portrait_9x16(1920, 1080));
+        assert!((portrait.h - 100.0).abs() < f64::EPSILON, "{portrait:?}");
     }
 
     #[test]
