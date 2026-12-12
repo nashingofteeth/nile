@@ -1,5 +1,5 @@
 kind: ticket
-status: active        # proposed | active | blocked | review | done | dropped
+status: done            # proposed | active | blocked | review | done | dropped
 area: sequences
 branch: fix/derive-preset-pin               # required for active/review: feat/... or fix/...
 parent:
@@ -72,3 +72,33 @@ about the origin record, not the encoder choice.
   records it from then on.
 
 ## Outcome
+
+Landed on `fix/derive-preset-pin`:
+
+- `9d0c41c4` core: `Project::set_export_preset` pins `spec.preset` on a
+  `Derived` sequence, `inherit_export_preset` clears it and follows the
+  source, and `regenerate_sequence_with_preset` applies a one-time
+  `PresetChoice`. `Document` keeps revision/`manual_edits` and no undo entry;
+  a same-tier pin writes the key without reporting a change.
+- `3f49a8e2` protocol: `sequence.preset` and `sequence.regenerate` carry an
+  optional `preset` plus `inherit` (both omitted when unset); the typed client
+  maps them to `PresetChoice`. Protocol stays v5.
+- `9134aa9e` front-ends: CLI/TUI `preset --inherit`, `regenerate
+  --preset|--inherit`, and the same conflict/refusal in serve; the shared
+  `:cmd` tokenizer knows `inherit` is a bare bool.
+- This commit: `docs/pitfalls/sequences.md` replaces the "no record" note with
+  the one-time `regenerate --preset` recovery and the remaining ambiguity;
+  ticket moved to `tickets/done/`.
+
+Deviations: `sequence.preset`'s wire `preset` became `Option` (absence is now
+legal only with `inherit`) so the inherit call does not carry a dummy tier;
+`inherit` was added to `BOOL_FLAGS` so `:sequence ... --inherit` tokenizes like
+clap. Root sequences still refuse `--inherit` (`SequenceNotDerived`), and no
+tier is inferred from divergence.
+
+Residual risk: a legacy copy whose explicit tier happened to equal the
+source's at derive time cannot be distinguished from an inherited one until
+the user re-pins it once; nothing in the model can recover that choice. The
+live tier and the spec can only be checked through `project.show`, so a client
+that caches `SequenceSummary.preset` sees the same immediate value after
+`--inherit` (the summary does not expose the pin itself).
