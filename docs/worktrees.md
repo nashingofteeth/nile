@@ -31,7 +31,7 @@ working directory (`session_move`), or pass absolute paths.
 Plan one slice, branch it in a worktree, commit reviewable steps, run the
 worktree gate, then a `/review` pass (`nile-review` subagent) before merging.
 Fix findings on the same branch. Independent slices may run as parallel
-subagents, one worktree per agent, but **at most two at a time** on this host;
+subagents, one worktree per agent, within the machine-relative cap below;
 a docs/decision-only ticket belongs to the integrator, not a worktree. Merge
 only with explicit approval.
 
@@ -78,11 +78,14 @@ command timeout.
   binary stamp and the `template.rs` recipe hash.
 - Per-slice loop: `cargo check -p <crate>` per cut, one focused test at the
   branch end, and the full `cargo test -p nile` only for CLI/integration
-  changes. Run at most two concurrent split agents on this host, each with
-  `CARGO_BUILD_JOBS=4` and `nice -n 10`; Cargo's default is one job per core,
-  so four default builds oversubscribe a 16-core box (load 27 observed).
-  `cargo test -p nile --test fixtures` on a warm shared media key is cheap
-  enough for a focused run.
+  changes. Concurrency is **machine-relative**: leave half the cores for the
+  user and other builds, so `usable = nproc/2`, run at most `usable/4` agents
+  (cap 4), and give each `CARGO_BUILD_JOBS=usable/agents` and
+  `RUST_TEST_THREADS` the same, with `nice -n 10`. On this 16-core host that
+  is 2 agents × 4 jobs; on 8 cores 1 × 4. Before dispatching, check `uptime`
+  (wait when load ≥ `nproc`), allow ~4 GB RAM per agent, and remember a debug
+  target is 6–13 GB. `cargo test -p nile --test fixtures` on a warm shared
+  media key is cheap enough for a focused run.
 - `scripts/line-budget.sh` runs in both gates: a new Rust file is capped at
   800 code lines (blank and `//` comments excluded), and the entries in
   `scripts/line-budget.txt` may only shrink. After a split run
