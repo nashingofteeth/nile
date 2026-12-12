@@ -24,7 +24,7 @@ mod trim;
 /// [Clip #1 [0..2) src 1..3] [Gap 1 @2..3] [Clip #2 [3..5) src 0..2]
 fn fixture() -> Project {
     let mut p = TestProject::new();
-    let a = p.asset_secs("/media/red.mp4", "10");
+    let a = p.add_media_secs("/media/red.mp4", "10");
     p.project_mut().timeline.video_track_mut().unwrap().segments = vec![
         crate::testing::clip(1, a, 1, 3),
         crate::testing::gap(1),

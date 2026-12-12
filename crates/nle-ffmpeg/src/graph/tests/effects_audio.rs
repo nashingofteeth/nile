@@ -7,8 +7,8 @@ use nle_core::testing::TestProject;
 /// black video sources plus the same audio mix.
 #[test]
 fn audio_only_skips_the_keyed_video_chain() {
-    let mut p = TestProject::new().fps("30").video(320, 180);
-    let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", true));
+    let mut p = TestProject::new().with_fps("30").with_canvas(320, 180);
+    let asset = p.add_media("/media/cam.mp4", probe_report("4", 320, 180, "30/1", true));
     let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
     clip.effects = vec![Effect::Crop {
         x: 0.0,

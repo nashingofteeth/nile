@@ -403,6 +403,9 @@ fn probe(video: bool, audio: bool, duration: &str) -> RawProbe {
         .size(640, 360)
         .rate("2/1")
         .duration(duration);
+    if !video && !audio {
+        return probe.bare().build();
+    }
     if !video {
         probe = probe.audio_only().audio_codec("pcm_s16le").stereo_layout();
     } else if audio {
@@ -528,4 +531,9 @@ pub fn file_start_mic_fixture() -> Fixture {
         nile_json: b"{}\n".to_vec(),
         state_json: b"{}\n".to_vec(),
     }
+}
+
+#[test]
+fn a_probe_with_neither_stream_has_no_streams() {
+    assert!(probe(false, false, "1").streams.is_empty());
 }

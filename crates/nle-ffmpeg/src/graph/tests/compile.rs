@@ -91,8 +91,8 @@ fn the_classic_single_track_graph_is_pinned() {
 
 #[test]
 fn speed_clip_retimes_the_graph() {
-    let mut p = TestProject::new().fps("24").video(1920, 1080);
-    let a = p.asset("a.mp4", probe_report("10", 1920, 1080, "30000/1001", true));
+    let mut p = TestProject::new().with_fps("24").with_canvas(1920, 1080);
+    let a = p.add_media("a.mp4", probe_report("10", 1920, 1080, "30000/1001", true));
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
         id: 1,
         asset: a,
@@ -115,8 +115,8 @@ fn speed_clip_retimes_the_graph() {
 
 #[test]
 fn extreme_slowdown_chains_atempo() {
-    let mut p = TestProject::new().fps("24").video(1920, 1080);
-    let a = p.asset("a.mp4", probe_report("10", 1920, 1080, "60000/1001", true));
+    let mut p = TestProject::new().with_fps("24").with_canvas(1920, 1080);
+    let a = p.add_media("a.mp4", probe_report("10", 1920, 1080, "60000/1001", true));
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
         id: 1,
         asset: a,
@@ -463,8 +463,8 @@ fn a_tracks_only_transition_does_not_read_camera_audio() {
 #[test]
 fn an_upper_black_transition_reveals_a_lower_segment() {
     let build = |lower_picture: bool, kind: TransitionKind| {
-        let mut p = TestProject::new().fps("30").video(320, 180);
-        let asset = p.asset("/media/cam.mp4", probe_report("4", 320, 180, "30/1", true));
+        let mut p = TestProject::new().with_fps("30").with_canvas(320, 180);
+        let asset = p.add_media("/media/cam.mp4", probe_report("4", 320, 180, "30/1", true));
         p.timeline.video_track_mut().unwrap().segments = vec![if lower_picture {
             Segment::Clip(Clip::new(
                 1,
