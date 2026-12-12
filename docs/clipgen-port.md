@@ -72,16 +72,15 @@ Port status:
   `python/ml/visual_cv.py` and writes planner rows plus an optional
   `nile sheet` contact sheet.
 - Remaining: a local Ollama transport; batch `assemble` is blocked by the
-  intent base-revision CAS (deliver, re-propose and re-approve); vertical
-  reframing is not ported; the `verify`/`audit` media probes are split —
-  crop stability is nile's `crop-stable` plan check, the rest stay external
+  intent base-revision CAS (deliver, re-propose and re-approve); the
+  `verify`/`audit` media probes are split — crop stability is nile's
+  `crop-stable` plan check, the rest stay external
   (`docs/pitfalls/analysis.md`); a mic plan sets the derived sequence to
   `audio_source=tracks` (mix/tracks is a per-sequence setting); transcribe now
   takes `--audio-group`/`--ranges` and has a `transcribe` serve request;
   `clipgen cv` still needs richer luma/vivid rows and `--crop-analysis`;
-  real-media parity
-  harnesses are opt-in; course `init`/`transcribe` are workspace inputs and
-  `--no-steps` is structural (`steps-run`).
+  real-media parity harnesses are opt-in; course `init`/`transcribe` are
+  workspace inputs and `--no-steps` is structural (`steps-run`).
 
 Baseline: `main` at `a7a0848` (Berry run, CV recipe and cut-crossing audio) — project
 **25** / history **28**, protocol **5**, render report **2**, analysis sidecar

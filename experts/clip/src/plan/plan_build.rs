@@ -59,7 +59,9 @@ pub fn build_plan_with_angles(
 }
 
 /// Build a plan for one aspect with optional camera spans and a keyed first
-/// angle; only the portrait plan adds crop effects.
+/// angle. The portrait plan adds the 9:16 crop; the landscape plan adds a
+/// target-aspect crop only when the source's picture differs from the source
+/// sequence's aspect (the vertical reframe).
 pub fn build_plan_with_angles_aspect(
     project: &Project,
     candidate: Candidate,
@@ -110,6 +112,18 @@ pub fn build_plan_with_span_keys_aspect(
     };
     let source =
         source_sequence.and_then(|id| project.sequences.iter().find(|sequence| sequence.id == id));
+    // The landscape plan keeps the source sequence's output aspect, so a
+    // vertical camera in a landscape show needs a height window. `None` when
+    // the sequence has no size yet: the create path uses the asset's own
+    // aspect, which needs no reframe.
+    let landscape_target = if aspect == Aspect::Landscape {
+        source
+            .and_then(|sequence| sequence.video.as_ref())
+            .filter(|video| video.height > 0)
+            .map(|video| f64::from(video.width) / f64::from(video.height))
+    } else {
+        None
+    };
     let mut actions = Vec::new();
     let (track, existing, base_end) = match source.and_then(|sequence| {
         sequence
@@ -245,6 +259,15 @@ pub fn build_plan_with_span_keys_aspect(
                 track,
                 clip: id,
                 effect: crop,
+                index: None,
+            });
+        } else if let Some(target) = landscape_target
+            && let Some(effect) = crate::crop_plan::reframe_effect(span_w, span_h, target)
+        {
+            actions.push(Action::AddEffect {
+                track,
+                clip: id,
+                effect,
                 index: None,
             });
         }

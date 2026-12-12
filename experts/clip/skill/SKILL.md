@@ -142,5 +142,4 @@ report plus `reports/intent-<id>-16x9.json`.
 ## Next slices
 
 A local Ollama transport beside `opencode`, real-media parity as an explicit
-gate, and vertical reframing (the crop is still full-height). Approval stays
-outside the expert.
+gate, and richer CV rows. Approval stays outside the expert.

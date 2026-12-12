@@ -78,6 +78,24 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   (`KeyedCropTransition`); the renderer repeats the refusal as a backstop.
   A static `effect crop` edit over keys is refused
   (`CropKeysWouldBeLost`) — add a key, or clear the effect first.
+- **Both axes are window axes; neither is fixed at full height.** A crop
+  window keeps one axis at 100% to match a wider or narrower target: a 16:9
+  source reaches 9:16 with `h=100`, `w=31.64`; a 4:3 source reaches 16:9
+  with `w=100`, `h=75`; and a vertical source reaches a landscape sequence
+  with `w=100`, `h = source_aspect / target_aspect` (31.64 for 9:16 into
+  16:9; the key action snaps it to a rung, so a hand-authored 9:16 key is
+  33). A **keyed**
+  window is the output picture and the pass graph scales/pads it with the
+  sequence fit, so a height window fills the frame; a **static** crop keeps
+  the picture where it is and a following scale only fills a centred band,
+  so the keyed window (the clip expert's landscape plan) is the reframe path.
+  The expert's audit calls a crop that keeps neither axis full "scaled"; a
+  target-aspect window is not one.
+- **Do not stack a filling scale onto a keyed window.** A height window needs
+  no scale to reach the output aspect, and a keyed crop cannot be mixed with
+  another effect: `KeyedCropEffects` refuses the render,
+  `subject-in-frame`/`work-in-frame` answer unverifiable, and the composite
+  must never be sampled.
 - **Height snapping respects `y`.** A key chooses the nearest rung that fits
   below `y`; no fitting rung is `CropKeyHeight`, not a corrupt timeline.
 - **Passes are frame-aligned and concatenated**. Each pass crops its moving

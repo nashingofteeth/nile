@@ -41,7 +41,9 @@ pub const PLAN_SCHEMA: &str = "clip.plan/8";
 /// Which deliverable a plan renders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Aspect {
-    /// The source sequence's aspect, uncropped.
+    /// The source sequence's aspect. A span whose picture differs (4:3 into
+    /// 16:9, or a vertical camera in a landscape show) is reframed with a
+    /// keyed target-aspect crop.
     #[serde(rename = "16x9")]
     Landscape,
     /// The 9:16 deliverable, keyed or centre-cropped.

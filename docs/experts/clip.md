@@ -59,7 +59,10 @@ picker only when no selection exists or `--no-selection` is passed.
   multi-person spread keeps the centre unless a confident speaker side is
   known (below). Keys use smoothstep, stay in frame and are aligned to the
   sequence frame grid; the plan records the product hash and key count in
-  `crop`. Vertical reframing is not ported yet.
+  `crop`. The landscape alternate reframes any span whose picture differs from
+  the sequence aspect — a 4:3 source into 16:9 is a 75% height window, and a
+  vertical camera into a landscape show is the 31.64% case — with a keyed
+  target-aspect window instead of stretching it.
 - With `--turns FILE` (diarized `start`/`end`/`speaker` rows) and `--frames`
   (faces carrying `mar`; `python/ml/visual_cv.py` emits it when the
   68-landmark model is present, and its `nile frames` manifest supplies each

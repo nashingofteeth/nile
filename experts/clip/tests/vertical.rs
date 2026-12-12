@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::process::Command;
 use std::time::Duration;
 
 use clip_expert::{
@@ -553,4 +554,144 @@ fn one_intent_proposes_and_delivers_both_aspects() {
         .expect("the landscape sequence");
     assert_eq!(landscape.video, source_video);
     assert_eq!(landscape.fit, Fit::Stretch);
+}
+
+/// The landscape plan must turn a vertical camera into a keyed height window,
+/// and that effect must survive the real catalog apply path. Hand-authoring
+/// the crop in an engine test would pass even if this planner regressed.
+#[test]
+fn a_vertical_source_applies_a_keyed_crop() {
+    use clip_expert::{Aspect, Candidate, CandidateSource, build_plan_aspect};
+    use nle_core::{Action, Document, Project};
+
+    let dir = tempfile::tempdir().expect("a temp project");
+    let root = dir.path();
+    let generated = Command::new("ffmpeg")
+        .current_dir(root)
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=180x320:r=30:d=2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "vertical.mp4",
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        generated.status.success(),
+        "vertical fixture: {}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    for args in [
+        &["init", "--force"][..],
+        &[
+            "sequence", "add", "Wide", "--width", "320", "--height", "180",
+        ][..],
+        &["sequence", "use", "2"][..],
+        &["track", "add", "video"][..],
+        &["add", "vertical.mp4", "--in", "0", "--out", "2"][..],
+    ] {
+        let out = Command::new(common::nile_bin())
+            .current_dir(root)
+            .arg("--project")
+            .arg("nile.json")
+            .args(args)
+            .output()
+            .expect("spawn nile");
+        assert!(
+            out.status.success(),
+            "nile {args:?}:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let project = Project::load(&root.join("nile.json")).expect("the project");
+    let asset = project
+        .media
+        .iter()
+        .find(|asset| {
+            asset
+                .path
+                .file_name()
+                .is_some_and(|name| name == "vertical.mp4")
+        })
+        .expect("the vertical asset");
+    let candidate = Candidate {
+        source: CandidateSource::Deterministic,
+        asset: asset.id,
+        asset_name: "vertical.mp4".into(),
+        start: Seconds::from_integer(0),
+        end: Seconds::from_integer(2),
+        moments: Vec::new(),
+        words: Vec::new(),
+        score: 1,
+        rationale: "fixture".into(),
+    };
+    let plan = build_plan_aspect(&project, candidate, Aspect::Landscape).expect("landscape plan");
+    let planned = plan
+        .actions
+        .iter()
+        .find_map(|action| match action {
+            Action::AddEffect {
+                effect: Effect::Crop {
+                    x, y, w, h, keys, ..
+                },
+                ..
+            } => Some((*x, *y, *w, *h, keys.len())),
+            _ => None,
+        })
+        .expect("the landscape plan adds a crop");
+    assert!((planned.2 - 100.0).abs() < f64::EPSILON, "{planned:?}");
+    assert!((planned.3 - 31.640_625).abs() < 0.01, "{planned:?}");
+    assert!(
+        planned.1 > 0.0 && planned.4 == 1,
+        "one head key: {planned:?}"
+    );
+
+    let mut document = Document::new(project);
+    let mut register = None;
+    for action in &plan.actions {
+        document
+            .edit(action, 0.0, &mut register)
+            .expect("apply the planned action");
+    }
+    let sequence = document
+        .project()
+        .sequence(plan.target_sequence)
+        .expect("the source sequence");
+    let clips: Vec<_> = sequence
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.segments)
+        .filter_map(|segment| match segment {
+            Segment::Clip(clip) => Some(clip),
+            _ => None,
+        })
+        .collect();
+    let keyed: Vec<_> = clips
+        .iter()
+        .filter(|clip| clip.effects.iter().any(Effect::is_keyed_crop))
+        .collect();
+    assert_eq!(keyed.len(), 1, "exactly one keyed crop: {clips:?}");
+    assert_eq!(keyed[0].effects.len(), 1, "the crop is alone: {clips:?}");
+    let Effect::Crop { w, h, keys, .. } = &keyed[0].effects[0] else {
+        panic!("expected a crop");
+    };
+    assert!((w - 100.0).abs() < f64::EPSILON);
+    assert!((h - 31.640_625).abs() < 0.01);
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].at, Seconds::from_integer(0));
 }
