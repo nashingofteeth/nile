@@ -19,13 +19,13 @@ The fresh 16-slice audit remediation landed as `T-20261211-audit-remediation-2`
 policy is the fx-form vs timeline sizing priority at 60×18/40×8, which needs
 an AGENTS wording decision.
 
-**Remaining:** six near-term tickets carry the current work —
+**Remaining:** three near-term tickets carry the current work —
 `T-20261210-intent-assemble-cas` (batch `assemble`),
-`T-20261210-vertical-reframe` (the crop stays full-height),
-`T-20261210-external-media-probes` (`verify`/`audit` probes),
-`T-20261210-transcribe-ranges` (`--audio-group`, `--ranges`, serve/job),
 `T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/`subject`, `--crop-analysis`)
-and `T-20261210-dual-apply-undo`. The rest of the backlog from the 2026-12-09
+and `T-20261210-dual-apply-undo`. The 2026-12-12 parallel batch landed
+`T-20261212-derive-preset-pin`, `T-20261210-external-media-probes`,
+`T-20261210-transcribe-ranges` and `T-20261210-vertical-reframe`; their
+Outcomes are in `tickets/done/`. The rest of the backlog from the 2026-12-09
 project note is in `tickets/` too (`scripts/tickets.sh list`). Course
 `init`/`transcribe` are inputs and `--no-steps` is structural (the step pass is
 `steps-run`). The tickets hold the detail; this file only links them.
