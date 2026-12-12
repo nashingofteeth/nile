@@ -1,5 +1,5 @@
 kind: ticket
-status: active        # proposed | active | blocked | review | done | dropped
+status: done            # proposed | active | blocked | review | done | dropped
 area: sequences
 branch: fix/derive-preset-pin               # required for active/review: feat/... or fix/...
 parent:
@@ -32,24 +32,24 @@ about the origin record, not the encoder choice.
 
 ## Acceptance
 
-- [ ] `nile sequence preset ID TIER` on a `Derived` sequence writes
+- [x] `nile sequence preset ID TIER` on a `Derived` sequence writes
       `origin.derived.spec.preset = TIER` (and keeps
       `Sequence.export_preset` in sync); a `Root` sequence is unchanged.
-- [ ] `nile sequence preset ID --inherit` removes the pin and restores
+- [x] `nile sequence preset ID --inherit` removes the pin and restores
       source-tier inheritance; the TUI `:sequence preset` and the wire
       `sequence.preset` expose the same explicit inherit choice.
-- [ ] `nile sequence regenerate ID --preset TIER` applies the tier and
+- [x] `nile sequence regenerate ID --preset TIER` applies the tier and
       records it in the regenerated spec; `--inherit` clears it. The
       existing refuse-manual-edits-without-`--force` rule still applies.
-- [ ] Tests: derive with/without `--preset` then change the source tier;
+- [x] Tests: derive with/without `--preset` then change the source tier;
       a hand-written legacy spec without `preset` is repaired once with
       `regenerate --preset`; preset pin and inherit round-trip; root
       sequences are unaffected; the setting write stays non-undoable
       (revision/`manual_edits` as today).
-- [ ] Wire/TUI parity: `sequence.preset` and `sequence.regenerate` cases
+- [x] Wire/TUI parity: `sequence.preset` and `sequence.regenerate` cases
       in `nile-protocol`/serve tests; the `:cmd` grammar and
       `COMMAND_HELP` stay in step.
-- [ ] `docs/pitfalls/sequences.md` replaces "not recoverable" with the
+- [x] `docs/pitfalls/sequences.md` replaces "not recoverable" with the
       one-time recovery command and states the ambiguity that remains
       when an explicit tier happened to equal the source tier.
 
@@ -72,3 +72,38 @@ about the origin record, not the encoder choice.
   records it from then on.
 
 ## Outcome
+
+Landed on `fix/derive-preset-pin`:
+
+- `9d0c41c4` core: `Project::set_export_preset` pins `spec.preset` on a
+  `Derived` sequence, `inherit_export_preset` clears it and follows the
+  source, and `regenerate_sequence_with_preset` applies a one-time
+  `PresetChoice`. `Document` keeps revision/`manual_edits` and no undo entry;
+  a same-tier pin writes the key without reporting a change.
+- `3f49a8e2` protocol: `sequence.preset` and `sequence.regenerate` carry an
+  optional `preset` plus `inherit` (both omitted when unset); the typed client
+  maps them to `PresetChoice`. Protocol stays v5.
+- `9134aa9e` front-ends: CLI/TUI `preset --inherit`, `regenerate
+  --preset|--inherit`, and the same conflict/refusal in serve; the shared
+  `:cmd` tokenizer knows `inherit` is a bare bool.
+- This commit: `docs/pitfalls/sequences.md` replaces the "no record" note with
+  the one-time `regenerate --preset` recovery and the remaining ambiguity;
+  `README.md` mirrors the `--inherit`/`--preset` spellings; ticket moved to
+  `tickets/done/`.
+- Review follow-up: neutral "has no source sequence" wording (pinned by the
+  tests), a case proving Pin/Inherit mutate only `spec.preset` and keep the
+  fps/fit overrides, and `docs/pitfalls/protocol.md` now documents the landed
+  optional `preset` + `inherit` shapes.
+
+Deviations: `sequence.preset`'s wire `preset` became `Option` (absence is now
+legal only with `inherit`) so the inherit call does not carry a dummy tier;
+`inherit` was added to `BOOL_FLAGS` so `:sequence ... --inherit` tokenizes like
+clap. Root sequences still refuse `--inherit` (`SequenceNotDerived`), and no
+tier is inferred from divergence.
+
+Residual risk: a legacy copy whose explicit tier happened to equal the
+source's at derive time cannot be distinguished from an inherited one until
+the user re-pins it once; nothing in the model can recover that choice. The
+live tier and the spec can only be checked through `project.show`, so a client
+that caches `SequenceSummary.preset` sees the same immediate value after
+`--inherit` (the summary does not expose the pin itself).

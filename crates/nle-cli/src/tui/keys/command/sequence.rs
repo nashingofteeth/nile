@@ -1,6 +1,5 @@
 //! `:sequence` — list, switch, add, derive, regenerate, audio and
 //! export-preset settings.
-
 use nle_core::action;
 
 use crate::cmd::export::QualityPreset;
@@ -13,8 +12,9 @@ use super::super::pool::leave_pool_command;
 
 /// `:sequence [ls|N|use N|add NAME [--width W --height H|--canvas P] [--fps RATE]
 /// [--preset T]|derive --from N --name NAME [--size WxH|--canvas P] [--fps RATE]
-/// [--preset T]|regenerate ID [--force]|preset ID TIER]` — list, switch, add,
-/// snapshot-copy, refresh from a changed source or configure sequences.
+/// [--preset T]|regenerate ID [--force] [--preset T|--inherit]|preset ID
+/// [TIER|--inherit]]` — list, switch, add, snapshot-copy, refresh from a
+/// changed source or configure sequences.
 /// Switching is session state: it saves the project (active + playhead),
 /// switches undo, and reloads the monitor.
 pub(crate) fn sequence_command(
@@ -22,7 +22,7 @@ pub(crate) fn sequence_command(
     player: &dyn Mpv,
     f: &mut action::Flags,
 ) -> Option<String> {
-    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]|derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]|regenerate ID [--force]|fit ID FIT|audio-source ID mix|tracks|preset ID TIER|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
+    const USAGE: &str = "usage: :sequence [ls|N|use N|add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset T]|derive --from N --name NAME [--size WxH|--canvas P] [--fit F] [--fps RATE] [--preset T]|regenerate ID [--force] [--preset T|--inherit]|fit ID FIT|audio-source ID mix|tracks|preset ID [TIER|--inherit]|audio [--normalize [BOOL] --fade-in S --fade-out S]]";
     const AUDIO_USAGE: &str =
         "usage: :sequence audio [--normalize [BOOL]] [--fade-in S] [--fade-out S]";
     let parse_preset = |f: &mut action::Flags| -> Result<Option<nle_core::ExportPreset>, String> {
@@ -142,16 +142,31 @@ pub(crate) fn sequence_command(
                 Ok(id) => id,
                 Err(_) => return Some(format!("sequence id expects a number, got {id:?}")),
             };
-            let Some(tier) = f.positional() else {
+            let inherit = f.take_bool("inherit");
+            let tier = f.positional();
+            if inherit && tier.is_some() {
+                return Some("--inherit conflicts with an explicit tier".to_string());
+            }
+            let preset = match tier {
+                Some(tier) => match QualityPreset::parse(&tier) {
+                    Some(preset) => Some(preset),
+                    None => {
+                        return Some(format!("preset expects preview|balanced|max, got {tier:?}"));
+                    }
+                },
+                None => None,
+            };
+            if !inherit && preset.is_none() {
                 return Some(USAGE.to_string());
-            };
-            let Some(preset) = QualityPreset::parse(&tier) else {
-                return Some(format!("preset expects preview|balanced|max, got {tier:?}"));
-            };
+            }
             if let Err(e) = f.finish(USAGE) {
                 return Some(e.to_string());
             }
-            match app.project.set_export_preset(id, preset.into()) {
+            let desc = match preset {
+                Some(preset) => app.project.set_export_preset(id, preset.into()),
+                None => app.project.inherit_export_preset(id),
+            };
+            match desc {
                 Ok(desc) => {
                     // Like `:sequence add`, nothing is written here: the
                     // standard refresh checks for a foreign write first and
@@ -386,10 +401,26 @@ pub(crate) fn sequence_command(
                 Err(_) => return Some(format!("sequence id expects a number, got {id:?}")),
             };
             let force = f.take_bool("force");
+            let inherit = f.take_bool("inherit");
+            let preset = match parse_preset(f) {
+                Ok(preset) => preset,
+                Err(e) => return Some(e),
+            };
+            if inherit && preset.is_some() {
+                return Some("--inherit conflicts with --preset".to_string());
+            }
+            let choice = match preset {
+                Some(preset) => Some(nle_core::PresetChoice::Pin(preset)),
+                None if inherit => Some(nle_core::PresetChoice::Inherit),
+                None => None,
+            };
             if let Err(e) = f.finish(USAGE) {
                 return Some(e.to_string());
             }
-            match app.project.regenerate_sequence(id, force) {
+            match app
+                .project
+                .regenerate_sequence_with_preset(id, force, choice)
+            {
                 Ok(desc) => {
                     // The active sequence may have a new timeline: keep the
                     // track index in range and follow the clamped cursor.

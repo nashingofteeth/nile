@@ -259,7 +259,21 @@ impl Document {
     /// timeline that no longer exists), so `force` cannot leave a usable undo
     /// step behind. A refusal leaves the project and every stack untouched.
     pub fn regenerate_sequence(&mut self, id: u32, force: bool) -> Result<String, ProjectError> {
-        let desc = self.project.regenerate_sequence(id, force)?;
+        self.regenerate_sequence_with_preset(id, force, None)
+    }
+
+    /// Like [`regenerate_sequence`](Self::regenerate_sequence), with a
+    /// one-time pin/inherit choice applied while the target is rebuilt. The
+    /// history reset and revision bump are the same for every choice.
+    pub fn regenerate_sequence_with_preset(
+        &mut self,
+        id: u32,
+        force: bool,
+        preset: Option<crate::PresetChoice>,
+    ) -> Result<String, ProjectError> {
+        let desc = self
+            .project
+            .regenerate_sequence_with_preset(id, force, preset)?;
         self.histories.reset(id);
         self.project.bump_revision();
         Ok(desc)
@@ -366,7 +380,8 @@ impl Document {
 
     /// Set a sequence's default export tier. A settings write like
     /// `add_sequence` (revision bump, `manual_edits`, no undo entry); a no-op
-    /// changes nothing.
+    /// changes nothing. A derived sequence also records the tier in its
+    /// origin spec, so a regeneration keeps the user's choice.
     pub fn set_export_preset(
         &mut self,
         id: u32,
@@ -385,6 +400,32 @@ impl Document {
         Ok(format!(
             "sequence #{id} {name} export preset {}",
             preset.label()
+        ))
+    }
+
+    /// Drop a derived sequence's pinned export tier and follow its source
+    /// again. A settings write like [`set_export_preset`](Self::set_export_preset):
+    /// revision bump, `manual_edits`, no undo entry; a repeat is a no-op.
+    pub fn inherit_export_preset(&mut self, id: u32) -> Result<String, ProjectError> {
+        let name = self
+            .project
+            .sequence(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?
+            .name
+            .clone();
+        let changed = self.project.inherit_export_preset(id)?;
+        let tier = self
+            .project
+            .sequence(id)
+            .expect("the sequence was just configured")
+            .export_preset;
+        if changed {
+            self.project.bump_manual_edits_on(id);
+            self.project.bump_revision();
+        }
+        Ok(format!(
+            "sequence #{id} {name} export preset inherited ({})",
+            tier.label()
         ))
     }
 

@@ -15,6 +15,21 @@ use crate::jobs::ExportPreset;
 use crate::time::{Seconds, grid_time, parse_rate, secs_f64};
 use crate::timeline::{Segment, Timeline, TrackKind};
 
+/// A caller's explicit choice for a derived sequence's export tier.
+///
+/// The derive spec records only a pinned tier; [`PresetChoice::Inherit`] is
+/// the absence of the `preset` key, so the next regeneration follows the
+/// source's current tier. Keeping the choice typed (instead of a bare
+/// `Option`) makes "leave the recorded choice alone" a separate `None` at
+/// the call site and stops `--inherit` from collapsing into "no change".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresetChoice {
+    /// Record this tier in the derive spec.
+    Pin(ExportPreset),
+    /// Remove the pin and follow the source's tier.
+    Inherit,
+}
+
 impl Sequence {
     /// The last representable playhead position on this sequence: a timeline
     /// of `dur` spans `[0, dur)`, so its final frame is `dur - 1/fps` (0 on an
@@ -307,7 +322,20 @@ impl Project {
     /// has — so a caller that wants them keeps them on the source. (The
     /// simpler contract beats a partial, anchor-dependent keep rule.)
     pub fn regenerate_sequence(&mut self, id: u32, force: bool) -> Result<String, ProjectError> {
-        let (project, desc) = self.regenerated(id, force)?;
+        self.regenerate_sequence_with_preset(id, force, None)
+    }
+
+    /// Like [`regenerate_sequence`](Self::regenerate_sequence), with a
+    /// one-time choice that re-pins or clears the spec's `preset` key in the
+    /// same write. `None` keeps whatever the spec already records, so a plain
+    /// regeneration still follows an inherited tier and honours a pin.
+    pub fn regenerate_sequence_with_preset(
+        &mut self,
+        id: u32,
+        force: bool,
+        preset: Option<PresetChoice>,
+    ) -> Result<String, ProjectError> {
+        let (project, desc) = self.regenerated(id, force, preset)?;
         *self = project;
         Ok(desc)
     }
@@ -316,7 +344,12 @@ impl Project {
     /// before `self` changes. `regenerate_sequence` swaps it in only on
     /// success; a failed spec parse, id exhaustion or validation leaves the
     /// original byte-for-byte intact in memory.
-    fn regenerated(&self, id: u32, force: bool) -> Result<(Project, String), ProjectError> {
+    fn regenerated(
+        &self,
+        id: u32,
+        force: bool,
+        preset_choice: Option<PresetChoice>,
+    ) -> Result<(Project, String), ProjectError> {
         let target = self
             .sequence(id)
             .ok_or(ProjectError::SequenceNotFound(id))?;
@@ -338,6 +371,33 @@ impl Project {
             fit,
             audio_source,
         } = derive_overrides(id, &spec)?;
+        // Apply the caller's one-time choice to the spec that the candidate
+        // project will carry. `None` leaves the recorded choice alone; a pin
+        // or a clear is persisted by this same write, which is how a legacy
+        // copy is repaired once.
+        let mut spec = spec;
+        let preset = match preset_choice {
+            Some(PresetChoice::Pin(tier)) => {
+                spec.as_object_mut()
+                    .ok_or_else(|| {
+                        ProjectError::SequenceSpec(id, "the spec is not a JSON object".to_string())
+                    })?
+                    .insert(
+                        "preset".to_string(),
+                        serde_json::to_value(tier).expect("an ExportPreset serialises"),
+                    );
+                Some(tier)
+            }
+            Some(PresetChoice::Inherit) => {
+                spec.as_object_mut()
+                    .ok_or_else(|| {
+                        ProjectError::SequenceSpec(id, "the spec is not a JSON object".to_string())
+                    })?
+                    .remove("preset");
+                None
+            }
+            None => preset,
+        };
         if let Some(fps) = fps {
             check_sequence_fps(id, fps)?;
         }
@@ -354,6 +414,7 @@ impl Project {
 
         let mut next = self.clone();
         let target = next.sequence_mut(id).expect("the target was checked above");
+        target.origin = SequenceOrigin::Derived { from, spec };
         target.timeline = source.timeline;
         target.fps = fps.or(source.fps);
         target.video = video.or(source.video);
@@ -447,7 +508,11 @@ impl Project {
     }
 
     /// Set a sequence's default export tier. Returns `false` when it already
-    /// had that tier, so a no-op cannot bump the revision or manual-edit count.
+    /// had that tier, so a no-op cannot bump the revision or manual-edit
+    /// count. On a derived sequence the tier is also pinned in the origin
+    /// spec, so the next regeneration keeps it instead of following the
+    /// source; a same-value set still writes that pin (like
+    /// [`set_audio_source`](Self::set_audio_source)).
     pub fn set_export_preset(
         &mut self,
         id: u32,
@@ -457,7 +522,51 @@ impl Project {
             .sequence_mut(id)
             .ok_or(ProjectError::SequenceNotFound(id))?;
         let changed = sequence.export_preset != preset;
+        if let SequenceOrigin::Derived { spec, .. } = &mut sequence.origin {
+            let object = spec.as_object_mut().ok_or_else(|| {
+                ProjectError::SequenceSpec(id, "the spec is not a JSON object".to_string())
+            })?;
+            object.insert(
+                "preset".to_string(),
+                serde_json::to_value(preset).expect("an ExportPreset serialises"),
+            );
+        }
         sequence.export_preset = preset;
+        Ok(changed)
+    }
+
+    /// Drop a derived sequence's explicit export tier and follow its
+    /// source's current one. A root sequence has no source to inherit from,
+    /// so it refuses; a repeat on a derived sequence is a no-op. The live
+    /// tier moves to the source's tier in the same write, so the next export
+    /// and regeneration agree.
+    pub fn inherit_export_preset(&mut self, id: u32) -> Result<bool, ProjectError> {
+        let target = self
+            .sequence(id)
+            .ok_or(ProjectError::SequenceNotFound(id))?;
+        let from = match &target.origin {
+            SequenceOrigin::Derived { from, .. } => *from,
+            SequenceOrigin::Root => return Err(ProjectError::SequenceNotDerived(id)),
+        };
+        let source_tier = self
+            .sequence(from)
+            .ok_or(ProjectError::SequenceNotFound(from))?
+            .export_preset;
+        let sequence = self
+            .sequence_mut(id)
+            .expect("the sequence was looked up above");
+        let had_pin = match &mut sequence.origin {
+            SequenceOrigin::Derived { spec, .. } => spec
+                .as_object_mut()
+                .ok_or_else(|| {
+                    ProjectError::SequenceSpec(id, "the spec is not a JSON object".to_string())
+                })?
+                .remove("preset")
+                .is_some(),
+            SequenceOrigin::Root => unreachable!("checked as derived above"),
+        };
+        let changed = had_pin || sequence.export_preset != source_tier;
+        sequence.export_preset = source_tier;
         Ok(changed)
     }
 

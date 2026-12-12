@@ -316,7 +316,7 @@ fn sequence_regenerate_gates_manual_edits_and_force_resets_the_stack() {
 
     // A root sequence is a typed refusal, not a panic.
     let root = cmd(&mut app, "sequence regenerate 1");
-    assert!(root.contains("not derived"), "{root}");
+    assert!(root.contains("has no source sequence"), "{root}");
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
@@ -474,6 +474,103 @@ fn sequence_preset_sets_adds_derives_and_lists() {
     assert!(bad.contains("preview|balanced|max"), "{bad}");
     let missing = cmd(&mut app, "sequence preset 9 max");
     assert!(missing.contains("sequence #9 not found"), "{missing}");
+
+    // Pin and inherit round-trip on a derived copy (#3 from the derive above).
+    let pinned = cmd(&mut app, "sequence preset 3 balanced");
+    assert!(pinned.contains("export preset balanced"), "{pinned}");
+    assert_eq!(
+        app.project.sequence(3).unwrap().origin,
+        nle_core::SequenceOrigin::Derived {
+            from: 1,
+            spec: serde_json::json!({ "kind": "copy", "preset": "balanced" }),
+        },
+        "the pin is recorded in the derive spec"
+    );
+    // A source change is followed only by an inherited copy.
+    cmd(&mut app, "sequence preset 1 preview");
+    let regenerated = cmd(&mut app, "sequence regenerate 3 --force");
+    assert!(regenerated.contains("regenerated from #1"), "{regenerated}");
+    assert_eq!(
+        app.project.sequence(3).unwrap().export_preset,
+        nle_core::ExportPreset::Balanced,
+        "the pinned tier survives"
+    );
+    let inherited = cmd(&mut app, "sequence preset 3 --inherit");
+    assert!(inherited.contains("inherited"), "{inherited}");
+    assert_eq!(
+        app.project.sequence(3).unwrap().export_preset,
+        nle_core::ExportPreset::Preview
+    );
+    assert_eq!(
+        app.project.sequence(3).unwrap().origin,
+        nle_core::SequenceOrigin::Derived {
+            from: 1,
+            spec: serde_json::json!({ "kind": "copy" }),
+        },
+        "inherit removes the key"
+    );
+    let root_inherit = cmd(&mut app, "sequence preset 1 --inherit");
+    assert!(
+        root_inherit.contains("has no source sequence"),
+        "{root_inherit}"
+    );
+    let conflict = cmd(&mut app, "sequence preset 3 max --inherit");
+    assert!(conflict.contains("conflicts"), "{conflict}");
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
+#[test]
+fn sequence_regenerate_can_repin_or_inherit_a_derived_preset() {
+    let path = temp_project_path("sequence-regenerate-preset");
+    let p = asset_project();
+    p.save(&path).unwrap();
+    let mut app = App::new(p, path.clone());
+
+    let derived = cmd(
+        &mut app,
+        "sequence derive --from 1 --name Copy --preset max",
+    );
+    assert!(derived.contains("derived from #1"), "{derived}");
+    cmd(&mut app, "sequence preset 1 preview");
+
+    // Inherit clears the pin in the same regeneration.
+    let inherited = cmd(&mut app, "sequence regenerate 2 --inherit");
+    assert!(inherited.contains("regenerated from #1"), "{inherited}");
+    assert_eq!(
+        app.project.sequence(2).unwrap().export_preset,
+        nle_core::ExportPreset::Preview
+    );
+    assert_eq!(
+        app.project.sequence(2).unwrap().origin,
+        nle_core::SequenceOrigin::Derived {
+            from: 1,
+            spec: serde_json::json!({ "kind": "copy" }),
+        }
+    );
+
+    // A one-time `--preset` repair records the tier in the regenerated spec.
+    let repaired = cmd(&mut app, "sequence regenerate 2 --preset balanced");
+    assert!(repaired.contains("regenerated from #1"), "{repaired}");
+    assert_eq!(
+        app.project.sequence(2).unwrap().origin,
+        nle_core::SequenceOrigin::Derived {
+            from: 1,
+            spec: serde_json::json!({ "kind": "copy", "preset": "balanced" }),
+        }
+    );
+    cmd(&mut app, "sequence preset 1 max");
+    cmd(&mut app, "sequence regenerate 2");
+    assert_eq!(
+        app.project.sequence(2).unwrap().export_preset,
+        nle_core::ExportPreset::Balanced,
+        "the repaired pin holds on the next source change"
+    );
+
+    let conflict = cmd(&mut app, "sequence regenerate 2 --preset max --inherit");
+    assert!(conflict.contains("conflicts"), "{conflict}");
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));

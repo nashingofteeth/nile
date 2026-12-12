@@ -123,18 +123,22 @@ returns the new `SequenceSummary`. It is the same model-write path as
 `sequence.add` (CAS, revision bump, both events). A hand-edited spec with an
 unknown or invalid key is a typed refusal, never an ignored override.
 Additive, so `PROTOCOL_VERSION` stays 5.
-`sequence.regenerate {base_revision, id, force?}` refreshes a `Derived`
-sequence from its current source: the same CAS/save/events path as derive,
-without switching. It reapplies the spec's fps/video/fit/preset and any audio-source pin; the target's
-playhead clamps to the new timeline (emitting `playhead` when the target is
-active and moved). `manual_edits > 0` refuses unless `force` is set; force
-discards the target's edits and resets its undo stack. Annotations become
-fresh copies of the source expectations. Additive, so `PROTOCOL_VERSION`
-stays 5.
-`sequence.preset {base_revision, id, preset}` sets that sequence's default
-export tier by id (it need not be active); CAS, revision bump, save, then
-`project.changed` + `sequence.changed`. Every `SequenceSummary` carries
-`preset`. `sequence.fit {base_revision, id, fit}` sets the fit by id on the
+`sequence.regenerate {base_revision, id, force?, preset?, inherit?}` refreshes
+a `Derived` sequence from its current source: the same CAS/save/events path as
+derive, without switching. It reapplies the spec's fps/video/fit/preset and any
+audio-source pin; the target's playhead clamps to the new timeline (emitting
+`playhead` when the target is active and moved). An absent `preset` keeps the
+recorded derive choice, `preset` re-pins that tier in the regenerated spec, and
+`inherit: true` clears the pin and follows the source. `preset` and `inherit`
+conflict. `manual_edits > 0` refuses unless `force` is set; force discards the
+target's edits and resets its undo stack. Annotations become fresh copies of
+the source expectations. Additive, so `PROTOCOL_VERSION` stays 5.
+`sequence.preset {base_revision, id, preset?, inherit?}` sets that sequence's
+default export tier by id (it need not be active): send a `preset` to set it
+(and pin it on a derived sequence), or `inherit: true` to drop the pin and
+follow the source. An absent `preset` without `inherit: true` is refused, as
+is sending both; CAS, revision bump, save, then `project.changed` +
+`sequence.changed`. Every `SequenceSummary` carries `preset`. `sequence.fit {base_revision, id, fit}` sets the fit by id on the
 same CAS/save/events path; `fit` is `stretch`, `contain` or `cover`. Every
 summary carries `fit`, missing reads as `stretch`. Additive, so
 `PROTOCOL_VERSION` stays 5.

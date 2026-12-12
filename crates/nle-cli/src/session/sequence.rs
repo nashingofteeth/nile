@@ -113,14 +113,27 @@ impl Session {
     /// saves through its usual guarded path. Remote sessions use the
     /// `sequence.regenerate` CAS write.
     pub fn regenerate_sequence(&mut self, id: u32, force: bool) -> Result<String, SessionError> {
+        self.regenerate_sequence_with_preset(id, force, None)
+    }
+
+    /// Like [`regenerate_sequence`](Self::regenerate_sequence), with the
+    /// one-time pin/inherit choice carried to the server.
+    pub fn regenerate_sequence_with_preset(
+        &mut self,
+        id: u32,
+        force: bool,
+        preset: Option<nle_core::PresetChoice>,
+    ) -> Result<String, SessionError> {
         match &mut self.backend {
-            Backend::Direct { document, .. } => {
-                document.regenerate_sequence(id, force).map_err(Into::into)
-            }
+            Backend::Direct { document, .. } => document
+                .regenerate_sequence_with_preset(id, force, preset)
+                .map_err(Into::into),
             Backend::Remote(remote) => {
                 let revision = remote.revision;
                 let reply = remote
-                    .call(|client| client.regenerate_sequence(revision, id, force))
+                    .call(|client| {
+                        client.regenerate_sequence_with_preset(revision, id, force, preset)
+                    })
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
                 remote
                     .refresh()
@@ -181,6 +194,33 @@ impl Session {
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
                 Ok(format!(
                     "sequence #{} {} export preset {}",
+                    reply.sequence.id,
+                    reply.sequence.name,
+                    reply.sequence.preset.label()
+                ))
+            }
+        }
+    }
+
+    /// Drop a derived sequence's explicit tier and inherit the source's.
+    /// Direct sessions only update the in-memory document (the caller saves
+    /// through its guarded path); remote sessions use `sequence.preset` with
+    /// `inherit`.
+    pub fn inherit_export_preset(&mut self, id: u32) -> Result<String, SessionError> {
+        match &mut self.backend {
+            Backend::Direct { document, .. } => {
+                document.inherit_export_preset(id).map_err(Into::into)
+            }
+            Backend::Remote(remote) => {
+                let revision = remote.revision;
+                let reply = remote
+                    .call(|client| client.inherit_preset(revision, id))
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                remote
+                    .refresh()
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                Ok(format!(
+                    "sequence #{} {} export preset inherited ({})",
                     reply.sequence.id,
                     reply.sequence.name,
                     reply.sequence.preset.label()
