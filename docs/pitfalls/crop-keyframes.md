@@ -80,10 +80,11 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   (`CropKeysWouldBeLost`) — add a key, or clear the effect first.
 - **Both axes are window axes; neither is fixed at full height.** A crop
   window keeps one axis at 100% to match a wider or narrower target: a 16:9
-  source reaches 9:16 with `h=100`, `w=31.64`, and a vertical source reaches
-  a landscape sequence with `w=100`,
-  `h = source_aspect / target_aspect` (31.64 for 9:16 into 16:9; the key
-  action snaps it to a rung, so a hand-authored 9:16 key is 33). A **keyed**
+  source reaches 9:16 with `h=100`, `w=31.64`; a 4:3 source reaches 16:9
+  with `w=100`, `h=75`; and a vertical source reaches a landscape sequence
+  with `w=100`, `h = source_aspect / target_aspect` (31.64 for 9:16 into
+  16:9; the key action snaps it to a rung, so a hand-authored 9:16 key is
+  33). A **keyed**
   window is the output picture and the pass graph scales/pads it with the
   sequence fit, so a height window fills the frame; a **static** crop keeps
   the picture where it is and a following scale only fills a centred band,
