@@ -32,24 +32,24 @@ about the origin record, not the encoder choice.
 
 ## Acceptance
 
-- [ ] `nile sequence preset ID TIER` on a `Derived` sequence writes
+- [x] `nile sequence preset ID TIER` on a `Derived` sequence writes
       `origin.derived.spec.preset = TIER` (and keeps
       `Sequence.export_preset` in sync); a `Root` sequence is unchanged.
-- [ ] `nile sequence preset ID --inherit` removes the pin and restores
+- [x] `nile sequence preset ID --inherit` removes the pin and restores
       source-tier inheritance; the TUI `:sequence preset` and the wire
       `sequence.preset` expose the same explicit inherit choice.
-- [ ] `nile sequence regenerate ID --preset TIER` applies the tier and
+- [x] `nile sequence regenerate ID --preset TIER` applies the tier and
       records it in the regenerated spec; `--inherit` clears it. The
       existing refuse-manual-edits-without-`--force` rule still applies.
-- [ ] Tests: derive with/without `--preset` then change the source tier;
+- [x] Tests: derive with/without `--preset` then change the source tier;
       a hand-written legacy spec without `preset` is repaired once with
       `regenerate --preset`; preset pin and inherit round-trip; root
       sequences are unaffected; the setting write stays non-undoable
       (revision/`manual_edits` as today).
-- [ ] Wire/TUI parity: `sequence.preset` and `sequence.regenerate` cases
+- [x] Wire/TUI parity: `sequence.preset` and `sequence.regenerate` cases
       in `nile-protocol`/serve tests; the `:cmd` grammar and
       `COMMAND_HELP` stay in step.
-- [ ] `docs/pitfalls/sequences.md` replaces "not recoverable" with the
+- [x] `docs/pitfalls/sequences.md` replaces "not recoverable" with the
       one-time recovery command and states the ambiguity that remains
       when an explicit tier happened to equal the source tier.
 
@@ -90,6 +90,10 @@ Landed on `fix/derive-preset-pin`:
   the one-time `regenerate --preset` recovery and the remaining ambiguity;
   `README.md` mirrors the `--inherit`/`--preset` spellings; ticket moved to
   `tickets/done/`.
+- Review follow-up: neutral "has no source sequence" wording (pinned by the
+  tests), a case proving Pin/Inherit mutate only `spec.preset` and keep the
+  fps/fit overrides, and `docs/pitfalls/protocol.md` now documents the landed
+  optional `preset` + `inherit` shapes.
 
 Deviations: `sequence.preset`'s wire `preset` became `Option` (absence is now
 legal only with `inherit`) so the inherit call does not carry a dummy tier;

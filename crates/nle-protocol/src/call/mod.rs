@@ -204,7 +204,7 @@ wire_catalog! {
             base_revision: u64,
             /// The sequence whose default tier changes.
             id: u32,
-            /// The new default quality tier; absent means `inherit`.
+            /// The new default quality tier; absent only with `inherit: true`.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             preset: Option<ExportPreset>,
             /// Drop an explicit derived tier and follow the source's; conflicts
