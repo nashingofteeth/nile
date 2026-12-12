@@ -343,17 +343,21 @@ fn crop_findings(
                 window.from, window.to
             ));
         }
-        if window.h != 1.0 {
+        // A crop that keeps neither axis full is a zoom-in: it spends source
+        // resolution on both sides. A target-aspect window keeps one axis at
+        // 100% (a vertical source reframed to landscape keeps its width, the
+        // 9:16 portrait keeps its height), so it is not a scale.
+        if window.w < 100.0 - 1e-9 && window.h < 100.0 - 1e-9 {
             findings.push(format!(
-                "crop window {:.2}-{:.2} is scaled (h={})",
-                window.from, window.to, window.h
+                "crop window {:.2}-{:.2} is scaled (w={:.1}%, h={:.1}%)",
+                window.from, window.to, window.w, window.h
             ));
         }
         if window.cam == Some(face_cam)
             && let Some(seats) = subjects.and_then(|subjects| subjects.seats.get(&face_cam))
         {
             let centre = window.x + window.w / 2.0;
-            let limit = window.w * window.h / 2.0;
+            let limit = window.w / 2.0;
             let near = seat_percent(seats)
                 .into_iter()
                 .any(|seat| (centre - seat).abs() <= limit);
@@ -507,7 +511,7 @@ mod tests {
         ];
         let findings = crop_findings(
             &angles,
-            &[window(4.0, 6.0, 34.0, 31.6, 1.0, Some(1))],
+            &[window(4.0, 6.0, 34.0, 31.6, 100.0, Some(1))],
             None,
             1,
         );
@@ -539,7 +543,7 @@ mod tests {
         let angles = [angle(1, "show CAM 1 01.mp4", 0.0, 10.0)];
         let between = crop_findings(
             &angles,
-            &[window(0.0, 5.0, 34.2, 31.6, 1.0, Some(1))],
+            &[window(0.0, 5.0, 34.2, 31.6, 100.0, Some(1))],
             Some(&subjects),
             1,
         );
@@ -551,7 +555,7 @@ mod tests {
         );
         let on_seat = crop_findings(
             &angles,
-            &[window(0.0, 5.0, 54.2, 31.6, 1.0, Some(1))],
+            &[window(0.0, 5.0, 54.2, 31.6, 100.0, Some(1))],
             Some(&subjects),
             1,
         );
@@ -563,11 +567,27 @@ mod tests {
         );
         let scaled = crop_findings(
             &angles,
-            &[window(0.0, 5.0, 54.2, 31.6, 1.2, Some(1))],
+            &[window(0.0, 5.0, 54.2, 28.4, 90.0, Some(1))],
             Some(&subjects),
             1,
         );
         assert!(scaled.iter().any(|finding| finding.contains("scaled")));
+    }
+
+    #[test]
+    fn a_target_aspect_height_window_is_not_a_scale() {
+        // A vertical source reframed to the landscape sequence keeps its full
+        // width, so it is not a zoom-in even though the height is cropped.
+        let findings = crop_findings(
+            &[],
+            &[window(0.0, 5.0, 0.0, 100.0, 31.640_625, Some(1))],
+            None,
+            1,
+        );
+        assert!(
+            !findings.iter().any(|finding| finding.contains("scaled")),
+            "{findings:?}"
+        );
     }
 
     #[test]
@@ -599,7 +619,7 @@ mod tests {
         };
         let findings = crop_findings(
             &[],
-            &[window(0.0, 5.0, 34.2, 31.6, 1.0, Some(1))],
+            &[window(0.0, 5.0, 34.2, 31.6, 100.0, Some(1))],
             Some(&subjects),
             1,
         );
@@ -619,7 +639,7 @@ mod tests {
         ];
         let findings = crop_findings(
             &angles,
-            &[window(4.0, 6.0, 34.0, 31.6, 1.0, Some(1))],
+            &[window(4.0, 6.0, 34.0, 31.6, 100.0, Some(1))],
             None,
             1,
         );
