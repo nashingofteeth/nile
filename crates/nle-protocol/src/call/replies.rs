@@ -59,6 +59,8 @@ pub enum Reply {
     Checks(CheckReport),
     /// The content address of a stored transcript or analyzer product.
     Analysis(AnalysisHash),
+    /// A stored transcription and its optional turns path.
+    Transcribe(TranscribeReply),
     /// Stored transcripts and/or products, summarized.
     AnalysisList(AnalysisListReply),
     /// One stored transcript or product.
@@ -98,6 +100,7 @@ impl Reply {
             Reply::Annotations(_) => "annotations",
             Reply::Checks(_) => "checks",
             Reply::Analysis(_) => "analysis",
+            Reply::Transcribe(_) => "transcribe",
             Reply::AnalysisList(_) => "analysis list",
             Reply::AnalysisRecord(_) => "analysis record",
             Reply::Preview(_) => "preview",
@@ -155,6 +158,10 @@ impl Reply {
                 | Call::AnalysisRun { .. },
             ) => serde_json::to_value(hash)
                 .map_err(|e| RpcError::internal(format!("analysis hash is not serializable: {e}"))),
+            (Reply::Transcribe(reply), Call::Transcribe { .. }) => serde_json::to_value(reply)
+                .map_err(|e| {
+                    RpcError::internal(format!("transcribe reply is not serializable: {e}"))
+                }),
             (Reply::AnalysisList(list), Call::AnalysisList { .. }) => serde_json::to_value(list)
                 .map_err(|e| RpcError::internal(format!("analysis list is not serializable: {e}"))),
             (Reply::AnalysisRecord(record), Call::AnalysisGet { .. }) => {
@@ -241,6 +248,7 @@ impl Reply {
             | Call::AnalysisDetect { .. }
             | Call::AnalysisAudio { .. }
             | Call::AnalysisRun { .. } => serde_json::from_value(result).map(Reply::Analysis),
+            Call::Transcribe { .. } => serde_json::from_value(result).map(Reply::Transcribe),
             Call::AnalysisList { .. } => serde_json::from_value(result).map(Reply::AnalysisList),
             Call::AnalysisGet { .. } => serde_json::from_value(result).map(Reply::AnalysisRecord),
             Call::PlayheadSet { .. } => serde_json::from_value(result).map(Reply::Playhead),

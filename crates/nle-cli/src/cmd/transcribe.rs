@@ -17,7 +17,6 @@
 //! sidecar signature. `--force` re-runs it; the transcript itself is always
 //! re-validated against the asset duration before it is stored.
 
-use std::fmt::Write as _;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -25,9 +24,8 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 use nle_core::Seconds;
 use nle_core::analysis::{Transcript, TranscriptStore, Word};
-use nle_core::time::{format_seconds, secs_f64};
-use nle_core::{MediaPart, Project, TimeRange, state::state_dir};
-use nle_ffmpeg::paths::local_path_arg;
+use nle_core::time::format_seconds;
+use nle_core::{Project, TimeRange, state::state_dir};
 use serde::Deserialize;
 
 use crate::{say, say_err};
@@ -43,6 +41,9 @@ const TURNS_VERSION: u32 = 1;
 /// The diarizer model. It is passed explicitly so the reuse key and the child
 /// argv agree on which model produced the turns.
 const DIARIZATION_MODEL: &str = "nvidia/Nemotron-3-Diarization";
+
+/// The ASR model used when neither the CLI nor the wire names one.
+pub(crate) const DEFAULT_MODEL: &str = "mlx-community/whisper-large-v3-turbo";
 
 /// `nile transcribe` arguments, already parsed by clap or the wire.
 #[derive(Debug, Clone)]
@@ -77,6 +78,29 @@ pub(crate) fn cmd_transcribe(project_path: &Path, args: TranscribeArgs) -> Resul
         say!("{}", path.display());
     }
     Ok(())
+}
+
+/// Validate the request's project-side inputs without touching the cache or a
+/// child process. The server calls this under its handler lock, then runs the
+/// command body outside it.
+pub(crate) fn validate_transcribe(project: &Project, args: &TranscribeArgs) -> Result<()> {
+    let media = project
+        .asset(args.asset)
+        .with_context(|| format!("asset #{} is not in the media pool", args.asset))?;
+    if !media.probe.has_video() {
+        bail!(
+            "asset #{} is not a video asset; --asset names the video whose clock the words use, \
+             so pass the camera/video asset and the mic/show audio in --audio",
+            args.asset
+        );
+    }
+    if media.probe.duration().is_none() {
+        bail!(
+            "asset #{} has no probed duration; cannot validate transcript times",
+            args.asset
+        );
+    }
+    AudioInput::resolve(project, args.audio.as_deref(), args.audio_group).map(|_| ())
 }
 
 /// The command body, without the result printing: the server uses the same
@@ -140,16 +164,7 @@ pub(crate) fn run_transcribe(
     }
     if words.is_none() {
         ensure_wav(&audio, &wav, args.force)?;
-        words = Some(run_asr(
-            &python,
-            &transcribe,
-            &wav,
-            &jsonl,
-            &args.model,
-            args.glossary.as_deref(),
-            args.language.as_deref(),
-            &args.ranges,
-        )?);
+        words = Some(run_asr(&python, &transcribe, &wav, &jsonl, &args)?);
     } else if args.diarize && !is_nonempty(&wav) {
         // The words came from cache, but the diarizer still reads the WAV.
         ensure_wav(&audio, &wav, args.force)?;
@@ -220,154 +235,20 @@ pub(crate) fn run_transcribe(
     Ok(TranscribeOutcome { transcript, turns })
 }
 
-/// One physical audio source for a run: a single file, or a media group's
-/// parts placed on the group clock.
-#[derive(Debug, Clone)]
-enum AudioInput {
-    File(PathBuf),
-    Group {
-        id: u32,
-        name: String,
-        parts: Vec<AudioPart>,
-    },
-}
-
-#[derive(Debug, Clone)]
-struct AudioPart {
-    path: PathBuf,
-    part: MediaPart,
-}
-
-impl AudioInput {
-    /// Resolve exactly one of `--audio`/`--audio-group`; clap already pairs
-    /// them, but the wire and unit callers go through the same refusal.
-    fn resolve(project: &Project, audio: Option<&Path>, group: Option<u32>) -> Result<Self> {
-        match (audio, group) {
-            (Some(_), Some(_)) => {
-                bail!("pass either --audio FILE or --audio-group ID, not both")
-            }
-            (None, None) => bail!("pass --audio FILE or --audio-group ID"),
-            (Some(path), None) => {
-                let meta = std::fs::metadata(path)
-                    .with_context(|| format!("audio file {} is missing", path.display()))?;
-                if !meta.is_file() {
-                    bail!("audio path {} is not a file", path.display());
-                }
-                let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-                Ok(AudioInput::File(path))
-            }
-            (None, Some(id)) => Self::group(project, id),
-        }
-    }
-
-    fn group(project: &Project, id: u32) -> Result<Self> {
-        let group = project
-            .groups
-            .iter()
-            .find(|group| group.id == id)
-            .with_context(|| {
-                format!("media group #{id} is not in the project (see `nile group ls`)")
-            })?;
-        let mut parts = Vec::with_capacity(group.parts.len());
-        for part in &group.parts {
-            let asset = project.asset(part.asset).with_context(|| {
-                format!(
-                    "media group #{id} part references asset #{} which is not in the media pool",
-                    part.asset
-                )
-            })?;
-            if !asset.probe.has_audio() {
-                bail!(
-                    "media group #{id} part asset #{} has no audio stream",
-                    part.asset
-                );
-            }
-            let meta = std::fs::metadata(&asset.path).with_context(|| {
-                format!(
-                    "media group #{id} part asset #{} file {} is missing",
-                    part.asset,
-                    asset.path.display()
-                )
-            })?;
-            if !meta.is_file() {
-                bail!(
-                    "media group #{id} part asset #{} path {} is not a file",
-                    part.asset,
-                    asset.path.display()
-                );
-            }
-            if part.duration <= Seconds::from_integer(0) {
-                bail!(
-                    "media group #{id} part asset #{} has no positive duration",
-                    part.asset
-                );
-            }
-            parts.push(AudioPart {
-                path: std::fs::canonicalize(&asset.path).unwrap_or_else(|_| asset.path.clone()),
-                part: part.clone(),
-            });
-        }
-        if parts.is_empty() {
-            bail!("media group #{id} has no parts");
-        }
-        Ok(AudioInput::Group {
-            id: group.id,
-            name: group.name.clone(),
-            parts,
-        })
-    }
-
-    /// A cache identity that changes whenever the bytes or placement do.
-    fn fingerprint(&self) -> String {
-        match self {
-            AudioInput::File(path) => format!("file={}", file_fingerprint(path)),
-            AudioInput::Group { id, name, parts } => {
-                let mut text = format!("group={id}\0name={name}");
-                for part in parts {
-                    let _ = write!(
-                        text,
-                        "\0part={}@{}..{}",
-                        file_fingerprint(&part.path),
-                        exact(&part.part.group_start),
-                        exact(&part.part.group_end().unwrap_or(part.part.group_start))
-                    );
-                    let _ = write!(text, " file={}", exact(&part.part.file_start));
-                }
-                text
-            }
-        }
-    }
-
-    fn label(&self) -> String {
-        match self {
-            AudioInput::File(path) => path.display().to_string(),
-            AudioInput::Group { id, name, .. } => format!("media group #{id} ({name})"),
-        }
-    }
-}
-
-impl AudioPart {
-    fn file_end(&self) -> Option<Seconds> {
-        self.part.file_end()
-    }
-
-    fn group_end(&self) -> Option<Seconds> {
-        self.part.group_end()
-    }
-}
-
-/// Exact rational seconds for a cache key (no float rounding).
-fn exact(t: &Seconds) -> String {
-    format!("{}/{}", t.numer(), t.denom())
-}
-
 /// The cache directory for sidecar work beside the project.
 pub(crate) fn transcribe_cache_dir(project_path: &Path) -> PathBuf {
     nle_core::state::cache_dir(project_path).join("transcribe")
 }
 
+mod audio;
 mod cache;
+use audio::{AudioInput, ensure_wav};
 pub(crate) use cache::prune;
+/// Exact rational seconds for a cache key (no float rounding).
+fn exact(t: &Seconds) -> String {
+    format!("{}/{}", t.numer(), t.denom())
+}
+
 /// The stable key for one sidecar run. It covers everything that changes the
 /// bytes the sidecar writes: the audio's identity, the decoder options, and
 /// the sidecar file itself.
@@ -505,130 +386,6 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// Extract a mono 16 kHz PCM WAV with the same ffmpeg wrapper the sampler and
-/// exporter use. The output is written beside the cache entry and renamed, so
-/// a crash never leaves a short WAV that a later run would trust. A media
-/// group becomes one WAV on the group clock: each part is trimmed to its file
-/// window, delayed to its group start and summed (parts are disjoint), so a
-/// gap between rolling files stays silence at the right offset.
-fn ensure_wav(audio: &AudioInput, wav: &Path, force: bool) -> Result<()> {
-    if !force && is_nonempty(wav) {
-        return Ok(());
-    }
-    let dir = wav.parent().context("the transcribe cache has no parent")?;
-    let temp = tempfile::Builder::new()
-        .prefix(".wav-")
-        .suffix(".tmp")
-        .tempfile_in(dir)
-        .with_context(|| format!("creating a temp WAV in {}", dir.display()))?;
-    match audio {
-        AudioInput::File(path) => extract_file(path, temp.path())?,
-        AudioInput::Group { parts, .. } => extract_group(parts, temp.path())?,
-    }
-    if !is_nonempty(temp.path()) {
-        bail!(
-            "ffmpeg wrote no audio to the 16 kHz proxy; {} has no readable audio stream?",
-            audio.label()
-        );
-    }
-    temp.persist(wav)
-        .map_err(|error| anyhow::anyhow!("storing {}: {}", wav.display(), error.error))?;
-    Ok(())
-}
-
-fn extract_file(audio: &Path, out: &Path) -> Result<()> {
-    let argv: Vec<String> = vec![
-        "-nostdin".into(),
-        "-hide_banner".into(),
-        "-v".into(),
-        "error".into(),
-        "-y".into(),
-        "-i".into(),
-        local_path_arg(audio),
-        "-map".into(),
-        "0:a:0".into(),
-        "-vn".into(),
-        "-sn".into(),
-        "-dn".into(),
-        "-ac".into(),
-        "1".into(),
-        "-ar".into(),
-        "16000".into(),
-        "-c:a".into(),
-        "pcm_s16le".into(),
-        "-f".into(),
-        "wav".into(),
-        "--".into(),
-        local_path_arg(out),
-    ];
-    nle_ffmpeg::trim::run_ffmpeg(&argv)
-        .with_context(|| format!("extracting 16 kHz mono audio from {}", audio.display()))
-}
-
-fn extract_group(parts: &[AudioPart], out: &Path) -> Result<()> {
-    let mut argv: Vec<String> = vec![
-        "-nostdin".into(),
-        "-hide_banner".into(),
-        "-v".into(),
-        "error".into(),
-        "-y".into(),
-    ];
-    for part in parts {
-        argv.push("-i".into());
-        argv.push(local_path_arg(&part.path));
-    }
-    let mut graph = String::new();
-    for (index, part) in parts.iter().enumerate() {
-        let file_end = part
-            .file_end()
-            .context("a media group part overflows its file clock")?;
-        let delay_ms = (secs_f64(&part.part.group_start) * 1000.0).round() as i64;
-        let _ = write!(
-            graph,
-            "[{index}:a:0]atrim=start={}:end={},asetpts=PTS-STARTPTS,\
-             aresample=16000,aformat=channel_layouts=mono,adelay={delay_ms}:all=1[a{index}];",
-            format_seconds(&part.part.file_start),
-            format_seconds(&file_end),
-        );
-    }
-    let labels: String = (0..parts.len())
-        .map(|index| format!("[a{index}]"))
-        .collect();
-    let group_end = parts
-        .last()
-        .and_then(AudioPart::group_end)
-        .with_context(|| "a media group part overflows the group clock; cannot build the audio")?;
-    let _ = write!(
-        graph,
-        "{labels}amix=inputs={}:normalize=0:duration=longest,\
-         apad,atrim=end={}[out]",
-        parts.len(),
-        format_seconds(&group_end),
-    );
-    argv.push("-filter_complex".into());
-    argv.push(graph);
-    argv.extend(
-        [
-            "-map",
-            "[out]",
-            "-ac",
-            "1",
-            "-ar",
-            "16000",
-            "-c:a",
-            "pcm_s16le",
-            "-f",
-            "wav",
-            "--",
-        ]
-        .into_iter()
-        .map(String::from),
-    );
-    argv.push(local_path_arg(out));
-    nle_ffmpeg::trim::run_ffmpeg(&argv)
-        .with_context(|| format!("concatenating {} media-group part(s)", parts.len()))
-}
-
 /// Run the transcription sidecar into a staging directory, parse its JSONL,
 /// and move it into the cache only after it is a clean decode. A malformed
 /// output leaves no cache entry, so the next run asks the sidecar again.
@@ -637,10 +394,7 @@ fn run_asr(
     script: &Path,
     wav: &Path,
     jsonl: &Path,
-    model: &str,
-    glossary: Option<&str>,
-    language: Option<&str>,
-    ranges: &[TimeRange],
+    args: &TranscribeArgs,
 ) -> Result<Vec<Word>> {
     let dir = jsonl
         .parent()
@@ -657,21 +411,22 @@ fn run_asr(
         .arg("--out-dir")
         .arg(stage.path())
         .arg("--model")
-        .arg(model);
-    if let Some(glossary) = glossary.filter(|text| !text.is_empty()) {
+        .arg(&args.model);
+    if let Some(glossary) = args.glossary.as_deref().filter(|text| !text.is_empty()) {
         command.arg("--glossary").arg(glossary);
     }
-    if let Some(language) = language.filter(|code| !code.is_empty()) {
+    if let Some(language) = args.language.as_deref().filter(|code| !code.is_empty()) {
         command.arg("--language").arg(language);
     }
-    if !ranges.is_empty() {
-        command.arg("--ranges").arg(ranges_text(ranges));
+    if !args.ranges.is_empty() {
+        command.arg("--ranges").arg(ranges_text(&args.ranges));
     }
     let status = run_child(command, python, "transcription")?;
     if !status.success() {
         bail!(
             "transcription sidecar failed ({status}); install the ML deps with \
-             `pip install -r python/ml/requirements.txt` and check model {model:?}"
+             `pip install -r python/ml/requirements.txt` and check model {:?}",
+            args.model
         );
     }
     let produced = stage.path().join("transcript.jsonl");

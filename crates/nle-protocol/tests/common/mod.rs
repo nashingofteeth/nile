@@ -20,7 +20,7 @@ use nle_protocol::{
     Call, Client, ClientError, Event, Handler, HistoryList, Id, IntentApplied, IntentListReply,
     IntentSummary, JobList, JobPruneReply, MediaAsset, MediaList, MediaUsage, Outcome,
     PlayheadReply, Preview, Reply, Request, Response, RpcError, SequenceList,
-    SequenceOriginSummary, SequenceReply, SequenceSummary, Server,
+    SequenceOriginSummary, SequenceReply, SequenceSummary, Server, TranscribeReply,
 };
 
 pub struct Fake {
@@ -335,6 +335,10 @@ impl Handler for Fake {
             Call::AnalysisGet { hash } => Ok(Reply::AnalysisRecord(AnalysisRecord::Transcript {
                 hash: hash.clone(),
                 transcript: Transcript::new(1, Vec::new()),
+            })),
+            Call::Transcribe { .. } => Ok(Reply::Transcribe(TranscribeReply {
+                transcript: "t1-0000000000000000".to_string(),
+                turns: None,
             })),
             Call::JobSubmit {
                 base_revision,
@@ -730,6 +734,18 @@ pub fn all_calls() -> Vec<Call> {
         },
         Call::AnalysisGet {
             hash: "t1-0000000000000000".to_string(),
+        },
+        Call::Transcribe {
+            asset: 1,
+            audio: None,
+            audio_group: Some(2),
+            ranges: Vec::new(),
+            model: Some("mlx-community/whisper-large-v3-turbo".to_string()),
+            glossary: Some("DMC".to_string()),
+            language: Some("en".to_string()),
+            diarize: true,
+            diarization_out: None,
+            force: false,
         },
         Call::JobSubmit {
             base_revision: 0,
