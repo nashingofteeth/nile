@@ -50,7 +50,8 @@ def inline_test_start(lines):
 
 
 def is_test_path(path):
-    return "/tests/" in path
+    name = os.path.basename(path)
+    return "/tests/" in path or name == "tests.rs" or name.endswith("_tests.rs")
 
 
 def strip_noncode(source):
@@ -188,13 +189,16 @@ for path in FILES:
     allow_dead += source.count("#[allow(dead_code)]")
     cfg_attr += source.count('cfg_attr(not(feature = "tui"), allow(dead_code))')
 
-    if is_test_path:
+    if is_test_path(path):
         continue
     for length, line, name in functions(prod_text):
         if length >= 100:
             worst.append((length, path, line, name))
 
 worst.sort(key=lambda row: (-row[0], row[1], row[2]))
+if not any(path.endswith("crates/nle-cli/src/main.rs") and name == "main"
+           for _, path, _, name in worst):
+    raise SystemExit("measure-code: function scan missed crates/nle-cli/src/main.rs")
 
 print("# nile code measurement")
 print(f"# commit: {git('rev-parse', '--short', 'HEAD')}")

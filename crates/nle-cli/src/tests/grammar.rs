@@ -1,7 +1,6 @@
 use super::*;
 
 mod flags;
-#[cfg(feature = "tui")]
 mod help;
 
 /// One valid argv per catalog slot, in slot order. Shared by the parity

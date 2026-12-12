@@ -1,0 +1,93 @@
+nile
+nile add
+nile analysis
+nile analysis analyze
+nile analysis analyze-audio
+nile analysis detect
+nile analysis import
+nile annotation
+nile annotation add
+nile annotation check
+nile annotation ls
+nile annotation resolve
+nile annotation retitle
+nile annotation rm
+nile bench
+nile cache
+nile cache prune
+nile default
+nile delete
+nile detect-edits
+nile edl
+nile effect
+nile export
+nile extend
+nile frames
+nile gap
+nile group
+nile group ls
+nile group rm
+nile history
+nile import
+nile import-atem
+nile import-edl
+nile import-otio
+nile init
+nile intent
+nile intent apply
+nile intent approve
+nile intent ls
+nile intent reject
+nile intent show
+nile intent skip
+nile job
+nile job batch
+nile job cancel
+nile job ls
+nile job prune
+nile job rm
+nile job show
+nile job submit
+nile job watch
+nile mcp
+nile media
+nile media ls
+nile media rm
+nile paste
+nile probe
+nile project
+nile project migrate
+nile purge-stumps
+nile redo
+nile remove
+nile report
+nile seek
+nile sequence
+nile sequence add
+nile sequence audio
+nile sequence audio-source
+nile sequence derive
+nile sequence fit
+nile sequence ls
+nile sequence preset
+nile sequence regenerate
+nile sequence rename
+nile sequence rm
+nile sequence use
+nile serve
+nile sheet
+nile show
+nile speed
+nile split
+nile track
+nile track add
+nile track ls
+nile track mute
+nile track rm
+nile transcribe
+nile transition
+nile trim
+nile trim-in
+nile trim-out
+nile undo
+nile yank
