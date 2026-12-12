@@ -112,6 +112,39 @@ impl Probe {
         self
     }
 
+    /// Container name (`"m4a"`, `"wav"`).
+    pub fn format(mut self, format_name: &str) -> Self {
+        self.probe.format.format_name = format_name.into();
+        self
+    }
+
+    /// Drop the video stream and keep one 48 kHz stereo AAC stream.
+    pub fn audio_only(mut self) -> Self {
+        self.probe.streams.clear();
+        self.probe.streams.push(RawStream {
+            index: 0,
+            codec_type: Some("audio".into()),
+            codec_name: Some("aac".into()),
+            sample_rate: Some("48000".into()),
+            channels: Some(2),
+            ..Default::default()
+        });
+        self
+    }
+
+    /// Replace the audio stream's codec name (`"pcm"`, `"opus"`).
+    pub fn audio_codec(mut self, codec_name: &str) -> Self {
+        if let Some(audio) = self
+            .probe
+            .streams
+            .iter_mut()
+            .find(|s| s.codec_type.as_deref() == Some("audio"))
+        {
+            audio.codec_name = Some(codec_name.into());
+        }
+        self
+    }
+
     /// The finished report.
     pub fn build(self) -> RawProbe {
         self.probe

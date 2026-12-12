@@ -19,22 +19,7 @@ fn media_pool_guarded_removal() {
     let (spare, _) = p
         .add_asset(
             "/media/spare.mp4".into(),
-            RawProbe {
-                streams: vec![RawStream {
-                    index: 0,
-                    codec_type: Some("video".into()),
-                    codec_name: Some("h264".into()),
-                    width: Some(320),
-                    height: Some(240),
-                    r_frame_rate: Some("30/1".into()),
-                    ..Default::default()
-                }],
-                format: RawFormat {
-                    format_name: "mp4".into(),
-                    duration: Some("5".into()),
-                    ..Default::default()
-                },
-            },
+            nle_core::testing::probe_video("5"),
         )
         .expect("asset");
     // Insert the spare as a clip (core path), then it's in use.
@@ -244,22 +229,7 @@ fn pool_insert_uses_whole_frames() {
     p.fps = Some(Seconds::new(30, 1));
     p.add_asset(
         "/media/blue.mp4".into(),
-        RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                codec_name: Some("h264".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..Default::default()
-            }],
-            format: RawFormat {
-                format_name: "mp4".into(),
-                duration: Some("6.006".into()),
-                ..Default::default()
-            },
-        },
+        nle_core::testing::probe_video("6.006"),
     )
     .expect("asset");
     let mut app = App::new(p, temp_project_path("t"));
@@ -740,21 +710,11 @@ fn inserting_at_the_start_ripples_an_audio_track() {
     let (audio_asset, _) = p
         .add_asset(
             "/media/tone.m4a".into(),
-            RawProbe {
-                streams: vec![RawStream {
-                    index: 0,
-                    codec_type: Some("audio".into()),
-                    codec_name: Some("aac".into()),
-                    sample_rate: Some("48000".into()),
-                    channels: Some(2),
-                    ..Default::default()
-                }],
-                format: RawFormat {
-                    format_name: "m4a".into(),
-                    duration: Some("10".into()),
-                    ..Default::default()
-                },
-            },
+            nle_core::testing::Probe::new()
+                .duration("10")
+                .audio_only()
+                .format("m4a")
+                .build(),
         )
         .expect("asset");
     let audio = p.timeline.add_track(TrackKind::Audio);

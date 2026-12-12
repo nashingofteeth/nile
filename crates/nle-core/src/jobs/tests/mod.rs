@@ -2,7 +2,6 @@ use super::*;
 use std::path::Path;
 
 use crate::Seconds;
-use crate::media::{RawFormat, RawProbe, RawStream};
 use crate::project::{Project, ProjectError};
 use crate::timeline::{Clip, Segment};
 
@@ -100,22 +99,7 @@ fn create_refuses_a_project_that_would_not_load() {
 fn create_clamps_a_snapshot_that_reads_past_its_media() {
     let (_dir, store) = store();
     let mut project = project();
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            codec_name: Some("h264".into()),
-            width: Some(320),
-            height: Some(240),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("10".into()),
-            ..Default::default()
-        },
-    };
+    let probe = crate::testing::probe_video("10");
     let (asset, _) = project
         .add_asset("/media/red.mp4".into(), probe)
         .expect("asset");

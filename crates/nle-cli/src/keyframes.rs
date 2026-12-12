@@ -100,7 +100,6 @@ pub fn prune(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nle_core::media::{RawFormat, RawProbe, RawStream};
     use std::process::Command;
 
     fn video_asset(path: PathBuf) -> Asset {
@@ -155,19 +154,12 @@ mod tests {
         let asset = Asset {
             id: 1,
             path: "/media/tone.wav".into(),
-            probe: RawProbe {
-                streams: vec![RawStream {
-                    index: 0,
-                    codec_type: Some("audio".into()),
-                    codec_name: Some("pcm".into()),
-                    ..Default::default()
-                }],
-                format: RawFormat {
-                    format_name: "wav".into(),
-                    duration: Some("1".into()),
-                    ..Default::default()
-                },
-            },
+            probe: nle_core::testing::Probe::new()
+                .duration("1")
+                .audio_only()
+                .audio_codec("pcm")
+                .format("wav")
+                .build(),
         };
         let dir = tempfile::tempdir().unwrap();
         assert!(matches!(

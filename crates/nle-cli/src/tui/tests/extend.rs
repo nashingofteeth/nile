@@ -493,22 +493,7 @@ fn extend_step_reaches_a_negative_head_range() {
 fn extend_to_material_end_lands_on_grid() {
     let mut p = Project::new();
     p.fps = Some(Seconds::new(30, 1));
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            codec_name: Some("h264".into()),
-            width: Some(320),
-            height: Some(240),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("6.006".into()),
-            ..Default::default()
-        },
-    };
+    let probe = nle_core::testing::probe_video("6.006");
     let (a, _) = p.add_asset("/media/blue.mp4".into(), probe).expect("asset");
     p.timeline.video_track_mut().unwrap().segments = vec![
         TimelineSegment::Clip(nle_core::Clip {
