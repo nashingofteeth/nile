@@ -1,0 +1,1475 @@
+########## nile ##########
+a terminal-native NLE
+
+Usage: nile [OPTIONS] <COMMAND>
+
+Commands:
+  default       Show or set the directory's default project
+  project       Project-file maintenance (migrate old anchors/history)
+  init          Create an empty project
+  import        Probe files and add them to the media pool
+  add           Place a clip on the video track
+  remove        Remove a clip by id (see `nile show`); `--ripple` closes the gap
+  speed         Change a clip's playback speed (the track ripples to fit)
+  trim-in       Move a segment's in-edge to a position (TUI `i`; `--ripple` = `I`)
+  trim-out      Move a segment's out-edge to a position (TUI `o` / `O`)
+  split         Split the segment under a position (TUI `s`)
+  gap           Insert a gap at a position (TUI `_`)
+  delete        Delete a segment or a whole-segment range (TUI `dd`; `--ripple` = `D`)
+  yank          Yank a segment or a whole-segment range into the shared register (TUI `yy`/`y`)
+  paste         Paste the register at a position (TUI `p`; `--ripple` = `P`)
+  extend        Move one edge of a clip or gap to a position (the extend commit)
+  transition    Add a crossfade at a boundary (TUI `X`; the default kind is a dissolve)
+  effect        Add, remove, or clear a visual effect on a clip (TUI `x`)
+  undo          Undo the last edit (TUI `u`; works on TUI-made edits too)
+  redo          Redo the last undone edit (TUI `Ctrl-r`)
+  purge-stumps  Drop sub-frame stumps and snap a drifted timeline to the frame grid
+  show          Show the timeline
+  history       Show a sequence's undo/redo log (read-only)
+  seek          Show or move the stored playhead (shared with the TUI)
+  media         Media pool: list assets and their usage
+  group         Logical media groups: list, remove
+  annotation    Notes, markers and render expectations
+  analysis      Analysis products stored beside the project: transcripts
+  intent        Expert proposals: list, show, approve, skip, reject, apply
+  transcribe    Transcribe audio through the Python ML sidecars (ASR + diarization)
+  frames        Write numbered PPM stills plus a JSON manifest for one source window
+  sheet         Write a contact-sheet image (one row per camera, one column per sample)
+  report        Print the report written beside an exported file (output-relative)
+  track         Timeline tracks: list, add, mute, remove
+  sequence      Sequences: list, add, derive, switch the active one, audio post
+  cache         On-disk caches: prune old proxy renders (explicit, never automatic)
+  import-edl    Import a CMX3600 EDL, building a project from the listed media
+  import-atem   Import an ATEM switcher-state log (JSON lines)
+  import-otio   Import an OpenTimelineIO (.otio) timeline — e.g. a Kdenlive export
+  detect-edits  Detect the cuts in a rendered file and rebuild an editable timeline
+  bench         Benchmark export presets and report time/fps
+  export        Render the timeline to a file
+  job           Durable render jobs on `nile serve` (submit, list, inspect, cancel)
+  edit          Interactive editor: TUI dashboard + mpv monitor, vim keys
+  edl           Print the mpv preview URL the monitor plays (the composite), or one track's with `--track N` (debugging)
+  serve         Serve the project over JSON-RPC 2.0 on its Unix socket
+  mcp           Expose the project to an agent over Model Context Protocol on stdio
+  probe         Show what's inside a media file (streams, codecs, rates)
+  trim          Cut [in, out) out of a file into a new file
+  help          Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+  -V, --version         Print version
+########## nile add ##########
+Place a clip on the video track
+
+Usage: nile add [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  Media file (auto-imported if new)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --track <TRACK>   Track number to place on (1-based; default 1) [default: 1]
+      --at <TIME>       Timeline position (default: end of track)
+      --in <TIME>       Source in-point (default: 0)
+      --out <TIME>      Source out-point (default: end of file)
+  -h, --help            Print help
+########## nile analysis ##########
+Analysis products stored beside the project: transcripts
+
+Usage: nile analysis [OPTIONS] <COMMAND>
+
+Commands:
+  import         Store a transcript for an asset and print its content hash
+  analyze        Sample an asset and run the bundled mean-luma analyzer
+  analyze-audio  Sample an asset's audio and run the bundled level analyzer
+  detect         Sample an asset and run a subject detector, printing its a1-… product
+  help           Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile analysis analyze ##########
+Sample an asset and run the bundled mean-luma analyzer
+
+Usage: nile analysis analyze [OPTIONS] --asset <ASSET>
+
+Options:
+      --asset <ASSET>    Asset id (from `nile media ls`)
+  -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --start <TIME>     Source start (seconds or timecode; default 0)
+      --duration <TIME>  Source window length (default: from --start to the asset's end)
+      --fps <RATE>       Sampling rate (default: the asset's frame rate)
+      --width <WIDTH>    Sample width in pixels (default 64; pass with --height)
+      --height <HEIGHT>  Sample height in pixels (default 36; pass with --width)
+  -h, --help             Print help
+########## nile analysis analyze-audio ##########
+Sample an asset's audio and run the bundled level analyzer
+
+Usage: nile analysis analyze-audio [OPTIONS] --asset <ASSET>
+
+Options:
+      --asset <ASSET>       Asset id (from `nile media ls`)
+  -p, --project <FILE>      Project file (default: .nile/config.json, else nile.json)
+      --start <TIME>        Source start (seconds or timecode; default 0)
+      --duration <TIME>     Source window length (default: from --start to the asset's end)
+      --window <TIME>       RMS/peak window length in seconds (default 0.1)
+      --sample-rate <RATE>  Sample rate (default: the asset's audio stream, else 48000)
+      --channels <N>        Channels (default: the asset's audio stream, else 1)
+      --analyzer <FILE>     Absolute analyzer executable (default: NILE_ANALYZER or the bundled level analyzer)
+  -h, --help                Print help
+########## nile analysis detect ##########
+Sample an asset and run a subject detector, printing its a1-… product
+
+Usage: nile analysis detect [OPTIONS] --asset <ASSET> --label <NAME>
+
+Options:
+      --asset <ASSET>       Asset id (from `nile media ls`)
+  -p, --project <FILE>      Project file (default: .nile/config.json, else nile.json)
+      --start <TIME>        Source start (seconds or timecode; default 0)
+      --duration <TIME>     Source window length (default: from --start to the asset's end)
+      --fps <RATE>          Sampling rate (default: the asset's frame rate)
+      --width <WIDTH>       Sample width in pixels (default 64; pass with --height)
+      --height <HEIGHT>     Sample height in pixels (default 36; pass with --width)
+      --label <NAME>        Detector class to find (repeatable; e.g. face)
+      --analyzer <FILE>     Absolute detector executable (default: NILE_ANALYZER or the bundled colour-box test detector)
+      --min-confidence <F>  Lowest confidence the product retains (0..=1, default 0)
+  -h, --help                Print help
+########## nile analysis import ##########
+Store a transcript for an asset and print its content hash
+
+Usage: nile analysis import [OPTIONS] --asset <ASSET> <FILE>
+
+Arguments:
+  <FILE>  JSON file: { "words": [ { "text", "start", "end" } ] }
+
+Options:
+      --asset <ASSET>   Asset id (from `nile media ls`)
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile annotation ##########
+Notes, markers and render expectations
+
+Usage: nile annotation [OPTIONS] <COMMAND>
+
+Commands:
+  add      Add a note anchored to a source time or timeline position, a chapter marker, or an expectation a finished render must satisfy
+  ls       List annotations (id, status, anchor, text)
+  check    Check a render's report against the sequence's expectations
+  rm       Remove an annotation
+  resolve  Mark an annotation resolved
+  retitle  Replace a note or marker's text (a blank marker text clears its title)
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile annotation add ##########
+Add a note anchored to a source time or timeline position, a chapter marker, or an expectation a finished render must satisfy
+
+Usage: nile annotation add [OPTIONS] [TEXT]
+
+Arguments:
+  [TEXT]
+          Note text (omit with --expect/--marker)
+
+Options:
+      --asset <ASSET>
+          Source asset id (from `nile media ls`), or the cam/absent/no-sliver subject
+
+  -p, --project <FILE>
+          Project file (default: .nile/config.json, else nile.json)
+
+      --group <GROUP>
+          Media group id; --time is then on the group clock, or the cam/absent subject
+
+      --time <TIME>
+          Source time (seconds or timecode)
+
+      --timeline
+          Anchor to the timeline clip under --at instead of a source time; required for --expect/--marker
+
+      --at <TIME>
+          Timeline position to pin (with --timeline)
+
+      --to <TIME>
+          End of a timeline range (with --timeline; default: a point at --at)
+
+      --track <N>
+          Track for --timeline (1-based; default 1)
+
+          [default: 1]
+
+      --marker [<TEXT>]
+          Write a chapter marker at a timeline point; TEXT is an optional title (needs --timeline)
+
+      --expect <CHECK>
+          Write a check a finished render must satisfy (needs --timeline)
+
+          Possible values:
+          - cam:              Every checked frame shows this asset (or a member of this group)
+          - crop-stable:      The crop window never moves faster than --max-move and keeps its size
+          - work-in-frame:    Every crop keeps --margin percent of the picture on every side
+          - subject-in-frame: Every detected subject box stays inside the crop --margin
+          - words-complete:   The checked span carries audio for --min-coverage of its frames
+          - absent:           Nothing named appears (and, with --black, no black frame either)
+          - no-sliver:        No visible run is shorter than --min-frames
+
+      --tolerance-frames <N>
+          cam/absent: frames trimmed from each end before checking (default 0)
+
+      --max-move <P>
+          crop-stable: maximum crop movement, percent per second (default 25)
+
+      --no-hold-size
+          crop-stable: a panning crop must not change size (default: hold)
+
+      --margin <P>
+          work-in-frame: percent of the picture kept on every side (default 5)
+
+      --min-coverage <F>
+          words-complete: with a transcript, the fraction of relevant words that must be whole; without one, the fraction of checked frames that must carry audio (default 1.0)
+
+      --transcript <HASH>
+          words-complete: transcript hash (`t1-…`) from the project's transcript store
+
+      --product <HASH>
+          subject-in-frame: detector product hash (`a1-…`)
+
+      --label <LABEL>
+          subject-in-frame: detector class to check
+
+      --subject-id <ID>
+          subject-in-frame: detector instance id (default: every box of the label)
+
+      --min-confidence <F>
+          subject-in-frame: lowest box confidence to count (0..=1, default 0)
+
+      --black
+          absent: also refuse black frames (and a blend's black side)
+
+      --min-frames <N>
+          no-sliver: shortest visible run, in frames (default 2)
+
+  -h, --help
+          Print help (see a summary with '-h')
+########## nile annotation check ##########
+Check a render's report against the sequence's expectations
+
+Usage: nile annotation check [OPTIONS] --report <FILE>
+
+Options:
+  -p, --project <FILE>       Project file (default: .nile/config.json, else nile.json)
+      --report <FILE>        The exported video (or its .report.json)
+      --sequence <SEQUENCE>  Sequence id (default: the report's own)
+      --id <N>               Only these annotation ids (repeatable)
+      --json                 Print the check report as JSON (also when a check fails)
+  -h, --help                 Print help
+########## nile annotation ls ##########
+List annotations (id, status, anchor, text)
+
+Usage: nile annotation ls [OPTIONS]
+
+Options:
+  -p, --project <FILE>       Project file (default: .nile/config.json, else nile.json)
+      --sequence <SEQUENCE>  Sequence id (default: the active one)
+  -h, --help                 Print help
+########## nile annotation resolve ##########
+Mark an annotation resolved
+
+Usage: nile annotation resolve [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Annotation id
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile annotation retitle ##########
+Replace a note or marker's text (a blank marker text clears its title)
+
+Usage: nile annotation retitle [OPTIONS] <ID> <TEXT>
+
+Arguments:
+  <ID>    Annotation id
+  <TEXT>  New text
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile annotation rm ##########
+Remove an annotation
+
+Usage: nile annotation rm [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Annotation id (from `nile annotation ls`)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile bench ##########
+Benchmark export presets and report time/fps
+
+Usage: nile bench [OPTIONS]
+
+Options:
+  -p, --project <FILE>
+          Project file (default: .nile/config.json, else nile.json)
+
+      --runs <RUNS>
+          Number of runs per preset
+
+          [default: 1]
+
+      --preset <PRESET>
+          Benchmark only this tier
+
+          Possible values:
+          - preview:  Hardware H.264 (VideoToolbox on macOS, VAAPI on Linux); falls back to software if the hardware path fails
+          - balanced: x264 software, good quality/speed balance
+          - max:      x265 software, slow but archival
+
+      --parallel <PARALLEL>
+          Number of chunked-export workers (benchmark; default: single)
+
+  -h, --help
+          Print help (see a summary with '-h')
+########## nile cache ##########
+On-disk caches: prune old proxy renders (explicit, never automatic)
+
+Usage: nile cache [OPTIONS] <COMMAND>
+
+Commands:
+  prune  Delete proxy renders older than N days
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile cache prune ##########
+Delete proxy renders older than N days
+
+Usage: nile cache prune [OPTIONS]
+
+Options:
+      --days <DAYS>     Maximum age in days (default 30) [default: 30]
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --dry-run         List what would go; remove nothing
+  -h, --help            Print help
+########## nile default ##########
+Show or set the directory's default project
+
+Usage: nile default [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]  Project path to make default; omit to show the current default
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --unset           Remove the configured default and fall back to nile.json
+  -h, --help            Print help
+########## nile delete ##########
+Delete a segment or a whole-segment range (TUI `dd`; `--ripple` = `D`)
+
+Usage: nile delete [OPTIONS]
+
+Options:
+      --at <TIME>            Delete the segment under this position
+  -p, --project <FILE>       Project file (default: .nile/config.json, else nile.json)
+      --clip <CLIP>          Delete this clip by id (finds its track)
+      --seg <SEG>            Delete this segment by index (from `nile show`)
+      --from-seg <FROM_SEG>  Delete a range: first segment index (0-based)
+      --to-seg <TO_SEG>      Delete a range: last segment index, inclusive
+      --track <TRACK>        Track number (1-based; default 1) [default: 1]
+      --ripple               Ripple: followers slide left instead of leaving a gap
+  -h, --help                 Print help
+########## nile detect-edits ##########
+Detect the cuts in a rendered file and rebuild an editable timeline
+
+Usage: nile detect-edits [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  The rendered/edited video to analyze
+
+Options:
+  -p, --project <FILE>         Project file (default: .nile/config.json, else nile.json)
+      --threshold <THRESHOLD>  Scene-change score in 0..1 (lower = more cuts) [default: 0.4]
+      --min-shot <TIME>        Ignore shots shorter than this (suppresses flashes) [default: 0.5]
+      --black-min <TIME>       Shortest black interval to treat as a gap [default: 0.1]
+      --no-gaps                Do not recover black intervals as gaps
+      --fps <RATE>             Force the frame rate (e.g. 30000/1001, 29.97, 24)
+      --video-only             Rebuild video only, dropping the file's audio
+      --list                   Print the detected cut points; write no project
+      --append                 Append the detected clips to an existing project (at the end)
+      --track <N>              Video track to append to (1-based; default: first video track)
+      --force                  Overwrite an existing project file
+  -h, --help                   Print help
+########## nile edit ##########
+Interactive editor: TUI dashboard + mpv monitor, vim keys
+
+Usage: nile edit [OPTIONS]
+
+Options:
+      --monitor-pane      Open the mpv monitor in a Rex pane above the TUI (macOS + Rex)
+  -p, --project <FILE>    Project file (default: .nile/config.json, else nile.json)
+      --no-stream         Disable the loopback MPEG-TS playback stream
+      --dump              Render the TUI once, print the state and grid, and exit (diagnostics)
+      --dump-size <WxH>   Grid size for --dump [default: 100x30]
+      --dump-keys <KEYS>  Keys to feed before dumping (`\n` = Enter, `\e` = Esc) [default: ""]
+  -h, --help              Print help
+########## nile edl ##########
+Print the mpv preview URL the monitor plays (the composite), or one track's with `--track N` (debugging)
+
+Usage: nile edl [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --track <TRACK>   Print one track instead of the composite the monitor plays (1-based)
+      --sequence <ID>   Print this sequence instead of the active one
+  -h, --help            Print help
+########## nile effect ##########
+Add, remove, or clear a visual effect on a clip (TUI `x`)
+
+Usage: nile effect [OPTIONS] --clip <CLIP> <KIND>
+
+Arguments:
+  <KIND>  Which effect: crop | scale | eq | lut | rm | clear
+
+Options:
+      --clip <CLIP>     The clip to attach it to
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --track <TRACK>   Track number (1-based; default 1) [default: 1]
+      --index <N>       `rm`: which effect to drop; add: which row to replace (0-based; default: rm's last row, add appends)
+      --at <TIME>       crop: add/replace a keyframe at this timeline position
+      --ease <EASE>     crop keyframe ease: linear (default) or smoothstep
+      --w <P>           crop/scale: width as a percentage (crop window; scale 100 = unchanged)
+      --h <P>           crop/scale: height as a percentage (crop window; scale 100 = unchanged)
+      --x <P>           crop/offset: x percentage (crop top-left; offset shift)
+      --y <P>           crop/offset: y percentage (crop top-left; offset shift)
+      --brightness <F>  eq brightness (0 is neutral)
+      --contrast <F>    eq contrast (1 is neutral)
+      --saturation <F>  eq saturation (1 is neutral)
+      --path <PATH>     lut3d file
+  -h, --help            Print help
+########## nile export ##########
+Render the timeline to a file
+
+Usage: nile export [OPTIONS] --output <FILE>
+
+Options:
+  -o, --output <FILE>
+          Output file
+
+  -p, --project <FILE>
+          Project file (default: .nile/config.json, else nile.json)
+
+      --preset <PRESET>
+          Quality tier: preview, balanced, max (default: the sequence's)
+
+          Possible values:
+          - preview:  Hardware H.264 (VideoToolbox on macOS, VAAPI on Linux); falls back to software if the hardware path fails
+          - balanced: x264 software, good quality/speed balance
+          - max:      x265 software, slow but archival
+
+      --encoder <ENCODER>
+          Override the tier's encode engine (cpu|vaapi|qsv|videotoolbox|x265|svt-av1)
+
+          [possible values: cpu, vaapi, qsv, videotoolbox, x265, svt-av1]
+
+      --crf <CRF>
+          Override the tier's quality (0-51, lower = better)
+
+      --encoder-preset <ENCODER_PRESET>
+          Override the encoder's own preset (x264 names or SVT-AV1 number)
+
+      --bitrate <BITRATE>
+          Override the hardware bitrate (vaapi/qsv/videotoolbox)
+
+      --parallel <PARALLEL>
+          Force N chunked-export workers; omit to stay single-worker
+
+      --gain-db <DB>
+          Explicit static pre-gain in dB (volume + true-peak limiter)
+
+      --sequence <ID>
+          Export this sequence instead of the active one
+
+  -h, --help
+          Print help (see a summary with '-h')
+########## nile extend ##########
+Move one edge of a clip or gap to a position (the extend commit)
+
+Usage: nile extend [OPTIONS] --edge <EDGE> --to <TIME>
+
+Options:
+      --clip <CLIP>     The clip whose edge to move (finds its track)
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --seg <SEG>       The segment whose edge to move (index from `nile show`)
+      --at <TIME>       The segment under this position (alternative to --clip/--seg)
+      --edge <EDGE>     Which edge: in (head/left) or out (tail/right)
+      --to <TIME>       Where the edge lands (seconds or timecode; may be negative)
+      --track <TRACK>   Track number (1-based; default 1) [default: 1]
+      --ripple          Ripple: push followers aside instead of overwriting
+  -h, --help            Print help
+########## nile frames ##########
+Write numbered PPM stills plus a JSON manifest for one source window
+
+Usage: nile frames [OPTIONS]
+
+Options:
+      --asset <ASSET>    Asset id (from `nile media ls`)
+  -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --file <FILE>      Sample a file directly (a rendered clip, not a pooled asset)
+      --clip <ID>        Sample one clip's source span and key each still by clip/source frame
+      --start <TIME>     Source start (seconds or timecode; default 0)
+      --duration <TIME>  Source window length (default: from --start to the asset's end)
+      --fps <RATE>       Sampling rate (default: the asset's frame rate)
+      --width <WIDTH>    Sample width in pixels (default 64; pass with --height)
+      --height <HEIGHT>  Sample height in pixels (default 36; pass with --width)
+      --out <DIR>        Existing-or-new output directory for the frames and manifest
+      --sequence <N>     Sequence holding --clip (default: the active sequence)
+      --cache            Write into the project's visual cache instead of --out
+      --refresh          Discard the cached entry and rewrite every still
+      --manifest <FILE>  Write the manifest here instead of DIR/manifest.json
+  -h, --help             Print help
+########## nile gap ##########
+Insert a gap at a position (TUI `_`)
+
+Usage: nile gap [OPTIONS] --at <TIME>
+
+Options:
+      --at <TIME>        Where to insert (seconds or timecode)
+  -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --frames <FRAMES>  Gap length in frames (default 1)
+      --dur <TIME>       Gap length as a time (alternative to --frames)
+      --track <TRACK>    Track number (1-based; default 1) [default: 1]
+  -h, --help             Print help
+########## nile group ##########
+Logical media groups: list, remove
+
+Usage: nile group [OPTIONS] <COMMAND>
+
+Commands:
+  ls    List groups, their parts and group end
+  rm    Remove a media group by id (undoable)
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile group ls ##########
+List groups, their parts and group end
+
+Usage: nile group ls [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile group rm ##########
+Remove a media group by id (undoable)
+
+Usage: nile group rm [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Group id (from `nile group ls`)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile history ##########
+Show a sequence's undo/redo log (read-only)
+
+Usage: nile history [OPTIONS]
+
+Options:
+      --json            Print the `history.list` JSON shape
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --sequence <ID>   Sequence id (default: the active one)
+      --limit <N>       Show at most N entries, newest first
+  -h, --help            Print help
+########## nile import ##########
+Probe files and add them to the media pool
+
+Usage: nile import [OPTIONS] [FILES]...
+
+Arguments:
+  [FILES]...  Media files to import
+
+Options:
+      --group <NAME>    Group the imported files as one logical recording (argument order)
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile import-atem ##########
+Import an ATEM switcher-state log (JSON lines)
+
+Usage: nile import-atem [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  The switcher log (.jsonl)
+
+Options:
+      --media <DIR>      Directory of media to match source file names against
+  -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --manifest <FILE>  clipgen manifest.json (ISOs and part lengths)
+      --map <NAME=PATH>  Override a source: NAME=PATH (repeatable)
+      --fps <RATE>       Frame rate (default: the manifest's timelineFps)
+      --audio <FILE>     Programme audio for a new audio track
+      --append           Append to the existing project instead of replacing it
+      --track <N>        Video track to append to (1-based; default: first video track)
+      --size <WxH>       Output size override: WxH (e.g. 1280x720)
+      --force            Overwrite an existing project file
+  -h, --help             Print help
+########## nile import-edl ##########
+Import a CMX3600 EDL, building a project from the listed media
+
+Usage: nile import-edl [OPTIONS] --media <DIR> <FILE>
+
+Arguments:
+  <FILE>  The .edl file
+
+Options:
+      --media <DIR>          Directory of media to match reels/clip names against
+  -p, --project <FILE>       Project file (default: .nile/config.json, else nile.json)
+      --fps <RATE>           Force the frame rate (e.g. 30000/1001, 29.97, 24)
+      --src-offset <TC>      Source timecode that maps to file time zero [default: 00:00:00:00]
+      --map <REEL=PATH>      Override a reel: REEL=PATH (repeatable)
+      --group <NAME=FILE,…>  Group files as one recording: NAME=FILE,FILE,… (repeatable)
+      --append               Append to the existing project instead of replacing it
+      --track <N>            Video track to append to (1-based; default: first video track)
+      --size <WxH>           Output size for a project with no video asset: WxH (e.g. 1280x720)
+      --force                Overwrite an existing project file
+  -h, --help                 Print help
+########## nile import-otio ##########
+Import an OpenTimelineIO (.otio) timeline — e.g. a Kdenlive export
+
+Usage: nile import-otio [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  The .otio file
+
+Options:
+      --media <DIR>          Extra directory of media to pool (for moved files)
+  -p, --project <FILE>       Project file (default: .nile/config.json, else nile.json)
+      --fps <RATE>           Force the frame rate (e.g. 30000/1001, 29.97, 24)
+      --remap <OLD=NEW>      Remap a clip path: OLD=NEW (repeatable)
+      --group <NAME=FILE,…>  Group files as one recording: NAME=FILE,FILE,… (repeatable)
+      --append               Append to the existing project instead of replacing it
+      --track <N>            Video track to append to (1-based; default: first video track)
+      --size <WxH>           Output size for a project with no video asset: WxH (e.g. 1280x720)
+      --force                Overwrite an existing project file
+  -h, --help                 Print help
+########## nile init ##########
+Create an empty project
+
+Usage: nile init [OPTIONS]
+
+Options:
+      --force           Overwrite an existing project file
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile intent ##########
+Expert proposals: list, show, approve, skip, reject, apply
+
+Usage: nile intent [OPTIONS] <COMMAND>
+
+Commands:
+  ls       List stored intents
+  show     Show one intent: brief, typed work, approval and artifacts
+  approve  Approve an intent (human only)
+  skip     Skip approval under the policy (human, or a named policy actor)
+  reject   Reject an intent (human only)
+  apply    Apply an approved/skipped intent as one undoable edit
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile intent apply ##########
+Apply an approved/skipped intent as one undoable edit
+
+Usage: nile intent apply [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Intent id to apply
+
+Options:
+      --base-revision <REV>  Apply against this revision (default: the live project's)
+  -p, --project <FILE>       Project file (default: .nile/config.json, else nile.json)
+  -h, --help                 Print help
+########## nile intent approve ##########
+Approve an intent (human only)
+
+Usage: nile intent approve [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Intent id to approve
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile intent ls ##########
+List stored intents
+
+Usage: nile intent ls [OPTIONS]
+
+Options:
+      --json            Print the full intent records as JSON
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --sequence <ID>   Only intents targeting this sequence
+  -h, --help            Print help
+########## nile intent reject ##########
+Reject an intent (human only)
+
+Usage: nile intent reject [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Intent id to reject
+
+Options:
+  -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --reason <REASON>  Why it was rejected [default: ""]
+  -h, --help             Print help
+########## nile intent show ##########
+Show one intent: brief, typed work, approval and artifacts
+
+Usage: nile intent show [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Intent id (from `nile intent ls`)
+
+Options:
+      --json            Print the raw intent JSON
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile intent skip ##########
+Skip approval under the policy (human, or a named policy actor)
+
+Usage: nile intent skip [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Intent id to skip
+
+Options:
+  -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --policy <POLICY>  Named policy id (must exist and name this expert)
+      --reason <REASON>  Why approval was skipped [default: reviewed]
+  -h, --help             Print help
+########## nile job ##########
+Durable render jobs on `nile serve` (submit, list, inspect, cancel)
+
+Usage: nile job [OPTIONS] <COMMAND>
+
+Commands:
+  ls      List jobs, oldest first
+  show    Print one job as JSON
+  watch   Follow a job's progress until it reaches a terminal state
+  cancel  Drop a queued job, or kill the running export
+  rm      Delete a terminal job's record and snapshot
+  prune   Delete old terminal job records (queued and running jobs are kept)
+  submit  Snapshot the project and queue an export
+  batch   Queue one export per sequence into a directory
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile job batch ##########
+Queue one export per sequence into a directory
+
+Usage: nile job batch [OPTIONS] --output-dir <DIR>
+
+Options:
+      --output-dir <DIR>
+          Directory for the renders (created if missing; an existing render file is refused)
+
+  -p, --project <FILE>
+          Project file (default: .nile/config.json, else nile.json)
+
+      --sequence <ID>
+          Render only these sequences, in this order (default: every sequence)
+
+      --preset <PRESET>
+          Quality tier: preview, balanced, max (default: each sequence's)
+
+          Possible values:
+          - preview:  Hardware H.264 (VideoToolbox on macOS, VAAPI on Linux); falls back to software if the hardware path fails
+          - balanced: x264 software, good quality/speed balance
+          - max:      x265 software, slow but archival
+
+      --crf <CRF>
+          Override the tier's quality (0-51, lower = better)
+
+      --encoder-preset <ENCODER_PRESET>
+          Override the encoder's own preset (x264 names or SVT-AV1 number)
+
+  -h, --help
+          Print help (see a summary with '-h')
+########## nile job cancel ##########
+Drop a queued job, or kill the running export
+
+Usage: nile job cancel [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Job id (from `nile job ls`)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile job ls ##########
+List jobs, oldest first
+
+Usage: nile job ls [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile job prune ##########
+Delete old terminal job records (queued and running jobs are kept)
+
+Usage: nile job prune [OPTIONS] --keep <N>
+
+Options:
+      --keep <N>           Keep this many of the newest terminal jobs
+  -p, --project <FILE>     Project file (default: .nile/config.json, else nile.json)
+      --older-than <DAYS>  Also require a job to be at least this many days old
+  -h, --help               Print help
+########## nile job rm ##########
+Delete a terminal job's record and snapshot
+
+Usage: nile job rm [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Job id (from `nile job ls`)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile job show ##########
+Print one job as JSON
+
+Usage: nile job show [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Job id (from `nile job ls`)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile job submit ##########
+Snapshot the project and queue an export
+
+Usage: nile job submit [OPTIONS] --output <FILE>
+
+Options:
+  -o, --output <FILE>
+          Output file (relative paths resolve against the current directory; an existing file is refused)
+
+  -p, --project <FILE>
+          Project file (default: .nile/config.json, else nile.json)
+
+      --sequence <ID>
+          Sequence to render (default: the server's active sequence)
+
+      --preset <PRESET>
+          Quality tier: preview, balanced, max (default: the sequence's)
+
+          Possible values:
+          - preview:  Hardware H.264 (VideoToolbox on macOS, VAAPI on Linux); falls back to software if the hardware path fails
+          - balanced: x264 software, good quality/speed balance
+          - max:      x265 software, slow but archival
+
+      --crf <CRF>
+          Override the tier's quality (0-51, lower = better)
+
+      --encoder-preset <ENCODER_PRESET>
+          Override the encoder's own preset (x264 names or SVT-AV1 number)
+
+  -h, --help
+          Print help (see a summary with '-h')
+########## nile job watch ##########
+Follow a job's progress until it reaches a terminal state
+
+Usage: nile job watch [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Job id (from `nile job ls`)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile mcp ##########
+Expose the project to an agent over Model Context Protocol on stdio
+
+Usage: nile mcp [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile media ##########
+Media pool: list assets and their usage
+
+Usage: nile media [OPTIONS] <COMMAND>
+
+Commands:
+  ls    List pooled assets and how many clips use each
+  rm    Remove an unused asset from the pool
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile media ls ##########
+List pooled assets and how many clips use each
+
+Usage: nile media ls [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile media rm ##########
+Remove an unused asset from the pool
+
+Usage: nile media rm [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Asset id (from `nile media ls`)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile paste ##########
+Paste the register at a position (TUI `p`; `--ripple` = `P`)
+
+Usage: nile paste [OPTIONS] --at <TIME>
+
+Options:
+      --at <TIME>       Where to insert (seconds or timecode)
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --track <TRACK>   Track number (1-based; default 1) [default: 1]
+      --ripple          Ripple: insert and push followers right
+      --range           Paste the whole range register (visual `p`); implies ripple
+  -h, --help            Print help
+########## nile probe ##########
+Show what's inside a media file (streams, codecs, rates)
+
+Usage: nile probe [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  Media file to inspect
+
+Options:
+      --json            Print raw ffprobe JSON instead of a summary
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile project ##########
+Project-file maintenance (migrate old anchors/history)
+
+Usage: nile project [OPTIONS] <COMMAND>
+
+Commands:
+  migrate  Convert a v25 project's point markers to v26 sequence anchors
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile project migrate ##########
+Convert a v25 project's point markers to v26 sequence anchors
+
+Usage: nile project migrate [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile purge-stumps ##########
+Drop sub-frame stumps and snap a drifted timeline to the frame grid
+
+Usage: nile purge-stumps [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --track <N>       Only this track (1-based); default: every track
+  -h, --help            Print help
+########## nile redo ##########
+Redo the last undone edit (TUI `Ctrl-r`)
+
+Usage: nile redo [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile remove ##########
+Remove a clip by id (see `nile show`); `--ripple` closes the gap
+
+Usage: nile remove [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Clip id
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --ripple          Ripple: followers slide left instead of leaving a gap
+  -h, --help            Print help
+########## nile report ##########
+Print the report written beside an exported file (output-relative)
+
+Usage: nile report [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  The exported video (or its .report.json)
+
+Options:
+      --json            Print the full report JSON
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile seek ##########
+Show or move the stored playhead (shared with the TUI)
+
+Usage: nile seek [OPTIONS] [TIME]
+
+Arguments:
+  [TIME]  Where to move it (seconds or timecode); omit to print it
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile sequence ##########
+Sequences: list, add, derive, switch the active one, audio post
+
+Usage: nile sequence [OPTIONS] <COMMAND>
+
+Commands:
+  ls            List sequences (id, name, settings, active marker)
+  add           Add an empty sequence (not active)
+  derive        Copy a sequence's timeline into a new sequence (not active)
+  fit           Set a sequence's fit mode
+  audio-source  Set where a sequence's sound comes from
+  preset        Set a sequence's default export tier, or drop a derived pin
+  regenerate    Regenerate a derived sequence from its current source
+  rename        Rename a sequence
+  rm            Remove a sequence, its annotations and its undo stack
+  use           Make a sequence active (edits and undo follow it)
+  audio         Set the active sequence's audio post (normalization and fades)
+  help          Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile sequence add ##########
+Add an empty sequence (not active)
+
+Usage: nile sequence add [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>
+          Display name
+
+Options:
+  -p, --project <FILE>
+          Project file (default: .nile/config.json, else nile.json)
+
+      --width <WIDTH>
+          Output width in pixels (must accompany --height)
+
+      --height <HEIGHT>
+          Output height in pixels (must accompany --width)
+
+      --canvas <PRESET>
+          Named canvas: 16x9, 9x16, 1x1, 4x5, 4x3 (sets both dimensions)
+
+      --fps <RATE>
+          Output frame rate (e.g. 30000/1001, 29.97, 24)
+
+      --fit <FIT>
+          How clips fit the canvas: stretch, contain, cover
+
+      --preset <PRESET>
+          Default export tier: preview, balanced, max
+
+          Possible values:
+          - preview:  Hardware H.264 (VideoToolbox on macOS, VAAPI on Linux); falls back to software if the hardware path fails
+          - balanced: x264 software, good quality/speed balance
+          - max:      x265 software, slow but archival
+
+  -h, --help
+          Print help (see a summary with '-h')
+########## nile sequence audio ##########
+Set the active sequence's audio post (normalization and fades)
+
+Usage: nile sequence audio [OPTIONS]
+
+Options:
+      --normalize [<BOOL>]  Normalize the mix to -16 LUFS / -1.5 dBTP (on, or off) [possible values: true, false]
+  -p, --project <FILE>      Project file (default: .nile/config.json, else nile.json)
+      --fade-in <SECONDS>   Fade-in at the programme head, in seconds
+      --fade-out <SECONDS>  Fade-out at the programme tail, in seconds
+  -h, --help                Print help
+########## nile sequence audio-source ##########
+Set where a sequence's sound comes from
+
+Usage: nile sequence audio-source [OPTIONS] <ID> <SOURCE>
+
+Arguments:
+  <ID>      Sequence id (from `nile sequence ls`)
+  <SOURCE>  Sound source: mix (embedded video audio plus audio tracks) or tracks
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile sequence derive ##########
+Copy a sequence's timeline into a new sequence (not active)
+
+Usage: nile sequence derive [OPTIONS] --from <FROM> --name <NAME>
+
+Options:
+      --from <FROM>
+          Source sequence id (from `nile sequence ls`)
+
+  -p, --project <FILE>
+          Project file (default: .nile/config.json, else nile.json)
+
+      --name <NAME>
+          Display name for the copy
+
+      --size <WxH>
+          Output size WxH (default: copy the source)
+
+      --canvas <PRESET>
+          Named canvas: 16x9, 9x16, 1x1, 4x5, 4x3 (default: copy the source)
+
+      --fps <RATE>
+          Output frame rate (default: copy the source)
+
+      --fit <FIT>
+          How clips fit the canvas (default: copy the source)
+
+      --preset <PRESET>
+          Default export tier (default: copy the source)
+
+          Possible values:
+          - preview:  Hardware H.264 (VideoToolbox on macOS, VAAPI on Linux); falls back to software if the hardware path fails
+          - balanced: x264 software, good quality/speed balance
+          - max:      x265 software, slow but archival
+
+  -h, --help
+          Print help (see a summary with '-h')
+########## nile sequence fit ##########
+Set a sequence's fit mode
+
+Usage: nile sequence fit [OPTIONS] <ID> <FIT>
+
+Arguments:
+  <ID>   Sequence id (from `nile sequence ls`)
+  <FIT>  Fit mode: stretch, contain, cover
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile sequence ls ##########
+List sequences (id, name, settings, active marker)
+
+Usage: nile sequence ls [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile sequence preset ##########
+Set a sequence's default export tier, or drop a derived pin
+
+Usage: nile sequence preset [OPTIONS] <ID> [PRESET]
+
+Arguments:
+  <ID>
+          Sequence id (from `nile sequence ls`)
+
+  [PRESET]
+          Quality tier: preview, balanced, max
+
+          Possible values:
+          - preview:  Hardware H.264 (VideoToolbox on macOS, VAAPI on Linux); falls back to software if the hardware path fails
+          - balanced: x264 software, good quality/speed balance
+          - max:      x265 software, slow but archival
+
+Options:
+      --inherit
+          Drop an explicit tier and inherit the (derived) source's choice
+
+  -p, --project <FILE>
+          Project file (default: .nile/config.json, else nile.json)
+
+  -h, --help
+          Print help (see a summary with '-h')
+########## nile sequence regenerate ##########
+Regenerate a derived sequence from its current source
+
+Usage: nile sequence regenerate [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          Derived sequence id (from `nile sequence ls`)
+
+Options:
+      --force
+          Discard the target's manual edits and reset its undo history
+
+  -p, --project <FILE>
+          Project file (default: .nile/config.json, else nile.json)
+
+      --preset <PRESET>
+          Re-pin this default export tier while regenerating
+
+          Possible values:
+          - preview:  Hardware H.264 (VideoToolbox on macOS, VAAPI on Linux); falls back to software if the hardware path fails
+          - balanced: x264 software, good quality/speed balance
+          - max:      x265 software, slow but archival
+
+      --inherit
+          Drop the recorded tier and follow the source again
+
+  -h, --help
+          Print help (see a summary with '-h')
+########## nile sequence rename ##########
+Rename a sequence
+
+Usage: nile sequence rename [OPTIONS] <ID> <NAME>
+
+Arguments:
+  <ID>    Sequence id (from `nile sequence ls`)
+  <NAME>  New display name
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile sequence rm ##########
+Remove a sequence, its annotations and its undo stack
+
+Usage: nile sequence rm [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Sequence id (from `nile sequence ls`); the last sequence is refused
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile sequence use ##########
+Make a sequence active (edits and undo follow it)
+
+Usage: nile sequence use [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Sequence id (from `nile sequence ls`)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile serve ##########
+Serve the project over JSON-RPC 2.0 on its Unix socket
+
+Usage: nile serve [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --stdio           Use stdin/stdout instead of the project socket (pipes, tests)
+  -h, --help            Print help
+########## nile sheet ##########
+Write a contact-sheet image (one row per camera, one column per sample)
+
+Usage: nile sheet [OPTIONS] --out <FILE>
+
+Options:
+      --asset <ASSET>      Anchor asset id (fixes the session origin for `CAM n` groups)
+  -p, --project <FILE>     Project file (default: .nile/config.json, else nile.json)
+      --start <TIME>       Source start (seconds or timecode; default 0)
+      --end <TIME>         Source end (default: the anchor asset's end)
+      --columns <COLUMNS>  Samples per camera row (default 3) [default: 3]
+      --width <WIDTH>      Cell width in pixels (default 480) [default: 480]
+      --height <HEIGHT>    Cell height in pixels (default 16:9 of --width)
+      --cam <CAM=FILE>     Explicit row as CAM=FILE (repeatable); otherwise use CAM n groups
+      --cams <1,2>         Restrict CAM n groups to these camera numbers, as 1,2
+      --out <FILE>         Output image (.ppm, .png, .jpg, …)
+  -h, --help               Print help
+########## nile show ##########
+Show the timeline
+
+Usage: nile show [OPTIONS]
+
+Options:
+      --json            Print the raw project JSON
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --maps            Add the derived per-track/asset time maps (requires --json)
+      --sequence <ID>   Report this sequence instead of the active one
+  -h, --help            Print help
+########## nile speed ##########
+Change a clip's playback speed (the track ripples to fit)
+
+Usage: nile speed [OPTIONS] <ID> <RATE>
+
+Arguments:
+  <ID>    Clip id (from `nile show`)
+  <RATE>  New speed in percent: 100 = normal, 50 = half, 200 = double
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --track <TRACK>   Track number (1-based; default 1) [default: 1]
+  -h, --help            Print help
+########## nile split ##########
+Split the segment under a position (TUI `s`)
+
+Usage: nile split [OPTIONS] --at <TIME>
+
+Options:
+      --at <TIME>       Where to cut (seconds or timecode)
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --track <TRACK>   Track number (1-based; default 1) [default: 1]
+  -h, --help            Print help
+########## nile track ##########
+Timeline tracks: list, add, mute, remove
+
+Usage: nile track [OPTIONS] <COMMAND>
+
+Commands:
+  ls    List tracks (index, kind, mute, segment count)
+  add   Append a new track
+  mute  Toggle a track's mute flag (default: track 1)
+  rm    Remove a track by index (1-based), deleting its clips
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile track add ##########
+Append a new track
+
+Usage: nile track add [OPTIONS] <KIND>
+
+Arguments:
+  <KIND>  Track kind [possible values: video, audio]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile track ls ##########
+List tracks (index, kind, mute, segment count)
+
+Usage: nile track ls [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile track mute ##########
+Toggle a track's mute flag (default: track 1)
+
+Usage: nile track mute [OPTIONS] [INDEX]
+
+Arguments:
+  [INDEX]  Track index (1-based, from `nile track ls`)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile track rm ##########
+Remove a track by index (1-based), deleting its clips
+
+Usage: nile track rm [OPTIONS] <INDEX>
+
+Arguments:
+  <INDEX>  Track index (1-based)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile transcribe ##########
+Transcribe audio through the Python ML sidecars (ASR + diarization)
+
+Usage: nile transcribe [OPTIONS] --asset <ASSET> --audio <FILE>
+
+Options:
+      --asset <ASSET>           Asset id (from `nile media ls`): the pooled video asset whose clock and duration the words use
+  -p, --project <FILE>          Project file (default: .nile/config.json, else nile.json)
+      --audio <FILE>            Audio source whose clock matches the asset (mic/show recording)
+      --model <REPO>            mlx-whisper model repo [default: mlx-community/whisper-large-v3-turbo]
+      --glossary <TEXT>         Domain terms for the decoder's initial prompt
+      --language <CODE>         Spoken language code (e.g. en); default: let the model detect
+      --diarize                 Also run the Nemotron diarizer on the same audio
+      --diarization-out <FILE>  Turns JSONL path (default: `.nile/<project-id>/analysis/turns-<hash>.jsonl`)
+      --force                   Re-run the sidecars even when a cached transcript/turns exist
+  -h, --help                    Print help
+########## nile transition ##########
+Add a crossfade at a boundary (TUI `X`; the default kind is a dissolve)
+
+Usage: nile transition [OPTIONS] --at <TIME> [KIND]
+
+Arguments:
+  [KIND]  Which shape: dissolve (default) or fade (through black)
+
+Options:
+      --at <TIME>        Where the cut is (seconds or timecode)
+  -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --frames <FRAMES>  Length in frames (default: 12)
+      --dur <TIME>       Length as a time (alternative to --frames)
+      --percent <P>      Retime an existing transition: rate percent (50 = twice as long)
+      --track <TRACK>    Track number (1-based; default 1) [default: 1]
+  -h, --help             Print help
+########## nile trim ##########
+Cut [in, out) out of a file into a new file
+
+Usage: nile trim [OPTIONS] --in <TIME> --out <TIME> --output <FILE> <INPUT>
+
+Arguments:
+  <INPUT>  Source file
+
+Options:
+      --in <TIME>          Start: seconds ("12.5") or timecode ("0:01:23.500")
+  -p, --project <FILE>     Project file (default: .nile/config.json, else nile.json)
+      --out <TIME>         End (same formats, exclusive)
+  -o, --output <FILE>      Where to write the result
+      --encoder <ENCODER>  Encode engine: cpu (libx264), vaapi (Intel GPU), qsv (Quick Sync), videotoolbox (macOS), x265 (HEVC), svt-av1 (AV1) [default: cpu] [possible values: cpu, vaapi, qsv, videotoolbox, x265, svt-av1]
+      --copy               Stream copy: instant + lossless; starts exactly at --in, end lands within a frame or two of --out (packet boundaries)
+      --crf <CRF>          x264 quality, 0-51, lower = better [cpu only] [default: 18]
+      --preset <PRESET>    x264 preset: ultrafast..veryslow [cpu only] [default: fast]
+      --bitrate <BITRATE>  Target bitrate for hardware encoders [vaapi/qsv/videotoolbox] [default: 8M]
+  -h, --help               Print help
+########## nile trim-in ##########
+Move a segment's in-edge to a position (TUI `i`; `--ripple` = `I`)
+
+Usage: nile trim-in [OPTIONS] --at <TIME>
+
+Options:
+      --at <TIME>       Where the new edge lands (seconds or timecode)
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --track <TRACK>   Track number (1-based; default 1) [default: 1]
+      --ripple          Ripple: followers slide left to close the trimmed span
+  -h, --help            Print help
+########## nile trim-out ##########
+Move a segment's out-edge to a position (TUI `o` / `O`)
+
+Usage: nile trim-out [OPTIONS] --at <TIME>
+
+Options:
+      --at <TIME>       Where the new edge lands (seconds or timecode)
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --track <TRACK>   Track number (1-based; default 1) [default: 1]
+      --ripple          Ripple: followers slide left to close the trimmed span
+  -h, --help            Print help
+########## nile undo ##########
+Undo the last edit (TUI `u`; works on TUI-made edits too)
+
+Usage: nile undo [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile yank ##########
+Yank a segment or a whole-segment range into the shared register (TUI `yy`/`y`)
+
+Usage: nile yank [OPTIONS]
+
+Options:
+      --at <TIME>            Yank the segment under this position
+  -p, --project <FILE>       Project file (default: .nile/config.json, else nile.json)
+      --clip <CLIP>          Yank this clip by id (finds its track)
+      --seg <SEG>            Yank this segment by index (from `nile show`)
+      --from-seg <FROM_SEG>  Yank a range: first segment index (0-based)
+      --to-seg <TO_SEG>      Yank a range: last segment index, inclusive
+      --track <TRACK>        Track number (1-based; default 1) [default: 1]
+  -h, --help                 Print help

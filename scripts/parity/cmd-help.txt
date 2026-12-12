@@ -1,0 +1,6 @@
+########## :help ##########
+commands — :trim-in|out · :split · :gap · :transition · :effect · :delete · :yank · :paste · :extend · :speed · :undo · :redo · :seek · :track · :sequence · :seq · :media · :cache · :filmstrip · :import · :add · :show · :purge · :detect · :edl-import · :otio-import · :annotation · :note · :marker · :markers · :export · :jobs · :history · :intent · :reload · :w · :q
+########## :effect usage ##########
+:effect [--clip N] [--track N] [--index N] [--at T] [--ease linear|smoothstep] crop --x P --y P --w P --h P (% window: x/y top-left, w/h size) | scale --w P --h P (%: 100 = unchanged) | offset --x P --y P (% of the way to the edge; ±100 = off-screen) | eq [--brightness --contrast --saturation] | lut --path P | rm [--index N] | clear (one per kind: adding a kind again replaces it; --index N replaces that row instead of appending)
+########## :track usage ##########
+usage: :track add video|audio · :track mute [N] · :track rm N · :track ls

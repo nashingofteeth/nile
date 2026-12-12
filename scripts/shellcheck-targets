@@ -7,6 +7,8 @@ printf '%s\n' \
   scripts/check.sh \
   scripts/docs-paths.sh \
   scripts/line-budget.sh \
+  scripts/measure-code.sh \
+  scripts/parity.sh \
   scripts/install.sh \
   scripts/fast.sh \
   scripts/harden.sh \

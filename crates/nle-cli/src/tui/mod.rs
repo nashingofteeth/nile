@@ -919,6 +919,9 @@ impl App {
 
 mod keys;
 
+#[cfg(test)]
+pub(crate) use keys::command::COMMAND_HELP;
+
 use keys::extend::clamp_extend;
 use keys::pool::{load_pool_preview_at, pool_last_frame, pool_strip_active};
 

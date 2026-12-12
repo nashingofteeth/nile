@@ -18,6 +18,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# A stray parity-capture marker must not rewrite the tracked goldens during
+# the gate; capture is only reachable through scripts/parity.sh.
+unset UPDATE_PARITY PARITY_CAPTURE
+
 quick=0
 for arg in "$@"; do
   case "$arg" in

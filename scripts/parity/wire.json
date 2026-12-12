@@ -1,0 +1,1242 @@
+{
+  "calls": [
+    {
+      "method": "action.apply",
+      "params": {
+        "actions": [
+          {
+            "action": "undo"
+          }
+        ],
+        "base_revision": 7
+      },
+      "result": {
+        "changed": true,
+        "depth": 0,
+        "desc": "applied 14",
+        "playhead": "5/2",
+        "revision": 8
+      }
+    },
+    {
+      "method": "action.preview",
+      "params": {
+        "actions": [
+          {
+            "action": "undo"
+          }
+        ],
+        "base_revision": 7
+      },
+      "result": {
+        "changed": true,
+        "depth": 0,
+        "desc": "preview 14",
+        "diff": {
+          "annotations_added": [],
+          "annotations_changed": [],
+          "annotations_removed": [],
+          "assets_added": [],
+          "assets_changed": [],
+          "assets_removed": [],
+          "sequences": [],
+          "sequences_added": [],
+          "sequences_removed": []
+        },
+        "revision": 7
+      }
+    },
+    {
+      "method": "analysis.add",
+      "params": {
+        "asset": 1,
+        "words": [
+          {
+            "end": "1/1",
+            "start": "0/1",
+            "text": "take"
+          }
+        ]
+      },
+      "result": {
+        "hash": "t1-0000000000000002"
+      }
+    },
+    {
+      "method": "analysis.audio",
+      "params": {
+        "asset": 1,
+        "channels": 1,
+        "duration": "1/1",
+        "sample_rate": 8000,
+        "window": "1/4"
+      },
+      "result": {
+        "hash": "a1-0000000000000001"
+      }
+    },
+    {
+      "method": "analysis.detect",
+      "params": {
+        "analyzer": "bundled",
+        "asset": 1,
+        "duration": "1/1",
+        "fps": "5/1",
+        "height": 6,
+        "labels": [
+          "red"
+        ],
+        "min_confidence": 0.5,
+        "start": "1/2",
+        "width": 8
+      },
+      "result": {
+        "hash": "a1-0000000000000001"
+      }
+    },
+    {
+      "method": "analysis.get",
+      "params": {
+        "hash": "t1-0000000000000000"
+      },
+      "result": {
+        "hash": "t1-0000000000000000",
+        "kind": "transcript",
+        "transcript": {
+          "asset": 1,
+          "version": 1,
+          "words": []
+        }
+      }
+    },
+    {
+      "method": "analysis.list",
+      "params": {
+        "kind": "product"
+      },
+      "result": {
+        "items": [
+          {
+            "analyzer": {
+              "name": "mean-luma",
+              "version": 1
+            },
+            "frames": 2,
+            "hash": "a1-0000000000000000",
+            "kind": "product",
+            "result": "mean_luma",
+            "sample_version": 2,
+            "version": 1
+          }
+        ]
+      }
+    },
+    {
+      "method": "analysis.run",
+      "params": {
+        "analyzer": "expert",
+        "asset": 1,
+        "duration": "1/1",
+        "fps": "5/1",
+        "height": 6,
+        "input": "frames",
+        "params": {
+          "min": 1
+        },
+        "task": "clip.frame_stats",
+        "width": 8
+      },
+      "result": {
+        "hash": "a1-0000000000000002"
+      }
+    },
+    {
+      "method": "annotation.check",
+      "params": {
+        "id": [
+          2
+        ],
+        "report": "/media/out.mp4",
+        "sequence": 1
+      },
+      "result": {
+        "checks": [
+          {
+            "check": "cam",
+            "frames": [
+              0,
+              60
+            ],
+            "id": 2,
+            "result": "pass",
+            "status": "open"
+          }
+        ],
+        "report": {
+          "frame_count": 60,
+          "output": "/media/out.mp4",
+          "revision": 7,
+          "sequence": 1
+        },
+        "summary": {
+          "fail": 0,
+          "pass": 1,
+          "unverifiable": 0
+        }
+      }
+    },
+    {
+      "method": "annotation.list",
+      "params": {
+        "sequence": 1
+      },
+      "result": {
+        "annotations": [],
+        "sequence": 1
+      }
+    },
+    {
+      "method": "hello",
+      "params": null,
+      "result": {
+        "active": 1,
+        "depth": 0,
+        "methods": [
+          "project.show",
+          "hello",
+          "timeline.edl",
+          "action.preview",
+          "action.apply",
+          "undo",
+          "redo",
+          "history.list",
+          "sequence.list",
+          "sequence.use",
+          "sequence.add",
+          "sequence.derive",
+          "sequence.regenerate",
+          "sequence.audio",
+          "sequence.preset",
+          "sequence.fit",
+          "sequence.audio_source",
+          "media.list",
+          "media.add",
+          "playhead.set",
+          "annotation.list",
+          "annotation.check",
+          "analysis.add",
+          "analysis.detect",
+          "analysis.audio",
+          "analysis.run",
+          "analysis.list",
+          "analysis.get",
+          "job.submit",
+          "job.list",
+          "job.get",
+          "job.cancel",
+          "job.remove",
+          "job.prune",
+          "intent.list",
+          "intent.get",
+          "intent.propose",
+          "intent.preview",
+          "intent.approve",
+          "intent.skip",
+          "intent.reject",
+          "intent.apply"
+        ],
+        "project_version": 26,
+        "protocol": 5,
+        "revision": 7
+      }
+    },
+    {
+      "method": "history.list",
+      "params": {
+        "sequence": 1
+      },
+      "result": {
+        "depth": 1,
+        "entries": [
+          {
+            "desc": "split",
+            "playhead": 30,
+            "position": 1,
+            "provenance": {
+              "actor": "Human",
+              "at": 0
+            },
+            "state": "done"
+          }
+        ],
+        "sequence": 1
+      }
+    },
+    {
+      "method": "intent.apply",
+      "params": {
+        "base_revision": 7,
+        "id": 5
+      },
+      "result": {
+        "changed": true,
+        "depth": 1,
+        "desc": "apply intent",
+        "intent": {
+          "actions": [],
+          "actor": {
+            "Agent": "clip/0.1"
+          },
+          "approval": {
+            "at": 0,
+            "by": "Human",
+            "reason": "",
+            "required": true,
+            "skipped": false
+          },
+          "artifacts": [],
+          "base_revision": 7,
+          "brief": "keep the best take",
+          "created": 0,
+          "expectations": [
+            {
+              "anchor": {
+                "on": "source",
+                "source": {
+                  "id": 1,
+                  "of": "asset"
+                },
+                "time": "0/1"
+              },
+              "expect": {
+                "asset": 1,
+                "check": "cam",
+                "tolerance_frames": 0
+              }
+            }
+          ],
+          "expert": "clip",
+          "expert_version": "0.1",
+          "id": 5,
+          "payload": null,
+          "scope": {
+            "ranges": []
+          },
+          "sequence": 1,
+          "state": "applied",
+          "title": "Cut the opener",
+          "updated": 0,
+          "version": 1
+        },
+        "playhead": "1/2",
+        "revision": 8,
+        "sequences": []
+      }
+    },
+    {
+      "method": "intent.approve",
+      "params": {
+        "by": "Human",
+        "id": 2
+      },
+      "result": {
+        "actions": [],
+        "actor": {
+          "Agent": "clip/0.1"
+        },
+        "approval": {
+          "at": 0,
+          "by": "Human",
+          "reason": "",
+          "required": true,
+          "skipped": false
+        },
+        "artifacts": [],
+        "base_revision": 7,
+        "brief": "keep the best take",
+        "created": 0,
+        "expectations": [
+          {
+            "anchor": {
+              "on": "source",
+              "source": {
+                "id": 1,
+                "of": "asset"
+              },
+              "time": "0/1"
+            },
+            "expect": {
+              "asset": 1,
+              "check": "cam",
+              "tolerance_frames": 0
+            }
+          }
+        ],
+        "expert": "clip",
+        "expert_version": "0.1",
+        "id": 2,
+        "payload": null,
+        "scope": {
+          "ranges": []
+        },
+        "sequence": 1,
+        "state": "approved",
+        "title": "Cut the opener",
+        "updated": 0,
+        "version": 1
+      }
+    },
+    {
+      "method": "intent.get",
+      "params": {
+        "id": 2
+      },
+      "result": {
+        "actions": [],
+        "actor": {
+          "Agent": "clip/0.1"
+        },
+        "approval": {
+          "at": 0,
+          "by": "Human",
+          "reason": "",
+          "required": true,
+          "skipped": false
+        },
+        "artifacts": [],
+        "base_revision": 7,
+        "brief": "keep the best take",
+        "created": 0,
+        "expectations": [
+          {
+            "anchor": {
+              "on": "source",
+              "source": {
+                "id": 1,
+                "of": "asset"
+              },
+              "time": "0/1"
+            },
+            "expect": {
+              "asset": 1,
+              "check": "cam",
+              "tolerance_frames": 0
+            }
+          }
+        ],
+        "expert": "clip",
+        "expert_version": "0.1",
+        "id": 2,
+        "payload": null,
+        "scope": {
+          "ranges": []
+        },
+        "sequence": 1,
+        "state": "proposed",
+        "title": "Cut the opener",
+        "updated": 0,
+        "version": 1
+      }
+    },
+    {
+      "method": "intent.list",
+      "params": {
+        "sequence": 1
+      },
+      "result": {
+        "intents": [
+          {
+            "actions": 0,
+            "approval": {
+              "at": 0,
+              "by": "Human",
+              "reason": "",
+              "required": true,
+              "skipped": false
+            },
+            "artifacts": 0,
+            "base_revision": 7,
+            "brief": "keep the best take",
+            "created": 0,
+            "expectations": 1,
+            "expert": "clip",
+            "expert_version": "0.1",
+            "id": 1,
+            "sequence": 1,
+            "sequence_plan": false,
+            "state": "proposed",
+            "title": "Cut the opener",
+            "updated": 0
+          }
+        ]
+      }
+    },
+    {
+      "method": "intent.preview",
+      "params": {
+        "id": 2
+      },
+      "result": {
+        "changed": true,
+        "depth": 0,
+        "desc": "preview intent #2",
+        "diff": {
+          "annotations_added": [],
+          "annotations_changed": [],
+          "annotations_removed": [],
+          "assets_added": [],
+          "assets_changed": [],
+          "assets_removed": [],
+          "sequences": [],
+          "sequences_added": [],
+          "sequences_removed": []
+        },
+        "revision": 7
+      }
+    },
+    {
+      "method": "intent.propose",
+      "params": {
+        "actions": [
+          {
+            "action": "undo"
+          }
+        ],
+        "artifacts": [
+          {
+            "bytes": 12,
+            "hash": "0000000000000000",
+            "name": "report",
+            "path": "reports/one.json"
+          }
+        ],
+        "base_revision": 7,
+        "brief": "keep the best take",
+        "expectations": [],
+        "expert": "clip",
+        "expert_version": "0.1",
+        "payload": {
+          "candidate": 2
+        },
+        "scope": {
+          "ranges": []
+        },
+        "sequence": 1,
+        "sequence_plan": {
+          "fps": "30/1",
+          "kind": "create",
+          "name": "Vertical"
+        },
+        "title": "Cut the opener"
+      },
+      "result": {
+        "actions": [],
+        "actor": {
+          "Agent": "clip/0.1"
+        },
+        "approval": {
+          "at": 0,
+          "by": "Human",
+          "reason": "",
+          "required": true,
+          "skipped": false
+        },
+        "artifacts": [],
+        "base_revision": 7,
+        "brief": "keep the best take",
+        "created": 0,
+        "expectations": [
+          {
+            "anchor": {
+              "on": "source",
+              "source": {
+                "id": 1,
+                "of": "asset"
+              },
+              "time": "0/1"
+            },
+            "expect": {
+              "asset": 1,
+              "check": "cam",
+              "tolerance_frames": 0
+            }
+          }
+        ],
+        "expert": "clip",
+        "expert_version": "0.1",
+        "id": 2,
+        "payload": null,
+        "scope": {
+          "ranges": []
+        },
+        "sequence": 1,
+        "state": "proposed",
+        "title": "Cut the opener",
+        "updated": 0,
+        "version": 1
+      }
+    },
+    {
+      "method": "intent.reject",
+      "params": {
+        "by": "Human",
+        "id": 4,
+        "reason": "not this take"
+      },
+      "result": {
+        "actions": [],
+        "actor": {
+          "Agent": "clip/0.1"
+        },
+        "approval": {
+          "at": 0,
+          "by": "Human",
+          "reason": "",
+          "required": true,
+          "skipped": false
+        },
+        "artifacts": [],
+        "base_revision": 7,
+        "brief": "keep the best take",
+        "created": 0,
+        "expectations": [
+          {
+            "anchor": {
+              "on": "source",
+              "source": {
+                "id": 1,
+                "of": "asset"
+              },
+              "time": "0/1"
+            },
+            "expect": {
+              "asset": 1,
+              "check": "cam",
+              "tolerance_frames": 0
+            }
+          }
+        ],
+        "expert": "clip",
+        "expert_version": "0.1",
+        "id": 4,
+        "payload": null,
+        "scope": {
+          "ranges": []
+        },
+        "sequence": 1,
+        "state": "rejected",
+        "title": "Cut the opener",
+        "updated": 0,
+        "version": 1
+      }
+    },
+    {
+      "method": "intent.skip",
+      "params": {
+        "by": "Human",
+        "id": 3,
+        "reason": "reviewed"
+      },
+      "result": {
+        "actions": [],
+        "actor": {
+          "Agent": "clip/0.1"
+        },
+        "approval": {
+          "at": 0,
+          "by": "Human",
+          "reason": "",
+          "required": true,
+          "skipped": true
+        },
+        "artifacts": [],
+        "base_revision": 7,
+        "brief": "keep the best take",
+        "created": 0,
+        "expectations": [
+          {
+            "anchor": {
+              "on": "source",
+              "source": {
+                "id": 1,
+                "of": "asset"
+              },
+              "time": "0/1"
+            },
+            "expect": {
+              "asset": 1,
+              "check": "cam",
+              "tolerance_frames": 0
+            }
+          }
+        ],
+        "expert": "clip",
+        "expert_version": "0.1",
+        "id": 3,
+        "payload": null,
+        "scope": {
+          "ranges": []
+        },
+        "sequence": 1,
+        "state": "approved",
+        "title": "Cut the opener",
+        "updated": 0,
+        "version": 1
+      }
+    },
+    {
+      "method": "job.cancel",
+      "params": {
+        "id": 4
+      },
+      "result": {
+        "created_at": 1,
+        "export": {
+          "preset": "balanced"
+        },
+        "id": 4,
+        "output": "/media/job.mp4",
+        "progress": {
+          "done": 10,
+          "total": 100
+        },
+        "revision": 7,
+        "sequence": 1,
+        "snapshot": "project.json",
+        "state": "cancelled",
+        "version": 1
+      }
+    },
+    {
+      "method": "job.get",
+      "params": {
+        "id": 3
+      },
+      "result": {
+        "created_at": 1,
+        "export": {
+          "preset": "balanced"
+        },
+        "id": 3,
+        "output": "/media/job.mp4",
+        "progress": {
+          "done": 10,
+          "total": 100
+        },
+        "revision": 7,
+        "sequence": 1,
+        "snapshot": "project.json",
+        "state": "queued",
+        "version": 1
+      }
+    },
+    {
+      "method": "job.list",
+      "params": null,
+      "result": {
+        "jobs": [
+          {
+            "created_at": 1,
+            "export": {
+              "preset": "balanced"
+            },
+            "id": 1,
+            "output": "/media/job.mp4",
+            "progress": {
+              "done": 10,
+              "total": 100
+            },
+            "revision": 7,
+            "sequence": 1,
+            "snapshot": "project.json",
+            "state": "running",
+            "version": 1
+          }
+        ],
+        "revision": 7
+      }
+    },
+    {
+      "method": "job.prune",
+      "params": {
+        "keep": 2,
+        "older_than_days": 7
+      },
+      "result": {
+        "removed": [
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "method": "job.remove",
+      "params": {
+        "id": 5
+      },
+      "result": {
+        "created_at": 1,
+        "export": {
+          "preset": "balanced"
+        },
+        "id": 5,
+        "output": "/media/job.mp4",
+        "progress": {
+          "done": 10,
+          "total": 100
+        },
+        "revision": 7,
+        "sequence": 1,
+        "snapshot": "project.json",
+        "state": "done",
+        "version": 1
+      }
+    },
+    {
+      "method": "job.submit",
+      "params": {
+        "base_revision": 7,
+        "export": {
+          "crf": 20,
+          "preset": "max"
+        },
+        "output": "/media/out.mp4",
+        "sequence": 1
+      },
+      "result": {
+        "created_at": 1,
+        "export": {
+          "preset": "balanced"
+        },
+        "id": 1,
+        "output": "/media/out.mp4",
+        "progress": {
+          "done": 10,
+          "total": 100
+        },
+        "revision": 7,
+        "sequence": 1,
+        "snapshot": "project.json",
+        "state": "queued",
+        "version": 1
+      }
+    },
+    {
+      "method": "media.add",
+      "params": {
+        "base_revision": 7,
+        "paths": [
+          "/media/red.mp4"
+        ]
+      },
+      "result": {
+        "assets": [
+          {
+            "audio": true,
+            "duration": "6/1",
+            "fps": "30/1",
+            "height": 240,
+            "id": 2,
+            "path": "/media/red.mp4",
+            "used_by": [
+              {
+                "segment": 1,
+                "sequence": 1
+              }
+            ],
+            "width": 320
+          }
+        ],
+        "revision": 8
+      }
+    },
+    {
+      "method": "media.list",
+      "params": null,
+      "result": {
+        "assets": [
+          {
+            "audio": true,
+            "duration": "6/1",
+            "fps": "30/1",
+            "height": 240,
+            "id": 1,
+            "path": "/media/red.mp4",
+            "used_by": [
+              {
+                "segment": 1,
+                "sequence": 1
+              }
+            ],
+            "width": 320
+          }
+        ],
+        "revision": 7
+      }
+    },
+    {
+      "method": "playhead.set",
+      "params": {
+        "at": "3/2"
+      },
+      "result": {
+        "at": "3/2",
+        "depth": 0,
+        "revision": 7
+      }
+    },
+    {
+      "method": "project.show",
+      "params": null,
+      "result": {
+        "active": 1,
+        "annotations": [],
+        "groups": [],
+        "media": [],
+        "revision": 7,
+        "sequences": [
+          {
+            "audio": {
+              "fade_in": "0/1",
+              "fade_out": "0/1",
+              "normalize": false
+            },
+            "audio_source": "mix",
+            "export_preset": "balanced",
+            "fit": "stretch",
+            "fps": null,
+            "id": 1,
+            "manual_edits": 0,
+            "name": "Sequence 1",
+            "origin": "Root",
+            "playhead": "0/1",
+            "timeline": {
+              "tracks": [
+                {
+                  "kind": "Video",
+                  "muted": false,
+                  "segments": []
+                }
+              ]
+            },
+            "video": null
+          }
+        ],
+        "version": 26
+      }
+    },
+    {
+      "method": "redo",
+      "params": {
+        "base_revision": 7
+      },
+      "result": {
+        "changed": true,
+        "depth": 0,
+        "desc": "redo",
+        "revision": 8
+      }
+    },
+    {
+      "method": "sequence.add",
+      "params": {
+        "base_revision": 7,
+        "fps": "30/1",
+        "name": "Vertical",
+        "preset": "max"
+      },
+      "result": {
+        "active": 1,
+        "revision": 8,
+        "sequence": {
+          "audio": {
+            "fade_in": "0/1",
+            "fade_out": "0/1",
+            "normalize": false
+          },
+          "audio_source": "mix",
+          "clips": 2,
+          "fit": "stretch",
+          "fps": "30/1",
+          "id": 2,
+          "manual_edits": 0,
+          "name": "Vertical",
+          "origin": {
+            "kind": "root"
+          },
+          "playhead": "3/2",
+          "preset": "balanced"
+        }
+      }
+    },
+    {
+      "method": "sequence.audio",
+      "params": {
+        "audio": {
+          "fade_in": "1/2",
+          "fade_out": "1/1",
+          "normalize": true
+        },
+        "base_revision": 7
+      },
+      "result": {
+        "active": 1,
+        "revision": 8,
+        "sequence": {
+          "audio": {
+            "fade_in": "1/2",
+            "fade_out": "1/1",
+            "normalize": true
+          },
+          "audio_source": "mix",
+          "clips": 2,
+          "fit": "stretch",
+          "fps": "30/1",
+          "id": 1,
+          "manual_edits": 0,
+          "name": "Sequence 1",
+          "origin": {
+            "kind": "root"
+          },
+          "playhead": "3/2",
+          "preset": "balanced"
+        }
+      }
+    },
+    {
+      "method": "sequence.audio_source",
+      "params": {
+        "base_revision": 7,
+        "id": 2,
+        "source": "tracks"
+      },
+      "result": {
+        "active": 1,
+        "revision": 8,
+        "sequence": {
+          "audio": {
+            "fade_in": "0/1",
+            "fade_out": "0/1",
+            "normalize": false
+          },
+          "audio_source": "tracks",
+          "clips": 2,
+          "fit": "stretch",
+          "fps": "30/1",
+          "id": 2,
+          "manual_edits": 0,
+          "name": "Sequence 2",
+          "origin": {
+            "kind": "root"
+          },
+          "playhead": "3/2",
+          "preset": "balanced"
+        }
+      }
+    },
+    {
+      "method": "sequence.derive",
+      "params": {
+        "base_revision": 7,
+        "fps": "30/1",
+        "from": 1,
+        "name": "Vertical copy",
+        "preset": "preview"
+      },
+      "result": {
+        "active": 1,
+        "revision": 8,
+        "sequence": {
+          "audio": {
+            "fade_in": "0/1",
+            "fade_out": "0/1",
+            "normalize": false
+          },
+          "audio_source": "mix",
+          "clips": 2,
+          "fit": "stretch",
+          "fps": "30/1",
+          "id": 3,
+          "manual_edits": 0,
+          "name": "Vertical copy",
+          "origin": {
+            "kind": "root"
+          },
+          "playhead": "3/2",
+          "preset": "balanced"
+        }
+      }
+    },
+    {
+      "method": "sequence.fit",
+      "params": {
+        "base_revision": 7,
+        "fit": "contain",
+        "id": 2
+      },
+      "result": {
+        "active": 1,
+        "revision": 8,
+        "sequence": {
+          "audio": {
+            "fade_in": "0/1",
+            "fade_out": "0/1",
+            "normalize": false
+          },
+          "audio_source": "mix",
+          "clips": 2,
+          "fit": "stretch",
+          "fps": "30/1",
+          "id": 2,
+          "manual_edits": 0,
+          "name": "Sequence 2",
+          "origin": {
+            "kind": "root"
+          },
+          "playhead": "3/2",
+          "preset": "balanced"
+        }
+      }
+    },
+    {
+      "method": "sequence.list",
+      "params": null,
+      "result": {
+        "active": 1,
+        "revision": 7,
+        "sequences": [
+          {
+            "audio": {
+              "fade_in": "0/1",
+              "fade_out": "0/1",
+              "normalize": false
+            },
+            "audio_source": "mix",
+            "clips": 2,
+            "fit": "stretch",
+            "fps": "30/1",
+            "id": 1,
+            "manual_edits": 0,
+            "name": "Sequence 1",
+            "origin": {
+              "kind": "root"
+            },
+            "playhead": "3/2",
+            "preset": "balanced"
+          }
+        ]
+      }
+    },
+    {
+      "method": "sequence.preset",
+      "params": {
+        "base_revision": 7,
+        "id": 2,
+        "preset": "max"
+      },
+      "result": {
+        "active": 1,
+        "revision": 8,
+        "sequence": {
+          "audio": {
+            "fade_in": "0/1",
+            "fade_out": "0/1",
+            "normalize": false
+          },
+          "audio_source": "mix",
+          "clips": 2,
+          "fit": "stretch",
+          "fps": "30/1",
+          "id": 2,
+          "manual_edits": 0,
+          "name": "Sequence 1",
+          "origin": {
+            "kind": "root"
+          },
+          "playhead": "3/2",
+          "preset": "max"
+        }
+      }
+    },
+    {
+      "method": "sequence.regenerate",
+      "params": {
+        "base_revision": 7,
+        "force": true,
+        "id": 3,
+        "preset": "preview"
+      },
+      "result": {
+        "active": 1,
+        "revision": 8,
+        "sequence": {
+          "audio": {
+            "fade_in": "0/1",
+            "fade_out": "0/1",
+            "normalize": false
+          },
+          "audio_source": "mix",
+          "clips": 2,
+          "fit": "stretch",
+          "fps": "30/1",
+          "id": 3,
+          "manual_edits": 0,
+          "name": "Regenerated (forced)",
+          "origin": {
+            "kind": "root"
+          },
+          "playhead": "3/2",
+          "preset": "balanced"
+        }
+      }
+    },
+    {
+      "method": "sequence.use",
+      "params": {
+        "id": 2
+      },
+      "result": {
+        "active": 2,
+        "revision": 7,
+        "sequence": {
+          "audio": {
+            "fade_in": "0/1",
+            "fade_out": "0/1",
+            "normalize": false
+          },
+          "audio_source": "mix",
+          "clips": 2,
+          "fit": "stretch",
+          "fps": "30/1",
+          "id": 2,
+          "manual_edits": 0,
+          "name": "Sequence 2",
+          "origin": {
+            "kind": "root"
+          },
+          "playhead": "3/2",
+          "preset": "balanced"
+        }
+      }
+    },
+    {
+      "method": "timeline.edl",
+      "params": {
+        "track": null
+      },
+      "result": "TITLE: fake None"
+    },
+    {
+      "method": "undo",
+      "params": {
+        "base_revision": 7
+      },
+      "result": {
+        "changed": true,
+        "depth": 0,
+        "desc": "undo",
+        "revision": 6
+      }
+    }
+  ]
+}
