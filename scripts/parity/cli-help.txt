@@ -1271,6 +1271,7 @@ Usage: nile serve [OPTIONS]
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
       --stdio           Use stdin/stdout instead of the project socket (pipes, tests)
+      --no-lock         Skip the per-project session lock (stdio only; for pipes and tests that own the project directory)
   -h, --help            Print help
 ########## nile sheet ##########
 Write a contact-sheet image (one row per camera, one column per sample)
