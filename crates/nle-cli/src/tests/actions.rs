@@ -490,6 +490,7 @@ fn transition_lengths_are_validated_with_a_clear_message() {
     };
     for err in [
         transition(Some(0), None).unwrap_err(),
+        transition(Some(-5), None).unwrap_err(),
         transition(None, Some("0")).unwrap_err(),
         transition(None, Some("-1")).unwrap_err(),
     ] {

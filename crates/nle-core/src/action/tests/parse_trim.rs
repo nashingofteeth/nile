@@ -52,6 +52,7 @@ fn trim_targets_are_stable_and_exclusive() {
 fn a_transition_needs_a_positive_length() {
     for spec in [
         "transition --at 2 --frames 0",
+        "transition --at 2 --frames -5",
         "transition --at 2 --dur 0",
         "transition --at 2 --dur -1",
     ] {

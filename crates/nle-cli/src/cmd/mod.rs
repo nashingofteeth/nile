@@ -312,8 +312,10 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                 (Some(_), Some(_), _) | (Some(_), _, Some(_)) | (_, Some(_), Some(_)) => {
                     return Err("use only one of --frames, --dur, or --percent".to_string());
                 }
-                (Some(0), None, None) => {
-                    return Err("transition length must be positive (got 0 frames)".to_string());
+                (Some(n), None, None) if *n <= 0 => {
+                    return Err(format!(
+                        "transition length must be positive (got {n} frames)"
+                    ));
                 }
                 (Some(n), None, None) => TransitionLen::Frames(*n),
                 (None, Some(d), None) => {
