@@ -6,8 +6,8 @@
 use crate::edit::{self, EditError, History};
 use crate::extend;
 use crate::project::Project;
-use crate::time::{Seconds, frame_of, secs_f64};
-use crate::timeline::Segment;
+use crate::time::{Seconds, format_seconds, frame_of, secs_f64};
+use crate::timeline::{Segment, TrackKind, TransitionSource};
 
 mod annotations;
 mod effect;
@@ -135,6 +135,10 @@ pub fn run_action(
                     .ok_or(EditError::RegisterEmpty)?
                     .resolve(project)?,
             };
+            // An explicit segment arrives from the wire (and a register from
+            // persisted state): reject a hostile rate or asset before a model
+            // call can panic or clamp it away.
+            validate_paste_segment(project, *track, &seg)?;
             // A pool/register paste is the TUI's insert path: when the target
             // sequence has no grid, the inserted video clip supplies it (an
             // audio-track insert or a gap does not). Adopt it *before* the
@@ -216,6 +220,9 @@ pub fn run_action(
                 return Err(EditError::RegisterEmpty);
             }
             let segments = register.resolve_range(project)?;
+            for segment in &segments {
+                validate_paste_segment(project, *track, segment)?;
+            }
             // Range pastes share the paste rule: the first inserted video clip
             // fills a rate-less sequence before the landing frame is read and
             // before the batch is clamped/recorded.
@@ -383,6 +390,87 @@ fn trim(
             edit::trim_segment_on(project, track, index, at, out, ripple)?,
         )),
     }
+}
+
+/// Check a segment supplied by the wire (or a persisted register) against the
+/// model's invariants *before* any duration arithmetic. The clip duration
+/// divides by speed, so a zero rate from an explicit `Segment::Clip` used to
+/// panic inside `Clip::duration` and poison the serve session.
+fn validate_paste_segment(
+    project: &Project,
+    track: usize,
+    segment: &Segment,
+) -> Result<(), EditError> {
+    let kind = project
+        .timeline
+        .track(track)
+        .ok_or(EditError::TrackNotFound(track))?
+        .kind;
+    match segment {
+        Segment::Gap(gap) => {
+            if gap.duration <= Seconds::from_integer(0) {
+                return Err(EditError::InvalidSegment(
+                    "a gap needs a positive duration".to_string(),
+                ));
+            }
+        }
+        Segment::Clip(clip) => {
+            if clip.speed <= Seconds::from_integer(0) {
+                return Err(EditError::BadSpeed(format_seconds(&clip.speed)));
+            }
+            // The rate is positive now, so this division is safe. `None` means
+            // the exact rational cannot represent the duration.
+            if clip.checked_duration().is_none() {
+                return Err(EditError::InvalidSegment(
+                    "the clip's duration overflows the time grid".to_string(),
+                ));
+            }
+            let asset = project
+                .asset(clip.asset)
+                .ok_or(crate::project::ProjectError::AssetNotFound(clip.asset))?;
+            if let Some(reason) = asset.wrong_kind(kind) {
+                return Err(crate::project::ProjectError::Asset(clip.asset, reason).into());
+            }
+        }
+        Segment::Transition(transition) => {
+            if kind != TrackKind::Video {
+                return Err(EditError::TransitionsNeedVideo);
+            }
+            if transition.dur <= Seconds::from_integer(0) {
+                return Err(EditError::InvalidSegment(
+                    "a transition needs a positive duration".to_string(),
+                ));
+            }
+            if transition.a.asset().is_none() && transition.b.asset().is_none() {
+                return Err(EditError::InvalidSegment(
+                    "a transition needs at least one clip side".to_string(),
+                ));
+            }
+            for side in [&transition.a, &transition.b] {
+                if let TransitionSource::Clip {
+                    asset,
+                    src_in,
+                    src_out,
+                    ..
+                } = side
+                {
+                    if src_out <= src_in {
+                        return Err(EditError::InvalidSegment(
+                            "a transition side needs a positive source span".to_string(),
+                        ));
+                    }
+                    let id = *asset;
+                    let asset = project
+                        .asset(id)
+                        .ok_or(crate::project::ProjectError::AssetNotFound(id))?;
+                    if let Some(reason) = asset.wrong_kind(TrackKind::Video) {
+                        return Err(crate::project::ProjectError::Asset(id, reason).into());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Apply a batch as one undo step (the playhead `from` is recorded so

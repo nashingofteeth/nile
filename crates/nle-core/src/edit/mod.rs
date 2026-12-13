@@ -182,6 +182,9 @@ pub enum EditError {
     /// A speed rate must be positive; the string is the offending value.
     #[error("speed must be positive (got {0})")]
     BadSpeed(String),
+    /// An explicitly supplied segment is not a valid timeline segment.
+    #[error("invalid segment: {0}")]
+    InvalidSegment(String),
     /// The clip cannot extend past the end of its asset.
     #[error("cannot extend clip #{id} — no source after {out} (asset ends at {duration})")]
     BeyondAsset {

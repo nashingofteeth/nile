@@ -77,6 +77,68 @@ fn yank_fills_the_register_and_paste_consumes_it() {
     assert_eq!(p.timeline.video_track().unwrap().segments.len(), 6);
 }
 #[test]
+fn a_zero_speed_pasted_clip_is_refused_before_any_model_call() {
+    let mut p = fixture();
+    let before = p.clone();
+    let bad = Segment::Clip(Clip {
+        id: 9,
+        asset: p.media[0].id,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(4),
+        speed: Seconds::from_integer(0),
+        effects: Vec::new(),
+    });
+    let mut h = History::default();
+    let mut reg = None;
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: Some(bad),
+        },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, EditError::BadSpeed(ref what) if what == "0"),
+        "{err:?}"
+    );
+    assert_eq!(p, before, "the refused paste changed nothing");
+    assert!(!h.can_undo(), "the refused paste recorded no history");
+}
+
+#[test]
+fn a_zero_duration_pasted_gap_is_refused() {
+    let mut p = fixture();
+    let before = p.clone();
+    let bad = Segment::Gap(Gap {
+        duration: Seconds::from_integer(0),
+    });
+    let mut h = History::default();
+    let mut reg = None;
+    assert!(matches!(
+        run_action(
+            &mut p,
+            &mut h,
+            &mut reg,
+            &Action::Paste {
+                track: 0,
+                at: 1.0,
+                ripple: true,
+                segment: Some(bad),
+            },
+            1.0,
+        ),
+        Err(EditError::InvalidSegment(_))
+    ));
+    assert_eq!(p, before);
+}
+
+#[test]
 fn a_clip_addressed_action_finds_its_own_track() {
     let mut p = fixture();
     let a = p.media[0].id;
