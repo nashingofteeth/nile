@@ -19,6 +19,15 @@ same-length gap while Extract stays the default. The base-track master and
 end-aligned transitions remain deliberate. The integration gate reported 3549
 passed (2888 default + 664 headless), with the release build, install and demo.
 
+## History v30 (2026-12-13)
+
+`T-20261210-trackchange-start-frame` (merged `723eae16`) removed the unused
+`TrackChange.start_frame` and bumped the undo sidecar to **v30**
+(project v26 / history v30). A v29 sidecar is refused by the version gate;
+`nile project migrate` backs it up and resets it, leaving the project intact.
+The version pair is recorded here; the canonical constants stay in
+`PROJECT_VERSION`/`HISTORY_VERSION`.
+
 ## Docs/CLI parity guard (2026-12-12)
 
 `T-20261212-docs-cli-parity` (merged `ea174ff8`) added a hermetic
