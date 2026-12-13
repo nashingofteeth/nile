@@ -1,5 +1,5 @@
 kind: ticket
-status: active        # proposed | active | blocked | review | done | dropped
+status: done          # proposed | active | blocked | review | done | dropped
 area: tooling
 branch: fix/timeline-nle-alignment
 
@@ -23,16 +23,16 @@ changes only after the findings are consolidated.
 
 ## Acceptance
 
-- [ ] Four probe reports cover: trim/extend/gaps; insert/overwrite/paste/
+- [x] Four probe reports cover: trim/extend/gaps; insert/overwrite/paste/
       delete/ranges; transitions/speed/effects; multi-track/undo/playhead.
-- [ ] Every mismatch has an exact reproducible argv, pre/post `show --json`
+- [x] Every mismatch has an exact reproducible argv, pre/post `show --json`
       state, the expected Premiere/Resolve/FCP behaviour, and a severity.
-- [ ] Model-specific choices (base-track master sync, no linked A/V pairs,
+- [x] Model-specific choices (base-track master sync, no linked A/V pairs,
       transitions as opaque segments) are classified as intentional, a missing
       feature, or a bug — not silently treated as defects.
-- [ ] The consolidation names the refinements worth doing, each with a test
+- [x] The consolidation names the refinements worth doing, each with a test
       shape; no production code changes in the probe phase.
-- [ ] `PLAN.md`/`docs/pitfalls/*` links are updated only for the rules the
+- [x] `PLAN.md`/`docs/pitfalls/*` links are updated only for the rules the
       refinement changes.
 
 ## Plan
@@ -124,3 +124,19 @@ and `--lift`); planner cleanup still waits on the growth hint where a suffix
 match cannot name the insertion point (a split inside a clip), with a fully
 structural `track_shift` plan shared by every base edit as the cleaner end
 state.
+
+### Final closeout
+
+`86a471d2` split the ten branch-grown functions back under the
+`complexity-budget.sh` ratchet (39 entries, down from 43), with no behaviour
+change. The single integration gate on the merged tree:
+
+- `tests (default)`: **2886 passed**, 0 failed, 0 ignored
+- `tests (headless)`: **663 passed**, 0 failed, 0 ignored
+- **total: 3549 passed**, plus the release build, install and demo checks
+- `cargo fmt`, `complexity-budget`, line budget, docs paths and ticket check green
+
+Residual product decisions are recorded above: the structural `track_shift`
+cleanup, the full-fade span losing its clip id, linked A/V pairs and the
+agentic protocol work are separate tickets. The base-track master model and
+the end-aligned transition model remain deliberate.
