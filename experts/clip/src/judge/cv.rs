@@ -65,6 +65,9 @@ pub struct CvRequest {
     pub keep_frames: bool,
     /// Accept rows from a sidecar that reports no face detector.
     pub allow_no_faces: bool,
+    /// Optional `subject_boxes` product; its face boxes become `subject` rows
+    /// at the sampled source times.
+    pub crop_analysis: Option<String>,
 }
 
 /// The report printed by `clipgen cv`.
@@ -164,6 +167,19 @@ pub fn cv(context: &mut ExpertContext, request: &CvRequest) -> Result<CvReport, 
     if !asset_path.is_file() {
         return Err(Error::MissingAsset(asset_path.display().to_string()));
     }
+    let product = match &request.crop_analysis {
+        Some(hash) => {
+            let record = context.analysis_record(hash)?;
+            let nle_protocol::AnalysisRecord::Product { product, .. } = record else {
+                return Err(Error::Invalid(format!(
+                    "{hash:?} is a transcript, not a subject-box product"
+                )));
+            };
+            crate::plan::crop_plan::check_crop_product(&product, asset, context.project_root())?;
+            Some(product)
+        }
+        None => None,
+    };
 
     let workspace = context.artifacts().root().to_path_buf();
     let out_target = workspace_file(&workspace, &request.out)?;
@@ -203,6 +219,7 @@ pub fn cv(context: &mut ExpertContext, request: &CvRequest) -> Result<CvReport, 
         &frames_dir,
         &out_target,
         sheet_target.as_deref(),
+        product.as_deref(),
         kept_name,
     );
     if !keep {
@@ -222,6 +239,7 @@ fn run_window(
     frames_dir: &Path,
     out_target: &Path,
     sheet_target: Option<&Path>,
+    product: Option<&nle_core::AnalysisProduct>,
     kept_name: Option<String>,
 ) -> Result<CvReport, Error> {
     // 1. nile writes the PPMs and the manifest `visual_cv.py` reads for `t`.
@@ -269,8 +287,11 @@ fn run_window(
         sidecar.arg("--landmark-model").arg(model);
     }
     let stdout = run_tool(sidecar, request.timeout)?;
-    let value: serde_json::Value =
+    let mut value: serde_json::Value =
         serde_json::from_slice(&stdout).map_err(|error| Error::CvJson(error.to_string()))?;
+    if let Some(product) = product {
+        apply_subject_rows(&mut value, product);
+    }
     let face_backend = value
         .get("faceBackend")
         .and_then(serde_json::Value::as_str)
@@ -697,5 +718,159 @@ mod tests {
             start.elapsed() < Duration::from_secs(2),
             "a successful child's grandchild must not extend the deadline"
         );
+    }
+}
+
+/// Merge `subject` rows from a subject-box product into the sidecar rows.
+/// The product samples the source on its own grid; a row keeps the nearest
+/// covering face's centre, so `plan --frames` sees the tracked subject.
+fn apply_subject_rows(value: &mut serde_json::Value, product: &nle_core::AnalysisProduct) {
+    let nle_core::ProductResult::SubjectBoxes { grid, frames, .. } = &product.result else {
+        return;
+    };
+    let Some(rows) = value
+        .get_mut("frames")
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return;
+    };
+    for row in rows {
+        let Some(t) = row.get("t").and_then(serde_json::Value::as_f64) else {
+            continue;
+        };
+        if let Some(subject) = nearest_subject(grid, frames, t) {
+            row["subject"] = subject;
+        }
+    }
+}
+
+/// The largest face box in the sample nearest `t` (within half a sample).
+fn nearest_subject(
+    grid: &nle_core::SampleGrid,
+    frames: &[nle_core::FrameBoxes],
+    t: f64,
+) -> Option<serde_json::Value> {
+    let fps = nle_core::secs_f64(&grid.fps);
+    if !fps.is_finite() || fps <= 0.0 {
+        return None;
+    }
+    let start = nle_core::secs_f64(&grid.start);
+    let half = 0.5 / fps;
+    let mut best: Option<(f64, f64, &nle_core::DetectedBox)> = None;
+    for frame in frames {
+        let distance = (start + frame.index as f64 / fps - t).abs();
+        if distance > half {
+            continue;
+        }
+        for detected in &frame.boxes {
+            if detected.subject.label != "face" {
+                continue;
+            }
+            let area = (f64::from(detected.rect.w) / 1_000_000.0)
+                * (f64::from(detected.rect.h) / 1_000_000.0);
+            if area <= 0.0 {
+                continue;
+            }
+            let better = match &best {
+                None => true,
+                Some((near, size, _)) => {
+                    distance < *near - f64::EPSILON
+                        || ((distance - *near).abs() <= f64::EPSILON && area > *size)
+                }
+            };
+            if better {
+                best = Some((distance, area, detected));
+            }
+        }
+    }
+    best.map(|(_, _, detected)| {
+        let rect = detected.rect;
+        let x = (f64::from(rect.x) + f64::from(rect.w) / 2.0) / 1_000_000.0;
+        let y = (f64::from(rect.y) + f64::from(rect.h) / 2.0) / 1_000_000.0;
+        let frac = (f64::from(rect.w) / 1_000_000.0) * (f64::from(rect.h) / 1_000_000.0);
+        serde_json::json!({"x": round4(x), "y": round4(y), "frac": round4(frac)})
+    })
+}
+
+fn round4(value: f64) -> f64 {
+    (value * 10_000.0).round() / 10_000.0
+}
+
+#[cfg(test)]
+mod subject_tests {
+    use super::*;
+    use nle_core::{BoxRect, DetectedBox, FrameBoxes, SampleGrid, Seconds, SubjectKey};
+
+    fn grid() -> SampleGrid {
+        SampleGrid {
+            start: Seconds::from_integer(0),
+            fps: Seconds::from_integer(2),
+            width: 10,
+            height: 10,
+        }
+    }
+
+    fn face(index: u64, x: u32, y: u32, w: u32, h: u32) -> FrameBoxes {
+        FrameBoxes {
+            index,
+            boxes: vec![DetectedBox {
+                subject: SubjectKey {
+                    label: "face".into(),
+                    id: None,
+                },
+                rect: BoxRect { x, y, w, h },
+                confidence_milli: 1000,
+            }],
+        }
+    }
+
+    #[test]
+    fn the_nearest_face_becomes_a_normalized_subject_point() {
+        let frames = vec![
+            face(0, 100_000, 200_000, 100_000, 200_000),
+            face(1, 500_000, 500_000, 200_000, 200_000),
+        ];
+        let first = nearest_subject(&grid(), &frames, 0.1).expect("first frame");
+        assert_eq!(first["x"], 0.15);
+        assert_eq!(first["y"], 0.3);
+        assert_eq!(first["frac"], 0.02);
+        let second = nearest_subject(&grid(), &frames, 0.5).expect("second frame");
+        assert_eq!(second["x"], 0.6);
+        assert!(nearest_subject(&grid(), &frames, 2.0).is_none());
+    }
+
+    #[test]
+    fn apply_subject_rows_skips_an_untimed_row() {
+        let product = nle_core::AnalysisProduct {
+            version: nle_core::analysis::PRODUCT_VERSION,
+            analyzer: nle_core::AnalyzerInfo {
+                name: "color-boxes".into(),
+                version: 1,
+            },
+            sample: nle_core::ProductSample {
+                version: nle_core::analysis::SAMPLE_VERSION,
+                key: "0".repeat(16),
+                params: "0".repeat(16),
+                source: nle_core::SourceSignature {
+                    source: "/m.mp4".into(),
+                    source_arg: "/m.mp4".into(),
+                    source_size: 1,
+                    source_mtime_secs: 0,
+                    source_mtime_nanos: 0,
+                },
+            },
+            result: nle_core::ProductResult::SubjectBoxes {
+                grid: grid(),
+                labels: vec!["face".into()],
+                floor_milli: 0,
+                frames: vec![face(0, 100_000, 100_000, 100_000, 100_000)],
+            },
+        };
+        let mut value = serde_json::json!({"frames":[
+            {"t": 0.0}, {"cam": 1}
+        ]});
+        apply_subject_rows(&mut value, &product);
+        assert_eq!(value["frames"][0]["subject"]["x"], 0.15);
+        assert!(value["frames"][1].get("subject").is_none());
     }
 }

@@ -59,6 +59,31 @@ def luma_rows(width, height, pixels):
     return rows
 
 
+def luma_thirds(rows, width, height):
+    """Mean luma of the left, centre and right thirds.
+
+    `luma3` is the planner's brightness signal (a factory/office backdrop
+    pumping is a crop problem, not a face one). Rows are per-pixel luma in
+    row-major order; a zero or short raster yields zeroes rather than raising.
+    """
+    if width <= 0 or height <= 0 or len(rows) < width * height:
+        return [0.0, 0.0, 0.0]
+    left = width // 3
+    right = (2 * width) // 3
+    bounds = ((0, left), (left, right), (right, width))
+    out = []
+    for start, end in bounds:
+        total = 0.0
+        count = 0
+        for y in range(height):
+            base = y * width
+            for x in range(start, end):
+                total += rows[base + x]
+                count += 1
+        out.append(round(total / count, 1) if count else 0.0)
+    return out
+
+
 def _region_from_columns(counts, ys, width, height, samples, lo=0, hi=None):
     hi = width if hi is None else hi
     if not counts or samples <= 0 or hi <= lo:
@@ -493,6 +518,7 @@ def main():
             "file": name,
             "cam": cam,
             "luma": luma,
+            "luma3": luma_thirds(rows, width, height),
             "activity": activity,
             "motion": motion,
             "vivid": vivid,

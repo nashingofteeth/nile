@@ -155,6 +155,9 @@ pub(crate) struct CvCommand {
     /// Accept luma/motion rows when the sidecar reports no face detector
     #[arg(long)]
     pub(crate) allow_no_faces: bool,
+    /// Subject-box product hash; adds `subject` rows at the sampled times
+    #[arg(long, value_name = "HASH")]
+    pub(crate) crop_analysis: Option<String>,
 }
 
 #[derive(clap::Args)]

@@ -101,6 +101,19 @@ class LandmarkPathTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+class LumaThirdsTest(unittest.TestCase):
+    def test_thirds_split_the_raster_into_three_means(self):
+        self.assertEqual(visual_cv.luma_thirds([10, 20, 30], 3, 1), [10.0, 20.0, 30.0])
+        self.assertEqual(
+            visual_cv.luma_thirds([0, 1, 2, 3, 4, 5], 6, 1),
+            [0.5, 2.5, 4.5],
+        )
+
+    def test_a_short_raster_is_zeroed(self):
+        self.assertEqual(visual_cv.luma_thirds([], 4, 2), [0.0, 0.0, 0.0])
+        self.assertEqual(visual_cv.luma_thirds([1, 2], 4, 1), [0.0, 0.0, 0.0])
+
+
 class WorkRegionTest(unittest.TestCase):
     def test_material_and_vivid_centroids(self):
         width, height = 100, 50

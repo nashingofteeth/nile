@@ -31,7 +31,9 @@ ported. The interactive reviewer is nile's `M` marker mode (or `:markers`).
   frames`, run `python/ml/visual_cv.py --frames-dir` (OpenCV YuNet, else Haar;
   an explicit `--face-model` must load), and write the per-frame rows the
   planner reads (`--frames`, and the same rows feed `subjects`/`speakers`).
-  `--sheet` tiles a contact sheet through `nile sheet`. A sidecar that reports
+  Rows carry `luma3` and `vivid`; `--crop-analysis HASH` adds `subject` rows
+  from a fresh subject-box product. `--sheet` tiles a contact sheet through
+  `nile sheet`. A sidecar that reports
   `facesAvailable:false` is refused unless `--allow-no-faces`; scratch PPMs
   are removed unless `--keep-frames`/`--frames-dir` names a home for them.
   `--cv-script`/`CLIPGEN_CV_SCRIPT` and `--python`/`CLIPGEN_PYTHON` pin the

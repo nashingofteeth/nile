@@ -435,13 +435,18 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   --out PATH [--sheet PATH] [--cam N] [--width N] [--height N]
   [--face-model FILE] [--landmark-model FILE] [--python BIN]
   [--cv-script FILE] [--nile BIN] [--frames-dir PATH | --keep-frames]
-  [--allow-no-faces]` samples one pooled video window through `nile frames`,
+  [--allow-no-faces] [--crop-analysis HASH]` samples one pooled video window
+  through `nile frames`,
   runs `python/ml/visual_cv.py --frames-dir` (YuNet, else Haar; an explicit
   `--face-model` must load), and writes the per-frame rows `plan --frames`,
   `subjects` and `speakers` read. Each row also carries `motion`
   (`x`/`y`/`frac`), the centroid of changed pixels across consecutive
-  samples, plus `vivid`/`material` work-region centroids (warm/skin columns
-  for the hands and pale material; saturated objects). `plan --crop-motion
+  samples, plus `luma3` (left/centre/right mean luma) and `vivid`/`material`
+  work-region centroids (warm/skin columns for the hands and pale material;
+  saturated objects). `--crop-analysis HASH` merges a fresh `subject_boxes`
+  product's face boxes into `subject` rows at the sampled source times (the
+  same product `plan --crop-analysis` votes on); a wrong kind, another asset
+  or a stale product is refused. `plan --crop-motion
   --frames FILE` slides the 9:16 window with the work instead of a static
   centre crop; a manual crop nudge or `--crop-analysis` still wins.
   Behaviour depends on the camera's role:
@@ -473,11 +478,12 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   pass `--face-model`/`--landmark-model` when they are not beside the script.
   A sidecar reporting `facesAvailable:false` is refused unless
   `--allow-no-faces`; scratch PPMs
-  are deleted unless kept. Rows carry `cam`, `t`, `luma`, `activity` and
-  `faces` (`x`/`w`/`yaw`/`mar` with the landmark model); the sidecar does not
-  emit clipgen's `luma3`/`sharp`/`vivid`/`subject`, so those backstops leave
-  the plan alone. One invocation stamps one camera; run it per camera or use
-  `subjects` for the show map.
+  are deleted unless kept. Rows carry `cam`, `t`, `luma`, `luma3`, `activity`,
+  `vivid`/`material` and `faces` (`x`/`w`/`yaw`/`mar` with the landmark
+  model); `subject` is added only with `--crop-analysis`, and `sharp` stays
+  external, so the visual backstops run on the signals that exist rather than
+  treating absent data as an empty shot. One invocation stamps one camera;
+  run it per camera or use `subjects` for the show map.
 - `clipgen verify --frames FILE [--hands 2,3]` scores per-frame CV rows of a
   rendered clip (`cam`, `t`, `faces[].x/w/yaw`, `vivid`/`subject`): a face row
   passes when a face at least 8% wide is fully inside the 9:16 window (an
