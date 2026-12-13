@@ -14,8 +14,6 @@ pub(crate) use media::MediaCmd;
 
 mod annotation;
 pub(crate) use annotation::AnnotationCmd;
-#[cfg(test)]
-pub(crate) use annotation::ExpectCheck;
 
 mod analysis;
 pub(crate) use analysis::AnalysisCmd;
@@ -31,7 +29,6 @@ pub(crate) use cache::CacheCmd;
 
 mod track;
 pub(crate) use track::TrackCmd;
-pub(crate) use track::TrackKindArg;
 
 mod sequence;
 pub(crate) use sequence::SequenceCmd;

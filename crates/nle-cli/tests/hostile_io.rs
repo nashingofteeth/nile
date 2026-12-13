@@ -540,7 +540,7 @@ fn non_utf8_argv_is_refused_cleanly() {
     let bad = OsStr::from_bytes(b"bad-\xff.mp4");
 
     // A string flag: clap rejects the value as not UTF-8 (usage, exit 2)
-    // instead of handing `to_action` a replacement character. No file is
+    // instead of handing the shared grammar a replacement character. No file is
     // needed, so this holds on every Unix, macOS included.
     let out = s.run_os(&[OsStr::new("split"), OsStr::new("--at"), bad]);
     let text = merged(&out);

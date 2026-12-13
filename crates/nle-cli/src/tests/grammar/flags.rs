@@ -266,20 +266,14 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
                     argv.push(spelled.clone());
                 }
                 let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-                let mut full = vec!["nile"];
-                full.extend_from_slice(&refs);
-                let action = match Cli::try_parse_from(&full) {
-                    Ok(cli) => match to_action(&cli.command) {
-                        Some(Ok(action)) => action,
-                        Some(Err(e)) => {
+                let mut full: Vec<std::ffi::OsString> = vec![std::ffi::OsString::from("nile")];
+                full.extend(refs.iter().map(std::ffi::OsString::from));
+                let action = match Cli::try_parse_from(full.clone()) {
+                    Ok(cli) => match catalog_action(&cli, &full) {
+                        Ok(action) => action,
+                        Err(e) => {
                             failures
                                 .push(format!("{spelled} ({sub_path}): clap action refuses {e}"));
-                            continue;
-                        }
-                        None => {
-                            failures.push(format!(
-                                "{spelled} ({sub_path}): clap parses it as a non-action"
-                            ));
                             continue;
                         }
                     },

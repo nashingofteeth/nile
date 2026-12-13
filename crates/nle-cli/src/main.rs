@@ -64,11 +64,9 @@ macro_rules! say_err {
 }
 pub(crate) use say_err;
 
-#[cfg(test)]
-pub(crate) use cli::ExpectCheck;
 pub(crate) use cli::{
     AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, GroupCmd, IntentCmd, JobCmd, MediaCmd,
-    SequenceCmd, TrackCmd, TrackKindArg,
+    SequenceCmd, TrackCmd,
 };
 
 #[cfg(test)]
@@ -77,7 +75,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use nle_core::edit;
-use nle_core::{Seconds, parse_rate};
+use nle_core::{Action, Seconds, Target, parse_rate};
 #[cfg(feature = "tui")]
 use nle_ffmpeg::Encoder;
 #[cfg(test)]
@@ -97,7 +95,7 @@ use cmd::project::{
     cmd_add, cmd_annotation_ls, cmd_cache, cmd_default, cmd_edl, cmd_group, cmd_init, cmd_media_ls,
     cmd_report, cmd_seek, cmd_sequence, cmd_show, cmd_track_ls,
 };
-use cmd::{run_cli_action, to_action};
+use cmd::{cli_index, run_cli_action};
 
 // ------------------------------------------------------------ action mapping
 
@@ -112,7 +110,8 @@ pub(crate) fn edit_message(e: &edit::EditError) -> String {
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let cli = Cli::parse_from(argv.clone());
     let cwd = std::env::current_dir()?;
     if let Cmd::Default { file, unset } = &cli.command {
         if cli.project.is_some() {
@@ -590,10 +589,67 @@ fn main() -> Result<()> {
         }
         _ => {}
     }
-    // Everything else is an edit: run it through the catalog.
-    let action =
-        to_action(&cli.command).ok_or_else(|| anyhow::anyhow!("internal: not an action"))?;
-    run_cli_action(&project, &action.map_err(anyhow::Error::msg)?)
+    // Everything else is an edit: run it through the shared `:cmd` grammar.
+    // `remove` and `speed` keep a tiny typed adapter because their CLI
+    // positionals are ordered differently from the `:` spellings; every other
+    // verb is parsed exactly as the TUI parses it.
+    let action = catalog_action(&cli, &argv).map_err(anyhow::Error::msg)?;
+    run_cli_action(&project, &action)
+}
+
+/// The catalog action a CLI [`Cmd`] names. `remove` and `speed` keep a tiny
+/// typed adapter because their CLI positionals are ordered differently from
+/// the `:` spellings; every other verb is parsed by the shared grammar.
+fn catalog_action(cli: &Cli, argv: &[std::ffi::OsString]) -> Result<Action, String> {
+    match &cli.command {
+        Cmd::Remove { id, ripple } => Ok(Action::Delete {
+            track: 0,
+            target: Target::Clip(*id),
+            ripple: *ripple,
+        }),
+        Cmd::Speed { id, rate, track } => Ok(Action::SetSpeed {
+            track: cli_index(*track, "--track")?,
+            clip: *id,
+            rate: parse_speed_arg(rate).map_err(|e| e.to_string())?,
+        }),
+        _ => shared_action(argv),
+    }
+}
+
+/// The action verb and its already-split tokens from the process argv. The
+/// global `--project`/`-p` flag is stripped wherever clap allowed it; `--`
+/// and everything after it stays for the grammar to treat as positional.
+fn action_tokens(argv: &[std::ffi::OsString]) -> Result<(String, Vec<String>), String> {
+    let mut tokens = Vec::new();
+    let mut i = 1;
+    while i < argv.len() {
+        let arg = argv[i]
+            .to_str()
+            .ok_or_else(|| "command arguments must be UTF-8".to_string())?;
+        if arg == "-p" || arg == "--project" {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with("--project=") || (arg.starts_with("-p") && arg.len() > 2) {
+            i += 1;
+            continue;
+        }
+        tokens.push(arg.to_string());
+        i += 1;
+    }
+    if tokens.is_empty() {
+        return Err("internal: not an action".to_string());
+    }
+    Ok((tokens.remove(0), tokens))
+}
+
+/// Parse a catalog verb with the `:cmd` grammar. The CLI has no playhead to
+/// default from; `ParseDefaults` is already track 0 (CLI track 1) and no
+/// clip.
+fn shared_action(argv: &[std::ffi::OsString]) -> Result<Action, String> {
+    let (verb, tokens) = action_tokens(argv)?;
+    nle_core::action::parse_tokens(&verb, tokens, &nle_core::action::ParseDefaults::default())
+        .map_err(|e| e.to_string())
 }
 
 // ------------------------------------------------------------ project cmds
