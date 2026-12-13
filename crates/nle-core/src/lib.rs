@@ -46,18 +46,17 @@ pub use annotation::{Anchor, Annotation, AnnotationKind, AnnotationStatus, ClipP
 pub use detect::{Span, reconstruct};
 pub use document::{BatchOutcome, Document, PreviewOutcome};
 pub use edit::{
-    Atom, Batch, Change, EditError, EditOp, Histories, History, HistoryEntry, HistoryEntryState,
-    absorb_outward, add_transition, clamp_project, clamp_project_all, clamp_to_media,
-    delete_ripple, delete_under, extend_edge, paste, paste_ripple, set_speed, split, trim_in,
-    trim_in_ripple, trim_out, trim_out_ripple,
+    Batch, Change, EditError, Histories, History, HistoryEntry, HistoryEntryState, add_transition,
+    clamp_project, clamp_project_all, clamp_to_media, delete_ripple, delete_under, paste,
+    paste_ripple, split, trim_in, trim_in_ripple, trim_out, trim_out_ripple,
 };
-pub use edl::{EdlDoc, EdlEvent};
+pub use edl::EdlEvent;
 pub use expect::{
     CheckOutcome, CheckReport, CheckResult, CheckSummary, Expectation, ReportRef, TimeRange,
     evaluate, evaluate_with,
 };
 pub use extend::{
-    Armed, CommitKind, armed_edge, clip_span, commit_batch, gap_span, plan_commit, resolve_armed,
+    Armed, CommitKind, clip_span, commit_batch, gap_span, plan_commit, resolve_armed,
 };
 pub use group::{MediaGroup, MediaPart};
 pub use intent::{
@@ -77,9 +76,9 @@ pub use project::{
 pub use provenance::{Actor, Provenance};
 pub use report::{FrameLocation, RenderReport, RenderWindow};
 pub use time::{
-    Seconds, Timecode, format_seconds, frame_of, frame_to_seconds_nearest, frame_to_secs,
-    frames_to_seconds, grid_time, half_frame, parse_rate, parse_signed_time, parse_time,
-    parse_timecode, secs_f64, timecode_to_frames,
+    Seconds, format_seconds, frame_of, frame_to_seconds_nearest, frame_to_secs, frames_to_seconds,
+    grid_time, half_frame, parse_rate, parse_signed_time, parse_time, parse_timecode, secs_f64,
+    timecode_to_frames,
 };
 pub use timeline::{
     Clip, Timeline, Track, TrackKind, Transition, TransitionKind, TransitionSource,
