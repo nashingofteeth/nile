@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: chore/complexity-ratchet
 parent: T-20261212-code-reduction-parity

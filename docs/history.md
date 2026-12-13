@@ -6,7 +6,7 @@ acceptance notes that should not be lost.
 
 ## Complexity ratchet (2026-12-12)
 
-T6 landed as `T-20261212-complexity-ratchet`: a dependency-free
+T6 landed as `T-20261212-complexity-ratchet` (merged `b321b225`): a dependency-free
 `scripts/complexity-budget.sh` joins `line-budget.sh` in the gate and
 ratchets what files cannot see — functions over 120 code lines, files over 40
 `pub` items, and any new `#[allow(dead_code)]`. Its baseline
