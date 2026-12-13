@@ -1,4 +1,4 @@
-//! Applying an intent's typed work: sequence plan first, then one undo batch.
+//! Applying an intent's typed work: sequence plan first, then one undo entry per work item.
 
 use super::*;
 use crate::AudioSource;
@@ -355,4 +355,200 @@ fn a_failing_alternate_rolls_back_the_primary_too() {
     );
     assert_eq!(doc.project(), &before, "the project rolled back");
     assert_eq!(doc.depth(), depth, "the histories rolled back");
+}
+
+/// Separate primary/alternate work on one sequence is one undo per aspect, in
+/// apply order: the alternate's entry sits above the primary's. A single work
+/// batch with both effects is intentionally one entry (the intent invariant).
+#[test]
+fn a_dual_apply_records_one_undo_per_aspect() {
+    use crate::timeline::Effect;
+
+    let crop_effect = Effect::Crop {
+        x: 10.0,
+        y: 0.0,
+        w: 80.0,
+        h: 100.0,
+        keys: Vec::new(),
+        origin: Seconds::from_integer(0),
+    };
+    let scale_effect = Effect::Scale { w: 90.0, h: 90.0 };
+    let crop = Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: crop_effect.clone(),
+        index: None,
+    };
+    let scale = Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: scale_effect.clone(),
+        index: None,
+    };
+    let alternate = crate::IntentWork {
+        sequence_plan: None,
+        sequence: 1,
+        actions: vec![scale],
+        expectations: Vec::new(),
+        scope: crate::IntentScope::default(),
+        payload: serde_json::Value::Null,
+    };
+    let mut doc = document();
+    let mut register = None;
+    doc.apply_intent_with_alternate(None, 1, &[crop], &[], Some(&alternate), 0.0, &mut register)
+        .expect("dual apply");
+    assert_eq!(doc.depth(), 2, "one entry per aspect");
+    assert_eq!(
+        clip_effects(&doc),
+        vec![crop_effect.clone(), scale_effect.clone()],
+        "both aspects are applied in order"
+    );
+
+    doc.undo().expect("undo the alternate");
+    assert_eq!(
+        clip_effects(&doc),
+        vec![crop_effect.clone()],
+        "the alternate's scale is reversed"
+    );
+    doc.undo().expect("undo the primary");
+    assert!(clip_effects(&doc).is_empty(), "the crop is reversed too");
+
+    doc.redo().expect("redo the primary");
+    assert_eq!(clip_effects(&doc), vec![crop_effect.clone()]);
+    doc.redo().expect("redo the alternate");
+    assert_eq!(
+        clip_effects(&doc),
+        vec![crop_effect, scale_effect],
+        "redo reapplies each aspect in order"
+    );
+}
+
+#[test]
+fn a_work_batch_with_two_effects_is_one_entry() {
+    use crate::timeline::Effect;
+
+    let crop = Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: Effect::Crop {
+            x: 10.0,
+            y: 0.0,
+            w: 80.0,
+            h: 100.0,
+            keys: Vec::new(),
+            origin: Seconds::from_integer(0),
+        },
+        index: None,
+    };
+    let scale = Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: Effect::Scale { w: 90.0, h: 90.0 },
+        index: None,
+    };
+    let mut doc = document();
+    let mut register = None;
+    doc.apply_intent_with_alternate(None, 1, &[crop, scale], &[], None, 0.0, &mut register)
+        .expect("one work");
+    assert_eq!(doc.depth(), 1, "one work item is one entry");
+    assert_eq!(clip_effects(&doc).len(), 2);
+    doc.undo().expect("one undo");
+    assert!(clip_effects(&doc).is_empty(), "the batch reverses together");
+}
+
+#[test]
+fn a_dual_aspect_apply_keeps_one_entry_per_sequence_stack() {
+    use crate::timeline::Effect;
+
+    let alternate_plan = IntentSequence::Derive {
+        from: 1,
+        name: "Alt copy".into(),
+        video: None,
+        canvas: None,
+        fit: None,
+        fps: None,
+        preset: None,
+        audio_source: None,
+        force: false,
+    };
+    let scale = Effect::Scale { w: 90.0, h: 90.0 };
+    let alternate = crate::IntentWork {
+        sequence_plan: Some(alternate_plan),
+        sequence: 1,
+        actions: vec![Action::AddEffect {
+            track: 0,
+            clip: 1,
+            effect: scale.clone(),
+            index: None,
+        }],
+        expectations: Vec::new(),
+        scope: crate::IntentScope::default(),
+        payload: serde_json::Value::Null,
+    };
+    let mut doc = document();
+    let before = doc.project.sequences.len();
+    let mut register = None;
+    doc.apply_intent_with_alternate(
+        Some(&plan_derive()),
+        1,
+        &[Action::AddEffect {
+            track: 0,
+            clip: 1,
+            effect: Effect::Scale { w: 80.0, h: 80.0 },
+            index: None,
+        }],
+        &[],
+        Some(&alternate),
+        0.0,
+        &mut register,
+    )
+    .expect("dual aspect");
+    let primary = doc.project.sequences[before].id;
+    let alt = doc.project.sequences[before + 1].id;
+    for id in [primary, alt] {
+        assert_eq!(
+            doc.histories().get(id).map(|h| h.depth()),
+            Some(1),
+            "sequence #{id} has one entry"
+        );
+    }
+    // Active primary: its undo leaves the alternate's scale in place.
+    doc.undo().expect("undo primary");
+    assert!(
+        doc.project
+            .sequence(alt)
+            .unwrap()
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|track| &track.segments)
+            .any(|segment| matches!(
+                segment,
+                crate::timeline::Segment::Clip(clip) if clip.effects == vec![scale.clone()]
+            )),
+        "the alternate stack still holds its scale"
+    );
+    doc.select_sequence(alt).expect("switch");
+    doc.undo().expect("undo alternate");
+    assert!(
+        doc.project
+            .sequence(alt)
+            .unwrap()
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|track| &track.segments)
+            .all(|segment| !matches!(
+                segment,
+                crate::timeline::Segment::Clip(clip) if !clip.effects.is_empty()
+            )),
+        "the alternate's own undo clears it"
+    );
+}
+
+fn clip_effects(doc: &Document) -> Vec<crate::timeline::Effect> {
+    match &doc.project.sequence(1).unwrap().timeline.tracks[0].segments[0] {
+        crate::timeline::Segment::Clip(clip) => clip.effects.clone(),
+        _ => Vec::new(),
+    }
 }
