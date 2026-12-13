@@ -95,8 +95,8 @@ Stage-2 recheck (F02.5–F02.8):
 
 | Commit | What |
 |---|---|
-| pending | A gap-side fade delete folds the blend span into the surviving gap, so the sync span stays the clip's visible span (F02.5); the structural growth point wins over the raw far-edge hint (F02.6). AGENTS names `plan_sync`/`next_clip_id` and the `growth_at` doc says it is the fallback (F02.7/F02.8). |
-| merge | Merged local `main` (T4) into the branch; conflicts in `cmd/mod.rs`, `tests/actions.rs`, `action/parse/transition.rs`, `action/tests/mod.rs` keep both sides. |
+| `614c89e2` | A gap-side fade delete folds the blend span into the surviving gap, so the sync span stays the clip's visible span (F02.5); the structural growth point wins over the raw far-edge hint (F02.6). AGENTS names `plan_sync`/`next_clip_id` and the `growth_at` doc says it is the fallback (F02.7/F02.8). |
+| `ea91981e` | Merged local `main` (T4) into the branch; conflicts in `cmd/mod.rs`, `tests/actions.rs`, `action/parse/transition.rs`, `action/tests/mod.rs` keep both sides (old `to_action` retired, trim targets in the shared grammar, negative transition frames still refused). |
 
 Still deferred to stage 3: full-clip fades, speed+blend interaction, and a
 range Lift. The `range delete is extract-only` and `--seg positional` rules from
