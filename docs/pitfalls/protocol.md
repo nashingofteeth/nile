@@ -335,7 +335,9 @@ carries `sequences` (every sequence the apply created, in apply order) so a
 dual-aspect client can render both. A primary without a plan is not in the
 list; it names its existing sequence in `sequence`. Both the request
 token and the intent's own `base_revision` must equal the live revision; either
-mismatch is `-32001` with `{expected, actual}`. The intent must be approved or
+mismatch is `-32001` with `{expected, actual}` (the intent-baseline case also
+carries `intent`, so a batch driver knows which entry to re-propose). The
+intent must be approved or
 skipped (`may_apply`), then the sequence plan (`create`/`derive`) runs first,
 its new sequence becomes the target, and the actions plus expectations form
 one undo entry on that sequence's stack. An optional `alternate` work item

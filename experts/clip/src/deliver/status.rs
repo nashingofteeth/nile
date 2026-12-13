@@ -2,9 +2,10 @@
 //!
 //! `status` summarizes intents, deliverables, reports, corrections and cases
 //! without writing project state. Opening the expert context may create its
-//! standard workspace directories. Batch assembly is not offered: each intent
-//! applies against its own base revision, so a delivery makes the remaining
-//! approved intents stale (re-propose and re-approve them).
+//! standard workspace directories. Batch assembly is a driver loop: each
+//! intent applies against its own base revision, so a delivery makes the
+//! remaining approved intents stale; the CAS conflict names the intent to
+//! re-propose and re-approve.
 
 use std::collections::BTreeMap;
 

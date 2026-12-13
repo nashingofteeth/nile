@@ -158,7 +158,11 @@ impl ServeHandler {
         }
         let live = self.session.revision();
         if intent.base_revision != live {
-            return Err(RpcError::revision_conflict(intent.base_revision, live));
+            return Err(RpcError::revision_conflict_for(
+                id,
+                intent.base_revision,
+                live,
+            ));
         }
 
         let before = self.session.project().playhead;

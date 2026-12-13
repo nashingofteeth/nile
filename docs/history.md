@@ -19,6 +19,14 @@ same-length gap while Extract stays the default. The base-track master and
 end-aligned transitions remain deliberate. The integration gate reported 3549
 passed (2886 default + 663 headless), with the release build, install and demo.
 
+## Intent CAS naming (2026-12-12)
+
+`T-20261210-intent-assemble-cas` (merged `d35ceed1`) unblocked the external
+batch `assemble` loop: `RevisionConflict` carries an optional `intent`, and
+`intent.apply` names the stale id when an intent's own build baseline moved
+(the request-token conflict keeps its old shape). A `behaviour_intent` test
+walks deliver → stale refusal by id → re-propose → re-approve → apply.
+
 ## Complexity ratchet (2026-12-12)
 
 T6 landed as `T-20261212-complexity-ratchet` (merged `b321b225`): a dependency-free
