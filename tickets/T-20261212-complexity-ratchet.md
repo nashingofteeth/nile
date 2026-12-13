@@ -23,18 +23,18 @@ per-file baseline that only shrinks. A tiny repo-owned gate can.
 
 ## Acceptance
 
-- [ ] `scripts/complexity-budget.sh` is in `scripts/check.sh` after
+- [x] `scripts/complexity-budget.sh` is in `scripts/check.sh` after
       `line-budget.sh` and fails the gate on:
       - a function longer than its recorded limit,
       - a new `pub` item in a file over its recorded count,
       - a new `#[allow(dead_code)]` in any crate.
-- [ ] Prove each failure locally with a throwaway edit, then revert.
-- [ ] The current tree passes with the baseline captured by this ticket; the
+- [x] Prove each failure locally with a throwaway edit, then revert.
+- [x] The current tree passes with the baseline captured by this ticket; the
       baseline file may only shrink on later edits (`--update` refuses to
       raise a value, matching `line-budget.sh`).
-- [ ] The script is dependency-free (git + awk/grep; no Python requirement)
+- [x] The script is dependency-free (git + awk/grep; no Python requirement)
       and runs in under a second on a warm checkout.
-- [ ] `scripts/check.sh --quick` is green and its output names the one
+- [x] `scripts/check.sh --quick` is green and its output names the one
       reason for the check.
 
 ## Plan
@@ -64,4 +64,42 @@ cries wolf is worse than no gate.
 
 ## Outcome
 
-Pending.
+Landed as `scripts/complexity-budget.sh` + `scripts/complexity-budget.txt`,
+wired into `scripts/check.sh` right after `line-budget.sh` (with its own
+`--self-test`), and listed in `scripts/shellcheck-targets`. It is one
+`git ls-files | xargs awk` pass (~0.28 s warm) and needs no Python.
+
+- **Production boundary:** `crates/**`, excluding `tests/` and `tests.rs`
+  paths and test-only `#[cfg(test)]` / `#[cfg(all(test, …))]` blocks
+  (brace-aware). `cfg(any(test, feature))` stays production because the
+  feature build compiles it. `allow(dead_code)` is counted in every crate
+  file, including the two test harnesses, so it can only ever go down.
+- **Checks:** a function over its recorded limit (new ≤120 lines), a file
+  over its recorded `pub` count (new ≤40), and a per-file dead-code
+  allowance over its recorded count (new = 0). The 43-entry baseline is 37
+  functions, 2 files (`nle-core/src/lib.rs` 41, `nle-protocol` transport
+  client 43) and the four known allowances.
+- **Scanner:** braces are counted outside strings, chars, raw strings and
+  comments, so JSON `"}"` literals cannot skew a span; bodyless trait `fn`
+  declarations are not treated as bodies; `pub async/unsafe/extern fn` and
+  multi-lint `#[allow(…, dead_code, …)]` are recognised.
+- **Ratchet:** `--update` refuses to raise an entry or add one (only
+  `--print` seeds a first baseline); the refusal is covered by `--self-test`
+  in a throwaway git repo, along with the scanner edge cases above and
+  "narrowed baseline fails" / "lowering is allowed".
+- **Proof:** a throwaway `let` in `main` failed at 474 > 473, a `pub struct`
+  in `nle-core/src/lib.rs` at 42 > 41, and an `#[allow(dead_code)]` in
+  `edl.rs` at 1 > 0; all reverted, then `complexity-budget: ok (43 entries)`.
+
+Review follow-ups (all fixed): test-module `tests.rs` files are excluded from
+production; an in-function `#[cfg(test)]` block no longer truncates its
+function; the brace scan is literal/comment-aware; bodyless declarations no
+longer create phantom functions; `pub async` and multi-lint allows count; the
+script is in the shellcheck list. One known limit: function identity is
+`path + name`, so two over-cap same-named methods in one file share a limit
+(none today).
+
+`scripts/check.sh --quick` is green with the new steps (3,454 passed). This is
+the last slice: after merge, the baseline only shrinks; a future feature that
+needs a longer function or a dead-code allowance must lower another entry or
+move the code.

@@ -4,6 +4,17 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Complexity ratchet (2026-12-12)
+
+T6 landed as `T-20261212-complexity-ratchet`: a dependency-free
+`scripts/complexity-budget.sh` joins `line-budget.sh` in the gate and
+ratchets what files cannot see — functions over 120 code lines, files over 40
+`pub` items, and any new `#[allow(dead_code)]`. Its baseline
+(`scripts/complexity-budget.txt`, 43 entries: 37 functions, 2 pub files, 4
+allowances) may only shrink; `--update` refuses to add or raise, and
+`--self-test` proves the refusals plus the scanner's string/comment,
+`cfg(test)`, `pub async` and multi-lint edges. Warm run ~0.28 s.
+
 ## One CLI/`:cmd` grammar (2026-12-12)
 
 T4 landed as `T-20261212-cli-cmd-schema` (merged `51d48612`, seven commits over
