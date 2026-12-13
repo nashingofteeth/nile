@@ -78,30 +78,27 @@ fn sync_error(error: EditError, skip: impl FnOnce(&EditError) -> String) -> Sync
     }
 }
 
-/// Shift every other track by the base edit's delta. Growth inserts a gap;
-/// shrink removes the span `[at + delta, at)`.
+/// Shift every other track by the base edit's delta. Growth inserts a gap at
+/// `start`; shrink removes `[start, end)`.
 fn shift_other_tracks(
     project: &Project,
     except: usize,
-    at: Seconds,
+    start: Seconds,
+    end: Seconds,
+    growth: bool,
     delta: Seconds,
     next_id: &mut Option<u32>,
 ) -> Result<Vec<EditOp>, SyncError> {
-    if delta > Seconds::from_integer(0) {
-        return edit::ripple_other_tracks(project, except, secs_f64(&at), delta, next_id)
+    if growth {
+        return edit::ripple_other_tracks(project, except, secs_f64(&start), delta, next_id)
             .map_err(|e| sync_error(e, |e| e.to_string()));
     }
-    let zero = Seconds::from_integer(0);
-    let start = {
-        let s = at + delta;
-        if s < zero { zero } else { s }
-    };
     let mut ops = Vec::new();
     for (ti, tr) in project.timeline.tracks.iter().enumerate() {
         if ti == except || tr.segments.is_empty() || tr.end() <= start {
             continue;
         }
-        let batch = edit::remove_span_on(project, ti, start, at, next_id).map_err(|e| {
+        let batch = edit::remove_span_on(project, ti, start, end, next_id).map_err(|e| {
             let label = track_label(project, ti);
             sync_error(e, |e| format!("{label}: {e}"))
         })?;
@@ -140,13 +137,16 @@ enum SyncError {
 }
 
 /// Compute the sync ops for a base-track batch. `growth_at` overrides the
-/// shift point for an edit that grows (extend's armed edge, a gap insert);
-/// shrink always removes at the end of the changed region.
+/// shift point for an edit that grows (extend's armed edge, a gap insert).
+/// `shrink_span` overrides the removed span for a ripple delete: its start is
+/// the addressed clip/gap, which suffix matching cannot recover when a blend
+/// on the boundary restores the follower's borrowed handle.
 fn sync_ops(
     project: &Project,
     track: usize,
     batch: &edit::Batch,
     growth_at: Option<f64>,
+    shrink_span: Option<(Seconds, Seconds)>,
 ) -> Result<Vec<EditOp>, SyncError> {
     let old = project
         .timeline
@@ -164,15 +164,23 @@ fn sync_ops(
     let Some((at, delta)) = track_shift(old, new).map_err(SyncError::Fatal)? else {
         return Ok(Vec::new());
     };
-    let at = if delta > Seconds::from_integer(0) {
-        growth_at
-            .map(|g| grid_time(project.fps.as_ref(), g))
-            .unwrap_or(at)
-    } else {
-        at
-    };
+    let zero = Seconds::from_integer(0);
     let mut next = after.next_clip_id().ok();
-    shift_other_tracks(project, track, at, delta, &mut next)
+    if delta > zero {
+        let start = growth_at
+            .map(|g| grid_time(project.fps.as_ref(), g))
+            .unwrap_or(at);
+        return shift_other_tracks(project, track, start, start, true, delta, &mut next);
+    }
+    // Shrink: the changed region ends at `at`; when the delete names its span
+    // use that start (and derive the end from the base delta so the two tracks
+    // still shift by the same amount).
+    let (start, end) = match shrink_span {
+        Some((start, end)) => (start, end),
+        None => (at + delta, at),
+    };
+    let start = if start < zero { zero } else { start };
+    shift_other_tracks(project, track, start, end, false, delta, &mut next)
 }
 
 /// Apply a batch, extending it with the other-track shift when the target is
@@ -183,12 +191,26 @@ pub(super) fn apply_synced(
     project: &mut Project,
     history: &mut History,
     track: usize,
-    mut batch: edit::Batch,
+    batch: edit::Batch,
     from: f64,
     growth_at: Option<f64>,
 ) -> Result<Outcome, EditError> {
+    apply_synced_with_span(project, history, track, batch, from, growth_at, None)
+}
+
+/// [`apply_synced`] with an explicit removed span for a ripple delete; every
+/// other caller derives the span from the batch (`track_shift`).
+pub(super) fn apply_synced_with_span(
+    project: &mut Project,
+    history: &mut History,
+    track: usize,
+    mut batch: edit::Batch,
+    from: f64,
+    growth_at: Option<f64>,
+    shrink_span: Option<(Seconds, Seconds)>,
+) -> Result<Outcome, EditError> {
     if is_base_video_track(project, track) {
-        match sync_ops(project, track, &batch, growth_at) {
+        match sync_ops(project, track, &batch, growth_at, shrink_span) {
             Ok(ops) => batch.ops.extend(ops),
             Err(SyncError::Skip(reason)) => {
                 batch.desc.push_str(&format!(" — sync skipped: {reason}"));

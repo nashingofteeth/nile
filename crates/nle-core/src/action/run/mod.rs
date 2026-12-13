@@ -17,10 +17,10 @@ mod tracks;
 mod transition;
 
 use super::{Action, GapLen, Outcome, Register, Target, TrimTarget};
-use ops::{arm, delete_batch, resolve_track, segment_at, yank_desc};
+use ops::{arm, delete_batch, delete_span, resolve_track, segment_at, yank_desc};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
-use sync::{apply_synced, is_base_video_track, next_id_after};
+use sync::{apply_synced, apply_synced_with_span, is_base_video_track, next_id_after};
 pub use tracks::track_label;
 use tracks::{purge_stumps, track_rm};
 
@@ -105,8 +105,9 @@ pub fn run_action(
             ripple,
         } => {
             let ti = resolve_track(project, *track, *target)?;
+            let span = delete_span(project, ti, *target)?;
             let batch = delete_batch(project, ti, *target, *ripple)?;
-            apply_synced(project, history, ti, batch, from, None)
+            apply_synced_with_span(project, history, ti, batch, from, None, span)
         }
         Action::Yank { track, target } => {
             let ti = resolve_track(project, *track, *target)?;

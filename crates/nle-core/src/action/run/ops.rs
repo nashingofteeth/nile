@@ -9,7 +9,7 @@
 use crate::edit::{self, EditError};
 use crate::extend::Armed;
 use crate::project::Project;
-use crate::time::secs_f64;
+use crate::time::{Seconds, secs_f64};
 use crate::timeline::Segment;
 
 use super::super::{Edge, Target};
@@ -63,6 +63,29 @@ pub(super) fn delete_batch(
             }
         }
         Target::Segment(index) => edit::delete_segment_on(project, track, index, ripple),
+    }
+}
+
+/// The timeline span a ripple delete actually removes from the base track:
+/// the addressed clip/gap's start and visible duration. A transition is not a
+/// span (its removal restores the neighbours' handles), so it returns `None`.
+///
+/// The sync planner needs this explicit start: a blend on the deleted boundary
+/// restores the follower's borrowed handle, so the exact suffix match in
+/// `track_shift` no longer sees where the removed span began
+/// (`docs/pitfalls/transitions.md`).
+pub(super) fn delete_span(
+    project: &Project,
+    track: usize,
+    target: Target,
+) -> Result<Option<(Seconds, Seconds)>, EditError> {
+    let (index, segment) = segment_index_at(project, track, target)?;
+    match segment {
+        Segment::Transition(_) => Ok(None),
+        _ => {
+            let start = project.timeline.tracks[track].start_of(index);
+            Ok(Some((start, start + segment.duration())))
+        }
     }
 }
 
