@@ -4,6 +4,40 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## One CLI/`:cmd` grammar (2026-12-12)
+
+T4 landed as `T-20261212-cli-cmd-schema` (merged `51d48612`, seven commits over
+`5799035c`). `nle-core::action::parse_tokens` now accepts an already-split
+argv, and the CLI routes every catalog verb through it after clap; the
+440-line `to_action` and its target/edge/range helpers are gone. Clap keeps
+the help/usage surface, so the T1 snapshots stay byte-identical. `remove` and
+`speed` keep a ten-line typed adapter because their positionals differ from
+the `:` spelling. Shared checks moved into the parser: check-flags without
+`--expect`, the inert source-note `--track`, gap/transition numeric forms, and
+the `--` sentinel. Tests drive argv through `catalog_action`; the footprint
+test now also scans the parser for flags clap does not declare. Measured
+production 57,367 → 56,964 (**−403**), raw −555; the full gate reported 3,454
+passed. T5 was measured at 114 wrapper lines (a forwarding macro would save
+under 100) and closed `dropped`, so T6 is the last slice.
+
+## API surface (2026-12-12)
+
+T3 landed as `T-20261212-api-surface` (merged `e44d3932`, nine commits over
+`e42bff00`): test-only direct session methods and the TUI-only remote/job
+helpers are feature-gated (or deleted), the four TUI cache modules compile
+only with `tui` while `cache_prune.rs` stays headless and now owns the cache
+directory names, and monitor-only preview/stream/still code is gated without
+touching bare `nile edl`. The root facade lost 44 uncalled `pub use`s (34
+`nle-core`, 10 `nle-ffmpeg`); 152/36 remain, all with a cross-crate code
+caller except `TimeMapError`/`TimeSpan`, which `TimeMap`'s signature needs.
+Production lines fell 57,395 → 57,367 (**−28**), test lines rose 68,469 →
+68,519 as two headless `cache_prune` tests replaced four TUI cache modules'
+tests (headless unit 344 → 330). `allow(dead_code)` is four attributes, with
+no `cfg_attr(not(feature = "tui"), …)` left; both clippy gates, rustdoc and
+the parity snapshots are green, and the full gate reported 3,444 passed
+(2,797 default / 647 headless). T3 was below the parent's −150…−400 line
+target by design: it removed dead surface, not algorithms.
+
 ## Fixture centralization (2026-12-12)
 
 T2 landed as `T-20261212-test-support` (merged `42925552`): a feature-gated
@@ -334,7 +368,7 @@ below.)
 - **One grammar:** `Action::parse` is the `:cmd` syntax and mirrors the CLI
   flags (`:delete --at 3 --ripple` ≡ `nile delete --at 3 --ripple`), with
   `--at`/`--track`/`--clip` defaulting to the playhead / active track /
-  clip-under in the TUI. `to_action` is the single CLI `Cmd`→`Action`
+  clip-under in the TUI. `to_action` was the single CLI `Cmd`→`Action`
   mapping. Coverage tests walk `Action::slot`/`SLOTS` and fail if either
   spelling misses a variant — parity is enforced, not promised.
 - **Shared session state:** the undo sidecar persists **both** stacks

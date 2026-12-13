@@ -1,19 +1,19 @@
 //! The `gap` verb: insert a gap by frame count or duration.
 
 use super::super::{Action, GapLen};
-use super::values::{opt_time, opt_usize, parse_at, parse_track};
+use super::values::{opt_i64, opt_time, parse_at, parse_track};
 use super::{Flags, ParseDefaults, ParseError};
 
 /// Parse `:gap …`.
 pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
     let (a, t) = (parse_at(f, d)?, parse_track(f, d)?);
-    let len = match (opt_usize(f, "frames")?, opt_time(f, "dur")?) {
+    let len = match (opt_i64(f, "frames")?, opt_time(f, "dur")?) {
         (Some(_), Some(_)) => {
             return Err(ParseError::Invalid(
                 "use either --frames N or --dur T".to_string(),
             ));
         }
-        (Some(n), None) => GapLen::Frames(n as i64),
+        (Some(n), None) => GapLen::Frames(n),
         (None, Some(s)) => GapLen::Seconds(s),
         (None, None) => GapLen::Frames(1),
     };

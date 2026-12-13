@@ -80,11 +80,11 @@ pub(crate) fn cmd_cache(project_path: &Path, action: &CacheCmd) -> Result<()> {
             let max_age = std::time::Duration::from_secs(days.saturating_mul(86_400));
             let report = proxy::prune(project_path, max_age, *dry_run)?;
             let audio = crate::preview::prune_audio(project_path, max_age, *dry_run)?;
-            let still = crate::preview::still::prune_still(project_path, max_age, *dry_run)?;
-            let wave = crate::waveform::prune(project_path, max_age, *dry_run)?;
-            let keyframes = crate::keyframes::prune(project_path, max_age, *dry_run)?;
-            let thumbs = crate::thumbnails::prune(project_path, max_age, *dry_run)?;
-            let filmstrip = crate::filmstrip::prune(project_path, max_age, *dry_run)?;
+            let still = crate::cache_prune::prune_stills(project_path, max_age, *dry_run)?;
+            let wave = crate::cache_prune::prune_waveforms(project_path, max_age, *dry_run)?;
+            let keyframes = crate::cache_prune::prune_keyframes(project_path, max_age, *dry_run)?;
+            let thumbs = crate::cache_prune::prune_thumbnails(project_path, max_age, *dry_run)?;
+            let filmstrip = crate::cache_prune::prune_filmstrips(project_path, max_age, *dry_run)?;
             let export = crate::cmd::schedule::prune_export(project_path, max_age, *dry_run)?;
             let analysis = crate::analysis::prune(project_path, max_age, *dry_run)?;
             let transcribe = crate::cmd::transcribe::prune(project_path, max_age, *dry_run)?;

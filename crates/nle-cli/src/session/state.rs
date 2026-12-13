@@ -1,3 +1,4 @@
+#[cfg(any(test, feature = "tui"))]
 use std::time::{Duration, Instant};
 
 use nle_core::edit::Histories;
@@ -30,7 +31,7 @@ impl Session {
         }
     }
 
-    #[allow(dead_code)] // the TUI tests read the shared register
+    #[cfg(test)]
     pub fn register(&self) -> Option<&Register> {
         match &self.backend {
             Backend::Direct { register, .. } => register.as_ref(),
@@ -38,7 +39,6 @@ impl Session {
         }
     }
 
-    #[allow(dead_code)] // TUI dump
     pub fn set_register(&mut self, register: Option<Register>) {
         if let Backend::Direct {
             register: current, ..
@@ -49,7 +49,7 @@ impl Session {
     }
 
     /// Re-fetch a remote session (a manual reload or a foreign edit).
-    #[allow(dead_code)] // TUI reload
+    #[cfg(feature = "tui")]
     pub fn refresh(&mut self) -> Result<bool, SessionError> {
         match &mut self.backend {
             Backend::Direct { .. } => Ok(false),
@@ -62,7 +62,7 @@ impl Session {
     }
 
     /// Cheap remote revision poll for the TUI tick.
-    #[allow(dead_code)] // TUI poll
+    #[cfg(any(test, feature = "tui"))]
     pub fn poll_remote(&mut self) -> Result<bool, SessionError> {
         match &mut self.backend {
             Backend::Direct { .. } => Ok(false),
@@ -137,7 +137,7 @@ impl Session {
     }
 
     /// Drop the undo stack and its sidecar (a rebuild).
-    #[allow(dead_code)] // used by the TUI rebuild tests
+    #[cfg(all(test, feature = "tui"))]
     pub fn reset_history(&mut self) {
         if let Backend::Direct { document, .. } = &mut self.backend {
             document.reset_history(&self.path);
@@ -145,7 +145,7 @@ impl Session {
     }
 
     /// Replace the sidecar stacks (the TUI dump path).
-    #[allow(dead_code)] // TUI dump
+    #[cfg(feature = "tui")]
     pub fn set_histories(&mut self, histories: Histories) {
         if let Backend::Direct { document, .. } = &mut self.backend {
             document.set_histories(histories);

@@ -262,10 +262,10 @@ const EXTRA_CASES: &[&[&str]] = &[
     &["effect", "lut", "--clip", "1", "--path", "a.cube"],
 ];
 
-/// The three layers a front-end shares: clap's spelling, `to_action`'s
-/// mapping, and the `Action` wire form `nle-protocol` sends. The
-/// slot-reachability test builds `Cmd` values directly, so a mis-wired
-/// long flag (two arguments naming one field) would slip past it.
+/// The three layers a front-end shares: clap's spelling, the shared
+/// grammar's mapping, and the `Action` wire form `nle-protocol` sends. The
+/// slot-reachability test only checks coverage, so a mis-wired long flag
+/// (two arguments naming one field) can still slip past it.
 #[test]
 fn clap_spellings_survive_the_action_wire_form() {
     let argv: &[&[&str]] = &[
@@ -315,16 +315,15 @@ fn clap_spellings_survive_the_action_wire_form() {
     );
 }
 
-/// Parse an argv through clap and `to_action`, expecting the action layer to
-/// refuse it. Returns the refusal message.
+/// Parse an argv through clap and `catalog_action`, expecting the shared
+/// builder to refuse it. Returns the refusal message.
 fn clap_refusal(argv: &[&str]) -> String {
-    let mut full = vec!["nile"];
-    full.extend_from_slice(argv);
-    let cli = Cli::try_parse_from(&full).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
-    match to_action(&cli.command) {
-        Some(Err(e)) => e,
-        Some(Ok(action)) => panic!("{argv:?} was accepted as {action:?}"),
-        None => panic!("{argv:?} is not an edit command"),
+    let mut full: Vec<std::ffi::OsString> = vec![std::ffi::OsString::from("nile")];
+    full.extend(argv.iter().map(std::ffi::OsString::from));
+    let cli = Cli::try_parse_from(full.clone()).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
+    match catalog_action(&cli, &full) {
+        Err(e) => e,
+        Ok(action) => panic!("{argv:?} was accepted as {action:?}"),
     }
 }
 
@@ -386,9 +385,9 @@ fn speed_is_a_percentage_not_a_ratio() {
 }
 
 /// The same argv must mean the same action whether clap parsed it
-/// (through [`to_action`]) or the shared `:cmd` grammar did. The
-/// reachability test builds `Cmd` values directly, so a long flag wired
-/// to the wrong field (`--track` feeding `clip`, say) can still pass it;
+/// (through `catalog_action`) or the shared `:cmd` grammar did. The
+/// reachability test only checks slot coverage, so a long flag wired to
+/// the wrong field (`--track` feeding `clip`, say) can still pass it;
 /// this sweep parses one argv per catalog slot both ways with
 /// CLI-equivalent defaults (an omitted `--track` is track 1 → 0 on both
 /// sides; every `--at` is explicit). For every case but `speed` the
@@ -731,11 +730,11 @@ fn ease_is_rejected_on_effect_rm_and_clear() {
         &["effect", "clear", "--clip", "1", "--ease", "smoothstep"][..],
         &["effect", "rm", "--clip", "1", "--ease", "smoothstep"][..],
     ] {
-        let mut full = vec!["nile"];
-        full.extend_from_slice(argv);
-        let cli = Cli::try_parse_from(&full).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
-        let result =
-            to_action(&cli.command).unwrap_or_else(|| panic!("{argv:?} is not an edit command"));
+        let mut full: Vec<std::ffi::OsString> = vec![std::ffi::OsString::from("nile")];
+        full.extend(argv.iter().map(std::ffi::OsString::from));
+        let cli =
+            Cli::try_parse_from(full.clone()).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
+        let result = catalog_action(&cli, &full);
         assert!(result.is_err(), "{argv:?} accepted --ease: {result:?}");
     }
 }

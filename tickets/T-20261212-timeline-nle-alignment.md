@@ -91,6 +91,13 @@ Stage-2 review follow-ups (review F02):
 | `4e7ec4f6` | The sync plan is derived from the clamped base before/after: edge-fade ripple deletes include the disappearing blend span (F02.1), a clamped paste ripples its effective length and a dropped sub-frame paste ripples nothing (F02.2), and a gap absorbed before a blend grows other tracks at its old end, not the raw far edge (F02.4). Paste/range share `plan_sync`. |
 | `51e5f75f` | The overwrite paste also refuses a standalone transition, with the same `PasteOrphanTransition` (F02.3). |
 
+Stage-2 recheck (F02.5–F02.8):
+
+| Commit | What |
+|---|---|
+| pending | A gap-side fade delete folds the blend span into the surviving gap, so the sync span stays the clip's visible span (F02.5); the structural growth point wins over the raw far-edge hint (F02.6). AGENTS names `plan_sync`/`next_clip_id` and the `growth_at` doc says it is the fallback (F02.7/F02.8). |
+| merge | Merged local `main` (T4) into the branch; conflicts in `cmd/mod.rs`, `tests/actions.rs`, `action/parse/transition.rs`, `action/tests/mod.rs` keep both sides. |
+
 Still deferred to stage 3: full-clip fades, speed+blend interaction, and a
 range Lift. The `range delete is extract-only` and `--seg positional` rules from
 stage 1 are unchanged. Planner cleanup deferred: the growth hint is still

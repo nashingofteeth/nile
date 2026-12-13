@@ -1,8 +1,10 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+use nle_core::Project;
+#[cfg(any(test, feature = "tui"))]
+use nle_core::Seconds;
 use nle_core::timeline::{Effect, Segment, Track};
-use nle_core::{Project, Seconds};
 
 use super::RENDER_VERSION;
 
@@ -146,6 +148,7 @@ pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> 
 
 /// The still cache key: the same sliced composite the window proxy renders,
 /// so a content or renderer change invalidates it too.
+#[cfg(any(test, feature = "tui"))]
 pub(crate) fn still_hash(project: &Project, at: Seconds, frame: Seconds, w: u32, h: u32) -> u64 {
     let project = super::without_post(project);
     let tracks = super::slice_tracks(&project, at, at + frame);

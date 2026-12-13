@@ -7,12 +7,13 @@ fn try_clap(argv: &[&str]) -> Result<Cli, clap::Error> {
     Cli::try_parse_from(&full)
 }
 
-/// A clap-valid command whose `to_action` mapping refuses it.
+/// A clap-valid command whose shared action builder refuses it.
 fn action_error(argv: &[&str]) -> String {
     let cli = try_clap(argv).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
-    to_action(&cli.command)
-        .unwrap_or_else(|| panic!("{argv:?} is not an edit command"))
-        .unwrap_err()
+    let mut full: Vec<std::ffi::OsString> = vec![std::ffi::OsString::from("nile")];
+    full.extend(argv.iter().map(std::ffi::OsString::from));
+    let _ = cli;
+    super::catalog_action(&Cli::try_parse_from(full.clone()).unwrap(), &full).unwrap_err()
 }
 
 /// `--expect` is one grammar for six checks: the clap spelling and the
@@ -284,33 +285,16 @@ fn annotation_markers_take_a_title_and_a_range() {
 /// note) is refused instead of silently dropped.
 #[test]
 fn expect_flags_reject_the_wrong_check_and_the_wrong_anchor() {
-    let note_with_black = Cmd::Annotation {
-        action: AnnotationCmd::Add {
-            text: Some("hi".into()),
-            asset: Some(1),
-            group: None,
-            time: Some("0".into()),
-            timeline: false,
-            at: None,
-            to: None,
-            track: 1,
-            marker: None,
-            expect: None,
-            tolerance_frames: None,
-            max_move: None,
-            no_hold_size: false,
-            margin: None,
-            min_coverage: None,
-            transcript: None,
-            product: None,
-            label: None,
-            subject_id: None,
-            min_confidence: None,
-            black: true,
-            min_frames: None,
-        },
-    };
-    let err = to_action(&note_with_black).unwrap().unwrap_err();
+    let err = action_error(&[
+        "annotation",
+        "add",
+        "hi",
+        "--asset",
+        "1",
+        "--time",
+        "0",
+        "--black",
+    ]);
     assert!(err.contains("--black needs --expect"), "{err}");
 
     let err = action_error(&[
@@ -444,35 +428,14 @@ fn clap_refuses_text_with_expect_and_expect_without_timeline() {
         "a note still needs TEXT"
     );
 
-    // `to_action` is also called with hand-built values; it must refuse
-    // an expectation with no timeline rather than invent one.
-    let cmd = Cmd::Annotation {
-        action: AnnotationCmd::Add {
-            text: None,
-            asset: Some(1),
-            group: None,
-            time: None,
-            timeline: false,
-            at: Some("1".into()),
-            to: None,
-            track: 1,
-            marker: None,
-            expect: Some(ExpectCheck::Cam),
-            tolerance_frames: None,
-            max_move: None,
-            no_hold_size: false,
-            margin: None,
-            min_coverage: None,
-            transcript: None,
-            product: None,
-            label: None,
-            subject_id: None,
-            min_confidence: None,
-            black: false,
-            min_frames: None,
-        },
-    };
-    let err = to_action(&cmd).unwrap().unwrap_err();
+    // The shared builder (the `:cmd` path) must refuse an expectation with
+    // no timeline rather than invent one.
+    let err = nle_core::action::parse(
+        "annotation add --expect cam --at 1 --asset 1",
+        &nle_core::action::ParseDefaults::default(),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(err.contains("--expect needs --timeline"), "{err}");
 }
 

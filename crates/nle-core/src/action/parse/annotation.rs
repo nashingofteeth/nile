@@ -362,6 +362,30 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
         "add" => {
             let expect_check = f.take("expect");
             let has_expect = expect_check.is_some();
+            // A check flag is meaningless without the check: name it here,
+            // before it is silently ignored. This is the CLI's old refusal
+            // (and the only place it lives now).
+            if !has_expect {
+                let stray = [
+                    "tolerance-frames",
+                    "max-move",
+                    "no-hold-size",
+                    "margin",
+                    "min-coverage",
+                    "transcript",
+                    "product",
+                    "label",
+                    "subject-id",
+                    "min-confidence",
+                    "black",
+                    "min-frames",
+                ]
+                .into_iter()
+                .find(|name| f.has(name));
+                if let Some(name) = stray {
+                    return Err(ParseError::Invalid(format!("--{name} needs --expect")));
+                }
+            }
             let marker = f.take_opt("marker").map(|title| title.unwrap_or_default());
             let text = f.positional();
             // Keep the pre-refactor refusal order: the marker/expect/text
@@ -425,8 +449,10 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                         .to_string(),
                 ));
             }
-            // Only a timeline form has an at/to/track; on a source note the
-            // leftover flags must still reach `finish` as unknown options.
+            // Only a timeline form uses at/to/track. A source note keeps the
+            // CLI's old contract: `--track` is inert but still validated as a
+            // number, while `--at`/`--to` are not part of the form and reach
+            // `finish` as unknown options.
             let (at, to, track) = if timeline {
                 (
                     opt_time(f, "at")?.or(d.at),
@@ -434,6 +460,7 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                     parse_track(f, d)?,
                 )
             } else {
+                let _ = super::values::opt_usize(f, "track")?;
                 (None, None, d.track)
             };
             // The source note's flag pair is named before `--time` is parsed,

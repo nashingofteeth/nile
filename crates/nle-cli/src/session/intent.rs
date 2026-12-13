@@ -17,14 +17,6 @@ use super::{Backend, Session, SessionError};
 pub(crate) struct AppliedIntent {
     pub(crate) intent: Intent,
     pub(crate) outcome: nle_core::Outcome,
-    /// Where the apply landed; `nile serve` computes its own event from the
-    /// same outcome, so the CLI/TUI only read this when they need to.
-    #[allow(dead_code)]
-    pub(crate) playhead: Option<nle_core::Seconds>,
-    /// Sequences created by this apply, primary first. The CLI only prints the
-    /// primary; the server builds its own reply from the same apply.
-    #[allow(dead_code)]
-    pub(crate) sequences: Vec<u32>,
 }
 
 impl Session {
@@ -189,20 +181,7 @@ impl Session {
                     .position(|track| track.kind == nle_core::TrackKind::Video)
                     .unwrap_or(0);
                 let anchor = super::playhead::edit_anchor(self.project(), current, track);
-                let known_sequences: Vec<u32> = self
-                    .project()
-                    .sequences
-                    .iter()
-                    .map(|sequence| sequence.id)
-                    .collect();
                 let batch = self.apply_intent_plan(&intent, current)?;
-                let sequences: Vec<u32> = self
-                    .project()
-                    .sequences
-                    .iter()
-                    .map(|sequence| sequence.id)
-                    .filter(|id| !known_sequences.contains(id))
-                    .collect();
                 let explicit = batch.outcome.playhead.is_some();
                 let target = super::playhead::land_batch(
                     self.project(),
@@ -224,8 +203,6 @@ impl Session {
                 Ok(AppliedIntent {
                     intent,
                     outcome: batch.outcome,
-                    playhead,
-                    sequences,
                 })
             }
             Backend::Remote(remote) => {
@@ -238,8 +215,6 @@ impl Session {
                 let outcome = remote_action_outcome(&applied.outcome, remote.project.fps.as_ref())?;
                 Ok(AppliedIntent {
                     intent: applied.intent,
-                    playhead: applied.outcome.playhead,
-                    sequences: applied.sequences,
                     outcome,
                 })
             }

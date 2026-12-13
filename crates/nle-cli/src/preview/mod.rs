@@ -20,8 +20,16 @@ mod audio;
 mod black;
 mod composite;
 pub(crate) mod kitty_relay;
+// Stills and the streamed trail only exist for the interactive monitor; the
+// headless build reads `build_edl` and prunes caches (`cache_prune`).
+#[cfg(feature = "tui")]
 pub(crate) mod still;
+// Its unit tests are the only headless caller; the module is otherwise the
+// interactive Play path.
+#[cfg(any(test, feature = "tui"))]
 pub(crate) mod stream;
+// The window plan also backs `composite_segments`, so bare `nile edl` builds
+// the same EDL the monitor does; it stays compiled headless.
 mod windows;
 
 use audio::{edl_from_segments, ensure_audio_master};
@@ -33,7 +41,7 @@ pub use composite::{ProgressFn, composite_segments};
 pub(crate) use stream::StreamJob;
 // The tests are the only in-crate caller of the window length; the TUI names
 // the production function instead. Docs quote it.
-#[allow(unused_imports)]
+#[cfg(test)]
 pub use windows::PROXY_WINDOW_SECS;
 
 // Kept as public paths; the tests are the only in-crate callers, so a plain
@@ -59,6 +67,7 @@ pub enum PreviewError {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Proxy(#[from] crate::proxy::ProxyError),
+    #[cfg(any(test, feature = "tui"))]
     #[error("preview stream: {0}")]
     Stream(String),
     /// The TUI replaced this build with a newer scope.
@@ -69,6 +78,7 @@ pub enum PreviewError {
 /// Is `at` inside a blend? A one-frame slice cannot express a partial
 /// crossfade (`slice_tracks` keeps the whole blend), so the still skips it and
 /// the window proxy handles the transition.
+#[cfg(any(test, feature = "tui"))]
 pub(crate) fn in_transition(project: &Project, at: Seconds) -> bool {
     composite::transition_spans(project)
         .iter()
@@ -78,6 +88,9 @@ pub(crate) fn in_transition(project: &Project, at: Seconds) -> bool {
 /// A monitor build: the video EDL plus an optional continuous audio master.
 /// The audio master is played as an external file so mpv does not rebuild its
 /// audio chain at every EDL source switch. It lives under `cache/audio`.
+// The shared window plan constructs this on the headless `nile edl` path as
+// well (it ignores the ready callback); only the monitor reads the fields.
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct PreviewBuild {
     pub url: String,
@@ -88,6 +101,7 @@ pub struct PreviewBuild {
     pub needs_proxy: bool,
 }
 
+#[cfg(any(test, feature = "tui"))]
 impl From<String> for PreviewBuild {
     fn from(url: String) -> Self {
         Self {
@@ -98,6 +112,7 @@ impl From<String> for PreviewBuild {
     }
 }
 
+#[cfg(any(test, feature = "tui"))]
 impl From<&str> for PreviewBuild {
     fn from(url: &str) -> Self {
         Self {
@@ -240,6 +255,7 @@ fn fmt_entry(start: Seconds, length: Seconds) -> String {
 /// subtracting it (`mpv = playhead - origin`). Clip previews show the
 /// armed asset's real frames across the whole workable range; black
 /// previews (gap work, which has no material) show blank.
+#[cfg(any(test, feature = "tui"))]
 pub struct ExtendPreview {
     pub url: String,
     /// Timeline position of mpv position 0.
@@ -249,6 +265,7 @@ pub struct ExtendPreview {
 /// Material preview for a clip-armed edge: the asset trimmed to the
 /// source span covering the workable range. `origin` is the timeline
 /// position mpv 0 maps to; `src_start`/`length` are asset-relative.
+#[cfg(any(test, feature = "tui"))]
 pub fn build_clip_preview(
     path: &Path,
     src_start: Seconds,
@@ -270,6 +287,7 @@ pub fn build_clip_preview(
 /// past a segment's source length, so — like timeline gaps — long spans
 /// become multiple entries). No loop flag needed: seeks stay valid
 /// across the whole span.
+#[cfg(any(test, feature = "tui"))]
 pub fn build_black_preview(
     project: &Project,
     project_path: &Path,
@@ -290,6 +308,7 @@ pub fn build_black_preview(
 /// the 10s black file costs ~40 bytes per chunk in the URL, so an hour
 /// of navigable black is cheap; the terminal row projects beyond it
 /// anyway (mpv simply holds black past the last chunk).
+#[cfg(feature = "tui")]
 pub const EXTEND_PREVIEW_SECS: i64 = 3600;
 
 /// Build the full `edl://` URL for track `ti`, generating the black gap
@@ -319,10 +338,10 @@ pub fn build_composite_edl(project: &Project, project_path: &Path) -> Result<Str
 /// master is optional: if it fails, the EDL still plays its own per-segment
 /// audio (with the known seam hiccups).
 ///
-/// The TUI uses [`build_composite_preview_windowed`] (playhead-first ready
+/// The TUI uses `build_composite_preview_windowed_cancel` (playhead-first ready
 /// builds); this is the non-progressive form, kept for tests and callers that
 /// do not need partial EDLs.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn build_composite_preview_with(
     project: &Project,
     project_path: &Path,
@@ -343,13 +362,15 @@ pub fn build_composite_preview_with(
 /// per file), so hard cuts between proxies leave a ~50 ms near-silent seam;
 /// the continuous master removes it. A short show can afford the render; an
 /// 84-minute one cannot, so it keeps the per-segment audio fallback.
+#[cfg(any(test, feature = "tui"))]
 const PREVIEW_AUDIO_MASTER_MAX_SECS: i64 = 600;
 
 /// Whether a build attaches the continuous audio master. An unscoped build
-/// (the non-progressive [`build_composite_preview_with`], tests and callers
+/// (the non-progressive `build_composite_preview_with`, tests and callers
 /// that want one EDL) always does; a scoped monitor build only when the
 /// timeline is short enough that the master render does not dominate startup.
 /// (`nile edl` uses `build_composite_edl`, which prints no audio master.)
+#[cfg(any(test, feature = "tui"))]
 pub(crate) fn use_audio_master(scope: Option<(Seconds, Seconds)>, end: Seconds) -> bool {
     scope.is_none() || end <= Seconds::from_integer(PREVIEW_AUDIO_MASTER_MAX_SECS)
 }
@@ -358,6 +379,7 @@ pub(crate) fn use_audio_master(scope: Option<(Seconds, Seconds)>, end: Seconds) 
 /// order, calling `ready` with a playable partial EDL after each window, and
 /// return the completed build. `focus` is the timeline position to serve first
 /// (the TUI passes its playhead; `nile edl` passes 0 and renders everything).
+#[cfg(test)]
 pub fn build_composite_preview_windowed(
     project: &Project,
     project_path: &Path,
@@ -377,9 +399,10 @@ pub fn build_composite_preview_windowed(
     )
 }
 
-/// [`build_composite_preview_windowed`] with a cancel flag: the TUI sets it
+/// `build_composite_preview_windowed` with a cancel flag: the TUI sets it
 /// when a far seek replaces the scope, so the old worker stops between windows
 /// instead of rendering the whole stale plan.
+#[cfg(any(test, feature = "tui"))]
 pub fn build_composite_preview_windowed_cancel(
     project: &Project,
     project_path: &Path,
@@ -401,11 +424,12 @@ pub fn build_composite_preview_windowed_cancel(
     )
 }
 
-/// [`build_composite_preview_windowed`] with an explicit window length: the
+/// `build_composite_preview_windowed` with an explicit window length: the
 /// production constant is 6 s, but a test can shrink it to prove the ready
 /// callback's shape without rendering six seconds per window.
 // The internal seam carries the plan, scope, cancel and both callbacks; the
 // public wrappers keep the surface small.
+#[cfg(any(test, feature = "tui"))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_composite_preview_windowed_len(
     project: &Project,

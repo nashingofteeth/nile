@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: tooling
-branch:
+branch: chore/complexity-ratchet
 parent: T-20261212-code-reduction-parity
 blocked-by: T-20261212-code-parity-harness, T-20261212-test-support, T-20261212-api-surface, T-20261212-cli-cmd-schema, T-20261212-edit-twins
 

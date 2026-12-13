@@ -4,7 +4,7 @@
 use crate::timeline::TransitionKind;
 
 use super::super::{Action, DEFAULT_TRANSITION_FRAMES, TransitionLen};
-use super::values::{opt_i64, opt_time, parse_at, parse_track};
+use super::values::{opt_f64, opt_i64, opt_time, parse_at, parse_track};
 use super::{Flags, ParseDefaults, ParseError};
 
 /// Parse `:transition …` into an [`Action`].
@@ -22,7 +22,7 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
     let len = match (
         opt_i64(f, "frames")?,
         opt_time(f, "dur")?,
-        opt_time(f, "percent")?,
+        opt_f64(f, "percent")?,
     ) {
         (Some(_), Some(_), _) | (Some(_), _, Some(_)) | (_, Some(_), Some(_)) => {
             return Err(ParseError::Invalid(
