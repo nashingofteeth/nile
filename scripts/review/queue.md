@@ -43,11 +43,13 @@ Done when: each write path is traced caller → bytes.
 ### S03 trim, gaps, GapHead
 
 `edit/trim/`, `edit/clip/`, `edit/tests/trim.rs`: `e`/`E`/`i`/`I`/`o`/`O`/
-`[`/`]` agreement on a leading gap, `trim_consume_target_on` edge semantics
-(delete the segment the edge ends/starts at a shared cut), extend-mode
-neighbour growth, append-at-end as one gap, ripple vs overwrite direction.
-Build the adversarial timeline (leading gap + adjacent gap + shared cut)
-instead of only reading.
+`[`/`]` agreement on a leading gap, `target::route_at` edge semantics
+(an edge trim addresses the segment ending/starting at the raw position; a
+clip clamps to one frame and is never deleted, a gap/transition at its own
+edge is consumed only by the positional form), extend-mode neighbour growth,
+append-at-end as one gap, ripple vs overwrite direction. Build the
+adversarial timeline (leading gap + adjacent gap + shared cut) instead of
+only reading.
 Before touching: `docs/pitfalls/playhead.md`
 Done when: the two-neighbour shared-cut case is exercised and matches the doc.
 
