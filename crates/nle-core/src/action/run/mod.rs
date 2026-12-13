@@ -171,9 +171,14 @@ pub fn run_action(
             )?;
             Ok(out)
         }
-        Action::DeleteRange { track, start, end } => {
+        Action::DeleteRange {
+            track,
+            start,
+            end,
+            ripple,
+        } => {
             let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
-            let batch = edit::delete_range_on(project, *track, *start, *end)?;
+            let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
             let mut out = apply_synced(project, history, *track, batch, from, None)?;
             if let Some(at) = range_start {
                 out.playhead = Some(frame_of(project.fps.as_ref(), secs_f64(&at)));

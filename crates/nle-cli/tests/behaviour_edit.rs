@@ -36,6 +36,21 @@ fn range_actions_round_trip_through_the_cli() {
 }
 
 #[test]
+fn a_range_lift_leaves_a_same_length_gap() {
+    let s = Sandbox::new();
+    s.base(); // red 0-2, green 2-4, blue 4-6
+    s.ok(&["delete", "--from-seg", "0", "--to-seg", "1", "--lift"]);
+    s.export("lift.mp4");
+    s.assert_dur("lift.mp4", 6.0, "Lift keeps the length");
+    s.assert_px("lift.mp4", 1.0, BLACK, "the lifted range is a gap");
+    s.assert_px("lift.mp4", 4.5, BLUE, "blue did not slide");
+    s.ok(&["undo"]);
+    s.export("lift-undo.mp4");
+    s.assert_px("lift-undo.mp4", 1.0, RED, "undo restores the lifted range");
+    s.assert_px("lift-undo.mp4", 3.0, GREEN, "both segments are back");
+}
+
+#[test]
 fn trim_in_ripples_trim_out_leaves_a_gap() {
     let s = Sandbox::new();
     s.base();
@@ -283,6 +298,32 @@ fn speed_source_timeline_math() {
     assert!(report.contains("75 frames"), "30 fps × 2.5 s:\n{report}");
 }
 
+/// The probe's 1 s visible clip + 1 s blend at 200%: the blend shrinks to one
+/// frame, the neighbour reclaims the material, and the export loses only that
+/// frame — never the clip's whole span.
+#[test]
+fn speed_shrinks_a_blend_to_keep_the_export_length() {
+    let s = Sandbox::new();
+    s.base(); // red 0-2, green 2-4, blue 4-6
+    s.ok(&["transition", "dissolve", "--at", "2", "--frames", "30"]);
+    // red' 0-1 · blend 1-2 · green' 2-3 · blue 3-5
+    s.ok(&["speed", "1", "200"]);
+    let show = s.show();
+    assert!(
+        show.contains("(1f)"),
+        "the blend shrank to one frame:\n{show}"
+    );
+    let report = s.export_report("blend-speed.mp4");
+    assert!(
+        report.contains("149 frames"),
+        "5 s minus the freed frame at 30 fps:\n{report}"
+    );
+    s.assert_dur("blend-speed.mp4", 149.0 / 30.0, "149 frames");
+    s.assert_px("blend-speed.mp4", 0.5, RED, "the retimed clip is visible");
+    s.assert_px("blend-speed.mp4", 1.5, GREEN, "green follows the blend");
+    s.assert_px("blend-speed.mp4", 3.5, BLUE, "blue stays put");
+}
+
 #[test]
 fn audio_retiming_keeps_the_audio() {
     let s = Sandbox::new();
@@ -295,4 +336,65 @@ fn audio_retiming_keeps_the_audio() {
         s.assert_dur("r.mp4", want, &format!("a 2 s clip at {rate}%"));
         assert!(s.has_audio("r.mp4"), "{rate}% keeps its audio");
     }
+}
+
+/// A fade may cover a clip's whole visible span: the clip segment disappears
+/// into a transition-only span, `show`/`edl` still describe it, and the
+/// export keeps the timeline length with a real fade at both edges.
+#[test]
+fn a_full_clip_fade_exports_and_shows_as_a_transition() {
+    let s = Sandbox::new();
+    s.base(); // red 0-2, green 2-4, blue 4-6
+    s.ok(&["delete", "--clip", "2"]); // red, gap 2-4, blue
+    s.ok(&["transition", "fade", "--at", "2", "--frames", "60"]);
+
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .expect("segments");
+    assert!(
+        segments[0].get("Transition").is_some(),
+        "the whole red clip is a transition-only span: {segments:?}"
+    );
+    assert!(
+        !segments
+            .iter()
+            .any(|s| s.get("Clip").is_some_and(|c| c["id"] == 1)),
+        "clip-id addressing for the span is gone"
+    );
+    let show = s.ok(&["show"]);
+    assert!(show.contains("transition #"), "{show}");
+
+    // The monitor's composite EDL and the export both understand the span.
+    let edl = s.ok(&["edl"]);
+    assert!(edl.starts_with("edl://"), "{edl}");
+    s.export("tail-fade.mp4");
+    s.assert_dur("tail-fade.mp4", 6.0, "a full fade keeps the length");
+    s.assert_px_ne("tail-fade.mp4", 0.1, BLACK, "the fade starts on the clip");
+    s.assert_px("tail-fade.mp4", 1.9, BLACK, "and ends on black");
+    s.assert_px("tail-fade.mp4", 5.0, BLUE, "the follower is untouched");
+
+    // The mirror at the head: a gap fades into the whole blue clip.
+    s.ok(&["undo"]);
+    s.ok(&["transition", "fade", "--at", "4", "--frames", "60"]);
+    s.export("head-fade.mp4");
+    s.assert_dur("head-fade.mp4", 6.0, "a head fade keeps the length");
+    s.assert_px("head-fade.mp4", 0.1, RED, "red is untouched before the gap");
+    s.assert_px("head-fade.mp4", 4.1, BLACK, "the head fade starts black");
+    s.assert_px_ne("head-fade.mp4", 5.9, BLACK, "and lands on the clip");
+
+    // Undo restores the clip and its place as a clip segment.
+    s.ok(&["undo"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .expect("segments");
+    assert!(
+        segments
+            .iter()
+            .any(|s| s.get("Clip").is_some_and(|c| c["id"] == 3)),
+        "undo brings the whole blue clip back: {segments:?}"
+    );
 }

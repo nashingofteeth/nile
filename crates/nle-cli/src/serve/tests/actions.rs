@@ -98,11 +98,13 @@ fn a_batch_playhead_at_an_extreme_rate_lands_on_a_representable_bound() {
             track: 0,
             start: 1,
             end: 1,
+            ripple: true,
         },
         Action::DeleteRange {
             track: 0,
             start: 1,
             end: 1,
+            ripple: true,
         },
     ];
     let reply = h

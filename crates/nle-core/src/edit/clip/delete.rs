@@ -4,8 +4,8 @@
 //! `trim::target`.
 
 use crate::project::Project;
-use crate::time::Seconds;
-use crate::timeline::{Clip, Gap, Segment, Transition, TransitionSource};
+use crate::time::{Seconds, checked_add};
+use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment, Transition, TransitionSource};
 
 use super::super::util::{
     merge_note, merge_pair, raw_index_at, replace_with_many, track_at, video_track_index,
@@ -449,7 +449,7 @@ pub(super) fn delete_segment_ripple(
     if near_transition(project, ti, si)? {
         // The selected segment is a transition side; remove the blend with
         // it and restore the other side's borrowed length.
-        return super::delete_range_on(project, ti, si, si);
+        return super::delete_range_on(project, ti, si, si, true);
     }
     let mut ops = vec![EditOp::Remove {
         track: ti,
@@ -534,16 +534,24 @@ pub fn delete_clip_by_id_on(
 }
 
 /// Remove a contiguous inclusive range of whole segments in one undo step.
-/// A transition inside the range is removed with its neighbours: the first
-/// blend gives its left handle back to the surviving left segment, the last
-/// blend gives its right handle back, and interior blends disappear with the
-/// range. A range that is exactly one transition keeps the `dd` semantics
-/// (gap spans are preserved when there is no clip handle to restore).
+/// With `ripple` (Extract) a transition inside the range is removed with its
+/// neighbours: the first blend gives its left handle back to the surviving
+/// left segment, the last blend gives its right handle back, and interior
+/// blends disappear with the range. A range that is exactly one transition
+/// keeps the `dd` semantics (gap spans are preserved when there is no clip
+/// handle to restore).
+///
+/// Without `ripple` the range is lifted: the same timeline span becomes one
+/// gap, so followers stay put and boundary gaps merge. A blend inside the
+/// range is dropped with its borrowed handle — the range's whole span is
+/// replaced, never rewritten into an outside neighbour — which is coherent
+/// for every whole-segment range and needs no refusal.
 pub fn delete_range_on(
     project: &Project,
     track: usize,
     start: usize,
     end: usize,
+    ripple: bool,
 ) -> Result<Batch, EditError> {
     let tr = track_at(project, track)?;
     // Name the index that is actually out of range: the probe showed
@@ -566,6 +574,9 @@ pub fn delete_range_on(
     }
     if end + 1 < tr.segments.len() && matches!(tr.segments[end + 1], Segment::Transition(_)) {
         end += 1;
+    }
+    if !ripple {
+        return lift_range(project, track, start, end);
     }
     if start == end
         && let Segment::Transition(t) = tr.segments[start].clone()
@@ -612,6 +623,55 @@ pub fn delete_range_on(
         desc += " (merged the new seam)";
     }
     Ok(Batch { ops, desc })
+}
+
+/// Lift `[start, end]`: the range's exact timeline span becomes one gap, so
+/// followers (and every other track) stay put. A boundary gap absorbs it and
+/// two surviving gaps fold, keeping the "never two adjacent gaps" shape.
+/// Transitions in the range are dropped with the span they owned; their
+/// outside neighbours keep the handles they already had, which is coherent
+/// because no outside segment is rewritten.
+fn lift_range(
+    project: &Project,
+    track: usize,
+    start: usize,
+    end: usize,
+) -> Result<Batch, EditError> {
+    let before = track_at(project, track)?.segments.clone();
+    let mut duration = Seconds::from_integer(0);
+    for segment in &before[start..=end] {
+        duration = checked_add(&duration, &segment.duration())
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    }
+    let mut after = before[..start].to_vec();
+    let mut suffix = before[end + 1..].to_vec();
+    if let Some(Segment::Gap(gap)) = after.last_mut() {
+        gap.duration = checked_add(&gap.duration, &duration)
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    } else {
+        after.push(Segment::Gap(Gap { duration }));
+    }
+    if let (Some(Segment::Gap(left)), Some(Segment::Gap(right))) =
+        (after.last_mut(), suffix.first())
+    {
+        left.duration = checked_add(&left.duration, &right.duration)
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        suffix.remove(0);
+    }
+    after.extend(suffix);
+    if after == before {
+        // Lifting an isolated gap is already the no-op it asks for.
+        return Ok(Batch {
+            ops: Vec::new(),
+            desc: format!("lifted {} segment(s)", end - start + 1),
+        });
+    }
+    Ok(super::replace_track_batch(
+        track,
+        &before,
+        after,
+        format!("lifted {} segment(s)", end - start + 1),
+    ))
 }
 
 /// A range that contains a transition can change both boundary neighbours;

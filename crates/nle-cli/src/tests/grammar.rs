@@ -72,6 +72,7 @@ const EXTRA_CASES: &[&[&str]] = &[
     &["split", "--at", "1.5", "--track", "2"],
     &["gap", "--at", "1", "--frames", "3", "--track", "2"],
     &["delete", "--clip", "7", "--track", "2"],
+    &["delete", "--from-seg", "1", "--to-seg", "2", "--lift"],
     &["yank", "--at", "2", "--track", "2"],
     &["paste", "--at", "1", "--track", "2"],
     &["extend", "--clip", "1", "--edge", "in", "--to", "2"],

@@ -148,6 +148,25 @@ fn cli_flags_map_to_the_expected_action() {
             track: 1,
             start: 1,
             end: 2,
+            ripple: true,
+        }
+    );
+    assert_eq!(
+        act(&[
+            "delete",
+            "--from-seg",
+            "1",
+            "--to-seg",
+            "2",
+            "--track",
+            "2",
+            "--lift"
+        ]),
+        Action::DeleteRange {
+            track: 1,
+            start: 1,
+            end: 2,
+            ripple: false,
         }
     );
     assert_eq!(

@@ -207,6 +207,9 @@ pub(crate) enum Cmd {
         /// Ripple: followers slide left instead of leaving a gap
         #[arg(long)]
         ripple: bool,
+        /// Lift a range: leave a same-length gap instead of rippling followers
+        #[arg(long)]
+        lift: bool,
     },
     /// Yank a segment or a whole-segment range into the shared register (TUI `yy`/`y`)
     Yank {

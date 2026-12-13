@@ -25,6 +25,11 @@ use crate::timeline::{Ease, Effect, Gap, Segment, TrackKind, TransitionKind};
 /// Default crossfade length, in project frames.
 pub const DEFAULT_TRANSITION_FRAMES: i64 = 12;
 
+/// A range delete ripples (Extract) unless the caller asks for a Lift.
+fn default_ripple() -> bool {
+    true
+}
+
 /// What an action addresses: the segment under a timeline position, a
 /// clip by id (stable across edits), or a segment by index (as printed
 /// by `nile show`).
@@ -174,6 +179,11 @@ pub enum Action {
         start: usize,
         /// Last segment index in the range (inclusive).
         end: usize,
+        /// Ripple (Extract) instead of leaving a same-length gap (Lift).
+        /// Defaults to true so older wire requests keep their Extract
+        /// behaviour.
+        #[serde(default = "default_ripple")]
+        ripple: bool,
     },
     /// Copy an inclusive range of whole segments into the shared register
     /// (visual `y`).
@@ -484,6 +494,7 @@ action_table! {
         track: 0,
         start: 0,
         end: 1,
+        ripple: true,
     },
     21 => Action::YankRange { .. } => Action::YankRange {
         track: 0,

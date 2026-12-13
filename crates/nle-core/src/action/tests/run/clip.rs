@@ -441,6 +441,7 @@ fn a_bad_range_names_the_offending_index() {
             track: 0,
             start: 2,
             end: bad_end,
+            ripple: true,
         },
     ] {
         let err = run(&mut p, &mut None, &action).expect_err("the end is past the track");
@@ -498,6 +499,7 @@ fn range_delete_and_paste_are_catalog_actions() {
             track: 0,
             start: 0,
             end: 1,
+            ripple: true,
         },
     )
     .unwrap();
@@ -540,4 +542,72 @@ fn range_delete_and_paste_are_catalog_actions() {
         .unwrap_err(),
         EditError::RangeRegister
     ));
+}
+
+/// A lift does not change the base track's length, so the other tracks stay
+/// exactly where they were; Extract still removes the same span from them.
+#[test]
+fn a_lift_leaves_other_tracks_in_place() {
+    let with_overlay = || {
+        let mut p = fixture(); // base: [gap 1][clip #1 1..4][gap 2][clip #2 6..8]
+        let a = p.media[0].id;
+        let ai = p.timeline.add_track(TrackKind::Audio);
+        p.timeline.tracks[ai].segments = vec![Segment::Clip(Clip {
+            id: 10,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(8),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })];
+        (p, ai)
+    };
+
+    let (mut p, ai) = with_overlay();
+    let overlay = p.timeline.tracks[ai].segments.clone();
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 1,
+            end: 1,
+            ripple: false,
+        },
+        1.0,
+    )
+    .unwrap();
+    assert!(out.changed);
+    assert_eq!(
+        p.timeline.tracks[ai].segments, overlay,
+        "Lift keeps the other track's timing"
+    );
+    assert_eq!(
+        p.timeline.video_track().unwrap().segments.len(),
+        2,
+        "clip #1 and its neighbouring gaps became one gap"
+    );
+
+    let (mut p, ai) = with_overlay();
+    let mut h = History::default();
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 1,
+            end: 1,
+            ripple: true,
+        },
+        1.0,
+    )
+    .unwrap();
+    assert_ne!(
+        p.timeline.tracks[ai].segments, overlay,
+        "Extract still removes the span from the other track"
+    );
 }

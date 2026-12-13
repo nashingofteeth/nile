@@ -323,4 +323,14 @@ fn omitted_optional_action_fields_default_to_none() {
     }))
     .expect("remove_effect without an index");
     assert!(matches!(remove, Action::RemoveEffect { index: None, .. }));
+
+    // A range delete without `ripple` is the old Extract request.
+    let range: Action = serde_json::from_value(serde_json::json!({
+        "action": "delete_range",
+        "track": 0,
+        "start": 0,
+        "end": 1
+    }))
+    .expect("delete_range without ripple");
+    assert!(matches!(range, Action::DeleteRange { ripple: true, .. }));
 }
