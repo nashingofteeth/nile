@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: intents
 branch: feat/intent-assemble-cas
 parent:
