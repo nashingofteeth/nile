@@ -32,7 +32,8 @@ fn intent_read_does_not_migrate_legacy_sidecars() {
 
 use serde_json::{Value, json};
 
-/// Send one request and skip the events an apply queues before its reply.
+/// Send one request and read until its reply, draining the events the
+/// previous apply queued (the server writes the response first).
 fn call_events(serve: &mut common::Serve, id: u64, method: &str, params: Option<Value>) -> Value {
     let mut request = json!({"jsonrpc": "2.0", "id": id, "method": method});
     if let Some(params) = params {

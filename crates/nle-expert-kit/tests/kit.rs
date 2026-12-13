@@ -206,6 +206,7 @@ fn a_stale_revision_refuses_apply_until_a_fresh_proposal() {
     );
     assert_eq!(stale_intent.expected, 7);
     assert_eq!(stale_intent.actual, 8);
+    assert_eq!(stale_intent.intent, Some(intent.id));
 
     let draft = context.draft(1, "Second");
     let fresh = context.propose(draft).expect("fresh proposal");

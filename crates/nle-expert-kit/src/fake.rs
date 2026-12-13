@@ -164,7 +164,8 @@ impl Handler for FakeNile {
                 }
                 let mut intent = Self::find(&state, *id)?.clone();
                 if intent.base_revision != state.revision {
-                    return Err(RpcError::revision_conflict(
+                    return Err(RpcError::revision_conflict_for(
+                        intent.id,
                         intent.base_revision,
                         state.revision,
                     ));

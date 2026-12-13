@@ -229,6 +229,7 @@ fn a_moved_project_refuses_an_intent_built_on_an_older_revision() {
     assert_eq!(refused["error"]["code"], -32001, "{refused}");
     assert_eq!(refused["error"]["data"]["expected"], revision);
     assert_eq!(refused["error"]["data"]["actual"], moved);
+    assert_eq!(refused["error"]["data"]["intent"], id);
 
     let show = call(&mut serve, 6, "project.show", None);
     assert_eq!(show["result"]["sequences"].as_array().unwrap().len(), 2);

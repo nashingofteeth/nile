@@ -14,8 +14,8 @@ loop is the gate; the model is in `docs/pitfalls/intents.md` and the kit owns
 the drafts.
 
 ## Acceptance
-- [x] `assemble` refuses a batch whose base revision is not the sequence's
-  current revision, with a typed error naming the intent.
+- [x] `intent.apply` refuses an intent whose build baseline is not the live
+  revision (the batch CAS), with a typed error carrying the intent id.
 - [x] A `behaviour_*` test walks deliver → stale base refused → re-propose →
   re-approve → assemble.
 - [x] `PLAN.md` "Next up" drops the blocker note when the slice lands.
@@ -39,8 +39,9 @@ Docs: `docs/pitfalls/intents.md` and `protocol.md` describe the extra
 and `PLAN.md` drop the "blocked" wording.
 
 Not done: no `assemble` verb is added to nile or clipgen — batch assembly is
-the external driver loop that consumes this conflict. Next decision: the
-clipgen port can wire `assemble` to re-propose the named id.
+the external driver loop that consumes this conflict. **Open follow-up:** wire
+the clipgen `assemble` driver to read `data.intent` and re-propose exactly that
+entry; this ticket only unblocks it. Next decision: that clipgen wiring.
 
 Verified: full gate **3,457 passed** (2,805 default / 652 headless), both
 clippy gates, the protocol/serve intent tests and the quick gate green.

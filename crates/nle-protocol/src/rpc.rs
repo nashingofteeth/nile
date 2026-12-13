@@ -132,7 +132,8 @@ pub struct RevisionConflict {
     /// The live document revision.
     pub actual: u64,
     /// The intent whose build baseline was stale, for `intent.apply`; a batch
-    /// driver re-proposes exactly this entry. Absent on plain action writes.
+    /// driver re-proposes exactly this entry. Absent on every non-intent CAS
+    /// failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent: Option<u64>,
 }

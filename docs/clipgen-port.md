@@ -229,9 +229,9 @@ returned on the terminal event / record.
 1. **Local Ollama is not a transport.** `opencode run` is the only model
    boundary; nile keeps no HTTP stack. A local model needs an explicit
    transport decision (CLI or a minimal client) before it is added.
-2. **Batch assembly is blocked by the intent CAS.** An approved intent applies
-   against its base revision; delivering one makes the others stale, so
-   approved clips are delivered/re-proposed one at a time.
+2. **Batch assembly is a driver loop.** An approved intent applies against its
+   base revision; delivering one makes the others stale, and the CAS conflict
+   names the stale id so the driver re-proposes and re-approves it.
 3. **Media probes are split by owner.** Crop stability is nile's in-tree
    `crop-stable` check on the authored plan. `verify` still scores supplied CV
    frames and `audit` checks the plan; duplicate-frame, pumping and
