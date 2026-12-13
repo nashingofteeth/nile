@@ -1,7 +1,7 @@
 use super::*;
 use std::ffi::OsString;
 
-use nle_core::{Edge, GapLen};
+use nle_core::{Edge, GapLen, TransitionKind, TransitionLen};
 
 /// Run one CLI action argv through the same path `main` uses: clap for the
 /// surface, then `catalog_action` for the semantics. A new `Action` variant
@@ -194,16 +194,37 @@ fn the_global_project_flag_is_stripped_before_the_shared_grammar() {
     );
 }
 
-/// `--` ends flag parsing; the rest is positional (the shell's own sentinel).
+/// `--` ends flag parsing; the rest is positional (the shell's own
+/// sentinel), including a token that looks like the global project flag.
 #[test]
 fn a_double_dash_switches_the_shared_grammar_to_positionals() {
-    let mut argv = vec![OsString::from("nile")];
-    argv.extend(["annotation", "retitle", "1", "--", "Intro", "chapter"].map(OsString::from));
     assert_eq!(
-        shared_action(&argv).unwrap(),
+        act(&["annotation", "retitle", "1", "--", "Intro"]),
         Action::AnnotationRetitle {
             id: 1,
-            text: "Intro chapter".into(),
+            text: "Intro".into(),
         }
     );
+    // `-pfoo` after `--` is note text, not `--project` (F04.1).
+    assert_eq!(
+        act(&["annotation", "retitle", "1", "--", "-pfoo"]),
+        Action::AnnotationRetitle {
+            id: 1,
+            text: "-pfoo".into(),
+        }
+    );
+}
+
+#[test]
+fn transition_lengths_accept_cli_numbers() {
+    assert_eq!(
+        act(&["transition", "--at", "1", "--percent", "1e3"]),
+        Action::Transition {
+            track: 0,
+            at: 1.0,
+            kind: TransitionKind::Dissolve,
+            len: TransitionLen::Percent(1000.0),
+        }
+    );
+    assert!(try_act(&["transition", "--at", "1", "--frames", "-1"]).is_ok());
 }

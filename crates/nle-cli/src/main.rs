@@ -622,17 +622,22 @@ fn catalog_action(cli: &Cli, argv: &[std::ffi::OsString]) -> Result<Action, Stri
 fn action_tokens(argv: &[std::ffi::OsString]) -> Result<(String, Vec<String>), String> {
     let mut tokens = Vec::new();
     let mut i = 1;
+    let mut positional_only = false;
     while i < argv.len() {
         let arg = argv[i]
             .to_str()
             .ok_or_else(|| "command arguments must be UTF-8".to_string())?;
-        if arg == "-p" || arg == "--project" {
-            i += 2;
-            continue;
-        }
-        if arg.starts_with("--project=") || (arg.starts_with("-p") && arg.len() > 2) {
-            i += 1;
-            continue;
+        if arg == "--" {
+            positional_only = true;
+        } else if !positional_only {
+            if arg == "-p" || arg == "--project" {
+                i += 2;
+                continue;
+            }
+            if arg.starts_with("--project=") || (arg.starts_with("-p") && arg.len() > 2) {
+                i += 1;
+                continue;
+            }
         }
         tokens.push(arg.to_string());
         i += 1;
