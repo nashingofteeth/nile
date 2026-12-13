@@ -4,6 +4,24 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## API surface (2026-12-12)
+
+T3 landed as `T-20261212-api-surface` (merged `e44d3932`, nine commits over
+`e42bff00`): test-only direct session methods and the TUI-only remote/job
+helpers are feature-gated (or deleted), the four TUI cache modules compile
+only with `tui` while `cache_prune.rs` stays headless and now owns the cache
+directory names, and monitor-only preview/stream/still code is gated without
+touching bare `nile edl`. The root facade lost 44 uncalled `pub use`s (34
+`nle-core`, 10 `nle-ffmpeg`); 152/36 remain, all with a cross-crate code
+caller except `TimeMapError`/`TimeSpan`, which `TimeMap`'s signature needs.
+Production lines fell 57,395 → 57,367 (**−28**), test lines rose 68,469 →
+68,519 as two headless `cache_prune` tests replaced four TUI cache modules'
+tests (headless unit 344 → 330). `allow(dead_code)` is four attributes, with
+no `cfg_attr(not(feature = "tui"), …)` left; both clippy gates, rustdoc and
+the parity snapshots are green, and the full gate reported 3,444 passed
+(2,797 default / 647 headless). T3 was below the parent's −150…−400 line
+target by design: it removed dead surface, not algorithms.
+
 ## Fixture centralization (2026-12-12)
 
 T2 landed as `T-20261212-test-support` (merged `42925552`): a feature-gated

@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: refactor/api-surface
 parent: T-20261212-code-reduction-parity
