@@ -5,9 +5,11 @@
 //! position, and only the edge inside that segment is snapped/clamped, so
 //! rounding can never cross a cut.
 //!
-//! A blend's outer edge is still a no-op for the neighbour on the far side
-//! (`blend_ends_at`/`blend_starts_at`); every other edge keeps the consume
-//! rule, which the trim then routes by segment kind.
+//! A trim never deletes a clip: at the clip's opposite edge the edge clamps to
+//! one visible frame (source span = one frame × speed), leaving a gap or
+//! rippling as the caller asked. Gaps and transitions keep the consume rule —
+//! they are not clips. A blend's outer edge is a no-op for the neighbour on
+//! the far side (`blend_ends_at`/`blend_starts_at`).
 
 use crate::project::Project;
 use crate::time::{Seconds, checked_frames_to_seconds};
@@ -22,8 +24,8 @@ pub(super) enum TrimRoute {
     /// Move `index`'s edge to `edge`: a frame boundary clamped to stay inside
     /// the segment (a clip keeps at least one visible frame).
     Edge { index: usize, edge: Seconds },
-    /// The raw position is the segment's opposite edge, so the old consume
-    /// rule applies (gaps and transitions only; a clip clamps instead).
+    /// The raw position is a gap's or transition's own edge, so it is
+    /// consumed whole (a clip clamps to one frame instead).
     Consume(usize),
     /// A blend owns the neighbour's edge here: nothing to trim.
     Nothing,
@@ -60,15 +62,20 @@ fn route_on(
     if far {
         return Ok(match segment {
             Segment::Clip(_) => {
+                // A blend's outer edge is not the clip's edge: trimming there
+                // is a no-op, not a one-frame clip.
                 let blend = if out {
                     blend_ends_at(tr, raw)
                 } else {
                     blend_starts_at(tr, raw)
                 };
                 if blend {
-                    TrimRoute::Nothing
-                } else {
-                    TrimRoute::Consume(index)
+                    return Ok(TrimRoute::Nothing);
+                }
+                match one_frame_edge(project, start, end, out) {
+                    Some(edge) => TrimRoute::Edge { index, edge },
+                    // A one-frame clip is already as short as a trim allows.
+                    None => TrimRoute::Nothing,
                 }
             }
             // Gaps and transitions keep the consume rule: they are not clips.
@@ -93,6 +100,16 @@ fn clamp_inside(project: &Project, start: Seconds, end: Seconds, at: f64) -> Opt
     }
     let snapped = snap(project, at).ok()?;
     Some(snapped.max(lo).min(hi))
+}
+
+/// The edge one visible frame in from the addressed side: the shortest span a
+/// trim may leave (source span = one frame × the clip's speed downstream).
+fn one_frame_edge(project: &Project, start: Seconds, end: Seconds, out: bool) -> Option<Seconds> {
+    let frame = frame(project)?;
+    if start + frame >= end {
+        return None;
+    }
+    Some(if out { start + frame } else { end - frame })
 }
 
 fn frame(project: &Project) -> Option<Seconds> {

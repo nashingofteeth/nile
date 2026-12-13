@@ -86,8 +86,9 @@ fn trim_out_below_a_cut_trims_the_left_clip_only() {
 
 #[test]
 fn trim_out_on_a_cut_targets_the_clip_starting_there() {
-    // The exact boundary keeps its long-standing side choice: `o` addresses
-    // the segment starting at the cut.
+    // The exact boundary keeps its long-standing side choice (`o` addresses
+    // the segment starting at the cut) but clamps the clip to one frame
+    // instead of deleting it.
     let mut p = cut_fixture();
     trim_out(&mut p, 2.0);
     assert_eq!(
@@ -95,7 +96,11 @@ fn trim_out_on_a_cut_targets_the_clip_starting_there() {
         span(Seconds::from_integer(0), Seconds::from_integer(2)),
         "the left clip is untouched"
     );
-    assert_eq!(clip_span(&p, 9), None, "the right clip was addressed");
+    assert_eq!(
+        clip_span(&p, 9),
+        span(Seconds::from_integer(2), Seconds::new(1, 30)),
+        "the right clip was addressed and keeps its first frame"
+    );
 }
 
 #[test]
@@ -136,7 +141,11 @@ fn trim_in_below_a_cut_trims_the_left_clip_only() {
 fn trim_in_on_a_cut_targets_the_clip_ending_there() {
     let mut p = cut_fixture();
     trim_in(&mut p, 2.0);
-    assert_eq!(clip_span(&p, 7), None, "the left clip was addressed");
+    assert_eq!(
+        clip_span(&p, 7),
+        span(Seconds::new(59, 30), Seconds::new(1, 30)),
+        "the left clip was addressed and keeps its last frame"
+    );
     assert_eq!(
         clip_span(&p, 9),
         span(Seconds::from_integer(2), Seconds::from_integer(2)),

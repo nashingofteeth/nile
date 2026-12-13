@@ -16,7 +16,8 @@ the export's `xfade` chain.
   (`trim_blend_on`).
 - **A trim on a clip's visible span beside a blend moves the blend's near
   edge**, not a gap: `o` on the preceding clip moves its left edge, `i` on the
-  following clip its right. `i`/`o` grow the blend (timeline length unchanged);
+  following clip its right. A trim at the blend's *outer* edge is a no-op; at
+  the blend's own edge it removes the transition (never the neighbour clip). `i`/`o` grow the blend (timeline length unchanged);
   `I`/`O` keep its `dur` and ripple. Growing needs handle material — pre-roll
   before the following in-point, post-roll after the preceding out-point — and
   refuses with `BlendNoHandle` when the asset has none

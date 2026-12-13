@@ -801,3 +801,75 @@ fn clamp_to_media_snaps_transition_dur_and_clamps_sources() {
         TransitionSource::Black => panic!("expected a clip side"),
     }
 }
+
+#[test]
+fn a_trim_at_a_blends_outer_edge_never_deletes_the_neighbour_clip() {
+    // C1 [0,2) · T [2,3) · C2 [3,5). `o` at the blend's end addresses C2's
+    // start, and `i` at its start addresses C1's end: both are no-ops, not a
+    // one-frame clamp and never a delete.
+    let blend = || {
+        let mut p = clip_pair();
+        let mut h = History::default();
+        let batch = add_transition(
+            &p,
+            0,
+            3.0,
+            TransitionKind::Dissolve,
+            Seconds::from_integer(1),
+        )
+        .unwrap();
+        h.apply(&mut p, batch, 0).unwrap();
+        p
+    };
+    for (out, at) in [(true, 3.0), (false, 2.0)] {
+        let p = blend();
+        assert!(
+            matches!(
+                trim_at_on(&p, 0, at, out, false),
+                Err(EditError::NothingToTrim(_))
+            ),
+            "out={out} at {at} is a no-op"
+        );
+        assert_eq!(p.timeline.end(), Seconds::from_integer(5));
+    }
+}
+
+#[test]
+fn a_trim_at_a_blends_own_edge_still_removes_the_blend() {
+    // `o` at the blend's start and `i` at its end are the blend's own edges:
+    // the transition (not a clip) is removed.
+    let blend = || {
+        let mut p = clip_pair();
+        let mut h = History::default();
+        let batch = add_transition(
+            &p,
+            0,
+            3.0,
+            TransitionKind::Dissolve,
+            Seconds::from_integer(1),
+        )
+        .unwrap();
+        h.apply(&mut p, batch, 0).unwrap();
+        p
+    };
+    for (out, at) in [(true, 2.0), (false, 3.0)] {
+        let mut p = blend();
+        let mut h = History::default();
+        let batch = trim_at_on(&p, 0, at, out, false).expect("the blend is removed");
+        h.apply(&mut p, batch, 0).unwrap();
+        assert!(
+            !p.timeline
+                .video_track()
+                .unwrap()
+                .segments
+                .iter()
+                .any(|s| matches!(s, Segment::Transition(_))),
+            "out={out} at {at} removed the blend"
+        );
+        assert_eq!(
+            p.timeline.video_track().unwrap().segments.len(),
+            2,
+            "both clips survive"
+        );
+    }
+}

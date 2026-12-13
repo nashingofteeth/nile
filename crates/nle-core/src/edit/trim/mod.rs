@@ -1,6 +1,7 @@
-//! Trimming: move a clip edge, shrink a gap, or consume the segment at the
-//! playhead. A trim that shortens a clip without a gap op ripples; a gap trim
-//! always ripples (see docs/pitfalls/playhead.md).
+//! Trimming: move a clip edge or shrink a gap. A trim that shortens a clip
+//! without a gap op ripples; a gap trim always ripples (see
+//! docs/pitfalls/playhead.md). A clip is never deleted by a trim — at its
+//! opposite edge the span clamps to one frame.
 //!
 //! The CLI and the single-track tests edit "the" video track. The thin
 //! wrappers here (and in clip/extend) resolve the first video track and

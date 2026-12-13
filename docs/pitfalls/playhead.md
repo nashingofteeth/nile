@@ -74,15 +74,23 @@ entry, and edits still take an explicit `--at`.
 
 ## Edge trims
 
-- `i`/`I` consume the segment **ending** at the playhead; `o`/`O` the one
-  **starting** there (`trim_consume_target_on`). At a shared cut those are two
+- `i`/`I` address the segment **ending** at the playhead; `o`/`O` the one
+  **starting** there (`target::route_at`). At a shared cut those are two
   different neighbours.
+- **A trim never deletes a clip.** At the clip's opposite edge the visible span
+  clamps to one frame (source span = one frame × speed), leaving a gap or
+  rippling as asked; only an explicit delete removes a clip. A gap or a
+  transition at its own edge is still consumed.
+- **Target first, then snap.** The segment comes from the *unsnapped* `--at`
+  (`exact_time`/`raw_index_at`): `1.99` beside a 2.0 cut addresses the left
+  clip even though the frame snap lands on 2.0. Only the edge is snapped, and
+  it clamps inside the resolved segment.
 - `trim_in_on`/`trim_out_on` on a gap *extend the neighbour into it* (extend
   mode's non-ripple grow); the trim keys and CLI ripple gaps first via
   `trim_at_on`. Don't simplify that branch away —
   `extend_moves_an_edge_under_the_same_rules_as_the_tui` guards it.
 - An opposite-end extend commit is a delete: by id for a clip, by index for a
-  gap.
+  gap. That is extend mode, not a trim.
 
 Implemented by capturing an anchor before `history.apply` and resolving it
 after (`PoolState.resume`, restored by `pool_resume`, for the pool). The per-action table

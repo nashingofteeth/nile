@@ -1,15 +1,13 @@
 //! Deleting and consuming: remove a segment (with or without ripple — a
-//! track is a sequence, so removal ripples), or consume the segment an edge
-//! would eat. `trim_consume_target_on` answers "which one", which is why the
-//! trim keys live here too.
+//! track is a sequence, so removal ripples). A trim no longer deletes a clip,
+//! so the only consume rule left is the segment-kind routing in
+//! `trim::target`.
 
 use crate::project::Project;
-use crate::time::Seconds;
 use crate::timeline::{Clip, Gap, Segment, Transition, TransitionSource};
 
-use super::super::transitions::{blend_ends_at, blend_starts_at};
 use super::super::util::{
-    merge_note, merge_pair, raw_index_at, replace_with_many, snap, track_at, video_track_index,
+    merge_note, merge_pair, raw_index_at, replace_with_many, track_at, video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
 
@@ -33,12 +31,6 @@ pub fn delete_clip_ripple_by_id(project: &Project, clip_id: u32) -> Result<Batch
 /// and slides followers, otherwise a clip leaves a gap behind.
 pub fn delete_segment(project: &Project, index: usize, ripple: bool) -> Result<Batch, EditError> {
     delete_segment_on(project, video_track_index(project)?, index, ripple)
-}
-
-/// The segment an edge trim at the playhead would consume whole, on the first
-/// video track.
-pub fn trim_consume_target(project: &Project, playhead: f64, out: bool) -> Option<usize> {
-    trim_consume_target_on(project, video_track_index(project).ok()?, playhead, out)
 }
 
 /// Delete a clip by id on the first video track, leaving a gap (dd semantics).
@@ -501,39 +493,6 @@ pub fn delete_segment_on(
         // neighbours (see `delete_transition_on`).
         Some(Segment::Transition(_)) => delete_segment_ripple(project, ti, index),
         None => Err(EditError::SegmentNotFound(index)),
-    }
-}
-
-/// The segment an edge-trim at the playhead would consume completely (so
-/// the trim should delete it instead). `out` (`o`/`O`) targets the
-/// segment STARTING at the playhead; `!out` (`i`/`I`) the segment ENDING
-/// there — at a shared cut those are the two different neighbours.
-pub fn trim_consume_target_on(
-    project: &Project,
-    track: usize,
-    playhead: f64,
-    out: bool,
-) -> Option<usize> {
-    let t = snap(project, playhead).ok()?;
-    let track = project.timeline.tracks.get(track)?;
-    if out {
-        let si = track.index_at(t)?;
-        // A blend ending here is part of this segment: the playhead is inside
-        // its effective span, not at its edge.
-        (!blend_ends_at(track, t) && track.start_of(si) == t).then_some(si)
-    } else {
-        // A blend starting here is part of the segment ending here.
-        if blend_starts_at(track, t) {
-            return None;
-        }
-        let mut acc = Seconds::from_integer(0);
-        for (i, s) in track.segments.iter().enumerate() {
-            acc += s.duration();
-            if acc == t {
-                return Some(i);
-            }
-        }
-        None
     }
 }
 

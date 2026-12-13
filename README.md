@@ -230,9 +230,10 @@ Most verbs are `nile <verb>`; these are not: `:detect` (`nile detect-edits`),
 
 - Tracks are 1-based. `--track N` addresses position-based targets; `--clip N`
   finds the clip's own track.
-- Trimming at a segment's edge deletes the segment that edge would consume:
-  `i`/`I` removes the segment ending at the playhead, `o`/`O` the one starting
-  there. A gap is extended into, not trimmed.
+- Trimming addresses the segment on its side: `i`/`I` the one ending at the
+  playhead, `o`/`O` the one starting there. A trim never deletes a clip — at
+  its opposite edge it keeps one frame and leaves a gap (or ripples). A gap is
+  extended into, not trimmed.
 - A blend is opaque, video-only, and part of both neighbours. Trimming beside
   it moves its near edge; a clip↔clip transition shortens the timeline, a fade
   to black does not; a retime scales each side's span, never its rate. Details:

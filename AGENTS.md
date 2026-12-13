@@ -136,9 +136,10 @@ user to say so.
   gap; a retime scales each side's span, not its rate; a blend is opaque,
   video-only, sides contiguous at one rate — full model:
   `docs/pitfalls/transitions.md`.
-- **An edge trim consumes the segment on its side.** `i`/`I` the one ending at
-  the playhead, `o`/`O` the one starting there; a gap is extended into, not
-  trimmed — `docs/pitfalls/playhead.md` has the guarded branch.
+- **An edge trim addresses the segment on its side, never deletes a clip.**
+  `i`/`I` the one ending at the playhead, `o`/`O` the one starting there; at a
+  clip's opposite edge it clamps to one frame (gap or ripple) —
+  `docs/pitfalls/playhead.md` has the guarded branch.
 - **Undo/history.** Writes through `History` (edits, assets, `edit_tracks`)
   record; whole-project rebuilds (`init`, `import-*`, `detect-edits`)
   re-baseline via `save_and_reset_history`, or undo refuses. `Change::Tracks`
