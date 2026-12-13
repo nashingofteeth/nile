@@ -271,6 +271,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                     track: app.active(),
                     at: app.playhead,
                     ripple: false,
+                    target: None,
                 },
             );
         }
@@ -282,6 +283,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                     track: app.active(),
                     at: app.playhead,
                     ripple: true,
+                    target: None,
                 },
             );
         }
@@ -293,6 +295,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                     track: app.active(),
                     at: app.playhead,
                     ripple: false,
+                    target: None,
                 },
             );
         }
@@ -304,6 +307,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                     track: app.active(),
                     at: app.playhead,
                     ripple: true,
+                    target: None,
                 },
             );
         }

@@ -26,3 +26,4 @@ pub use gap::{
     is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out, ripple_gap_out_on,
 };
 pub use ripple::{trim_in_ripple, trim_in_ripple_on, trim_out_ripple, trim_out_ripple_on};
+pub use target::trim_segment_on;

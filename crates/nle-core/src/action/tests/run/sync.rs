@@ -156,6 +156,7 @@ fn a_base_edit_at_the_last_id_needs_a_sync_id_only_for_a_split() {
             track: 0,
             at: 1.0,
             ripple: true,
+            target: None,
         },
         Action::Delete {
             track: 0,
@@ -290,6 +291,7 @@ fn a_ripple_trim_shifts_every_track() {
             track: 0,
             at: 1.0,
             ripple: true,
+            target: None,
         },
         1.0,
     )

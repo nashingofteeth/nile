@@ -15,9 +15,11 @@ use crate::project::Project;
 use crate::time::{Seconds, checked_frames_to_seconds};
 use crate::timeline::{Segment, Track};
 
-use super::super::EditError;
+use super::super::clip::delete_segment_on;
 use super::super::transitions::{blend_ends_at, blend_starts_at};
-use super::super::util::{exact_time, raw_index_at, snap, track_at};
+use super::super::util::{exact_time, raw_index_at, snap, stamp, track_at};
+use super::super::{Batch, EditError};
+use super::blend::dispatch_edge;
 
 /// Where the trim edge lands once its segment is known.
 pub(super) enum TrimRoute {
@@ -44,6 +46,54 @@ pub(super) fn route_at(
         // where an *out* edge begins.
         return Ok(TrimRoute::Nothing);
     };
+    route_on(project, tr, index, at, out)
+}
+
+/// Resolve and apply a trim addressed by a stable index (`--clip N` /
+/// `--seg N`). The new edge must lie within that segment; the segment keeps
+/// its edge rule (a clip clamps, a gap/transition is removed).
+pub fn trim_segment_on(
+    project: &Project,
+    track: usize,
+    index: usize,
+    at: f64,
+    out: bool,
+    ripple: bool,
+) -> Result<Batch, EditError> {
+    match route_segment(project, track, index, at, out)? {
+        TrimRoute::Nothing => Err(super::edge::nothing_at(project, at)),
+        TrimRoute::Consume(index) => delete_segment_on(project, track, index, ripple),
+        TrimRoute::Edge { index, edge } => dispatch_edge(project, track, index, edge, out, ripple),
+    }
+}
+
+fn route_segment(
+    project: &Project,
+    track: usize,
+    index: usize,
+    at: f64,
+    out: bool,
+) -> Result<TrimRoute, EditError> {
+    let tr = track_at(project, track)?;
+    let segment = tr
+        .segments
+        .get(index)
+        .ok_or(EditError::SegmentNotFound(index))?;
+    let start = tr.start_of(index);
+    let end = start + segment.duration();
+    let raw = exact_time(at)?;
+    if raw < start || raw > end {
+        return Err(EditError::TrimEdgeOutside {
+            at: stamp(project, &raw),
+            target: segment_note(segment),
+        });
+    }
+    // The addressed segment's own edge is already there: a no-op (and the
+    // repeat-trim case after a successful trim), not a consume of its
+    // opposite side.
+    if raw == if out { end } else { start } {
+        return Ok(TrimRoute::Nothing);
+    }
     route_on(project, tr, index, at, out)
 }
 
@@ -118,5 +168,14 @@ fn frame(project: &Project) -> Option<Seconds> {
         // the same unit as its "one frame".
         None => Some(Seconds::from_integer(1)),
         Some(fps) => checked_frames_to_seconds(1, fps),
+    }
+}
+
+/// Describe the addressed segment for the edge-outside refusal.
+fn segment_note(segment: &Segment) -> String {
+    match segment {
+        Segment::Clip(c) => format!("clip #{}", c.id),
+        Segment::Gap(_) => "the gap".to_string(),
+        Segment::Transition(t) => format!("transition #{}", t.id),
     }
 }

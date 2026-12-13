@@ -145,6 +145,34 @@ fn every_target_spelling_round_trips() {
 }
 
 #[test]
+fn trim_targets_are_additive_wire_fields() {
+    assert_eq!(
+        round_trip(Action::TrimIn {
+            track: 0,
+            at: 1.0,
+            ripple: false,
+            target: Some(TrimTarget::Clip(7)),
+        }),
+        serde_json::json!({
+            "action": "trim_in",
+            "track": 0,
+            "at": 1.0,
+            "ripple": false,
+            "target": {"clip": 7}
+        })
+    );
+    // An old request (no target) still decodes to the positional rule.
+    let old: Action = serde_json::from_value(serde_json::json!({
+        "action": "trim_out",
+        "track": 0,
+        "at": 1.0,
+        "ripple": true
+    }))
+    .expect("trim_out without a target");
+    assert!(matches!(old, Action::TrimOut { target: None, .. }));
+}
+
+#[test]
 fn speed_keeps_the_exact_rational_rate() {
     let value = round_trip(Action::SetSpeed {
         track: 0,

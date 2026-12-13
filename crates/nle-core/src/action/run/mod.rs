@@ -16,7 +16,7 @@ mod sync;
 mod tracks;
 mod transition;
 
-use super::{Action, GapLen, Outcome, Register, Target};
+use super::{Action, GapLen, Outcome, Register, Target, TrimTarget};
 use ops::{arm, delete_batch, resolve_track, segment_at, yank_desc};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
@@ -36,13 +36,23 @@ pub fn run_action(
     from: f64,
 ) -> Result<Outcome, EditError> {
     match action {
-        Action::TrimIn { track, at, ripple } => {
-            let batch = edit::trim_at_on(project, *track, *at, false, *ripple)?;
-            apply_synced(project, history, *track, batch, from, Some(*at))
+        Action::TrimIn {
+            track,
+            at,
+            ripple,
+            target,
+        } => {
+            let (ti, batch) = trim(project, *track, *at, false, *ripple, *target)?;
+            apply_synced(project, history, ti, batch, from, Some(*at))
         }
-        Action::TrimOut { track, at, ripple } => {
-            let batch = edit::trim_at_on(project, *track, *at, true, *ripple)?;
-            apply_synced(project, history, *track, batch, from, Some(*at))
+        Action::TrimOut {
+            track,
+            at,
+            ripple,
+            target,
+        } => {
+            let (ti, batch) = trim(project, *track, *at, true, *ripple, *target)?;
+            apply_synced(project, history, ti, batch, from, Some(*at))
         }
         Action::Split { track, at } => {
             let batch = edit::split_on(project, *track, *at)?;
@@ -330,6 +340,39 @@ pub fn run_action(
                 playhead: Some(o.playhead),
             })
         }
+    }
+}
+
+/// Resolve a trim's optional stable addressee into `(track, batch)`.
+/// `--clip` finds the clip's own track (ids are unique across tracks);
+/// `--seg` stays on the action's track. The positional form keeps the
+/// raw-position rule in `edit::trim_at_on`.
+fn trim(
+    project: &Project,
+    track: usize,
+    at: f64,
+    out: bool,
+    ripple: bool,
+    target: Option<TrimTarget>,
+) -> Result<(usize, edit::Batch), EditError> {
+    match target {
+        None => Ok((track, edit::trim_at_on(project, track, at, out, ripple)?)),
+        Some(TrimTarget::Clip(id)) => {
+            let ti = resolve_track(project, track, Target::Clip(id))?;
+            let index = project
+                .timeline
+                .track(ti)
+                .and_then(|t| t.clip_index(id))
+                .ok_or(EditError::ClipNotFound(id))?;
+            Ok((
+                ti,
+                edit::trim_segment_on(project, ti, index, at, out, ripple)?,
+            ))
+        }
+        Some(TrimTarget::Segment(index)) => Ok((
+            track,
+            edit::trim_segment_on(project, track, index, at, out, ripple)?,
+        )),
     }
 }
 

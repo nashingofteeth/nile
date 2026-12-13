@@ -233,7 +233,8 @@ fn the_action_vocabulary_maps_to_reactions() {
             &Action::TrimIn {
                 track: 0,
                 at: 1.0,
-                ripple: false
+                ripple: false,
+                target: None
             },
             false,
             None

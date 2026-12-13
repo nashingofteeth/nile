@@ -51,7 +51,7 @@ pub use transitions::{add_transition, retime_transition_on, transition_at};
 pub use trim::{
     is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out, ripple_gap_out_on,
     trim_at_on, trim_in, trim_in_on, trim_in_ripple, trim_in_ripple_on, trim_out, trim_out_on,
-    trim_out_ripple, trim_out_ripple_on,
+    trim_out_ripple, trim_out_ripple_on, trim_segment_on,
 };
 
 /// Deepest undo stack we keep (changes).
@@ -144,6 +144,14 @@ pub enum EditError {
     /// The playhead is already on a segment edge, so there is nothing to trim.
     #[error("nothing to trim at {0} — the playhead is on a segment edge")]
     NothingToTrim(String),
+    /// An explicit trim target does not contain the requested edge.
+    #[error("the trim edge {at} is outside {target}")]
+    TrimEdgeOutside {
+        /// The requested edge, as a frame label.
+        at: String,
+        /// The addressed clip/segment.
+        target: String,
+    },
     /// The edit would leave a segment shorter than one frame.
     #[error("result would be shorter than one frame")]
     TooShort,

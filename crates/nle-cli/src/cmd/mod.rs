@@ -13,7 +13,7 @@ use nle_core::action::{
 use nle_core::timeline::{Ease, TrackKind};
 use nle_core::{
     Action, Asset, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, Target, TransitionKind, TransitionLen,
-    format_seconds, frame_of, parse_signed_time, secs_f64,
+    TrimTarget, format_seconds, frame_of, parse_signed_time, secs_f64,
 };
 
 use crate::session::{Session, playhead};
@@ -70,6 +70,20 @@ pub(crate) fn cli_target(
     }
 }
 
+/// A trim's stable addressee: `--clip N` / `--seg N` (at most one). The
+/// `--at` edge is separate and must lie inside it.
+pub(crate) fn cli_trim_target(
+    clip: Option<u32>,
+    seg: Option<usize>,
+) -> Result<Option<TrimTarget>, String> {
+    match (clip, seg) {
+        (Some(_), Some(_)) => Err("trim: use only one of --clip/--seg".to_string()),
+        (Some(id), None) => Ok(Some(TrimTarget::Clip(id))),
+        (None, Some(index)) => Ok(Some(TrimTarget::Segment(index))),
+        (None, None) => Ok(None),
+    }
+}
+
 /// `--edge in|out` (head/tail aliases accepted).
 pub(crate) fn cli_edge(s: &str) -> Result<Edge, String> {
     match s {
@@ -106,22 +120,38 @@ pub(crate) fn cli_seg_range(
 /// step, so it builds its `Paste` action after probing.
 pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
     match cmd {
-        Cmd::TrimIn { at, track, ripple } => Some(cli_index(*track, "--track").and_then(|track| {
-            cli_time(at).map(|at| Action::TrimIn {
+        Cmd::TrimIn {
+            at,
+            track,
+            ripple,
+            clip,
+            seg,
+        } => Some(cli_index(*track, "--track").and_then(|track| {
+            let at = cli_time(at)?;
+            let target = cli_trim_target(*clip, *seg)?;
+            Ok(Action::TrimIn {
                 track,
                 at,
                 ripple: *ripple,
+                target,
             })
         })),
-        Cmd::TrimOut { at, track, ripple } => {
-            Some(cli_index(*track, "--track").and_then(|track| {
-                cli_time(at).map(|at| Action::TrimOut {
-                    track,
-                    at,
-                    ripple: *ripple,
-                })
-            }))
-        }
+        Cmd::TrimOut {
+            at,
+            track,
+            ripple,
+            clip,
+            seg,
+        } => Some(cli_index(*track, "--track").and_then(|track| {
+            let at = cli_time(at)?;
+            let target = cli_trim_target(*clip, *seg)?;
+            Ok(Action::TrimOut {
+                track,
+                at,
+                ripple: *ripple,
+                target,
+            })
+        })),
         Cmd::Split { at, track } => Some(
             cli_index(*track, "--track")
                 .and_then(|track| cli_time(at).map(|at| Action::Split { track, at })),

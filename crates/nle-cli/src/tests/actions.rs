@@ -10,11 +10,15 @@ fn every_action_is_reachable_from_the_cli() {
             at: "1".into(),
             track: 1,
             ripple: false,
+            clip: None,
+            seg: None,
         },
         Cmd::TrimOut {
             at: "1".into(),
             track: 1,
             ripple: false,
+            clip: None,
+            seg: None,
         },
         Cmd::Split {
             at: "1".into(),
@@ -349,6 +353,35 @@ fn cli_flags_map_to_the_expected_action() {
             },
         }
     );
+    // A trim's `--clip`/`--seg` is a stable target beside the `--at` edge.
+    let cmd = Cmd::TrimIn {
+        at: "2".into(),
+        track: 1,
+        ripple: false,
+        clip: Some(3),
+        seg: None,
+    };
+    assert_eq!(
+        to_action(&cmd).unwrap().unwrap(),
+        Action::TrimIn {
+            track: 0,
+            at: 2.0,
+            ripple: false,
+            target: Some(nle_core::TrimTarget::Clip(3)),
+        }
+    );
+    let cmd = Cmd::TrimOut {
+        at: "1".into(),
+        track: 1,
+        ripple: true,
+        clip: Some(3),
+        seg: Some(0),
+    };
+    assert!(
+        to_action(&cmd).unwrap().is_err(),
+        "both trim selectors are refused"
+    );
+
     // Conflicting addressing is refused, not silently picked.
     let cmd = Cmd::Yank {
         at: Some("1".into()),

@@ -48,6 +48,7 @@ fn trim_out(p: &mut Project, at: f64) {
             track: 0,
             at,
             ripple: false,
+            target: None,
         },
     )
     .expect("a trim near a cut");
@@ -61,6 +62,7 @@ fn trim_in(p: &mut Project, at: f64) {
             track: 0,
             at,
             ripple: false,
+            target: None,
         },
     )
     .expect("a trim near a cut");
@@ -214,6 +216,196 @@ fn yank_at_targets_the_side_the_raw_position_is_on() {
             "yank at {at} addressed #{expected}: {reg:?}"
         );
     }
+}
+
+#[test]
+fn trim_clip_target_must_contain_the_edge() {
+    // The edge names the new position; `--clip` names its owner. The two must
+    // agree, so a stale id or a moved edge refuses instead of retargeting.
+    let mut p = cut_fixture();
+    run(
+        &mut p,
+        &mut None,
+        &Action::TrimOut {
+            track: 0,
+            at: 2.5,
+            ripple: false,
+            target: Some(TrimTarget::Clip(9)),
+        },
+    )
+    .expect("clip #9 contains 2.5");
+    assert_eq!(
+        clip_span(&p, 9),
+        span(Seconds::from_integer(2), Seconds::new(1, 2)),
+        "the named clip is the target"
+    );
+    assert_eq!(
+        clip_span(&p, 7),
+        span(Seconds::from_integer(0), Seconds::from_integer(2)),
+        "the neighbour is untouched"
+    );
+
+    let mut p = cut_fixture();
+    let err = run(
+        &mut p,
+        &mut None,
+        &Action::TrimOut {
+            track: 0,
+            at: 2.5,
+            ripple: false,
+            target: Some(TrimTarget::Clip(7)),
+        },
+    )
+    .expect_err("2.5 is outside clip #7");
+    assert!(err.to_string().contains("outside clip #7"), "{err}");
+
+    let mut p = cut_fixture();
+    assert!(matches!(
+        run(
+            &mut p,
+            &mut None,
+            &Action::TrimIn {
+                track: 0,
+                at: 1.0,
+                ripple: false,
+                target: Some(TrimTarget::Clip(99)),
+            },
+        ),
+        Err(EditError::ClipNotFound(99))
+    ));
+}
+
+#[test]
+fn trim_segment_target_addresses_the_index_and_refuses_a_bad_one() {
+    let mut p = cut_fixture();
+    run(
+        &mut p,
+        &mut None,
+        &Action::TrimOut {
+            track: 0,
+            at: 2.5,
+            ripple: false,
+            target: Some(TrimTarget::Segment(1)),
+        },
+    )
+    .expect("segment 1 is clip #9");
+    assert_eq!(
+        clip_span(&p, 9),
+        span(Seconds::from_integer(2), Seconds::new(1, 2)),
+        "the indexed segment is the target"
+    );
+
+    assert!(matches!(
+        run(
+            &mut cut_fixture(),
+            &mut None,
+            &Action::TrimOut {
+                track: 0,
+                at: 1.0,
+                ripple: false,
+                target: Some(TrimTarget::Segment(9)),
+            },
+        ),
+        Err(EditError::SegmentNotFound(9))
+    ));
+}
+
+#[test]
+fn trim_segment_target_can_address_a_gap() {
+    // [Clip #7 0..2] [Gap 1 @2..3] [Clip #9 3..5]
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let a = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset")
+        .0;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(7, a, 0, 2),
+        crate::testing::gap(1),
+        crate::testing::clip(9, a, 0, 2),
+    ];
+    run(
+        &mut p,
+        &mut None,
+        &Action::TrimIn {
+            track: 0,
+            at: 2.5,
+            ripple: false,
+            target: Some(TrimTarget::Segment(1)),
+        },
+    )
+    .expect("segment 1 is the gap");
+    assert_eq!(
+        clip_span(&p, 9),
+        span(Seconds::new(5, 2), Seconds::from_integer(2)),
+        "the gap lost its front and the follower slid"
+    );
+}
+
+#[test]
+fn trim_clip_target_finds_the_clips_own_track() {
+    let mut p = cut_fixture();
+    let a = match &p.timeline.video_track().unwrap().segments[0] {
+        Segment::Clip(c) => c.asset,
+        other => panic!("expected the base clip, got {other:?}"),
+    };
+    let ti = p.timeline.add_track(crate::timeline::TrackKind::Video);
+    p.timeline.track_mut(ti).unwrap().segments = vec![crate::testing::clip(21, a, 0, 2)];
+    // `--track 0` points at the base track, but clip ids are unique across
+    // tracks: `--clip 21` must find the overlay.
+    run(
+        &mut p,
+        &mut None,
+        &Action::TrimOut {
+            track: 0,
+            at: 1.0,
+            ripple: false,
+            target: Some(TrimTarget::Clip(21)),
+        },
+    )
+    .expect("clip #21 is on the overlay");
+    assert_eq!(
+        p.timeline.track(ti).unwrap().segments[0].duration(),
+        Seconds::from_integer(1),
+        "the overlay clip was trimmed"
+    );
+    assert_eq!(
+        clip_span(&p, 7),
+        span(Seconds::from_integer(0), Seconds::from_integer(2)),
+        "the base track is untouched"
+    );
+}
+
+#[test]
+fn a_repeated_trim_at_the_same_named_edge_refuses() {
+    let mut p = cut_fixture();
+    let trim = |p: &mut Project| {
+        run(
+            p,
+            &mut None,
+            &Action::TrimOut {
+                track: 0,
+                at: 1.0,
+                ripple: false,
+                target: Some(TrimTarget::Clip(7)),
+            },
+        )
+    };
+    trim(&mut p).expect("first trim");
+    assert_eq!(
+        clip_span(&p, 7),
+        span(Seconds::from_integer(0), Seconds::from_integer(1)),
+        "the clip is one second"
+    );
+    assert!(
+        matches!(trim(&mut p), Err(EditError::NothingToTrim(_))),
+        "the edge is already there"
+    );
+    assert_eq!(
+        clip_span(&p, 7),
+        span(Seconds::from_integer(0), Seconds::from_integer(1)),
+        "the repeat did not delete or retarget the clip"
+    );
 }
 
 #[test]

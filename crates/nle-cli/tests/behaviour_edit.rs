@@ -53,6 +53,34 @@ fn trim_in_ripples_trim_out_leaves_a_gap() {
 }
 
 #[test]
+fn a_trim_can_name_a_stable_clip_or_segment() {
+    // red 0–2, green 2–4, blue 4–6. `--clip 2` names green while `--at 3`
+    // names its new out edge; `--seg 1` names the same segment positionally.
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["trim-out", "--clip", "2", "--at", "3"]);
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 2.5, GREEN, "green 2–3");
+    s.assert_px("b.mp4", 3.5, BLACK, "the trimmed tail is a gap");
+    s.assert_dur("b.mp4", 6.0, "length preserved");
+
+    s.base();
+    s.ok(&["trim-in", "--seg", "1", "--at", "3", "--ripple"]);
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 2.5, GREEN, "green 2–3");
+    s.assert_px("b.mp4", 3.5, BLUE, "blue slid left");
+    s.assert_dur("b.mp4", 5.0, "rippled shorter");
+
+    // The edge must lie inside the named target; the refusal leaves the
+    // project untouched.
+    s.base();
+    let err = s.err(&["trim-out", "--clip", "2", "--at", "1"]);
+    assert!(err.contains("outside clip #2"), "{err}");
+    s.export("b.mp4");
+    s.assert_px("b.mp4", 3.0, GREEN, "green is untouched");
+}
+
+#[test]
 fn gaps_insert_merge_delete() {
     let s = Sandbox::new();
     s.base();
