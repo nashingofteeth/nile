@@ -20,7 +20,7 @@ use super::{Action, GapLen, Outcome, Register, Target, TrimTarget};
 use ops::{arm, delete_batch, delete_span, resolve_track, segment_at, yank_desc};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
-use sync::{apply_synced, apply_synced_with_span, is_base_video_track, next_id_after};
+use sync::{apply_synced, apply_synced_with_span, plan_sync};
 pub use tracks::track_label;
 use tracks::{purge_stumps, track_rm};
 
@@ -153,26 +153,16 @@ pub fn run_action(
                 |project| {
                     if *ripple {
                         let mut batch = edit::paste_ripple_on(project, *track, &seg, *at)?;
-                        // The base video track is the master sequence: inserting
-                        // there shifts the other tracks by the inserted span, so a
-                        // separate audio/overlay track does not fall out of sync.
-                        // Inserts on an overlay/audio track stay local (layering a
-                        // clip at 0 must not push the base right).
-                        if is_base_video_track(project, *track)
-                            && !matches!(seg, Segment::Transition(_))
-                        {
-                            // The base batch already took ids from the project
-                            // counter; start the sync above them so no two tracks
-                            // share a split-half id.
-                            let mut next = next_id_after(project, &batch)?;
-                            batch.ops.extend(edit::ripple_other_tracks(
-                                project,
-                                *track,
-                                *at,
-                                seg.duration(),
-                                &mut next,
-                            )?);
+                        // The base video track is the master sequence: the
+                        // other tracks take the *clamped* base growth (a paste
+                        // past EOF, or one dropped as sub-frame, must not
+                        // ripple its nominal length). Overlay/audio inserts
+                        // stay local.
+                        let (sync, skipped) = plan_sync(project, *track, &batch, Some(*at))?;
+                        if let Some(reason) = skipped {
+                            batch.desc.push_str(&format!(" — sync skipped: {reason}"));
                         }
+                        batch.ops.extend(sync);
                         Ok(batch)
                     } else {
                         edit::paste_on(project, *track, &seg, *at)
@@ -229,17 +219,11 @@ pub fn run_action(
             let mut out =
                 apply_adopting_fps(project, history, *track, &segments, from, |project| {
                     let mut batch = edit::insert_segments_on(project, *track, *at, &segments)?;
-                    if is_base_video_track(project, *track) {
-                        let dur = segments
-                            .iter()
-                            .fold(Seconds::from_integer(0), |acc, s| acc + s.duration());
-                        // The range insert already took ids from the project counter;
-                        // start the sync above them (see the Paste branch).
-                        let mut next = next_id_after(project, &batch)?;
-                        batch.ops.extend(edit::ripple_other_tracks(
-                            project, *track, *at, dur, &mut next,
-                        )?);
+                    let (sync, skipped) = plan_sync(project, *track, &batch, Some(*at))?;
+                    if let Some(reason) = skipped {
+                        batch.desc.push_str(&format!(" — sync skipped: {reason}"));
                     }
+                    batch.ops.extend(sync);
                     Ok(batch)
                 })?;
             out.playhead = Some(frame_of(project.fps.as_ref(), *at));

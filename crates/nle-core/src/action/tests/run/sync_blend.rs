@@ -113,6 +113,261 @@ fn a_ripple_delete_beside_a_blend_aligns_every_track_by_content() {
     }
 }
 
+/// An edge fade belongs to the clip it fades: a ripple delete of that clip
+/// removes the blend's span too, and the other tracks must lose the whole
+/// `[0, 6)` (F02.1), not just the clip's 5.6 s visible part.
+#[test]
+fn an_edge_fade_ripple_delete_removes_its_span_from_every_track() {
+    for head in [true, false] {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let (asset, _) = p
+            .add_asset("/media/red.mp4".into(), probe_report("10"))
+            .expect("asset");
+        let clip = |id, ain, aout| {
+            Segment::Clip(Clip {
+                id,
+                asset,
+                asset_in: Seconds::from_integer(ain),
+                asset_out: Seconds::from_integer(aout),
+                speed: Seconds::from_integer(1),
+                effects: Vec::new(),
+            })
+        };
+        p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 6)];
+        let vi = p.timeline.add_track(TrackKind::Video);
+        p.timeline.track_mut(vi).unwrap().segments = vec![clip(6, 0, 8)];
+        let at = if head { 0.0 } else { 6.0 };
+        let batch =
+            edit::add_transition(&p, 0, at, TransitionKind::FadeBlack, Seconds::new(12, 30))
+                .expect("an edge fade");
+        History::default().apply(&mut p, batch, 0).unwrap();
+        assert_eq!(
+            p.timeline.video_track().unwrap().end(),
+            Seconds::from_integer(6)
+        );
+
+        let mut h = History::default();
+        let mut reg = None;
+        let out = run_action(
+            &mut p,
+            &mut h,
+            &mut reg,
+            &Action::Delete {
+                track: 0,
+                target: Target::Clip(1),
+                ripple: true,
+            },
+            0.0,
+        )
+        .expect("the edge-fade delete succeeds");
+        assert!(!out.desc.contains("sync skipped"), "{}", out.desc);
+        assert!(
+            p.timeline.video_track().unwrap().segments.is_empty(),
+            "head={head}: the base removed the clip and its fade"
+        );
+
+        let overlay = &p.timeline.track(vi).unwrap().segments;
+        assert!(
+            matches!(&overlay[..], [Segment::Clip(c)]
+                if c.asset_in == Seconds::from_integer(6)
+                    && c.asset_out == Seconds::from_integer(8)
+                    && c.duration() == Seconds::from_integer(2)),
+            "head={head}: the overlay lost [0, 6), not [0.4, 6): {overlay:?}"
+        );
+        assert_eq!(
+            p.timeline.track(vi).unwrap().start_of(0),
+            Seconds::from_integer(0)
+        );
+    }
+}
+
+/// A paste past the media end is clamped by the base; the sync must ripple the
+/// clamped 6 s, not the payload's nominal 6.5 s (F02.2).
+#[test]
+fn a_clamped_base_paste_ripples_its_effective_length() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("6"))
+        .expect("asset");
+    let clip = |id, ain, aout| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: ain,
+            asset_out: aout,
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![clip(1, Seconds::from_integer(0), Seconds::from_integer(3))];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments =
+        vec![clip(6, Seconds::from_integer(0), Seconds::from_integer(6))];
+
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 3.0,
+            ripple: true,
+            segment: Some(clip(0, Seconds::from_integer(0), Seconds::new(13, 2))),
+        },
+        3.0,
+    )
+    .expect("the paste clamps to the media end");
+
+    assert_eq!(
+        p.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(9),
+        "the base grew by the clamped 6 s"
+    );
+    let overlay = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&overlay[..], [Segment::Clip(a), Segment::Gap(g), Segment::Clip(b)]
+            if a.asset_out == Seconds::from_integer(3)
+                && g.duration == Seconds::from_integer(6)
+                && b.asset_in == Seconds::from_integer(3)),
+        "the sync gap is the clamped 6 s: {overlay:?}"
+    );
+    assert_eq!(
+        p.timeline.track(vi).unwrap().start_of(2),
+        Seconds::from_integer(9),
+        "the overlay's tail moved by 6 s, not 6.5"
+    );
+}
+
+/// A sub-frame payload is dropped by the frame clamp in the base, so no track
+/// may ripple a sliver and the action is not a change (F02.2).
+#[test]
+fn a_sub_frame_base_paste_leaves_every_track_untouched() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("6"))
+        .expect("asset");
+    let clip = |id, ain, aout| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: ain,
+            asset_out: aout,
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![clip(1, Seconds::from_integer(0), Seconds::from_integer(3))];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments =
+        vec![clip(6, Seconds::from_integer(0), Seconds::from_integer(6))];
+    let base_before = p.timeline.video_track().unwrap().segments.clone();
+    let overlay_before = p.timeline.track(vi).unwrap().segments.clone();
+
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 3.0,
+            ripple: true,
+            segment: Some(clip(0, Seconds::from_integer(0), Seconds::new(1, 100))),
+        },
+        3.0,
+    )
+    .expect("a dropped paste is not an error");
+    assert!(!out.changed, "{}", out.desc);
+    assert_eq!(
+        p.timeline.video_track().unwrap().segments,
+        base_before,
+        "the base is untouched"
+    );
+    assert_eq!(
+        p.timeline.track(vi).unwrap().segments,
+        overlay_before,
+        "no track rippled a sliver"
+    );
+    assert_eq!(h.depth(), 0, "no phantom history entry");
+}
+
+/// A far-edge gap insert absorbed by a gap ending at the blend start grows the
+/// base at that earlier gap end; the sync must insert there too, not at the
+/// raw far edge (F02.4).
+#[test]
+fn a_far_edge_insert_after_a_gap_before_the_blend_grows_at_the_gap_end() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id, ain: i64, aout: i64| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    // Base: [A 0..4][gap 4..6][fade 6..6.4][B 6.4..10]. The gap ends at the
+    // blend start, so the far-edge insert at 6.4 grows that gap from 6.
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1, 0, 4),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(2),
+        }),
+        clip(2, 0, 4),
+    ];
+    let blend =
+        edit::add_transition(&p, 0, 6.0, TransitionKind::FadeBlack, Seconds::new(12, 30)).unwrap();
+    History::default().apply(&mut p, blend, 0).unwrap();
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![clip(6, 0, 10)];
+
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::InsertGap {
+            track: 0,
+            at: 6.4,
+            len: GapLen::Frames(30),
+        },
+        6.4,
+    )
+    .unwrap();
+
+    let overlay = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&overlay[..], [Segment::Clip(a), Segment::Gap(g), Segment::Clip(b)]
+            if a.asset_out == Seconds::from_integer(6)
+                && g.duration == Seconds::from_integer(1)
+                && b.asset_in == Seconds::from_integer(6)),
+        "the overlay gap sits at the effective base growth point 6 s: {overlay:?}"
+    );
+    assert_eq!(
+        p.timeline.track(vi).unwrap().start_of(1),
+        Seconds::from_integer(6),
+        "not the raw far edge at 6.4 s"
+    );
+    assert_eq!(
+        p.timeline.track(vi).unwrap().start_of(2),
+        Seconds::from_integer(7)
+    );
+}
+
 #[test]
 fn a_synced_insert_at_a_blend_far_edge_moves_the_blend_with_its_clip() {
     let mut p = Project::new();

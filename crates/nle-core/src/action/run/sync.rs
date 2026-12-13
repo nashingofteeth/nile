@@ -8,7 +8,7 @@
 use crate::edit::{self, EditError, EditOp, History};
 use crate::project::{Project, ProjectError};
 use crate::time::{Seconds, checked_sub, grid_time, secs_f64};
-use crate::timeline::{MAX_TIMELINE_SECONDS, Track, TrackKind};
+use crate::timeline::{MAX_TIMELINE_SECONDS, Segment, Track, TrackKind};
 
 use super::super::{Outcome, track_label};
 use super::apply;
@@ -107,26 +107,6 @@ fn shift_other_tracks(
     Ok(ops)
 }
 
-/// The first free clip id once `batch` has been applied, or `None` when the
-/// id space is full. The base edit draws ids from the project counter when it
-/// is planned, so the sync ripple must start above them — otherwise a split on
-/// another track reuses an id the base edit just handed out, and a
-/// clip-addressed action (`--clip`, `x`, extend) resolves to the wrong track.
-///
-/// `None` is not an error here: a sync that only shifts/removes (or inserts a
-/// gap at a boundary) consumes no id. Only a sync split that actually takes one
-/// later turns the full space into `IdExhausted`.
-pub(super) fn next_id_after(
-    project: &Project,
-    batch: &edit::Batch,
-) -> Result<Option<u32>, EditError> {
-    let mut after = project.clone();
-    for op in &batch.ops {
-        op.apply(&mut after)?;
-    }
-    Ok(after.next_clip_id().ok())
-}
-
 /// Why the base edit's sync ripple could not be planned. `Skip` is the
 /// documented "that track stays local" case (a boundary a sync can't cut);
 /// `Fatal` means the edit's own length is not representable exactly, so the
@@ -134,6 +114,30 @@ pub(super) fn next_id_after(
 enum SyncError {
     Skip(String),
     Fatal(EditError),
+}
+
+/// The old-base point where growth actually starts. The first differing
+/// segment being the same gap on both sides means the gap absorbed the insert
+/// and grew at its old end — the effective base growth point, not the raw
+/// `--at` that may sit at the far edge of a blend after it.
+fn effective_growth_point(old: &Track, new: &Track) -> Option<Seconds> {
+    let mut prefix = 0;
+    while prefix < old.segments.len()
+        && prefix < new.segments.len()
+        && old.segments[prefix] == new.segments[prefix]
+    {
+        prefix += 1;
+    }
+    let (Segment::Gap(before), Segment::Gap(after)) =
+        (old.segments.get(prefix)?, new.segments.get(prefix)?)
+    else {
+        return None;
+    };
+    if after.duration > before.duration {
+        Some(old.start_of(prefix) + before.duration)
+    } else {
+        None
+    }
 }
 
 /// Compute the sync ops for a base-track batch. `growth_at` overrides the
@@ -157,6 +161,10 @@ fn sync_ops(
         op.apply(&mut after)
             .map_err(|e| SyncError::Skip(e.to_string()))?;
     }
+    // Plan from the *clamped* base: a paste past the media end, or one the
+    // frame clamp drops, must ripple the length the base actually got — not
+    // the payload's nominal length.
+    edit::clamp_project(&mut after);
     let new = after
         .timeline
         .track(track)
@@ -167,8 +175,11 @@ fn sync_ops(
     let zero = Seconds::from_integer(0);
     let mut next = after.next_clip_id().ok();
     if delta > zero {
-        let start = growth_at
-            .map(|g| grid_time(project.fps.as_ref(), g))
+        // A gap ending at the requested point absorbs the insert and grows
+        // there, so the base shifts earlier than the raw `--at` (e.g. a gap
+        // before a blend whose far edge is the insert point).
+        let start = effective_growth_point(old, new)
+            .or_else(|| growth_at.map(|g| grid_time(project.fps.as_ref(), g)))
             .unwrap_or(at);
         return shift_other_tracks(project, track, start, start, true, delta, &mut next);
     }
@@ -181,6 +192,25 @@ fn sync_ops(
     };
     let start = if start < zero { zero } else { start };
     shift_other_tracks(project, track, start, end, false, delta, &mut next)
+}
+
+/// Plan the other-track ops for a base batch that the caller will add to the
+/// same undo entry (the paste paths build their batch before applying).
+/// `Skip` is returned as a notice instead of an error.
+pub(super) fn plan_sync(
+    project: &Project,
+    track: usize,
+    batch: &edit::Batch,
+    growth_at: Option<f64>,
+) -> Result<(Vec<EditOp>, Option<String>), EditError> {
+    if !is_base_video_track(project, track) {
+        return Ok((Vec::new(), None));
+    }
+    match sync_ops(project, track, batch, growth_at, None) {
+        Ok(ops) => Ok((ops, None)),
+        Err(SyncError::Skip(reason)) => Ok((Vec::new(), Some(reason))),
+        Err(SyncError::Fatal(error)) => Err(error),
+    }
 }
 
 /// Apply a batch, extending it with the other-track shift when the target is
