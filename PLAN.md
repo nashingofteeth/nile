@@ -41,10 +41,12 @@ because sibling 2026-12-12 tickets added code between T1 and T2. The −3%
 tree target was therefore not met; per the plan's kill criteria it closes
 here instead of inventing slices, and T6 freezes the shapes that remain.
 
-**Remaining:** three near-term tickets carry the current work —
-`T-20261210-intent-assemble-cas` (batch `assemble`),
-`T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/`subject`, `--crop-analysis`)
-and `T-20261210-dual-apply-undo`. The 2026-12-12 parallel batch landed
+**Remaining:** the near-term trio landed — `T-20261210-intent-assemble-cas`
+(batch `assemble` CAS naming), `T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/
+`subject`, `--crop-analysis`) and `T-20261210-dual-apply-undo` (one history
+entry per aspect). Next up is `T-20261212-docs-cli-parity`, a guard that keeps
+`docs/cli.md`/the README command paragraph in step with `Cli::command()`.
+The 2026-12-12 parallel batch landed
 `T-20261212-derive-preset-pin`, `T-20261210-external-media-probes`,
 `T-20261210-transcribe-ranges` and `T-20261210-vertical-reframe`; their
 Outcomes are in `tickets/done/`. The timeline NLE alignment

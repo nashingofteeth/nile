@@ -19,6 +19,15 @@ same-length gap while Extract stays the default. The base-track master and
 end-aligned transitions remain deliberate. The integration gate reported 3549
 passed (2888 default + 664 headless), with the release build, install and demo.
 
+## Dual-apply undo (2026-12-12)
+
+`T-20261210-dual-apply-undo` (merged `05b233a1`) needed no production change:
+separate primary/alternate work already records one history entry per aspect,
+and a single work batch stays one entry by design. The slice pins the exact
+effect order through apply/undo/redo at the model and protocol layers, pins
+the one-batch invariant, shows the per-stack behavior of a dual-aspect intent,
+and documents the distinction.
+
 ## CV rows and crop analysis (2026-12-12)
 
 `T-20261210-clipgen-cv-rows` (merged `901af5ac`) enriched the `clipgen cv`
