@@ -55,28 +55,6 @@ fn range_flags_are_paired_and_exclusive() {
     assert!(parse("delete --from-seg 1 --to-seg 2 --at 3", &defaults()).is_err());
     assert!(parse("yank --from-seg 1 --to-seg 2 --clip 3", &defaults()).is_err());
     assert!(parse("paste --range --ripple", &defaults()).is_err());
-    // A range still ripples by default, so `--ripple` is redundant and
-    // `--lift` is the one new spelling; a single delete has no lift.
-    assert_eq!(
-        parse("delete --from-seg 1 --to-seg 2", &defaults()),
-        Ok(Action::DeleteRange {
-            track: 5,
-            start: 1,
-            end: 2,
-            ripple: true,
-        })
-    );
-    assert_eq!(
-        parse("delete --from-seg 1 --to-seg 2 --lift", &defaults()),
-        Ok(Action::DeleteRange {
-            track: 5,
-            start: 1,
-            end: 2,
-            ripple: false,
-        })
-    );
-    assert!(parse("delete --from-seg 1 --to-seg 2 --ripple", &defaults()).is_err());
-    assert!(parse("delete --clip 1 --lift", &defaults()).is_err());
 }
 
 #[test]

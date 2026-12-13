@@ -720,20 +720,22 @@ fn a_full_clip_fade_is_a_transition_only_span() {
         p.timeline.video_track().unwrap().clip_index(1).is_none(),
         "clip-id addressing for the span is gone"
     );
-    assert!(matches!(
-        add_effect_on(
-            &p,
-            0,
-            1,
-            Effect::Eq {
-                brightness: 0.5,
-                contrast: 1.0,
-                saturation: 1.0,
-            }
+    assert!(
+        matches!(
+            add_effect_on(
+                &p,
+                0,
+                1,
+                Effect::Eq {
+                    brightness: 0.5,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                }
+            ),
+            Err(EditError::ClipNotFound(1))
         ),
-        Err(EditError::ClipNotFound(1)),
         "an effect edit must not silently retarget the transition"
-    ));
+    );
 
     // One undo brings the clip and its effects list back with the span.
     h.undo(&mut p).unwrap();
