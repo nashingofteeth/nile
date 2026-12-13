@@ -129,7 +129,6 @@ impl History {
                 Change::Track(TrackChange {
                     sequence,
                     track,
-                    start_frame: 0,
                     before,
                     after,
                     annotations_before: before_annotations,

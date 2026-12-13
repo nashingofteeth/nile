@@ -151,19 +151,14 @@ impl Change {
 
 /// A timeline edit: the affected track's exact segment snapshots before and
 /// after (source times, speed and effects included). Undo substitutes
-/// `before` for `after`; redo does the reverse.
-/// `start_frame` is reserved (whole-track snapshots start at 0) for future
-/// region-scoped entries. `playhead` is the timeline frame the edit was made
-/// from, restored on undo/redo.
+/// `before` for `after`; redo does the reverse. `playhead` is the timeline
+/// frame the edit was made from, restored on undo/redo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackChange {
     /// Sequence the track belongs to.
     pub sequence: u32,
     /// 0-based index of the track.
     pub track: usize,
-    /// First timeline frame covered by the snapshot (reserved; whole tracks
-    /// start at 0).
-    pub start_frame: i64,
     /// The track's segments before the edit.
     pub before: Vec<Atom>,
     /// The track's segments after the edit.

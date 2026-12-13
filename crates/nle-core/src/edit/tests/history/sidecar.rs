@@ -145,6 +145,15 @@ fn a_pre_v28_sidecar_is_rejected_by_version_not_shape() {
 }
 
 #[test]
+fn a_v29_sidecar_is_refused_after_the_v30_bump() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v29.json");
+    std::fs::write(&path, "{\"version\": 29, \"stacks\": {}}").unwrap();
+    let err = Histories::load(&path).unwrap_err().to_string();
+    assert!(err.contains("history version 29"), "{err}");
+}
+
+#[test]
 fn a_group_round_trips_through_the_sidecar() {
     let mut p = fixture();
     let before = p.clone();

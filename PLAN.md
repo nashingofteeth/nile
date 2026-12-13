@@ -3,9 +3,9 @@
 Project and command: **nile**. Status: **M6 shipped; the expert foundation,
 the clipgen port and the keyed-crop renderer are merged.** The landed
 milestone history is in `docs/history.md`; this file is the forward roadmap.
-**Model versions:** Project v26/history v29. Project files are v26 (v26, or
-the build refuses); sidecar v29 (history v29). The schema pair
-(project v26 / history v29) is recorded in `docs/history.md`.
+**Model versions:** Project v26/history v30. Project files are v26 (v26, or
+the build refuses); sidecar v30 (history v30). The schema pair
+(project v26 / history v30) is recorded in `docs/history.md`.
 
 **Next up:** the local Ollama transport. Batch `assemble` is unblocked: the
 intent CAS conflict names the stale intent so a driver can re-propose it
@@ -187,8 +187,6 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is at 250 lines against its 250 budget; keep it there.
-- `TrackChange.start_frame` is serialized but unused;
-  `T-20261210-trackchange-start-frame` covers the cleanup.
 
 ## Open decisions (non-blocking)
 

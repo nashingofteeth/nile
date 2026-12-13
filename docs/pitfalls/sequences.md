@@ -21,7 +21,7 @@ sidecar); other bumps still rebuild with `./demo.sh`.
 - `Document` owns `Histories` keyed by sequence id and routes every edit,
   asset change, undo and redo through `project.active_id()`. Switching
   sequences switches undo; never share one stack across timelines.
-- History sidecars are v29 (`stacks` keyed by id, plus grouped changes,
+- History sidecars are v30 (`stacks` keyed by id, plus grouped changes,
   media groups, annotations, timeline anchors, crop origins/keyframes and
   their easing, sequence audio settings, subject-box checks and chapter marker
   titles).
