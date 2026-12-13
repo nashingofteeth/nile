@@ -19,16 +19,19 @@ use super::change::{
 
 impl History {
     /// Apply `batch` (records `playhead` — the timeline frame the edit was
-    /// made from — so undo/redo can return there).
+    /// made from — so undo/redo can return there). Returns `false` when the
+    /// post-clamp result is identical to the pre-edit project: a dropped
+    /// paste must not record a phantom transaction, bump the revision or
+    /// manual-edit count, or clear the redo stack.
     pub fn apply(
         &mut self,
         project: &mut Project,
         batch: Batch,
         playhead: i64,
-    ) -> Result<(), EditError> {
+    ) -> Result<bool, EditError> {
         if batch.ops.is_empty() {
             project.validate()?;
-            return Ok(());
+            return Ok(false);
         }
         // A sync ripple edits several tracks at once. Snapshot the whole track
         // list (the same shape as track add/mute/rm), so one undo restores
@@ -53,6 +56,11 @@ impl History {
             }
             self.warnings.extend(notes);
             self.warnings.extend(dropped);
+            let changed =
+                project.timeline.tracks != before || annotations_after != before_annotations;
+            if !changed {
+                return Ok(false);
+            }
             self.push_change(
                 project,
                 Change::Tracks(TracksChange {
@@ -67,7 +75,7 @@ impl History {
                 }),
             );
             project.bump_revision();
-            return Ok(());
+            return Ok(true);
         }
         let track = batch_track(&batch, project)?;
         // The whole track list is needed to (a) reanchor timeline annotations
@@ -120,6 +128,21 @@ impl History {
         }
         self.warnings.extend(notes);
         self.warnings.extend(dropped);
+        // A clamp that drops the batch's only clip leaves the track exactly as
+        // it was: report no change and record nothing (the drop warning still
+        // reaches the caller through `warnings`).
+        let changed = match &before_tracks {
+            Some(tracks) => {
+                project.timeline.tracks != *tracks || annotations_after != before_annotations
+            }
+            None => {
+                project.timeline.tracks[track].segments != saved
+                    || annotations_after != before_annotations
+            }
+        };
+        if !changed {
+            return Ok(false);
+        }
         if repaired_neighbour {
             self.push_change(
                 project,
@@ -153,7 +176,7 @@ impl History {
             );
         }
         project.bump_revision();
-        Ok(())
+        Ok(true)
     }
 }
 

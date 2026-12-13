@@ -493,10 +493,10 @@ pub(super) fn apply(
         });
     }
     let at_frame = frame_of(project.fps.as_ref(), from);
-    history.apply(project, batch, at_frame)?;
+    let changed = history.apply(project, batch, at_frame)?;
     Ok(Outcome {
         desc,
-        changed: true,
+        changed,
         playhead: None,
     })
 }
