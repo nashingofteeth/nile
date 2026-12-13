@@ -73,8 +73,9 @@ pub const MAX_HISTORY: usize = 100;
 /// the subject-box analysis check payload; v26 adds chapter titles to marker
 /// annotations carried inside a change; v27 carries the crop origin that a
 /// split/trim-in advances instead of rewriting keys; v28 carries optional
-/// crop-keyframe easing; v29 carries sequence-level marker anchors.
-pub const HISTORY_VERSION: u32 = 29;
+/// crop-keyframe easing; v29 carries sequence-level marker anchors; v30 drops
+/// the unused `TrackChange.start_frame`.
+pub const HISTORY_VERSION: u32 = 30;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]

@@ -12,7 +12,7 @@ use common::*;
 fn intent_read_does_not_migrate_legacy_sidecars() {
     let s = Sandbox::new();
     s.base();
-    std::fs::write(s.file("p.history.json"), r#"{"version":29,"stacks":{}}"#)
+    std::fs::write(s.file("p.history.json"), r#"{"version":30,"stacks":{}}"#)
         .expect("seed legacy history");
     std::fs::write(s.file("p.clipboard.json"), r#"{"version":1,"entries":[]}"#)
         .expect("seed legacy clipboard");
