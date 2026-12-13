@@ -39,7 +39,7 @@ each validation. It is committed; the spike chooses the shape.
       per-front-end branch.
 - [x] Net code lines are down ≥400 against the T1 measurement. If the chosen
       shape cannot reach that, fall back to a smaller shape and record why.
-- [ ] `cargo test --workspace` and `scripts/check.sh` are green.
+- [x] `cargo test --workspace` and `scripts/check.sh` are green.
 - [x] No new runtime dependency; no clap in `nle-core` (the crate layering
       stays `nle-core` = data/parse, `nle-cli` = clap adapter).
 
@@ -97,12 +97,26 @@ routes catalog verbs through it:
   so a clap-only flag still fails. Invalid-case strings are asserted against
   `catalog_action`/`parse`, not a second front-end branch.
 
-Measured against `5799035c` (crates): production **57,367 → 56,961 (−406)**,
-raw −709, test −313. That clears the ≥400 bar. Help snapshots, `:cmd` and the
+Measured against `5799035c` (crates): production **57,367 → 56,964 (−403)**,
+raw −555, test −181. That clears the ≥400 bar. Help snapshots, `:cmd` and the
 wire catalog are byte-identical (`scripts/parity.sh`); both clippy gates and
-rustdoc are clean; `scripts/check.sh --quick` reports 3,448 passed.
+rustdoc are clean; the full gate (release + demo) reports 3,454 passed (2,803
+default / 651 headless).
 
-Not done/next: T5 is optional; T6 owns the ratchet. The full (release + demo)
-gate is rerun after review; one run hit a pre-existing `serve_analysis`
-parallelism flake that passes in isolation (3/3 full-file runs) and is
-unrelated to this slice.
+Review follow-ups (all fixed):
+
+- `action_tokens` stops stripping `-p`/`--project` at the `--` sentinel, so
+  `annotation retitle 1 -- -pfoo` is text again.
+- A source note validates (but ignores) `--track`; `--at`/`--to` reach
+  `finish` as stray flags, restoring the pre-T4 refusal.
+- `transition --frames` is `i64` and `--percent` a plain `f64`, so
+  `--frames -1`, `--percent 5.` and `--percent 1e3` behave as clap accepted
+  them.
+- The footprint test gained its reverse half: it scans the parser sources for
+  every flag literal and fails on a parser-only flag (`rate` is the documented
+  `:speed --rate` alias); `flags.rs` also covers the `--` sentinel through
+  `catalog_action`.
+
+Not done/next: T5 is optional; T6 owns the ratchet. The one full-gate run
+that failed hit a pre-existing `serve_analysis` parallelism flake (passes 3/3
+in isolation and on the rerun), unrelated to this slice.
