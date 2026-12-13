@@ -4,6 +4,22 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## One CLI/`:cmd` grammar (2026-12-12)
+
+T4 landed as `T-20261212-cli-cmd-schema` (merged `51d48612`, seven commits over
+`5799035c`). `nle-core::action::parse_tokens` now accepts an already-split
+argv, and the CLI routes every catalog verb through it after clap; the
+440-line `to_action` and its target/edge/range helpers are gone. Clap keeps
+the help/usage surface, so the T1 snapshots stay byte-identical. `remove` and
+`speed` keep a ten-line typed adapter because their positionals differ from
+the `:` spelling. Shared checks moved into the parser: check-flags without
+`--expect`, the inert source-note `--track`, gap/transition numeric forms, and
+the `--` sentinel. Tests drive argv through `catalog_action`; the footprint
+test now also scans the parser for flags clap does not declare. Measured
+production 57,367 → 56,964 (**−403**), raw −555; the full gate reported 3,454
+passed. T5 was measured at 114 wrapper lines (a forwarding macro would save
+under 100) and closed `dropped`, so T6 is the last slice.
+
 ## API surface (2026-12-12)
 
 T3 landed as `T-20261212-api-surface` (merged `e44d3932`, nine commits over

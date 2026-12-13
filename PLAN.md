@@ -29,8 +29,12 @@ centralized the probe/project fixtures for **−677 lines** from the T2 base.
 T3 (`T-20261212-api-surface`, merged `e44d3932`) retired the test-only
 session/monitor surface and trimmed the root facade: production **−28** lines
 (57,395 → 57,367), `allow(dead_code)` down to four attributes, 44 uncalled
-re-exports gone. T4 (`T-20261212-cli-cmd-schema`) is next. The plan holds the
-measurements and kill criteria; the child tickets hold the acceptance.
+re-exports gone. T4 (`T-20261212-cli-cmd-schema`, merged `51d48612`) deleted
+the 440-line `to_action`: the CLI now runs catalog verbs through the shared
+`:cmd` parser after clap, production **−403** lines (57,367 → 56,964). T5's
+ceiling test measured 114 wrapper lines, short of the ≥100 saving it needs,
+so it is dropped; T6 (`T-20261212-complexity-ratchet`) is next. The plan holds
+the measurements and kill criteria; the child tickets hold the acceptance.
 
 **Remaining:** three near-term tickets carry the current work —
 `T-20261210-intent-assemble-cas` (batch `assemble`),

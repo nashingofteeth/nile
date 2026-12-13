@@ -1,5 +1,5 @@
 kind: ticket
-status: proposed
+status: dropped
 area: tooling
 branch:
 parent: T-20261212-code-reduction-parity
