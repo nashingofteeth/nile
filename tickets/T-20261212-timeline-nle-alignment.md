@@ -98,13 +98,21 @@ Stage-2 recheck (F02.5–F02.8):
 | `614c89e2` | A gap-side fade delete folds the blend span into the surviving gap, so the sync span stays the clip's visible span (F02.5); the structural growth point wins over the raw far-edge hint (F02.6). AGENTS names `plan_sync`/`next_clip_id` and the `growth_at` doc says it is the fallback (F02.7/F02.8). |
 | `ea91981e` | Merged local `main` (T4) into the branch; conflicts in `cmd/mod.rs`, `tests/actions.rs`, `action/parse/transition.rs`, `action/tests/mod.rs` keep both sides (old `to_action` retired, trim targets in the shared grammar, negative transition frames still refused). |
 
-Stage 3 landed on `fix/timeline-nle-alignment` (`f3b135e4..31fbc71b`):
+Stage 3 landed on `fix/timeline-nle-alignment` (`f3b135e4..b9dc5a93`):
 
 | Commit | What |
 |---|---|
 | `f3b135e4` | A full-clip fade against black becomes a transition-only span: the clip segment is replaced by the transition, which owns its whole source span and effects copy. Clip↔clip full overlap and a clip already fading at its far edge still refuse; clip-id addressing for the consumed span is gone. No history bump: the persisted shape is still clip/gap/transition segments. |
 | `650654f1` | A retime beside one or more blends shrinks every adjacent blend to one frame when keeping its placed span would starve the clip; both sides scale to the new `dur` at their own rates, outside neighbours reclaim the freed source, and one undo covers it all. A typed `SpeedBlend` naming the blend is returned only when one frame each cannot fit. |
 | `31fbc71b` | `DeleteRange` gains an additive `ripple` field defaulting to true (old requests stay Extract); `--lift` (visual `D`, `:delete --lift`) leaves an equal gap, folds boundary gaps, keeps other tracks put, and drops a range blend without rewriting an outside neighbour. |
+
+Stage-3 follow-ups:
+
+| Commit | What |
+|---|---|
+| `602caee7` | Split the new full-fade/blend/Lift test batteries into `blend_speed`, `clip/lift` and `parse_lift` so no file crossed the 800-code-line cap; pin that an effect edit by a consumed clip id refuses. |
+| `ffb73845` | The clip expert's four `DeleteRange` initializers spell `ripple: true`, preserving the Extract it had before the additive field. |
+| `b9dc5a93` | Captured the `delete --lift` CLI help and the `delete_range` wire sample. |
 
 Closeout docs: `docs/pitfalls/transitions.md` (full fades, blend retimes, Lift)
 and `docs/pitfalls/playhead.md` (a range Lift leaves the offset in the new
