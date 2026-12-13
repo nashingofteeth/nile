@@ -180,7 +180,14 @@ pub fn run_action(
             let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
             let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
             let mut out = apply_synced(project, history, *track, batch, from, None)?;
-            if let Some(at) = range_start {
+            // Only an Extract lands on the range start: it closed the span, so
+            // the survivors meet there. A Lift keeps the timeline length and
+            // the playhead's offset inside the same-length gap, so it reports
+            // no landing at all — a no-op (an isolated gap lifted) included.
+            if *ripple
+                && out.changed
+                && let Some(at) = range_start
+            {
                 out.playhead = Some(frame_of(project.fps.as_ref(), secs_f64(&at)));
             }
             Ok(out)

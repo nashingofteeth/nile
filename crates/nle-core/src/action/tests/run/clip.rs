@@ -611,3 +611,76 @@ fn a_lift_leaves_other_tracks_in_place() {
         "Extract still removes the span from the other track"
     );
 }
+
+/// Lifting an isolated gap rebuilds the same track, so it is the model's
+/// no-op: no history entry and no landing frame. The range start used to be
+/// reported unconditionally, which jumped the playhead on a `D` that did
+/// nothing.
+#[test]
+fn a_lift_of_an_isolated_gap_reports_no_playhead() {
+    let mut p = fixture(); // [gap 1][clip #1 1..4][gap 2][clip #2 6..8]
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 0,
+            end: 0,
+            ripple: false,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(!out.changed, "the gap already is what it asks for");
+    assert_eq!(out.playhead, None, "a no-op must not move the playhead");
+    assert_eq!(h.depth(), 0, "a no-op writes no history");
+}
+
+/// A Lift shortens nothing, so the current offset stays inside the gap that
+/// replaced the clip: the outcome carries no landing frame and the caller
+/// keeps its position. Extract, by contrast, lands on the range start (the
+/// previous test's `range_delete_and_paste_are_catalog_actions`).
+#[test]
+fn a_lift_keeps_the_playhead_offset() {
+    let mut p = fixture(); // clip #1 spans [1, 4)
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 1,
+            end: 1,
+            ripple: false,
+        },
+        2.0,
+    )
+    .unwrap();
+    assert!(out.changed, "the clip really became a gap");
+    assert_eq!(
+        out.playhead, None,
+        "a Lift leaves the playhead to its caller"
+    );
+    let tr = p.timeline.video_track().unwrap();
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(8),
+        "length unchanged"
+    );
+    let idx = tr
+        .index_at(Seconds::from_integer(2))
+        .expect("the offset is still inside the timeline");
+    let Segment::Gap(gap) = &tr.segments[idx] else {
+        panic!("the same offset now sits in the replacement gap");
+    };
+    assert!(
+        tr.start_of(idx) <= Seconds::from_integer(2)
+            && Seconds::from_integer(2) < tr.start_of(idx) + gap.duration,
+        "the merged gap covers the untouched offset"
+    );
+}
