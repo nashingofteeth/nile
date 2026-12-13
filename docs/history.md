@@ -19,6 +19,15 @@ same-length gap while Extract stays the default. The base-track master and
 end-aligned transitions remain deliberate. The integration gate reported 3549
 passed (2888 default + 664 headless), with the release build, install and demo.
 
+## CV rows and crop analysis (2026-12-12)
+
+`T-20261210-clipgen-cv-rows` (merged `901af5ac`) enriched the `clipgen cv`
+sidecar rows: `luma3` (column-centre thirds), with `--crop-analysis HASH`
+validating a `subject_boxes` product and adding `subject` rows at the sampled
+source times (nearest/largest face, reported as `subject_rows`; no coverage is
+a typed refusal). A checked-in `cv-rows` fixture and a `parity.clip_common`
+row check (finite three-number `luma3`) pin the contract.
+
 ## Intent CAS naming (2026-12-12)
 
 `T-20261210-intent-assemble-cas` (merged `d35ceed1`) unblocked the external
