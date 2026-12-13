@@ -618,6 +618,30 @@ fn overwrite_paste_ending_inside_a_blend_extends_the_right_handle() {
     );
 }
 
+/// An overwrite paste (not just a ripple paste) must not accept a yanked
+/// transition on its own: it has no adjacent clips to attach to.
+#[test]
+fn a_standalone_transition_overwrite_is_refused() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 2)];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let blend = p.timeline.video_track().unwrap().segments[1].clone();
+    assert!(matches!(
+        paste(&p, &blend, 0.0),
+        Err(EditError::PasteOrphanTransition)
+    ));
+}
+
 /// A fade's black side has no handle to reclaim: refuse the overwrite with a
 /// message naming the blend rather than injecting black.
 #[test]

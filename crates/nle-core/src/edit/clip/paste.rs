@@ -243,6 +243,11 @@ pub fn paste_on(
     snapshot: &Segment,
     playhead: f64,
 ) -> Result<Batch, EditError> {
+    // A transition is an edit at a cut, not material: an overwrite must not
+    // create an orphan blend any more than a ripple paste may.
+    if matches!(snapshot, Segment::Transition(_)) {
+        return Err(EditError::PasteOrphanTransition);
+    }
     let t = snap(project, playhead)?;
     let ti = track;
     let track = track_at(project, ti)?;

@@ -214,6 +214,26 @@ fn paste_over_vs_ripple() {
 }
 
 #[test]
+fn a_yanked_transition_cannot_be_pasted_on_its_own() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6
+    s.ok(&["transition", "--at", "2", "--frames", "15"]);
+    // The playhead inside the blend addresses the transition, not a clip.
+    s.ok(&["yank", "--at", "1.9"]);
+    for extra in [&[][..], &["--ripple"][..]] {
+        let mut argv = vec!["paste", "--at", "0"];
+        argv.extend_from_slice(extra);
+        let err = s.err(&argv);
+        assert!(
+            err.contains("a transition can't be pasted on its own"),
+            "{argv:?}: {err}"
+        );
+    }
+    // Both refusals left the sequence exactly as it was.
+    assert!(s.show().contains("15f"), "{}", s.show());
+}
+
+#[test]
 fn a_head_extended_keyed_crop_saves_a_negative_origin() {
     let s = Sandbox::new();
     s.ok(&["init", "--force"]);
