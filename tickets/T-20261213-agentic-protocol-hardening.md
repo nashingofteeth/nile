@@ -82,10 +82,13 @@ Stage 1 (isolation and staleness) is in this branch; stages 2–3 remain.
 - `Session` records the project and history stamps beside the register stamp.
   `changed_on_disk`/`reload` adopt a foreign writer's project, sidecars and
   register; the actor survives so reloaded edits still say `nile-serve`.
-- `ServeHandler::handle` reloads before every call. A one-shot CLI edit is
-  therefore visible on the next call, and the stale `base_revision` fails
-  CAS instead of overwriting it. A reload that cannot read the files returns
-  an internal error and keeps the snapshot.
+- `ServeHandler::handle` tries to adopt a foreign write before every call;
+  `ensure_writable` requires the reload for a mutation. A one-shot CLI edit
+  is therefore visible on the next call, and the stale `base_revision` fails
+  CAS instead of overwriting it. A read keeps its snapshot when the new
+  files cannot be read; a mutation returns an internal error. A missing
+  project is not a foreign snapshot (the save either recreates it or fails
+  and poisons).
 - Tests: `session::tests::reload_adopts_a_foreign_project_and_history_write`;
   `serve_protocol` gains `stdio_server_takes_the_session_lock`,
   `stdio_no_lock_allows_a_second_server` and

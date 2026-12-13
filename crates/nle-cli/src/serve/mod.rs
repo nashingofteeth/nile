@@ -198,7 +198,7 @@ impl ServeHandler {
 
 impl Handler for ServeHandler {
     fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
-        self.adopt_foreign_change()?;
+        self.refresh_foreign();
         match call {
             Call::Hello => Ok(self.hello()),
             Call::ProjectShow => Ok(Reply::Project(self.session.project().clone())),

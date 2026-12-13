@@ -4,11 +4,18 @@ use nle_protocol::{Event, Outcome as WireOutcome, PlayheadReply, Reply, RpcError
 use super::ServeHandler;
 
 impl ServeHandler {
-    /// Adopt a foreign writer's project before serving the call. A one-shot
-    /// CLI edit beside `serve` used to be invisible and overwritten; after
-    /// the reload the caller's stale `base_revision` is a conflict, and the
-    /// CLI edit survives.
-    pub(super) fn adopt_foreign_change(&mut self) -> Result<(), RpcError> {
+    /// Best-effort adoption for a read: a missing or unreadable project
+    /// leaves the in-memory snapshot in place, so `history.list` and
+    /// `project.show` keep working after the file is gone. A mutation calls
+    /// [`Self::ensure_current`], which refuses instead of recreating it.
+    pub(super) fn refresh_foreign(&mut self) {
+        let _ = self.session.reload();
+    }
+
+    /// Strict adoption for a mutation. A one-shot CLI edit beside `serve`
+    /// used to be invisible and overwritten; after the reload the caller's
+    /// stale `base_revision` is a conflict, and the CLI edit survives.
+    pub(super) fn ensure_current(&mut self) -> Result<(), RpcError> {
         match self.session.reload() {
             Ok(_) => Ok(()),
             Err(error) => Err(RpcError::internal(format!(
@@ -28,12 +35,12 @@ impl ServeHandler {
         }
     }
 
-    pub(super) fn ensure_writable(&self) -> Result<(), RpcError> {
+    pub(super) fn ensure_writable(&mut self) -> Result<(), RpcError> {
         match &self.poisoned {
             Some(reason) => Err(RpcError::internal(format!(
                 "server is read-only after a failure: {reason}"
             ))),
-            None => Ok(()),
+            None => self.ensure_current(),
         }
     }
 

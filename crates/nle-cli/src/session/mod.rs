@@ -173,11 +173,17 @@ impl Session {
         })
     }
 
-    /// Whether the project file or its undo sidecar changed under us. A
-    /// remote session leaves both to the server.
+    /// Whether a foreign writer replaced the project or its undo sidecar. A
+    /// missing project is not a foreign snapshot: reads keep the in-memory
+    /// model, and the next save recreates the file or fails (then poisons the
+    /// server). A remote session leaves both files to the server.
     pub fn changed_on_disk(&self) -> bool {
-        !self.is_remote()
-            && (file_stamp(&self.path) != self.project_stamp
+        if self.is_remote() {
+            return false;
+        }
+        let project = file_stamp(&self.path);
+        project.is_some()
+            && (project != self.project_stamp
                 || file_stamp(&Histories::sidecar_path(&self.path)) != self.history_stamp)
     }
 

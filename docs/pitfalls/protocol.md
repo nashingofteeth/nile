@@ -592,11 +592,12 @@ leaves only the lock (plus any sidecars, such as `history.json`, it had
 already written). The next start checks the lock PID and clears a dead
 owner's state; the lock's second line names the owner (`serve`, `tui` or
 `mcp`). One-shot CLI edits remain file-based. Before every call the server
-compares the project and history stamps it last read or wrote; a foreign
-write is reloaded into the session, so the caller's stale `base_revision`
-fails CAS instead of overwriting the CLI's edit. A reload that cannot read
-the new files returns an internal error and leaves the server's snapshot.
-`nile edit` attaches to the socket when it is live. The
+tries to adopt a foreign write by comparing the project and history stamps it
+last read or wrote; a mutation requires the reload, so the caller's stale
+`base_revision` fails CAS instead of overwriting the CLI's edit. A read keeps
+its snapshot if the new files cannot be read (a missing project is not a
+foreign snapshot); a mutation returns an internal error instead of saving
+over it. `nile edit` attaches to the socket when it is live. The
 socket path is `sun_path`-limited (about 108 bytes on Linux), so very deep
 project trees fail in the pre-bind liveness `UnixStream::connect` (context
 "check the project socket"), before `UnixListener::bind`. Action mutations go through one `apply`, which
