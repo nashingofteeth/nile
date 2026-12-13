@@ -54,7 +54,11 @@ the export's `xfade` chain.
   the neighbouring gap. At the timeline edge a fade has no neighbour, so its
   span joins the gap a plain delete leaves (`edge_span`). A base-track ripple
   delete syncs the other tracks by the addressed clip/gap span
-  (`apply_synced_with_span`), not by the suffix the restored handle shifted.
+  (`apply_synced_with_span`), not by the suffix the restored handle shifted;
+  an edge blend removed with the clip extends that span. Every base edit plans
+  its sync from the **clamped** before/after base: a paste past EOF ripples its
+  effective length, a dropped sub-frame payload ripples nothing, and a gap
+  absorbed before a blend grows at its old end.
 - **Removing a transition gives its trimmed frames back.** `dd`/`D` re-extend
   the neighbours, but only where they still line up exactly (same asset,
   contiguous source); one edited since is left alone and that material is
@@ -84,9 +88,9 @@ the export's `xfade` chain.
   point; a black side has none, so it refuses naming the blend
   (`OverwriteBlend`) rather than injecting black. A range paste at a blend
   start/far edge re-anchors that side to the range's edge clip; a range whose
-  first/last segment is a transition (`RangeTransition`), or a ripple-pasted
-  transition (`PasteOrphanTransition`), is refused: a transition is an edit at
-  a cut, not standalone material.
+  first/last segment is a transition (`RangeTransition`), or a transition
+  pasted alone on either paste path (`PasteOrphanTransition`), is refused: a
+  transition is an edit at a cut, not standalone material.
 - **A blend trim needs only a clip on the moved side.** A black side is
   skipped, so trimming through a head/tail fade or a fade to a gap works; a
   clip side with a missing/stale neighbour still refuses (`NoClipSide`).

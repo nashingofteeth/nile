@@ -84,6 +84,16 @@ Stage 2 landed on `fix/timeline-nle-alignment` (`cb240e7f..1641926d`):
 | `76f4c30f` | An explicit pasted segment is validated before any model call; a zero-speed clip is a typed `-32602` in preview/apply, and stdio/socket sessions stay writable. |
 | `1641926d` | A clamp-dropped batch reports `changed:false` with its warning intact and records no revision, history entry or manual edit. |
 
+Stage-2 review follow-ups (review F02):
+
+| Commit | What |
+|---|---|
+| `4e7ec4f6` | The sync plan is derived from the clamped base before/after: edge-fade ripple deletes include the disappearing blend span (F02.1), a clamped paste ripples its effective length and a dropped sub-frame paste ripples nothing (F02.2), and a gap absorbed before a blend grows other tracks at its old end, not the raw far edge (F02.4). Paste/range share `plan_sync`. |
+| `51e5f75f` | The overwrite paste also refuses a standalone transition, with the same `PasteOrphanTransition` (F02.3). |
+
 Still deferred to stage 3: full-clip fades, speed+blend interaction, and a
 range Lift. The `range delete is extract-only` and `--seg positional` rules from
-stage 1 are unchanged.
+stage 1 are unchanged. Planner cleanup deferred: the growth hint is still
+needed where a suffix match cannot name the insertion point (a split inside a
+clip); a fully structural `track_shift` plan shared by every base edit remains
+the cleaner end state.
