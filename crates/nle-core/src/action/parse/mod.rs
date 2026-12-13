@@ -1,7 +1,7 @@
-//! The `:cmd` grammar: flags, defaults and the action parser for the TUI's
-//! `:` line. The CLI has its own hand-written mapping (`to_action` in
-//! `nle-cli`), not this parser; the two are kept flag-for-flag by the parity
-//! tests.
+//! The `:cmd` grammar: flags, defaults and the action parser shared by the
+//! TUI's `:` line and the CLI. The CLI still uses clap for help/usage and
+//! process commands, then routes every catalog verb here with its argv, so
+//! both front-ends run one validation path.
 
 use super::{Action, Edge};
 
@@ -99,12 +99,27 @@ pub fn split_args(input: &str) -> Result<(String, Flags), ParseError> {
         return Err(ParseError::Invalid("empty command".into()));
     }
     let verb = tokens.remove(0).to_lowercase();
-    let raw = tokens;
+    collect(verb, tokens)
+}
+
+/// Build a [`Flags`] bag from already-split tokens (no shell quoting), for a
+/// front-end whose argv the shell already tokenized. `--` switches the rest
+/// to positionals, matching the CLI.
+fn collect(verb: String, raw: Vec<String>) -> Result<(String, Flags), ParseError> {
     let (mut opts, mut pos) = (Vec::new(), Vec::new());
     let mut i = 0;
+    let mut positional_only = false;
     while i < raw.len() {
         let tok = &raw[i];
         i += 1;
+        if positional_only {
+            pos.push(tok.clone());
+            continue;
+        }
+        if tok == "--" {
+            positional_only = true;
+            continue;
+        }
         let Some(name) = tok.strip_prefix("--") else {
             // `-o out.mp4`: a short flag with a known long form. Anything
             // else single-dashed is a positional (`--to -1` values never
@@ -176,6 +191,17 @@ pub fn split_args(input: &str) -> Result<(String, Flags), ParseError> {
         opts.push((name, value));
     }
     Ok((verb, Flags { opts, pos }))
+}
+
+/// Parse a verb plus already-split tokens. The CLI routes catalog verbs here
+/// with its own argv, so both front-ends run one grammar.
+pub fn parse_tokens(
+    verb: &str,
+    tokens: Vec<String>,
+    d: &ParseDefaults,
+) -> Result<Action, ParseError> {
+    let (verb, mut f) = collect(verb.to_lowercase(), tokens)?;
+    parse_verb(&verb, &mut f, d)
 }
 
 /// Split a command line on unquoted whitespace. Quotes are removed and
@@ -335,17 +361,21 @@ impl Flags {
 /// Parse one `:cmd` line into an [`Action`].
 pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
     let (verb, mut f) = split_args(input)?;
-    match verb.as_str() {
-        "trim-in" => trim::trim_in(&mut f, d),
-        "trim-out" => trim::trim_out(&mut f, d),
-        "split" => trim::split(&mut f, d),
-        "gap" => gap::parse(&mut f, d),
-        "transition" => transition::parse(&mut f, d),
-        "effect" => effect::parse(&mut f, d),
-        "annotation" => annotation::parse(&mut f, d),
-        "delete" | "del" => sequence::delete(&mut f, d),
-        "yank" => sequence::yank(&mut f, d),
-        "paste" => sequence::paste(&mut f, d),
+    parse_verb(&verb, &mut f, d)
+}
+
+fn parse_verb(verb: &str, f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
+    match verb {
+        "trim-in" => trim::trim_in(f, d),
+        "trim-out" => trim::trim_out(f, d),
+        "split" => trim::split(f, d),
+        "gap" => gap::parse(f, d),
+        "transition" => transition::parse(f, d),
+        "effect" => effect::parse(f, d),
+        "annotation" => annotation::parse(f, d),
+        "delete" | "del" => sequence::delete(f, d),
+        "yank" => sequence::yank(f, d),
+        "paste" => sequence::paste(f, d),
         "speed" => {
             // `:speed 50` (the `R` prompt's spelling) or `:speed --rate 50 --clip 3`.
             // The value is a percentage: 100 = normal, 50 = half, 200 = double.
@@ -353,18 +383,18 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
                 ParseError::Invalid("usage: :speed PERCENT [--clip N]".to_string())
             })?;
             let rate = parse_speed_percent(&rate)?;
-            let clip = opt_u32(&mut f, "clip")?.or(d.clip).ok_or_else(|| {
+            let clip = opt_u32(f, "clip")?.or(d.clip).ok_or_else(|| {
                 ParseError::Invalid(
                     ":speed addresses a clip — pass --clip N (or run it with the playhead on one)"
                         .to_string(),
                 )
             })?;
-            let track = parse_track(&mut f, d)?;
+            let track = parse_track(f, d)?;
             f.finish(":speed PERCENT [--clip N] [--track N]")?;
             Ok(Action::SetSpeed { track, clip, rate })
         }
         "extend" => {
-            let target = parse_target(&mut f, d, "which edge to move")?;
+            let target = parse_target(f, d, "which edge to move")?;
             let edge = match f.take("edge").as_deref() {
                 Some("in") | Some("head") => Edge::In,
                 Some("out") | Some("tail") => Edge::Out,
@@ -384,7 +414,7 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
                 Some(v) => parse_pos(&v)?,
                 None => return Err(ParseError::Invalid("extend needs --to T".to_string())),
             };
-            let (t, r) = (parse_track(&mut f, d)?, f.take_bool("ripple"));
+            let (t, r) = (parse_track(f, d)?, f.take_bool("ripple"));
             f.finish(":extend … --edge in|out --to T [--track N] [--ripple]")?;
             Ok(Action::Extend {
                 track: t,
@@ -395,7 +425,7 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
             })
         }
         "purge" | "clean" | "purge-stumps" => {
-            let track = match opt_usize(&mut f, "track")? {
+            let track = match opt_usize(f, "track")? {
                 Some(n) => Some(zero_based(n, "--track")?),
                 None => None,
             };
@@ -410,8 +440,8 @@ pub fn parse(input: &str, d: &ParseDefaults) -> Result<Action, ParseError> {
             f.finish(":redo")?;
             Ok(Action::Redo)
         }
-        "media" => media::parse_media(&mut f, d),
-        "track" => media::parse_track(&mut f, d),
+        "media" => media::parse_media(f, d),
+        "track" => media::parse_track(f, d),
         other => Err(ParseError::Unknown(other.to_string())),
     }
 }
