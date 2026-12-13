@@ -122,55 +122,7 @@ pub fn run_action(
                 playhead: None,
             })
         }
-        Action::Paste {
-            track,
-            at,
-            ripple,
-            segment,
-        } => {
-            let seg = match segment {
-                Some(s) => s.clone(),
-                None => register
-                    .as_ref()
-                    .ok_or(EditError::RegisterEmpty)?
-                    .resolve(project)?,
-            };
-            // An explicit segment arrives from the wire (and a register from
-            // persisted state): reject a hostile rate or asset before a model
-            // call can panic or clamp it away.
-            validate_paste_segment(project, *track, &seg)?;
-            // A pool/register paste is the TUI's insert path: when the target
-            // sequence has no grid, the inserted video clip supplies it (an
-            // audio-track insert or a gap does not). Adopt it *before* the
-            // edit so the batch, the clamp and the history snapshot all use the
-            // same grid; a refused paste restores the old rate.
-            let out = apply_adopting_fps(
-                project,
-                history,
-                *track,
-                std::slice::from_ref(&seg),
-                from,
-                |project| {
-                    if *ripple {
-                        let mut batch = edit::paste_ripple_on(project, *track, &seg, *at)?;
-                        // The base video track is the master sequence: the
-                        // other tracks take the *clamped* base growth (a paste
-                        // past EOF, or one dropped as sub-frame, must not
-                        // ripple its nominal length). Overlay/audio inserts
-                        // stay local.
-                        let (sync, skipped) = plan_sync(project, *track, &batch, Some(*at))?;
-                        if let Some(reason) = skipped {
-                            batch.desc.push_str(&format!(" — sync skipped: {reason}"));
-                        }
-                        batch.ops.extend(sync);
-                        Ok(batch)
-                    } else {
-                        edit::paste_on(project, *track, &seg, *at)
-                    }
-                },
-            )?;
-            Ok(out)
-        }
+        Action::Paste { .. } => run_paste(project, history, register, action, from),
         Action::DeleteRange {
             track,
             start,
@@ -353,6 +305,71 @@ pub fn run_action(
             })
         }
     }
+}
+
+/// The `Paste` action: resolve the payload (explicit wire segment or the
+/// register), validate it, then build and apply the batch under the target
+/// sequence's adopted rate.
+fn run_paste(
+    project: &mut Project,
+    history: &mut History,
+    register: &mut Option<Register>,
+    action: &Action,
+    from: f64,
+) -> Result<Outcome, EditError> {
+    let Action::Paste {
+        track,
+        at,
+        ripple,
+        segment,
+    } = action
+    else {
+        unreachable!("run_paste is only called for Action::Paste")
+    };
+    let track = *track;
+    let at = *at;
+    let ripple = *ripple;
+    let seg = match segment {
+        Some(s) => s.clone(),
+        None => register
+            .as_ref()
+            .ok_or(EditError::RegisterEmpty)?
+            .resolve(project)?,
+    };
+    // An explicit segment arrives from the wire (and a register from
+    // persisted state): reject a hostile rate or asset before a model
+    // call can panic or clamp it away.
+    validate_paste_segment(project, track, &seg)?;
+    // A pool/register paste is the TUI's insert path: when the target
+    // sequence has no grid, the inserted video clip supplies it (an
+    // audio-track insert or a gap does not). Adopt it *before* the
+    // edit so the batch, the clamp and the history snapshot all use the
+    // same grid; a refused paste restores the old rate.
+    apply_adopting_fps(
+        project,
+        history,
+        track,
+        std::slice::from_ref(&seg),
+        from,
+        |project| {
+            if ripple {
+                let mut batch = edit::paste_ripple_on(project, track, &seg, at)?;
+                // The base video track is the master sequence: the
+                // other tracks take the *clamped* base growth (a paste
+                // past EOF, or one dropped as sub-frame, must not
+                // ripple its nominal length). Overlay/audio inserts
+                // stay local.
+                let (sync, skipped) = plan_sync(project, track, &batch, Some(at))?;
+                if let Some(reason) = skipped {
+                    batch.desc.push_str(&format!(" — sync skipped: {reason}"));
+                }
+                batch.ops.extend(sync);
+                Ok(batch)
+            } else {
+                edit::paste_on(project, track, &seg, at)
+            }
+        },
+    )
 }
 
 /// Resolve a trim's optional stable addressee into `(track, batch)`.

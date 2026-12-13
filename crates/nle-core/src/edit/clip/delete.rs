@@ -118,70 +118,7 @@ fn delete_clip_leaving_gap(
         end += 1;
     }
     if start == si && end == si {
-        let dur = clip.duration();
-        let mut ops = replace_with_many(
-            ti,
-            si,
-            &Segment::Clip(clip),
-            vec![Segment::Gap(Gap { duration: dur })],
-        );
-        let left_gap = si > 0 && matches!(segs[si - 1], Segment::Gap(_));
-        let right_gap = si + 1 < segs.len() && matches!(segs[si + 1], Segment::Gap(_));
-        let new_gap = Segment::Gap(Gap { duration: dur });
-        match (left_gap, right_gap) {
-            (true, true) => {
-                let total = segs[si - 1].duration() + new_gap.duration() + segs[si + 1].duration();
-                ops.push(EditOp::Replace {
-                    track: ti,
-                    index: si - 1,
-                    before: segs[si - 1].clone(),
-                    after: Segment::Gap(Gap { duration: total }),
-                });
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index: si,
-                    segment: new_gap,
-                });
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index: si,
-                    segment: segs[si + 1].clone(),
-                });
-                desc += " (merged gaps)";
-            }
-            (true, false) => {
-                let total = segs[si - 1].duration() + new_gap.duration();
-                ops.push(EditOp::Replace {
-                    track: ti,
-                    index: si - 1,
-                    before: segs[si - 1].clone(),
-                    after: Segment::Gap(Gap { duration: total }),
-                });
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index: si,
-                    segment: new_gap,
-                });
-                desc += " (merged gaps)";
-            }
-            (false, true) => {
-                let total = new_gap.duration() + segs[si + 1].duration();
-                ops.push(EditOp::Replace {
-                    track: ti,
-                    index: si,
-                    before: new_gap,
-                    after: Segment::Gap(Gap { duration: total }),
-                });
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index: si + 1,
-                    segment: segs[si + 1].clone(),
-                });
-                desc += " (merged gaps)";
-            }
-            (false, false) => {}
-        }
-        return Ok(Batch { ops, desc });
+        return Ok(delete_clip_plain(ti, si, segs, clip, desc));
     }
 
     let before = segs.clone();
@@ -242,6 +179,83 @@ fn delete_clip_leaving_gap(
         n => desc += &format!(" (removed {n} adjacent transitions)"),
     }
     Ok(super::replace_track_batch(ti, &before, after, desc))
+}
+
+/// The plain `dd` case with no adjacent transition: swap the clip for its
+/// own duration as a gap, folding it into a gap on either side. Kept out of
+/// [`delete_clip_leaving_gap`] so the transition-restoring path stays the
+/// readable spine.
+fn delete_clip_plain(
+    ti: usize,
+    si: usize,
+    segs: &[Segment],
+    clip: Clip,
+    mut desc: String,
+) -> Batch {
+    let dur = clip.duration();
+    let mut ops = replace_with_many(
+        ti,
+        si,
+        &Segment::Clip(clip),
+        vec![Segment::Gap(Gap { duration: dur })],
+    );
+    let left_gap = si > 0 && matches!(segs[si - 1], Segment::Gap(_));
+    let right_gap = si + 1 < segs.len() && matches!(segs[si + 1], Segment::Gap(_));
+    let new_gap = Segment::Gap(Gap { duration: dur });
+    match (left_gap, right_gap) {
+        (true, true) => {
+            let total = segs[si - 1].duration() + new_gap.duration() + segs[si + 1].duration();
+            ops.push(EditOp::Replace {
+                track: ti,
+                index: si - 1,
+                before: segs[si - 1].clone(),
+                after: Segment::Gap(Gap { duration: total }),
+            });
+            ops.push(EditOp::Remove {
+                track: ti,
+                index: si,
+                segment: new_gap,
+            });
+            ops.push(EditOp::Remove {
+                track: ti,
+                index: si,
+                segment: segs[si + 1].clone(),
+            });
+            desc += " (merged gaps)";
+        }
+        (true, false) => {
+            let total = segs[si - 1].duration() + new_gap.duration();
+            ops.push(EditOp::Replace {
+                track: ti,
+                index: si - 1,
+                before: segs[si - 1].clone(),
+                after: Segment::Gap(Gap { duration: total }),
+            });
+            ops.push(EditOp::Remove {
+                track: ti,
+                index: si,
+                segment: new_gap,
+            });
+            desc += " (merged gaps)";
+        }
+        (false, true) => {
+            let total = new_gap.duration() + segs[si + 1].duration();
+            ops.push(EditOp::Replace {
+                track: ti,
+                index: si,
+                before: new_gap,
+                after: Segment::Gap(Gap { duration: total }),
+            });
+            ops.push(EditOp::Remove {
+                track: ti,
+                index: si + 1,
+                segment: segs[si + 1].clone(),
+            });
+            desc += " (merged gaps)";
+        }
+        (false, false) => {}
+    }
+    Batch { ops, desc }
 }
 
 fn near_transition(project: &Project, ti: usize, si: usize) -> Result<bool, EditError> {
@@ -354,14 +368,26 @@ pub(super) fn delete_transition_on(
         restored.push("right");
     }
 
-    // One gap, never two: a gap neighbour that was NOT restored (the clip
-    // holding the handle was deleted) leaves the removed span as a second
-    // adjacent gap — the one shape track deletes never produce
-    // (`delete_under_on` fuses). The span must not vanish, which would yank
-    // the followers: it joins the neighbouring gap(s). Any restored side
-    // already covers the whole blend span (both sides overlay it, black
-    // included), so fusing only applies when *nothing* was restored — a
-    // restored handle beside a gap leaves that gap alone.
+    let (ops, desc) = fuse_transition_span(ti, si, segs, t, &restored, ops);
+    Ok(Batch { ops, desc })
+}
+
+/// One gap, never two: a gap neighbour that was NOT restored (the clip
+/// holding the handle was deleted) leaves the removed span as a second
+/// adjacent gap — the one shape track deletes never produce
+/// (`delete_under_on` fuses). The span must not vanish, which would yank the
+/// followers: it joins the neighbouring gap(s). Any restored side already
+/// covers the whole blend span (both sides overlay it, black included), so
+/// fusing only applies when *nothing* was restored — a restored handle beside
+/// a gap leaves that gap alone.
+fn fuse_transition_span(
+    ti: usize,
+    si: usize,
+    segs: &[Segment],
+    t: Transition,
+    restored: &[&str],
+    mut ops: Vec<EditOp>,
+) -> (Vec<EditOp>, String) {
     let dur = t.dur;
     let blend = Segment::Transition(t);
     let plain = restored.is_empty();
@@ -442,7 +468,7 @@ pub(super) fn delete_transition_on(
             segment: blend,
         }),
     }
-    Ok(Batch { ops, desc })
+    (ops, desc)
 }
 
 /// Restore the clip side of a transition-only span as a clip: the whole

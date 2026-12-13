@@ -40,42 +40,7 @@ impl History {
         let before_annotations = scoped_annotations(project, sequence);
         let touched = batch_tracks(&batch);
         if touched.len() > 1 {
-            let before = project.timeline.tracks.clone();
-            if let Err(e) = apply_batch(project, &batch.ops) {
-                project.timeline.tracks = before;
-                return Err(e);
-            }
-            let notes = clamp_project(project);
-            let (annotations_after, dropped) =
-                reanchor_timeline(&before_annotations, &before, &project.timeline.tracks);
-            project.replace_annotations(sequence, annotations_after.clone());
-            if let Err(e) = project.validate() {
-                project.timeline.tracks = before;
-                project.replace_annotations(sequence, before_annotations);
-                return Err(e.into());
-            }
-            self.warnings.extend(notes);
-            self.warnings.extend(dropped);
-            let changed =
-                project.timeline.tracks != before || annotations_after != before_annotations;
-            if !changed {
-                return Ok(false);
-            }
-            self.push_change(
-                project,
-                Change::Tracks(TracksChange {
-                    sequence,
-                    before,
-                    after: project.timeline.tracks.clone(),
-                    annotations_before: before_annotations,
-                    annotations_after,
-                    desc: batch.desc,
-                    playhead,
-                    provenance: self.provenance(),
-                }),
-            );
-            project.bump_revision();
-            return Ok(true);
+            return self.apply_multi_track(project, batch, playhead, sequence, before_annotations);
         }
         let track = batch_track(&batch, project)?;
         // The whole track list is needed to (a) reanchor timeline annotations
@@ -175,6 +140,55 @@ impl History {
                 }),
             );
         }
+        project.bump_revision();
+        Ok(true)
+    }
+
+    /// The multi-track branch of [`History::apply`]: a sync ripple edits
+    /// several tracks at once, so snapshot the whole track list (the same
+    /// shape as track add/mute/rm) and record one [`Change::Tracks`] that
+    /// restores every shifted track together.
+    fn apply_multi_track(
+        &mut self,
+        project: &mut Project,
+        batch: Batch,
+        playhead: i64,
+        sequence: u32,
+        before_annotations: Vec<Annotation>,
+    ) -> Result<bool, EditError> {
+        let before = project.timeline.tracks.clone();
+        if let Err(e) = apply_batch(project, &batch.ops) {
+            project.timeline.tracks = before;
+            return Err(e);
+        }
+        let notes = clamp_project(project);
+        let (annotations_after, dropped) =
+            reanchor_timeline(&before_annotations, &before, &project.timeline.tracks);
+        project.replace_annotations(sequence, annotations_after.clone());
+        if let Err(e) = project.validate() {
+            project.timeline.tracks = before;
+            project.replace_annotations(sequence, before_annotations);
+            return Err(e.into());
+        }
+        self.warnings.extend(notes);
+        self.warnings.extend(dropped);
+        let changed = project.timeline.tracks != before || annotations_after != before_annotations;
+        if !changed {
+            return Ok(false);
+        }
+        self.push_change(
+            project,
+            Change::Tracks(TracksChange {
+                sequence,
+                before,
+                after: project.timeline.tracks.clone(),
+                annotations_before: before_annotations,
+                annotations_after,
+                desc: batch.desc,
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
         project.bump_revision();
         Ok(true)
     }
