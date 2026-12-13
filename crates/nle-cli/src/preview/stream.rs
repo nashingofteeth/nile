@@ -11,7 +11,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(feature = "tui")]
+use std::time::Instant;
 
 use nle_core::time::secs_f64;
 use nle_core::{Project, Seconds, VideoSettings};
@@ -27,13 +29,17 @@ const STREAM_AHEAD: i64 = 60;
 pub(crate) struct StreamJob {
     pub(crate) url: String,
     /// Timeline time mpv's stream position 0 maps to (after transition snap).
+    #[cfg(feature = "tui")]
     pub(crate) start: Seconds,
     cancel: Arc<AtomicBool>,
+    #[cfg(feature = "tui")]
     failure: Arc<std::sync::Mutex<Option<String>>>,
     worker: Option<JoinHandle<()>>,
     /// The loopback port ffmpeg was told to listen on.
+    #[cfg(feature = "tui")]
     port: u16,
     /// When the worker started; the TUI gives it [`wait_secs`] to bind.
+    #[cfg(feature = "tui")]
     started: Instant,
 }
 
@@ -42,18 +48,21 @@ impl StreamJob {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
+    #[cfg(feature = "tui")]
     pub(crate) fn failure(&self) -> Option<String> {
         self.failure.lock().ok().and_then(|failure| failure.clone())
     }
 
     /// Has ffmpeg bound the loopback port? The TUI polls this instead of
     /// blocking Play: a cold graph can take longer than a fixed sleep.
+    #[cfg(feature = "tui")]
     pub(crate) fn ready(&self) -> bool {
         port_owned(self.port)
     }
 
     /// Has the worker had long enough to bind? A still-running ffmpeg is
     /// reported separately from a failed one.
+    #[cfg(feature = "tui")]
     pub(crate) fn timed_out(&self) -> bool {
         self.started.elapsed() >= wait_secs()
     }
@@ -61,6 +70,7 @@ impl StreamJob {
 
 /// How long Play waits for ffmpeg to open the loopback listener. Override with
 /// `NILE_STREAM_WAIT_SECS`; a cold, effect-heavy graph can take well over 5 s.
+#[cfg(feature = "tui")]
 pub(crate) fn wait_secs() -> Duration {
     wait_secs_from(std::env::var("NILE_STREAM_WAIT_SECS").ok().as_deref())
 }
@@ -176,11 +186,15 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
     // to mpv. Blocking Play here froze the whole TUI for the graph's startup.
     Ok(StreamJob {
         url: format!("tcp://127.0.0.1:{port}"),
+        #[cfg(feature = "tui")]
         start,
         cancel,
+        #[cfg(feature = "tui")]
         failure,
         worker: Some(worker),
+        #[cfg(feature = "tui")]
         port,
+        #[cfg(feature = "tui")]
         started: Instant::now(),
     })
 }

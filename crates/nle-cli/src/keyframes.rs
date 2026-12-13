@@ -8,7 +8,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -37,7 +37,7 @@ const KEYFRAME_VERSION: u32 = 1;
 
 /// Cached keyframe files for one project.
 pub fn cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("keyframes")
+    crate::cache_prune::keyframes_dir(project_path)
 }
 
 /// Load this asset's keyframes, probing the file if the cache is cold.
@@ -81,20 +81,6 @@ fn asset_hash(asset: &Asset) -> u64 {
         }
     }
     h.finish()
-}
-
-/// Prune this project's cached keyframe lists.
-pub fn prune(
-    project_path: &Path,
-    max_age: Duration,
-    dry_run: bool,
-) -> Result<crate::proxy::PruneReport, crate::proxy::ProxyError> {
-    crate::proxy::prune_at(
-        &cache_dir(project_path),
-        max_age,
-        SystemTime::now(),
-        dry_run,
-    )
 }
 
 #[cfg(test)]
@@ -181,11 +167,14 @@ mod tests {
         std::fs::write(&path, r#"{"times":[0.0]}"#).unwrap();
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_times(
-            std::fs::FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(3600)),
+            std::fs::FileTimes::new()
+                .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)),
         )
         .unwrap();
 
-        let report = prune(&project_path, Duration::ZERO, false).unwrap();
+        let report =
+            crate::cache_prune::prune_keyframes(&project_path, std::time::Duration::ZERO, false)
+                .unwrap();
         assert_eq!(report.removed, 1, "{report:?}");
         assert!(!path.exists(), "the stale keyframe list is gone");
     }

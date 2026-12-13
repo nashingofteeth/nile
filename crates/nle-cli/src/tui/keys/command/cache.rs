@@ -36,23 +36,23 @@ pub(crate) fn cache_command(app: &App, f: &mut action::Flags) -> Option<String> 
         Ok(report) => report,
         Err(e) => return Some(format!("prune failed: {e}")),
     };
-    let still = match crate::preview::still::prune_still(app.project.path(), age, dry_run) {
+    let still = match crate::cache_prune::prune_stills(app.project.path(), age, dry_run) {
         Ok(report) => report,
         Err(e) => return Some(format!("prune failed: {e}")),
     };
-    let wave = match crate::waveform::prune(app.project.path(), age, dry_run) {
+    let wave = match crate::cache_prune::prune_waveforms(app.project.path(), age, dry_run) {
         Ok(report) => report,
         Err(e) => return Some(format!("prune failed: {e}")),
     };
-    let keyframes = match crate::keyframes::prune(app.project.path(), age, dry_run) {
+    let keyframes = match crate::cache_prune::prune_keyframes(app.project.path(), age, dry_run) {
         Ok(report) => report,
         Err(e) => return Some(format!("prune failed: {e}")),
     };
-    let thumbs = match crate::thumbnails::prune(app.project.path(), age, dry_run) {
+    let thumbs = match crate::cache_prune::prune_thumbnails(app.project.path(), age, dry_run) {
         Ok(report) => report,
         Err(e) => return Some(format!("prune failed: {e}")),
     };
-    let filmstrip = match crate::filmstrip::prune(app.project.path(), age, dry_run) {
+    let filmstrip = match crate::cache_prune::prune_filmstrips(app.project.path(), age, dry_run) {
         Ok(report) => report,
         Err(e) => return Some(format!("prune failed: {e}")),
     };

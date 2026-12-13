@@ -35,8 +35,8 @@ fn the_analyzer_cross_checks_times_and_indices() {
         std::fs::write(&meta_path, serde_json::to_vec(&meta).unwrap()).unwrap();
     };
     let request = |indices: Option<Vec<u64>>| AnalyzeRequest {
-        id: 2,
-        method: "analyze".to_string(),
+        _id: 2,
+        _method: "analyze".to_string(),
         input: InputRefOwned {
             kind: "frames".to_string(),
             sample: "0123456789abcdef".to_string(),
@@ -142,8 +142,8 @@ fn the_analyzer_computes_audio_levels_from_packed_pcm() {
     };
     std::fs::write(&meta_path, serde_json::to_vec(&meta).unwrap()).unwrap();
     let request = AnalyzeRequest {
-        id: 2,
-        method: "analyze".to_string(),
+        _id: 2,
+        _method: "analyze".to_string(),
         input: InputRefOwned {
             kind: "audio".to_string(),
             sample: "0123456789abcdef".to_string(),
@@ -246,8 +246,8 @@ fn the_analyzer_answers_an_external_task_with_an_echo_payload() {
     };
     std::fs::write(&meta_path, serde_json::to_vec(&meta).unwrap()).unwrap();
     let request = |window_samples| AnalyzeRequest {
-        id: 2,
-        method: "analyze".to_string(),
+        _id: 2,
+        _method: "analyze".to_string(),
         input: InputRefOwned {
             kind: "frames".to_string(),
             sample: "0123456789abcdef".to_string(),

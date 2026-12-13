@@ -7,34 +7,31 @@
 mod log;
 #[cfg(feature = "tui")]
 mod mpv;
+mod preview;
+mod proxy;
 #[cfg(feature = "tui")]
 mod rex;
-// The extend-mode preview helpers are TUI-only; without that feature they're
-// compiled but unused, so allow the dead code rather than gate each one.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
-mod preview;
-// The proxy cache renders what `edl://` can't (effects, transitions); the
-// preview uses it, so it shares preview's fate outside the TUI.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
-mod proxy;
-// Keyframe timestamps back the pool's J/K keys; `prune` is used headless.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
+// Keyframe timestamps back the pool's J/K keys; `cache prune` uses
+// `cache_prune`, so the module itself is TUI-only.
+#[cfg(feature = "tui")]
 mod keyframes;
 #[cfg(feature = "tui")]
 mod tui;
-// Timeline filmstrips back the video rows; `prune` is used headless.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
+// Timeline filmstrips back the video rows; `cache prune` uses `cache_prune`.
+#[cfg(feature = "tui")]
 mod filmstrip;
-// Asset thumbnails back the pool preview; `prune` is used headless.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
+// Asset thumbnails back the pool preview; `cache prune` uses `cache_prune`.
+#[cfg(feature = "tui")]
 mod thumbnails;
-// Waveform peaks back the timeline's audio row; `prune` is used headless.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
+// Waveform peaks back the timeline's audio row; `cache prune` uses
+// `cache_prune`.
+#[cfg(feature = "tui")]
 mod waveform;
 // The analysis sidecar host and the hidden analyzer child.
 mod analysis;
 
 // `say!`/`say_err!` are imported by path via `pub(crate) use`; order is irrelevant.
+mod cache_prune;
 mod cmd;
 mod history_view;
 mod jobs;
