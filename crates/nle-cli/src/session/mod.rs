@@ -12,6 +12,7 @@ pub mod playhead;
 
 mod edit;
 mod intent;
+#[cfg(feature = "tui")]
 mod jobs;
 #[cfg(unix)]
 pub(crate) mod lock;

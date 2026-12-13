@@ -208,29 +208,29 @@ pub(super) fn parse_control(line: &[u8]) -> Result<Control, RequestError> {
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HelloRequest {
-    #[allow(dead_code)]
-    id: u64,
-    #[allow(dead_code)]
-    method: String,
+    #[serde(rename = "id")]
+    _id: u64,
+    #[serde(rename = "method")]
+    _method: String,
     protocol: u32,
 }
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ShutdownRequest {
-    #[allow(dead_code)]
-    id: u64,
-    #[allow(dead_code)]
-    method: String,
+    #[serde(rename = "id")]
+    _id: u64,
+    #[serde(rename = "method")]
+    _method: String,
 }
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct AnalyzeRequest {
-    #[allow(dead_code)]
-    pub(super) id: u64,
-    #[allow(dead_code)]
-    pub(super) method: String,
+    #[serde(rename = "id")]
+    pub(super) _id: u64,
+    #[serde(rename = "method")]
+    pub(super) _method: String,
     pub(super) input: InputRefOwned,
     pub(super) request: RequestIn,
     pub(super) task: TaskIn,
