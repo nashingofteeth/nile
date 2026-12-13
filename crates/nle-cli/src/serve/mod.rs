@@ -184,17 +184,23 @@ pub(crate) struct ServeHandler {
     pub(crate) analyzers: AnalyzerAllowlist,
 }
 
+impl ServeHandler {
+    /// The handshake: live revision, undo depth and active sequence. Kept
+    /// apart so `handle`'s match stays under the complexity ratchet.
+    fn hello(&self) -> Reply {
+        Reply::Hello(Hello::new(
+            self.session.revision(),
+            self.session.depth() as u64,
+            self.session.project().active_id(),
+        ))
+    }
+}
+
 impl Handler for ServeHandler {
     fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
-        // A one-shot CLI edit beside the server is a foreign write. Adopt it
-        // first so CAS sees the new revision rather than overwriting it.
         self.adopt_foreign_change()?;
         match call {
-            Call::Hello => Ok(Reply::Hello(Hello::new(
-                self.session.revision(),
-                self.session.depth() as u64,
-                self.session.project().active_id(),
-            ))),
+            Call::Hello => Ok(self.hello()),
             Call::ProjectShow => Ok(Reply::Project(self.session.project().clone())),
             Call::TimelineEdl { track } => self.edl(*track),
             Call::ActionPreview {
