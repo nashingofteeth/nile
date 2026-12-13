@@ -15,6 +15,7 @@ use nle_core::{Action, GapLen, Project, Target};
 
 mod actions;
 mod annotation;
+mod docs_grammar;
 mod grammar;
 mod import;
 mod project;
