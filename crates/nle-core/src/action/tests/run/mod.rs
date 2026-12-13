@@ -11,5 +11,6 @@ mod extend;
 mod purge;
 mod speed;
 mod sync;
+mod targeting;
 mod tracks;
 mod transition;

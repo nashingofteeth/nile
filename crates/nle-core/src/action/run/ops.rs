@@ -9,7 +9,7 @@
 use crate::edit::{self, EditError};
 use crate::extend::Armed;
 use crate::project::Project;
-use crate::time::{grid_time, secs_f64};
+use crate::time::secs_f64;
 use crate::timeline::Segment;
 
 use super::super::{Edge, Target};
@@ -76,8 +76,10 @@ pub(super) fn segment_at(
     Ok(project.timeline.tracks[track].segments[index].clone())
 }
 
-/// The segment index a target addresses (`Target::At` resolves through
-/// the frame grid, like every other position).
+/// The segment index a target addresses. `Target::At` resolves from the
+/// *unsnapped* position: rounding `--at` first can move it across a cut
+/// (`1.99` snaps to the next clip at 30 fps), which addressed the wrong
+/// neighbour near a cut.
 fn segment_index_at(
     project: &Project,
     track: usize,
@@ -88,9 +90,7 @@ fn segment_index_at(
         .track(track)
         .ok_or(EditError::TrackNotFound(track))?;
     let index = match target {
-        Target::At(at) => t
-            .index_at(grid_time(project.fps.as_ref(), at))
-            .ok_or(EditError::NoSegment)?,
+        Target::At(at) => edit::raw_index_at(t, at, true)?.ok_or(EditError::NoSegment)?,
         Target::Clip(id) => t.clip_index(id).ok_or(EditError::ClipNotFound(id))?,
         Target::Segment(index) => {
             if index >= t.segments.len() {

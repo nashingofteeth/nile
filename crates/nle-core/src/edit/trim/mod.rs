@@ -16,6 +16,7 @@ mod blend;
 mod edge;
 mod gap;
 mod ripple;
+mod target;
 
 pub(super) use absorb::{trim_or_absorb_head, trim_or_absorb_tail};
 pub use blend::trim_at_on;

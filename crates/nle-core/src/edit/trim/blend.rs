@@ -4,19 +4,22 @@ use crate::project::Project;
 use crate::time::Seconds;
 use crate::timeline::{Clip, Segment, Transition, TransitionSource};
 
-use super::super::clip::{delete_segment_on, trim_consume_target_on};
+use super::super::clip::delete_segment_on;
 use super::super::transitions::{ensure_blend_fits, move_blend_edge};
-use super::super::util::{at_least_a_frame, snap, source_span, stamp, track_at};
+use super::super::util::{at_least_a_frame, secs_f64, snap, source_span, stamp, track_at};
 use super::super::{Batch, EditError, EditOp};
-use super::edge::{trim_in_on, trim_out_on};
-use super::gap::{is_gap_at_on, ripple_gap_in_on, ripple_gap_out_on};
-use super::ripple::{trim_in_ripple_on, trim_out_ripple_on};
+use super::edge::{nothing_at, trim_in_at_on, trim_out_at_on};
+use super::gap::{ripple_gap_in_on, ripple_gap_out_on};
+use super::ripple::{trim_in_ripple_at_on, trim_out_ripple_at_on};
+use super::target::{TrimRoute, route_at};
 
 /// The trim keys' routing (`i`/`I`/`o`/`O`): on a gap every case ripples
 /// (the gap just shortens and the followers slide left); on a clip,
-/// `i`/`o` leave the trimmed material as a gap and `I`/`O` ripple. At a
-/// segment's edge the trim would consume it whole, so delete it instead —
-/// `o`/`O` at a segment's start, `i`/`I` at its end.
+/// `i`/`o` leave the trimmed material as a gap and `I`/`O` ripple.
+///
+/// The target is resolved from the raw position first (`target::route_at`),
+/// then the edge inside it is snapped; a clip's opposite edge clamps to one
+/// frame instead of deleting the clip.
 pub fn trim_at_on(
     project: &Project,
     track: usize,
@@ -24,31 +27,48 @@ pub fn trim_at_on(
     out: bool,
     ripple: bool,
 ) -> Result<Batch, EditError> {
-    if let Some(si) = trim_consume_target_on(project, track, playhead, out) {
-        return delete_segment_on(project, track, si, ripple);
+    match route_at(project, track, playhead, out)? {
+        TrimRoute::Nothing => Err(nothing_at(project, playhead)),
+        TrimRoute::Consume(index) => delete_segment_on(project, track, index, ripple),
+        TrimRoute::Edge { index, edge } => dispatch_edge(project, track, index, edge, out, ripple),
     }
-    // Inside a blend the trim addresses the neighbour the transition is part
-    // of (`o`/`O` the preceding clip, `i`/`I` the following one), not the
-    // blend itself.
-    if let Some(batch) = trim_blend_on(project, track, playhead, out)? {
-        return Ok(batch);
-    }
-    if is_gap_at_on(project, track, playhead) {
-        if out {
-            ripple_gap_out_on(project, track, playhead)
-        } else {
-            ripple_gap_in_on(project, track, playhead)
+}
+
+/// Apply a resolved edge to whichever segment it landed on.
+pub(super) fn dispatch_edge(
+    project: &Project,
+    track: usize,
+    index: usize,
+    edge: Seconds,
+    out: bool,
+    ripple: bool,
+) -> Result<Batch, EditError> {
+    let segment = track_at(project, track)?.segments[index].clone();
+    let t = secs_f64(&edge);
+    match segment {
+        Segment::Clip(_) => {
+            if out {
+                if ripple {
+                    trim_out_ripple_at_on(project, track, index, edge)
+                } else {
+                    trim_out_at_on(project, track, index, edge)
+                }
+            } else if ripple {
+                trim_in_ripple_at_on(project, track, index, edge)
+            } else {
+                trim_in_at_on(project, track, index, edge)
+            }
         }
-    } else if out {
-        if ripple {
-            trim_out_ripple_on(project, track, playhead)
-        } else {
-            trim_out_on(project, track, playhead)
+        // A gap trim is inherently a ripple.
+        Segment::Gap(_) => {
+            if out {
+                ripple_gap_out_on(project, track, t)
+            } else {
+                ripple_gap_in_on(project, track, t)
+            }
         }
-    } else if ripple {
-        trim_in_ripple_on(project, track, playhead)
-    } else {
-        trim_in_on(project, track, playhead)
+        Segment::Transition(_) => trim_blend_on(project, track, t, out)?
+            .ok_or_else(|| EditError::NothingToTrim(stamp(project, &edge))),
     }
 }
 
@@ -80,7 +100,7 @@ pub(super) fn trim_blend_on(
     // effective edge is the blend's *other* end, so `o` at the end and `i` at
     // the start are no-ops (they used to collapse the neighbour into a gap).
     // The other two keys (`i` at the end, `o` at the start) are resolve
-    // targets: `trim_consume_target_on` runs first and deletes the blend.
+    // targets: `target::route_at` consumes the blend.
     if (out && t == end) || (!out && t == start) {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }

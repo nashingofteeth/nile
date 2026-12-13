@@ -24,6 +24,8 @@ mod transitions;
 mod trim;
 mod util;
 
+pub(crate) use util::raw_index_at;
+
 pub use crate::provenance::{Actor, Provenance};
 pub use clamp::{clamp_project, clamp_project_all, clamp_to_media, purge_stumps};
 pub use clip::{

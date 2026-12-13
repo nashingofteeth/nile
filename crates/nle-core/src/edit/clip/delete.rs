@@ -9,7 +9,7 @@ use crate::timeline::{Clip, Gap, Segment, Transition, TransitionSource};
 
 use super::super::transitions::{blend_ends_at, blend_starts_at};
 use super::super::util::{
-    merge_note, merge_pair, replace_with_many, snap, track_at, video_track_index,
+    merge_note, merge_pair, raw_index_at, replace_with_many, snap, track_at, video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
 
@@ -51,14 +51,11 @@ pub fn delete_clip_by_id(project: &Project, clip_id: u32) -> Result<Batch, EditE
 /// removed (shrinking the timeline); a transition is removed and hands the
 /// frames it had trimmed off its neighbours back to them.
 pub fn delete_under_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
-    let t = snap(project, playhead)?;
-    let (ti, si) = {
-        let ti = track;
-        let si = track_at(project, ti)?
-            .index_at(t)
-            .ok_or(EditError::NoSegment)?;
-        (ti, si)
-    };
+    // Resolve the target from the *unsnapped* position: `--at 1.99` beside a
+    // cut at 2.0 must delete the left clip, not the one the rounding lands on.
+    let ti = track;
+    let tr = track_at(project, ti)?;
+    let si = raw_index_at(tr, playhead, true)?.ok_or(EditError::NoSegment)?;
     let seg = track_at(project, ti)?.segments[si].clone();
     match seg {
         // Removing a transition gives its trimmed spans back to the
@@ -256,11 +253,9 @@ pub fn delete_ripple_on(
     track: usize,
     playhead: f64,
 ) -> Result<Batch, EditError> {
-    let t = snap(project, playhead)?;
     let ti = track;
-    let si = track_at(project, ti)?
-        .index_at(t)
-        .ok_or(EditError::NoSegment)?;
+    let tr = track_at(project, ti)?;
+    let si = raw_index_at(tr, playhead, true)?.ok_or(EditError::NoSegment)?;
     delete_segment_ripple(project, ti, si)
 }
 
