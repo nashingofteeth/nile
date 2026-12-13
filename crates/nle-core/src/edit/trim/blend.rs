@@ -5,7 +5,7 @@ use crate::time::Seconds;
 use crate::timeline::{Clip, Segment, Transition, TransitionSource};
 
 use super::super::clip::delete_segment_on;
-use super::super::transitions::{ensure_blend_fits, move_blend_edge};
+use super::super::transitions::{ensure_blend_fits, move_blend_edge, transition_only_span};
 use super::super::util::{at_least_a_frame, secs_f64, snap, source_span, stamp, track_at};
 use super::super::{Batch, EditError, EditOp};
 use super::edge::{nothing_at, trim_in_at_on, trim_out_at_on};
@@ -107,6 +107,11 @@ pub(super) fn trim_blend_on(
     // Strictly inside: at an edge the trim consumes the segment whole.
     if t <= start || t >= end {
         return Ok(None);
+    }
+    // A clip consumed whole by a fade has no clip segment beside the blend to
+    // move the edge against. Refuse clearly instead of blaming its black side.
+    if transition_only_span(tr, si) {
+        return Err(EditError::TransitionOnlySpan);
     }
     // Only a side that is a clip needs its neighbour; a fade's black side has
     // no clip to move. `prev`/`next` are the visible neighbours, which may be

@@ -112,6 +112,12 @@ pub enum EditError {
     /// A fade's black side has no clip to trim through.
     #[error("a fade's black side has no clip to trim through")]
     NoClipSide,
+    /// A full-clip fade replaced its whole clip, so no clip segment is left
+    /// to give a trim or retime a handle back to.
+    #[error(
+        "this fade is the clip's whole span — there is no clip left to trim or retime; undo the fade or lift the span"
+    )]
+    TransitionOnlySpan,
     /// A trim would leave a blend without one of its handles.
     #[error("transition #{id} can't absorb the trim — {detail}")]
     BlendNoHandle {

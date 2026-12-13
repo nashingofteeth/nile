@@ -4,9 +4,10 @@
 //! `trim::target`.
 
 use crate::project::Project;
-use crate::time::{Seconds, checked_add};
+use crate::time::{Seconds, checked_add, checked_div, checked_sub};
 use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment, Transition, TransitionSource};
 
+use super::super::transitions::transition_only_span;
 use super::super::util::{
     merge_note, merge_pair, raw_index_at, replace_with_many, track_at, video_track_index,
 };
@@ -290,7 +291,16 @@ pub(super) fn delete_transition_on(
     si: usize,
     t: Transition,
 ) -> Result<Batch, EditError> {
-    let segs = &track_at(project, ti)?.segments;
+    let tr = track_at(project, ti)?;
+    let segs = &tr.segments;
+    // A transition-only span is a fade that consumed its whole clip; there is
+    // no neighbour to hand a handle back to, so `dd` restores the clip side
+    // instead of discarding the only copy of the material.
+    if transition_only_span(tr, si)
+        && let Some(batch) = restore_consumed_clip(project, ti, si, &t)?
+    {
+        return Ok(batch);
+    }
     let mut ops: Vec<EditOp> = Vec::new();
     let mut restored: Vec<&str> = Vec::new();
 
@@ -433,6 +443,51 @@ pub(super) fn delete_transition_on(
         }),
     }
     Ok(Batch { ops, desc })
+}
+
+/// Restore the clip side of a transition-only span as a clip: the whole
+/// source span, effects and rate (source span / `dur`) come back with a fresh
+/// id, and the timeline length is unchanged. One `Replace` op, so undo puts
+/// the transition back exactly.
+fn restore_consumed_clip(
+    project: &Project,
+    ti: usize,
+    si: usize,
+    t: &Transition,
+) -> Result<Option<Batch>, EditError> {
+    let side = match (&t.a, &t.b) {
+        (side @ TransitionSource::Clip { .. }, TransitionSource::Black)
+        | (TransitionSource::Black, side @ TransitionSource::Clip { .. }) => side,
+        _ => return Ok(None),
+    };
+    let TransitionSource::Clip {
+        asset,
+        src_in,
+        src_out,
+        effects,
+    } = side
+    else {
+        return Ok(None);
+    };
+    let span = checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let speed = checked_div(&span, &t.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let clip = Clip {
+        id: project.next_clip_id()?,
+        asset: *asset,
+        asset_in: *src_in,
+        asset_out: *src_out,
+        speed,
+        effects: effects.clone(),
+    };
+    Ok(Some(Batch {
+        ops: vec![EditOp::Replace {
+            track: ti,
+            index: si,
+            before: Segment::Transition(t.clone()),
+            after: Segment::Clip(clip),
+        }],
+        desc: "delete transition (restored the clip it consumed)".to_string(),
+    }))
 }
 
 pub(super) fn delete_segment_ripple(

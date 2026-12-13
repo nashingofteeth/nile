@@ -242,6 +242,29 @@ fn blend_index_at(tr: &Track, t: Seconds) -> Option<usize> {
     }
 }
 
+/// A fade may consume a clip whole (`add_transition`): the transition then
+/// owns the entire clip and **no clip segment remains** on its clip side's
+/// outer edge. There is no clip left to hand a trim/retime handle back to, so
+/// callers refuse with [`EditError::TransitionOnlySpan`] (or, for `dd`,
+/// restore the side as a clip).
+pub(super) fn transition_only_span(tr: &Track, si: usize) -> bool {
+    let Some(Segment::Transition(t)) = tr.segments.get(si) else {
+        return false;
+    };
+    // A normal blend keeps its clip adjacent on the clip side; a consumed
+    // clip leaves a gap, another transition or the track edge there.
+    match (&t.a, &t.b) {
+        (TransitionSource::Clip { .. }, TransitionSource::Black) => !matches!(
+            si.checked_sub(1).and_then(|i| tr.segments.get(i)),
+            Some(Segment::Clip(_))
+        ),
+        (TransitionSource::Black, TransitionSource::Clip { .. }) => {
+            !matches!(tr.segments.get(si + 1), Some(Segment::Clip(_)))
+        }
+        _ => false,
+    }
+}
+
 /// The transition containing `at` on `track`: its segment index, a clone,
 /// and its start. `None` when the position is not inside a blend.
 pub fn transition_at(
@@ -307,6 +330,12 @@ pub fn retime_transition_on(
     }
     if new_dur == trans.dur {
         return Ok(None);
+    }
+    // The clip was consumed whole: there is no clip segment to scale the
+    // sides against, so the misleading `NoClipSide` is replaced by a rule the
+    // user can act on (undo the fade, or lift the span).
+    if transition_only_span(tr, si) {
+        return Err(EditError::TransitionOnlySpan);
     }
     let factor = new_dur / trans.dur;
 
