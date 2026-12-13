@@ -17,7 +17,7 @@ New semantics: a full-clip fade is a transition-only span, a retime consumes
 handles and may shrink a blend to one frame, and range `--lift` leaves a
 same-length gap while Extract stays the default. The base-track master and
 end-aligned transitions remain deliberate. The integration gate reported 3549
-passed (2886 default + 663 headless), with the release build, install and demo.
+passed (2888 default + 664 headless), with the release build, install and demo.
 
 ## Intent CAS naming (2026-12-12)
 

@@ -131,9 +131,9 @@ state.
 `complexity-budget.sh` ratchet (39 entries, down from 43), with no behaviour
 change. The single integration gate on the merged tree:
 
-- `tests (default)`: **2886 passed**, 0 failed, 0 ignored
-- `tests (headless)`: **663 passed**, 0 failed, 0 ignored
-- **total: 3549 passed**, plus the release build, install and demo checks
+- `tests (default)`: **2888 passed**, 0 failed, 0 ignored
+- `tests (headless)`: **664 passed**, 0 failed, 0 ignored
+- **total: 3552 passed**, plus the release build, install and demo checks
 - `cargo fmt`, `complexity-budget`, line budget, docs paths and ticket check green
 
 Residual product decisions are recorded above: the structural `track_shift`
