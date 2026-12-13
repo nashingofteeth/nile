@@ -72,6 +72,13 @@ the export's `xfade` chain.
   head; blends wholly inside the range disappear with it. If no clip handle is
   restored beside a gap, the removed span joins that gap, and the two seam gaps
   fold, so the `two adjacent gaps` invariant still holds.
+- **A range Lift leaves a gap, not a ripple.** `DeleteRange` carries `ripple`
+  (default `true`, so old requests keep Extract); `--lift` (visual `D`) sets it
+  false. A lift replaces the range's exact span with one gap, folds boundary
+  gaps, and does not shift the other tracks. A blend inside the range is
+  dropped with the span it owned and its outside neighbour keeps the handle it
+  already had: no outside segment is rewritten, so every whole-segment lift is
+  coherent and needs no refusal. Extract still restores boundary handles.
 - **A blend is opaque in the edit model and video-only.** The export can still
   reveal lower picture through a black side: on an upper track with picture
   below the span, the surviving side fades its alpha (and audio) and the
@@ -94,6 +101,25 @@ the export's `xfade` chain.
   first/last segment is a transition (`RangeTransition`), or a transition
   pasted alone on either paste path (`PasteOrphanTransition`), is refused: a
   transition is an edit at a cut, not standalone material.
+- **A full-clip fade is a transition-only span.** When a fade covers a
+  clip's whole visible span and the other side is black, `add_transition`
+  replaces the clip segment with the transition: the side carries the whole
+  source span and its effects, the timeline length is unchanged, and there is
+  no clip segment left. Clip-id addressing for that span is gone (effects
+  edits by id refuse; a clip-relative annotation drops with a warning, and
+  undo restores both). A clip↔clip seam still refuses a full overlap, as does
+  a clip already fading at its far edge (two adjacent transition-only spans
+  would have no clip between them); `at_least_a_frame` is skipped only for the
+  black-sided case.
+- **A retime may shrink an adjacent blend to one frame.** If keeping the
+  blend's `dur` would leave the retimed clip under a frame, `set_speed_on`
+  shrinks every blend it touches to one frame, scales both sides to the new
+  `dur` (each side keeps its own rate), and lets the outside neighbours
+  reclaim the freed source at their visible edges. The retimed clip takes the
+  rest, so it keeps 29 frames of a 1 s clip at 200% with a 1 s blend. Refuse
+  (`SpeedBlend`, naming the blend) only when even a one-frame blend plus a
+  one-frame clip cannot fit; one undo entry covers the clip, the blends and
+  both neighbours.
 - **A blend trim needs only a clip on the moved side.** A black side is
   skipped, so trimming through a head/tail fade or a fade to a gap works; a
   clip side with a missing/stale neighbour still refuses (`NoClipSide`).
