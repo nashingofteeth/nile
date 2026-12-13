@@ -1,278 +1,76 @@
 use super::*;
+use std::ffi::OsString;
 
-/// Every catalog action is reachable from the CLI — through the same
-/// [`to_action`] mapping `main` dispatches with. A new `Action`
-/// variant without a CLI spelling fails this.
+use nle_core::{Edge, GapLen, TransitionKind, TransitionLen};
+
+/// Run one CLI action argv through the same path `main` uses: clap for the
+/// surface, then `catalog_action` for the semantics. A new `Action` variant
+/// without a CLI spelling (and a shared-grammar parse) fails the coverage
+/// test below.
+fn try_act(args: &[&str]) -> Result<Action, String> {
+    let mut argv = vec![OsString::from("nile")];
+    argv.extend(args.iter().map(OsString::from));
+    let cli =
+        Cli::try_parse_from(argv.clone()).unwrap_or_else(|e| panic!("clap refused {args:?}: {e}"));
+    catalog_action(&cli, &argv)
+}
+
+fn act(args: &[&str]) -> Action {
+    try_act(args).unwrap_or_else(|e| panic!("{args:?}: {e}"))
+}
+
+/// Every catalog action is reachable from the CLI through the shared `:cmd`
+/// grammar (or the two typed adapters). A new `Action` variant without a CLI
+/// spelling fails this.
 #[test]
 fn every_action_is_reachable_from_the_cli() {
-    let cmds = [
-        Cmd::TrimIn {
-            at: "1".into(),
-            track: 1,
-            ripple: false,
-        },
-        Cmd::TrimOut {
-            at: "1".into(),
-            track: 1,
-            ripple: false,
-        },
-        Cmd::Split {
-            at: "1".into(),
-            track: 1,
-        },
-        Cmd::Gap {
-            at: "1".into(),
-            frames: Some(3),
-            dur: None,
-            track: 1,
-        },
-        Cmd::Delete {
-            at: Some("1".into()),
-            clip: None,
-            seg: None,
-            from_seg: None,
-            to_seg: None,
-            track: 1,
-            ripple: false,
-        },
-        Cmd::Delete {
-            at: None,
-            clip: None,
-            seg: None,
-            from_seg: Some(1),
-            to_seg: Some(2),
-            track: 1,
-            ripple: false,
-        },
-        Cmd::Yank {
-            at: Some("1".into()),
-            clip: None,
-            seg: None,
-            from_seg: None,
-            to_seg: None,
-            track: 1,
-        },
-        Cmd::Yank {
-            at: None,
-            clip: None,
-            seg: None,
-            from_seg: Some(1),
-            to_seg: Some(2),
-            track: 1,
-        },
-        Cmd::Paste {
-            at: "1".into(),
-            track: 1,
-            ripple: false,
-            range: false,
-        },
-        Cmd::Paste {
-            at: "1".into(),
-            track: 1,
-            ripple: false,
-            range: true,
-        },
-        Cmd::Speed {
-            id: 1,
-            rate: "2".into(),
-            track: 1,
-        },
-        Cmd::Extend {
-            clip: Some(1),
-            seg: None,
-            at: None,
-            edge: "in".into(),
-            to: "2".into(),
-            track: 1,
-            ripple: false,
-        },
-        Cmd::PurgeStumps { track: None },
-        Cmd::Track {
-            action: TrackCmd::Add {
-                kind: TrackKindArg::Video,
-            },
-        },
-        Cmd::Track {
-            action: TrackCmd::Mute { index: None },
-        },
-        Cmd::Track {
-            action: TrackCmd::Rm { index: 1 },
-        },
-        Cmd::Media {
-            action: MediaCmd::Rm { id: 1 },
-        },
-        Cmd::Undo {},
-        Cmd::Redo {},
-        Cmd::Transition {
-            kind: None,
-            at: "1".into(),
-            frames: Some(3),
-            dur: None,
-            percent: None,
-            track: 1,
-        },
-        Cmd::Effect {
-            kind: "crop".into(),
-            clip: 1,
-            track: 1,
-            index: None,
-            w: None,
-            h: None,
-            x: None,
-            y: None,
-            brightness: None,
-            contrast: None,
-            saturation: None,
-            at: None,
-            ease: None,
-            path: None,
-        },
-        Cmd::Effect {
-            kind: "crop".into(),
-            clip: 1,
-            track: 1,
-            index: None,
-            w: Some(90.0),
-            h: None,
-            x: Some(10.0),
-            y: None,
-            brightness: None,
-            contrast: None,
-            saturation: None,
-            at: Some("1".into()),
-            ease: None,
-            path: None,
-        },
-        Cmd::Effect {
-            kind: "rm".into(),
-            clip: 1,
-            track: 1,
-            index: Some(0),
-            w: None,
-            h: None,
-            x: None,
-            y: None,
-            brightness: None,
-            contrast: None,
-            saturation: None,
-            at: None,
-            ease: None,
-            path: None,
-        },
-        Cmd::Effect {
-            kind: "clear".into(),
-            clip: 1,
-            track: 1,
-            index: None,
-            w: None,
-            h: None,
-            x: None,
-            y: None,
-            brightness: None,
-            contrast: None,
-            saturation: None,
-            at: None,
-            ease: None,
-            path: None,
-        },
-        Cmd::Annotation {
-            action: AnnotationCmd::Add {
-                text: Some("hi".into()),
-                asset: Some(1),
-                group: None,
-                time: Some("0".into()),
-                timeline: false,
-                at: None,
-                to: None,
-                track: 1,
-                marker: None,
-                expect: None,
-                tolerance_frames: None,
-                max_move: None,
-                no_hold_size: false,
-                margin: None,
-                min_coverage: None,
-                transcript: None,
-                product: None,
-                label: None,
-                subject_id: None,
-                min_confidence: None,
-                black: false,
-                min_frames: None,
-            },
-        },
-        Cmd::Annotation {
-            action: AnnotationCmd::Add {
-                text: Some("pin".into()),
-                asset: None,
-                group: None,
-                time: None,
-                timeline: true,
-                at: Some("1".into()),
-                to: None,
-                track: 1,
-                marker: None,
-                expect: None,
-                tolerance_frames: None,
-                max_move: None,
-                no_hold_size: false,
-                margin: None,
-                min_coverage: None,
-                transcript: None,
-                product: None,
-                label: None,
-                subject_id: None,
-                min_confidence: None,
-                black: false,
-                min_frames: None,
-            },
-        },
-        Cmd::Annotation {
-            action: AnnotationCmd::Add {
-                text: None,
-                asset: None,
-                group: None,
-                time: None,
-                timeline: true,
-                at: Some("1".into()),
-                to: None,
-                track: 1,
-                marker: Some("Intro".into()),
-                expect: None,
-                tolerance_frames: None,
-                max_move: None,
-                no_hold_size: false,
-                margin: None,
-                min_coverage: None,
-                transcript: None,
-                product: None,
-                label: None,
-                subject_id: None,
-                min_confidence: None,
-                black: false,
-                min_frames: None,
-            },
-        },
-        Cmd::Annotation {
-            action: AnnotationCmd::Retitle {
-                id: 1,
-                text: "Intro".into(),
-            },
-        },
-        Cmd::Annotation {
-            action: AnnotationCmd::Rm { id: 1 },
-        },
-        Cmd::Annotation {
-            action: AnnotationCmd::Resolve { id: 1 },
-        },
+    let argvs: &[&[&str]] = &[
+        &["trim-in", "--at", "1"],
+        &["trim-out", "--at", "1"],
+        &["split", "--at", "1"],
+        &["gap", "--at", "1", "--frames", "3"],
+        &["delete", "--at", "1"],
+        &["delete", "--from-seg", "1", "--to-seg", "2"],
+        &["yank", "--at", "1"],
+        &["yank", "--from-seg", "1", "--to-seg", "2"],
+        &["paste", "--at", "1"],
+        &["paste", "--at", "1", "--range"],
+        &["speed", "1", "2"],
+        &["extend", "--clip", "1", "--edge", "in", "--to", "2"],
+        &["purge-stumps"],
+        &["track", "add", "video"],
+        &["track", "mute"],
+        &["track", "rm", "1"],
+        &["media", "rm", "1"],
+        &["undo"],
+        &["redo"],
+        &["transition", "--at", "1", "--frames", "3"],
+        &["effect", "crop", "--clip", "1"],
+        &[
+            "effect", "crop", "--clip", "1", "--x", "10", "--w", "90", "--at", "1",
+        ],
+        &["effect", "rm", "--clip", "1", "--index", "0"],
+        &["effect", "clear", "--clip", "1"],
+        &["annotation", "add", "hi", "--asset", "1", "--time", "0"],
+        &["annotation", "add", "pin", "--timeline", "--at", "1"],
+        &[
+            "annotation",
+            "add",
+            "--timeline",
+            "--at",
+            "1",
+            "--marker",
+            "Intro",
+        ],
+        &["annotation", "retitle", "1", "Intro"],
+        &["annotation", "rm", "1"],
+        &["annotation", "resolve", "1"],
     ];
     let mut seen = vec![false; nle_core::action::SLOTS];
-    for cmd in &cmds {
-        let a = to_action(cmd)
-            .unwrap_or_else(|| panic!("{cmd:?} is an edit command"))
-            .unwrap_or_else(|e| panic!("{cmd:?}: {e}"));
+    for args in argvs {
+        let a = act(args);
         let s = a.slot();
-        assert!(!seen[s], "{cmd:?} duplicates slot {s}");
+        assert!(!seen[s], "{args:?} duplicates slot {s}");
         seen[s] = true;
     }
     assert!(seen.iter().all(|&s| s), "CLI-unreachable actions: {seen:?}");
@@ -280,17 +78,8 @@ fn every_action_is_reachable_from_the_cli() {
 
 #[test]
 fn cli_flags_map_to_the_expected_action() {
-    let cmd = Cmd::Delete {
-        at: Some("1.5".into()),
-        clip: None,
-        seg: None,
-        from_seg: None,
-        to_seg: None,
-        track: 2,
-        ripple: true,
-    };
     assert_eq!(
-        to_action(&cmd).unwrap().unwrap(),
+        act(&["delete", "--at", "1.5", "--track", "2", "--ripple"]),
         Action::Delete {
             track: 1,
             target: Target::At(1.5),
@@ -298,48 +87,25 @@ fn cli_flags_map_to_the_expected_action() {
         }
     );
     // --dur resolves against the project's frame rate at run time.
-    let cmd = Cmd::Gap {
-        at: "0".into(),
-        frames: None,
-        dur: Some("2".into()),
-        track: 1,
-    };
     assert_eq!(
-        to_action(&cmd).unwrap().unwrap(),
+        act(&["gap", "--at", "0", "--dur", "2"]),
         Action::InsertGap {
             track: 0,
             at: 0.0,
             len: GapLen::Seconds(2.0),
         }
     );
-    let cmd = Cmd::Annotation {
-        action: AnnotationCmd::Add {
-            text: Some("range".into()),
-            asset: None,
-            group: None,
-            time: None,
-            timeline: true,
-            at: Some("1".into()),
-            to: Some("2".into()),
-            track: 1,
-            marker: None,
-            expect: None,
-            tolerance_frames: None,
-            max_move: None,
-            no_hold_size: false,
-            margin: None,
-            min_coverage: None,
-            transcript: None,
-            product: None,
-            label: None,
-            subject_id: None,
-            min_confidence: None,
-            black: false,
-            min_frames: None,
-        },
-    };
     assert_eq!(
-        to_action(&cmd).unwrap().unwrap(),
+        act(&[
+            "annotation",
+            "add",
+            "range",
+            "--timeline",
+            "--at",
+            "1",
+            "--to",
+            "2"
+        ]),
         Action::AnnotationAddAt {
             track: 0,
             at: 1.0,
@@ -350,112 +116,54 @@ fn cli_flags_map_to_the_expected_action() {
         }
     );
     // Conflicting addressing is refused, not silently picked.
-    let cmd = Cmd::Yank {
-        at: Some("1".into()),
-        clip: Some(3),
-        seg: None,
-        from_seg: None,
-        to_seg: None,
-        track: 1,
-    };
-    assert!(to_action(&cmd).unwrap().is_err());
-
-    let cmd = Cmd::Delete {
-        at: None,
-        clip: None,
-        seg: None,
-        from_seg: Some(1),
-        to_seg: Some(2),
-        track: 2,
-        ripple: false,
-    };
+    assert!(try_act(&["yank", "--at", "1", "--clip", "3"]).is_err());
     assert_eq!(
-        to_action(&cmd).unwrap().unwrap(),
+        act(&["delete", "--from-seg", "1", "--to-seg", "2", "--track", "2"]),
         Action::DeleteRange {
             track: 1,
             start: 1,
             end: 2,
         }
     );
-    let cmd = Cmd::Paste {
-        at: "1.5".into(),
-        track: 2,
-        ripple: false,
-        range: true,
-    };
     assert_eq!(
-        to_action(&cmd).unwrap().unwrap(),
+        act(&["paste", "--at", "1.5", "--track", "2", "--range"]),
         Action::PasteRange { track: 1, at: 1.5 }
     );
     // Range forms reject mixed addressing and redundant ripple.
-    let cmd = Cmd::Delete {
-        at: Some("1".into()),
-        clip: None,
-        seg: None,
-        from_seg: Some(0),
-        to_seg: Some(1),
-        track: 1,
-        ripple: false,
-    };
-    assert!(to_action(&cmd).unwrap().is_err());
-    let cmd = Cmd::Paste {
-        at: "1".into(),
-        track: 1,
-        ripple: true,
-        range: true,
-    };
-    assert!(to_action(&cmd).unwrap().is_err());
+    assert!(try_act(&["delete", "--at", "1", "--from-seg", "0", "--to-seg", "1"]).is_err());
+    assert!(try_act(&["paste", "--at", "1", "--ripple", "--range"]).is_err());
 }
 
-/// A CLI edit records history — `nile undo` undoes it, and the
-/// playhead attribution comes back with the entry.
 /// Gap lengths are validated with our own message (a negative or zero
 /// length used to fall through to "shorter than one frame").
 #[test]
 fn gap_lengths_are_validated_with_a_clear_message() {
-    let gap = |frames: Option<i64>, dur: Option<&str>| {
-        to_action(&Cmd::Gap {
-            at: "1".into(),
-            frames,
-            dur: dur.map(String::from),
-            track: 1,
-        })
-        .unwrap()
-    };
+    let gap = |args: &[&str]| try_act(args);
     assert!(
-        gap(Some(0), None)
+        gap(&["gap", "--at", "1", "--frames", "0"])
             .unwrap_err()
             .contains("at least one frame")
     );
     assert!(
-        gap(Some(-5), None)
+        gap(&["gap", "--at", "1", "--frames", "-5"])
             .unwrap_err()
             .contains("at least one frame")
     );
     assert!(
-        gap(None, Some("-2"))
+        gap(&["gap", "--at", "1", "--dur", "-2"])
             .unwrap_err()
             .contains("positive length")
     );
-    assert!(gap(Some(3), None).is_ok());
+    assert!(gap(&["gap", "--at", "1", "--frames", "3"]).is_ok());
 }
 
 /// A negative `--to` is real (an edge reaching back past time 0) and
-/// must survive clap into the action; other negatives get our own
+/// must survive clap and the shared parser; other negatives get our own
 /// error, not clap's "unexpected argument '-1'".
 #[test]
 fn negative_times_reach_the_action() {
-    let cmd = Cmd::Extend {
-        clip: None,
-        seg: Some(1),
-        at: None,
-        edge: "in".into(),
-        to: "-2".into(),
-        track: 1,
-        ripple: false,
-    };
     assert_eq!(
-        to_action(&cmd).unwrap().unwrap(),
+        act(&["extend", "--seg", "1", "--edge", "in", "--to", "-2"]),
         Action::Extend {
             track: 0,
             target: Target::Segment(1),
@@ -464,4 +172,59 @@ fn negative_times_reach_the_action() {
             ripple: false,
         }
     );
+}
+
+/// The global `--project` may sit before or after the verb; the shared grammar
+/// must never see it (it has no project flag of its own).
+#[test]
+fn the_global_project_flag_is_stripped_before_the_shared_grammar() {
+    let argv = |args: &[&str]| -> Vec<OsString> {
+        let mut full = vec![OsString::from("nile")];
+        full.extend(args.iter().map(OsString::from));
+        full
+    };
+    let split = Action::Split { track: 0, at: 1.0 };
+    assert_eq!(
+        shared_action(&argv(&["--project", "p.json", "split", "--at", "1"])).unwrap(),
+        split
+    );
+    assert_eq!(
+        shared_action(&argv(&["split", "--at", "1", "-p", "p.json"])).unwrap(),
+        split
+    );
+}
+
+/// `--` ends flag parsing; the rest is positional (the shell's own
+/// sentinel), including a token that looks like the global project flag.
+#[test]
+fn a_double_dash_switches_the_shared_grammar_to_positionals() {
+    assert_eq!(
+        act(&["annotation", "retitle", "1", "--", "Intro"]),
+        Action::AnnotationRetitle {
+            id: 1,
+            text: "Intro".into(),
+        }
+    );
+    // `-pfoo` after `--` is note text, not `--project` (F04.1).
+    assert_eq!(
+        act(&["annotation", "retitle", "1", "--", "-pfoo"]),
+        Action::AnnotationRetitle {
+            id: 1,
+            text: "-pfoo".into(),
+        }
+    );
+}
+
+#[test]
+fn transition_lengths_accept_cli_numbers() {
+    assert_eq!(
+        act(&["transition", "--at", "1", "--percent", "1e3"]),
+        Action::Transition {
+            track: 0,
+            at: 1.0,
+            kind: TransitionKind::Dissolve,
+            len: TransitionLen::Percent(1000.0),
+        }
+    );
+    assert!(try_act(&["transition", "--at", "1", "--frames", "-1"]).is_ok());
 }

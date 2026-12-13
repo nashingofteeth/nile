@@ -175,18 +175,3 @@ pub(crate) enum ExpectCheck {
     /// No visible run is shorter than --min-frames
     NoSliver,
 }
-
-impl ExpectCheck {
-    /// The model spelling (`crop_stable`), not the clap spelling.
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            ExpectCheck::Cam => "cam",
-            ExpectCheck::CropStable => "crop_stable",
-            ExpectCheck::WorkInFrame => "work_in_frame",
-            ExpectCheck::SubjectInFrame => "subject_in_frame",
-            ExpectCheck::WordsComplete => "words_complete",
-            ExpectCheck::Absent => "absent",
-            ExpectCheck::NoSliver => "no_sliver",
-        }
-    }
-}

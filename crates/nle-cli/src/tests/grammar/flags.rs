@@ -266,20 +266,14 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
                     argv.push(spelled.clone());
                 }
                 let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-                let mut full = vec!["nile"];
-                full.extend_from_slice(&refs);
-                let action = match Cli::try_parse_from(&full) {
-                    Ok(cli) => match to_action(&cli.command) {
-                        Some(Ok(action)) => action,
-                        Some(Err(e)) => {
+                let mut full: Vec<std::ffi::OsString> = vec![std::ffi::OsString::from("nile")];
+                full.extend(refs.iter().map(std::ffi::OsString::from));
+                let action = match Cli::try_parse_from(full.clone()) {
+                    Ok(cli) => match catalog_action(&cli, &full) {
+                        Ok(action) => action,
+                        Err(e) => {
                             failures
                                 .push(format!("{spelled} ({sub_path}): clap action refuses {e}"));
-                            continue;
-                        }
-                        None => {
-                            failures.push(format!(
-                                "{spelled} ({sub_path}): clap parses it as a non-action"
-                            ));
                             continue;
                         }
                     },
@@ -403,4 +397,132 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
             "SHORT_FLAGS has -{short} -> --{long}, but no clap verb declares -{short}"
         );
     }
+}
+
+/// The reverse of the footprint test: a flag the shared parser reads must be a
+/// flag some clap action verb declares. The parser is procedural, so this
+/// scans its sources for the flag literals passed to the readers; a
+/// parser-only flag fails here.
+#[test]
+fn the_shared_parser_reads_only_flags_clap_declares() {
+    use clap::CommandFactory as _;
+    use std::collections::BTreeSet;
+
+    const PARSER: &[(&str, &str)] = &[
+        (
+            "parse/mod.rs",
+            include_str!("../../../../nle-core/src/action/parse/mod.rs"),
+        ),
+        (
+            "parse/values.rs",
+            include_str!("../../../../nle-core/src/action/parse/values.rs"),
+        ),
+        (
+            "parse/trim.rs",
+            include_str!("../../../../nle-core/src/action/parse/trim.rs"),
+        ),
+        (
+            "parse/gap.rs",
+            include_str!("../../../../nle-core/src/action/parse/gap.rs"),
+        ),
+        (
+            "parse/transition.rs",
+            include_str!("../../../../nle-core/src/action/parse/transition.rs"),
+        ),
+        (
+            "parse/effect.rs",
+            include_str!("../../../../nle-core/src/action/parse/effect.rs"),
+        ),
+        (
+            "parse/sequence.rs",
+            include_str!("../../../../nle-core/src/action/parse/sequence.rs"),
+        ),
+        (
+            "parse/media.rs",
+            include_str!("../../../../nle-core/src/action/parse/media.rs"),
+        ),
+        (
+            "parse/annotation.rs",
+            include_str!("../../../../nle-core/src/action/parse/annotation.rs"),
+        ),
+    ];
+    const READERS: &[&str] = &[
+        "take(",
+        "take_opt(",
+        "take_all(",
+        "take_bool(",
+        "has(",
+        "opt_u32(",
+        "opt_usize(",
+        "opt_i64(",
+        "opt_f64(",
+        "opt_time(",
+    ];
+
+    fn parser_flags() -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for (file, src) in PARSER {
+            for reader in READERS {
+                let mut from = 0;
+                while let Some(at) = src[from..].find(reader) {
+                    let start = from + at + reader.len();
+                    from = start;
+                    // Only a literal argument counts: `f.take(name)` and
+                    // `std::mem::take(&mut x)` have no quote before the
+                    // argument list closes.
+                    let arg = &src[start..];
+                    let end = arg.find([')', '\n']).unwrap_or(arg.len());
+                    let window = &arg[..end];
+                    let Some(open) = window.find('"') else {
+                        continue;
+                    };
+                    let after = &window[open + 1..];
+                    let Some(close) = after.find('"') else {
+                        continue;
+                    };
+                    let name = &after[..close];
+                    assert!(
+                        !name.is_empty()
+                            && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'),
+                        "{file}: {reader} read a non-flag literal {name:?}"
+                    );
+                    out.insert(name.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    fn clap_flags() -> BTreeSet<String> {
+        fn walk(cmd: &clap::Command, out: &mut BTreeSet<String>) {
+            for arg in cmd.get_arguments() {
+                if let Some(long) = arg.get_long()
+                    && !matches!(long, "help" | "version")
+                {
+                    out.insert(long.to_string());
+                }
+            }
+            for sub in cmd.get_subcommands() {
+                walk(sub, out);
+            }
+        }
+        let mut out = BTreeSet::new();
+        walk(&Cli::command(), &mut out);
+        out
+    }
+
+    // `:speed --rate` is the TUI spelling of clap's positional `speed RATE`.
+    const PARSER_ONLY: &[&str] = &["rate"];
+    let declared = clap_flags();
+    let parser = parser_flags();
+    let missing: Vec<&String> = parser
+        .iter()
+        .filter(|f| !declared.contains(*f) && !PARSER_ONLY.contains(&f.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "the shared parser reads flags no clap verb declares: {missing:?}"
+    );
+    // `BOOL_FLAGS` also covers TUI/process-only flags (`dump` on `edit`), so
+    // its clap membership is checked by the forward test in the default build.
 }

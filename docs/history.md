@@ -352,7 +352,7 @@ below.)
 - **One grammar:** `Action::parse` is the `:cmd` syntax and mirrors the CLI
   flags (`:delete --at 3 --ripple` ≡ `nile delete --at 3 --ripple`), with
   `--at`/`--track`/`--clip` defaulting to the playhead / active track /
-  clip-under in the TUI. `to_action` is the single CLI `Cmd`→`Action`
+  clip-under in the TUI. `to_action` was the single CLI `Cmd`→`Action`
   mapping. Coverage tests walk `Action::slot`/`SLOTS` and fail if either
   spelling misses a variant — parity is enforced, not promised.
 - **Shared session state:** the undo sidecar persists **both** stacks

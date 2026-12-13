@@ -1,7 +1,7 @@
 //! CLI unit tests, split by the command family under test.
 //!
 //! Shared fixtures and the argv helpers live here; each child reaches them,
-//! the crate-root re-exports and `to_action` through `use super::*`.
+//! the crate-root re-exports and `catalog_action` through `use super::*`.
 
 use super::*;
 
@@ -10,7 +10,6 @@ use crate::cmd::import::match_asset;
 use crate::cmd::project::show_report;
 use std::path::Path;
 
-use nle_core::Edge;
 use nle_core::timeline::{Clip, Gap, Segment, TrackKind};
 use nle_core::{Action, GapLen, Project, Target};
 
@@ -33,12 +32,11 @@ fn clap_action(argv: &[&str]) -> Action {
         .name("clap-action".into())
         .stack_size(8 * 1024 * 1024)
         .spawn(move || {
-            let mut full = vec!["nile".to_string()];
-            full.extend(argv.iter().cloned());
-            let cli = Cli::try_parse_from(full).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
-            to_action(&cli.command)
-                .unwrap_or_else(|| panic!("{argv:?} is not an edit command"))
-                .unwrap_or_else(|e| panic!("{argv:?}: {e}"))
+            let mut full: Vec<std::ffi::OsString> = vec![std::ffi::OsString::from("nile")];
+            full.extend(argv.iter().map(std::ffi::OsString::from));
+            let cli =
+                Cli::try_parse_from(full.clone()).unwrap_or_else(|e| panic!("clap {argv:?}: {e}"));
+            catalog_action(&cli, &full).unwrap_or_else(|e| panic!("{argv:?}: {e}"))
         })
         .expect("spawn clap parse thread")
         .join()

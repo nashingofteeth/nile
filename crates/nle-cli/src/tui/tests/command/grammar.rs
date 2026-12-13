@@ -1,9 +1,9 @@
 use super::*;
 
 // The `:cmd` grammar answers to the same flags as the CLI, with --at
-// defaulting to the playhead. `action::parse` is the TUI `:` line's parser;
-// the CLI's `to_action` is a separate hand-written mapping, and the parity
-// tests keep the two flag for flag.
+// defaulting to the playhead. `action::parse` is the one grammar; the CLI
+// routes its argv here after clap, so the parity tests compare spellings
+// rather than two hand-written mappings.
 #[test]
 fn the_colon_defaults_use_the_active_track() {
     let mut p = asset_project();
