@@ -4,6 +4,7 @@
 //! `trim::target`.
 
 use crate::project::Project;
+use crate::time::Seconds;
 use crate::timeline::{Clip, Gap, Segment, Transition, TransitionSource};
 
 use super::super::util::{
@@ -186,32 +187,42 @@ fn delete_clip_leaving_gap(
     let mut after = before[..start].to_vec();
     let mut suffix = before[end + 1..].to_vec();
     let mut transitions = 0usize;
+    // A blend at the timeline edge has no neighbour to absorb its span, so
+    // that span joins the gap the deleted clip leaves behind instead of
+    // shortening the track.
+    let mut edge_span = Seconds::from_integer(0);
     if start < si
         && let Segment::Transition(t) = &before[start]
     {
         transitions += 1;
-        if let Some(left) = after.last_mut()
-            && !restore_left(left, t)
-            && let Segment::Gap(gap) = left
-        {
-            gap.duration += t.dur;
+        if let Some(left) = after.last_mut() {
+            if !restore_left(left, t)
+                && let Segment::Gap(gap) = left
+            {
+                gap.duration += t.dur;
+            }
+        } else {
+            edge_span += t.dur;
         }
     }
     if end > si
         && let Segment::Transition(t) = &before[end]
     {
         transitions += 1;
-        if let Some(right) = suffix.first_mut()
-            && !restore_right(right, t)
-            && let Segment::Gap(gap) = right
-        {
-            gap.duration += t.dur;
+        if let Some(right) = suffix.first_mut() {
+            if !restore_right(right, t)
+                && let Segment::Gap(gap) = right
+            {
+                gap.duration += t.dur;
+            }
+        } else {
+            edge_span += t.dur;
         }
     }
 
     // The target's visible span becomes a gap. Fold it into neighbouring
     // gaps, including any transition span that had no clip handle.
-    let dur = clip.duration();
+    let dur = clip.duration() + edge_span;
     if let Some(Segment::Gap(gap)) = after.last_mut() {
         gap.duration += dur;
     } else {

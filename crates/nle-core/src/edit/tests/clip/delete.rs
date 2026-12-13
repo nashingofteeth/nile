@@ -753,6 +753,76 @@ fn deleting_the_clip_side_of_a_fade_joins_the_gap() {
     assert_eq!(clip_ids(&p), vec![2]);
 }
 
+/// A head fade has no clip on its black side, so deleting its only clip must
+/// leave the blend's span in the new gap: the track keeps its length.
+#[test]
+fn deleting_a_clip_under_a_head_fade_joins_the_fade_to_the_gap() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 4)];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        0.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let before = p.timeline.end();
+    assert_eq!(before, Seconds::from_integer(4));
+
+    let batch = delete_clip_by_id_on(&p, 0, 1).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        p.timeline.end(),
+        before,
+        "the fade span joins the gap at the timeline edge"
+    );
+    assert!(
+        matches!(&p.timeline.video_track().unwrap().segments[..],
+            [Segment::Gap(g)] if g.duration == Seconds::from_integer(4)),
+        "{:?}",
+        p.timeline.video_track().unwrap().segments
+    );
+}
+
+/// The tail mirror: a trailing fade's span must join the gap rather than
+/// shortening the track.
+#[test]
+fn deleting_a_clip_under_a_tail_fade_joins_the_fade_to_the_gap() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 4)];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        4.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let before = p.timeline.end();
+    assert_eq!(before, Seconds::from_integer(4));
+
+    let batch = delete_clip_by_id_on(&p, 0, 1).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        p.timeline.end(),
+        before,
+        "the trailing fade span joins the gap"
+    );
+    assert!(
+        matches!(&p.timeline.video_track().unwrap().segments[..],
+            [Segment::Gap(g)] if g.duration == Seconds::from_integer(4)),
+        "{:?}",
+        p.timeline.video_track().unwrap().segments
+    );
+}
+
 // A plain `dd` on a gap beside a blend follows the same rule as a ripple
 // delete: the gap goes, the blend goes, and the surviving clip's handle is
 // restored — the timeline shrinks by the gap.
