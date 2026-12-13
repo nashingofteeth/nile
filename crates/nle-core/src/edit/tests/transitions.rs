@@ -2,7 +2,7 @@ use super::super::transitions::Straddle;
 use super::super::trim::trim_or_absorb_head;
 use super::*;
 use crate::time::Seconds;
-use crate::timeline::{Clip, Gap, Segment, TrackKind, TransitionKind, TransitionSource};
+use crate::timeline::{Clip, Effect, Gap, Segment, TrackKind, TransitionKind, TransitionSource};
 
 // A transition renders as video (`xfade`); on an audio track the export
 // graph would carry a filter it can't apply, so refuse it — as effects are.
@@ -657,4 +657,191 @@ fn a_straddled_transition_sliver_is_absorbed() {
         other => panic!("expected a shrink, got {other:?}"),
     }
     assert!(absorbed.is_empty());
+}
+
+// A fade may cover the clip's whole visible span. The clip segment is gone
+// and the transition carries its source and effects, so the track keeps its
+// length; only clip-id addressing for that span disappears.
+#[test]
+fn a_full_clip_fade_is_a_transition_only_span() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(1),
+        asset_out: Seconds::from_integer(3),
+        speed: Seconds::from_integer(1),
+        effects: vec![Effect::Eq {
+            brightness: 0.2,
+            contrast: 1.0,
+            saturation: 1.0,
+        }],
+    })];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(2),
+    )
+    .unwrap();
+    let before = p.clone();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 1, "the clip is gone; only the fade remains");
+    let Segment::Transition(t) = &segs[0] else {
+        panic!("expected the transition-only span")
+    };
+    assert_eq!(t.dur, Seconds::from_integer(2));
+    assert!(
+        matches!(&t.a, TransitionSource::Clip { src_in, src_out, effects, .. }
+            if *src_in == Seconds::from_integer(1)
+                && *src_out == Seconds::from_integer(3)
+                && effects.len() == 1),
+        "the whole source span and its effects ride the transition side: {t:?}"
+    );
+    assert_eq!(
+        t.b,
+        TransitionSource::Black,
+        "the timeline end is the black side"
+    );
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(2),
+        "length unchanged"
+    );
+    assert!(
+        p.timeline.video_track().unwrap().clip_index(1).is_none(),
+        "clip-id addressing for the span is gone"
+    );
+    assert!(matches!(
+        add_effect_on(
+            &p,
+            0,
+            1,
+            Effect::Eq {
+                brightness: 0.5,
+                contrast: 1.0,
+                saturation: 1.0,
+            }
+        ),
+        Err(EditError::ClipNotFound(1)),
+        "an effect edit must not silently retarget the transition"
+    ));
+
+    // One undo brings the clip and its effects list back with the span.
+    h.undo(&mut p).unwrap();
+    assert_eq!(without_revision(&p), without_revision(&before));
+}
+
+// The mirror: a fade covering the head of a clip that follows a gap.
+#[test]
+fn a_full_head_fade_leaves_only_the_transition() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Clip(Clip {
+            id: 1,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+    ];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        1.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(2),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "gap + transition");
+    assert!(matches!(segs[0], Segment::Gap(_)));
+    let Segment::Transition(t) = &segs[1] else {
+        panic!("expected the transition-only span, got {:?}", segs[1])
+    };
+    assert_eq!(t.dur, Seconds::from_integer(2));
+    assert_eq!(t.a, TransitionSource::Black);
+    assert!(
+        matches!(&t.b, TransitionSource::Clip { src_in, src_out, .. }
+        if *src_in == Seconds::from_integer(0) && *src_out == Seconds::from_integer(2))
+    );
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(3),
+        "1 s gap + 2 s fade"
+    );
+}
+
+// Full overlap against another clip is still refused: the seam needs a
+// visible frame on each side.
+#[test]
+fn a_full_clip_fade_against_another_clip_is_refused() {
+    let p = clip_pair(); // [C1 src 0..3][C2 src 0..3]
+    assert!(matches!(
+        add_transition(
+            &p,
+            0,
+            3.0,
+            TransitionKind::Dissolve,
+            Seconds::from_integer(3),
+        ),
+        Err(EditError::TooShort)
+    ));
+    // One frame of overlap is fine; the seam keeps the rest of both clips.
+    assert!(add_transition(&p, 0, 3.0, TransitionKind::Dissolve, Seconds::new(1, 30),).is_ok());
+}
+
+// A full fade on a retimed clip keeps the side at the clip's rate.
+#[test]
+fn a_full_clip_fade_keeps_a_retimed_rate() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(4),
+        speed: Seconds::from_integer(2),
+        effects: Vec::new(),
+    })];
+    let batch = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(2),
+    )
+    .unwrap();
+    let mut q = p.clone();
+    History::default().apply(&mut q, batch, 0).unwrap();
+    let Segment::Transition(t) = &q.timeline.video_track().unwrap().segments[0] else {
+        panic!("expected the transition-only span")
+    };
+    assert_eq!(
+        side_rate(&q, 0, true),
+        Seconds::from_integer(2),
+        "the whole source / dur is still the clip's 2x"
+    );
+    assert_eq!(t.dur, Seconds::from_integer(2));
 }

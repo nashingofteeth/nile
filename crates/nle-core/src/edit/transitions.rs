@@ -72,6 +72,26 @@ pub fn add_transition(
     let mut b = TransitionSource::Black;
     let mut ops: Vec<EditOp> = Vec::new();
     let mut clip_sides = 0usize;
+    // A clip consumed whole becomes a transition-only span: there is no
+    // clip segment left to trim, so the transition replaces it. Only an
+    // edge against black may do this — a clip↔clip seam still needs one
+    // visible frame on each side.
+    let mut replace_at: Option<usize> = None;
+    let left_black = !matches!(
+        left_i.and_then(|i| tr.segments.get(i)),
+        Some(Segment::Clip(_))
+    );
+    let right_black = !matches!(
+        right_i.and_then(|i| tr.segments.get(i)),
+        Some(Segment::Clip(_))
+    );
+    // A clip already fading at its far edge cannot also be consumed whole:
+    // that would leave two adjacent transition-only spans with no clip
+    // between them. Treat it like a clip seam and keep one visible frame.
+    let left_far_blend = left_i
+        .is_some_and(|i| i > 0 && matches!(tr.segments.get(i - 1), Some(Segment::Transition(_))));
+    let right_far_blend =
+        right_i.is_some_and(|i| matches!(tr.segments.get(i + 1), Some(Segment::Transition(_))));
 
     // The left side: a clip's tail is trimmed into the transition.
     if let Some(li) = left_i {
@@ -87,9 +107,15 @@ pub fn add_transition(
                     .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 let rem =
                     checked_sub(&cdur, &dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-                at_least_a_frame(project, &rem)?;
-                let tail =
-                    checked_source_span(c, dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+                let full = rem == Seconds::from_integer(0) && right_black && !left_far_blend;
+                if !full {
+                    at_least_a_frame(project, &rem)?;
+                }
+                let tail = if full {
+                    c.asset_out - c.asset_in
+                } else {
+                    checked_source_span(c, dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
+                };
                 let new_out = checked_sub(&c.asset_out, &tail)
                     .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 a = TransitionSource::Clip {
@@ -98,15 +124,21 @@ pub fn add_transition(
                     src_out: c.asset_out,
                     effects: c.effects.clone(),
                 };
-                ops.push(EditOp::Replace {
-                    track,
-                    index: li,
-                    before: tr.segments[li].clone(),
-                    after: Segment::Clip(Clip {
-                        asset_out: new_out,
-                        ..c.clone()
-                    }),
-                });
+                if full {
+                    // The whole clip is the blend; its segment goes away and
+                    // the transition takes its place (the span is unchanged).
+                    replace_at = Some(li);
+                } else {
+                    ops.push(EditOp::Replace {
+                        track,
+                        index: li,
+                        before: tr.segments[li].clone(),
+                        after: Segment::Clip(Clip {
+                            asset_out: new_out,
+                            ..c.clone()
+                        }),
+                    });
+                }
                 clip_sides += 1;
             }
         }
@@ -126,9 +158,15 @@ pub fn add_transition(
                     .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 let rem =
                     checked_sub(&cdur, &dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-                at_least_a_frame(project, &rem)?;
-                let head =
-                    checked_source_span(c, dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+                let full = rem == Seconds::from_integer(0) && left_black && !right_far_blend;
+                if !full {
+                    at_least_a_frame(project, &rem)?;
+                }
+                let head = if full {
+                    c.asset_out - c.asset_in
+                } else {
+                    checked_source_span(c, dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
+                };
                 let new_in = checked_add(&c.asset_in, &head)
                     .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 b = TransitionSource::Clip {
@@ -137,15 +175,19 @@ pub fn add_transition(
                     src_out: new_in,
                     effects: c.effects.clone(),
                 };
-                ops.push(EditOp::Replace {
-                    track,
-                    index: ri,
-                    before: tr.segments[ri].clone(),
-                    after: Segment::Clip(Clip {
-                        asset_in: new_in,
-                        ..c.clone()
-                    }),
-                });
+                if full {
+                    replace_at = Some(ri);
+                } else {
+                    ops.push(EditOp::Replace {
+                        track,
+                        index: ri,
+                        before: tr.segments[ri].clone(),
+                        after: Segment::Clip(Clip {
+                            asset_in: new_in,
+                            ..c.clone()
+                        }),
+                    });
+                }
                 clip_sides += 1;
             }
         }
@@ -155,17 +197,27 @@ pub fn add_transition(
         return Err(EditError::NoClip); // black↔black is meaningless
     }
 
-    ops.push(EditOp::Insert {
-        track,
-        index: left_i.map(|i| i + 1).unwrap_or(0),
-        segment: Segment::Transition(Transition {
-            id: project.next_clip_id()?,
-            dur,
-            kind,
-            a,
-            b,
-        }),
+    let transition = Segment::Transition(Transition {
+        id: project.next_clip_id()?,
+        dur,
+        kind,
+        a,
+        b,
     });
+    if let Some(index) = replace_at {
+        ops.push(EditOp::Replace {
+            track,
+            index,
+            before: tr.segments[index].clone(),
+            after: transition,
+        });
+    } else {
+        ops.push(EditOp::Insert {
+            track,
+            index: left_i.map(|i| i + 1).unwrap_or(0),
+            segment: transition,
+        });
+    }
     let what = match kind {
         TransitionKind::Dissolve => "dissolve",
         TransitionKind::FadeBlack => "fade black",
