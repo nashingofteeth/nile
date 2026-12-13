@@ -356,3 +356,66 @@ fn a_failing_alternate_rolls_back_the_primary_too() {
     assert_eq!(doc.project(), &before, "the project rolled back");
     assert_eq!(doc.depth(), depth, "the histories rolled back");
 }
+
+/// A dual apply on one sequence (a static crop plus a scale) is one undo per
+/// aspect, in apply order: the alternate's entry sits above the primary's.
+#[test]
+fn a_dual_apply_records_one_undo_per_aspect() {
+    use crate::timeline::Effect;
+
+    let crop = Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: Effect::Crop {
+            x: 10.0,
+            y: 0.0,
+            w: 80.0,
+            h: 100.0,
+            keys: Vec::new(),
+            origin: Seconds::from_integer(0),
+        },
+        index: None,
+    };
+    let scale = Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: Effect::Scale { w: 90.0, h: 90.0 },
+        index: None,
+    };
+    let alternate = crate::IntentWork {
+        sequence_plan: None,
+        sequence: 1,
+        actions: vec![scale],
+        expectations: Vec::new(),
+        scope: crate::IntentScope::default(),
+        payload: serde_json::Value::Null,
+    };
+    let mut doc = document();
+    let mut register = None;
+    doc.apply_intent_with_alternate(None, 1, &[crop], &[], Some(&alternate), 0.0, &mut register)
+        .expect("dual apply");
+    assert_eq!(doc.depth(), 2, "one entry per aspect");
+    assert_eq!(effects(&doc), 2, "both aspects are applied");
+
+    doc.undo().expect("undo the alternate");
+    assert_eq!(effects(&doc), 1, "the alternate's scale is reversed");
+    assert!(matches!(
+        doc.project.sequence(1).unwrap().timeline.tracks[0].segments[0],
+        crate::timeline::Segment::Clip(ref clip)
+            if matches!(clip.effects.as_slice(), [Effect::Crop { .. }])
+    ));
+    doc.undo().expect("undo the primary");
+    assert_eq!(effects(&doc), 0, "the crop is reversed too");
+
+    doc.redo().expect("redo the primary");
+    assert_eq!(effects(&doc), 1);
+    doc.redo().expect("redo the alternate");
+    assert_eq!(effects(&doc), 2);
+}
+
+fn effects(doc: &Document) -> usize {
+    match &doc.project.sequence(1).unwrap().timeline.tracks[0].segments[0] {
+        crate::timeline::Segment::Clip(clip) => clip.effects.len(),
+        _ => 0,
+    }
+}

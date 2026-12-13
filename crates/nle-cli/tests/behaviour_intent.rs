@@ -152,3 +152,99 @@ fn a_stale_batch_intent_is_named_and_reproposed() {
         "{assembled}"
     );
 }
+
+/// A dual apply on one sequence (a static crop plus a scale) is two history
+/// entries: undo peels the alternate (scale) first, then the primary (crop);
+/// redo replays them in apply order.
+#[test]
+fn a_dual_apply_records_one_undo_per_aspect() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let base = revision(&mut serve);
+
+    let proposed = call_events(
+        &mut serve,
+        2,
+        "intent.propose",
+        Some(json!({
+            "expert": "clip",
+            "expert_version": "0.1",
+            "sequence": 1,
+            "title": "dual apply",
+            "actions": [{
+                "action": "add_effect",
+                "track": 0,
+                "clip": 1,
+                "effect": {"Crop": {"x": 10.0, "y": 0.0, "w": 80.0, "h": 100.0}}
+            }],
+            "alternate": {
+                "sequence": 1,
+                "actions": [{
+                    "action": "add_effect",
+                    "track": 0,
+                    "clip": 1,
+                    "effect": {"Scale": {"w": 90.0, "h": 90.0}}
+                }]
+            },
+            "base_revision": base
+        })),
+    );
+    let id = proposed["result"]["id"].as_u64().expect("intent id");
+    approve(&mut serve, id, 3);
+
+    let applied = call_events(
+        &mut serve,
+        4,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": base})),
+    );
+    let mut revision_now = applied["result"]["revision"]
+        .as_u64()
+        .expect("revision after apply");
+    let history = call_events(&mut serve, 5, "history.list", Some(json!({"sequence": 1})));
+    assert_eq!(history["result"]["depth"], 2, "{history}");
+    assert_eq!(
+        history["result"]["entries"].as_array().map(Vec::len),
+        Some(2),
+        "{history}"
+    );
+
+    for (n, expected) in [(6, 1), (7, 0)] {
+        let undone = call_events(
+            &mut serve,
+            n,
+            "undo",
+            Some(json!({"base_revision": revision_now})),
+        );
+        revision_now = undone["result"]["revision"]
+            .as_u64()
+            .expect("revision after undo");
+        let list = call_events(
+            &mut serve,
+            n + 10,
+            "history.list",
+            Some(json!({"sequence": 1})),
+        );
+        assert_eq!(list["result"]["depth"], expected, "{list}");
+    }
+
+    for (n, expected) in [(8, 1), (9, 2)] {
+        let redone = call_events(
+            &mut serve,
+            n,
+            "redo",
+            Some(json!({"base_revision": revision_now})),
+        );
+        revision_now = redone["result"]["revision"]
+            .as_u64()
+            .expect("revision after redo");
+        let list = call_events(
+            &mut serve,
+            n + 10,
+            "history.list",
+            Some(json!({"sequence": 1})),
+        );
+        assert_eq!(list["result"]["depth"], expected, "{list}");
+    }
+}
