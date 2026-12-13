@@ -55,10 +55,13 @@ the export's `xfade` chain.
   span joins the gap a plain delete leaves (`edge_span`). A base-track ripple
   delete syncs the other tracks by the addressed clip/gap span
   (`apply_synced_with_span`), not by the suffix the restored handle shifted;
-  an edge blend removed with the clip extends that span. Every base edit plans
-  its sync from the **clamped** before/after base: a paste past EOF ripples its
-  effective length, a dropped sub-frame payload ripples nothing, and a gap
-  absorbed before a blend grows at its old end.
+  an edge blend removed with the clip extends that span, but a blend whose far
+  side is a surviving gap is folded into that gap and does not. Every base edit
+  plans its sync from the **clamped** before/after base: a paste past EOF
+  ripples its effective length, a dropped sub-frame payload ripples nothing,
+  and the structural insertion point wins over a raw `--at` (a gap absorbed
+  before a blend grows at its old end; an insert at a blend's far edge grows at
+  the blend start).
 - **Removing a transition gives its trimmed frames back.** `dd`/`D` re-extend
   the neighbours, but only where they still line up exactly (same asset,
   contiguous source); one edited since is left alone and that material is

@@ -433,3 +433,190 @@ fn a_synced_insert_at_a_blend_far_edge_moves_the_blend_with_its_clip() {
     );
     assert_ne!(overlay.segments, before, "the overlay took the sync gap");
 }
+
+/// F02.5: deleting the clip on the other side of a fade leaves a gap that
+/// absorbs the fade's span, so only the clip's visible span disappears from
+/// the base. The other tracks must not lose the gap-side blend span too.
+#[test]
+fn a_gap_side_fade_delete_removes_only_the_clip_span() {
+    // Tail: [clip 0..5.6][fade 5.6..6][gap 6..8] — delete the clip.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id, ain, aout| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1, 0, 6),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(2),
+        }),
+    ];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![clip(6, 0, 10)];
+    let blend =
+        edit::add_transition(&p, 0, 6.0, TransitionKind::FadeBlack, Seconds::new(12, 30)).unwrap();
+    History::default().apply(&mut p, blend, 0).unwrap();
+    assert_eq!(
+        p.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(8)
+    );
+
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Delete {
+            track: 0,
+            target: Target::Clip(1),
+            ripple: true,
+        },
+        0.0,
+    )
+    .unwrap();
+    let base = &p.timeline.video_track().unwrap().segments;
+    assert!(
+        matches!(&base[..], [Segment::Gap(g)] if g.duration == Seconds::new(12, 5)),
+        "the blend span folded into the surviving gap: {base:?}"
+    );
+    let overlay = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&overlay[..], [Segment::Clip(c)]
+            if c.asset_in == Seconds::new(28, 5)
+                && c.duration() == Seconds::new(22, 5)),
+        "the overlay lost [0, 5.6), not [0, 6): {overlay:?}"
+    );
+
+    // Head mirror: [gap 0..2][fade 2..2.4][clip 2.4..8] — delete the clip.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id, ain, aout| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(2),
+        }),
+        clip(1, 0, 6),
+    ];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![clip(6, 0, 10)];
+    let blend =
+        edit::add_transition(&p, 0, 2.0, TransitionKind::FadeBlack, Seconds::new(12, 30)).unwrap();
+    History::default().apply(&mut p, blend, 0).unwrap();
+    assert_eq!(
+        p.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(8)
+    );
+
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Delete {
+            track: 0,
+            target: Target::Clip(1),
+            ripple: true,
+        },
+        0.0,
+    )
+    .unwrap();
+    let base = &p.timeline.video_track().unwrap().segments;
+    assert!(
+        matches!(&base[..], [Segment::Gap(g)] if g.duration == Seconds::new(12, 5)),
+        "the blend span folded into the preceding gap: {base:?}"
+    );
+    let overlay = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&overlay[..], [Segment::Clip(a), Segment::Clip(b)]
+            if a.asset_out == Seconds::new(12, 5)
+                && b.asset_in == Seconds::from_integer(8)
+                && p.timeline.track(vi).unwrap().start_of(1) == Seconds::new(12, 5)),
+        "the overlay lost [2.4, 8), not [2, 8): {overlay:?}"
+    );
+}
+
+/// F02.6: a far-edge insert on a base blend with no preceding gap still
+/// grows other tracks at the blend start, not the raw far edge.
+#[test]
+fn a_far_edge_insert_without_a_preceding_gap_grows_at_the_blend_start() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(5),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(1), clip(2)];
+    let blend = edit::add_transition(
+        &p,
+        0,
+        5.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    History::default().apply(&mut p, blend, 0).unwrap();
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![clip(6)];
+
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::InsertGap {
+            track: 0,
+            at: 5.0,
+            len: GapLen::Frames(30),
+        },
+        5.0,
+    )
+    .unwrap();
+
+    let overlay = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&overlay[..], [Segment::Clip(a), Segment::Gap(g), Segment::Clip(b)]
+            if a.asset_out == Seconds::from_integer(4)
+                && g.duration == Seconds::from_integer(1)
+                && b.asset_in == Seconds::from_integer(4)),
+        "the overlay gap lands at the blend start 4 s: {overlay:?}"
+    );
+    assert_eq!(
+        p.timeline.track(vi).unwrap().start_of(1),
+        Seconds::from_integer(4),
+        "not the raw far edge at 5 s"
+    );
+}

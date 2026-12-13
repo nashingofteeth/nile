@@ -92,15 +92,21 @@ pub(super) fn delete_span(
 
     if index > 0
         && let Segment::Transition(blend) = &tr.segments[index - 1]
-        && !restores_left(index.checked_sub(2).and_then(|i| tr.segments.get(i)), blend)
     {
-        start = tr.start_of(index - 1);
+        let far = index.checked_sub(2).and_then(|i| tr.segments.get(i));
+        // A surviving Gap absorbs the blend span (the delete folds `dur` into
+        // it), so that span did not disappear from this track.
+        if !restores_left(far, blend) && !matches!(far, Some(Segment::Gap(_))) {
+            start = tr.start_of(index - 1);
+        }
     }
     if index + 1 < tr.segments.len()
         && let Segment::Transition(blend) = &tr.segments[index + 1]
-        && !restores_right(tr.segments.get(index + 2), blend)
     {
-        end = tr.start_of(index + 1) + blend.dur;
+        let far = tr.segments.get(index + 2);
+        if !restores_right(far, blend) && !matches!(far, Some(Segment::Gap(_))) {
+            end = tr.start_of(index + 1) + blend.dur;
+        }
     }
     Ok(Some((start, end)))
 }

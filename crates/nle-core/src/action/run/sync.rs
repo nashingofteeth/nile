@@ -116,35 +116,48 @@ enum SyncError {
     Fatal(EditError),
 }
 
-/// The old-base point where growth actually starts. The first differing
-/// segment being the same gap on both sides means the gap absorbed the insert
-/// and grew at its old end — the effective base growth point, not the raw
-/// `--at` that may sit at the far edge of a blend after it.
-fn effective_growth_point(old: &Track, new: &Track) -> Option<Seconds> {
-    let mut prefix = 0;
-    while prefix < old.segments.len()
-        && prefix < new.segments.len()
-        && old.segments[prefix] == new.segments[prefix]
-    {
-        prefix += 1;
+/// The old-base point where growth actually starts, read from the batch's
+/// first structural op. An inserted segment lands at the old boundary there;
+/// a growing gap grows at its old end. `None` means the batch's first change
+/// is inside a clip (a split/paste), where only the caller's hint knows the
+/// offset — the suffix diff would point at the wrong boundary.
+fn structural_growth_point(old: &Track, batch: &edit::Batch) -> Option<Seconds> {
+    for op in &batch.ops {
+        match op {
+            edit::EditOp::Insert { index, .. } => return Some(old.start_of(*index)),
+            edit::EditOp::Replace {
+                index,
+                before,
+                after,
+                ..
+            } if before != after => {
+                return match (before, after) {
+                    (Segment::Gap(before), Segment::Gap(after)) => {
+                        // A rippled insert grows the gap at its old end.
+                        (after.duration > before.duration)
+                            .then(|| old.start_of(*index) + before.duration)
+                    }
+                    (before, Segment::Gap(_)) if !matches!(before, Segment::Gap(_)) => {
+                        // An insert-before splits a clip into [gap, tail].
+                        Some(old.start_of(*index))
+                    }
+                    _ => None,
+                };
+            }
+            edit::EditOp::Replace { .. } => {}
+            edit::EditOp::Remove { .. } => return None,
+        }
     }
-    let (Segment::Gap(before), Segment::Gap(after)) =
-        (old.segments.get(prefix)?, new.segments.get(prefix)?)
-    else {
-        return None;
-    };
-    if after.duration > before.duration {
-        Some(old.start_of(prefix) + before.duration)
-    } else {
-        None
-    }
+    None
 }
 
-/// Compute the sync ops for a base-track batch. `growth_at` overrides the
-/// shift point for an edit that grows (extend's armed edge, a gap insert).
-/// `shrink_span` overrides the removed span for a ripple delete: its start is
-/// the addressed clip/gap, which suffix matching cannot recover when a blend
-/// on the boundary restores the follower's borrowed handle.
+/// Compute the sync ops for a base-track batch. The structural growth point
+/// (an inserted segment or a gap growing at its old end) wins; `growth_at` is
+/// only the fallback when the first change is inside a clip (extend's armed
+/// edge, a split/paste). `shrink_span` overrides the removed span for a ripple
+/// delete: its start is the addressed clip/gap, which suffix matching cannot
+/// recover when a blend on the boundary restores the follower's borrowed
+/// handle.
 fn sync_ops(
     project: &Project,
     track: usize,
@@ -175,10 +188,11 @@ fn sync_ops(
     let zero = Seconds::from_integer(0);
     let mut next = after.next_clip_id().ok();
     if delta > zero {
-        // A gap ending at the requested point absorbs the insert and grows
-        // there, so the base shifts earlier than the raw `--at` (e.g. a gap
-        // before a blend whose far edge is the insert point).
-        let start = effective_growth_point(old, new)
+        // Prefer the batch's structural point: an insert at a blend's far
+        // edge belongs at the blend start, and a gap that absorbs it grows at
+        // its old end. The raw `--at`/armed-edge hint is only for a change
+        // whose first op is inside a clip (the split-inside-a-clip fallback).
+        let start = structural_growth_point(old, &batch)
             .or_else(|| growth_at.map(|g| grid_time(project.fps.as_ref(), g)))
             .unwrap_or(at);
         return shift_other_tracks(project, track, start, start, true, delta, &mut next);
