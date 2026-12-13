@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: analysis
 branch: feat/clipgen-cv-rows
 parent:
