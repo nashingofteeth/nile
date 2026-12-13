@@ -4,6 +4,14 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Intent CAS naming (2026-12-12)
+
+`T-20261210-intent-assemble-cas` (merged `d35ceed1`) unblocked the external
+batch `assemble` loop: `RevisionConflict` carries an optional `intent`, and
+`intent.apply` names the stale id when an intent's own build baseline moved
+(the request-token conflict keeps its old shape). A `behaviour_intent` test
+walks deliver → stale refusal by id → re-propose → re-approve → apply.
+
 ## Complexity ratchet (2026-12-12)
 
 T6 landed as `T-20261212-complexity-ratchet` (merged `b321b225`): a dependency-free

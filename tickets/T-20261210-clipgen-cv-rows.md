@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: analysis
-branch:
+branch: feat/clipgen-cv-rows
 parent:
 blocked-by:
 
