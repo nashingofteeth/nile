@@ -17,7 +17,7 @@ fn lift_leaves_a_same_length_gap_at_start_middle_and_end() {
     assert_eq!(start.timeline.end(), before.end(), "length preserved");
 
     // Lifting an isolated gap is already the gap it asks for: no history.
-    let mut middle = fixture();
+    let middle = fixture();
     let batch = delete_range_on(&middle, 0, 1, 1, false).unwrap();
     assert!(batch.ops.is_empty(), "{}", batch.desc);
     assert_eq!(

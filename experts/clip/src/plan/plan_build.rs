@@ -189,6 +189,7 @@ pub fn build_plan_with_span_keys_aspect(
             track,
             start: 0,
             end: existing - 1,
+            ripple: true,
         });
     }
     let mut at = Seconds::from_integer(0);
@@ -212,6 +213,7 @@ pub fn build_plan_with_span_keys_aspect(
             track,
             start: 1,
             end: existing,
+            ripple: true,
         });
     }
     for (index, span) in spans.iter().enumerate() {
@@ -517,6 +519,7 @@ fn compose_followers(
                 track: index,
                 start: 0,
                 end: len - 1,
+                ripple: true,
             });
         }
     }
@@ -781,6 +784,7 @@ fn next_id_after_delete(project: &Project, track: usize, existing: usize) -> Res
             track,
             start: 0,
             end: existing - 1,
+            ripple: true,
         },
         0.0,
         &mut register,
