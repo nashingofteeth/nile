@@ -19,6 +19,13 @@ same-length gap while Extract stays the default. The base-track master and
 end-aligned transitions remain deliberate. The integration gate reported 3549
 passed (2888 default + 664 headless), with the release build, install and demo.
 
+## Track sync toggle (2026-12-13)
+
+`T-20261213-track-sync-toggle` (merged `b7cf3d7d`) exposed the v27 flag through
+the action catalog: `Action::TrackSync` (slot 30) parses `track sync N on|off`
+for both `nile` and `:track`, is one undoable track-list change, and refuses the
+master's `off`. Listings show `(sync off)`; AGENTS/README/docs name it.
+
 ## Track sync v27 (2026-12-13)
 
 `T-20261210-track-sync-lock` (merged `ba9cba4a`) added project **v27**:
