@@ -4,9 +4,9 @@
 
 use crate::project::Project;
 use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub, format_seconds};
-use crate::timeline::{MAX_TIMELINE_SECONDS, Segment, TransitionSource, source_time};
+use crate::timeline::{MAX_TIMELINE_SECONDS, Segment, TransitionSource};
 
-use super::effects::adjacent_transitions;
+use super::effects::{AdjacentTransition, adjacent_transitions};
 use super::util::{at_least_a_frame, track_at, video_track_index};
 use super::{Batch, EditError, EditOp};
 
@@ -39,13 +39,6 @@ pub fn set_speed_on(
     // those sides too, or the crossfade keeps a rate the neighbouring clip no
     // longer plays (a speed step at the seam).
     let adjacent = adjacent_transitions(&tr.segments, si, &c);
-    // The sides' durations come from the model and a hand-edited value need
-    // not be representable when summed; refuse like every other bound here
-    // rather than let `Ratio`'s `Add` panic in debug or wrap in release.
-    let mut owned = Seconds::from_integer(0);
-    for a in &adjacent {
-        owned = checked_add(&owned, &a.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    }
     let src_lo = adjacent
         .iter()
         .find(|a| !a.outgoing)
@@ -81,19 +74,44 @@ pub fn set_speed_on(
     if want > limit {
         return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
     }
-    // A fast retime can shrink the span below a frame (a 1-frame clip at 2×):
-    // refuse rather than round the *request* up to a frame, which would apply
-    // a rate nobody asked for (3 s at "100×" must not quietly become 90×).
-    let want_less_owned =
-        checked_sub(&want, &owned).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    at_least_a_frame(project, &want_less_owned)?;
-    // Snap `want` to the frame grid: `round(want * fps) / fps`. The product
-    // and the division both overflow `Ratio<i64>` for an extreme rate, so
-    // both cross the checked helpers.
+    // Refuse a sub-frame *request* instead of rounding it up: 3 s at "100×"
+    // must not quietly become 90×. Blends cannot rescue a contribution that
+    // is itself under a frame.
+    at_least_a_frame(project, &want)?;
+    // Snap the whole contribution to the frame grid. A rate whose total is
+    // under a frame has no room for the clip, let alone its blends.
     let frames = checked_mul(&want, &fps).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    let total = checked_div(&Seconds::from_integer(frames.round().to_integer()), &fps)
+    let total_frames = frames.round().to_integer();
+    if total_frames < 1 {
+        return Err(no_room(&c, &adjacent));
+    }
+    // A transition keeps at least one frame. If the current lengths would
+    // starve the retimed clip, every adjacent blend gives its span back down
+    // to one frame — the probe's 1 s clip + 1 s blend at 200% leaves the clip
+    // 29 frames and the blend 1, not a clip trimmed to a sliver.
+    let mut side_frames: Vec<i64> = adjacent
+        .iter()
+        .map(|a| (a.dur * fps).round().to_integer())
+        .collect();
+    let available = total_frames - 1;
+    if side_frames.iter().sum::<i64>() > available {
+        if available < adjacent.len() as i64 {
+            return Err(no_room(&c, &adjacent));
+        }
+        side_frames.fill(1);
+    }
+    let mut new_durs = Vec::with_capacity(side_frames.len());
+    let mut new_owned = Seconds::from_integer(0);
+    for f in &side_frames {
+        let d = checked_div(&Seconds::from_integer(*f), &fps)
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        new_durs.push(d);
+        new_owned = checked_add(&new_owned, &d).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    }
+    let total = checked_div(&Seconds::from_integer(total_frames), &fps)
         .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    let mine_dur = checked_sub(&total, &owned).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let mine_dur =
+        checked_sub(&total, &new_owned).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     at_least_a_frame(project, &mine_dur)?;
     let Some(speed) = checked_div(&span, &total) else {
         return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
@@ -101,11 +119,115 @@ pub fn set_speed_on(
 
     let mut after = c.clone();
     after.speed = speed;
-    if let Some(a) = adjacent.iter().find(|a| !a.outgoing) {
-        after.asset_in = source_time(a.outer, speed, a.dur);
-    }
-    if let Some(a) = adjacent.iter().find(|a| a.outgoing) {
-        after.asset_out = source_time(a.outer, speed, -a.dur);
+    let mut ops: Vec<EditOp> = Vec::new();
+    // Shrinking a blend whose other side is black shortens the track by the
+    // given-up `dur`; a clip-sided neighbour reclaims that span, so the two
+    // cancel. Track it here for the length-limit check below.
+    let mut length_lost = Seconds::from_integer(0);
+    for (k, a) in adjacent.iter().enumerate() {
+        let Segment::Transition(t) = &a.segment else {
+            unreachable!("adjacent_transitions only yields transitions")
+        };
+        let mut t = t.clone();
+        let old_dur = t.dur;
+        let new_dur = new_durs[k];
+        // The retimed clip's own side: keep its outer cut fixed and play the
+        // new duration at the clip's new rate.
+        if a.outgoing {
+            if let TransitionSource::Clip {
+                src_in, src_out, ..
+            } = &mut t.a
+            {
+                *src_in = *src_out - new_dur * speed;
+                after.asset_out = *src_in;
+            }
+        } else if let TransitionSource::Clip {
+            src_in, src_out, ..
+        } = &mut t.b
+        {
+            *src_out = *src_in + new_dur * speed;
+            after.asset_in = *src_out;
+        }
+        t.dur = new_dur;
+
+        // The other side belongs to the neighbour clip. Keeping its own rate
+        // while `dur` shrinks gives that neighbour back the material, which
+        // it reclaims at its visible edge — so the two spans stay contiguous.
+        let mut reclaimed = false;
+        if a.outgoing {
+            if let TransitionSource::Clip {
+                asset,
+                src_in,
+                src_out,
+                ..
+            } = &mut t.b
+            {
+                let rate = checked_div(
+                    &checked_sub(src_out, src_in)
+                        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
+                    &old_dur,
+                )
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+                let new_out = *src_in + new_dur * rate;
+                if let Some(Segment::Clip(right)) =
+                    a.index.checked_add(1).and_then(|i| tr.segments.get(i))
+                    && right.asset == *asset
+                    && right.asset_in == *src_out
+                {
+                    let mut grown = right.clone();
+                    grown.asset_in = new_out;
+                    grown.retime_crop_keys(right.asset_in, right.speed);
+                    ops.push(EditOp::Replace {
+                        track: ti,
+                        index: a.index + 1,
+                        before: Segment::Clip(right.clone()),
+                        after: Segment::Clip(grown),
+                    });
+                    reclaimed = true;
+                }
+                *src_out = new_out;
+            }
+        } else if let TransitionSource::Clip {
+            asset,
+            src_in,
+            src_out,
+            ..
+        } = &mut t.a
+        {
+            let rate = checked_div(
+                &checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
+                &old_dur,
+            )
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let new_in = *src_out - new_dur * rate;
+            if let Some(Segment::Clip(left)) =
+                a.index.checked_sub(1).and_then(|i| tr.segments.get(i))
+                && left.asset == *asset
+                && left.asset_out == *src_in
+            {
+                let mut grown = left.clone();
+                grown.asset_out = new_in;
+                grown.retime_crop_keys(left.asset_in, left.speed);
+                ops.push(EditOp::Replace {
+                    track: ti,
+                    index: a.index - 1,
+                    before: Segment::Clip(left.clone()),
+                    after: Segment::Clip(grown),
+                });
+                reclaimed = true;
+            }
+            *src_in = new_in;
+        }
+        if !reclaimed && new_dur != old_dur {
+            length_lost = checked_add(&length_lost, &(old_dur - new_dur))
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        }
+        ops.push(EditOp::Replace {
+            track: ti,
+            index: a.index,
+            before: a.segment.clone(),
+            after: Segment::Transition(t),
+        });
     }
     // A key stays on its source frame. The duration ratio is not enough when
     // a neighbouring transition moved the clip's head (`asset_in`), so map
@@ -121,34 +243,12 @@ pub fn set_speed_on(
             .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
     )
     .and_then(|end| checked_add(&end, &mine_dur))
+    .and_then(|end| checked_sub(&end, &length_lost))
     .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     if grown > Seconds::from_integer(MAX_TIMELINE_SECONDS) {
         return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
     }
 
-    let mut ops: Vec<EditOp> = Vec::new();
-    for a in &adjacent {
-        let Segment::Transition(t) = &a.segment else {
-            unreachable!("adjacent_transitions only yields transitions")
-        };
-        let mut t = t.clone();
-        if a.outgoing {
-            // The `a` side carries the clip's tail: its inner edge is the
-            // clip's new out-point.
-            if let TransitionSource::Clip { src_in, .. } = &mut t.a {
-                *src_in = after.asset_out;
-            }
-        } else if let TransitionSource::Clip { src_out, .. } = &mut t.b {
-            // The `b` side carries the clip's head.
-            *src_out = after.asset_in;
-        }
-        ops.push(EditOp::Replace {
-            track: ti,
-            index: a.index,
-            before: a.segment.clone(),
-            after: Segment::Transition(t),
-        });
-    }
     ops.push(EditOp::Replace {
         track: ti,
         index: si,
@@ -191,6 +291,24 @@ pub fn set_speed_on(
         desc += " · transition side(s) retimed";
     }
     Ok(Batch { ops, desc })
+}
+
+/// The refusal when a retime cannot leave both the clip and its nearest blend
+/// a visible frame. Naming the blend is what tells the editor which seam to
+/// shorten; without one the clip itself is simply too fast for a frame.
+fn no_room(clip: &crate::timeline::Clip, adjacent: &[AdjacentTransition]) -> EditError {
+    match adjacent.first() {
+        Some(a) => {
+            let Segment::Transition(t) = &a.segment else {
+                unreachable!("adjacent_transitions only yields transitions")
+            };
+            EditError::SpeedBlend {
+                clip: clip.id,
+                id: t.id,
+            }
+        }
+        None => EditError::TooShort,
+    }
 }
 
 /// Set a clip's speed on the first video track. See [`set_speed_on`].

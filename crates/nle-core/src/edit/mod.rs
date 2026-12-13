@@ -120,6 +120,16 @@ pub enum EditError {
         /// Why the blend cannot absorb the trim.
         detail: String,
     },
+    /// A retime cannot leave both the clip and its nearest blend a frame.
+    #[error(
+        "clip #{clip} is too fast for transition #{id} — even a one-frame blend leaves no visible clip"
+    )]
+    SpeedBlend {
+        /// Id of the retimed clip.
+        clip: u32,
+        /// Id of the blend that has no room.
+        id: u32,
+    },
     /// Effects are video-only.
     #[error("effects apply to video clips — that track is audio")]
     EffectsNeedVideo,
