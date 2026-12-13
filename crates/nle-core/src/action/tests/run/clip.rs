@@ -365,6 +365,43 @@ fn a_refused_range_paste_restores_the_rate_it_adopted() {
 // A range yank is a read: the action itself reports no change and writes no
 // history, so a front-end can skip the playhead anchor policy.
 #[test]
+fn a_bad_range_names_the_offending_index() {
+    let mut p = fixture();
+    let len = p.timeline.video_track().unwrap().segments.len();
+    let bad_end = len + 6;
+    for action in [
+        Action::YankRange {
+            track: 0,
+            start: 0,
+            end: bad_end,
+        },
+        Action::DeleteRange {
+            track: 0,
+            start: 2,
+            end: bad_end,
+        },
+    ] {
+        let err = run(&mut p, &mut None, &action).expect_err("the end is past the track");
+        assert!(
+            matches!(err, EditError::SegmentNotFound(index) if index == bad_end),
+            "{action:?}: {err}"
+        );
+    }
+    // A valid end with an invalid start blames the start.
+    let err = run(
+        &mut p,
+        &mut None,
+        &Action::YankRange {
+            track: 0,
+            start: bad_end,
+            end: bad_end,
+        },
+    )
+    .expect_err("the start is past the track");
+    assert!(matches!(err, EditError::SegmentNotFound(index) if index == bad_end));
+}
+
+#[test]
 fn a_range_yank_reports_no_change_and_no_history() {
     let mut p = fixture();
     let mut h = History::default();

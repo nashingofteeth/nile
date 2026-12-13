@@ -535,8 +535,16 @@ pub fn delete_range_on(
     end: usize,
 ) -> Result<Batch, EditError> {
     let tr = track_at(project, track)?;
-    if start > end || end >= tr.segments.len() {
-        return Err(EditError::SegmentNotFound(start.min(end)));
+    // Name the index that is actually out of range: the probe showed
+    // `--from-seg 0 --to-seg 9` blaming index 0, which exists.
+    if let Some(index) = [end, start]
+        .into_iter()
+        .find(|index| *index >= tr.segments.len())
+    {
+        return Err(EditError::SegmentNotFound(index));
+    }
+    if start > end {
+        return Err(EditError::SegmentNotFound(start));
     }
     // A segment beside a transition is one of its sides: selecting it also
     // selects the blend, so the other side gets its borrowed length back.

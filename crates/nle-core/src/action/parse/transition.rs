@@ -29,7 +29,17 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                 "use only one of --frames N, --dur T, or --percent P".to_string(),
             ));
         }
+        (Some(0), None, None) => {
+            return Err(ParseError::Invalid(
+                "transition length must be positive (got 0 frames)".to_string(),
+            ));
+        }
         (Some(n), None, None) => TransitionLen::Frames(n as i64),
+        (None, Some(s), None) if !s.is_finite() || s <= 0.0 => {
+            return Err(ParseError::Invalid(format!(
+                "transition length must be positive (got {s} s)"
+            )));
+        }
         (None, Some(s), None) => TransitionLen::Seconds(s),
         (None, None, Some(p)) => {
             if !p.is_finite() || p <= 0.0 {

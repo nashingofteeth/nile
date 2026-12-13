@@ -473,6 +473,32 @@ fn gap_lengths_are_validated_with_a_clear_message() {
     assert!(gap(Some(3), None).is_ok());
 }
 
+/// A transition length must be positive, with our own message (a zero or
+/// negative value used to fall through to "shorter than one frame").
+#[test]
+fn transition_lengths_are_validated_with_a_clear_message() {
+    let transition = |frames: Option<i64>, dur: Option<&str>| {
+        to_action(&Cmd::Transition {
+            kind: None,
+            at: "2".into(),
+            frames,
+            dur: dur.map(String::from),
+            percent: None,
+            track: 1,
+        })
+        .unwrap()
+    };
+    for err in [
+        transition(Some(0), None).unwrap_err(),
+        transition(None, Some("0")).unwrap_err(),
+        transition(None, Some("-1")).unwrap_err(),
+    ] {
+        assert!(err.contains("must be positive"), "{err}");
+    }
+    assert!(transition(Some(3), None).is_ok());
+    assert!(transition(None, Some("0.5")).is_ok());
+}
+
 /// A negative `--to` is real (an edge reaching back past time 0) and
 /// must survive clap into the action; other negatives get our own
 /// error, not clap's "unexpected argument '-1'".

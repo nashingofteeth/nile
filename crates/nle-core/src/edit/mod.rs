@@ -132,6 +132,9 @@ pub enum EditError {
     /// The operation needs the playhead on a clip.
     #[error("no clip at that position — it is in a gap")]
     NoClip,
+    /// A split position lands inside a blend, not a gap.
+    #[error("no clip at that position — it is inside a transition")]
+    SplitTransition,
     /// A note cannot anchor to a blend.
     #[error("a note can't anchor to a blend — move the playhead onto a clip")]
     AnnotationBlend,

@@ -130,25 +130,6 @@ pub(super) fn split_sides(project: &Project, dur: Seconds, off: Seconds) -> (boo
     (usable(off), usable(dur - off))
 }
 
-/// The clip segment containing the (snapped) playhead.
-pub(super) fn clip_at(
-    project: &Project,
-    track: usize,
-    t: &Seconds,
-) -> Result<(usize, usize, Clip), EditError> {
-    let ti = track;
-    let track = project
-        .timeline
-        .tracks
-        .get(ti)
-        .ok_or(EditError::TrackNotFound(ti))?;
-    let si = track.index_at(*t).ok_or(EditError::NoSegment)?;
-    match &track.segments[si] {
-        Segment::Clip(c) => Ok((ti, si, c.clone())),
-        Segment::Gap(_) | Segment::Transition(_) => Err(EditError::NoClip),
-    }
-}
-
 /// The contiguous gap REGION containing the (snapped) playhead —
 /// adjacent gaps read as one region. Returns
 /// (track, first index, last index, region start, region end).

@@ -46,6 +46,22 @@ fn history_lists_applied_edits_newest_first_then_redos() {
 }
 
 #[test]
+fn a_cli_transition_undo_returns_to_its_at() {
+    // A one-shot edit is made from its own `--at`; `transition` was the one
+    // verb missing from that list, so its undo returned to the stored cursor.
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["seek", "1"]);
+    s.ok(&["transition", "--at", "2", "--frames", "10"]);
+    s.ok(&["undo"]);
+    let json: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("show json");
+    assert_eq!(
+        json["sequences"][0]["playhead"], "2/1",
+        "undo lands on the transition's --at, not the old cursor"
+    );
+}
+
+#[test]
 fn history_json_is_the_wire_shape() {
     let s = Sandbox::new();
     s.base();

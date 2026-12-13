@@ -5,7 +5,7 @@ use crate::time::{Seconds, checked_sub};
 use crate::timeline::{MAX_TIMELINE_SECONDS, Segment};
 
 use super::super::util::{
-    at_least_a_frame, clip_at, replace_with_many, snap, stamp, track_at, video_track_index,
+    at_least_a_frame, replace_with_many, snap, stamp, track_at, video_track_index,
 };
 use super::super::{Batch, EditError};
 
@@ -17,8 +17,16 @@ pub fn split(project: &Project, playhead: f64) -> Result<Batch, EditError> {
 /// `s` — split the clip under the playhead into two clips.
 pub fn split_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
     let t = snap(project, playhead)?;
-    let (ti, si, c) = clip_at(project, track, &t)?;
-    let seg_start = track_at(project, ti)?.start_of(si);
+    let ti = track;
+    let tr = track_at(project, ti)?;
+    let si = tr.index_at(t).ok_or(EditError::NoSegment)?;
+    let c = match &tr.segments[si] {
+        Segment::Clip(c) => c.clone(),
+        // A blend is not a gap: say what actually blocks the split.
+        Segment::Transition(_) => return Err(EditError::SplitTransition),
+        Segment::Gap(_) => return Err(EditError::NoClip),
+    };
+    let seg_start = tr.start_of(si);
     let left_len = checked_sub(&t, &seg_start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let clip_dur = c
         .checked_duration()

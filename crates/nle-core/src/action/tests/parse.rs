@@ -116,6 +116,22 @@ fn transition_defaults_to_twelve_frames() {
 }
 
 #[test]
+fn a_transition_needs_a_positive_length() {
+    for spec in [
+        "transition --at 2 --frames 0",
+        "transition --at 2 --dur 0",
+        "transition --at 2 --dur -1",
+    ] {
+        match parse(spec, &defaults()) {
+            Err(ParseError::Invalid(message)) => {
+                assert!(message.contains("must be positive"), "{spec}: {message}");
+            }
+            other => panic!("{spec} should need a positive length, got {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn the_colon_grammar_mirrors_the_cli_flags() {
     assert_eq!(
         parse("delete --at 3 --ripple --track 2", &defaults()),

@@ -312,8 +312,17 @@ pub(crate) fn to_action(cmd: &Cmd) -> Option<Result<Action, String>> {
                 (Some(_), Some(_), _) | (Some(_), _, Some(_)) | (_, Some(_), Some(_)) => {
                     return Err("use only one of --frames, --dur, or --percent".to_string());
                 }
+                (Some(0), None, None) => {
+                    return Err("transition length must be positive (got 0 frames)".to_string());
+                }
                 (Some(n), None, None) => TransitionLen::Frames(*n),
-                (None, Some(d), None) => TransitionLen::Seconds(cli_time(d)?),
+                (None, Some(d), None) => {
+                    let s = cli_time(d)?;
+                    if !s.is_finite() || s <= 0.0 {
+                        return Err(format!("transition length must be positive (got {s} s)"));
+                    }
+                    TransitionLen::Seconds(s)
+                }
                 (None, None, Some(p)) => {
                     if !p.is_finite() || *p <= 0.0 {
                         return Err(format!("transition percent must be positive (got {p})"));
@@ -592,7 +601,8 @@ pub(crate) fn run_cli_action(project_path: &Path, action: &Action) -> Result<()>
         | Action::Split { at, .. }
         | Action::InsertGap { at, .. }
         | Action::Paste { at, .. }
-        | Action::PasteRange { at, .. } => *at,
+        | Action::PasteRange { at, .. }
+        | Action::Transition { at, .. } => *at,
         Action::Delete { target, .. } | Action::Yank { target, .. } => match target {
             Target::At(t) => *t,
             _ => stored,

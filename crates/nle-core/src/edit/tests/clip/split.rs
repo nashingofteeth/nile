@@ -3,6 +3,26 @@
 use super::*;
 
 #[test]
+fn a_split_inside_a_blend_says_it_is_inside_a_transition() {
+    let mut p = clip_pair();
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let err = split(&p, 2.5).expect_err("a blend can't be split");
+    assert!(matches!(err, EditError::SplitTransition), "{err}");
+    let message = err.to_string();
+    assert!(message.contains("inside a transition"), "{message}");
+    assert!(!message.contains("gap"), "{message}");
+}
+
+#[test]
 fn s_splits_a_clip() {
     let mut p = fixture();
     let mut h = History::default();

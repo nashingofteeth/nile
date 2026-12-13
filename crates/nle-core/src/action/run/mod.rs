@@ -190,8 +190,16 @@ pub fn run_action(
                 .timeline
                 .track(*track)
                 .ok_or(EditError::TrackNotFound(*track))?;
-            if start > end || *end >= tr.segments.len() {
-                return Err(EditError::SegmentNotFound((*start).min(*end)));
+            // Name the offending index (both range ops share the rule): an
+            // out-of-range end must not blame a valid start.
+            if let Some(index) = [*end, *start]
+                .into_iter()
+                .find(|index| *index >= tr.segments.len())
+            {
+                return Err(EditError::SegmentNotFound(index));
+            }
+            if start > end {
+                return Err(EditError::SegmentNotFound(*start));
             }
             let segments = tr.segments[*start..=*end].to_vec();
             *register = Some(Register::of_range(project, &segments));
