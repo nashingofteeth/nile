@@ -1,5 +1,5 @@
 kind: plan
-status: proposed
+status: done
 area: tooling
 branch:
 parent:
@@ -274,23 +274,23 @@ further churn.
 
 ## Acceptance
 
-- [ ] `scripts/parity.sh` snapshots are committed and green; a deliberate
+- [x] `scripts/parity.sh` snapshots are committed and green; a deliberate
       one-flag or one-help-line change fails the test.
-- [ ] `scripts/check.sh` is green on `main` (full gate), including
+- [x] `scripts/check.sh` is green on `main` (full gate), including
       `cargo clippy --no-default-features`, `cargo doc`, and the golden
       fixture harness; test totals are equal to or higher than the baseline
       recorded in T1.
-- [ ] `fixtures/expected/{project.json,monitor.edl,frames.txt}` and
+- [x] `fixtures/expected/{project.json,monitor.edl,frames.txt}` and
       `demo.sh` are unchanged; project v26 / history v29 are untouched.
 - [ ] Total code lines are down ≥3% against the T1 baseline; no Rust file
       exceeds the line budget; `line-budget.sh --update` only lowers.
-- [ ] `#[allow(dead_code)]` ≤ 10 and no
+- [x] `#[allow(dead_code)]` ≤ 10 and no
       `cfg_attr(not(feature = "tui"), allow(dead_code))` remains.
-- [ ] Every remaining `pub` item in `nle-core`/`nle-ffmpeg` has a
+- [x] Every remaining `pub` item in `nle-core`/`nle-ffmpeg` has a
       cross-crate caller or a documented reason to be public.
-- [ ] No new runtime dependency; `Cargo.lock` is unchanged (a dev-only
+- [x] No new runtime dependency; `Cargo.lock` is unchanged (a dev-only
       `testing` feature is allowed).
-- [ ] Each child ticket has a `## Outcome` with the commit range, measured
+- [x] Each child ticket has a `## Outcome` with the commit range, measured
       delta, what was not done and the next decision; `docs/history.md`
       records the landing.
 
@@ -305,5 +305,25 @@ further churn.
 
 ## Outcome
 
-Pending. Fill per child ticket as branches land; record the final measured
-numbers here when the plan closes.
+Closed after T6. Landed: T1 `ba928aaa` (parity harness, baseline 56,656
+production / 68,403 test); T2 `42925552` + T2b `6ab0bbda` (**−677**);
+T3 `e44d3932` (**−28** production, four `dead_code` attributes, 44 uncalled
+root re-exports gone); T4 `51d48612` (**−403** production, `to_action` gone);
+T5 **dropped** (22 wrappers / 114 lines, a macro would save under 100);
+T6 `b321b225` (43-entry function/pub/allow ratchet).
+
+Final `crates/`: **56,964 production / 68,363 test** lines versus T1's
+56,656 / 68,403. The reduction slices removed **1,108** lines in their own
+bases, but sibling 2026-12-12 tickets (preset pin, media probes, transcribe
+ranges, vertical reframe, visual cache) landed between T1 and T2, so the
+tree-wide −3% target is **not** met; per the kill criteria the plan closes
+here rather than adding slices. T6 freezes the remaining shapes.
+
+Verification: full gate **3,454 passed** (2,803 default / 651 headless);
+parity snapshots byte-identical; clippy (both feature sets) and rustdoc green;
+`allow(dead_code)` four attributes and no `cfg_attr(not(feature = "tui"), …)`;
+`Cargo.lock` unchanged and only the dev-only `testing` features added.
+
+Not done: no further line reduction; module-level `pub` items were left alone.
+Next decision: none for this plan — the remaining roadmap tickets in
+`PLAN.md` are separate work.

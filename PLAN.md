@@ -32,9 +32,14 @@ session/monitor surface and trimmed the root facade: production **−28** lines
 re-exports gone. T4 (`T-20261212-cli-cmd-schema`, merged `51d48612`) deleted
 the 440-line `to_action`: the CLI now runs catalog verbs through the shared
 `:cmd` parser after clap, production **−403** lines (57,367 → 56,964). T5's
-ceiling test measured 114 wrapper lines, short of the ≥100 saving it needs,
-so it is dropped; T6 (`T-20261212-complexity-ratchet`) is next. The plan holds
-the measurements and kill criteria; the child tickets hold the acceptance.
+ceiling test measured 114 wrapper lines, short of the ≥100 saving, so it is
+dropped; T6 (`T-20261212-complexity-ratchet`, merged `b321b225`) added the
+function/pub/dead-code ratchet. **The plan is closed.** The child slices
+removed 1,108 lines in their own bases (677 + 28 + 403); the final tree
+measures 56,964 production / 68,363 test lines against T1's 56,656 / 68,403,
+because sibling 2026-12-12 tickets added code between T1 and T2. The −3%
+tree target was therefore not met; per the plan's kill criteria it closes
+here instead of inventing slices, and T6 freezes the shapes that remain.
 
 **Remaining:** three near-term tickets carry the current work —
 `T-20261210-intent-assemble-cas` (batch `assemble`),
