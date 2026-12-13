@@ -136,7 +136,10 @@ change. The single integration gate on the merged tree:
 - **total: 3552 passed**, plus the release build, install and demo checks
 - `cargo fmt`, `complexity-budget`, line budget, docs paths and ticket check green
 
-Residual product decisions are recorded above: the structural `track_shift`
-cleanup, the full-fade span losing its clip id, linked A/V pairs and the
-agentic protocol work are separate tickets. The base-track master model and
-the end-aligned transition model remain deliberate.
+Residual product decisions are recorded above and filed separately:
+`T-20261213-track-shift-plan` (the structural sync planner),
+`T-20261213-full-fade-clip-identity` (the transition-only span losing its
+clip id), `T-20261213-linked-av-pairs` (explicit link groups and detach) and
+`T-20261213-agentic-protocol-hardening` (multi-client state, structured apply
+results and error kinds). The base-track master model and the end-aligned
+transition model remain deliberate.
