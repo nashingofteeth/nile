@@ -15,7 +15,6 @@ use crate::project::Project;
 use crate::time::{Seconds, checked_frames_to_seconds};
 use crate::timeline::{Segment, Track};
 
-use super::super::clip::delete_segment_on;
 use super::super::transitions::{blend_ends_at, blend_starts_at};
 use super::super::util::{exact_time, raw_index_at, snap, stamp, track_at};
 use super::super::{Batch, EditError};
@@ -41,9 +40,14 @@ pub(super) fn route_at(
     out: bool,
 ) -> Result<TrimRoute, EditError> {
     let tr = track_at(project, track)?;
+    let raw = exact_time(at)?;
     let Some(index) = raw_index_at(tr, at, out)? else {
-        // An in edge at 0 has nothing on its side; a leading gap's head is
-        // where an *out* edge begins.
+        // Nothing on this side is a real edge only at the end of a non-empty
+        // track (`i` at 0, `o` at the end). An empty track or a position
+        // outside it has no segment at all, and must say so.
+        if tr.segments.is_empty() || raw < Seconds::from_integer(0) || raw > tr.end() {
+            return Err(EditError::NoSegment);
+        }
         return Ok(TrimRoute::Nothing);
     };
     route_on(project, tr, index, at, out)
@@ -62,7 +66,15 @@ pub fn trim_segment_on(
 ) -> Result<Batch, EditError> {
     match route_segment(project, track, index, at, out)? {
         TrimRoute::Nothing => Err(super::edge::nothing_at(project, at)),
-        TrimRoute::Consume(index) => delete_segment_on(project, track, index, ripple),
+        // A named target is stable only while the segment exists. Removing a
+        // gap/transition here would shift every following `--seg` index, so
+        // the explicit form leaves removal to `delete`.
+        TrimRoute::Consume(index) => {
+            let segment = &track_at(project, track)?.segments[index];
+            Err(EditError::TrimWouldConsume {
+                target: segment_note(segment),
+            })
+        }
         TrimRoute::Edge { index, edge } => dispatch_edge(project, track, index, edge, out, ripple),
     }
 }

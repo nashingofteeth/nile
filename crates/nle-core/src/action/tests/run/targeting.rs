@@ -377,6 +377,106 @@ fn trim_clip_target_finds_the_clips_own_track() {
 }
 
 #[test]
+fn a_trim_outside_the_timeline_says_no_segment() {
+    // A 2 s timeline: a position past it (or negative) has no segment to
+    // trim, which is a different refusal from "the edge is already there".
+    let mut p = cut_fixture();
+    p.timeline.video_track_mut().unwrap().segments.truncate(1);
+    for (out, at) in [(true, 3.0), (false, 3.0), (true, -1.0), (false, -1.0)] {
+        let action = if out {
+            Action::TrimOut {
+                track: 0,
+                at,
+                ripple: false,
+                target: None,
+            }
+        } else {
+            Action::TrimIn {
+                track: 0,
+                at,
+                ripple: false,
+                target: None,
+            }
+        };
+        let err = run(&mut p, &mut None, &action).expect_err("outside the timeline");
+        assert!(
+            matches!(err, EditError::NoSegment),
+            "out={out} at {at}: {err}"
+        );
+    }
+    // A real edge still reports the edge, not a missing segment.
+    let err = run(
+        &mut p,
+        &mut None,
+        &Action::TrimIn {
+            track: 0,
+            at: 0.0,
+            ripple: false,
+            target: None,
+        },
+    )
+    .expect_err("the start edge has nothing on its side");
+    assert!(matches!(err, EditError::NothingToTrim(_)), "{err}");
+
+    let mut empty = Project::new();
+    empty.fps = Some(Seconds::new(30, 1));
+    let err = run(
+        &mut empty,
+        &mut None,
+        &Action::TrimOut {
+            track: 0,
+            at: 0.0,
+            ripple: false,
+            target: None,
+        },
+    )
+    .expect_err("an empty timeline");
+    assert!(matches!(err, EditError::NoSegment), "{err}");
+}
+
+#[test]
+fn a_named_trim_refuses_to_consume_a_gap() {
+    // [Clip #7 0..2] [Gap 1 @2..3] [Clip #9 3..5]. Consuming the gap would
+    // shift every later `--seg`; the named form says "use delete" and leaves
+    // the index (and the timeline) alone on a repeat.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let a = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset")
+        .0;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(7, a, 0, 2),
+        crate::testing::gap(1),
+        crate::testing::clip(9, a, 0, 2),
+    ];
+    let trim = || Action::TrimIn {
+        track: 0,
+        at: 3.0,
+        ripple: false,
+        target: Some(TrimTarget::Segment(1)),
+    };
+    for _ in 0..2 {
+        let err = run(&mut p, &mut None, &trim()).expect_err("a named gap trim");
+        assert!(matches!(err, EditError::TrimWouldConsume { .. }), "{err}");
+        assert!(err.to_string().contains("use delete"), "{err}");
+    }
+    assert!(
+        matches!(
+            &p.timeline.video_track().unwrap().segments[1],
+            Segment::Gap(g) if g.duration == Seconds::from_integer(1)
+        ),
+        "the gap is still segment 1: {:?}",
+        p.timeline.video_track().unwrap().segments
+    );
+    assert_eq!(
+        clip_span(&p, 9),
+        span(Seconds::from_integer(3), Seconds::from_integer(2)),
+        "the following clip did not shift"
+    );
+}
+
+#[test]
 fn a_repeated_trim_at_the_same_named_edge_refuses() {
     let mut p = cut_fixture();
     let trim = |p: &mut Project| {

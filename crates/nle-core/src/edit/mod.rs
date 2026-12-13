@@ -155,6 +155,12 @@ pub enum EditError {
         /// The addressed clip/segment.
         target: String,
     },
+    /// A named trim would remove the whole segment, shifting `--seg` indices.
+    #[error("a named trim can't consume {target} — use delete to remove it")]
+    TrimWouldConsume {
+        /// The addressed gap/transition.
+        target: String,
+    },
     /// The edit would leave a segment shorter than one frame.
     #[error("result would be shorter than one frame")]
     TooShort,
