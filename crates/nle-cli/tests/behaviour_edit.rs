@@ -90,18 +90,38 @@ fn gaps_insert_merge_delete() {
     s.assert_px("b.mp4", 4.0, GREEN, "green pushed to 3–5");
     s.assert_dur("b.mp4", 7.0, "7 s");
 
+    // Count the row's `gap` token, not a substring: a checkout path can itself
+    // contain "gap" (`test-review-gaps`), which every clip path repeats.
+    let gap_rows = || {
+        s.show()
+            .lines()
+            .filter(|line| line.split_whitespace().any(|word| word == "gap"))
+            .count()
+    };
     // Two adjacent gaps read as one row.
     s.base();
     s.ok(&["gap", "--at", "2", "--frames", "30"]);
     s.ok(&["gap", "--at", "3", "--frames", "30"]);
-    // Count the row's `gap` token, not a substring: a checkout path can itself
-    // contain "gap" (`test-review-gaps`), which every clip path repeats.
-    let gaps = s
-        .show()
-        .lines()
-        .filter(|line| line.split_whitespace().any(|word| word == "gap"))
-        .count();
-    assert_eq!(gaps, 1, "adjacent gaps coalesced ({gaps} gap rows)");
+    assert_eq!(gap_rows(), 1, "adjacent gaps coalesced ({})", s.show());
+
+    // An insert a frame either side of an existing gap's end snaps onto the
+    // gap boundary and extends it: no adjacent second gap.
+    for argv in [
+        &["gap", "--at", "2.99", "--frames", "30"][..],
+        &["gap", "--at", "3.01", "--frames", "30"][..],
+    ] {
+        s.base();
+        s.ok(&["gap", "--at", "2", "--frames", "30"]);
+        s.ok(argv);
+        assert_eq!(gap_rows(), 1, "{argv:?} left one gap ({})", s.show());
+    }
+
+    // A gap pasted at the existing gap's snapped end extends it too.
+    s.base();
+    s.ok(&["gap", "--at", "2", "--frames", "30"]);
+    s.ok(&["yank", "--at", "2.5"]);
+    s.ok(&["paste", "--at", "2.99"]);
+    assert_eq!(gap_rows(), 1, "the paste coalesced ({})", s.show());
 
     s.base();
     s.ok(&["gap", "--at", "2", "--frames", "30"]);

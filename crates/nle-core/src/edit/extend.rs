@@ -9,8 +9,7 @@ use crate::timeline::{Clip, Gap, Segment};
 use super::transitions::{Straddle, ensure_blend_fits, shift_blend_side};
 use super::trim::{ripple_gap_in_on, trim_or_absorb_head, trim_or_absorb_tail};
 use super::util::{
-    exact_time, raw_index_at, secs_f64, segment_note, snap, source_span, stamp, track_at,
-    video_track_index,
+    raw_index_at, secs_f64, segment_note, snap, source_span, stamp, track_at, video_track_index,
 };
 use super::{Batch, EditError, EditOp};
 
@@ -100,18 +99,18 @@ pub(super) fn extend_gap_ending_at(
 ) -> Result<Option<Batch>, EditError> {
     let ti = track;
     let tr = track_at(project, ti)?;
-    // The *unsnapped* position picks the neighbour, but the gap must actually
-    // end there (a position inside the gap is not an "ending at" paste).
-    let raw = exact_time(playhead)?;
-    let Some(si) = raw_index_at(tr, playhead, false)? else {
+    // The insert/paste lands on the *snapped* boundary, so the gap that
+    // absorbs it is the one ending there: `--at 2.99` (or 3.01) beside a cut
+    // at 3.0 extends that gap instead of spawning an adjacent second one.
+    let t = snap(project, playhead)?;
+    let Some(si) = raw_index_at(tr, secs_f64(&t), false)? else {
         return Ok(None);
     };
-    if tr.start_of(si) + tr.segments[si].duration() != raw
+    if tr.start_of(si) + tr.segments[si].duration() != t
         || !matches!(tr.segments.get(si), Some(Segment::Gap(_)))
     {
         return Ok(None);
     }
-    let t = snap(project, playhead)?;
     let end = secs_f64(&t) + secs_f64(&extra);
     extend_gap_tail_on(project, track, si, end, ripple).map(Some)
 }
