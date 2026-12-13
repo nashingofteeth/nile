@@ -6,7 +6,6 @@
 //! sliced composite as the window proxy.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
 
 use nle_core::{Project, Seconds, VideoSettings, time::secs_f64};
 
@@ -48,18 +47,4 @@ pub(crate) fn ensure_still(project: &Project, project_path: &Path, at: Seconds) 
     nle_ffmpeg::still_quiet(&p, Seconds::from_integer(0), temp.path()).ok()?;
     std::fs::rename(temp.path(), &path).ok()?;
     Some(path)
-}
-
-/// Prune this project's cached stills.
-pub(crate) fn prune_still(
-    project_path: &Path,
-    max_age: Duration,
-    dry_run: bool,
-) -> Result<crate::proxy::PruneReport, crate::proxy::ProxyError> {
-    crate::proxy::prune_at(
-        &still_cache_dir(project_path),
-        max_age,
-        SystemTime::now(),
-        dry_run,
-    )
 }

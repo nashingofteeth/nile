@@ -47,6 +47,15 @@ pub(crate) fn prune_thumbnails(
     prune_dir(project_path, "thumbs", max_age, dry_run)
 }
 
+/// Prune cached stills.
+pub(crate) fn prune_stills(
+    project_path: &Path,
+    max_age: Duration,
+    dry_run: bool,
+) -> Result<PruneReport, ProxyError> {
+    prune_dir(project_path, "still", max_age, dry_run)
+}
+
 /// Prune cached filmstrips.
 pub(crate) fn prune_filmstrips(
     project_path: &Path,

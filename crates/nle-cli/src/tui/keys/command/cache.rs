@@ -36,7 +36,7 @@ pub(crate) fn cache_command(app: &App, f: &mut action::Flags) -> Option<String> 
         Ok(report) => report,
         Err(e) => return Some(format!("prune failed: {e}")),
     };
-    let still = match crate::preview::still::prune_still(app.project.path(), age, dry_run) {
+    let still = match crate::cache_prune::prune_stills(app.project.path(), age, dry_run) {
         Ok(report) => report,
         Err(e) => return Some(format!("prune failed: {e}")),
     };

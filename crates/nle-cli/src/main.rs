@@ -7,16 +7,10 @@
 mod log;
 #[cfg(feature = "tui")]
 mod mpv;
+mod preview;
+mod proxy;
 #[cfg(feature = "tui")]
 mod rex;
-// The extend-mode preview helpers are TUI-only; without that feature they're
-// compiled but unused, so allow the dead code rather than gate each one.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
-mod preview;
-// The proxy cache renders what `edl://` can't (effects, transitions); the
-// preview uses it, so it shares preview's fate outside the TUI.
-#[cfg_attr(not(feature = "tui"), allow(dead_code))]
-mod proxy;
 // Keyframe timestamps back the pool's J/K keys; `cache prune` uses
 // `cache_prune`, so the module itself is TUI-only.
 #[cfg(feature = "tui")]

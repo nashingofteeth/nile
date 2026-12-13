@@ -350,7 +350,7 @@ pub(super) fn composite_steps(project: &Project) -> Result<Vec<Step<'_>>, Previe
 
 /// Does this plan step need an ffmpeg render? Used by the plan tests; the
 /// windowed render counts `windows::Unit`s instead.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(super) fn step_needs_proxy(project: &Project, step: &Step<'_>) -> bool {
     match step {
         Step::Span(..) => true,
