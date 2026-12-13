@@ -11,3 +11,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 num-rational.workspace = true
 tempfile.workspace = true
+
+[features]
+# Exposes the shared test fixtures to workspace tests; no runtime code.
+testing = []

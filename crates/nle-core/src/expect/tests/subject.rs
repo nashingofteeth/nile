@@ -331,18 +331,10 @@ fn subject_in_frame_is_unverifiable_without_a_frame_size() {
         width: 1920,
         height: 1080,
     });
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("audio".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("10".into()),
-            ..Default::default()
-        },
-    };
+    let probe = crate::testing::Probe::new()
+        .duration("10")
+        .audio_only()
+        .build();
     let (asset, _) = project
         .add_asset("/media/audio-only.mp4".into(), probe)
         .expect("asset");

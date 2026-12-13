@@ -178,22 +178,7 @@ mod tests {
     fn v25_fixture(dir: &Path) -> (PathBuf, u32) {
         let mut p = Project::new();
         p.fps = Some(Seconds::from_integer(30));
-        let probe = nle_core::media::RawProbe {
-            streams: vec![nle_core::media::RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                codec_name: Some("h264".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..Default::default()
-            }],
-            format: nle_core::media::RawFormat {
-                format_name: "mp4".into(),
-                duration: Some("10".into()),
-                ..Default::default()
-            },
-        };
+        let probe = nle_core::testing::probe_video("10");
         let (asset, _) = p.add_asset("/media/a.mp4".into(), probe).unwrap();
         p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
             1,

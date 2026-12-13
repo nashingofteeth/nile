@@ -54,16 +54,7 @@ fn proxy_canvas_caps_the_long_edge_and_keeps_the_aspect() {
 }
 
 fn probe_size(w: u32, h: u32) -> nle_core::RawProbe {
-    nle_core::RawProbe {
-        streams: vec![nle_core::RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(w),
-            height: Some(h),
-            ..Default::default()
-        }],
-        ..Default::default()
-    }
+    nle_core::testing::Probe::new().size(w, h).build()
 }
 
 #[test]
@@ -775,25 +766,7 @@ fn a_tracks_only_video_clip_with_audio_needs_a_proxy() {
     let (asset, _) = p
         .add_asset(
             "cam.mp4".into(),
-            nle_core::RawProbe {
-                streams: vec![
-                    nle_core::RawStream {
-                        index: 0,
-                        codec_type: Some("video".into()),
-                        width: Some(320),
-                        height: Some(240),
-                        ..Default::default()
-                    },
-                    nle_core::RawStream {
-                        index: 1,
-                        codec_type: Some("audio".into()),
-                        sample_rate: Some("48000".into()),
-                        channels: Some(2),
-                        ..Default::default()
-                    },
-                ],
-                ..Default::default()
-            },
+            nle_core::testing::Probe::new().audio().build(),
         )
         .expect("asset");
     let video = Segment::Clip(Clip::new(

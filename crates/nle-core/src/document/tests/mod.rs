@@ -1,7 +1,7 @@
 use super::*;
 use crate::action::{Action, Register};
 use crate::edit::EditError;
-use crate::media::{RawFormat, RawProbe, RawStream};
+use crate::testing::{probe_video, without_revision};
 use crate::time::Seconds;
 use crate::timeline::{Clip, Segment};
 use std::path::Path;
@@ -11,31 +11,8 @@ mod intent;
 mod persist;
 mod sequence;
 
-fn probe(duration: &str) -> RawProbe {
-    RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(320),
-            height: Some(240),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some(duration.into()),
-            ..Default::default()
-        },
-    }
-}
-
-fn without_revision(p: &Project) -> Project {
-    let mut p = p.clone();
-    p.revision = 0;
-    for sequence in &mut p.sequences {
-        sequence.manual_edits = 0;
-    }
-    p
+fn probe(duration: &str) -> crate::RawProbe {
+    probe_video(duration)
 }
 
 fn document() -> Document {

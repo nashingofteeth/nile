@@ -248,21 +248,10 @@ fn work_in_frame_measures_the_padded_frame_under_contain() {
         width: 1280,
         height: 720,
     });
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(640),
-            height: Some(480),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("60".into()),
-            ..Default::default()
-        },
-    };
+    let probe = crate::testing::Probe::new()
+        .size(640, 480)
+        .duration("60")
+        .build();
     let (asset, _) = project
         .add_asset("/media/4x3.mp4".into(), probe)
         .expect("asset");
@@ -312,21 +301,10 @@ fn work_in_frame_reads_the_fit_from_the_report_not_the_project() {
         width: 1280,
         height: 720,
     });
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(640),
-            height: Some(480),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("60".into()),
-            ..Default::default()
-        },
-    };
+    let probe = crate::testing::Probe::new()
+        .size(640, 480)
+        .duration("60")
+        .build();
     let (asset, _) = project
         .add_asset("/media/4x3.mp4".into(), probe)
         .expect("asset");

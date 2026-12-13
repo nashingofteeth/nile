@@ -33,3 +33,4 @@ tempfile.workspace = true
 [dev-dependencies]
 # Sandboxes for the behaviour tests; already in the tree (nle-ffmpeg uses it).
 tempfile.workspace = true
+nle-core = { path = "../nle-core", features = ["testing"] }

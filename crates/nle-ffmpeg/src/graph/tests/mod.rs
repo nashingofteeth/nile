@@ -9,7 +9,8 @@ use nle_core::VideoSettings;
 use nle_core::format_seconds;
 
 use crate::trim::Encoder;
-use nle_core::media::{RawFormat, RawProbe, RawStream};
+use nle_core::RawProbe;
+use nle_core::testing::Probe;
 use nle_core::timeline::{
     Clip, CropKey, Ease, Effect, Gap, TrackKind, Transition, TransitionKind, TransitionSource,
     crop_passes,
@@ -22,35 +23,15 @@ mod effects_audio;
 mod export;
 
 fn probe_report(duration: &str, w: u32, h: u32, rate: &str, audio: bool) -> RawProbe {
-    let mut streams = vec![RawStream {
-        index: 0,
-        codec_type: Some("video".into()),
-        codec_name: Some("h264".into()),
-        width: Some(w),
-        height: Some(h),
-        r_frame_rate: Some(rate.into()),
-        pix_fmt: Some("yuv420p".into()),
-        ..Default::default()
-    }];
+    let mut probe = Probe::new()
+        .duration(duration)
+        .size(w, h)
+        .rate(rate)
+        .pix_fmt("yuv420p");
     if audio {
-        streams.push(RawStream {
-            index: 1,
-            codec_type: Some("audio".into()),
-            codec_name: Some("aac".into()),
-            sample_rate: Some("48000".into()),
-            channels: Some(2),
-            channel_layout: Some("stereo".into()),
-            ..Default::default()
-        });
+        probe = probe.stereo_layout();
     }
-    RawProbe {
-        streams,
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some(duration.into()),
-            ..Default::default()
-        },
-    }
+    probe.build()
 }
 fn project_with_two_clips() -> Project {
     let mut p = Project::new();

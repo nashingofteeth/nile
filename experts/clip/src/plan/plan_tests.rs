@@ -3,7 +3,6 @@ use crate::candidate::CandidateSource;
 use crate::selection::{SelectedClip, Selection};
 use nle_core::Word;
 use nle_core::analysis::Transcript;
-use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::timeline::{Effect, Segment};
 use nle_core::{
     Action, Anchor, Asset, CanvasPreset, Clip, ClipPoint, Expectation, Fit, IntentRange,
@@ -17,20 +16,7 @@ pub(super) fn project_with_pasted_clip() -> Project {
     project.media.push(Asset {
         id: 1,
         path: "cam_a.mp4".into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("6".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new().duration("6").build(),
     });
     project
         .active_sequence_mut()
@@ -63,20 +49,7 @@ fn project_with_pool_only() -> Project {
     project.media.push(Asset {
         id: 1,
         path: "cam_a.mp4".into(),
-        probe: RawProbe {
-            streams: vec![RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..RawStream::default()
-            }],
-            format: RawFormat {
-                duration: Some("6".into()),
-                ..RawFormat::default()
-            },
-        },
+        probe: nle_core::testing::Probe::new().duration("6").build(),
     });
     project
 }

@@ -26,6 +26,8 @@ pub mod project;
 pub mod provenance;
 pub mod report;
 pub mod state;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod time;
 pub mod timeline;
 mod timemap;

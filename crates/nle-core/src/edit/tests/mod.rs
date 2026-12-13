@@ -4,8 +4,7 @@
 //! test through `use super::*`.
 
 use super::*;
-use crate::media::{RawFormat, RawProbe, RawStream};
-use crate::project::VideoSettings;
+use crate::testing::{TestProject, probe_report, without_revision};
 use crate::time::Seconds;
 use crate::timeline::{
     Clip, Gap, Segment, TrackKind, Transition, TransitionKind, TransitionSource,
@@ -22,81 +21,16 @@ mod tracks;
 mod transitions;
 mod trim;
 
-/// Compare the model, not the monotonic revision. Undo/redo deliberately
-/// advances the revision, so whole-project equality has to zero it first.
-fn without_revision(p: &Project) -> Project {
-    let mut p = p.clone();
-    p.revision = 0;
-    for sequence in &mut p.sequences {
-        sequence.manual_edits = 0;
-    }
-    p
-}
-
-/// A file with both streams (like the demo's red.mp4) — clips can go
-/// on a video *or* an audio track, which is what most fixtures need.
-fn probe_report(duration: &str) -> RawProbe {
-    RawProbe {
-        streams: vec![
-            RawStream {
-                index: 0,
-                codec_type: Some("video".into()),
-                codec_name: Some("h264".into()),
-                width: Some(320),
-                height: Some(240),
-                r_frame_rate: Some("30/1".into()),
-                ..Default::default()
-            },
-            RawStream {
-                index: 1,
-                codec_type: Some("audio".into()),
-                codec_name: Some("aac".into()),
-                sample_rate: Some("48000".into()),
-                channels: Some(2),
-                ..Default::default()
-            },
-        ],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some(duration.into()),
-            ..Default::default()
-        },
-    }
-}
-
 /// [Clip #1 [0..2) src 1..3] [Gap 1 @2..3] [Clip #2 [3..5) src 0..2]
 fn fixture() -> Project {
-    let mut p = Project::new();
-    p.fps = Some(Seconds::new(30, 1));
-    p.video = Some(VideoSettings {
-        width: 320,
-        height: 240,
-    });
-    let (a, _) = p
-        .add_asset("/media/red.mp4".into(), probe_report("10"))
-        .expect("asset");
-    p.timeline.video_track_mut().unwrap().segments = vec![
-        Segment::Clip(Clip {
-            id: 1,
-            asset: a,
-            asset_in: Seconds::from_integer(1),
-            asset_out: Seconds::from_integer(3),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
-        }),
-        Segment::Gap(Gap {
-            duration: Seconds::from_integer(1),
-        }),
-        Segment::Clip(Clip {
-            id: 2,
-            asset: a,
-            asset_in: Seconds::from_integer(0),
-            asset_out: Seconds::from_integer(2),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
-        }),
+    let mut p = TestProject::new();
+    let a = p.add_media_secs("/media/red.mp4", "10");
+    p.project_mut().timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(1, a, 1, 3),
+        crate::testing::gap(1),
+        crate::testing::clip(2, a, 0, 2),
     ];
-    p
+    p.into_project()
 }
 
 fn clip_by_id(p: &Project, id: u32) -> Clip {

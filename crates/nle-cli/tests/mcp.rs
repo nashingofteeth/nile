@@ -9,9 +9,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use nle_core::jobs::{JobExport, JobState};
 use nle_core::timeline::Segment;
-use nle_core::{
-    Clip, JobStore, Project, RawFormat, RawProbe, RawStream, Seconds, TrackKind, VideoSettings,
-};
+use nle_core::{Clip, JobStore, Project, Seconds, TrackKind, VideoSettings};
 use serde_json::{Value, json};
 
 /// Two sequences with one 4 s clip each (`clip.mp4`), at 30 fps, and no
@@ -24,21 +22,11 @@ fn seed_project(dir: &Path) -> PathBuf {
         width: 1280,
         height: 720,
     });
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            width: Some(1280),
-            height: Some(720),
-            r_frame_rate: Some("30/1".into()),
-            ..RawStream::default()
-        }],
-        format: RawFormat {
-            format_name: "mov,mp4".into(),
-            duration: Some("4.0".into()),
-            ..RawFormat::default()
-        },
-    };
+    let probe = nle_core::testing::Probe::new()
+        .size(1280, 720)
+        .duration("4.0")
+        .format("mov,mp4")
+        .build();
     let (asset, new) = project
         .add_asset(PathBuf::from("clip.mp4"), probe)
         .expect("pool the clip");

@@ -8,7 +8,6 @@ use super::panels::status::render_status;
 use super::*;
 use nle_core::Project;
 use nle_core::edit;
-use nle_core::media::{RawFormat, RawProbe, RawStream};
 use nle_core::time::Seconds;
 use nle_core::timeline::{Gap as TimelineGap, Timeline, Track, TrackKind};
 use std::path::PathBuf;
@@ -42,22 +41,7 @@ fn asset_project() -> Project {
     // asset 1 is 10s long: headroom on both sides.
     let mut p = Project::new();
     p.fps = Some(Seconds::new(30, 1));
-    let probe = RawProbe {
-        streams: vec![RawStream {
-            index: 0,
-            codec_type: Some("video".into()),
-            codec_name: Some("h264".into()),
-            width: Some(320),
-            height: Some(240),
-            r_frame_rate: Some("30/1".into()),
-            ..Default::default()
-        }],
-        format: RawFormat {
-            format_name: "mp4".into(),
-            duration: Some("10".into()),
-            ..Default::default()
-        },
-    };
+    let probe = nle_core::testing::probe_video("10");
     let (a, _) = p.add_asset("/media/red.mp4".into(), probe).expect("asset");
     p.timeline = Timeline {
         tracks: vec![Track {
