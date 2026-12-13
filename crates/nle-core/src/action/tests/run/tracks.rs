@@ -25,6 +25,39 @@ fn track_edits_are_undoable() {
     run_action(&mut p, &mut h, &mut reg, &Action::Redo, 0.0).unwrap();
     assert_eq!(p.timeline.tracks.len(), 2, "and redoes");
 
+    // Sync → undo restores the flag; the master refuses off.
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::TrackSync {
+            track: 1,
+            sync: false,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(!p.timeline.track(1).unwrap().sync);
+    run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0).unwrap();
+    assert!(p.timeline.track(1).unwrap().sync, "the sync off undoes");
+    run_action(&mut p, &mut h, &mut reg, &Action::Redo, 0.0).unwrap();
+    assert!(!p.timeline.track(1).unwrap().sync, "and redoes");
+    assert!(
+        run_action(
+            &mut p,
+            &mut h,
+            &mut reg,
+            &Action::TrackSync {
+                track: 0,
+                sync: false,
+            },
+            0.0,
+        )
+        .is_err(),
+        "the base video track cannot opt out"
+    );
+    assert!(p.timeline.track(0).unwrap().sync);
+
     // Mute → undo restores the flag.
     run_action(
         &mut p,
@@ -111,4 +144,35 @@ fn a_track_list_changed_outside_the_stack_refuses_to_undo() {
         run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0),
         Err(EditError::History(_))
     ));
+}
+
+#[test]
+fn an_idempotent_sync_reports_no_change() {
+    let mut p = fixture();
+    let mut reg = None;
+    let mut h = History::default();
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::TrackAdd {
+            kind: TrackKind::Video,
+        },
+        0.0,
+    )
+    .unwrap();
+    let depth = h.depth();
+    let outcome = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::TrackSync {
+            track: 1,
+            sync: true,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(!outcome.changed, "already synced is not a project change");
+    assert_eq!(h.depth(), depth, "and records no undo entry");
 }

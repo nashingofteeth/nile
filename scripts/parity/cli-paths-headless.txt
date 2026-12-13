@@ -84,6 +84,7 @@ nile track add
 nile track ls
 nile track mute
 nile track rm
+nile track sync
 nile transcribe
 nile transition
 nile trim

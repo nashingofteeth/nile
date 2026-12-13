@@ -326,6 +326,7 @@ pub fn reanchors(action: &Action) -> bool {
     match action {
         Action::TrackAdd { .. }
         | Action::TrackMute { .. }
+        | Action::TrackSync { .. }
         | Action::TrackRm { .. }
         | Action::AssetRm { .. }
         | Action::AnnotationAdd { .. }
@@ -377,6 +378,10 @@ mod tests {
                 kind: TrackKind::Video,
             },
             Action::TrackMute { track: 0 },
+            Action::TrackSync {
+                track: 0,
+                sync: false,
+            },
             Action::TrackRm { track: 1 },
             Action::AssetRm { id: 1 },
             Action::AnnotationAdd {

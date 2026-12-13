@@ -539,7 +539,7 @@ pub(crate) enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Timeline tracks: list, add, mute, remove
+    /// Timeline tracks: list, add, mute, sync, remove
     Track {
         #[command(subcommand)]
         action: TrackCmd,

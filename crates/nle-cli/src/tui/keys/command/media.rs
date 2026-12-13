@@ -36,8 +36,9 @@ pub(crate) fn track_ls_command(app: &App) -> String {
         .enumerate()
         .map(|(i, t)| {
             let mute = if t.muted { " (muted)" } else { "" };
+            let sync = if t.sync { "" } else { " (sync off)" };
             format!(
-                "{} {} seg{mute}",
+                "{} {} seg{mute}{sync}",
                 track_label(&app.project, i),
                 t.segments.len()
             )

@@ -36,7 +36,7 @@ Commands:
   frames        Write numbered PPM stills plus a JSON manifest for one source window
   sheet         Write a contact-sheet image (one row per camera, one column per sample)
   report        Print the report written beside an exported file (output-relative)
-  track         Timeline tracks: list, add, mute, remove
+  track         Timeline tracks: list, add, mute, sync, remove
   sequence      Sequences: list, add, derive, switch the active one, audio post
   cache         On-disk caches: prune old proxy renders (explicit, never automatic)
   import-edl    Import a CMX3600 EDL, building a project from the listed media
@@ -1310,14 +1310,15 @@ Options:
       --track <TRACK>   Track number (1-based; default 1) [default: 1]
   -h, --help            Print help
 ########## nile track ##########
-Timeline tracks: list, add, mute, remove
+Timeline tracks: list, add, mute, sync, remove
 
 Usage: nile track [OPTIONS] <COMMAND>
 
 Commands:
-  ls    List tracks (index, kind, mute, segment count)
+  ls    List tracks (index, kind, mute, sync, segment count)
   add   Append a new track
   mute  Toggle a track's mute flag (default: track 1)
+  sync  Set a track's base-ripple sync (the first video track is always synced)
   rm    Remove a track by index (1-based), deleting its clips
   help  Print this message or the help of the given subcommand(s)
 
@@ -1336,7 +1337,7 @@ Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile track ls ##########
-List tracks (index, kind, mute, segment count)
+List tracks (index, kind, mute, sync, segment count)
 
 Usage: nile track ls [OPTIONS]
 
@@ -1361,6 +1362,18 @@ Usage: nile track rm [OPTIONS] <INDEX>
 
 Arguments:
   <INDEX>  Track index (1-based)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile track sync ##########
+Set a track's base-ripple sync (the first video track is always synced)
+
+Usage: nile track sync [OPTIONS] <INDEX> <STATE>
+
+Arguments:
+  <INDEX>  Track index (1-based, from `nile track ls`)
+  <STATE>  `on` follows the base track; `off` keeps this track's own time [possible values: on, off]
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)

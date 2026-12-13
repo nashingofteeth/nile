@@ -58,6 +58,33 @@ pub(super) fn parse_track(f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
             f.finish(":track mute [N]")?;
             Ok(Action::TrackMute { track })
         }
+        "sync" => {
+            let raw = f
+                .positional()
+                .ok_or_else(|| ParseError::Invalid("usage: :track sync N on|off".to_string()))?;
+            let n: usize = raw.parse().map_err(|_| {
+                ParseError::Invalid(format!(":track sync expects a number, got {raw:?}"))
+            })?;
+            let sync = match f.positional().as_deref() {
+                Some("on") => true,
+                Some("off") => false,
+                Some(other) => {
+                    return Err(ParseError::Invalid(format!(
+                        ":track sync expects on|off, got {other:?}"
+                    )));
+                }
+                None => {
+                    return Err(ParseError::Invalid(
+                        "usage: :track sync N on|off".to_string(),
+                    ));
+                }
+            };
+            f.finish(":track sync N on|off")?;
+            Ok(Action::TrackSync {
+                track: zero_based(n, ":track sync N on|off")?,
+                sync,
+            })
+        }
         "rm" | "remove" => {
             let raw = f
                 .positional()
@@ -72,11 +99,10 @@ pub(super) fn parse_track(f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
         }
         "ls" => Err(ParseError::Unknown("track ls".to_string())),
         other => Err(ParseError::Invalid(format!(
-            "unknown :track subcommand {other:?} — add · mute · rm · ls"
+            "unknown :track subcommand {other:?} — add · mute · sync · rm · ls"
         ))),
     }
 }
 
-/// Flags for `--track` subcommands (`add`/`mute`/`rm`/`ls`).
-pub const TRACK_USAGE: &str =
-    "usage: :track add video|audio · :track mute [N] · :track rm N · :track ls";
+/// Flags for `--track` subcommands (`add`/`mute`/`sync`/`rm`/`ls`).
+pub const TRACK_USAGE: &str = "usage: :track add video|audio · :track mute [N] · :track sync N on|off · :track rm N · :track ls";

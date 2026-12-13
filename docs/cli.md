@@ -31,6 +31,8 @@ nile add b-roll.mov --at 10 --track 2     # tracks are 1-based
 nile add card.png --out 8                 # a still image (default 5 s)
 nile track add video                      # overlay track
 nile track add audio                      # mixed on export
+nile track sync 2 off                     # keep an overlay track local when the base ripples
+nile track sync 2 on
 nile track ls
 nile sequence ls                          # timelines, active marked with *
 nile sequence add Vertical --canvas 9x16 --fit cover --fps 30 --preset max

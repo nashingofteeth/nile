@@ -125,9 +125,9 @@ user to say so.
   `e`/`E`/`[`/`]` agree on `GapHead` with no redundant variants. Floors are
   slivers: `insert_from_pool` floors to whole frames; zero-width is skipped.
 - **The base video track is the master sequence.** A length-changing edit there
-  shifts/removes the same span on every other track (`apply_synced`);
-  overlay/audio edits stay local, and a transition boundary skips with a
-  notice. Seed the sync's ids from the applied batch's `next_clip_id` (`plan_sync`).
+  shifts/removes the same span on every other synced track (`apply_synced`); a non-base
+  track opts out with `track sync N off` (the master is clamped on). Overlay/audio
+  edits stay local; a boundary skips with a notice. Seed ids from `plan_sync`.
 - **Speed.** `Clip.speed` is a rational rate; timeline duration = source /
   speed. Cross only via `source_time`/`offset_of_source` (`source_at`/
   `timeline_offset_of`, checked `source_span`/`checked_source_span`); a speed change ripples and proxies any non-1× clip;

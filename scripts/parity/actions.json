@@ -198,6 +198,11 @@
       "action": "annotation_retitle",
       "id": 1,
       "text": "new title"
+    },
+    {
+      "action": "track_sync",
+      "sync": false,
+      "track": 0
     }
   ]
 }

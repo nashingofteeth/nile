@@ -60,12 +60,14 @@ pub(crate) fn cmd_track_ls(project_path: &Path) -> Result<()> {
             TrackKind::Audio => "audio",
         };
         let mute = if t.muted { " (muted)" } else { "" };
+        let sync = if t.sync { "" } else { " (sync off)" };
         say!(
-            "  {:<3} {:<6} {} segment(s){}",
+            "  {:<3} {:<6} {} segment(s){}{}",
             i + 1,
             kind,
             t.segments.len(),
-            mute
+            mute,
+            sync
         );
     }
     Ok(())
