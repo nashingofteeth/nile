@@ -71,3 +71,19 @@ far edge) and B2 (partial overwrite into a blend injecting black). The
 edge-containment refusal rather than rebased. A trim at a blend's *outer* edge
 remains a no-op (it is the neighbour's effective edge), while the blend's own
 edges still remove the transition.
+
+Stage 2 landed on `fix/timeline-nle-alignment` (`cb240e7f..1641926d`):
+
+| Commit | What |
+|---|---|
+| `bb6784a8` | A base-track ripple delete passes the addressed clip/gap span into the sync planner, so a blend that restores the follower's handle no longer misplaces the other-track removal (probe s17/s12b; `--clip` and `D`). |
+| `a45d4e71` | A plain delete under a head/tail fade folds the blend's span into the gap instead of shortening the track. |
+| `64ca104f` | `PasteRange` re-anchors a blend it lands beside (checked like single paste) and refuses a range starting/ending with a transition; a standalone transition is refused on the ripple path. |
+| `5e41b404` | A blend trim requires a clip only on the moved side, so head/tail/gap-side fades trim through instead of `NoClipSide`. |
+| `efbce51a` | Gap inserts at a blend's far edge move the blend with the incoming clip (same track and sync); overwrites inside a blend reclaim the surviving handle or refuse naming the blend. Export-pixel checks cover B1/B2. |
+| `76f4c30f` | An explicit pasted segment is validated before any model call; a zero-speed clip is a typed `-32602` in preview/apply, and stdio/socket sessions stay writable. |
+| `1641926d` | A clamp-dropped batch reports `changed:false` with its warning intact and records no revision, history entry or manual edit. |
+
+Still deferred to stage 3: full-clip fades, speed+blend interaction, and a
+range Lift. The `range delete is extract-only` and `--seg positional` rules from
+stage 1 are unchanged.

@@ -51,7 +51,10 @@ the export's `xfade` chain.
   restores the other side's borrowed handle; `D`/`delete --ripple` removes the
   target and the blend, restoring the surviving side. A gap beside a blend does
   the same on a ripple delete. If no clip handle survives, the blend span joins
-  the neighbouring gap.
+  the neighbouring gap. At the timeline edge a fade has no neighbour, so its
+  span joins the gap a plain delete leaves (`edge_span`). A base-track ripple
+  delete syncs the other tracks by the addressed clip/gap span
+  (`apply_synced_with_span`), not by the suffix the restored handle shifted.
 - **Removing a transition gives its trimmed frames back.** `dd`/`D` re-extend
   the neighbours, but only where they still line up exactly (same asset,
   contiguous source); one edited since is left alone and that material is
@@ -74,7 +77,18 @@ the export's `xfade` chain.
   video `xfade` chains an audio track never consumes. A composite span is
   widened to contain a transition whole — a partial crossfade isn't
   expressible.
-- **A fade's black side has no clip to cover it**, so a blend trim there is
-  refused (`NoClipSide`).
+- **An edge edit never separates a blend from its clip.** A gap inserted at a
+  blend's far edge moves the blend with the incoming clip (before it), on the
+  same track and through the base sync. An overwrite starting/ending inside a
+  blend makes the surviving neighbour reclaim its handle up to the paste
+  point; a black side has none, so it refuses naming the blend
+  (`OverwriteBlend`) rather than injecting black. A range paste at a blend
+  start/far edge re-anchors that side to the range's edge clip; a range whose
+  first/last segment is a transition (`RangeTransition`), or a ripple-pasted
+  transition (`PasteOrphanTransition`), is refused: a transition is an edit at
+  a cut, not standalone material.
+- **A blend trim needs only a clip on the moved side.** A black side is
+  skipped, so trimming through a head/tail fade or a fade to a gap works; a
+  clip side with a missing/stale neighbour still refuses (`NoClipSide`).
 - **The row draws the boundary as a bare colour change**; a dotted box glyph
   sits mid-cell and reads misaligned against the left-aligned `▏`.
