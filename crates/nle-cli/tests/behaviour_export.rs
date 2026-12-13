@@ -230,6 +230,65 @@ fn parallel_export_reports_when_it_must_stay_single() {
     assert!(!out.contains("2-way"), "scheduler should not run:\n{out}");
 }
 
+/// B1: a gap inserted at a dissolve's far edge moves with the incoming clip;
+/// the old order left a black frame between the blend and that clip.
+#[test]
+fn a_gap_at_a_blend_far_edge_never_exports_black_between_the_blend_and_its_clip() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&["import", "red.mp4", "blue.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4"]);
+    s.ok(&["add", "blue.mp4", "--at", "5"]);
+    s.ok(&["add", "green.mp4", "--at", "10"]);
+    s.ok(&["transition", "--at", "5", "--frames", "12"]);
+    s.ok(&["gap", "--at", "5", "--frames", "30"]);
+    s.export("blend-gap.mp4");
+
+    s.assert_dur(
+        "blend-gap.mp4",
+        15.6,
+        "the inserted second grows the timeline",
+    );
+    s.assert_px("blend-gap.mp4", 5.0, BLACK, "the gap before the blend");
+    s.assert_px_ne(
+        "blend-gap.mp4",
+        5.99,
+        BLACK,
+        "the blend's last frame is its incoming clip, not black",
+    );
+    s.assert_px("blend-gap.mp4", 6.2, BLUE, "blue follows the moved blend");
+}
+
+/// B2: an overwrite starting and ending inside a dissolve reclaims the
+/// neighbours' handles instead of injecting black at the cut.
+#[test]
+fn an_overwrite_inside_a_blend_never_exports_black() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&["import", "red.mp4", "blue.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4"]);
+    s.ok(&["add", "blue.mp4", "--at", "5"]);
+    s.ok(&["add", "green.mp4", "--at", "10"]);
+    s.ok(&["transition", "--at", "5", "--frames", "30"]);
+    s.ok(&["yank", "--clip", "1"]);
+    s.ok(&["paste", "--at", "4.8"]);
+    s.export("blend-overwrite.mp4");
+
+    s.assert_px(
+        "blend-overwrite.mp4",
+        4.7,
+        RED,
+        "the left clip's reclaimed handle, not black",
+    );
+    s.assert_px(
+        "blend-overwrite.mp4",
+        8.9,
+        BLUE,
+        "the blue tail still follows",
+    );
+    s.assert_px("blend-overwrite.mp4", 9.5, GREEN, "green still follows");
+}
+
 #[test]
 fn parallel_export_splits_at_a_transition_midpoint() {
     let s = Sandbox::new();

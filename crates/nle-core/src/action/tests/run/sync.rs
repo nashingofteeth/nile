@@ -827,6 +827,72 @@ fn a_ripple_delete_beside_a_blend_aligns_every_track_by_content() {
     }
 }
 
+#[test]
+fn a_synced_insert_at_a_blend_far_edge_moves_the_blend_with_its_clip() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(6),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(1), clip(2)];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![clip(6), clip(7)];
+    let blend =
+        edit::add_transition(&p, vi, 6.0, TransitionKind::Dissolve, Seconds::new(12, 30)).unwrap();
+    History::default().apply(&mut p, blend, 0).unwrap();
+    let before = p.timeline.track(vi).unwrap().segments.clone();
+
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::InsertGap {
+            track: 0,
+            at: 6.0,
+            len: GapLen::Frames(30),
+        },
+        6.0,
+    )
+    .unwrap();
+
+    let overlay = p.timeline.track(vi).unwrap();
+    let trans = overlay
+        .segments
+        .iter()
+        .position(|s| matches!(s, Segment::Transition(_)))
+        .expect("the overlay blend survives");
+    assert_eq!(
+        trans, 2,
+        "the sync gap lands before the blend: {:?}",
+        overlay.segments
+    );
+    let after = &overlay.segments[trans + 1];
+    assert!(
+        matches!(after, Segment::Clip(c) if c.id == 7),
+        "the blend still touches its incoming clip: {:?}",
+        overlay.segments
+    );
+    assert_eq!(
+        overlay.start_of(trans + 1),
+        overlay.start_of(trans) + overlay.segments[trans].duration(),
+        "no black gap between the blend and its clip: {:?}",
+        overlay.segments
+    );
+    assert_ne!(overlay.segments, before, "the overlay took the sync gap");
+}
+
 // A transition boundary on another track cannot be cut without guessing at
 // its handles. The base edit still lands; the notice says sync was skipped.
 #[test]

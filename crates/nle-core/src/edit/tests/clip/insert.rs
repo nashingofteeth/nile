@@ -376,6 +376,55 @@ fn a_gap_only_range_insert_needs_no_clip_id() {
     assert_eq!(clip_ids(&q), vec![last, 2]);
 }
 
+/// A gap inserted at a blend's far edge moves the blend with the incoming
+/// clip: the gap goes before the blend, never between it and the picture it
+/// blends into.
+#[test]
+fn insert_gap_at_a_blend_far_edge_moves_the_blend_with_the_incoming_clip() {
+    let mut p = clip_pair(); // [1 src 0..3][2 src 0..3]
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let batch = insert_gap(&p, 3.0, 30).expect("the far edge is an insert point");
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    match &segs[..] {
+        [
+            Segment::Clip(a),
+            Segment::Gap(g),
+            Segment::Transition(t),
+            Segment::Clip(b),
+        ] => {
+            assert_eq!(a.id, 1);
+            assert_eq!(g.duration, Seconds::from_integer(1));
+            assert_eq!(
+                p.timeline.video_track().unwrap().start_of(2),
+                Seconds::from_integer(3)
+            );
+            assert_eq!(
+                p.timeline.video_track().unwrap().start_of(3),
+                Seconds::from_integer(4)
+            );
+            assert_eq!(t.dur, Seconds::from_integer(1));
+            assert_eq!(b.id, 2);
+        }
+        other => panic!("expected clip/gap/blend/clip, got {other:?}"),
+    }
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(6),
+        "grew by one second"
+    );
+}
+
 #[test]
 fn insert_gap_splits_clip_adds_to_gap_and_grows() {
     // [Clip #1 [0..2) src 1..3] [Gap 1 @2..3] [Clip #2 [3..5)]

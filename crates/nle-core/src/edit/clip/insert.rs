@@ -35,6 +35,15 @@ pub fn ripple_other_tracks(
         }
         let insert_at = match tr.index_at(at) {
             Some(si) if matches!(tr.segments[si], Segment::Transition(_)) => tr.start_of(si),
+            // At a blend's far edge the gap moves with the incoming clip: it
+            // belongs before the blend, not between the blend and that clip.
+            Some(si)
+                if tr.start_of(si) == at
+                    && si > 0
+                    && matches!(tr.segments[si - 1], Segment::Transition(_)) =>
+            {
+                tr.start_of(si - 1)
+            }
             _ => at,
         };
         // The sync gap moves a blend with its incoming clip (see
@@ -350,7 +359,7 @@ fn blend_boundary_ops(
 
 /// Insert a payload between existing segments, folding a leading/trailing
 /// gap into a neighbouring gap so a cut paste never leaves two adjacent gaps.
-fn plain_insert(
+pub(super) fn plain_insert(
     track: usize,
     tr: &Track,
     index: usize,

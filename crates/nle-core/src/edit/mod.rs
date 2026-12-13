@@ -97,6 +97,10 @@ pub enum EditError {
     /// A transition payload has no adjacent clip to attach to.
     #[error("a transition can't be pasted on its own — yank a clip instead")]
     PasteOrphanTransition,
+    /// An overwrite would leave a blend without the neighbour its uncovered
+    /// side reads, and refusal beats injecting black.
+    #[error("the overwrite would cut transition #{0} — remove or trim it first")]
+    OverwriteBlend(u32),
     /// A range boundary is a transition, so one side has no clip in the payload.
     #[error(
         "a pasted range can't start or end with a transition — include the clips on both sides"
