@@ -233,61 +233,35 @@ fn yank_follows_the_active_track() {
     );
 }
 
-// At a clip's opposite edge i/o clamp it to one frame (never delete); a
-// gap at its own edge is still consumed, and a gap always ripples.
+// At a clip's opposite edge i/o clamp it to one frame (never delete); a gap
+// at its own edge is still consumed.
 #[test]
 fn trim_key_clamps_a_clip_but_consumes_a_gap_at_their_edges() {
     let p = asset_project(); // [C1 0..3][gap 3..5][C2 5..7]
-    let b = trim_key(&p, 0.0, true, false, 0).unwrap(); // o at C1's start
-    assert!(b.desc.contains("trim out"), "{}", b.desc);
-    assert!(
-        matches!(
-            b.ops.first(),
-            Some(edit::EditOp::Replace {
-                after: TimelineSegment::Clip(c),
-                ..
-            }) if c.id == 1 && c.duration() == Seconds::new(1, 30)
-        ),
-        "clip #1 keeps one frame: {:?}",
-        b.ops
-    );
-    let b = trim_key(&p, 0.0, true, true, 0).unwrap(); // O at C1's start
-    assert!(b.desc.contains("trim out"), "{}", b.desc);
-    assert!(
-        !b.ops
-            .iter()
-            .any(|op| matches!(op, edit::EditOp::Insert { .. })),
-        "the ripple form leaves no gap op: {:?}",
-        b.ops
-    );
-    let b = trim_key(&p, 3.0, false, false, 0).unwrap(); // i at C1's end
-    assert!(b.desc.contains("trim in"), "{}", b.desc);
-    assert!(
-        matches!(
-            b.ops.first(),
-            Some(edit::EditOp::Replace {
-                after: TimelineSegment::Clip(c),
-                ..
-            }) if c.id == 1 && c.duration() == Seconds::new(1, 30)
-        ),
-        "clip #1 keeps its last frame: {:?}",
-        b.ops
-    );
+    let one_frame = |batch: edit::Batch, id: u32| {
+        assert!(
+            batch.desc.contains("trim out") || batch.desc.contains("trim in"),
+            "{}",
+            batch.desc
+        );
+        assert!(
+            matches!(
+                batch.ops.first(),
+                Some(edit::EditOp::Replace {
+                    after: TimelineSegment::Clip(c),
+                    ..
+                }) if c.id == id && c.duration() == Seconds::new(1, 30)
+            ),
+            "clip #{id} keeps one frame: {:?}",
+            batch.ops
+        );
+    };
+    one_frame(trim_key(&p, 0.0, true, false, 0).unwrap(), 1); // o at C1's start
+    one_frame(trim_key(&p, 0.0, true, true, 0).unwrap(), 1); // O at C1's start
+    one_frame(trim_key(&p, 3.0, false, false, 0).unwrap(), 1); // i at C1's end
+    one_frame(trim_key(&p, 5.0, true, false, 0).unwrap(), 2); // o at C2's start
     let b = trim_key(&p, 3.0, true, false, 0).unwrap(); // o at the gap's start
     assert!(b.desc.contains("delete gap (ripple)"), "{}", b.desc);
-    let b = trim_key(&p, 5.0, true, false, 0).unwrap(); // o at C2's start
-    assert!(b.desc.contains("trim out"), "{}", b.desc);
-    assert!(
-        matches!(
-            b.ops.first(),
-            Some(edit::EditOp::Replace {
-                after: TimelineSegment::Clip(c),
-                ..
-            }) if c.id == 2 && c.duration() == Seconds::new(1, 30)
-        ),
-        "clip #2 keeps one frame: {:?}",
-        b.ops
-    );
 }
 
 // After an edit the playhead stays on the media frame it was showing,

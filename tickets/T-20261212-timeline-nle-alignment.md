@@ -48,3 +48,20 @@ changes only after the findings are consolidated.
 4. Run the integration full gate once, update docs/ticket Outcome, merge.
 
 ## Outcome
+
+Stage 1 landed on `fix/timeline-nle-alignment` (`a2cc2b91..71353973`):
+
+| Commit | What |
+|---|---|
+| `a2cc2b91` | Positional trim/delete/yank/extend resolve the segment from the unsnapped `--at`; only the edge is snapped (regressions at 1.9833/1.9834/2.0/2.0166). |
+| `06790cde` | A trim clamps a clip to one visible frame at its opposite edge instead of deleting it; gaps/transitions keep their consume rule. AGENTS/README/playhead.md/transitions.md state it. |
+| `d1a7c9c0` | Additive `TrimTarget` wire field: `--clip N`/`--seg N` must contain the `--at` edge; CLI/`:cmd`/serve parity and repeat-trim refusals. |
+| `71353973` | Range errors name the offending index; split-in-blend says "inside a transition"; non-positive transition length says "must be positive"; the crop-beside-blend check precedes "add a crop first"; CLI `transition --at` joins the undo `from` list. |
+
+Deferred to stage 2 (not touched here): the transition-sync/paste/full-fade/
+speed/range-lift refinements, including the probe's B1 (gap insert at a blend's
+far edge) and B2 (partial overwrite into a blend injecting black). The
+`--seg` addressee is positional: a ripple that shifts the index is caught by the
+edge-containment refusal rather than rebased. A trim at a blend's *outer* edge
+remains a no-op (it is the neighbour's effective edge), while the blend's own
+edges still remove the transition.
