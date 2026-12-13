@@ -60,7 +60,7 @@ impl Document {
             history.apply(&mut self.project, batch, playhead)
         };
         self.clear_warnings();
-        result
+        result.map(|_| ())
     }
 
     /// Run several catalog actions as one undo step. The project, every

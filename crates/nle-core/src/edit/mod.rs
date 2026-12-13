@@ -24,6 +24,8 @@ mod transitions;
 mod trim;
 mod util;
 
+pub(crate) use util::raw_index_at;
+
 pub use crate::provenance::{Actor, Provenance};
 pub use clamp::{clamp_project, clamp_project_all, clamp_to_media, purge_stumps};
 pub use clip::{
@@ -31,7 +33,6 @@ pub use clip::{
     delete_range_on, delete_ripple, delete_ripple_on, delete_segment, delete_segment_on,
     delete_under, delete_under_on, insert_gap, insert_gap_on, insert_segments_on, paste, paste_on,
     paste_ripple, paste_ripple_on, remove_span_on, ripple_other_tracks, split, split_on,
-    trim_consume_target, trim_consume_target_on,
 };
 pub use effects::{
     add_effect, add_effect_on, clear_effects_on, remove_effect_on, replace_effect_on,
@@ -50,7 +51,7 @@ pub use transitions::{add_transition, retime_transition_on, transition_at};
 pub use trim::{
     is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out, ripple_gap_out_on,
     trim_at_on, trim_in, trim_in_on, trim_in_ripple, trim_in_ripple_on, trim_out, trim_out_on,
-    trim_out_ripple, trim_out_ripple_on,
+    trim_out_ripple, trim_out_ripple_on, trim_segment_on,
 };
 
 /// Deepest undo stack we keep (changes).
@@ -93,12 +94,30 @@ pub enum EditError {
     /// The playhead lies inside a blend, where a paste is ambiguous.
     #[error("can't paste inside a transition — move the playhead to a clip or gap")]
     PasteTransition,
+    /// A transition payload has no adjacent clip to attach to.
+    #[error("a transition can't be pasted on its own — yank a clip instead")]
+    PasteOrphanTransition,
+    /// An overwrite would leave a blend without the neighbour its uncovered
+    /// side reads, and refusal beats injecting black.
+    #[error("the overwrite would cut transition #{0} — remove or trim it first")]
+    OverwriteBlend(u32),
+    /// A range boundary is a transition, so one side has no clip in the payload.
+    #[error(
+        "a pasted range can't start or end with a transition — include the clips on both sides"
+    )]
+    RangeTransition,
     /// `--percent` was given but no blend exists at the playhead.
     #[error("no transition at {0} — --percent only retimes an existing blend")]
     NoTransition(String),
     /// A fade's black side has no clip to trim through.
     #[error("a fade's black side has no clip to trim through")]
     NoClipSide,
+    /// A full-clip fade replaced its whole clip, so no clip segment is left
+    /// to give a trim or retime a handle back to.
+    #[error(
+        "this fade is the clip's whole span — there is no clip left to trim or retime; undo the fade or lift the span"
+    )]
+    TransitionOnlySpan,
     /// A trim would leave a blend without one of its handles.
     #[error("transition #{id} can't absorb the trim — {detail}")]
     BlendNoHandle {
@@ -106,6 +125,16 @@ pub enum EditError {
         id: u32,
         /// Why the blend cannot absorb the trim.
         detail: String,
+    },
+    /// A retime cannot leave both the clip and its nearest blend a frame.
+    #[error(
+        "clip #{clip} is too fast for transition #{id} — even a one-frame blend leaves no visible clip"
+    )]
+    SpeedBlend {
+        /// Id of the retimed clip.
+        clip: u32,
+        /// Id of the blend that has no room.
+        id: u32,
     },
     /// Effects are video-only.
     #[error("effects apply to video clips — that track is audio")]
@@ -131,6 +160,9 @@ pub enum EditError {
     /// The operation needs the playhead on a clip.
     #[error("no clip at that position — it is in a gap")]
     NoClip,
+    /// A split position lands inside a blend, not a gap.
+    #[error("no clip at that position — it is inside a transition")]
+    SplitTransition,
     /// A note cannot anchor to a blend.
     #[error("a note can't anchor to a blend — move the playhead onto a clip")]
     AnnotationBlend,
@@ -143,6 +175,20 @@ pub enum EditError {
     /// The playhead is already on a segment edge, so there is nothing to trim.
     #[error("nothing to trim at {0} — the playhead is on a segment edge")]
     NothingToTrim(String),
+    /// An explicit trim target does not contain the requested edge.
+    #[error("the trim edge {at} is outside {target}")]
+    TrimEdgeOutside {
+        /// The requested edge, as a frame label.
+        at: String,
+        /// The addressed clip/segment.
+        target: String,
+    },
+    /// A named trim would remove the whole segment, shifting `--seg` indices.
+    #[error("a named trim can't consume {target} — use delete to remove it")]
+    TrimWouldConsume {
+        /// The addressed gap/transition.
+        target: String,
+    },
     /// The edit would leave a segment shorter than one frame.
     #[error("result would be shorter than one frame")]
     TooShort,
@@ -152,6 +198,9 @@ pub enum EditError {
     /// A speed rate must be positive; the string is the offending value.
     #[error("speed must be positive (got {0})")]
     BadSpeed(String),
+    /// An explicitly supplied segment is not a valid timeline segment.
+    #[error("invalid segment: {0}")]
+    InvalidSegment(String),
     /// The clip cannot extend past the end of its asset.
     #[error("cannot extend clip #{id} — no source after {out} (asset ends at {duration})")]
     BeyondAsset {

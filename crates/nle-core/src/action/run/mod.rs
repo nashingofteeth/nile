@@ -6,8 +6,8 @@
 use crate::edit::{self, EditError, History};
 use crate::extend;
 use crate::project::Project;
-use crate::time::{Seconds, frame_of, secs_f64};
-use crate::timeline::Segment;
+use crate::time::{Seconds, format_seconds, frame_of, secs_f64};
+use crate::timeline::{Segment, TrackKind, TransitionSource};
 
 mod annotations;
 mod effect;
@@ -16,11 +16,11 @@ mod sync;
 mod tracks;
 mod transition;
 
-use super::{Action, GapLen, Outcome, Register, Target};
-use ops::{arm, delete_batch, resolve_track, segment_at, yank_desc};
+use super::{Action, GapLen, Outcome, Register, Target, TrimTarget};
+use ops::{arm, delete_batch, delete_span, resolve_track, segment_at, yank_desc};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
-use sync::{apply_synced, is_base_video_track, next_id_after};
+use sync::{apply_synced, apply_synced_with_span, plan_sync};
 pub use tracks::track_label;
 use tracks::{purge_stumps, track_rm};
 
@@ -36,13 +36,23 @@ pub fn run_action(
     from: f64,
 ) -> Result<Outcome, EditError> {
     match action {
-        Action::TrimIn { track, at, ripple } => {
-            let batch = edit::trim_at_on(project, *track, *at, false, *ripple)?;
-            apply_synced(project, history, *track, batch, from, Some(*at))
+        Action::TrimIn {
+            track,
+            at,
+            ripple,
+            target,
+        } => {
+            let (ti, batch) = trim(project, *track, *at, false, *ripple, *target)?;
+            apply_synced(project, history, ti, batch, from, Some(*at))
         }
-        Action::TrimOut { track, at, ripple } => {
-            let batch = edit::trim_at_on(project, *track, *at, true, *ripple)?;
-            apply_synced(project, history, *track, batch, from, Some(*at))
+        Action::TrimOut {
+            track,
+            at,
+            ripple,
+            target,
+        } => {
+            let (ti, batch) = trim(project, *track, *at, true, *ripple, *target)?;
+            apply_synced(project, history, ti, batch, from, Some(*at))
         }
         Action::Split { track, at } => {
             let batch = edit::split_on(project, *track, *at)?;
@@ -95,8 +105,9 @@ pub fn run_action(
             ripple,
         } => {
             let ti = resolve_track(project, *track, *target)?;
+            let span = delete_span(project, ti, *target)?;
             let batch = delete_batch(project, ti, *target, *ripple)?;
-            apply_synced(project, history, ti, batch, from, None)
+            apply_synced_with_span(project, history, ti, batch, from, None, span)
         }
         Action::Yank { track, target } => {
             let ti = resolve_track(project, *track, *target)?;
@@ -111,66 +122,24 @@ pub fn run_action(
                 playhead: None,
             })
         }
-        Action::Paste {
+        Action::Paste { .. } => run_paste(project, history, register, action, from),
+        Action::DeleteRange {
             track,
-            at,
+            start,
+            end,
             ripple,
-            segment,
         } => {
-            let seg = match segment {
-                Some(s) => s.clone(),
-                None => register
-                    .as_ref()
-                    .ok_or(EditError::RegisterEmpty)?
-                    .resolve(project)?,
-            };
-            // A pool/register paste is the TUI's insert path: when the target
-            // sequence has no grid, the inserted video clip supplies it (an
-            // audio-track insert or a gap does not). Adopt it *before* the
-            // edit so the batch, the clamp and the history snapshot all use the
-            // same grid; a refused paste restores the old rate.
-            let out = apply_adopting_fps(
-                project,
-                history,
-                *track,
-                std::slice::from_ref(&seg),
-                from,
-                |project| {
-                    if *ripple {
-                        let mut batch = edit::paste_ripple_on(project, *track, &seg, *at)?;
-                        // The base video track is the master sequence: inserting
-                        // there shifts the other tracks by the inserted span, so a
-                        // separate audio/overlay track does not fall out of sync.
-                        // Inserts on an overlay/audio track stay local (layering a
-                        // clip at 0 must not push the base right).
-                        if is_base_video_track(project, *track)
-                            && !matches!(seg, Segment::Transition(_))
-                        {
-                            // The base batch already took ids from the project
-                            // counter; start the sync above them so no two tracks
-                            // share a split-half id.
-                            let mut next = next_id_after(project, &batch)?;
-                            batch.ops.extend(edit::ripple_other_tracks(
-                                project,
-                                *track,
-                                *at,
-                                seg.duration(),
-                                &mut next,
-                            )?);
-                        }
-                        Ok(batch)
-                    } else {
-                        edit::paste_on(project, *track, &seg, *at)
-                    }
-                },
-            )?;
-            Ok(out)
-        }
-        Action::DeleteRange { track, start, end } => {
             let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
-            let batch = edit::delete_range_on(project, *track, *start, *end)?;
+            let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
             let mut out = apply_synced(project, history, *track, batch, from, None)?;
-            if let Some(at) = range_start {
+            // Only an Extract lands on the range start: it closed the span, so
+            // the survivors meet there. A Lift keeps the timeline length and
+            // the playhead's offset inside the same-length gap, so it reports
+            // no landing at all — a no-op (an isolated gap lifted) included.
+            if *ripple
+                && out.changed
+                && let Some(at) = range_start
+            {
                 out.playhead = Some(frame_of(project.fps.as_ref(), secs_f64(&at)));
             }
             Ok(out)
@@ -180,8 +149,16 @@ pub fn run_action(
                 .timeline
                 .track(*track)
                 .ok_or(EditError::TrackNotFound(*track))?;
-            if start > end || *end >= tr.segments.len() {
-                return Err(EditError::SegmentNotFound((*start).min(*end)));
+            // Name the offending index (both range ops share the rule): an
+            // out-of-range end must not blame a valid start.
+            if let Some(index) = [*end, *start]
+                .into_iter()
+                .find(|index| *index >= tr.segments.len())
+            {
+                return Err(EditError::SegmentNotFound(index));
+            }
+            if start > end {
+                return Err(EditError::SegmentNotFound(*start));
             }
             let segments = tr.segments[*start..=*end].to_vec();
             *register = Some(Register::of_range(project, &segments));
@@ -197,23 +174,20 @@ pub fn run_action(
                 return Err(EditError::RegisterEmpty);
             }
             let segments = register.resolve_range(project)?;
+            for segment in &segments {
+                validate_paste_segment(project, *track, segment)?;
+            }
             // Range pastes share the paste rule: the first inserted video clip
             // fills a rate-less sequence before the landing frame is read and
             // before the batch is clamped/recorded.
             let mut out =
                 apply_adopting_fps(project, history, *track, &segments, from, |project| {
                     let mut batch = edit::insert_segments_on(project, *track, *at, &segments)?;
-                    if is_base_video_track(project, *track) {
-                        let dur = segments
-                            .iter()
-                            .fold(Seconds::from_integer(0), |acc, s| acc + s.duration());
-                        // The range insert already took ids from the project counter;
-                        // start the sync above them (see the Paste branch).
-                        let mut next = next_id_after(project, &batch)?;
-                        batch.ops.extend(edit::ripple_other_tracks(
-                            project, *track, *at, dur, &mut next,
-                        )?);
+                    let (sync, skipped) = plan_sync(project, *track, &batch, Some(*at))?;
+                    if let Some(reason) = skipped {
+                        batch.desc.push_str(&format!(" — sync skipped: {reason}"));
                     }
+                    batch.ops.extend(sync);
                     Ok(batch)
                 })?;
             out.playhead = Some(frame_of(project.fps.as_ref(), *at));
@@ -333,6 +307,185 @@ pub fn run_action(
     }
 }
 
+/// The `Paste` action: resolve the payload (explicit wire segment or the
+/// register), validate it, then build and apply the batch under the target
+/// sequence's adopted rate.
+fn run_paste(
+    project: &mut Project,
+    history: &mut History,
+    register: &mut Option<Register>,
+    action: &Action,
+    from: f64,
+) -> Result<Outcome, EditError> {
+    let Action::Paste {
+        track,
+        at,
+        ripple,
+        segment,
+    } = action
+    else {
+        unreachable!("run_paste is only called for Action::Paste")
+    };
+    let track = *track;
+    let at = *at;
+    let ripple = *ripple;
+    let seg = match segment {
+        Some(s) => s.clone(),
+        None => register
+            .as_ref()
+            .ok_or(EditError::RegisterEmpty)?
+            .resolve(project)?,
+    };
+    // An explicit segment arrives from the wire (and a register from
+    // persisted state): reject a hostile rate or asset before a model
+    // call can panic or clamp it away.
+    validate_paste_segment(project, track, &seg)?;
+    // A pool/register paste is the TUI's insert path: when the target
+    // sequence has no grid, the inserted video clip supplies it (an
+    // audio-track insert or a gap does not). Adopt it *before* the
+    // edit so the batch, the clamp and the history snapshot all use the
+    // same grid; a refused paste restores the old rate.
+    apply_adopting_fps(
+        project,
+        history,
+        track,
+        std::slice::from_ref(&seg),
+        from,
+        |project| {
+            if ripple {
+                let mut batch = edit::paste_ripple_on(project, track, &seg, at)?;
+                // The base video track is the master sequence: the
+                // other tracks take the *clamped* base growth (a paste
+                // past EOF, or one dropped as sub-frame, must not
+                // ripple its nominal length). Overlay/audio inserts
+                // stay local.
+                let (sync, skipped) = plan_sync(project, track, &batch, Some(at))?;
+                if let Some(reason) = skipped {
+                    batch.desc.push_str(&format!(" — sync skipped: {reason}"));
+                }
+                batch.ops.extend(sync);
+                Ok(batch)
+            } else {
+                edit::paste_on(project, track, &seg, at)
+            }
+        },
+    )
+}
+
+/// Resolve a trim's optional stable addressee into `(track, batch)`.
+/// `--clip` finds the clip's own track (ids are unique across tracks);
+/// `--seg` stays on the action's track. The positional form keeps the
+/// raw-position rule in `edit::trim_at_on`.
+fn trim(
+    project: &Project,
+    track: usize,
+    at: f64,
+    out: bool,
+    ripple: bool,
+    target: Option<TrimTarget>,
+) -> Result<(usize, edit::Batch), EditError> {
+    match target {
+        None => Ok((track, edit::trim_at_on(project, track, at, out, ripple)?)),
+        Some(TrimTarget::Clip(id)) => {
+            let ti = resolve_track(project, track, Target::Clip(id))?;
+            let index = project
+                .timeline
+                .track(ti)
+                .and_then(|t| t.clip_index(id))
+                .ok_or(EditError::ClipNotFound(id))?;
+            Ok((
+                ti,
+                edit::trim_segment_on(project, ti, index, at, out, ripple)?,
+            ))
+        }
+        Some(TrimTarget::Segment(index)) => Ok((
+            track,
+            edit::trim_segment_on(project, track, index, at, out, ripple)?,
+        )),
+    }
+}
+
+/// Check a segment supplied by the wire (or a persisted register) against the
+/// model's invariants *before* any duration arithmetic. The clip duration
+/// divides by speed, so a zero rate from an explicit `Segment::Clip` used to
+/// panic inside `Clip::duration` and poison the serve session.
+fn validate_paste_segment(
+    project: &Project,
+    track: usize,
+    segment: &Segment,
+) -> Result<(), EditError> {
+    let kind = project
+        .timeline
+        .track(track)
+        .ok_or(EditError::TrackNotFound(track))?
+        .kind;
+    match segment {
+        Segment::Gap(gap) => {
+            if gap.duration <= Seconds::from_integer(0) {
+                return Err(EditError::InvalidSegment(
+                    "a gap needs a positive duration".to_string(),
+                ));
+            }
+        }
+        Segment::Clip(clip) => {
+            if clip.speed <= Seconds::from_integer(0) {
+                return Err(EditError::BadSpeed(format_seconds(&clip.speed)));
+            }
+            // The rate is positive now, so this division is safe. `None` means
+            // the exact rational cannot represent the duration.
+            if clip.checked_duration().is_none() {
+                return Err(EditError::InvalidSegment(
+                    "the clip's duration overflows the time grid".to_string(),
+                ));
+            }
+            let asset = project
+                .asset(clip.asset)
+                .ok_or(crate::project::ProjectError::AssetNotFound(clip.asset))?;
+            if let Some(reason) = asset.wrong_kind(kind) {
+                return Err(crate::project::ProjectError::Asset(clip.asset, reason).into());
+            }
+        }
+        Segment::Transition(transition) => {
+            if kind != TrackKind::Video {
+                return Err(EditError::TransitionsNeedVideo);
+            }
+            if transition.dur <= Seconds::from_integer(0) {
+                return Err(EditError::InvalidSegment(
+                    "a transition needs a positive duration".to_string(),
+                ));
+            }
+            if transition.a.asset().is_none() && transition.b.asset().is_none() {
+                return Err(EditError::InvalidSegment(
+                    "a transition needs at least one clip side".to_string(),
+                ));
+            }
+            for side in [&transition.a, &transition.b] {
+                if let TransitionSource::Clip {
+                    asset,
+                    src_in,
+                    src_out,
+                    ..
+                } = side
+                {
+                    if src_out <= src_in {
+                        return Err(EditError::InvalidSegment(
+                            "a transition side needs a positive source span".to_string(),
+                        ));
+                    }
+                    let id = *asset;
+                    let asset = project
+                        .asset(id)
+                        .ok_or(crate::project::ProjectError::AssetNotFound(id))?;
+                    if let Some(reason) = asset.wrong_kind(TrackKind::Video) {
+                        return Err(crate::project::ProjectError::Asset(id, reason).into());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Apply a batch as one undo step (the playhead `from` is recorded so
 /// undo returns there).
 pub(super) fn apply(
@@ -353,10 +506,10 @@ pub(super) fn apply(
         });
     }
     let at_frame = frame_of(project.fps.as_ref(), from);
-    history.apply(project, batch, at_frame)?;
+    let changed = history.apply(project, batch, at_frame)?;
     Ok(Outcome {
         desc,
-        changed: true,
+        changed,
         playhead: None,
     })
 }

@@ -161,42 +161,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     }
 
     match code {
-        KeyCode::Char(' ') => {
-            if app.guard_loaded() {
-                let at = app.playhead;
-                if app.eof {
-                    if app.streaming() {
-                        // A stream ends after its look-ahead window; carry on
-                        // from the playhead, or restart at 0 at the real end.
-                        app.stop_stream(player, at, false);
-                        if at + 0.001 < app.total() {
-                            app.start_stream();
-                        } else {
-                            player.seek_absolute(0.0);
-                            player.set_pause(false);
-                        }
-                    } else {
-                        // At the end: play restarts from the beginning.
-                        player.seek_absolute(0.0);
-                        player.set_pause(false);
-                    }
-                } else if app.streaming() {
-                    // Pause: the cached EDL takes over at this position.
-                    app.stop_stream(player, at, false);
-                } else if app.paused && app.needs_stream() {
-                    app.start_stream();
-                } else if app.still_on_monitor && !app.needs_stream() {
-                    // The monitor is a one-frame still and no EDL has landed
-                    // yet; playing it would just hit its EOF.
-                    app.set_message("building preview…");
-                } else {
-                    player.toggle_pause();
-                }
-                // Both directions return to the ambient state; pausing must
-                // not blink. Muting still closes the eyes via the action map.
-                app.croc.clear();
-            }
-        }
+        KeyCode::Char(' ') => play_pause_key(app, player),
         KeyCode::Char('h') => app.seek_rel(player, -(mult as f64)),
         KeyCode::Char('l') => app.seek_rel(player, mult as f64),
         KeyCode::Char('H') => app.seek_rel(player, -5.0 * mult as f64),
@@ -271,6 +236,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                     track: app.active(),
                     at: app.playhead,
                     ripple: false,
+                    target: None,
                 },
             );
         }
@@ -282,6 +248,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                     track: app.active(),
                     at: app.playhead,
                     ripple: true,
+                    target: None,
                 },
             );
         }
@@ -293,6 +260,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                     track: app.active(),
                     at: app.playhead,
                     ripple: false,
+                    target: None,
                 },
             );
         }
@@ -304,6 +272,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                     track: app.active(),
                     at: app.playhead,
                     ripple: true,
+                    target: None,
                 },
             );
         }
@@ -447,6 +416,46 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     ) {
         app.pending = Pending::None;
     }
+}
+
+/// `space` — transport play/pause, including the streaming hand-off. Kept out
+/// of the key match so that dispatch stays a key-to-action table.
+fn play_pause_key(app: &mut App, player: &dyn Mpv) {
+    if !app.guard_loaded() {
+        return;
+    }
+    let at = app.playhead;
+    if app.eof {
+        if app.streaming() {
+            // A stream ends after its look-ahead window; carry on
+            // from the playhead, or restart at 0 at the real end.
+            app.stop_stream(player, at, false);
+            if at + 0.001 < app.total() {
+                app.start_stream();
+            } else {
+                player.seek_absolute(0.0);
+                player.set_pause(false);
+            }
+        } else {
+            // At the end: play restarts from the beginning.
+            player.seek_absolute(0.0);
+            player.set_pause(false);
+        }
+    } else if app.streaming() {
+        // Pause: the cached EDL takes over at this position.
+        app.stop_stream(player, at, false);
+    } else if app.paused && app.needs_stream() {
+        app.start_stream();
+    } else if app.still_on_monitor && !app.needs_stream() {
+        // The monitor is a one-frame still and no EDL has landed
+        // yet; playing it would just hit its EOF.
+        app.set_message("building preview…");
+    } else {
+        player.toggle_pause();
+    }
+    // Both directions return to the ambient state; pausing must
+    // not blink. Muting still closes the eyes via the action map.
+    app.croc.clear();
 }
 
 /// Make track `idx` active (clamped) and return its label. Leaves the monitor

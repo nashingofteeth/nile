@@ -1,16 +1,21 @@
 //! Clip-edge trims: `i`/`o`, including the gap-region arm.
+//!
+//! Targeting is resolved from the raw position (`target::route_at`), then the
+//! edge inside that segment is snapped and clamped; see `target.rs`.
 
 use crate::project::Project;
 use crate::time::Seconds;
 use crate::timeline::{Clip, Gap, Segment};
 
+use super::super::clip::delete_segment_on;
 use super::super::util::{
-    at_least_a_frame, gap_piece, gap_region_at, snap, source_span, stamp, track_at,
+    at_least_a_frame, exact_time, gap_piece, gap_region_at, source_span, stamp, track_at,
     video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
 use super::blend::trim_beside_blend_on;
 use super::gap::shrink_gap_region;
+use super::target::{TrimRoute, route_at};
 
 /// `i` — trim the in-point of the clip ending at the playhead on the first
 /// video track, leaving the trimmed material as a gap.
@@ -30,10 +35,21 @@ pub fn trim_out(project: &Project, playhead: f64) -> Result<Batch, EditError> {
 /// - gap: the previous clip's tail extends into it (material permitting);
 ///   a leading gap shortens from the front.
 pub fn trim_in_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
-    let t = snap(project, playhead)?;
-    let ti = track;
+    match route_at(project, track, playhead, false)? {
+        TrimRoute::Nothing => Err(nothing_at(project, playhead)),
+        TrimRoute::Consume(index) => delete_segment_on(project, track, index, false),
+        TrimRoute::Edge { index, edge } => trim_in_at_on(project, track, index, edge),
+    }
+}
+
+/// The resolved form: `si` is known and `t` lies inside it.
+pub(super) fn trim_in_at_on(
+    project: &Project,
+    ti: usize,
+    si: usize,
+    t: Seconds,
+) -> Result<Batch, EditError> {
     let track = track_at(project, ti)?;
-    let si = track.index_at(t).ok_or(EditError::NoSegment)?;
 
     if let Segment::Clip(c) = &track.segments[si] {
         let seg_start = track.start_of(si);
@@ -153,15 +169,26 @@ pub fn trim_in_on(project: &Project, track: usize, playhead: f64) -> Result<Batc
 /// - gap: the next clip's head extends back into it (material
 ///   permitting); a trailing gap shortens to the playhead.
 pub fn trim_out_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
-    let t = snap(project, playhead)?;
-    let ti = track;
+    match route_at(project, track, playhead, true)? {
+        TrimRoute::Nothing => Err(nothing_at(project, playhead)),
+        TrimRoute::Consume(index) => delete_segment_on(project, track, index, false),
+        TrimRoute::Edge { index, edge } => trim_out_at_on(project, track, index, edge),
+    }
+}
+
+/// The resolved form: `si` is known and `t` lies inside it.
+pub(super) fn trim_out_at_on(
+    project: &Project,
+    ti: usize,
+    si: usize,
+    t: Seconds,
+) -> Result<Batch, EditError> {
     let track = track_at(project, ti)?;
-    let si = track.index_at(t).ok_or(EditError::NoSegment)?;
 
     if let Segment::Clip(c) = &track.segments[si] {
         let seg_start = track.start_of(si);
         let new_len = t - seg_start;
-        if new_len <= Seconds::from_integer(0) {
+        if new_len <= Seconds::from_integer(0) || new_len >= c.duration() {
             return Err(EditError::NothingToTrim(stamp(project, &t)));
         }
         // A blend on the right is part of this clip: the trim moves its left
@@ -262,4 +289,12 @@ pub fn trim_out_on(project: &Project, track: usize, playhead: f64) -> Result<Bat
         ops,
         desc: format!("trim gap out to {}", stamp(project, &t)),
     })
+}
+
+/// The message for a route that lands on nothing to trim.
+pub(super) fn nothing_at(project: &Project, at: f64) -> EditError {
+    match exact_time(at) {
+        Ok(t) => EditError::NothingToTrim(stamp(project, &t)),
+        Err(error) => error,
+    }
 }

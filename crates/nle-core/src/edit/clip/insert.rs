@@ -8,6 +8,7 @@ use super::super::util::{
     at_least_a_frame, merge_pair, replace_with_many, secs_f64, snap, split_sides, stamp, track_at,
 };
 use super::super::{Batch, EditError, EditOp};
+use super::paste::reanchor_pasted_blend;
 
 /// Insert a gap of `dur` on every track except `except`, so a ripple insert
 /// keeps the timeline in sync. A track with nothing at or after `at` has
@@ -34,14 +35,27 @@ pub fn ripple_other_tracks(
         }
         let insert_at = match tr.index_at(at) {
             Some(si) if matches!(tr.segments[si], Segment::Transition(_)) => tr.start_of(si),
+            // At a blend's far edge the gap moves with the incoming clip: it
+            // belongs before the blend, not between the blend and that clip.
+            Some(si)
+                if tr.start_of(si) == at
+                    && si > 0
+                    && matches!(tr.segments[si - 1], Segment::Transition(_)) =>
+            {
+                tr.start_of(si - 1)
+            }
             _ => at,
         };
+        // The sync gap moves a blend with its incoming clip (see
+        // `insert_gap_on`), so it must not try to re-anchor the blend's near
+        // side to gap material that cannot supply a handle.
         let batch = insert_segments_on_with(
             project,
             ti,
             secs_f64(&insert_at),
             std::slice::from_ref(&gap),
             next,
+            false,
         )?;
         ops.extend(batch.ops);
     }
@@ -177,22 +191,43 @@ pub fn insert_segments_on(
     at: f64,
     segments: &[Segment],
 ) -> Result<Batch, EditError> {
+    insert_segments_on_segments(project, track, at, segments, true)
+}
+
+/// [`insert_segments_on`] with explicit blend-boundary handling. A paste range
+/// is an edit, not the sync's gap insert: it must re-anchor a blend it lands
+/// beside, or refuse when the payload cannot supply the handle.
+fn insert_segments_on_segments(
+    project: &Project,
+    track: usize,
+    at: f64,
+    segments: &[Segment],
+    reanchor: bool,
+) -> Result<Batch, EditError> {
+    if matches!(
+        (segments.first(), segments.last()),
+        (Some(Segment::Transition(_)), _) | (_, Some(Segment::Transition(_)))
+    ) {
+        return Err(EditError::RangeTransition);
+    }
     // A gap-only payload (or an insert with no split) takes no id; keep the
     // cursor lazy so a full space only refuses when a payload/split needs one.
     let mut next = project.next_clip_id().ok();
-    insert_segments_on_with(project, track, at, segments, &mut next)
+    insert_segments_on_with(project, track, at, segments, &mut next, reanchor)
 }
 
 /// [`insert_segments_on`] drawing fresh ids from `next` instead of the
 /// project's own counter. A caller planning several inserts against the same
 /// pre-edit project (the base-track sync ripple) must share one counter, or
-/// two tracks end up with the same split-half id.
+/// two tracks end up with the same split-half id. `reanchor` is false for a
+/// sync gap, which moves a blend with its incoming clip instead.
 pub(super) fn insert_segments_on_with(
     project: &Project,
     track: usize,
     at: f64,
     segments: &[Segment],
     next: &mut Option<u32>,
+    reanchor: bool,
 ) -> Result<Batch, EditError> {
     if segments.is_empty() {
         return Err(EditError::NoSegment);
@@ -205,65 +240,126 @@ pub(super) fn insert_segments_on_with(
         payload.len(),
         stamp(project, &t)
     );
+    let boundary = if reanchor {
+        blend_boundary_ops(project, track, tr, &t, &payload)?
+    } else {
+        Vec::new()
+    };
 
-    if t <= Seconds::from_integer(0) {
-        return Ok(plain_insert(track, tr, 0, payload, &desc));
-    }
-    if t >= tr.end() {
-        return Ok(plain_insert(track, tr, tr.segments.len(), payload, &desc));
-    }
-    let si = tr.index_at(t).ok_or(EditError::NoSegment)?;
-    let seg = tr.segments[si].clone();
-    let offset = t - tr.start_of(si);
-    if offset <= Seconds::from_integer(0) {
-        return Ok(plain_insert(track, tr, si, payload, &desc));
-    }
-    match &seg {
-        Segment::Transition(_) => Err(EditError::PasteTransition),
-        Segment::Gap(g) => {
-            let (head_ok, tail_ok) = split_sides(project, g.duration, offset);
-            if !head_ok {
-                return Ok(plain_insert(track, tr, si, payload, &desc));
+    let mut batch = if t <= Seconds::from_integer(0) {
+        plain_insert(track, tr, 0, payload, &desc)
+    } else if t >= tr.end() {
+        plain_insert(track, tr, tr.segments.len(), payload, &desc)
+    } else {
+        let si = tr.index_at(t).ok_or(EditError::NoSegment)?;
+        let seg = tr.segments[si].clone();
+        let offset = t - tr.start_of(si);
+        if offset <= Seconds::from_integer(0) {
+            plain_insert(track, tr, si, payload, &desc)
+        } else {
+            match &seg {
+                Segment::Transition(_) => return Err(EditError::PasteTransition),
+                Segment::Gap(g) => {
+                    let (head_ok, tail_ok) = split_sides(project, g.duration, offset);
+                    if !head_ok {
+                        plain_insert(track, tr, si, payload, &desc)
+                    } else if !tail_ok {
+                        plain_insert(track, tr, si + 1, payload, &desc)
+                    } else {
+                        let mut pieces = vec![Segment::Gap(Gap { duration: offset })];
+                        pieces.extend(payload);
+                        pieces.push(Segment::Gap(Gap {
+                            duration: g.duration - offset,
+                        }));
+                        Batch {
+                            ops: replace_with_many(track, si, &seg, coalesce_gaps(pieces)),
+                            desc: format!("{desc} (split the gap)"),
+                        }
+                    }
+                }
+                Segment::Clip(c) => {
+                    let (head_ok, tail_ok) = split_sides(project, c.duration(), offset);
+                    if !head_ok {
+                        plain_insert(track, tr, si, payload, &desc)
+                    } else if !tail_ok {
+                        plain_insert(track, tr, si + 1, payload, &desc)
+                    } else {
+                        let left = Segment::Clip(c.split_left_at(offset));
+                        let mut right = c.split_right_at(offset);
+                        right.id = take_id(next)?;
+                        let right = Segment::Clip(right);
+                        let mut pieces = vec![left];
+                        pieces.extend(payload);
+                        pieces.push(right);
+                        Batch {
+                            ops: replace_with_many(track, si, &seg, pieces),
+                            desc: format!("{desc} (split clip #{})", c.id),
+                        }
+                    }
+                }
             }
-            if !tail_ok {
-                return Ok(plain_insert(track, tr, si + 1, payload, &desc));
-            }
-            let mut pieces = vec![Segment::Gap(Gap { duration: offset })];
-            pieces.extend(payload);
-            pieces.push(Segment::Gap(Gap {
-                duration: g.duration - offset,
-            }));
-            Ok(Batch {
-                ops: replace_with_many(track, si, &seg, coalesce_gaps(pieces)),
-                desc: format!("{desc} (split the gap)"),
-            })
         }
-        Segment::Clip(c) => {
-            let (head_ok, tail_ok) = split_sides(project, c.duration(), offset);
-            if !head_ok {
-                return Ok(plain_insert(track, tr, si, payload, &desc));
-            }
-            if !tail_ok {
-                return Ok(plain_insert(track, tr, si + 1, payload, &desc));
-            }
-            let left = Segment::Clip(c.split_left_at(offset));
-            let mut right = c.split_right_at(offset);
-            right.id = take_id(next)?;
-            let right = Segment::Clip(right);
-            let mut pieces = vec![left];
-            pieces.extend(payload);
-            pieces.push(right);
-            Ok(Batch {
-                ops: replace_with_many(track, si, &seg, pieces),
-                desc: format!("{desc} (split clip #{})", c.id),
-            })
-        }
+    };
+    if !boundary.is_empty() {
+        let mut ops = boundary;
+        ops.append(&mut batch.ops);
+        batch.ops = ops;
     }
+    Ok(batch)
+}
+
+/// Re-anchor an existing blend whose neighbour changes when a range lands at
+/// its start or far edge. The payload's edge must be a clip that can supply the
+/// near handle; a gap or transition cannot, so refuse instead of leaving the
+/// blend pointing at overwritten material.
+fn blend_boundary_ops(
+    project: &Project,
+    track: usize,
+    tr: &Track,
+    t: &Seconds,
+    payload: &[Segment],
+) -> Result<Vec<EditOp>, EditError> {
+    let mut ops = Vec::new();
+    let Some(si) = tr.index_at(*t) else {
+        return Ok(ops);
+    };
+    if tr.start_of(si) != *t {
+        return Ok(ops);
+    }
+    // A blend starting at `t`: its `a` side follows the payload's last clip.
+    if let Segment::Transition(blend) = &tr.segments[si] {
+        let Segment::Clip(piece) = payload.last().ok_or(EditError::NoSegment)? else {
+            return Err(EditError::RangeTransition);
+        };
+        let next = reanchor_pasted_blend(project, blend, true, piece)?;
+        ops.push(EditOp::Replace {
+            track,
+            index: si,
+            before: Segment::Transition(blend.clone()),
+            after: Segment::Transition(next),
+        });
+    }
+    // A blend ending at `t`: its `b` side follows the payload's first clip.
+    if si > 0
+        && let Segment::Transition(blend) = &tr.segments[si - 1]
+    {
+        let Segment::Clip(piece) = payload.first().ok_or(EditError::NoSegment)? else {
+            return Err(EditError::RangeTransition);
+        };
+        let next = reanchor_pasted_blend(project, blend, false, piece)?;
+        ops.push(EditOp::Replace {
+            track,
+            index: si - 1,
+            before: Segment::Transition(blend.clone()),
+            after: Segment::Transition(next),
+        });
+    }
+    Ok(ops)
 }
 
 /// Insert a payload between existing segments, folding a leading/trailing
 /// gap into a neighbouring gap so a cut paste never leaves two adjacent gaps.
-fn plain_insert(
+pub(super) fn plain_insert(
     track: usize,
     tr: &Track,
     index: usize,

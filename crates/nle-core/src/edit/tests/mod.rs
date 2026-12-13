@@ -10,11 +10,13 @@ use crate::timeline::{
     Clip, Gap, Segment, TrackKind, Transition, TransitionKind, TransitionSource,
 };
 
+mod blend_speed;
 mod blend_trim;
 mod clamp;
 mod clip;
 mod effects;
 mod extend;
+mod fade_trim;
 mod history;
 mod speed;
 mod tracks;

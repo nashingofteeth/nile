@@ -4,6 +4,21 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Timeline NLE alignment (2026-12-12)
+
+Five read-only probes (trim/gaps, insert/delete/range, transitions/speed,
+multi-track/undo/playhead and the agentic protocol) emulated human and
+automation users, including erratic sequences. The refinement fixed unsnapped
+positional targeting, the one-frame trim clamp (a trim never deletes a clip),
+stable `--clip`/`--seg` trims, transition-sync and edge-fade/range-paste/
+standalone-transition integrity, far-edge insert and in-blend overwrite black
+frames, zero-speed paste panics and the clamp-dropped phantom history entry.
+New semantics: a full-clip fade is a transition-only span, a retime consumes
+handles and may shrink a blend to one frame, and range `--lift` leaves a
+same-length gap while Extract stays the default. The base-track master and
+end-aligned transitions remain deliberate. The integration gate reported 3549
+passed (2888 default + 664 headless), with the release build, install and demo.
+
 ## Intent CAS naming (2026-12-12)
 
 `T-20261210-intent-assemble-cas` (merged `d35ceed1`) unblocked the external

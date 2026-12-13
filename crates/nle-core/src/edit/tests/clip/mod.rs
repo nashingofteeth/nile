@@ -15,5 +15,6 @@ fn set_first_clip_id(project: &mut Project, id: u32) {
 
 mod delete;
 mod insert;
+mod lift;
 mod paste;
 mod split;

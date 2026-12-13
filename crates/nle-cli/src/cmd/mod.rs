@@ -61,7 +61,8 @@ pub(crate) fn run_cli_action(project_path: &Path, action: &Action) -> Result<()>
         | Action::Split { at, .. }
         | Action::InsertGap { at, .. }
         | Action::Paste { at, .. }
-        | Action::PasteRange { at, .. } => *at,
+        | Action::PasteRange { at, .. }
+        | Action::Transition { at, .. } => *at,
         Action::Delete { target, .. } | Action::Yank { target, .. } => match target {
             Target::At(t) => *t,
             _ => stored,

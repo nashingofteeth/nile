@@ -142,6 +142,55 @@ fn a_crop_key_lands_on_the_authored_line_after_a_cut() {
 }
 
 #[test]
+fn a_crop_key_beside_a_blend_names_the_blend_before_asking_for_a_crop() {
+    // C1 [0,2) · T [2,3) · C2 [3,5): keying C1 can never succeed, so the
+    // message must not send the user to "add a crop first".
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(1), clip(2)];
+    let batch = edit::add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    History::default().apply(&mut p, batch, 0).unwrap();
+
+    let err = run(
+        &mut p,
+        &mut None,
+        &Action::CropKey {
+            track: 0,
+            clip: 1,
+            at: 0.5,
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            ease: crate::timeline::Ease::Linear,
+        },
+    )
+    .expect_err("a keyed crop can't sit beside a blend");
+    assert!(matches!(err, EditError::KeyedCropTransition(1)), "{err}");
+    assert!(!err.to_string().contains("add a crop first"), "{err}");
+}
+
+#[test]
 fn add_effect_refuses_invalid_crop_keys_before_they_land() {
     let mut p = fixture();
     let mut reg = None;

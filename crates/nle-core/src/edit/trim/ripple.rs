@@ -1,12 +1,18 @@
 //! `I`/`O`: ripple trims, which drop the leftover-gap ops on a clip.
+//!
+//! Targeting is the shared raw-position resolution (`target::route_at`), so a
+//! cut that the frame snap crosses no longer selects the next neighbour.
 
 use crate::project::Project;
+use crate::time::Seconds;
 use crate::timeline::Segment;
 
-use super::super::util::{clip_at, snap, video_track_index};
+use super::super::clip::delete_segment_on;
+use super::super::util::{track_at, video_track_index};
 use super::super::{Batch, EditError, EditOp};
 use super::blend::trim_beside_blend_on;
-use super::edge::{trim_in_on, trim_out_on};
+use super::edge::{nothing_at, trim_in_at_on, trim_out_at_on};
+use super::target::{TrimRoute, route_at};
 
 /// `I` — ripple trim of the in-point: followers slide left by the amount
 /// trimmed.
@@ -28,35 +34,42 @@ pub fn trim_in_ripple_on(
     track: usize,
     playhead: f64,
 ) -> Result<Batch, EditError> {
+    match route_at(project, track, playhead, false)? {
+        TrimRoute::Nothing => Err(nothing_at(project, playhead)),
+        TrimRoute::Consume(index) => delete_segment_on(project, track, index, true),
+        TrimRoute::Edge { index, edge } => trim_in_ripple_at_on(project, track, index, edge),
+    }
+}
+
+/// The resolved form: `si` is known and `t` lies inside it.
+pub(super) fn trim_in_ripple_at_on(
+    project: &Project,
+    track: usize,
+    si: usize,
+    t: Seconds,
+) -> Result<Batch, EditError> {
+    let on_clip = matches!(track_at(project, track)?.segments[si], Segment::Clip(_));
     // Ripple strips the leftover-gap ops, but only when the playhead is
     // on a clip (gap-region trims are inherently ripple and keep theirs).
-    let t = snap(project, playhead)?;
-    if let Ok((_, si, _)) = clip_at(project, track, &t)
-        && let Some(batch) = trim_beside_blend_on(project, track, si, t, false, true)?
-    {
+    if on_clip && let Some(batch) = trim_beside_blend_on(project, track, si, t, false, true)? {
         return Ok(batch);
     }
-    let on_clip = clip_at(project, track, &t).is_ok();
-    match trim_in_on(project, track, playhead) {
-        Ok(mut batch) => {
-            if on_clip {
-                batch.ops.retain(|op| {
-                    !matches!(
-                        op,
-                        EditOp::Insert {
-                            segment: Segment::Gap(_),
-                            ..
-                        } | EditOp::Replace {
-                            before: Segment::Gap(_),
-                            ..
-                        }
-                    )
-                });
-            }
-            Ok(batch)
-        }
-        Err(e) => Err(e),
+    let mut batch = trim_in_at_on(project, track, si, t)?;
+    if on_clip {
+        batch.ops.retain(|op| {
+            !matches!(
+                op,
+                EditOp::Insert {
+                    segment: Segment::Gap(_),
+                    ..
+                } | EditOp::Replace {
+                    before: Segment::Gap(_),
+                    ..
+                }
+            )
+        });
     }
+    Ok(batch)
 }
 
 /// `O` — ripple trim-out: the clip's tail is cut at the playhead and the
@@ -66,31 +79,38 @@ pub fn trim_out_ripple_on(
     track: usize,
     playhead: f64,
 ) -> Result<Batch, EditError> {
-    let t = snap(project, playhead)?;
-    if let Ok((_, si, _)) = clip_at(project, track, &t)
-        && let Some(batch) = trim_beside_blend_on(project, track, si, t, true, true)?
-    {
+    match route_at(project, track, playhead, true)? {
+        TrimRoute::Nothing => Err(nothing_at(project, playhead)),
+        TrimRoute::Consume(index) => delete_segment_on(project, track, index, true),
+        TrimRoute::Edge { index, edge } => trim_out_ripple_at_on(project, track, index, edge),
+    }
+}
+
+/// The resolved form: `si` is known and `t` lies inside it.
+pub(super) fn trim_out_ripple_at_on(
+    project: &Project,
+    track: usize,
+    si: usize,
+    t: Seconds,
+) -> Result<Batch, EditError> {
+    let on_clip = matches!(track_at(project, track)?.segments[si], Segment::Clip(_));
+    if on_clip && let Some(batch) = trim_beside_blend_on(project, track, si, t, true, true)? {
         return Ok(batch);
     }
-    let on_clip = clip_at(project, track, &t).is_ok();
-    match trim_out_on(project, track, playhead) {
-        Ok(mut batch) => {
-            if on_clip {
-                batch.ops.retain(|op| {
-                    !matches!(
-                        op,
-                        EditOp::Insert {
-                            segment: Segment::Gap(_),
-                            ..
-                        } | EditOp::Replace {
-                            before: Segment::Gap(_),
-                            ..
-                        }
-                    )
-                });
-            }
-            Ok(batch)
-        }
-        Err(e) => Err(e),
+    let mut batch = trim_out_at_on(project, track, si, t)?;
+    if on_clip {
+        batch.ops.retain(|op| {
+            !matches!(
+                op,
+                EditOp::Insert {
+                    segment: Segment::Gap(_),
+                    ..
+                } | EditOp::Replace {
+                    before: Segment::Gap(_),
+                    ..
+                }
+            )
+        });
     }
+    Ok(batch)
 }

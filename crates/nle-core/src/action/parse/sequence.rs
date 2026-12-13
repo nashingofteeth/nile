@@ -10,19 +10,28 @@ use super::{Flags, ParseDefaults, ParseError};
 pub(super) fn delete(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
     let t = parse_track(f, d)?;
     let r = f.take_bool("ripple");
+    let lift = f.take_bool("lift");
     if let Some((start, end)) = opt_seg_range(f, ":delete")? {
         reject_target_flags(f, ":delete")?;
         if r {
             return Err(ParseError::Invalid(
-                ":delete range is already a ripple — drop --ripple".to_string(),
+                ":delete range already ripples (Extract) — use --lift to leave a gap".to_string(),
             ));
         }
-        f.finish(":delete [--from-seg A --to-seg B | --at T | --clip N | --seg N] [--track N] [--ripple]")?;
+        f.finish(
+            ":delete [--from-seg A --to-seg B | --at T | --clip N | --seg N] [--track N] [--ripple | --lift]",
+        )?;
         return Ok(Action::DeleteRange {
             track: t,
             start,
             end,
+            ripple: !lift,
         });
+    }
+    if lift {
+        return Err(ParseError::Invalid(
+            "--lift needs a range (--from-seg/--to-seg); a single delete uses --ripple".to_string(),
+        ));
     }
     let target = parse_target(f, d, "what to delete")?;
     f.finish(

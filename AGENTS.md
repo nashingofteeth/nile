@@ -127,7 +127,7 @@ user to say so.
 - **The base video track is the master sequence.** A length-changing edit there
   shifts/removes the same span on every other track (`apply_synced`);
   overlay/audio edits stay local, and a transition boundary skips with a
-  notice. Seed the sync's ids from the base batch (`next_id_after`).
+  notice. Seed the sync's ids from the applied batch's `next_clip_id` (`plan_sync`).
 - **Speed.** `Clip.speed` is a rational rate; timeline duration = source /
   speed. Cross only via `source_time`/`offset_of_source` (`source_at`/
   `timeline_offset_of`, checked `source_span`/`checked_source_span`); a speed change ripples and proxies any non-1× clip;
@@ -136,9 +136,9 @@ user to say so.
   gap; a retime scales each side's span, not its rate; a blend is opaque,
   video-only, sides contiguous at one rate — full model:
   `docs/pitfalls/transitions.md`.
-- **An edge trim consumes the segment on its side.** `i`/`I` the one ending at
-  the playhead, `o`/`O` the one starting there; a gap is extended into, not
-  trimmed — `docs/pitfalls/playhead.md` has the guarded branch.
+- **An edge trim addresses the segment on its side, never deletes a clip.**
+  `i`/`I` the one ending at the playhead, `o`/`O` the one starting there; a
+  clip's opposite edge clamps to one frame — `docs/pitfalls/playhead.md`.
 - **Undo/history.** Writes through `History` (edits, assets, `edit_tracks`)
   record; whole-project rebuilds (`init`, `import-*`, `detect-edits`)
   re-baseline via `save_and_reset_history`, or undo refuses. `Change::Tracks`
@@ -199,11 +199,11 @@ user to say so.
 - **One interactive session per project.** A local TUI, `nile serve` and `nile mcp`
   share `serve.lock` (owner `tui`/`serve`/`mcp`, `session/lock.rs`); a second
   interactive session refuses, remote/`--dump` skip; CLI writes keep the shell↔TUI hand-off.
-- **Range ops are catalog actions.** `DeleteRange`/`YankRange`/
-  `PasteRange` back `d`/`y`/`p` via `run_action`, never
-  `edit::delete_range_on`/`insert_segments_on`; `DeleteRange` restores the
-  boundary blend's handle and drops interior ones. The shared register refuses
-  `p` (`RangeRegister`); `:paste --range`/visual `p` use it.
+- **Range ops are catalog actions.** `DeleteRange`/`YankRange`/`PasteRange` back
+  `d`/`y`/`p` via `run_action`, never `edit::delete_range_on`/
+  `insert_segments_on`; `DeleteRange` extracts by default (restores the boundary
+  blend's handle, drops interior ones), `--lift` replaces the span with a gap and
+  rewrites no outside segment; `p` (`RangeRegister`) needs `:paste --range`.
 - **Deleting a transition side removes the blend.** `dd` leaves the target's
   visible span as a gap, `D` ripples it away, and both restore the surviving
   side's borrowed handle; a gap beside a blend follows the ripple rule, and
@@ -212,9 +212,9 @@ user to say so.
   addresses positional targets only; tracks are 1-based (0 refused, `cli_index`).
 - **The message line has one writer.** `run_action` sets the notice; a command
   that already set one returns `None` (`command_key`, `tui/tests/sync.rs`).
-- **Case encodes ripple** (`e`/`E`, `i`/`I`, `o`/`O`) everywhere.
-  **`hints_for` is the single source of mode hints**; the message panel shows
-  the latest notice only — never hints; `:help` (or `:?`) prints `COMMAND_HELP`.
+- **Case encodes ripple** (`e`/`E`, `i`/`I`, `o`/`O`) everywhere except visual
+  range deletes (`d` extracts, `D` lifts). **`hints_for` is the single source of
+  mode hints**; the panel shows only the latest notice; `:help` prints `COMMAND_HELP`.
 - A key-capturing panel forwards valid actions; `m` toggles the pool; track
   changes retarget `enter` but keep the preview (`select_active_track`).
 - **Import is yazi-first but optional.** `a` runs `yazi --chooser-file`,

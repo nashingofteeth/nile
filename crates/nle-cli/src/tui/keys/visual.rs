@@ -79,7 +79,12 @@ pub(crate) fn visual_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         }
         KeyCode::Char('d') => {
             app.count = None;
-            delete_selected(app, player, state);
+            delete_selected(app, player, state, true);
+        }
+        // Extract is `d`; Lift leaves the same-length gap.
+        KeyCode::Char('D') => {
+            app.count = None;
+            delete_selected(app, player, state, false);
         }
         KeyCode::Char('y') => {
             app.count = None;
@@ -152,11 +157,20 @@ pub(crate) fn visual_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     }
 }
 
-fn delete_selected(app: &mut App, player: &dyn Mpv, state: VisualState) {
+fn delete_selected(app: &mut App, player: &dyn Mpv, state: VisualState, ripple: bool) {
     let Some((track, start, end)) = selection(app) else {
         return;
     };
-    if run_action(app, player, &Action::DeleteRange { track, start, end }) {
+    if run_action(
+        app,
+        player,
+        &Action::DeleteRange {
+            track,
+            start,
+            end,
+            ripple,
+        },
+    ) {
         app.mode = Mode::Normal;
     }
     let _ = state;

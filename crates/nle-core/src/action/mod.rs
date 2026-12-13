@@ -25,6 +25,11 @@ use crate::timeline::{Ease, Effect, Gap, Segment, TrackKind, TransitionKind};
 /// Default crossfade length, in project frames.
 pub const DEFAULT_TRANSITION_FRAMES: i64 = 12;
 
+/// A range delete ripples (Extract) unless the caller asks for a Lift.
+fn default_ripple() -> bool {
+    true
+}
+
 /// What an action addresses: the segment under a timeline position, a
 /// clip by id (stable across edits), or a segment by index (as printed
 /// by `nile show`).
@@ -36,6 +41,18 @@ pub enum Target {
     /// A clip by id (stable across edits).
     Clip(u32),
     /// A segment by 0-based index in the track.
+    Segment(usize),
+}
+
+/// A stable addressee for a trim (`--clip N` / `--seg N`). `--at` still names
+/// the new edge and must lie inside this target; there is deliberately no
+/// `At` variant — the edge is already the position.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrimTarget {
+    /// A clip by id (finds its own track, like every `--clip`).
+    Clip(u32),
+    /// A segment by 0-based index in the action's track.
     Segment(usize),
 }
 
@@ -92,6 +109,10 @@ pub enum Action {
         at: f64,
         /// Slide the followers instead of leaving a gap.
         ripple: bool,
+        /// Trim this segment only; absent = the segment under `at`. Additive
+        /// wire field: old requests omit it and keep the positional rule.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<TrimTarget>,
     },
     /// Move the out-edge (`o` / `O`).
     TrimOut {
@@ -101,6 +122,9 @@ pub enum Action {
         at: f64,
         /// Slide the followers instead of leaving a gap.
         ripple: bool,
+        /// Trim this segment only; absent = the segment under `at`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<TrimTarget>,
     },
     /// Cut at `at` (`s`).
     Split {
@@ -155,6 +179,11 @@ pub enum Action {
         start: usize,
         /// Last segment index in the range (inclusive).
         end: usize,
+        /// Ripple (Extract) instead of leaving a same-length gap (Lift).
+        /// Defaults to true so older wire requests keep their Extract
+        /// behaviour.
+        #[serde(default = "default_ripple")]
+        ripple: bool,
     },
     /// Copy an inclusive range of whole segments into the shared register
     /// (visual `y`).
@@ -383,8 +412,18 @@ macro_rules! action_table {
 }
 
 action_table! {
-    0 => Action::TrimIn { .. } => Action::TrimIn { track: 0, at: 1.0, ripple: false },
-    1 => Action::TrimOut { .. } => Action::TrimOut { track: 0, at: 1.0, ripple: true },
+    0 => Action::TrimIn { .. } => Action::TrimIn {
+        track: 0,
+        at: 1.0,
+        ripple: false,
+        target: None,
+    },
+    1 => Action::TrimOut { .. } => Action::TrimOut {
+        track: 0,
+        at: 1.0,
+        ripple: true,
+        target: None,
+    },
     2 => Action::Split { .. } => Action::Split { track: 0, at: 1.5 },
     3 => Action::InsertGap { .. } => Action::InsertGap {
         track: 0,
@@ -455,6 +494,7 @@ action_table! {
         track: 0,
         start: 0,
         end: 1,
+        ripple: true,
     },
     21 => Action::YankRange { .. } => Action::YankRange {
         track: 0,

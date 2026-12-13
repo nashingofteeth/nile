@@ -155,10 +155,11 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 | `R` | Reload the project from disk |
 
 **Visual mode.** `v` selects whole segments on the active track; motions
-extend the range, `d` deletes it as one undo step, `y` copies it into the
-shared register, and `p` pastes it at the playhead. `V` narrows to one segment.
-The CLI expresses the same as `delete --from-seg A --to-seg B`,
-`yank --from-seg A --to-seg B`, and `paste --range`.
+extend the range, `d` extracts it (ripples followers left) as one undo step,
+`D` lifts it (leaves a gap of the same length), `y` copies it into the shared
+register, and `p` pastes it at the playhead. `V` narrows to one segment. The
+CLI expresses the same as `delete --from-seg A --to-seg B` (add `--lift` for
+the gap), `yank --from-seg A --to-seg B`, and `paste --range`.
 
 **Effects panel.** `j`/`k` select, `Enter` or `1`–`9` edits, `d` drops, `D`
 clears. Add crop/scale/eq/offset with `c`/`s`/`e`/`o`; LUTs are
@@ -230,9 +231,10 @@ Most verbs are `nile <verb>`; these are not: `:detect` (`nile detect-edits`),
 
 - Tracks are 1-based. `--track N` addresses position-based targets; `--clip N`
   finds the clip's own track.
-- Trimming at a segment's edge deletes the segment that edge would consume:
-  `i`/`I` removes the segment ending at the playhead, `o`/`O` the one starting
-  there. A gap is extended into, not trimmed.
+- Trimming addresses the segment on its side: `i`/`I` the one ending at the
+  playhead, `o`/`O` the one starting there. A trim never deletes a clip — at
+  its opposite edge it keeps one frame and leaves a gap (or ripples). A gap is
+  extended into, not trimmed.
 - A blend is opaque, video-only, and part of both neighbours. Trimming beside
   it moves its near edge; a clip↔clip transition shortens the timeline, a fade
   to black does not; a retime scales each side's span, never its rate. Details:

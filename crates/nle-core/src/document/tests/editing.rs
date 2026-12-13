@@ -461,3 +461,80 @@ fn the_document_sets_the_history_actor() {
         Actor::Agent(name) if name == "planner"
     ));
 }
+
+/// The probe's exact clamp-drop: a clip with in > out is dropped by the frame
+/// clamp. That is not a transaction: no revision, depth, manual-edit count or
+/// undo entry, and the drop warning still reaches the caller.
+#[test]
+fn a_clamp_dropped_paste_reports_no_change_and_records_no_history() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe("20"))
+        .expect("asset");
+    let clip = |id, in_, out| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(in_),
+            asset_out: Seconds::from_integer(out),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![clip(1, 0, 4), clip(2, 4, 8), clip(3, 8, 12)];
+    let mut doc = Document::new(p);
+    let revision = doc.revision();
+    let depth = doc.history().depth();
+    let manual = doc.project().active_sequence().manual_edits;
+    let bad = clip(4, 3, 1);
+    let mut register = None;
+
+    let out = doc
+        .edit(
+            &Action::Paste {
+                track: 0,
+                at: 12.0,
+                ripple: true,
+                segment: Some(bad),
+            },
+            12.0,
+            &mut register,
+        )
+        .expect("a dropped paste is not an error");
+    assert!(!out.changed, "{}", out.desc);
+    assert!(
+        out.desc.contains("holds no whole frame — dropped"),
+        "the drop warning survives: {}",
+        out.desc
+    );
+    assert_eq!(doc.revision(), revision, "no revision bump");
+    assert_eq!(doc.history().depth(), depth, "no undo entry");
+    assert_eq!(
+        doc.project().active_sequence().manual_edits,
+        manual,
+        "no manual-edit bump"
+    );
+    assert_eq!(doc.project.timeline.end(), Seconds::from_integer(12));
+
+    // A normal paste still reports and records the change.
+    let good = clip(0, 0, 1);
+    let out = doc
+        .edit(
+            &Action::Paste {
+                track: 0,
+                at: 12.0,
+                ripple: true,
+                segment: Some(good),
+            },
+            12.0,
+            &mut register,
+        )
+        .expect("a whole-frame paste succeeds");
+    assert!(out.changed);
+    assert_eq!(doc.revision(), revision + 1);
+    assert_eq!(doc.history().depth(), depth + 1);
+    assert_eq!(doc.project().active_sequence().manual_edits, manual + 1);
+    assert_eq!(doc.project.timeline.end(), Seconds::from_integer(13));
+}

@@ -33,6 +33,29 @@ fn v_selects_whole_segments_and_d_deletes_them_as_one_undo() {
 
 // Entering visual mode is not itself an event worth a notice: hints_for owns
 // the key cheat-sheet, so `v` must not overwrite the last real message.
+/// `D` in visual mode lifts: the selection becomes a same-length gap and the
+/// followers (and the track end) stay put, unlike `d`'s Extract.
+#[test]
+fn visual_lift_leaves_a_same_length_gap() {
+    let mut app = visual_app(); // [clip #1 0..3][gap 2 3..5][clip #2 5..7]
+    let fake = FakeMpv::new();
+    let end = app.project.timeline.end();
+    handle_key(&mut app, &fake, key('v'));
+    handle_key(&mut app, &fake, key('D'));
+    assert!(matches!(app.mode, Mode::Normal), "{:?}", app.mode);
+    let segs = &app.project.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "{segs:?}");
+    assert!(matches!(&segs[0], TimelineSegment::Gap(g) if g.duration == Seconds::from_integer(5)));
+    assert!(matches!(&segs[1], TimelineSegment::Clip(c) if c.id == 2));
+    assert_eq!(app.project.timeline.end(), end, "Lift does not ripple");
+    handle_key(&mut app, &fake, key('u'));
+    assert_eq!(
+        app.project.timeline.video_track().unwrap().segments.len(),
+        3,
+        "one undo restores the lifted clip"
+    );
+}
+
 #[test]
 fn entering_visual_mode_leaves_the_message_alone() {
     let mut app = visual_app();

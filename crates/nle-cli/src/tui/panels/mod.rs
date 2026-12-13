@@ -301,7 +301,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
         return vec![
             "visual — whole segments; motions extend the selection",
             "h/l ±1s · H/L ±5s · f/F frame · j/k cuts · w/b clips · gg/G/0/$ ends",
-            "d delete · y yank · p paste at the playhead · V one segment · v/esc cancel",
+            "d extract · D lift · y yank · p paste · V one segment · v/esc cancel",
             "+=/- zoom · z min/max · Ctrl-b/f pan",
         ];
     }

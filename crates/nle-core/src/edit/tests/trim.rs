@@ -311,24 +311,7 @@ fn ripple_gap_trims_shrink_without_growing_neighbours() {
 }
 
 #[test]
-fn trim_consume_target_and_delete_segment() {
-    // [Clip #1 [0..2) src 1..3] [Gap 1 @2..3] [Clip #2 [3..5)]
-    let p = fixture();
-    // `o` targets the segment STARTING at the playhead.
-    assert_eq!(trim_consume_target(&p, 2.0, true), Some(1)); // the gap
-    assert_eq!(trim_consume_target(&p, 3.0, true), Some(2)); // clip #2
-    // `i` targets the segment ENDING there.
-    assert_eq!(trim_consume_target(&p, 2.0, false), Some(0)); // clip #1
-    assert_eq!(trim_consume_target(&p, 3.0, false), Some(1)); // the gap
-    // Not at an edge → no consume.
-    assert_eq!(trim_consume_target(&p, 1.0, true), None);
-    assert_eq!(trim_consume_target(&p, 1.0, false), None);
-    assert_eq!(
-        trim_consume_target(&p, 0.0, false),
-        None,
-        "nothing to the left"
-    );
-
+fn delete_segment_leaves_a_gap_or_ripples() {
     // A plain clip delete leaves a gap (merged with the neighbour);
     // a ripple delete closes; a gap always ripples.
     let mut q = fixture();
@@ -375,12 +358,13 @@ fn shape(p: &Project) -> Vec<(String, Seconds, Seconds)> {
 }
 
 #[test]
-fn edge_trims_at_a_shared_cut_consume_the_two_neighbours() {
+fn edge_trims_at_a_shared_cut_still_address_the_two_neighbours() {
     // [Gap 1 @0..1] [Clip #7 1..3] [Gap 1 @3..4] [Clip #9 4..6]
-    // At t = 3 clip #7 ends and the gap starts: `i`/`I` consume the clip,
-    // `o`/`O` the gap — two different neighbours at one cut. The ids are
-    // deliberately offset from the segment indices (7 at 1, 9 at 3) so an
-    // id-vs-index mix-up cannot pass by coincidence.
+    // At t = 3 clip #7 ends and the gap starts: `i`/`I` address the clip,
+    // `o`/`O` the gap — two different neighbours at one cut. The clip keeps
+    // one frame (a trim never deletes a clip); the gap is still consumed. The
+    // ids are deliberately offset from the segment indices (7 at 1, 9 at 3)
+    // so an id-vs-index mix-up cannot pass by coincidence.
     let shared_cut = || {
         let mut p = Project::new();
         p.fps = Some(Seconds::new(30, 1));
@@ -435,27 +419,58 @@ fn edge_trims_at_a_shared_cut_consume_the_two_neighbours() {
         )
     };
 
-    // `i`: clip #7 goes and its span fuses the leading gap with the
-    // following one — a gap at the seam, followers unmoved.
+    // `i`: clip #7 keeps its last frame; the trimmed head grows the leading
+    // gap, and the followers stay put (the timeline length is unchanged).
     let i = run(false, false);
     assert_eq!(
         shape(&i),
-        vec![gap(0, 4), clip(9, 4, 2)],
-        "`i` consumes clip #7 and leaves one merged gap"
+        vec![
+            (
+                "gap".to_string(),
+                Seconds::from_integer(0),
+                Seconds::new(89, 30)
+            ),
+            (
+                "clip #7".to_string(),
+                Seconds::new(89, 30),
+                Seconds::new(1, 30)
+            ),
+            gap(3, 1),
+            clip(9, 4, 2),
+        ],
+        "`i` leaves clip #7 one frame, not a merged gap"
     );
     assert_eq!(i.timeline.end(), Seconds::from_integer(6), "length held");
 
-    // `I`: the same clip goes and the followers slide left by its 2 s.
+    // `I`: the clip keeps one frame and the followers slide left by the
+    // trimmed head (59 frames).
     let capital_i = run(false, true);
     assert_eq!(
         shape(&capital_i),
-        vec![gap(0, 2), clip(9, 2, 2)],
-        "`I` ripples clip #7 away and slides clip #9"
+        vec![
+            gap(0, 1),
+            (
+                "clip #7".to_string(),
+                Seconds::from_integer(1),
+                Seconds::new(1, 30)
+            ),
+            (
+                "gap".to_string(),
+                Seconds::new(31, 30),
+                Seconds::from_integer(1)
+            ),
+            (
+                "clip #9".to_string(),
+                Seconds::new(61, 30),
+                Seconds::from_integer(2)
+            ),
+        ],
+        "`I` keeps clip #7's last frame and slides clip #9"
     );
     assert_eq!(
         capital_i.timeline.end(),
-        Seconds::from_integer(4),
-        "shrunk by 2"
+        Seconds::new(121, 30),
+        "shrunk by 59 frames"
     );
 
     // `o`: the gap is the consumed segment; clip #9 slides onto the cut.
@@ -501,4 +516,169 @@ fn edge_trims_at_a_shared_cut_consume_the_two_neighbours() {
         Seconds::from_integer(5),
         "`O` shrunk by 1"
     );
+}
+
+/// [Clip #7 0..2] [Clip #9 2..4], same asset, 30 fps.
+fn two_clips() -> Project {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(7, a, 0, 2),
+        crate::testing::clip(9, a, 0, 2),
+    ];
+    p
+}
+
+fn row(label: &str, start: Seconds, dur: Seconds) -> (String, Seconds, Seconds) {
+    (label.to_string(), start, dur)
+}
+
+#[test]
+fn a_trim_at_a_clips_opposite_edge_keeps_one_frame() {
+    // `o` at the clip's own start used to delete it; it now keeps its first
+    // visible frame and leaves the rest as a gap.
+    let mut p = two_clips();
+    let mut h = History::default();
+    let batch = trim_at_on(&p, 0, 0.0, true, false).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        shape(&p),
+        vec![
+            row("clip #7", Seconds::from_integer(0), Seconds::new(1, 30)),
+            row("gap", Seconds::new(1, 30), Seconds::new(59, 30)),
+            row(
+                "clip #9",
+                Seconds::from_integer(2),
+                Seconds::from_integer(2)
+            ),
+        ],
+        "clip #7 keeps one frame, the rest becomes a gap"
+    );
+    assert_eq!(p.timeline.end(), Seconds::from_integer(4), "length held");
+
+    // The ripple form closes the gap: the followers slide left by 59 frames.
+    let mut p = two_clips();
+    let mut h = History::default();
+    let batch = trim_at_on(&p, 0, 0.0, true, true).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        shape(&p),
+        vec![
+            row("clip #7", Seconds::from_integer(0), Seconds::new(1, 30)),
+            row("clip #9", Seconds::new(1, 30), Seconds::from_integer(2)),
+        ],
+        "the ripple form leaves no gap"
+    );
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::new(61, 30),
+        "shrunk by the trimmed 59 frames"
+    );
+}
+
+#[test]
+fn a_leading_clip_trimmed_in_keeps_its_last_frame() {
+    // `i` at the leading clip's end: the trimmed head becomes a new leading
+    // gap (there is no previous gap to grow).
+    let mut p = two_clips();
+    let mut h = History::default();
+    let batch = trim_at_on(&p, 0, 2.0, false, false).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        shape(&p),
+        vec![
+            row("gap", Seconds::from_integer(0), Seconds::new(59, 30)),
+            row("clip #7", Seconds::new(59, 30), Seconds::new(1, 30)),
+            row(
+                "clip #9",
+                Seconds::from_integer(2),
+                Seconds::from_integer(2)
+            ),
+        ],
+        "clip #7 keeps its last frame"
+    );
+    assert_eq!(p.timeline.end(), Seconds::from_integer(4));
+}
+
+#[test]
+fn a_trailing_clip_trimmed_out_keeps_its_first_frame() {
+    // `o` at the trailing clip's start: the trimmed tail becomes a trailing
+    // gap.
+    let mut p = two_clips();
+    let mut h = History::default();
+    let batch = trim_at_on(&p, 0, 2.0, true, false).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        shape(&p),
+        vec![
+            row(
+                "clip #7",
+                Seconds::from_integer(0),
+                Seconds::from_integer(2)
+            ),
+            row("clip #9", Seconds::from_integer(2), Seconds::new(1, 30)),
+            row("gap", Seconds::new(61, 30), Seconds::new(59, 30)),
+        ],
+        "clip #9 keeps its first frame"
+    );
+    assert_eq!(p.timeline.end(), Seconds::from_integer(4));
+}
+
+#[test]
+fn a_speed_retimed_clip_keeps_one_frame_of_source() {
+    // 2x means one timeline frame is two source frames.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 7,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(4),
+        speed: Seconds::from_integer(2),
+        effects: Vec::new(),
+    })];
+    let mut h = History::default();
+    let batch = trim_at_on(&p, 0, 0.0, true, false).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let c = clip_by_id(&p, 7);
+    assert_eq!(c.duration(), Seconds::new(1, 30), "one timeline frame");
+    assert_eq!(
+        c.asset_out,
+        Seconds::new(1, 15),
+        "which is two source frames at 2x"
+    );
+}
+
+#[test]
+fn a_one_frame_clip_cannot_be_trimmed_at_its_opposite_edge() {
+    // There is no frame left to give: a trim here is a no-op, never a delete.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 7,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::new(1, 30),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    for (out, at) in [(true, 0.0), (false, 1.0 / 30.0)] {
+        assert!(
+            matches!(
+                trim_at_on(&p, 0, at, out, false),
+                Err(EditError::NothingToTrim(_))
+            ),
+            "out={out} at {at} refuses instead of deleting"
+        );
+    }
+    assert_eq!(clip_by_id(&p, 7).duration(), Seconds::new(1, 30));
 }

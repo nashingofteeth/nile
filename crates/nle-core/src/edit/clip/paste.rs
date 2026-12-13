@@ -110,7 +110,7 @@ fn inserted_label(snapshot: &Segment, payload_id: Option<u32>) -> String {
 /// neighbour: the layer it now adjoins supplies its near handle. Re-anchor
 /// the side to that clip (same rate and effects), and refuse when the new
 /// neighbour has no handle for the blend.
-fn reanchor_pasted_blend(
+pub(super) fn reanchor_pasted_blend(
     project: &Project,
     tr: &Transition,
     left: bool,
@@ -155,6 +155,138 @@ fn reanchor_pasted_blend(
     Ok(next)
 }
 
+/// An overwrite starting inside a blend: the surviving left clip gives up the
+/// handle the blend borrowed, so extend its visible span up to the pasted
+/// start. A black side (or a stale neighbour) has nothing to extend: refuse
+/// naming the blend instead of turning the uncovered handle into black.
+fn extend_left_through_blend(
+    track: &crate::timeline::Track,
+    ti: usize,
+    si: usize,
+    t: Seconds,
+) -> Result<EditOp, EditError> {
+    let Some(Segment::Transition(tr)) = track.segments.get(si) else {
+        return Err(EditError::Transition);
+    };
+    let Some(Segment::Clip(left)) = si.checked_sub(1).and_then(|i| track.segments.get(i)) else {
+        return Err(EditError::OverwriteBlend(tr.id));
+    };
+    let TransitionSource::Clip { asset, src_in, .. } = &tr.a else {
+        return Err(EditError::OverwriteBlend(tr.id));
+    };
+    if left.asset != *asset || left.asset_out != *src_in {
+        return Err(EditError::OverwriteBlend(tr.id));
+    }
+    let span = checked_source_span(left, t - track.start_of(si))
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let asset_out =
+        checked_add(&left.asset_out, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    Ok(EditOp::Replace {
+        track: ti,
+        index: si - 1,
+        before: Segment::Clip(left.clone()),
+        after: Segment::Clip(Clip {
+            asset_out,
+            ..left.clone()
+        }),
+    })
+}
+
+/// An overwrite ending inside a blend: the surviving right clip reclaims the
+/// handle its `b` side read, so it starts at the paste's end. Mirrors
+/// [`extend_left_through_blend`].
+fn extend_right_through_blend(
+    track: &crate::timeline::Track,
+    ti: usize,
+    si: usize,
+    target: Seconds,
+) -> Result<EditOp, EditError> {
+    let Some(Segment::Transition(tr)) = track.segments.get(si) else {
+        return Err(EditError::Transition);
+    };
+    let Some(Segment::Clip(right)) = track.segments.get(si + 1) else {
+        return Err(EditError::OverwriteBlend(tr.id));
+    };
+    let TransitionSource::Clip { asset, src_out, .. } = &tr.b else {
+        return Err(EditError::OverwriteBlend(tr.id));
+    };
+    if right.asset != *asset || right.asset_in != *src_out {
+        return Err(EditError::OverwriteBlend(tr.id));
+    }
+    let end = track.start_of(si) + tr.dur;
+    let rem = end - target;
+    let span = checked_source_span(right, rem).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let asset_in =
+        checked_sub(&right.asset_in, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let mut after = Clip {
+        asset_in,
+        ..right.clone()
+    };
+    after.rebase_crop_keys(Seconds::from_integer(0) - rem);
+    Ok(EditOp::Replace {
+        track: ti,
+        index: si + 1,
+        before: Segment::Clip(right.clone()),
+        after: Segment::Clip(after),
+    })
+}
+
+/// Blends that merely touch the paste keep their span but must take their
+/// near handle from the clip now beside them (the overwritten neighbour's old
+/// handle is gone). A paste starting at a blend's far edge re-anchors its `b`;
+/// one ending at a blend's start re-anchors its `a`.
+fn reanchor_touching_blends(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    si: usize,
+    t: Seconds,
+    target: Seconds,
+    pasted: &Segment,
+) -> Result<Vec<EditOp>, EditError> {
+    let mut ops = Vec::new();
+    if si > 0 && track.start_of(si) == t && matches!(track.segments[si - 1], Segment::Transition(_))
+    {
+        // A gap/transition payload cannot supply a blend handle: refuse
+        // rather than leave the side pointing at overwritten material.
+        let Segment::Clip(piece) = pasted else {
+            return Err(EditError::Transition);
+        };
+        let blend = match &track.segments[si - 1] {
+            Segment::Transition(tr) => tr,
+            _ => unreachable!(),
+        };
+        let next = reanchor_pasted_blend(project, blend, false, piece)?;
+        ops.push(EditOp::Replace {
+            track: ti,
+            index: si - 1,
+            before: Segment::Transition(blend.clone()),
+            after: Segment::Transition(next),
+        });
+    }
+    if target < track.end()
+        && let Some(ei) = track.index_at(target)
+        && track.start_of(ei) == target
+        && matches!(track.segments[ei], Segment::Transition(_))
+    {
+        let Segment::Clip(piece) = pasted else {
+            return Err(EditError::Transition);
+        };
+        let blend = match &track.segments[ei] {
+            Segment::Transition(tr) => tr,
+            _ => unreachable!(),
+        };
+        let next = reanchor_pasted_blend(project, blend, true, piece)?;
+        ops.push(EditOp::Replace {
+            track: ti,
+            index: ei,
+            before: Segment::Transition(blend.clone()),
+            after: Segment::Transition(next),
+        });
+    }
+    Ok(ops)
+}
+
 /// `p` — replace-paste: drop the clipboard at the playhead, overwriting
 /// whatever its span covers. Covered gaps vanish, wholly-covered clips
 /// are removed, and a straddled follower is trimmed at its near edge;
@@ -167,6 +299,11 @@ pub fn paste_on(
     snapshot: &Segment,
     playhead: f64,
 ) -> Result<Batch, EditError> {
+    // A transition is an edit at a cut, not material: an overwrite must not
+    // create an orphan blend any more than a ripple paste may.
+    if matches!(snapshot, Segment::Transition(_)) {
+        return Err(EditError::PasteOrphanTransition);
+    }
     let t = snap(project, playhead)?;
     let ti = track;
     let track = track_at(project, ti)?;
@@ -231,6 +368,13 @@ pub fn paste_on(
         notes.push(format!("replaced {}", segment_note(segment)));
     }
 
+    let mut blend_ops: Vec<EditOp> = Vec::new();
+    // A paste starting inside a blend: the left neighbour reclaims the
+    // handle the blend read, so the uncovered part is picture, not black.
+    if left_ok && matches!(seg, Segment::Transition(_)) {
+        blend_ops.push(extend_left_through_blend(track, ti, si, t)?);
+    }
+
     // What survives past the paste: the straddled segment's tail (none
     // when the paste ends exactly on a boundary).
     let right = match straddle {
@@ -239,9 +383,12 @@ pub fn paste_on(
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             if rem > Seconds::from_integer(0) && at_least_a_frame(project, &rem).is_ok() {
                 match &track.segments[ei] {
-                    // A transition is opaque: the unconsumed tail becomes a
-                    // gap, so the paste cannot silently shorten the track.
-                    Segment::Transition(_) => Some(Segment::Gap(Gap { duration: rem })),
+                    // A paste ending inside a blend: the right neighbour
+                    // reclaims the other handle, so no gap is injected.
+                    Segment::Transition(_) => {
+                        blend_ops.push(extend_right_through_blend(track, ti, ei, target)?);
+                        None
+                    }
                     Segment::Gap(_) => Some(Segment::Gap(Gap { duration: rem })),
                     Segment::Clip(c) => {
                         // A split keeps the head's id on the left, so the
@@ -272,10 +419,9 @@ pub fn paste_on(
     let mut pieces: Vec<Segment> = Vec::new();
     if left_ok {
         match &seg {
-            // A transition is opaque: its head before the playhead becomes a
-            // gap, so the payload still starts at the playhead and the track
-            // keeps its length.
-            Segment::Transition(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
+            // The left neighbour was extended to the paste's start above; the
+            // transition itself is replaced by the payload.
+            Segment::Transition(_) => {}
             Segment::Gap(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
             Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(left_len))),
         }
@@ -302,50 +448,9 @@ pub fn paste_on(
         merged
     };
 
-    // Blends that merely touch the paste keep their span but must take their
-    // near handle from the clip now beside them (the overwritten neighbour's
-    // old handle is gone). A paste starting at a blend's far edge re-anchors
-    // its `b`; one ending at a blend's start re-anchors its `a`.
-    let mut blend_ops: Vec<EditOp> = Vec::new();
-    if si > 0 && track.start_of(si) == t && matches!(track.segments[si - 1], Segment::Transition(_))
-    {
-        // A gap/transition payload cannot supply a blend handle: refuse
-        // rather than leave the side pointing at overwritten material.
-        let Segment::Clip(piece) = &pasted else {
-            return Err(EditError::Transition);
-        };
-        let blend = match &track.segments[si - 1] {
-            Segment::Transition(tr) => tr,
-            _ => unreachable!(),
-        };
-        let next = reanchor_pasted_blend(project, blend, false, piece)?;
-        blend_ops.push(EditOp::Replace {
-            track: ti,
-            index: si - 1,
-            before: Segment::Transition(blend.clone()),
-            after: Segment::Transition(next),
-        });
-    }
-    if target < track.end()
-        && let Some(ei) = track.index_at(target)
-        && track.start_of(ei) == target
-        && matches!(track.segments[ei], Segment::Transition(_))
-    {
-        let Segment::Clip(piece) = &pasted else {
-            return Err(EditError::Transition);
-        };
-        let blend = match &track.segments[ei] {
-            Segment::Transition(tr) => tr,
-            _ => unreachable!(),
-        };
-        let next = reanchor_pasted_blend(project, blend, true, piece)?;
-        blend_ops.push(EditOp::Replace {
-            track: ti,
-            index: ei,
-            before: Segment::Transition(blend.clone()),
-            after: Segment::Transition(next),
-        });
-    }
+    blend_ops.extend(reanchor_touching_blends(
+        project, track, ti, si, t, target, &pasted,
+    )?);
 
     // Re-anchor before any index-shifting removal, then remove wholly-covered
     // followers (descending, so indices above `si` stay valid), then swap
@@ -378,6 +483,12 @@ pub fn paste_ripple_on(
     snapshot: &Segment,
     playhead: f64,
 ) -> Result<Batch, EditError> {
+    // A transition is an edit at a cut, not material: copied on its own it
+    // would be an orphan blend whose source sides point at clips it is not
+    // adjacent to.
+    if matches!(snapshot, Segment::Transition(_)) {
+        return Err(EditError::PasteOrphanTransition);
+    }
     let t = snap(project, playhead)?;
     let ti = track;
     let track = track_at(project, ti)?;

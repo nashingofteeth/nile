@@ -72,6 +72,7 @@ const EXTRA_CASES: &[&[&str]] = &[
     &["split", "--at", "1.5", "--track", "2"],
     &["gap", "--at", "1", "--frames", "3", "--track", "2"],
     &["delete", "--clip", "7", "--track", "2"],
+    &["delete", "--from-seg", "1", "--to-seg", "2", "--lift"],
     &["yank", "--at", "2", "--track", "2"],
     &["paste", "--at", "1", "--track", "2"],
     &["extend", "--clip", "1", "--edge", "in", "--to", "2"],
@@ -105,6 +106,11 @@ const EXTRA_CASES: &[&[&str]] = &[
     // `--seg` is a segment index; the canonical sweep uses `--clip`.
     &["delete", "--seg", "3"],
     &["yank", "--seg", "1"],
+    // A trim's stable target is additive to `--at`, on either verb.
+    &["trim-in", "--at", "2", "--clip", "1"],
+    &["trim-in", "--at", "2", "--seg", "0"],
+    &["trim-out", "--at", "1", "--clip", "1"],
+    &["trim-out", "--at", "1", "--seg", "0"],
     // `--edge` accepts head/tail as aliases for in/out.
     &["extend", "--clip", "1", "--edge", "head", "--to", "2"],
     &["extend", "--seg", "1", "--edge", "tail", "--to", "2"],
