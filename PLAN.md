@@ -44,8 +44,9 @@ here instead of inventing slices, and T6 freezes the shapes that remain.
 **Remaining:** the near-term trio landed — `T-20261210-intent-assemble-cas`
 (batch `assemble` CAS naming), `T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/
 `subject`, `--crop-analysis`) and `T-20261210-dual-apply-undo` (one history
-entry per aspect). Next up is `T-20261212-docs-cli-parity`, a guard that keeps
-`docs/cli.md`/the README command paragraph in step with `Cli::command()`.
+entry per aspect). The docs/CLI guard (`T-20261212-docs-cli-parity`) also
+landed. Next up is `T-20261210-trackchange-start-frame`: remove the unused
+serialized field behind a history v30 bump.
 The 2026-12-12 parallel batch landed
 `T-20261212-derive-preset-pin`, `T-20261210-external-media-probes`,
 `T-20261210-transcribe-ranges` and `T-20261210-vertical-reframe`; their

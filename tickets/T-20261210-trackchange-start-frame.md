@@ -1,7 +1,7 @@
 kind: todo
-status: proposed
+status: active
 area: protocol
-branch:
+branch: refactor/history-v30
 parent:
 blocked-by:
 
