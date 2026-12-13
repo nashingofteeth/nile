@@ -38,7 +38,9 @@ change any command, key, wire shape or project file.
 - [x] The remaining `pub` items in `nle-core`/`nle-ffmpeg` are listed in
       `## Outcome` with either a cross-crate caller or a documented reason.
 - [x] `cargo doc --locked --no-deps` with `-D warnings` is green.
-- [x] Test totals are unchanged; no test was deleted to remove an allowance.
+- [x] Default test totals are unchanged; the headless count moves 344 → 330
+      as four TUI-only cache modules leave that build, offset by two new
+      headless `cache_prune` tests. No test was deleted.
 
 ## Plan
 
@@ -67,7 +69,13 @@ warnings as feedback rather than noise; feature gating and the
 
 ## Outcome
 
-Landed on `refactor/api-surface` in three commits after the cache-prune batch:
+Landed on `refactor/api-surface` in nine commits over `e42bff00`: the
+cache-prune batch, session gating, monitor gating, two facade trims, the prune
+tests and this note. Measured with `scripts/measure-code.sh` against
+`e42bff00`: crates production 57,395 → 57,367 (**−28**), test 68,469 →
+68,519 (+50), raw 151,274 → 151,321 (+47), one new file (`cache_prune.rs`).
+That is below the parent's −150…−400 production target: this slice's job was
+the dead surface and the facade, and T4/T6 own the remaining reduction.
 
 - **Session surface.** `apply`/`undo`/`can_undo`/`edit_tracks` gated
   `all(test, tui)`; `redo`/`can_redo` deleted. `refresh`, `poll_remote`,
@@ -84,25 +92,35 @@ Landed on `refactor/api-surface` in three commits after the cache-prune batch:
   error and the progressive monitor builds are `any(test, tui)`; the two
   non-progressive wrappers are test-only. Still pruning moved to the
   always-on `cache_prune` module.
-- **Facade.** 35 root `pub use`s with no caller were dropped (28 in
-  `nle-core`, 7 in `nle-ffmpeg`): `Freshness`, `GroupChange`,
+- **Facade.** 44 root `pub use`s with no code caller were dropped: 33 first
+  (26 `nle-core`, 7 `nle-ffmpeg`) and 11 more whose only hits were doc prose
+  (8 core, 3 ffmpeg). The first batch: `Freshness`, `GroupChange`,
   `MediaGroupsChange`, `add_effect{,_on}`, `delete_clip_by_id`,
   `extend_gap_end`, `purge_stumps`, `EdlError`, the intent/approval/job
   constants and `PolicyEntry`, the `Otio*` types, `SequenceDiff`/`TrackDiff`,
   `FrameSource`/`FrameSpan`/`SourceSide`/`frame_edge`, `nominal_fps`,
   `TimelineError`, and ffmpeg's `DetectError`, `CompileError`,
   `compile_audio_only`, `compile_export_with_{gain,quality}`, `AudioSample`,
-  `TrimError`. The 158 core and 39 ffmpeg root re-exports that remain all have
-  a cross-crate caller; `TimeMapError`/`TimeSpan` stay exported only because
-  they appear in `TimeMap`'s public signature (private `timemap` module).
-  The dropped names keep their module paths (`nle_core::edit::…`), so internal
-  and test callers are unaffected.
+  `TrimError`. The second: `Atom`, `EditOp`, `absorb_outward`, `extend_edge`,
+  `set_speed`, `EdlDoc`, `armed_edge`, `Timecode`, `Detection`, `ExportPlan`,
+  `audio_post_filter`. The 152 core and 36 ffmpeg root re-exports that remain
+  all have a cross-crate code caller, except `TimeMapError`/`TimeSpan`, kept
+  because they appear in `TimeMap`'s public signature (private `timemap`
+  module). Dropped names keep their module paths (`nle_core::edit::…`), so
+  internal and test callers are unaffected.
 
 Verification: both clippy gates clean; `allow(dead_code)` is 5 grep hits (4
 attributes: `Session::open`, the shared `PreviewBuild`, and the two test
 harness `#![allow]`s) and no `cfg_attr(not(feature = "tui"), …)` remains.
-Tests: 3,440 default / 645 headless integration / 746 default unit / 328
-headless unit, 0 failed; `cargo doc --no-deps -D warnings` green. Smoke:
+Tests: 3,444 default gate / 647 headless / 748 default unit / 330 headless
+unit, 0 failed; `cargo doc --no-deps -D warnings` green and
+`scripts/parity.sh` matches. Smoke:
 `nile cache prune --dry-run` printed every cache line, `nile edl` emitted the
 black-gap + clip URL for a real project, `nile frames --help` and
 `nile report --help` exited 0.
+
+Not done here: the full (non-quick) default and headless integration gates run
+after this note and are reported at merge; `docs/history.md`/`PLAN.md` get the
+landing row only when the branch merges; module-level `pub` types were left
+alone (only the root facade was trimmed). Next decision: pass the full gate,
+push, and ask for merge permission before starting T4.
