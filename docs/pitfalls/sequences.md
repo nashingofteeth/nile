@@ -9,7 +9,7 @@ checks, v20 per-sequence export presets, v21 chapter marker titles, v22
 sequence fit modes, v23 crop origins, v24 optional crop-keyframe easing, v25
 the sequence audio source, v26 sequence-level point markers); older files are
 rejected, never silently migrated. `nile project migrate` is the explicit
-one-way rewrite for v25 point markers (and backs up/resets a v28 history
+one-way rewrite for v25 point markers (and backs up/resets a v29 history
 sidecar); other bumps still rebuild with `./demo.sh`.
 
 ## One active sequence, one undo stack

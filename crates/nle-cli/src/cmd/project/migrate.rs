@@ -3,7 +3,7 @@
 //! There is no silent compatibility: a v25 project is read as raw JSON, point
 //! markers are resolved through its tracks and rewritten as `Anchor::Sequence`
 //! (`{on:"sequence", time}`), and the file is written as v26 after a backup.
-//! The v28 undo sidecar cannot be replayed by v29; it is backed up and reset,
+//! The v29 undo sidecar cannot be replayed by v30; it is backed up and reset,
 //! which is the same manual recovery the version error used to require.
 
 use std::path::{Path, PathBuf};
@@ -107,7 +107,7 @@ fn migrate(project_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Back up and remove a pre-v29 history sidecar, in the current keyed
+/// Back up and remove a pre-v30 history sidecar, in the current keyed
 /// directory and in the old `.nile/<stem>/` layout. A current sidecar is left
 /// alone; a missing one is not an error.
 fn reset_history(project_path: &Path) -> Result<()> {

@@ -29,5 +29,12 @@ Compatibility is the documented policy: a v29 history sidecar is rejected
 with a clear error (the project itself is untouched); deleting
 `.nile/<project>/history.json` re-baselines undo, which is disposable state.
 
+Review follow-ups: the PLAN "Undo" row now says sidecar v30; the stale "Next
+up" sentence is gone; the migrate prose in `PLAN.md`, `docs/cli.md`,
+`docs/pitfalls/sequences.md`, `docs/clipgen-port.md` and `migrate.rs` now says
+v29→v30 (the recovery resets a v29 sidecar); and the refusal test uses a real
+v29 body carrying the removed `start_frame`, proving the version gate fires
+before any shape error.
+
 Verified: `version-check.sh`, the history tests, both clippy gates, and the
-quick gate (**3,575 passed**, 2,904 default / 671 headless).
+full gate (**3,575 passed**, 2,904 default / 671 headless).

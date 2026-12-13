@@ -148,9 +148,17 @@ fn a_pre_v28_sidecar_is_rejected_by_version_not_shape() {
 fn a_v29_sidecar_is_refused_after_the_v30_bump() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v29.json");
-    std::fs::write(&path, "{\"version\": 29, \"stacks\": {}}").unwrap();
+    // A real v29 body still carries the removed `start_frame`; the version
+    // gate must fire before any shape/unknown-field error.
+    std::fs::write(
+        &path,
+        r#"{"version":29,"stacks":{"1":{"done":[{"Track":{"sequence":1,"track":0,"start_frame":0,"before":[],"after":[],"annotations_before":[],"annotations_after":[],"desc":"x","playhead":0,"provenance":{"actor":"Human","at":0}}}],"undone":[]}}}"#,
+    )
+    .unwrap();
     let err = Histories::load(&path).unwrap_err().to_string();
     assert!(err.contains("history version 29"), "{err}");
+    assert!(!err.contains("unknown field"), "{err}");
+    assert!(!err.contains("missing field"), "{err}");
 }
 
 #[test]

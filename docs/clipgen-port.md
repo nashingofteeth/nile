@@ -315,7 +315,7 @@ fixture/CLI patterns.
 - **Every write path clamps clips to media.** `Document::save` and
   `History::apply` enforce it; bypassing `Document` can read past EOF.
 - **Project/history versions do not migrate silently.** `nile project migrate`
-  rewrites v25 point markers to v26 and backs up/resets a v28 history sidecar;
+  rewrites v25 point markers to v26 and backs up/resets a v29 history sidecar;
   other old local state is rejected with a clear version error, never partially
   read, and must be rebuilt.
 - **Analysis products are content-addressed and self-describing.** A product
