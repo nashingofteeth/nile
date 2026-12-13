@@ -1,5 +1,5 @@
 kind: todo
-status: active
+status: done
 area: sequences
 branch: refactor/track-sync-lock
 parent:

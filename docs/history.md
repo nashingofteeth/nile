@@ -19,6 +19,15 @@ same-length gap while Extract stays the default. The base-track master and
 end-aligned transitions remain deliberate. The integration gate reported 3549
 passed (2888 default + 664 headless), with the release build, install and demo.
 
+## Track sync v27 (2026-12-13)
+
+`T-20261210-track-sync-lock` (merged `ba9cba4a`) added project **v27**:
+`Track.sync` (default true) lets a non-base track keep its own time when the
+base video track changes length; the first video track is still the master
+(`clamp_project` repairs it with a reported note, `validate` refuses a
+persisted opt-out). `nile project migrate` accepts v25/v26 (v26 only gains the
+default). Schema pair: **project v27 / history v30**.
+
 ## History v30 (2026-12-13)
 
 `T-20261210-trackchange-start-frame` (merged `723eae16`) removed the unused
