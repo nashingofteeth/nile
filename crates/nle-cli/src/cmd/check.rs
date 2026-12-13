@@ -252,6 +252,7 @@ mod tests {
         project.timeline.tracks = vec![Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![Segment::Clip(Clip::new(1, asset, s(0), s(10)))],
         }];
         project

@@ -3,9 +3,9 @@
 Project and command: **nile**. Status: **M6 shipped; the expert foundation,
 the clipgen port and the keyed-crop renderer are merged.** The landed
 milestone history is in `docs/history.md`; this file is the forward roadmap.
-**Model versions:** Project v26/history v30. Project files are v26 (v26, or
+**Model versions:** Project v27/history v30. Project files are v27 (v27, or
 the build refuses); sidecar v30 (history v30). The schema pair
-(project v26 / history v30) is recorded in `docs/history.md`.
+(project v27 / history v30) is recorded in `docs/history.md`.
 
 **Next up:** the local Ollama transport. Batch `assemble` is unblocked: the
 intent CAS conflict names the stale intent so a driver can re-propose it
@@ -89,7 +89,7 @@ nile (process)                       mpv window (child) or Rex pane (kitty VO)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nle-expert-kit` (expert manifest/capability check, intent drafts, stores) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v26, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v27, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |

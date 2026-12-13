@@ -467,6 +467,7 @@ pub fn build(
         tracks.push(Track {
             kind: t.kind,
             muted: t.muted,
+            sync: true,
             segments,
         });
     }

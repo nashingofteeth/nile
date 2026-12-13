@@ -1,8 +1,9 @@
-//! `nile project migrate`: the explicit v25→v26 anchor conversion.
+//! `nile project migrate`: the explicit v25→v27 anchor/flag conversion.
 //!
 //! There is no silent compatibility: a v25 project is read as raw JSON, point
 //! markers are resolved through its tracks and rewritten as `Anchor::Sequence`
-//! (`{on:"sequence", time}`), and the file is written as v26 after a backup.
+//! (`{on:"sequence", time}`), and the file is written as v27 after a backup.
+//! A v26 project only gains the defaulted track `sync` flag.
 //! The v29 undo sidecar cannot be replayed by v30; it is backed up and reset,
 //! which is the same manual recovery the version error used to require.
 
@@ -44,47 +45,49 @@ fn migrate(project_path: &Path) -> Result<()> {
         say!("project is already v{PROJECT_VERSION}; nothing to convert");
         return Ok(());
     }
-    if version != 25 {
-        bail!("only v25→v{PROJECT_VERSION} migration is supported; this file is v{version}");
+    if version != 25 && version != 26 {
+        bail!("only v25/v26→v{PROJECT_VERSION} migration is supported; this file is v{version}");
     }
 
-    // Load the old body without the version gate, then resolve each point
-    // marker through the same track maths the model uses.
+    // Load the old body without the version gate. A v25 body converts point
+    // markers; v26 only gains the defaulted `Track.sync` flag.
     value["version"] = json!(PROJECT_VERSION);
-    let project: Project = serde_json::from_value(value.clone())
-        .context("v25 project body does not match the model")?;
+    let project: Project =
+        serde_json::from_value(value.clone()).context("project body does not match the model")?;
     // Resolve/validate before walking anchors: `annotation_span` and the
     // clamp use the clip source boundary, which divides by `speed`.
-    project.validate().context("v25 project body is invalid")?;
+    project.validate().context("project body is invalid")?;
     let mut converted = Vec::new();
-    for annotation in &project.annotations {
-        if matches!(annotation.kind, AnnotationKind::Marker { .. })
-            && let Anchor::Timeline { start, end } = &annotation.anchor
-            && start == end
-            && let Some((at, _)) = project.annotation_span(annotation)
-        {
-            converted.push((annotation.id, at));
-        }
-    }
-    let converted_count = converted.len();
-    if let Some(annotations) = value.get_mut("annotations").and_then(Value::as_array_mut) {
-        for annotation in annotations {
-            let Some(id) = annotation.get("id").and_then(Value::as_u64) else {
-                continue;
-            };
-            if let Some((_, at)) = converted
-                .iter()
-                .find(|(marker, _)| u64::from(*marker) == id)
+    if version == 25 {
+        for annotation in &project.annotations {
+            if matches!(annotation.kind, AnnotationKind::Marker { .. })
+                && let Anchor::Timeline { start, end } = &annotation.anchor
+                && start == end
+                && let Some((at, _)) = project.annotation_span(annotation)
             {
-                annotation["anchor"] = serde_json::to_value(Anchor::Sequence { time: *at })?;
+                converted.push((annotation.id, at));
+            }
+        }
+        if let Some(annotations) = value.get_mut("annotations").and_then(Value::as_array_mut) {
+            for annotation in annotations {
+                let Some(id) = annotation.get("id").and_then(Value::as_u64) else {
+                    continue;
+                };
+                if let Some((_, at)) = converted
+                    .iter()
+                    .find(|(marker, _)| u64::from(*marker) == id)
+                {
+                    annotation["anchor"] = serde_json::to_value(Anchor::Sequence { time: *at })?;
+                }
             }
         }
     }
+    let converted_count = converted.len();
 
     // Write through the one safe path: validate, clamp every sequence, resolve
     // a symlink to the real file, carry the existing mode, and rename a temp
     // into place. A structurally invalid body is refused before the write, not
-    // left as a v26 file the loader will reject.
+    // left as a v27 file the loader will reject.
     let mut migrated: Project =
         serde_json::from_value(value).context("migrated project body does not match the model")?;
     // This body came from a file that was never through `load`, so validate
@@ -94,11 +97,15 @@ fn migrate(project_path: &Path) -> Result<()> {
         .validate()
         .context("migrated project body is invalid")?;
     let notes = nle_core::edit::clamp_project_all(&mut migrated);
-    let backup = backup(project_path, "v25")?;
+    let backup = backup(project_path, &format!("v{version}"))?;
     migrated
         .save(project_path)
         .with_context(|| format!("write migrated project {}", project_path.display()))?;
-    say!("converted {converted_count} point marker(s) to sequence anchors");
+    if version == 25 {
+        say!("converted {converted_count} point marker(s) to sequence anchors");
+    } else {
+        say!("upgraded the project to v{PROJECT_VERSION}");
+    }
     for note in notes {
         say!("{note}");
     }
@@ -239,6 +246,19 @@ mod tests {
     }
 
     #[test]
+    fn a_v26_project_gains_the_defaulted_sync_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut value = serde_json::to_value(Project::new()).unwrap();
+        value["version"] = json!(26);
+        let path = dir.path().join("nile.json");
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+        cmd_project(&path, &ProjectCmd::Migrate).unwrap();
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["version"], json!(27));
+        assert!(path.with_extension("json.v26.bak").exists());
+    }
+
+    #[test]
     fn an_incompatible_history_is_backed_up_and_reset() {
         let dir = tempfile::tempdir().unwrap();
         let (path, _) = v25_fixture(dir.path());
@@ -331,7 +351,7 @@ mod tests {
                 .is_symlink(),
             "the alias stays a symlink"
         );
-        assert_eq!(version(&real), 26, "the real file is migrated");
+        assert_eq!(version(&real), 27, "the real file is migrated");
     }
 
     #[cfg(unix)]

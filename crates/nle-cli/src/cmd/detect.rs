@@ -254,17 +254,15 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
     // movable pair. (No a/v linking yet, so reordering only the video still
     // desyncs — a model limit, not a detector bug.)
     let mut next_id = project.next_clip_id().ok();
-    let mut tracks = vec![Track {
-        kind: TrackKind::Video,
-        muted: false,
-        segments: span_segments(&spans, asset_id, &mut next_id)?,
-    }];
+    let mut tracks = vec![Track::with_segments(
+        TrackKind::Video,
+        span_segments(&spans, asset_id, &mut next_id)?,
+    )];
     if has_audio && !video_only {
-        tracks.push(Track {
-            kind: TrackKind::Audio,
-            muted: false,
-            segments: span_segments(&spans, asset_id, &mut next_id)?,
-        });
+        tracks.push(Track::with_segments(
+            TrackKind::Audio,
+            span_segments(&spans, asset_id, &mut next_id)?,
+        ));
     }
     project.timeline = Timeline { tracks };
     for n in edit::clamp_project(&mut project) {

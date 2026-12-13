@@ -23,6 +23,7 @@ fn project() -> Project {
     p.timeline.tracks = vec![Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![
             Segment::Clip(Clip::new(
                 a,
@@ -411,6 +412,7 @@ fn two_rate_project() -> Project {
     p.timeline.tracks.push(Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![Segment::Clip(Clip::new(
             b,
             b,
@@ -476,11 +478,13 @@ fn widening_follows_a_chain_of_transitions_on_other_tracks() {
         Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![gap(Seconds::new(29, 10)), blend(1, a, Seconds::new(2, 10))],
         },
         Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![
                 gap(Seconds::from_integer(2)),
                 blend(2, a, Seconds::from_integer(1)),

@@ -320,6 +320,7 @@ mod tests {
         let track = Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![
                 Segment::Clip(Clip::new(1, 1, s(10), s(12))),
                 Segment::Gap(Gap { duration: s(1) }),
@@ -341,6 +342,7 @@ mod tests {
         let track = Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![
                 Segment::Clip(Clip::new(1, 1, s(10), s(12))),
                 Segment::Clip(Clip::new(2, 2, s(20), s(22))),
@@ -361,6 +363,7 @@ mod tests {
         let track = Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![Segment::Clip(fast)],
         };
         let map = TimeMap::from_track_for_asset(&track, 1).unwrap();
@@ -371,6 +374,7 @@ mod tests {
         let track = Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![Segment::Clip(half)],
         };
         let map = TimeMap::from_track_for_asset(&track, 1).unwrap();
@@ -390,6 +394,7 @@ mod tests {
         let track = Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![
                 Segment::Clip(Clip::new(1, 1, s(10), s(12))),
                 Segment::Transition(Transition {

@@ -314,6 +314,16 @@ pub fn purge_stumps(track: &Track, fps: Seconds) -> (Vec<Segment>, usize) {
 /// saving, and `History::apply` calls it after every batch, so a recorded
 /// change can never leave a clip reading past EOF.
 pub fn clamp_project(project: &mut Project) -> Vec<String> {
+    // The first video track is the master sequence: a hand-edited flag cannot
+    // opt it out of its own ripple.
+    if let Some(track) = project
+        .timeline
+        .tracks
+        .iter_mut()
+        .find(|track| track.kind == crate::timeline::TrackKind::Video)
+    {
+        track.sync = true;
+    }
     let durations: Vec<(u32, Seconds)> = project
         .media
         .iter()

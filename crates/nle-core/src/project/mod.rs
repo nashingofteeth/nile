@@ -55,8 +55,9 @@ pub use sequence::PresetChoice;
 /// v23 adds the crop origin a split/trim-in advances instead of rewriting
 /// keys; v24 adds optional crop-keyframe easing; v25 adds the per-sequence
 /// audio source (mixed tracks or audio tracks only); v26 adds sequence-level
-/// point markers (an `Anchor::Sequence` with an absolute timeline time).
-pub const PROJECT_VERSION: u32 = 26;
+/// point markers (an `Anchor::Sequence` with an absolute timeline time);
+/// v27 adds the per-track `sync` opt-out (the first video track is clamped on).
+pub const PROJECT_VERSION: u32 = 27;
 
 /// Validate a sequence frame rate: positive and small enough that a
 /// full-length timeline's frame count still fits `i64`.

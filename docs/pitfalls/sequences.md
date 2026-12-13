@@ -2,15 +2,16 @@
 
 `Project { media, sequences, active }` holds one or more editable timelines.
 The media pool is shared; `fps`, `video`, `timeline`, `playhead` and `audio`
-belong to a `Sequence`. Project files are v26 (v11 added sequences, v12 media
+belong to a `Sequence`. Project files are v27 (v11 added sequences, v12 media
 groups, v13 annotations, v14 clip-relative timeline anchors, v15 crop windows,
 v16 crop keyframes, v17 render expectations, v18 audio post, v19 subject-box
 checks, v20 per-sequence export presets, v21 chapter marker titles, v22
 sequence fit modes, v23 crop origins, v24 optional crop-keyframe easing, v25
-the sequence audio source, v26 sequence-level point markers); older files are
-rejected, never silently migrated. `nile project migrate` is the explicit
-one-way rewrite for v25 point markers (and backs up/resets a v29 history
-sidecar); other bumps still rebuild with `./demo.sh`.
+the sequence audio source, v26 sequence-level point markers, v27 the per-track
+sync opt-out); older files are rejected, never silently migrated.
+`nile project migrate` is the explicit one-way rewrite for v25 point markers
+and the v26→v27 sync default (and backs up/resets a v29 history sidecar);
+other bumps still rebuild with `./demo.sh`.
 
 ## One active sequence, one undo stack
 
@@ -83,6 +84,11 @@ sound stays out of a clip that has its own mic. Export and proxy both read it;
 `Tracks` also disables the classic single-video concat path, which cannot
 silence embedded audio. The clip plan sets it on the derived sequence only
 when it composes a separate mic; a show without one inherits `Mix`.
+
+A non-base track can opt out of the base-track ripple with `"sync": false`
+in `nile.json`; the first video track is always the master and
+`clamp_project` forces its flag back on. The opt-out is project state, not a
+session setting.
 
 `Document::set_audio_source` bumps the revision and the sequence's manual-edit
 count on a real change but records no undo entry (a settings write, like

@@ -487,6 +487,7 @@ mod tests {
         Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments,
         }
     }

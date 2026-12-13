@@ -137,6 +137,7 @@ pub fn proxy_for_with(
     p.timeline.tracks = vec![Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![seg.clone()],
     }];
     render_cached(&p, hash, duration, (pw, ph), progress, project_path)

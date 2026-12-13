@@ -21,11 +21,13 @@ fn track_shift_refuses_an_unrepresentable_prefix_sum() {
     let old = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![clip(Seconds::from_integer(0), Seconds::from_integer(2))],
     };
     let new = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![clip(Seconds::new(1, i64::MAX), Seconds::from_integer(2))],
     };
     assert!(matches!(
@@ -794,4 +796,60 @@ fn a_transition_boundary_skips_sync_with_a_notice() {
         "the overlay with the transition stayed put"
     );
     assert!(p.timeline.video_track().unwrap().segments.is_empty());
+}
+
+#[test]
+fn a_sync_off_track_keeps_its_own_time() {
+    let mut p = fixture();
+    let ai = p.timeline.add_track(TrackKind::Audio);
+    let a = p.media[0].id;
+    p.timeline.track_mut(ai).unwrap().segments = vec![Segment::Clip(Clip {
+        id: 99,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(2),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    p.timeline.track_mut(ai).unwrap().sync = false;
+    let before = p.timeline.track(ai).unwrap().segments.clone();
+    let pasted = Segment::Clip(Clip {
+        id: 0,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: Some(pasted),
+        },
+        0.0,
+    )
+    .unwrap();
+    assert_eq!(
+        p.timeline.track(ai).unwrap().segments,
+        before,
+        "the opted-out track keeps its own timeline"
+    );
+}
+
+#[test]
+fn clamp_forces_the_base_video_track_back_on() {
+    let mut p = fixture();
+    p.timeline.track_mut(0).unwrap().sync = false;
+    crate::edit::clamp_project(&mut p);
+    assert!(
+        p.timeline.track(0).unwrap().sync,
+        "the master sequence cannot opt out"
+    );
 }

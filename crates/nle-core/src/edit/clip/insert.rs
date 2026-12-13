@@ -30,7 +30,7 @@ pub fn ripple_other_tracks(
     let gap = Segment::Gap(Gap { duration: dur });
     let mut ops = Vec::new();
     for (ti, tr) in project.timeline.tracks.iter().enumerate() {
-        if ti == except || tr.segments.is_empty() || tr.end() <= at {
+        if ti == except || !tr.sync || tr.segments.is_empty() || tr.end() <= at {
             continue;
         }
         let insert_at = match tr.index_at(at) {

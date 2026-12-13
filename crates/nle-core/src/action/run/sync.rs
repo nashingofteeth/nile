@@ -95,7 +95,7 @@ fn shift_other_tracks(
     }
     let mut ops = Vec::new();
     for (ti, tr) in project.timeline.tracks.iter().enumerate() {
-        if ti == except || tr.segments.is_empty() || tr.end() <= start {
+        if ti == except || !tr.sync || tr.segments.is_empty() || tr.end() <= start {
             continue;
         }
         let batch = edit::remove_span_on(project, ti, start, end, next_id).map_err(|e| {
