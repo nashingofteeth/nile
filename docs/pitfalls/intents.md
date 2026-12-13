@@ -17,8 +17,9 @@ methods.
   active. The actions and expectations are grouped as one undo entry
   (`Document::apply_intent`); sequence creation is a `sequence.add`-style
   model write, not an undoable one, so undo leaves the new sequence in place.
-  A dual work item on one sequence is two entries, primary then alternate:
-  undo peels the alternate first, and redo replays each in apply order.
+  Separate primary and alternate work on one sequence are two entries,
+  primary then alternate: undo peels the alternate first, and redo replays
+  each in apply order. A single work batch with several effects is one entry.
   Sequence operations stay out of the `Action` catalog. An optional
   `alternate: IntentWork` runs a second plan/action set under the same
   approval and CAS check (dual-aspect clips); the primary stays active and

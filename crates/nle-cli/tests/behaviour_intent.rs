@@ -205,6 +205,11 @@ fn a_dual_apply_records_one_undo_per_aspect() {
     let history = call_events(&mut serve, 5, "history.list", Some(json!({"sequence": 1})));
     assert_eq!(history["result"]["depth"], 2, "{history}");
     assert_eq!(
+        effect_kinds(&mut serve, 15),
+        ["Crop", "Scale"],
+        "apply order"
+    );
+    assert_eq!(
         history["result"]["entries"].as_array().map(Vec::len),
         Some(2),
         "{history}"
@@ -227,6 +232,8 @@ fn a_dual_apply_records_one_undo_per_aspect() {
             Some(json!({"sequence": 1})),
         );
         assert_eq!(list["result"]["depth"], expected, "{list}");
+        let want: &[&str] = if expected == 1 { &["Crop"] } else { &[] };
+        assert_eq!(effect_kinds(&mut serve, n + 20), want, "undo order");
     }
 
     for (n, expected) in [(8, 1), (9, 2)] {
@@ -246,5 +253,28 @@ fn a_dual_apply_records_one_undo_per_aspect() {
             Some(json!({"sequence": 1})),
         );
         assert_eq!(list["result"]["depth"], expected, "{list}");
+        let want: &[&str] = if expected == 1 {
+            &["Crop"]
+        } else {
+            &["Crop", "Scale"]
+        };
+        assert_eq!(effect_kinds(&mut serve, n + 20), want, "redo order");
     }
+}
+
+/// The effect enum keys on the active clip, in order.
+fn effect_kinds(serve: &mut common::Serve, n: u64) -> Vec<String> {
+    let show = call_events(serve, n, "project.show", None);
+    show["result"]["sequences"]
+        .as_array()
+        .and_then(|sequences| sequences.iter().find(|seq| seq["id"] == 1))
+        .and_then(|seq| seq["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"].as_array())
+        .map(|effects| {
+            effects
+                .iter()
+                .filter_map(|effect| effect.as_object())
+                .filter_map(|object| object.keys().next().cloned())
+                .collect()
+        })
+        .unwrap_or_default()
 }

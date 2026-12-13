@@ -1,11 +1,13 @@
-//! Applying an intent's typed work: the sequence plan first, then the action
-//! batch and its expectations as **one** undo entry.
+//! Applying an intent's typed work: the sequence plan first, then each work
+//! item's action batch and expectations as **one** undo entry on its target
+//! sequence's stack.
 //!
 //! Sequence creation is not an undoable model write anywhere else in nile, so
 //! the plan is applied like `sequence.add`/`derive` (revision bumped, no undo
-//! entry). The actions and expectations that follow are grouped on the new
-//! sequence's stack, so one undo reverses everything the intent changed that
-//! *can* be reversed while leaving the created sequence in place.
+//! entry). The actions and expectations that follow are grouped per work item,
+//! so one undo reverses that item's reversible changes while leaving the
+//! created sequence in place. An alternate on another derived sequence keeps
+//! its own stack; undo reverses the active stack only.
 
 use super::{BatchOutcome, Document, PreviewOutcome};
 use crate::AudioSource;
