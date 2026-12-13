@@ -168,6 +168,16 @@ mod tests {
     }
 
     #[test]
+    fn the_checked_in_rows_carry_luma3_vivid_and_subject() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/cv-rows.json");
+        let frames = read_frames(&path).expect("fixture rows");
+        let rows: Vec<&Frame> = frames.values().flatten().collect();
+        assert!(rows.iter().any(|row| row.luma3.is_some()), "luma3");
+        assert!(rows.iter().any(|row| row.vivid.is_some()), "vivid");
+        assert!(rows.iter().any(|row| row.subject.is_some()), "subject");
+    }
+
+    #[test]
     fn a_bare_array_and_an_untimed_document_are_handled() {
         let dir = tempfile::tempdir().expect("temp dir");
         let bare = dir.path().join("bare.json");

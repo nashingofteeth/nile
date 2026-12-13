@@ -71,6 +71,7 @@ pub(crate) fn request(command: &CvCommand) -> Result<clip_expert::CvRequest, cli
         frames_dir: command.frames_dir.clone(),
         keep_frames: command.keep_frames,
         allow_no_faces: command.allow_no_faces,
+        crop_analysis: command.crop_analysis.clone(),
     })
 }
 

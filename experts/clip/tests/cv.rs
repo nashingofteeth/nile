@@ -3,90 +3,9 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
-fn manifest() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json")
-}
-
-fn workspace(show: &common::Show) -> PathBuf {
-    show.root().join("experts/clip")
-}
-
-fn run(show: &common::Show, args: &[&str], envs: &[(&str, &str)]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clipgen"));
-    command
-        .current_dir(show.root())
-        .arg("cv")
-        .args(args)
-        .args([
-            "--project",
-            show.root().to_str().expect("utf-8"),
-            "--manifest",
-            manifest().to_str().expect("utf-8 manifest"),
-        ])
-        .env("NILE_BIN", common::nile_bin());
-    for (key, value) in envs {
-        command.env(key, value);
-    }
-    command.output().expect("spawn clipgen cv")
-}
-
-/// A deterministic stand-in for `visual_cv.py`: it reads the real manifest
-/// `nile frames` wrote and emits the rows the planner accepts.
-fn fake_cv(dir: &Path) -> PathBuf {
-    let path = dir.join("visual_cv.py");
-    std::fs::write(
-        &path,
-        r#"import argparse, json, os, sys
-p = argparse.ArgumentParser()
-p.add_argument("--frames-dir", required=True)
-p.add_argument("--out", default="-")
-p.add_argument("--sheet")
-p.add_argument("--cam", type=int)
-p.add_argument("--faces", action="store_true")
-p.add_argument("--face-model")
-p.add_argument("--landmark-model")
-a = p.parse_args()
-argv_path = os.environ.get("FAKE_CV_ARGV")
-if argv_path:
-    with open(argv_path, "w", encoding="utf-8") as handle:
-        json.dump(sys.argv[1:], handle)
-with open(os.path.join(a.frames_dir, "manifest.json"), encoding="utf-8") as handle:
-    manifest = json.load(handle)
-times = {}
-for frame in manifest.get("frames", []):
-    num, den = frame["time"].split("/")
-    times[frame["file"]] = float(num) / float(den)
-no_faces = os.environ.get("FAKE_CV_NO_FACES") == "1"
-invalid = os.environ.get("FAKE_CV_INVALID") == "1"
-frames = []
-for name in sorted(os.listdir(a.frames_dir)):
-    if not (name.startswith("frame") and name.endswith(".ppm")):
-        continue
-    row = {"file": name, "cam": a.cam, "luma": 50.0, "activity": None, "faces": []}
-    if name in times and not invalid:
-        row["t"] = times[name]
-    if a.faces and not no_faces:
-        row["faces"] = [{"x": 0.4, "y": 0.4, "w": 0.12, "h": 0.2, "yaw": 0.01, "mar": 0.2}]
-    frames.append(row)
-doc = {
-    "frames": frames,
-    "facesAvailable": not no_faces,
-    "faceBackend": None if no_faces else "fake",
-    "mouthAvailable": not no_faces,
-}
-text = json.dumps(doc)
-if a.out == "-":
-    print(text)
-else:
-    with open(a.out, "w", encoding="utf-8") as handle:
-        handle.write(text)
-"#,
-    )
-    .expect("fake visual_cv.py");
-    path
-}
+use common::cv::{fake_cv, run, workspace};
 
 #[test]
 fn cv_writes_planner_rows_and_a_sheet_without_a_real_detector() {
@@ -661,6 +580,14 @@ fn the_real_sidecar_rows_parse_without_a_required_cv2() {
     assert!(report["faces_available"].is_boolean(), "{report}");
 
     let frames = workspace(&show).join("cv/real.json");
+    let rows: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&frames).expect("real rows")).expect("rows json");
+    for row in rows["frames"].as_array().expect("frames") {
+        let luma3 = row["luma3"].as_array().expect("luma3 row");
+        assert_eq!(luma3.len(), 3, "{row}");
+        assert!(luma3.iter().all(serde_json::Value::is_number), "{row}");
+        assert!(row.get("vivid").is_some(), "{row}");
+    }
     let verify = Command::new(env!("CARGO_BIN_EXE_clipgen"))
         .current_dir(show.root())
         .args([

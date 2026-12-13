@@ -51,6 +51,7 @@ from pathlib import Path
 from parity.clip_common import (
     binary,
     camera_files,
+    check_frame_rows,
     fail,
     load,
     program_file,
@@ -246,7 +247,9 @@ def main() -> None:
     if args.crop_motion:
         plan_args.append("--crop-motion")
     if args.frames:
-        plan_args.extend(["--frames", str(Path(args.frames).expanduser())])
+        frame_path = Path(args.frames).expanduser()
+        check_frame_rows(frame_path)
+        plan_args.extend(["--frames", str(frame_path)])
     if args.directives:
         plan_args.extend(["--directives", str(Path(args.directives).expanduser())])
     if args.fixture:
