@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: docs
-branch:
+branch: feat/docs-cli-parity
 parent:
 blocked-by:
 
