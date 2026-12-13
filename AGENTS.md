@@ -127,8 +127,7 @@ user to say so.
 - **The base video track is the master sequence.** A length-changing edit there
   shifts/removes the same span on every other track (`apply_synced`);
   overlay/audio edits stay local, and a transition boundary skips with a
-  notice. Seed the sync's ids from the applied batch's `next_clip_id`
-  (`plan_sync` / `apply_synced`).
+  notice. Seed the sync's ids from the applied batch's `next_clip_id` (`plan_sync`).
 - **Speed.** `Clip.speed` is a rational rate; timeline duration = source /
   speed. Cross only via `source_time`/`offset_of_source` (`source_at`/
   `timeline_offset_of`, checked `source_span`/`checked_source_span`); a speed change ripples and proxies any non-1× clip;
