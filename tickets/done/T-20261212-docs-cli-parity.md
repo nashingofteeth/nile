@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: docs
 branch: feat/docs-cli-parity
 parent:

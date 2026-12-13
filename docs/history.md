@@ -19,6 +19,15 @@ same-length gap while Extract stays the default. The base-track master and
 end-aligned transitions remain deliberate. The integration gate reported 3549
 passed (2888 default + 664 headless), with the release build, install and demo.
 
+## Docs/CLI parity guard (2026-12-12)
+
+`T-20261212-docs-cli-parity` (merged `ea174ff8`) added a hermetic
+`docs_grammar` test: fenced `nile <verb>` tokens and the reverse visible-verb
+set are checked against `Cli::command()`, the README's seven `:verb`
+(`nile verb`) pairs resolve, and its TUI-only list matches `COMMAND_HELP` in
+both directions. A mutated copy proves the failure names the bogus verb and
+line; `edit` is skipped headless.
+
 ## Dual-apply undo (2026-12-12)
 
 `T-20261210-dual-apply-undo` (merged `05b233a1`) needed no production change:
