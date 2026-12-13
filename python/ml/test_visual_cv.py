@@ -112,6 +112,7 @@ class LumaThirdsTest(unittest.TestCase):
     def test_a_short_raster_is_zeroed(self):
         self.assertEqual(visual_cv.luma_thirds([], 4, 2), [0.0, 0.0, 0.0])
         self.assertEqual(visual_cv.luma_thirds([1, 2], 4, 1), [0.0, 0.0, 0.0])
+        self.assertEqual(visual_cv.luma_thirds([10, 30], 2, 1), [20.0, 20.0, 20.0])
 
 
 class WorkRegionTest(unittest.TestCase):

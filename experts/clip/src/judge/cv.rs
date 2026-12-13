@@ -95,6 +95,8 @@ pub struct CvReport {
     /// Where the PPM evidence was kept, when it was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frames_dir: Option<String>,
+    /// Rows that received a `subject` point from `--crop-analysis`.
+    pub subject_rows: usize,
 }
 
 /// Asset identity in the report.
@@ -289,8 +291,14 @@ fn run_window(
     let stdout = run_tool(sidecar, request.timeout)?;
     let mut value: serde_json::Value =
         serde_json::from_slice(&stdout).map_err(|error| Error::CvJson(error.to_string()))?;
-    if let Some(product) = product {
-        apply_subject_rows(&mut value, product);
+    let subject_rows = match product {
+        Some(product) => apply_subject_rows(&mut value, product),
+        None => 0,
+    };
+    if request.crop_analysis.is_some() && subject_rows == 0 {
+        return Err(Error::Invalid(
+            "the crop product has no face boxes inside the sampled window".into(),
+        ));
     }
     let face_backend = value
         .get("faceBackend")
@@ -384,6 +392,7 @@ fn run_window(
         face_backend,
         mouth_available,
         frames_dir: kept_name,
+        subject_rows,
     })
 }
 
@@ -724,24 +733,31 @@ mod tests {
 /// Merge `subject` rows from a subject-box product into the sidecar rows.
 /// The product samples the source on its own grid; a row keeps the nearest
 /// covering face's centre, so `plan --frames` sees the tracked subject.
-fn apply_subject_rows(value: &mut serde_json::Value, product: &nle_core::AnalysisProduct) {
+fn apply_subject_rows(value: &mut serde_json::Value, product: &nle_core::AnalysisProduct) -> usize {
     let nle_core::ProductResult::SubjectBoxes { grid, frames, .. } = &product.result else {
-        return;
+        return 0;
     };
-    let Some(rows) = value
-        .get_mut("frames")
-        .and_then(serde_json::Value::as_array_mut)
-    else {
-        return;
+    let rows = if value.is_array() {
+        value.as_array_mut()
+    } else {
+        value
+            .get_mut("frames")
+            .and_then(serde_json::Value::as_array_mut)
     };
+    let Some(rows) = rows else {
+        return 0;
+    };
+    let mut applied = 0;
     for row in rows {
         let Some(t) = row.get("t").and_then(serde_json::Value::as_f64) else {
             continue;
         };
         if let Some(subject) = nearest_subject(grid, frames, t) {
             row["subject"] = subject;
+            applied += 1;
         }
     }
+    applied
 }
 
 /// The largest face box in the sample nearest `t` (within half a sample).

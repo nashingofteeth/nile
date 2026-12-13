@@ -51,6 +51,7 @@ from pathlib import Path
 from parity.clip_common import (
     binary,
     camera_files,
+    check_frame_rows,
     fail,
     load,
     program_file,
@@ -60,21 +61,6 @@ from parity.clip_common import (
 )
 from parity.clip_compare import compare, meta_from_plan, selection_meta
 from parity.clip_project import ensure_project, selection_fixture
-
-def check_frame_rows(path: Path) -> None:
-    """The planner reads these rows; luma3 must be present (vivid/subject are
-    optional for a blank/face-less shot, but their keys are reported)."""
-    data = load(path)
-    rows = data.get("frames") if isinstance(data, dict) else data
-    if not rows:
-        fail(f"{path}: no frame rows")
-    keys = sorted(
-        {key for row in rows for key in ("luma3", "vivid", "subject") if key in row}
-    )
-    if "luma3" not in keys:
-        fail(f"{path}: rows lack luma3 (keys: {keys})")
-    print(f"clip-parity: frame rows {keys}", file=sys.stderr)
-
 
 def main() -> None:
     parser = argparse.ArgumentParser()

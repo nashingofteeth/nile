@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -147,3 +148,26 @@ def group_names(listing: str) -> set[str]:
         if match:
             names.add(match.group(1).strip())
     return names
+
+
+def check_frame_rows(path: Path) -> None:
+    """`plan --frames` needs a finite three-number `luma3` on every row;
+    `vivid`/`subject` are optional and reported for visibility."""
+    data = load(path)
+    rows = data.get("frames") if isinstance(data, dict) else data
+    if not rows:
+        fail(f"{path}: no frame rows")
+    keys = set()
+    for index, row in enumerate(rows):
+        luma3 = row.get("luma3")
+        if (
+            not isinstance(luma3, list)
+            or len(luma3) != 3
+            or not all(
+                isinstance(value, (int, float)) and math.isfinite(value)
+                for value in luma3
+            )
+        ):
+            fail(f"{path}: row {index} lacks a finite three-number luma3")
+        keys.update(key for key in ("luma3", "vivid", "subject") if key in row)
+    print(f"clip-parity: frame rows {sorted(keys)}", file=sys.stderr)

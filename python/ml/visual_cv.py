@@ -63,25 +63,28 @@ def luma_thirds(rows, width, height):
     """Mean luma of the left, centre and right thirds.
 
     `luma3` is the planner's brightness signal (a factory/office backdrop
-    pumping is a crop problem, not a face one). Rows are per-pixel luma in
-    row-major order; a zero or short raster yields zeroes rather than raising.
+    pumping is a crop problem, not a face one). A column belongs to the third
+    its centre falls in, matching the planner's 1/3-2/3 arcs; a raster too
+    narrow to split repeats its mean. Zero or short rasters yield zeroes.
     """
     if width <= 0 or height <= 0 or len(rows) < width * height:
         return [0.0, 0.0, 0.0]
-    left = width // 3
-    right = (2 * width) // 3
-    bounds = ((0, left), (left, right), (right, width))
-    out = []
-    for start, end in bounds:
-        total = 0.0
-        count = 0
-        for y in range(height):
-            base = y * width
-            for x in range(start, end):
-                total += rows[base + x]
-                count += 1
-        out.append(round(total / count, 1) if count else 0.0)
-    return out
+    if width < 3:
+        mean = round(sum(rows) / len(rows), 1)
+        return [mean, mean, mean]
+    totals = [0.0, 0.0, 0.0]
+    counts = [0, 0, 0]
+    for y in range(height):
+        base = y * width
+        for x in range(width):
+            centre = (x + 0.5) * 3
+            third = 0 if centre < width else (1 if centre < 2 * width else 2)
+            totals[third] += rows[base + x]
+            counts[third] += 1
+    return [
+        round(total / count, 1) if count else 0.0
+        for total, count in zip(totals, counts)
+    ]
 
 
 def _region_from_columns(counts, ys, width, height, samples, lo=0, hi=None):
