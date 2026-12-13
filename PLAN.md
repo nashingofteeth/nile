@@ -46,8 +46,8 @@ here instead of inventing slices, and T6 freezes the shapes that remain.
 `subject`, `--crop-analysis`) and `T-20261210-dual-apply-undo` (one history
 entry per aspect). The docs/CLI guard (`T-20261212-docs-cli-parity`) also
 landed, and the history v30 cleanup removed the unused
-`TrackChange.start_frame`. Next up is `T-20261210-track-sync-lock`: a
-serialized per-track opt-out from the base-track ripple.
+`TrackChange.start_frame`. The per-track sync opt-out landed as project v27
+(`T-20261210-track-sync-lock`).
 The 2026-12-12 parallel batch landed
 `T-20261212-derive-preset-pin`, `T-20261210-external-media-probes`,
 `T-20261210-transcribe-ranges` and `T-20261210-vertical-reframe`; their
