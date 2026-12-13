@@ -369,3 +369,10 @@ fn a_v21_file_is_rejected_after_the_fit_bump() {
         Err(ProjectError::Version(21))
     ));
 }
+
+#[test]
+fn a_persisted_base_track_cannot_opt_out_of_sync() {
+    let mut p = Project::new();
+    p.timeline.track_mut(0).unwrap().sync = false;
+    assert!(matches!(p.validate(), Err(ProjectError::BaseTrackSync(1))));
+}

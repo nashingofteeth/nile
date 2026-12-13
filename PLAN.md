@@ -106,9 +106,9 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
   clip start is a prefix sum; overlaps unrepresentable; trailing gap ordinary.
 - **No silent compatibility** (detail in AGENTS.md): a format bump rejects
   old files and nothing migrates automatically. `nile project migrate` is the
-  explicit one-way rewrite for v25 point markers (and backs up/resets a v28
-  history sidecar); rebuilding via `./demo.sh` remains the fallback for other
-  bumps.
+  explicit one-way rewrite for v25/v26 files to v27 (and backs up/resets a
+  pre-v30 history sidecar); rebuilding via `./demo.sh` remains the fallback for
+  other bumps.
 - **Media pool** shared by id: `add_asset` / `asset_usage` / guarded `remove_asset`.
 - **Id allocation** is checked: allocators issue ids from 1, never assign
   `u32::MAX`, and their last assignable id is `u32::MAX - 1`.
@@ -153,9 +153,9 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   variable levels. `nile export --gain-db DB` is the explicit static path (one
   `volume` plus `alimiter=limit=0.7:level=false`) and warns above ~18 dB.
 - **Migration (landed):** `nile project migrate` converts v25 point markers
-  from `Anchor::Timeline` to `Anchor::Sequence` and backs up/resets a v28
-  history sidecar; the version error names the command and backup path. There
-  is still no silent migration, by design.
+  from `Anchor::Timeline` to `Anchor::Sequence` (v26 adds the sync default)
+  and backs up/resets a pre-v30 history sidecar; the version error names the
+  command and backup path. There is still no silent migration, by design.
 - **Audit remediation:** batches one through nine from the durable ledger
   (`~/.local/state/nile/review/`) are merged: batch one — F02.1 state key,
   F04.1 no-op effects, F06.1 time parse, F12.1 gap anchor, F15.1 planner

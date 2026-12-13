@@ -31,9 +31,15 @@ skip opted-out tracks; a default track still follows.
   `a_ripple_insert_shifts_every_track` stays the default case.
 - `behaviour_sync.rs` drives the CLI on two tracks: the default track ripples,
   the sync-off track’s segments stay byte-identical after `nile gap --at 1`.
-- `nile project migrate` now accepts v25 **and** v26 (the v26 path only adds
-  the defaulted flag, with a `.v26.bak`), and the version prose, wire catalog
-  (`project_version: 27`) and `Track.sync` payload are updated.
+- `nile project migrate` now accepts v25 **and** v26 (the v26 path strips the
+  missing field in its fixture, writes v27 with `sync: true`, and keeps a
+  `.v26.bak`), and the version prose, help, wire catalog (`project_version: 27`)
+  and `Track.sync` payload are updated.
+- A clamp repair is a model write: `clamp_project` returns a note and
+  `Document::save` bumps the revision; `a_base_sync_repair_...` pins it.
+  `Project::validate` refuses a persisted base `sync:false`
+  (`ProjectError::BaseTrackSync`), so a hand-edited master opt-out is a clear
+  load error rather than an inert flag.
 
 Not done: no CLI/TUI toggle yet — the opt-out is project state set in
 `nile.json` (documented in `docs/pitfalls/sequences.md`); adding a catalog

@@ -305,7 +305,8 @@ fixture/CLI patterns.
   A `Clip` wraps them as `source_at`/`timeline_offset_of`; edits take the
   `source_span` delta. Speed is a rational rate, and a retime ripples.
 - **The base video track is the master sequence.** Length-changing edits there
-  shift the same span on every other track; overlay/audio edits stay local.
+  shift the same span on every other synced track (a non-base track can set
+  `"sync": false`); overlay/audio edits stay local.
 - **Transitions are opaque, video-only and own their sides.** A trim beside a
   blend moves the blend; deleting a side removes it. Do not treat a blend as a
   clip for source mapping.

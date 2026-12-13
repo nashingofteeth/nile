@@ -250,11 +250,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut value = serde_json::to_value(Project::new()).unwrap();
         value["version"] = json!(26);
+        for track in value["sequences"][0]["timeline"]["tracks"]
+            .as_array_mut()
+            .expect("tracks")
+        {
+            track.as_object_mut().expect("track").remove("sync");
+        }
         let path = dir.path().join("nile.json");
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(value["version"], json!(27));
+        for track in value["sequences"][0]["timeline"]["tracks"]
+            .as_array()
+            .expect("tracks")
+        {
+            assert_eq!(track["sync"], json!(true));
+        }
         assert!(path.with_extension("json.v26.bak").exists());
     }
 

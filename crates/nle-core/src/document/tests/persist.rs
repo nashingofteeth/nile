@@ -378,3 +378,23 @@ fn a_range_paste_undoes_after_save_on_an_adopted_grid() {
     doc.undo().unwrap();
     assert!(doc.timeline.video_track().unwrap().segments.is_empty());
 }
+
+#[test]
+fn a_base_sync_repair_is_a_model_write_and_bumps_the_revision() {
+    let mut doc = document();
+    doc.project.timeline.track_mut(0).unwrap().sync = false;
+    let before = doc.revision();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    assert!(doc.project.timeline.track(0).unwrap().sync);
+    assert_eq!(doc.revision(), before + 1, "the clamp repaired the model");
+    assert!(
+        Project::load(&path)
+            .unwrap()
+            .timeline
+            .track(0)
+            .unwrap()
+            .sync
+    );
+}

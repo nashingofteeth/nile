@@ -69,6 +69,15 @@ impl Project {
                 .audio
                 .validate()
                 .map_err(|why| ProjectError::SequenceAudio(sequence.id, why))?;
+            if sequence
+                .timeline
+                .tracks
+                .iter()
+                .find(|track| track.kind == TrackKind::Video)
+                .is_some_and(|track| !track.sync)
+            {
+                return Err(ProjectError::BaseTrackSync(sequence.id));
+            }
             sequence.timeline.validate()?;
             // Clip and transition ids share one space per sequence
             // (`next_clip_id`); a duplicate would make `--clip` and every
