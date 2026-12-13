@@ -58,4 +58,10 @@ documentation; when a tiny macro is not worth the indirection.
 
 ## Outcome
 
-Pending.
+**Dropped — measured under the harness.** Wrappers that compute
+`video_track_index(project)?` and forward to `_on`: **22 functions, 114 code
+lines** (`set_speed`, `extend_*`, `absorb_outward`, `add_effect`, `insert_gap`,
+`paste*`, `delete_*`, `split`, `ripple_gap_*`, `trim_*`). A forwarding macro
+would leave ~22 expansion rows plus ~10 macro lines, saving under 80 — below
+the ≥100 bar — and would hide which arguments are forwarded. The API stays as
+written; T6's `pub`-item ratchet freezes it instead.

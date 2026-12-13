@@ -23,18 +23,18 @@ per-file baseline that only shrinks. A tiny repo-owned gate can.
 
 ## Acceptance
 
-- [ ] `scripts/complexity-budget.sh` is in `scripts/check.sh` after
+- [x] `scripts/complexity-budget.sh` is in `scripts/check.sh` after
       `line-budget.sh` and fails the gate on:
       - a function longer than its recorded limit,
       - a new `pub` item in a file over its recorded count,
       - a new `#[allow(dead_code)]` in any crate.
-- [ ] Prove each failure locally with a throwaway edit, then revert.
-- [ ] The current tree passes with the baseline captured by this ticket; the
+- [x] Prove each failure locally with a throwaway edit, then revert.
+- [x] The current tree passes with the baseline captured by this ticket; the
       baseline file may only shrink on later edits (`--update` refuses to
       raise a value, matching `line-budget.sh`).
-- [ ] The script is dependency-free (git + awk/grep; no Python requirement)
+- [x] The script is dependency-free (git + awk/grep; no Python requirement)
       and runs in under a second on a warm checkout.
-- [ ] `scripts/check.sh --quick` is green and its output names the one
+- [x] `scripts/check.sh --quick` is green and its output names the one
       reason for the check.
 
 ## Plan
@@ -64,4 +64,29 @@ cries wolf is worse than no gate.
 
 ## Outcome
 
-Pending.
+Landed as `scripts/complexity-budget.sh` + `scripts/complexity-budget.txt`,
+wired into `scripts/check.sh` right after `line-budget.sh` (with its own
+`--self-test`). It is one `git ls-files | xargs awk` pass (~0.27 s warm) and
+needs no Python.
+
+- **Production boundary:** `crates/**`, excluding `/tests/` paths and
+  test-only `#[cfg(test)]` / `#[cfg(all(test, …))]` blocks (brace-aware).
+  `cfg(any(test, feature))` stays production because the feature build
+  compiles it.
+- **Checks:** a function over its recorded limit (new ≤120 lines), a file
+  over its recorded `pub` count (new ≤40), and a per-file `dead_code`
+  allowance over its recorded count (new = 0). The 43-entry baseline is 37
+  functions, 2 files (`nle-core/src/lib.rs` 41, `nle-protocol` transport
+  client 43) and the four known allowances.
+- **Ratchet:** `--update` refuses to raise an entry or add one (only
+  `--print` seeds a first baseline); the refusal is covered by `--self-test`
+  in a throwaway git repo, including "narrowed baseline fails" and "lowering
+  is allowed".
+- **Proof:** a throwaway `let` in `main` failed at 474 > 473, a `pub struct`
+  in `nle-core/src/lib.rs` at 42 > 41, and an `#[allow(dead_code)]` in
+  `edl.rs` at 1 > 0; all reverted, then `complexity-budget: ok (43 entries)`.
+
+`scripts/check.sh --quick` is green with the new steps (3,454 passed). This is
+the last slice: after merge, the baseline only shrinks; a future feature that
+needs a longer function or a dead-code allowance must lower another entry or
+move the code.
