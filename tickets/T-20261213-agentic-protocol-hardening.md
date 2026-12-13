@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: protocol
-branch:
+branch: feat/agentic-protocol-hardening
 parent:
 blocked-by:
 
