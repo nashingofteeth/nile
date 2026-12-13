@@ -25,9 +25,12 @@ parity-locked slices. T1 (`T-20261212-code-parity-harness`, merged
 re-measured the baseline (56,656 production / 68,403 test lines in
 `crates/`). T2 (`T-20261212-test-support`, merged `42925552`) and its
 expert/scaffold follow-up (`T-20261212-scaffold-fixtures`, merged `6ab0bbda`)
-centralized the probe/project fixtures for **−677 lines** from the T2 base;
-T3 (`T-20261212-api-surface`) is next. The plan holds the measurements and
-kill criteria; the child tickets hold the acceptance.
+centralized the probe/project fixtures for **−677 lines** from the T2 base.
+T3 (`T-20261212-api-surface`, merged `e44d3932`) retired the test-only
+session/monitor surface and trimmed the root facade: production **−28** lines
+(57,395 → 57,367), `allow(dead_code)` down to four attributes, 44 uncalled
+re-exports gone. T4 (`T-20261212-cli-cmd-schema`) is next. The plan holds the
+measurements and kill criteria; the child tickets hold the acceptance.
 
 **Remaining:** three near-term tickets carry the current work —
 `T-20261210-intent-assemble-cas` (batch `assemble`),
