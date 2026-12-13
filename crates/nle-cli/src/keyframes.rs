@@ -37,7 +37,7 @@ const KEYFRAME_VERSION: u32 = 1;
 
 /// Cached keyframe files for one project.
 pub fn cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("keyframes")
+    crate::cache_prune::keyframes_dir(project_path)
 }
 
 /// Load this asset's keyframes, probing the file if the cache is cold.

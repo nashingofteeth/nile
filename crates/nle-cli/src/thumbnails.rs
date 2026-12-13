@@ -55,7 +55,7 @@ impl Thumbnail {
 }
 
 pub fn cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("thumbs")
+    crate::cache_prune::thumbnails_dir(project_path)
 }
 
 /// The extraction argv. `-i` goes through the local-path helper so a relative

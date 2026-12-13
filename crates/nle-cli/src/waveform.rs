@@ -43,7 +43,7 @@ const SAMPLE_RATE: u32 = 8_000;
 
 /// Cached peak files for one project.
 pub fn cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("wave")
+    crate::cache_prune::waveforms_dir(project_path)
 }
 
 /// The decode argv. `-i` goes through the local-path helper so a relative

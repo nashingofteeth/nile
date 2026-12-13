@@ -11,7 +11,7 @@ use nle_core::{Project, Seconds, VideoSettings, time::secs_f64};
 
 /// The project's still cache directory.
 pub(crate) fn still_cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("still")
+    crate::cache_prune::stills_dir(project_path)
 }
 
 /// Render (or reuse) the still at `at`, returning its path.
