@@ -129,6 +129,7 @@
     {
       "action": "delete_range",
       "end": 1,
+      "ripple": true,
       "start": 0,
       "track": 0
     },

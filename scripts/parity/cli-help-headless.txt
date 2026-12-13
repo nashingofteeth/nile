@@ -381,6 +381,7 @@ Options:
       --to-seg <TO_SEG>      Delete a range: last segment index, inclusive
       --track <TRACK>        Track number (1-based; default 1) [default: 1]
       --ripple               Ripple: followers slide left instead of leaving a gap
+      --lift                 Lift a range: leave a same-length gap instead of rippling followers
   -h, --help                 Print help
 ########## nile detect-edits ##########
 Detect the cuts in a rendered file and rebuild an editable timeline
