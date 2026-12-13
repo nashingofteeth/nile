@@ -131,6 +131,10 @@ pub struct RevisionConflict {
     pub expected: u64,
     /// The live document revision.
     pub actual: u64,
+    /// The intent whose build baseline was stale, for `intent.apply`; a batch
+    /// driver re-proposes exactly this entry. Absent on plain action writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<u64>,
 }
 
 impl RpcError {
@@ -180,6 +184,21 @@ impl RpcError {
             data: Some(serde_json::json!({
                 "expected": expected,
                 "actual": actual,
+            })),
+        }
+    }
+
+    /// Compare-and-swap failure for one intent: the document moved since the
+    /// intent was proposed. The typed `intent` names the entry a batch driver
+    /// must re-propose and re-approve.
+    pub fn revision_conflict_for(intent: u64, expected: u64, actual: u64) -> Self {
+        Self {
+            code: REVISION_CONFLICT,
+            message: format!("intent {intent}: revision conflict"),
+            data: Some(serde_json::json!({
+                "expected": expected,
+                "actual": actual,
+                "intent": intent,
             })),
         }
     }

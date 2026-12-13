@@ -27,7 +27,8 @@ methods.
   expert. An `Agent` may propose only. `apply` refuses while neither is true.
 - **Apply is CAS on two tokens.** The request's `base_revision` and the
   intent's own build baseline must both equal the live revision; a mismatch is
-  `-32001` naming `expected`/`actual`. Marking the store `applied` happens
+  `-32001` naming `expected`/`actual`, and an intent-baseline mismatch also
+  carries `intent` (the id a batch driver re-proposes). Marking the store `applied` happens
   after the project save succeeds; a store failure after that save is the
   documented residual (the project moved, the review did not).
 - **Approval policy** is `.nile/<project-id>/approval.json` (version 1):

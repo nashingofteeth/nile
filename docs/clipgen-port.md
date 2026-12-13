@@ -71,8 +71,9 @@ Port status:
 - `clipgen cv` samples one asset/window through `nile frames`, runs
   `python/ml/visual_cv.py` and writes planner rows plus an optional
   `nile sheet` contact sheet.
-- Remaining: a local Ollama transport; batch `assemble` is blocked by the
-  intent base-revision CAS (deliver, re-propose and re-approve); the
+- Remaining: a local Ollama transport. Batch `assemble` can drive the
+  deliver → re-propose → re-approve loop: a stale intent's CAS conflict now
+  carries its id, so the driver names exactly the entry to re-propose. The
   `verify`/`audit` media probes are split — crop stability is nile's
   `crop-stable` plan check, the rest stay external
   (`docs/pitfalls/analysis.md`); a mic plan sets the derived sequence to
