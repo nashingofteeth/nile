@@ -66,25 +66,38 @@ cries wolf is worse than no gate.
 
 Landed as `scripts/complexity-budget.sh` + `scripts/complexity-budget.txt`,
 wired into `scripts/check.sh` right after `line-budget.sh` (with its own
-`--self-test`). It is one `git ls-files | xargs awk` pass (~0.27 s warm) and
-needs no Python.
+`--self-test`), and listed in `scripts/shellcheck-targets`. It is one
+`git ls-files | xargs awk` pass (~0.28 s warm) and needs no Python.
 
-- **Production boundary:** `crates/**`, excluding `/tests/` paths and
-  test-only `#[cfg(test)]` / `#[cfg(all(test, …))]` blocks (brace-aware).
-  `cfg(any(test, feature))` stays production because the feature build
-  compiles it.
+- **Production boundary:** `crates/**`, excluding `tests/` and `tests.rs`
+  paths and test-only `#[cfg(test)]` / `#[cfg(all(test, …))]` blocks
+  (brace-aware). `cfg(any(test, feature))` stays production because the
+  feature build compiles it. `allow(dead_code)` is counted in every crate
+  file, including the two test harnesses, so it can only ever go down.
 - **Checks:** a function over its recorded limit (new ≤120 lines), a file
-  over its recorded `pub` count (new ≤40), and a per-file `dead_code`
+  over its recorded `pub` count (new ≤40), and a per-file dead-code
   allowance over its recorded count (new = 0). The 43-entry baseline is 37
   functions, 2 files (`nle-core/src/lib.rs` 41, `nle-protocol` transport
   client 43) and the four known allowances.
+- **Scanner:** braces are counted outside strings, chars, raw strings and
+  comments, so JSON `"}"` literals cannot skew a span; bodyless trait `fn`
+  declarations are not treated as bodies; `pub async/unsafe/extern fn` and
+  multi-lint `#[allow(…, dead_code, …)]` are recognised.
 - **Ratchet:** `--update` refuses to raise an entry or add one (only
   `--print` seeds a first baseline); the refusal is covered by `--self-test`
-  in a throwaway git repo, including "narrowed baseline fails" and "lowering
-  is allowed".
+  in a throwaway git repo, along with the scanner edge cases above and
+  "narrowed baseline fails" / "lowering is allowed".
 - **Proof:** a throwaway `let` in `main` failed at 474 > 473, a `pub struct`
   in `nle-core/src/lib.rs` at 42 > 41, and an `#[allow(dead_code)]` in
   `edl.rs` at 1 > 0; all reverted, then `complexity-budget: ok (43 entries)`.
+
+Review follow-ups (all fixed): test-module `tests.rs` files are excluded from
+production; an in-function `#[cfg(test)]` block no longer truncates its
+function; the brace scan is literal/comment-aware; bodyless declarations no
+longer create phantom functions; `pub async` and multi-lint allows count; the
+script is in the shellcheck list. One known limit: function identity is
+`path + name`, so two over-cap same-named methods in one file share a limit
+(none today).
 
 `scripts/check.sh --quick` is green with the new steps (3,454 passed). This is
 the last slice: after merge, the baseline only shrinks; a future feature that
