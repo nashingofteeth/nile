@@ -58,6 +58,12 @@ Stage 1 landed on `fix/timeline-nle-alignment` (`a2cc2b91..71353973`):
 | `d1a7a9c0` | Additive `TrimTarget` wire field: `--clip N`/`--seg N` must contain the `--at` edge; CLI/`:cmd`/serve parity and repeat-trim refusals. |
 | `71353973` | Range errors name the offending index; split-in-blend says "inside a transition"; non-positive transition length says "must be positive"; the crop-beside-blend check precedes "add a crop first"; CLI `transition --at` joins the undo `from` list. |
 
+Stage-1 review follow-ups: `8f529691` coalesces an insert/paste at the
+snapped gap end, `61d53fea` restores the `NoSegment` refusal outside the
+timeline and refuses a named `--seg` consume, `10cda419` rejects negative
+transition frames in the CLI and `:cmd`, and `826b184b` updates the audit
+queue.
+
 Deferred to stage 2 (not touched here): the transition-sync/paste/full-fade/
 speed/range-lift refinements, including the probe's B1 (gap insert at a blend's
 far edge) and B2 (partial overwrite into a blend injecting black). The
