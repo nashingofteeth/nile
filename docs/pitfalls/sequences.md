@@ -85,10 +85,11 @@ sound stays out of a clip that has its own mic. Export and proxy both read it;
 silence embedded audio. The clip plan sets it on the derived sequence only
 when it composes a separate mic; a show without one inherits `Mix`.
 
-A non-base track can opt out of the base-track ripple with `"sync": false`
-in `nile.json`; the first video track is always the master and
-`clamp_project` forces its flag back on. The opt-out is project state, not a
-session setting.
+A non-base track opts out of the base-track ripple with `nile track sync N
+off` (or `:track sync N off`, undoable); the project file stores
+`"sync": false`. The first video track is always the master and
+`clamp_project` forces its flag back on; validation refuses a persisted
+master opt-out.
 
 `Document::set_audio_source` bumps the revision and the sequence's manual-edit
 count on a real change but records no undo entry (a settings write, like

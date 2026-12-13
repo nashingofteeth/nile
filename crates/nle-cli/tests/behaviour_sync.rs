@@ -2,10 +2,10 @@
 
 mod common;
 
-use common::{P, Sandbox};
-use serde_json::{Value, json};
+use common::Sandbox;
+use serde_json::Value;
 
-/// Two video tracks; track 1 is the base. Returns the project JSON.
+/// Two video tracks; track 1 is the base.
 fn two_track_project(s: &Sandbox) -> Value {
     s.base();
     s.ok(&["track", "add", "video"]);
@@ -20,16 +20,10 @@ fn segments(project: &Value, track: usize) -> Vec<Value> {
         .expect("segments")
 }
 
-fn with_sync(s: &Sandbox, mut project: Value, sync: bool) -> Value {
-    project["sequences"][0]["timeline"]["tracks"][1]["sync"] = json!(sync);
-    s.write(P, &serde_json::to_string(&project).expect("project json"));
-    project
-}
-
 #[test]
 fn the_default_sync_track_ripples_with_the_base() {
     let s = Sandbox::new();
-    let project = with_sync(&s, two_track_project(&s), true);
+    let project = two_track_project(&s);
     let before = segments(&project, 1);
     s.ok(&["gap", "--at", "1", "--frames", "30"]);
     let after: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
@@ -41,9 +35,11 @@ fn the_default_sync_track_ripples_with_the_base() {
 }
 
 #[test]
-fn a_sync_off_track_keeps_its_own_time() {
+fn the_cli_toggle_keeps_the_overlay_local() {
     let s = Sandbox::new();
-    let project = with_sync(&s, two_track_project(&s), false);
+    let _ = two_track_project(&s);
+    s.ok(&["track", "sync", "2", "off"]);
+    let project: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
     let before = segments(&project, 1);
     s.ok(&["gap", "--at", "1", "--frames", "30"]);
     let after: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
@@ -52,4 +48,12 @@ fn a_sync_off_track_keeps_its_own_time() {
         before,
         "the opted-out track stays local"
     );
+}
+
+#[test]
+fn the_master_refuses_the_toggle() {
+    let s = Sandbox::new();
+    let _ = two_track_project(&s);
+    let error = s.err(&["track", "sync", "1", "off"]);
+    assert!(error.contains("master"), "{error}");
 }

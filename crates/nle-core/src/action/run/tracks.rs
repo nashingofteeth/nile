@@ -86,9 +86,6 @@ pub(super) fn purge_stumps(
     })
 }
 
-/// Remove a track and its clips. The whole track list is recorded, so the
-/// shifted indices are what undo restores — `nile undo` brings the track
-/// (and its clips) back.
 /// Toggle one track's mute flag. A whole-list edit, so undo restores the
 /// exact track list.
 pub(super) fn track_mute(
@@ -127,6 +124,21 @@ pub(super) fn track_sync(
     sync: bool,
     from: f64,
 ) -> Result<Outcome, EditError> {
+    let current = project
+        .timeline
+        .track(track)
+        .ok_or(EditError::TrackNotFound(track))?;
+    if current.sync == sync {
+        return Ok(Outcome {
+            desc: format!(
+                "{} already {}",
+                track_label(project, track),
+                if sync { "synced" } else { "sync off" }
+            ),
+            changed: false,
+            playhead: None,
+        });
+    }
     let playhead = frame_of(project.fps.as_ref(), from);
     let desc = history.edit_tracks(project, playhead, |p| {
         let label = track_label(p, track);
@@ -147,6 +159,9 @@ pub(super) fn track_sync(
     })
 }
 
+/// Remove a track and its clips. The whole track list is recorded, so the
+/// shifted indices are what undo restores — `nile undo` brings the track
+/// (and its clips) back.
 pub(super) fn track_rm(
     project: &mut Project,
     history: &mut History,

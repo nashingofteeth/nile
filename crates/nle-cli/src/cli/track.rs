@@ -3,7 +3,7 @@ use clap::{Subcommand, ValueEnum};
 /// Track subcommands.
 #[derive(Debug, Subcommand)]
 pub(crate) enum TrackCmd {
-    /// List tracks (index, kind, mute, segment count)
+    /// List tracks (index, kind, mute, sync, segment count)
     Ls,
     /// Append a new track
     Add {

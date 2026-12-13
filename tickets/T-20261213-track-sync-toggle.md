@@ -35,7 +35,14 @@ is refused by the existing `BaseTrackSync` validation (and clamped on save).
 AGENTS.md (approved) and README now name the toggle. The T1 wire/help/`:cmd`
 snapshots were re-captured (new action, track subcommand and paths).
 
+Review follow-ups: an idempotent `track sync N on` now reports `changed:false`
+and records nothing; the mute/remove docs sit on the right helpers; the
+unknown-subcommand/usage text lists `sync`; help strings and snapshots say
+`sync`; `docs/pitfalls/sequences.md` names the command; `behaviour_sync` drives
+`nile track sync 2 off` end-to-end and the master refusal; parse refusals are
+pinned in `parse_track.rs`.
+
 Verified: action run/undo/base-refusal, parse, CLI reachability and TUI command
-tests; the reanchor table; snapshots; quick gate **3,586 passed** (2,912
-default / 674 headless). `run_action`'s mute/sync bodies moved to helpers so
+tests; the reanchor table; snapshots; quick gate **3,590 passed** (2,915
+default / 675 headless). `run_action`'s mute/sync bodies moved to helpers so
 the complexity ratchet stays green; AGENTS stayed at its 250-line budget.

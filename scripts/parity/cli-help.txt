@@ -36,7 +36,7 @@ Commands:
   frames        Write numbered PPM stills plus a JSON manifest for one source window
   sheet         Write a contact-sheet image (one row per camera, one column per sample)
   report        Print the report written beside an exported file (output-relative)
-  track         Timeline tracks: list, add, mute, remove
+  track         Timeline tracks: list, add, mute, sync, remove
   sequence      Sequences: list, add, derive, switch the active one, audio post
   cache         On-disk caches: prune old proxy renders (explicit, never automatic)
   import-edl    Import a CMX3600 EDL, building a project from the listed media
@@ -1324,12 +1324,12 @@ Options:
       --track <TRACK>   Track number (1-based; default 1) [default: 1]
   -h, --help            Print help
 ########## nile track ##########
-Timeline tracks: list, add, mute, remove
+Timeline tracks: list, add, mute, sync, remove
 
 Usage: nile track [OPTIONS] <COMMAND>
 
 Commands:
-  ls    List tracks (index, kind, mute, segment count)
+  ls    List tracks (index, kind, mute, sync, segment count)
   add   Append a new track
   mute  Toggle a track's mute flag (default: track 1)
   sync  Set a track's base-ripple sync (the first video track is always synced)
@@ -1351,7 +1351,7 @@ Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile track ls ##########
-List tracks (index, kind, mute, segment count)
+List tracks (index, kind, mute, sync, segment count)
 
 Usage: nile track ls [OPTIONS]
 

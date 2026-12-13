@@ -99,10 +99,10 @@ pub(super) fn parse_track(f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
         }
         "ls" => Err(ParseError::Unknown("track ls".to_string())),
         other => Err(ParseError::Invalid(format!(
-            "unknown :track subcommand {other:?} — add · mute · rm · ls"
+            "unknown :track subcommand {other:?} — add · mute · sync · rm · ls"
         ))),
     }
 }
 
-/// Flags for `--track` subcommands (`add`/`mute`/`rm`/`ls`).
+/// Flags for `--track` subcommands (`add`/`mute`/`sync`/`rm`/`ls`).
 pub const TRACK_USAGE: &str = "usage: :track add video|audio · :track mute [N] · :track sync N on|off · :track rm N · :track ls";
