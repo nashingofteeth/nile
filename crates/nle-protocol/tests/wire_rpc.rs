@@ -141,7 +141,8 @@ fn a_stale_base_revision_is_a_typed_conflict() {
         error.revision_conflict_data(),
         Some(RevisionConflict {
             expected: 3,
-            actual: 7
+            actual: 7,
+            intent: None,
         })
     );
 }
@@ -511,4 +512,19 @@ fn typed_settings_helpers_send_fit() {
         .expect("derive with fit");
     let request: serde_json::Value = serde_json::from_slice(&sent).expect("request");
     assert_eq!(request["params"]["fit"], "cover");
+}
+
+#[test]
+fn an_intent_conflict_names_the_stale_intent() {
+    let error = RpcError::revision_conflict_for(4, 3, 7);
+    assert_eq!(error.code, REVISION_CONFLICT);
+    assert_eq!(error.message, "intent 4: revision conflict");
+    assert_eq!(
+        error.revision_conflict_data(),
+        Some(RevisionConflict {
+            expected: 3,
+            actual: 7,
+            intent: Some(4),
+        })
+    );
 }

@@ -7,9 +7,9 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v29 (history v29). The schema pair
 (project v26 / history v29) is recorded in `docs/history.md`.
 
-**Next up:** the local Ollama transport, then batch `assemble`
-(`T-20261210-intent-assemble-cas`) when the intent base-revision CAS allows
-it. The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
+**Next up:** the local Ollama transport. Batch `assemble` is unblocked: the
+intent CAS conflict names the stale intent so a driver can re-propose it
+(`T-20261210-intent-assemble-cas`). The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
 cached EDL), static/linear audio normalization, `nile project migrate` and the
 macOS Rex monitor pane have landed. Details under “Open / deferred”.
 
