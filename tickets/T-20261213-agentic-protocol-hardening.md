@@ -20,16 +20,18 @@ phantom history entry. The cross-call and multi-client hazards remain:
   reply.
 - Two `--stdio` servers on one project both succeed with independent
   revisions; the reported revision cannot identify the loser.
-- The yank register and playhead/undo anchor are shared and unreadable, so a
-  cross-call paste can insert another client's clip.
-- `action.apply` is prose-only: no diff, created ids, structured warnings or
-  the anchor used.
+- The yank register and the edit anchor an apply actually used are shared and
+  unreadable (the playhead value is serialized, but its ownership is not), so
+  a cross-call paste can insert another client's clip.
+- `action.apply` returns `changed`/`playhead`/`desc` but no diff, created ids,
+  structured warnings or the anchor used.
 - A poisoned (read-only) server still answers reads, and neither `hello` nor
   `project.show` exposes the state.
 - `-32602` carries no machine error kind, so an agent has to parse prose.
 
-`docs/pitfalls/protocol.md` is the contract; the total catalogue lives in
-`crates/nle-protocol/src/catalog.rs`.
+`docs/pitfalls/protocol.md` is the contract; the call list and `METHODS` live
+in `crates/nle-protocol/src/call/mod.rs`, while `catalog.rs` holds the
+`wire_catalog!` macro.
 
 ## Acceptance
 
@@ -42,14 +44,15 @@ phantom history entry. The cross-call and multi-client hazards remain:
       structured warnings and the playhead/anchor actually used; `paste`
       honours or explicitly refuses `segment.id`.
 - [ ] Cross-call state is owned or visible: the register and pending edit
-      anchor are per-client, or `hello`/`project.show` expose the owner and a
-      stale owner refuses.
-- [ ] A poisoned server reports read-only in `hello`/`project.show` before a
-      write; `-32602` errors carry a machine `kind` in `data` (the range index
-      naming landed with the alignment stage 1).
-- [ ] `behaviour_protocol`/`hostile_*` cover: CLI-vs-serve stale apply, two
-      stdio servers, a shared register, the structured apply result, poison
-      visibility and the error kind.
+      anchor are per-client, or `hello` exposes the owner and a stale owner
+      refuses. `project.show` stays the persisted `Project`; runtime fields
+      go in `hello` or a wrapped reply, not the model.
+- [ ] A poisoned server reports read-only in `hello` before a write;
+      `-32602` errors carry a machine `kind` in `data` (the range index naming
+      landed with the alignment stage 1).
+- [ ] `crates/nle-cli/tests/serve_protocol.rs` and a `hostile_*` battery cover:
+      CLI-vs-serve stale apply, two stdio servers, a shared register, the
+      structured apply result, poison visibility and the error kind.
 - [ ] `docs/pitfalls/protocol.md`, `docs/cli.md` and the wire catalog samples
       are updated; `PROTOCOL_VERSION` bumps only for a breaking shape.
 
@@ -61,8 +64,9 @@ phantom history entry. The cross-call and multi-client hazards remain:
   `error.data` over new JSON-RPC codes, and additive reply fields over a
   version bump; add each to `all_calls()` and the `METHODS` assertion.
 - Keep the register and anchor per connection where the protocol allows it;
-  where a project-wide value has to stay, report its owner and refuse a
-  cross-owner use.
+  where a project-wide value has to stay, report its owner in `hello` and
+  refuse a cross-owner use. `project.show` returns the persisted `Project`
+  (`serve/mod.rs`), so do not smuggle runtime state into it.
 - Teach: shared mutable session state is the hazard; a per-client capability
   value makes an illegal cross-client paste unrepresentable rather than
   merely undocumented.

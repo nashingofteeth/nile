@@ -31,8 +31,12 @@ segment.
       instead of dropping.
 - [ ] `dd` on the span restores a clip under the same addressing contract, or
       the ticket records why a fresh id is still required.
+- [ ] Project and history versions bump together: `Atom::Transition` in
+      `edit/history/change.rs` carries the owner, an old sidecar is refused,
+      and undo preserves it.
 - [ ] `crates/nle-core/src/edit/tests/` covers add-fade → effect/annotation →
-      delete; a `hostile_*` test covers a stale or deleted owner id.
+      delete; a `hostile_*` test covers a stale or deleted owner id; the
+      sidecar test pins the version refusal.
 
 ## Plan
 
@@ -40,8 +44,11 @@ segment.
   with serialization and undo, and `None` states the black side honestly.
 - Retire the consumed id in the sequence's id space so a later clip cannot
   reuse it while the span lives.
-- Bump `PROJECT_VERSION` (currently v27) only for the serialized field; old
-  files refuse, per the compatibility rule.
+- Bump `PROJECT_VERSION` to the next free version (v28 if it lands first) for
+  the serialized field. `TransitionSource` is also persisted in the undo
+  sidecar as `Atom::Transition`, so bump `HISTORY_VERSION` in the same change
+  (v30 today) and pin the old-sidecar refusal; otherwise undo silently drops
+  the owner. Old files refuse, per the compatibility rule.
 - Teach: identity is part of the model, not an inference from a neighbouring
   segment; `Option` makes "no owner" a legal, visible state.
 
