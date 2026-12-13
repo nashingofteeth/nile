@@ -27,23 +27,23 @@ two parity exceptions, but it never reads a doc. `COMMAND_HELP`
 
 ## Acceptance
 
-- [ ] `cargo test -p nile` gains a docs test that reads `docs/cli.md`, takes
+- [x] `cargo test -p nile` gains a docs test that reads `docs/cli.md`, takes
       every `nile <verb>` token inside fenced blocks, and asserts the verb is a
       non-hidden subcommand of `Cli::command()`; a failure names file, line and
       token.
-- [ ] The same test reads the README command-line paragraph in both directions:
+- [x] The same test reads the README command-line paragraph in both directions:
       each `:verb` (`nile verb`) pair's command resolves, and each verb the
       paragraph calls TUI-only is in `COMMAND_HELP` (the line's own `:help`/`:?`
       handled explicitly).
-- [ ] Feature-aware: under `--no-default-features` the `tui`-gated verbs
+- [x] Feature-aware: under `--no-default-features` the `tui`-gated verbs
       (`edit`, and anything else gated) are skipped, not failed; the suite stays
       green in both feature sets.
-- [ ] Reverse check: every non-hidden subcommand of `Cli::command()` appears in
+- [x] Reverse check: every non-hidden subcommand of `Cli::command()` appears in
       `docs/cli.md` (hidden internals and `help` excluded by name), so a new
       verb cannot ship undocumented.
-- [ ] The guard is proven: one case feeds a mutated copy with a bogus verb and
+- [x] The guard is proven: one case feeds a mutated copy with a bogus verb and
       asserts the failure message, so an empty scan cannot pass silently.
-- [ ] `scripts/check.sh` stays green; no new dependency (hand-rolled token
+- [x] `scripts/check.sh` stays green; no new dependency (hand-rolled token
       scan, per the frozen runtime set).
 
 ## Plan
@@ -65,3 +65,33 @@ two parity exceptions, but it never reads a doc. `COMMAND_HELP`
   too, add them to `COMMAND_HELP` rather than growing an allowlist.
 
 ## Outcome
+
+One commit over `ff0ad484`: `crates/nle-cli/src/tests/docs_grammar.rs` (seven
+tests). It reads the existing `tui::COMMAND_HELP` test re-export; no production
+code changed.
+
+- `docs_cli_fenced_commands_are_real_subcommands` scans only fenced blocks for
+  `nile <verb>` and compares against the visible `Cli::command()` set; a miss
+  names file, line and token. It requires more than ten distinct verbs, so an
+  empty scan fails.
+- `a_mutated_docs_copy_names_the_bogus_verb_and_line` appends `nile bogus-verb`
+  and asserts the error names the token and the exact computed line.
+- `comments_and_words_around_nile_are_ignored` proves `# nile …` comments and
+  `juvenile project` do not become verbs.
+- `the_reverse_check_requires_a_whole_word` proves `nile import-edl` does not
+  satisfy `nile import`.
+- `every_visible_subcommand_is_documented` reverse-checks every visible
+  subcommand in `docs/cli.md` by whole-word token (hidden internals and `help`
+  excluded).
+- `the_readme_paragraph_matches_the_cli_and_tui` resolves the seven expected
+  `:verb` (`nile verb`) pairs, fails if one annotation is lost, and checks the
+  TUI-only list against `COMMAND_HELP` **in both directions** (a help-only
+  entry must be in the README list); `:help`/`:?` stay outside that list.
+- `command_help_entries_parse_the_shorthand` covers `trim-in|out` so the
+  reverse TUI set is not polluted by the shorthand.
+
+Headless skips the `tui`-gated `edit`; both feature sets run the same tests.
+No dependency; the docs are compiled in with `include_str!`.
+
+Verified: seven tests in both feature sets, both clippy gates, and the quick
+gate (**3,574 passed**, 2,903 default / 671 headless).
