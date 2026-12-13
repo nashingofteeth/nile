@@ -110,7 +110,7 @@ fn inserted_label(snapshot: &Segment, payload_id: Option<u32>) -> String {
 /// neighbour: the layer it now adjoins supplies its near handle. Re-anchor
 /// the side to that clip (same rate and effects), and refuse when the new
 /// neighbour has no handle for the blend.
-fn reanchor_pasted_blend(
+pub(super) fn reanchor_pasted_blend(
     project: &Project,
     tr: &Transition,
     left: bool,
@@ -378,6 +378,12 @@ pub fn paste_ripple_on(
     snapshot: &Segment,
     playhead: f64,
 ) -> Result<Batch, EditError> {
+    // A transition is an edit at a cut, not material: copied on its own it
+    // would be an orphan blend whose source sides point at clips it is not
+    // adjacent to.
+    if matches!(snapshot, Segment::Transition(_)) {
+        return Err(EditError::PasteOrphanTransition);
+    }
     let t = snap(project, playhead)?;
     let ti = track;
     let track = track_at(project, ti)?;

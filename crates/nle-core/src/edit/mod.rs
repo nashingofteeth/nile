@@ -94,6 +94,14 @@ pub enum EditError {
     /// The playhead lies inside a blend, where a paste is ambiguous.
     #[error("can't paste inside a transition — move the playhead to a clip or gap")]
     PasteTransition,
+    /// A transition payload has no adjacent clip to attach to.
+    #[error("a transition can't be pasted on its own — yank a clip instead")]
+    PasteOrphanTransition,
+    /// A range boundary is a transition, so one side has no clip in the payload.
+    #[error(
+        "a pasted range can't start or end with a transition — include the clips on both sides"
+    )]
+    RangeTransition,
     /// `--percent` was given but no blend exists at the playhead.
     #[error("no transition at {0} — --percent only retimes an existing blend")]
     NoTransition(String),
