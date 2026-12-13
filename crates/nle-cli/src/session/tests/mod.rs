@@ -113,6 +113,47 @@ fn preview_does_not_touch_the_live_document_or_file() {
     );
 }
 
+// The server is no longer a blind single writer: a one-shot CLI edit saves
+// the project and sidecar, and the server adopts both before the next call.
+#[test]
+fn reload_adopts_a_foreign_project_and_history_write() {
+    let (_dir, path) = seeded();
+    let mut server = Session::load(&path).expect("load");
+    assert!(!server.changed_on_disk(), "nothing moved yet");
+
+    let mut cli = Session::load(&path).expect("second load");
+    cli.apply_action(
+        &Action::TrackAdd {
+            kind: nle_core::TrackKind::Audio,
+        },
+        0.0,
+    )
+    .expect("the CLI edit applies");
+    cli.persist().expect("the CLI edit saves");
+
+    assert!(server.changed_on_disk(), "the project and sidecar moved");
+    assert_eq!(
+        server.project().timeline.tracks.len(),
+        1,
+        "the server still holds its stale snapshot"
+    );
+    assert!(
+        server.reload().expect("reload"),
+        "the foreign write is adopted"
+    );
+    assert_eq!(server.project().timeline.tracks.len(), 2);
+    assert_eq!(
+        server.project().revision,
+        cli.project().revision,
+        "the server sees the CLI's revision, so old CAS fails"
+    );
+    assert!(!server.changed_on_disk(), "the stamps are re-baselined");
+    assert!(
+        !server.reload().expect("second reload"),
+        "nothing left to adopt"
+    );
+}
+
 #[test]
 fn a_remote_session_round_trips_actions_and_sequences() {
     let dir = tempfile::tempdir().unwrap();

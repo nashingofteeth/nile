@@ -51,7 +51,10 @@ impl Owner {
 
     fn live_message(self, project: &Path, pid: u32) -> String {
         match self {
-            Self::Serve => format!("serving is starting for {} (pid {pid})", project.display()),
+            Self::Serve => format!(
+                "a server is already editing {} (pid {pid}); quit it before starting another session",
+                project.display()
+            ),
             Self::Tui => format!(
                 "a TUI is already editing {} (pid {pid}); quit it before starting another session",
                 project.display()
@@ -314,7 +317,10 @@ mod tests {
         let (_dir, path) = project();
         let _held = SessionLock::acquire(&path, Owner::Serve).expect("first lock");
         let error = SessionLock::acquire(&path, Owner::Tui).expect_err("tui must refuse");
-        assert!(error.to_string().contains("serving is starting"), "{error}");
+        assert!(
+            error.to_string().contains("a server is already editing"),
+            "{error}"
+        );
     }
 
     #[test]

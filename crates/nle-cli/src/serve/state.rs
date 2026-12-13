@@ -4,6 +4,19 @@ use nle_protocol::{Event, Outcome as WireOutcome, PlayheadReply, Reply, RpcError
 use super::ServeHandler;
 
 impl ServeHandler {
+    /// Adopt a foreign writer's project before serving the call. A one-shot
+    /// CLI edit beside `serve` used to be invisible and overwritten; after
+    /// the reload the caller's stale `base_revision` is a conflict, and the
+    /// CLI edit survives.
+    pub(super) fn adopt_foreign_change(&mut self) -> Result<(), RpcError> {
+        match self.session.reload() {
+            Ok(_) => Ok(()),
+            Err(error) => Err(RpcError::internal(format!(
+                "the project changed on disk but could not be reloaded: {error}"
+            ))),
+        }
+    }
+
     pub(super) fn check_revision(&self, base_revision: u64) -> Result<(), RpcError> {
         if base_revision == self.session.revision() {
             Ok(())

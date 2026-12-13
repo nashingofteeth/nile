@@ -183,7 +183,7 @@ fn main() -> Result<()> {
             );
         }
         Cmd::Edl { track, sequence } => return cmd_edl(&project, *track, *sequence),
-        Cmd::Serve { stdio } => return serve::cmd_serve(&project, *stdio),
+        Cmd::Serve { stdio, no_lock } => return serve::cmd_serve(&project, *stdio, *no_lock),
         Cmd::Mcp => return mcp::cmd_mcp(&project),
         Cmd::Project { action } => return cmd::project::cmd_project(&project, action),
         Cmd::Init { force } => return cmd_init(&project, *force),

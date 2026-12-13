@@ -69,6 +69,7 @@ pub const BOOL_FLAGS: &[&str] = &[
     "no-stream",
     "no-gaps",
     "no-hold-size",
+    "no-lock",
     "range",
     "refresh",
     "ripple",
