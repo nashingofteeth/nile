@@ -108,88 +108,118 @@ pub(super) fn trim_blend_on(
     if t <= start || t >= end {
         return Ok(None);
     }
-    let (Some(Segment::Clip(prev)), Some(Segment::Clip(next))) = (
-        si.checked_sub(1).and_then(|i| tr.segments.get(i)),
-        tr.segments.get(si + 1),
-    ) else {
-        return Err(EditError::NoClipSide);
+    // Only a side that is a clip needs its neighbour; a fade's black side has
+    // no clip to move. `prev`/`next` are the visible neighbours, which may be
+    // absent at the timeline edge or be a gap beside a black side.
+    let prev = match si.checked_sub(1).and_then(|i| tr.segments.get(i)) {
+        Some(Segment::Clip(c)) => Some(c.clone()),
+        _ => None,
     };
-    let (prev, next) = (prev.clone(), next.clone());
-    let (
-        TransitionSource::Clip {
-            src_in: a_in,
-            src_out: a_out,
-            ..
-        },
-        TransitionSource::Clip {
-            src_in: b_in,
-            src_out: b_out,
-            ..
-        },
-    ) = (&trans.a, &trans.b)
-    else {
-        return Err(EditError::NoClipSide);
+    let next = match tr.segments.get(si + 1) {
+        Some(Segment::Clip(c)) => Some(c.clone()),
+        _ => None,
     };
-    let a_asset = trans.a.asset().ok_or(EditError::NoClipSide)?;
-    let b_asset = trans.b.asset().ok_or(EditError::NoClipSide)?;
     let dur = if out { t - start } else { end - t };
     at_least_a_frame(project, &dur)?;
 
-    let (a, b, clip_op) = if out {
+    let mut clip_ops: Vec<EditOp> = Vec::new();
+    let (a, b) = if out {
         // The right edge moves left: `a` keeps its start and gives up its far
         // end; the following clip's visible in follows the edge and `b` with
         // it, so the blend keeps `dur` of each side.
-        let next_in = next.asset_in - source_span(&next, end - t);
-        (
+        let a = match &trans.a {
+            TransitionSource::Black => TransitionSource::Black,
             TransitionSource::Clip {
-                asset: a_asset,
-                src_in: *a_in,
-                src_out: *a_in + source_span(&prev, dur),
-                effects: prev.effects.clone(),
-            },
+                asset,
+                src_in,
+                effects,
+                ..
+            } => {
+                let prev = prev.as_ref().ok_or(EditError::NoClipSide)?;
+                TransitionSource::Clip {
+                    asset: *asset,
+                    src_in: *src_in,
+                    src_out: *src_in + source_span(prev, dur),
+                    effects: effects.clone(),
+                }
+            }
+        };
+        let b = match &trans.b {
+            TransitionSource::Black => TransitionSource::Black,
             TransitionSource::Clip {
-                asset: b_asset,
-                src_in: *b_in,
-                src_out: next_in,
-                effects: next.effects.clone(),
-            },
-            EditOp::Replace {
-                track: ti,
-                index: si + 1,
-                before: Segment::Clip(next.clone()),
-                after: Segment::Clip(Clip {
-                    asset_in: next_in,
-                    ..next.clone()
-                }),
-            },
-        )
+                asset,
+                src_in,
+                effects,
+                ..
+            } => {
+                let next = next.as_ref().ok_or(EditError::NoClipSide)?;
+                let next_in = next.asset_in - source_span(next, end - t);
+                clip_ops.push(EditOp::Replace {
+                    track: ti,
+                    index: si + 1,
+                    before: Segment::Clip(next.clone()),
+                    after: Segment::Clip(Clip {
+                        asset_in: next_in,
+                        ..next.clone()
+                    }),
+                });
+                TransitionSource::Clip {
+                    asset: *asset,
+                    src_in: *src_in,
+                    src_out: next_in,
+                    effects: effects.clone(),
+                }
+            }
+        };
+        (a, b)
     } else {
         // The left edge moves right: `b` keeps its end; the preceding clip's
         // visible out follows the edge and `a` with it.
-        let prev_out = prev.asset_out + source_span(&prev, t - start);
-        (
+        let a = match &trans.a {
+            TransitionSource::Black => TransitionSource::Black,
             TransitionSource::Clip {
-                asset: a_asset,
-                src_in: prev_out,
-                src_out: *a_out,
-                effects: prev.effects.clone(),
-            },
+                asset,
+                src_out,
+                effects,
+                ..
+            } => {
+                let prev = prev.as_ref().ok_or(EditError::NoClipSide)?;
+                let prev_out = prev.asset_out + source_span(prev, t - start);
+                clip_ops.push(EditOp::Replace {
+                    track: ti,
+                    index: si - 1,
+                    before: Segment::Clip(prev.clone()),
+                    after: Segment::Clip(Clip {
+                        asset_out: prev_out,
+                        ..prev.clone()
+                    }),
+                });
+                TransitionSource::Clip {
+                    asset: *asset,
+                    src_in: prev_out,
+                    src_out: *src_out,
+                    effects: effects.clone(),
+                }
+            }
+        };
+        let b = match &trans.b {
+            TransitionSource::Black => TransitionSource::Black,
             TransitionSource::Clip {
-                asset: b_asset,
-                src_in: *b_out - source_span(&next, dur),
-                src_out: *b_out,
-                effects: next.effects.clone(),
-            },
-            EditOp::Replace {
-                track: ti,
-                index: si - 1,
-                before: Segment::Clip(prev.clone()),
-                after: Segment::Clip(Clip {
-                    asset_out: prev_out,
-                    ..prev.clone()
-                }),
-            },
-        )
+                asset,
+                src_out,
+                effects,
+                ..
+            } => {
+                let next = next.as_ref().ok_or(EditError::NoClipSide)?;
+                TransitionSource::Clip {
+                    asset: *asset,
+                    src_in: *src_out - source_span(next, dur),
+                    src_out: *src_out,
+                    effects: effects.clone(),
+                }
+            }
+        };
+        (a, b)
     };
     let blend = EditOp::Replace {
         track: ti,
@@ -198,11 +228,12 @@ pub(super) fn trim_blend_on(
         after: Segment::Transition(Transition { dur, a, b, ..trans }),
     };
     // Ascending index order, so a Replace pair can't trip an index check.
-    let ops = if out {
-        vec![blend, clip_op]
+    let mut ops = clip_ops;
+    if out {
+        ops.insert(0, blend);
     } else {
-        vec![clip_op, blend]
-    };
+        ops.push(blend);
+    }
     Ok(Some(Batch {
         ops,
         desc: format!(
