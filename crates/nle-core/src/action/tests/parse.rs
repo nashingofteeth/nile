@@ -18,6 +18,7 @@ fn every_action_has_a_colon_spelling() {
         "purge",
         "track add video",
         "track mute",
+        "track sync 2 off",
         "track rm 1",
         "media rm 1",
         "undo",

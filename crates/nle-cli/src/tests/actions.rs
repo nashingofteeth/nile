@@ -40,6 +40,7 @@ fn every_action_is_reachable_from_the_cli() {
         &["purge-stumps"],
         &["track", "add", "video"],
         &["track", "mute"],
+        &["track", "sync", "2", "off"],
         &["track", "rm", "1"],
         &["media", "rm", "1"],
         &["undo"],

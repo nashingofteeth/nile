@@ -13,6 +13,11 @@ fn track_command_adds_mutes_and_removes() {
     assert_eq!(app.active_track, 1, "the new track becomes active");
     assert!(cmd(&mut app, "track mute 2").contains("muted"));
     assert!(app.project.timeline.track(1).unwrap().muted);
+    assert!(cmd(&mut app, "track sync 2 off").contains("sync off"));
+    assert!(!app.project.timeline.track(1).unwrap().sync);
+    assert!(cmd(&mut app, "track sync 2 on").contains("synced"));
+    assert!(app.project.timeline.track(1).unwrap().sync);
+    assert!(cmd(&mut app, "track sync 1 off").contains("master"));
     // Refuses to remove the only video track…
     assert!(cmd(&mut app, "track rm 1").contains("only video"));
     // …but removes the empty audio track.

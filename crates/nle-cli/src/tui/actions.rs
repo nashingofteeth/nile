@@ -182,6 +182,7 @@ pub(crate) fn reaction_for(
         | Action::Yank { .. }
         | Action::YankRange { .. }
         | Action::TrackRm { .. }
+        | Action::TrackSync { .. }
         | Action::AnnotationAdd { .. }
         | Action::AnnotationAddAt { .. }
         | Action::AnnotationAddSequence { .. }

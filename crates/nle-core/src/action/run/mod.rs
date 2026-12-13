@@ -22,7 +22,7 @@ use ops::{arm, delete_batch, delete_span, resolve_track, segment_at, yank_desc};
 pub(crate) use sync::track_shift;
 use sync::{apply_synced, apply_synced_with_span, plan_sync};
 pub use tracks::track_label;
-use tracks::{purge_stumps, track_rm};
+use tracks::{purge_stumps, track_mute, track_rm, track_sync};
 
 /// Run `action`, recording undo history when it edits the timeline.
 /// `from` is the timeline position the action is initiated from (the TUI
@@ -240,27 +240,8 @@ pub fn run_action(
                 playhead: None,
             })
         }
-        Action::TrackMute { track } => {
-            let playhead = frame_of(project.fps.as_ref(), from);
-            let desc = history.edit_tracks(project, playhead, |p| {
-                let label = track_label(p, *track);
-                let t = p
-                    .timeline
-                    .track_mut(*track)
-                    .ok_or(EditError::TrackNotFound(*track))?;
-                t.muted = !t.muted;
-                let muted = t.muted;
-                Ok(format!(
-                    "{label} {}",
-                    if muted { "muted" } else { "unmuted" }
-                ))
-            })?;
-            Ok(Outcome {
-                desc,
-                changed: true,
-                playhead: None,
-            })
-        }
+        Action::TrackMute { track } => track_mute(project, history, *track, from),
+        Action::TrackSync { track, sync } => track_sync(project, history, *track, *sync, from),
         Action::TrackRm { track } => track_rm(project, history, *track, from),
         Action::AssetRm { id } => {
             let playhead = frame_of(project.fps.as_ref(), from);

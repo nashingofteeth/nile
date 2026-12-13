@@ -1332,6 +1332,7 @@ Commands:
   ls    List tracks (index, kind, mute, segment count)
   add   Append a new track
   mute  Toggle a track's mute flag (default: track 1)
+  sync  Set a track's base-ripple sync (the first video track is always synced)
   rm    Remove a track by index (1-based), deleting its clips
   help  Print this message or the help of the given subcommand(s)
 
@@ -1375,6 +1376,18 @@ Usage: nile track rm [OPTIONS] <INDEX>
 
 Arguments:
   <INDEX>  Track index (1-based)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile track sync ##########
+Set a track's base-ripple sync (the first video track is always synced)
+
+Usage: nile track sync [OPTIONS] <INDEX> <STATE>
+
+Arguments:
+  <INDEX>  Track index (1-based, from `nile track ls`)
+  <STATE>  `on` follows the base track; `off` keeps this track's own time [possible values: on, off]
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)

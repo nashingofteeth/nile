@@ -21,6 +21,7 @@ const PARITY_CASES: &[&[&str]] = &[
     &["purge-stumps", "--track", "2"],
     &["track", "add", "audio"],
     &["track", "mute", "2"],
+    &["track", "sync", "2", "off"],
     &["track", "rm", "2"],
     &["media", "rm", "3"],
     &["undo"],

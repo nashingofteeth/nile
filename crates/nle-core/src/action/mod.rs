@@ -353,6 +353,14 @@ pub enum Action {
         /// 0-based track index.
         track: usize,
     },
+    /// Enable or disable a track's base-ripple sync (`:track sync N on|off`).
+    /// The first video track is the master and refuses `off`.
+    TrackSync {
+        /// 0-based track index.
+        track: usize,
+        /// Whether a base-track length change ripples this track.
+        sync: bool,
+    },
     /// Remove a track and its clips (`:track rm N`).
     /// Recorded as an undoable track-list change; removing an absent track is
     /// refused.
@@ -538,6 +546,10 @@ action_table! {
     29 => Action::AnnotationRetitle { .. } => Action::AnnotationRetitle {
         id: 1,
         text: "new title".into(),
+    },
+    30 => Action::TrackSync { .. } => Action::TrackSync {
+        track: 0,
+        sync: false,
     },
 }
 

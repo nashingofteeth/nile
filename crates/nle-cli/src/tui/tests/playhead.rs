@@ -811,6 +811,19 @@ fn non_reanchoring_actions_leave_the_playhead_put() {
             kind: TrackKind::Video,
         }),
         ("track mute", |_| Action::TrackMute { track: 0 }),
+        ("track sync", |app| {
+            assert!(run_action(
+                app,
+                &FakeMpv::new(),
+                &Action::TrackAdd {
+                    kind: TrackKind::Video,
+                }
+            ));
+            Action::TrackSync {
+                track: 1,
+                sync: false,
+            }
+        }),
         ("asset rm", spare_asset),
         ("annotation add", |_| Action::AnnotationAdd {
             anchor: nle_core::annotation::Anchor::Source {

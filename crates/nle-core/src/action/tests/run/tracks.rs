@@ -25,6 +25,39 @@ fn track_edits_are_undoable() {
     run_action(&mut p, &mut h, &mut reg, &Action::Redo, 0.0).unwrap();
     assert_eq!(p.timeline.tracks.len(), 2, "and redoes");
 
+    // Sync → undo restores the flag; the master refuses off.
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::TrackSync {
+            track: 1,
+            sync: false,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(!p.timeline.track(1).unwrap().sync);
+    run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0).unwrap();
+    assert!(p.timeline.track(1).unwrap().sync, "the sync off undoes");
+    run_action(&mut p, &mut h, &mut reg, &Action::Redo, 0.0).unwrap();
+    assert!(!p.timeline.track(1).unwrap().sync, "and redoes");
+    assert!(
+        run_action(
+            &mut p,
+            &mut h,
+            &mut reg,
+            &Action::TrackSync {
+                track: 0,
+                sync: false,
+            },
+            0.0,
+        )
+        .is_err(),
+        "the base video track cannot opt out"
+    );
+    assert!(p.timeline.track(0).unwrap().sync);
+
     // Mute → undo restores the flag.
     run_action(
         &mut p,
