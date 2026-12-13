@@ -343,12 +343,14 @@ pane, macOS); the transport is in `README.md`.
 ```sh
 nile serve                                # .nile/<project-id>/session.sock
 nile serve --stdio                        # pipe mode for scripts/tests
+nile serve --stdio --no-lock              # opt out of the session lock (tests)
 nile mcp --project nile.json              # Model Context Protocol on stdio
 ```
 
 `nile serve` exposes the loaded project over JSON-RPC 2.0, one object per
 line, on the project's Unix socket (or stdin/stdout with `--stdio`). One
-server per project owns the socket; a second `nile serve` refuses. Connections
+server per project owns `serve.lock`, in either mode; a second `nile serve`
+refuses unless the second is `--stdio --no-lock`. Connections
 serialize their calls through one handler, except analysis runs (they resolve
 under it and sample outside it, so a slow detector does not block other
 clients). Call `hello` first, then `project.show`, `timeline.edl`,
@@ -374,11 +376,12 @@ sequence; add media and a second sequence first, then switch to it:
 only an allowlisted analyzer, never a path. Error codes, sampling rules and the
 event order are in `docs/pitfalls/protocol.md`.
 
-The wire is pre-1.0 and may change. In socket mode one server is the single
-writer for the project; one-shot CLI edits are still file-based and should not
-run alongside it. In `--stdio` mode `stdout` is protocol-only; logs go to
-stderr or `NLE_LOG` in both modes. The full contract, including error codes
-and event order, is `docs/pitfalls/protocol.md`.
+The wire is pre-1.0 and may change. One server is the single writer for the
+project; one-shot CLI edits remain file-based, and the server reloads a file
+they change before its next call, so the stale `base_revision` conflicts
+instead of overwriting them. In `--stdio` mode `stdout` is protocol-only;
+logs go to stderr or `NLE_LOG` in both modes. The full contract, including
+error codes and event order, is `docs/pitfalls/protocol.md`.
 
 `nile mcp` exposes the same project session to an agent over the Model Context
 Protocol (JSON-RPC 2.0, newline-delimited, stdio). It reuses the `nile serve`

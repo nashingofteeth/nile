@@ -72,3 +72,25 @@ in `crates/nle-protocol/src/call/mod.rs`, while `catalog.rs` holds the
   merely undocumented.
 
 ## Outcome
+
+Stage 1 (isolation and staleness) is in this branch; stages 2–3 remain.
+
+- `nile serve --stdio` now acquires `serve.lock` before loading anything;
+  `--stdio --no-lock` is the explicit opt-out for pipes and harnesses. The
+  refusal names the live server (`Owner::Serve`), and the clap flag joins
+  `BOOL_FLAGS` (`no-lock`).
+- `Session` records the project and history stamps beside the register stamp.
+  `changed_on_disk`/`reload` adopt a foreign writer's project, sidecars and
+  register; the actor survives so reloaded edits still say `nile-serve`.
+- `ServeHandler::handle` reloads before every call. A one-shot CLI edit is
+  therefore visible on the next call, and the stale `base_revision` fails
+  CAS instead of overwriting it. A reload that cannot read the files returns
+  an internal error and keeps the snapshot.
+- Tests: `session::tests::reload_adopts_a_foreign_project_and_history_write`;
+  `serve_protocol` gains `stdio_server_takes_the_session_lock`,
+  `stdio_no_lock_allows_a_second_server` and
+  `a_foreign_cli_write_is_adopted_not_overwritten` (stale CAS, CLI track
+  survives, retry at the fresh revision, undo removes only the server edit).
+- Docs: `docs/pitfalls/protocol.md` (lock + foreign-writer adoption),
+  `docs/cli.md` (`--no-lock` and the reload contract), `docs/experts.md`
+  (`spawn_stdio` takes the lock).

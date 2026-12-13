@@ -573,25 +573,30 @@ protocol-only; the reader thread keeps the partial-frame deadline and
 
 `nile serve` binds `.nile/<project-id>/session.sock` and takes its lock, then
 loads the project, its history sidecar, and the yank register (or uses one
-stdin/stdout connection
-with `--stdio`). It is a **single-writer** interface: a `serve.lock` beside
-the socket serializes startup, one server owns the socket, a second server
-refuses, and multiple client connections are serialized through one handler
-except `analysis.detect`/`analysis.audio`/`analysis.run`: those resolve their
-asset and request under the handler and run the sampler/detector outside the
-lock (see the analysis section below).
+stdin/stdout connection with `--stdio`). It is a **single-writer** interface:
+a `serve.lock` beside the socket serializes startup, one server owns the
+socket, a second server refuses, and multiple client connections are
+serialized through one handler except
+`analysis.detect`/`analysis.audio`/`analysis.run`: those resolve their asset
+and request under the handler and run the sampler/detector outside the lock
+(see the analysis section below).
 A standalone local TUI (`nile edit` with no live socket) takes the same lock
 through `session/lock.rs`; a TUI attached to a server does not take a second.
 Socket mode binds and takes the lock **before** the handler is built, so a
 refused second server cannot recover the job queue or spawn a dispatcher.
-`--stdio` has no singleton gate (tests and pipes use separate projects).
+`--stdio` takes the same lock before loading; `--no-lock` is the explicit
+opt-out for pipes and test harnesses that own the project directory, so a
+second pipe server cannot appear by accident.
 A killed server leaves its socket and lock behind; a killed standalone TUI
 leaves only the lock (plus any sidecars, such as `history.json`, it had
 already written). The next start checks the lock PID and clears a dead
 owner's state; the lock's second line names the owner (`serve`, `tui` or
-`mcp`). One-shot CLI edits are still file-based; do
-not run them alongside the server; `nile edit` attaches to the socket when it
-is live. Foreign-change adoption is not implemented for file writers. The
+`mcp`). One-shot CLI edits remain file-based. Before every call the server
+compares the project and history stamps it last read or wrote; a foreign
+write is reloaded into the session, so the caller's stale `base_revision`
+fails CAS instead of overwriting the CLI's edit. A reload that cannot read
+the new files returns an internal error and leaves the server's snapshot.
+`nile edit` attaches to the socket when it is live. The
 socket path is `sun_path`-limited (about 108 bytes on Linux), so very deep
 project trees fail in the pre-bind liveness `UnixStream::connect` (context
 "check the project socket"), before `UnixListener::bind`. Action mutations go through one `apply`, which
