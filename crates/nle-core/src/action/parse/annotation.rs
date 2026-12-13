@@ -450,8 +450,9 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                 ));
             }
             // Only a timeline form uses at/to/track. A source note keeps the
-            // CLI's old contract: the times are parsed but inert, and
-            // `--track` is accepted without validation.
+            // CLI's old contract: `--track` is inert but still validated as a
+            // number, while `--at`/`--to` are not part of the form and reach
+            // `finish` as unknown options.
             let (at, to, track) = if timeline {
                 (
                     opt_time(f, "at")?.or(d.at),
@@ -459,9 +460,7 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                     parse_track(f, d)?,
                 )
             } else {
-                let _ = opt_time(f, "at")?;
-                let _ = opt_time(f, "to")?;
-                f.take("track");
+                let _ = super::values::opt_usize(f, "track")?;
                 (None, None, d.track)
             };
             // The source note's flag pair is named before `--time` is parsed,
