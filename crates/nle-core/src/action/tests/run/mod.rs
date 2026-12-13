@@ -11,6 +11,7 @@ mod extend;
 mod purge;
 mod speed;
 mod sync;
+mod sync_blend;
 mod targeting;
 mod tracks;
 mod transition;
