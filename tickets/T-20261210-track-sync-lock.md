@@ -1,7 +1,7 @@
 kind: todo
-status: proposed
+status: active
 area: sequences
-branch:
+branch: refactor/track-sync-lock
 parent:
 blocked-by:
 

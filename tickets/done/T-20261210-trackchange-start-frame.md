@@ -1,5 +1,5 @@
 kind: todo
-status: active
+status: done
 area: protocol
 branch: refactor/history-v30
 parent:
