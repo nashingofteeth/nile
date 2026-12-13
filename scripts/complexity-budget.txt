@@ -1,0 +1,46 @@
+# Complexity budget: functions over 120 code lines, files over
+# 40 pub items, and dead-code allowances. May only shrink;
+# regenerate downwards with scripts/complexity-budget.sh --update.
+crates/nle-cli/src/analysis/tasks.rs fn:frame_result 142
+crates/nle-cli/src/cmd/detect.rs fn:detect_edits_work 211
+crates/nle-cli/src/cmd/frames.rs fn:cmd_frames 158
+crates/nle-cli/src/cmd/import/atem/mod.rs fn:import_atem_work 244
+crates/nle-cli/src/cmd/import/edl_import.rs fn:import_edl_work 140
+crates/nle-cli/src/cmd/import/otio_import.rs fn:import_otio_work 147
+crates/nle-cli/src/cmd/job.rs fn:cmd_job 179
+crates/nle-cli/src/cmd/project/sequence.rs fn:cmd_sequence 242
+crates/nle-cli/src/main.rs fn:main 473
+crates/nle-cli/src/mcp/tools.rs fn:list 122
+crates/nle-cli/src/preview/mod.rs allow 1
+crates/nle-cli/src/serve/analysis.rs fn:prepare_analysis 152
+crates/nle-cli/src/serve/mod.rs fn:handle 162
+crates/nle-cli/src/session/mod.rs allow 1
+crates/nle-cli/src/tui/keys/command/sequence.rs fn:sequence_command 425
+crates/nle-cli/src/tui/keys/extend/plan.rs fn:plan_for_armed 126
+crates/nle-cli/src/tui/keys/extend/session.rs fn:extend_key 128
+crates/nle-cli/src/tui/keys/mod.rs fn:normal_key 300
+crates/nle-cli/src/tui/panels/info.rs fn:render_info 137
+crates/nle-cli/src/tui/panels/timeline/mod.rs fn:render_timeline 141
+crates/nle-cli/src/tui/run.rs fn:run 144
+crates/nle-cli/tests/common/mod.rs allow 1
+crates/nle-core/src/action/parse/annotation.rs fn:parse 180
+crates/nle-core/src/action/run/mod.rs fn:run_action 277
+crates/nle-core/src/atem.rs fn:parse_log 141
+crates/nle-core/src/edit/clamp.rs fn:clamp_to_media 124
+crates/nle-core/src/edit/clip/delete.rs fn:delete_clip_leaving_gap 128
+crates/nle-core/src/edit/clip/delete.rs fn:delete_transition_on 133
+crates/nle-core/src/edit/clip/paste.rs fn:paste_on 155
+crates/nle-core/src/edit/extend.rs fn:absorb_outward_on 161
+crates/nle-core/src/edit/speed.rs fn:set_speed_on 126
+crates/nle-core/src/edit/transitions.rs fn:add_transition 135
+crates/nle-core/src/edit/transitions.rs fn:retime_transition_on 154
+crates/nle-core/src/edit/trim/blend.rs fn:trim_beside_blend_on 121
+crates/nle-core/src/edl.rs fn:build 143
+crates/nle-core/src/expect/evaluate.rs fn:evaluate_with 121
+crates/nle-core/src/expect/subject.rs fn:check_subject_in_frame 337
+crates/nle-core/src/lib.rs pub 41
+crates/nle-core/src/project/validate.rs fn:validate_annotation 153
+crates/nle-ffmpeg/src/graph/track.rs fn:compile_multi_track 312
+crates/nle-ffmpeg/src/graph/track.rs fn:compile_single_video 153
+crates/nle-protocol/src/transport/client.rs pub 43
+crates/nle-protocol/tests/common/mod.rs allow 1
