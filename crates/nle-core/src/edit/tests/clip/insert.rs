@@ -167,6 +167,165 @@ fn insert_at_a_cut_coalesces_boundary_gaps() {
     assert!(matches!(&segs[2], Segment::Gap(g) if g.duration == Seconds::from_integer(2)));
 }
 
+/// A range landing at a blend's start makes its last clip the blend's new
+/// outgoing neighbour; the `a` side must take that clip's post-roll, or the
+/// blend jumps to the old neighbour's source.
+#[test]
+fn range_insert_at_a_blend_start_reanchors_the_a_side() {
+    let mut p = clip_pair(); // [1 src 0..3][2 src 0..3]
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let asset = p.media[0].id;
+    let payload = Segment::Clip(Clip {
+        id: 0,
+        asset,
+        asset_in: Seconds::from_integer(4),
+        asset_out: Seconds::from_integer(6),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+
+    let batch = insert_segments_on(&p, 0, 2.0, &[payload]).expect("a post-roll exists");
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    let Segment::Transition(blend) = &segs[2] else {
+        panic!("the blend follows the inserted clip: {segs:?}")
+    };
+    let Segment::Clip(left) = &segs[1] else {
+        panic!("the payload is the blend's new left neighbour: {segs:?}")
+    };
+    let TransitionSource::Clip {
+        src_in, src_out, ..
+    } = &blend.a
+    else {
+        panic!("the blend kept its clip side: {blend:?}")
+    };
+    assert_eq!(
+        (left.asset_out, *src_in, *src_out),
+        (
+            Seconds::from_integer(6),
+            Seconds::from_integer(6),
+            Seconds::from_integer(7)
+        ),
+        "the a side takes the payload's post-roll: {segs:?}"
+    );
+}
+
+/// The far-edge mirror: the payload's first clip supplies the blend's `b`
+/// pre-roll, so the blend does not keep pointing at the overwritten neighbour.
+#[test]
+fn range_insert_at_a_blend_far_edge_reanchors_the_b_side() {
+    let mut p = clip_pair();
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let asset = p.media[0].id;
+    let payload = Segment::Clip(Clip {
+        id: 0,
+        asset,
+        asset_in: Seconds::from_integer(4),
+        asset_out: Seconds::from_integer(6),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+
+    let batch = insert_segments_on(&p, 0, 3.0, &[payload]).expect("a pre-roll exists");
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    let Segment::Transition(blend) = &segs[1] else {
+        panic!("the blend stays before the payload: {segs:?}")
+    };
+    let Segment::Clip(right) = &segs[2] else {
+        panic!("the payload is the blend's new right neighbour: {segs:?}")
+    };
+    let TransitionSource::Clip {
+        src_in, src_out, ..
+    } = &blend.b
+    else {
+        panic!("the blend kept its clip side: {blend:?}")
+    };
+    assert_eq!(
+        (*src_in, *src_out, right.asset_in),
+        (
+            Seconds::from_integer(3),
+            Seconds::from_integer(4),
+            Seconds::from_integer(4)
+        ),
+        "the b side takes the payload's pre-roll: {segs:?}"
+    );
+}
+
+/// A range that starts or ends with a transition carries only one side of it:
+/// refuse rather than paste an orphan blend.
+#[test]
+fn range_boundary_transitions_are_refused() {
+    let mut p = clip_pair();
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let blend = p.timeline.video_track().unwrap().segments[1].clone();
+    let asset = p.media[0].id;
+    let clip = Segment::Clip(Clip {
+        id: 0,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    assert!(matches!(
+        insert_segments_on(&p, 0, 0.0, &[blend.clone(), clip.clone()]),
+        Err(EditError::RangeTransition)
+    ));
+    assert!(matches!(
+        insert_segments_on(&p, 0, 0.0, &[clip, blend]),
+        Err(EditError::RangeTransition)
+    ));
+}
+
+/// A transition copied on its own has no adjacent clips to attach to.
+#[test]
+fn a_standalone_transition_ripple_paste_is_refused() {
+    let mut p = clip_pair();
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let blend = p.timeline.video_track().unwrap().segments[1].clone();
+    assert!(matches!(
+        paste_ripple(&p, &blend, 0.0),
+        Err(EditError::PasteOrphanTransition)
+    ));
+}
+
 #[test]
 fn insert_refuses_inside_a_transition() {
     let mut p = clip_pair();
@@ -215,6 +374,55 @@ fn a_gap_only_range_insert_needs_no_clip_id() {
     let mut h = History::default();
     h.apply(&mut q, batch, 0).unwrap();
     assert_eq!(clip_ids(&q), vec![last, 2]);
+}
+
+/// A gap inserted at a blend's far edge moves the blend with the incoming
+/// clip: the gap goes before the blend, never between it and the picture it
+/// blends into.
+#[test]
+fn insert_gap_at_a_blend_far_edge_moves_the_blend_with_the_incoming_clip() {
+    let mut p = clip_pair(); // [1 src 0..3][2 src 0..3]
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+
+    let batch = insert_gap(&p, 3.0, 30).expect("the far edge is an insert point");
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    match &segs[..] {
+        [
+            Segment::Clip(a),
+            Segment::Gap(g),
+            Segment::Transition(t),
+            Segment::Clip(b),
+        ] => {
+            assert_eq!(a.id, 1);
+            assert_eq!(g.duration, Seconds::from_integer(1));
+            assert_eq!(
+                p.timeline.video_track().unwrap().start_of(2),
+                Seconds::from_integer(3)
+            );
+            assert_eq!(
+                p.timeline.video_track().unwrap().start_of(3),
+                Seconds::from_integer(4)
+            );
+            assert_eq!(t.dur, Seconds::from_integer(1));
+            assert_eq!(b.id, 2);
+        }
+        other => panic!("expected clip/gap/blend/clip, got {other:?}"),
+    }
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(6),
+        "grew by one second"
+    );
 }
 
 #[test]

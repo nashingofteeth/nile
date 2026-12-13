@@ -51,6 +51,45 @@ pub(super) fn snap(project: &Project, t: f64) -> Result<Seconds, EditError> {
     }
 }
 
+/// A user-supplied position as an exact rational, without snapping it to the
+/// frame grid. `--at` arrives as `f64`; rounding it *before* looking up the
+/// segment can move it across a cut (`1.99` snaps to the next clip's start at
+/// 30 fps), so target resolution keeps the raw position.
+pub(crate) fn exact_time(at: f64) -> Result<Seconds, EditError> {
+    let limit = MAX_TIMELINE_SECONDS as f64;
+    if !at.is_finite() || at.abs() > limit {
+        return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
+    }
+    Seconds::approximate_float(at).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
+}
+
+/// The segment containing an *unsnapped* position. `out` is the edge-trim
+/// convention: an exact cut belongs to the segment starting there for an out
+/// edge (`o`) and the one ending there for an in edge (`i`); every other
+/// position uses the half-open `[start, end)` span (the same rule as delete).
+pub(crate) fn raw_index_at(track: &Track, at: f64, out: bool) -> Result<Option<usize>, EditError> {
+    let t = exact_time(at)?;
+    let mut acc = Seconds::from_integer(0);
+    for (i, segment) in track.segments.iter().enumerate() {
+        let end = acc + segment.duration();
+        if t == acc {
+            return Ok(if out { Some(i) } else { i.checked_sub(1) });
+        }
+        if acc < t && t < end {
+            return Ok(Some(i));
+        }
+        if t == end {
+            return Ok(if out {
+                (i + 1 < track.segments.len()).then_some(i + 1)
+            } else {
+                Some(i)
+            });
+        }
+        acc = end;
+    }
+    Ok(None)
+}
+
 pub(super) fn secs_f64(t: &Seconds) -> f64 {
     *t.numer() as f64 / *t.denom() as f64
 }
@@ -89,25 +128,6 @@ pub(super) fn at_least_a_frame(project: &Project, dur: &Seconds) -> Result<(), E
 pub(super) fn split_sides(project: &Project, dur: Seconds, off: Seconds) -> (bool, bool) {
     let usable = |d: Seconds| d > Seconds::from_integer(0) && at_least_a_frame(project, &d).is_ok();
     (usable(off), usable(dur - off))
-}
-
-/// The clip segment containing the (snapped) playhead.
-pub(super) fn clip_at(
-    project: &Project,
-    track: usize,
-    t: &Seconds,
-) -> Result<(usize, usize, Clip), EditError> {
-    let ti = track;
-    let track = project
-        .timeline
-        .tracks
-        .get(ti)
-        .ok_or(EditError::TrackNotFound(ti))?;
-    let si = track.index_at(*t).ok_or(EditError::NoSegment)?;
-    match &track.segments[si] {
-        Segment::Clip(c) => Ok((ti, si, c.clone())),
-        Segment::Gap(_) | Segment::Transition(_) => Err(EditError::NoClip),
-    }
 }
 
 /// The contiguous gap REGION containing the (snapped) playhead —

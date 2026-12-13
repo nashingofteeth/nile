@@ -6,9 +6,10 @@ use crate::timeline::{Gap, MAX_TIMELINE_SECONDS, Segment, Track};
 
 use super::super::extend::extend_gap_ending_at;
 use super::super::util::{
-    replace_with_many, snap, split_sides, stamp, track_at, video_track_index,
+    replace_with_many, secs_f64, snap, split_sides, stamp, track_at, video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
+use super::insert::plain_insert;
 
 /// `_` — insert `frames` of gap at the playhead on the first video track.
 pub fn insert_gap(project: &Project, playhead: f64, frames: i64) -> Result<Batch, EditError> {
@@ -143,13 +144,35 @@ pub fn insert_gap_on(
     }
     let ti = track;
     let track = track_at(project, ti)?;
+    let desc = format!("insert gap at {}", stamp(project, &t));
+
+    // At a blend's far edge the gap belongs before the blend: it must move
+    // with the incoming clip, never separate the blend from the picture it
+    // blends into (a visible black frame). A gap already ending there just
+    // grows, which moves the blend the same way.
+    if let Some(si) = track.index_at(t)
+        && track.start_of(si) == t
+        && si > 0
+        && matches!(track.segments[si - 1], Segment::Transition(_))
+    {
+        let start = track.start_of(si - 1);
+        if let Some(mut batch) =
+            extend_gap_ending_at(project, ti, secs_f64(&start), gap.duration(), true)?
+        {
+            batch.desc = desc;
+            return Ok(batch);
+        }
+        let mut batch = plain_insert(ti, track, si - 1, vec![gap], &desc);
+        batch.desc = desc;
+        return Ok(batch);
+    }
 
     // A gap ending exactly at the playhead absorbs the insert rather than
     // spawning a second, adjacent gap (the rule `paste` already uses). This
     // also covers a trailing gap at the track end. Ripple growth = followers
     // shift right, which is what inserting frames means.
     if let Some(mut batch) = extend_gap_ending_at(project, ti, playhead, gap.duration(), true)? {
-        batch.desc = format!("insert gap at {}", stamp(project, &t));
+        batch.desc = desc;
         return Ok(batch);
     }
 

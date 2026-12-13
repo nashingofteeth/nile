@@ -68,104 +68,92 @@ pub fn add_transition(
         None => (tr.segments.len().checked_sub(1), None),
     };
 
-    let mut a = TransitionSource::Black;
-    let mut b = TransitionSource::Black;
     let mut ops: Vec<EditOp> = Vec::new();
     let mut clip_sides = 0usize;
+    // A clip consumed whole becomes a transition-only span: there is no
+    // clip segment left to trim, so the transition replaces it. Only an
+    // edge against black may do this — a clip↔clip seam still needs one
+    // visible frame on each side.
+    let mut replace_at: Option<usize> = None;
+    let left_black = !matches!(
+        left_i.and_then(|i| tr.segments.get(i)),
+        Some(Segment::Clip(_))
+    );
+    let right_black = !matches!(
+        right_i.and_then(|i| tr.segments.get(i)),
+        Some(Segment::Clip(_))
+    );
+    // A clip already fading at its far edge cannot also be consumed whole:
+    // that would leave two adjacent transition-only spans with no clip
+    // between them. Treat it like a clip seam and keep one visible frame.
+    let left_far_blend = left_i
+        .is_some_and(|i| i > 0 && matches!(tr.segments.get(i - 1), Some(Segment::Transition(_))));
+    let right_far_blend =
+        right_i.is_some_and(|i| matches!(tr.segments.get(i + 1), Some(Segment::Transition(_))));
 
     // The left side: a clip's tail is trimmed into the transition.
-    if let Some(li) = left_i {
-        match &tr.segments[li] {
-            Segment::Transition(_) => return Err(EditError::Transition),
-            Segment::Gap(_) => {}
-            Segment::Clip(c) => {
-                if c.effects.iter().any(Effect::is_keyed_crop) {
-                    return Err(EditError::KeyedCropTransition(c.id));
-                }
-                let cdur = c
-                    .checked_duration()
-                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-                let rem =
-                    checked_sub(&cdur, &dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-                at_least_a_frame(project, &rem)?;
-                let tail =
-                    checked_source_span(c, dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-                let new_out = checked_sub(&c.asset_out, &tail)
-                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-                a = TransitionSource::Clip {
-                    asset: c.asset,
-                    src_in: new_out,
-                    src_out: c.asset_out,
-                    effects: c.effects.clone(),
-                };
-                ops.push(EditOp::Replace {
-                    track,
-                    index: li,
-                    before: tr.segments[li].clone(),
-                    after: Segment::Clip(Clip {
-                        asset_out: new_out,
-                        ..c.clone()
-                    }),
-                });
-                clip_sides += 1;
-            }
-        }
+    let left = plan_transition_side(
+        project,
+        track,
+        &tr.segments,
+        left_i,
+        dur,
+        right_black && !left_far_blend,
+        true,
+    )?;
+    let a = left.source;
+    ops.extend(left.ops);
+    if left.replace_at.is_some() {
+        replace_at = left.replace_at;
+    }
+    if left.clip {
+        clip_sides += 1;
     }
 
     // The right side: a clip's head is trimmed into the transition.
-    if let Some(ri) = right_i {
-        match &tr.segments[ri] {
-            Segment::Transition(_) => return Err(EditError::Transition),
-            Segment::Gap(_) => {}
-            Segment::Clip(c) => {
-                if c.effects.iter().any(Effect::is_keyed_crop) {
-                    return Err(EditError::KeyedCropTransition(c.id));
-                }
-                let cdur = c
-                    .checked_duration()
-                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-                let rem =
-                    checked_sub(&cdur, &dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-                at_least_a_frame(project, &rem)?;
-                let head =
-                    checked_source_span(c, dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-                let new_in = checked_add(&c.asset_in, &head)
-                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-                b = TransitionSource::Clip {
-                    asset: c.asset,
-                    src_in: c.asset_in,
-                    src_out: new_in,
-                    effects: c.effects.clone(),
-                };
-                ops.push(EditOp::Replace {
-                    track,
-                    index: ri,
-                    before: tr.segments[ri].clone(),
-                    after: Segment::Clip(Clip {
-                        asset_in: new_in,
-                        ..c.clone()
-                    }),
-                });
-                clip_sides += 1;
-            }
-        }
+    let right = plan_transition_side(
+        project,
+        track,
+        &tr.segments,
+        right_i,
+        dur,
+        left_black && !right_far_blend,
+        false,
+    )?;
+    let b = right.source;
+    ops.extend(right.ops);
+    if right.replace_at.is_some() {
+        replace_at = right.replace_at;
+    }
+    if right.clip {
+        clip_sides += 1;
     }
 
     if clip_sides == 0 {
         return Err(EditError::NoClip); // black↔black is meaningless
     }
 
-    ops.push(EditOp::Insert {
-        track,
-        index: left_i.map(|i| i + 1).unwrap_or(0),
-        segment: Segment::Transition(Transition {
-            id: project.next_clip_id()?,
-            dur,
-            kind,
-            a,
-            b,
-        }),
+    let transition = Segment::Transition(Transition {
+        id: project.next_clip_id()?,
+        dur,
+        kind,
+        a,
+        b,
     });
+    if let Some(index) = replace_at {
+        ops.push(EditOp::Replace {
+            track,
+            index,
+            before: tr.segments[index].clone(),
+            after: transition,
+        });
+    } else {
+        ops.push(EditOp::Insert {
+            track,
+            index: left_i.map(|i| i + 1).unwrap_or(0),
+            segment: transition,
+        });
+    }
     let what = match kind {
         TransitionKind::Dissolve => "dissolve",
         TransitionKind::FadeBlack => "fade black",
@@ -174,6 +162,109 @@ pub fn add_transition(
         ops,
         desc: format!("transition ({what}) at {}", stamp(project, &t)),
     })
+}
+
+/// One clip side of a new blend: its source span plus the trim op that
+/// shortens the neighbour (or the index to replace when the whole clip is
+/// consumed).
+struct SidePlan {
+    source: TransitionSource,
+    ops: Vec<EditOp>,
+    replace_at: Option<usize>,
+    clip: bool,
+}
+
+/// Trim one side of the seam into a new blend. `left` picks the tail or the
+/// head. `can_consume` allows an edge against black to hand the whole clip to
+/// the fade; a clip↔clip seam keeps one visible frame on each side.
+fn plan_transition_side(
+    project: &Project,
+    track: usize,
+    segs: &[Segment],
+    index: Option<usize>,
+    dur: Seconds,
+    can_consume: bool,
+    left: bool,
+) -> Result<SidePlan, EditError> {
+    let mut plan = SidePlan {
+        source: TransitionSource::Black,
+        ops: Vec::new(),
+        replace_at: None,
+        clip: false,
+    };
+    let Some(i) = index else {
+        return Ok(plan);
+    };
+    let c = match &segs[i] {
+        Segment::Transition(_) => return Err(EditError::Transition),
+        Segment::Gap(_) => return Ok(plan),
+        Segment::Clip(c) => c,
+    };
+    if c.effects.iter().any(Effect::is_keyed_crop) {
+        return Err(EditError::KeyedCropTransition(c.id));
+    }
+    let cdur = c
+        .checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let rem = checked_sub(&cdur, &dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let full = rem == Seconds::from_integer(0) && can_consume;
+    if !full {
+        at_least_a_frame(project, &rem)?;
+    }
+    let span = if full {
+        c.asset_out - c.asset_in
+    } else {
+        checked_source_span(c, dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
+    };
+    if left {
+        let new_out =
+            checked_sub(&c.asset_out, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        plan.source = TransitionSource::Clip {
+            asset: c.asset,
+            src_in: new_out,
+            src_out: c.asset_out,
+            effects: c.effects.clone(),
+        };
+        if full {
+            // The whole clip is the blend; its segment goes away and the
+            // transition takes its place (the span is unchanged).
+            plan.replace_at = Some(i);
+        } else {
+            plan.ops.push(EditOp::Replace {
+                track,
+                index: i,
+                before: segs[i].clone(),
+                after: Segment::Clip(Clip {
+                    asset_out: new_out,
+                    ..c.clone()
+                }),
+            });
+        }
+    } else {
+        let new_in =
+            checked_add(&c.asset_in, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        plan.source = TransitionSource::Clip {
+            asset: c.asset,
+            src_in: c.asset_in,
+            src_out: new_in,
+            effects: c.effects.clone(),
+        };
+        if full {
+            plan.replace_at = Some(i);
+        } else {
+            plan.ops.push(EditOp::Replace {
+                track,
+                index: i,
+                before: segs[i].clone(),
+                after: Segment::Clip(Clip {
+                    asset_in: new_in,
+                    ..c.clone()
+                }),
+            });
+        }
+    }
+    plan.clip = true;
+    Ok(plan)
 }
 
 /// The segment index a blend lookup should start from. `index_at` is
@@ -187,6 +278,29 @@ fn blend_index_at(tr: &Track, t: Seconds) -> Option<usize> {
         tr.segments.len().checked_sub(1)
     } else {
         None
+    }
+}
+
+/// A fade may consume a clip whole (`add_transition`): the transition then
+/// owns the entire clip and **no clip segment remains** on its clip side's
+/// outer edge. There is no clip left to hand a trim/retime handle back to, so
+/// callers refuse with [`EditError::TransitionOnlySpan`] (or, for `dd`,
+/// restore the side as a clip).
+pub(super) fn transition_only_span(tr: &Track, si: usize) -> bool {
+    let Some(Segment::Transition(t)) = tr.segments.get(si) else {
+        return false;
+    };
+    // A normal blend keeps its clip adjacent on the clip side; a consumed
+    // clip leaves a gap, another transition or the track edge there.
+    match (&t.a, &t.b) {
+        (TransitionSource::Clip { .. }, TransitionSource::Black) => !matches!(
+            si.checked_sub(1).and_then(|i| tr.segments.get(i)),
+            Some(Segment::Clip(_))
+        ),
+        (TransitionSource::Black, TransitionSource::Clip { .. }) => {
+            !matches!(tr.segments.get(si + 1), Some(Segment::Clip(_)))
+        }
+        _ => false,
     }
 }
 
@@ -255,6 +369,12 @@ pub fn retime_transition_on(
     }
     if new_dur == trans.dur {
         return Ok(None);
+    }
+    // The clip was consumed whole: there is no clip segment to scale the
+    // sides against, so the misleading `NoClipSide` is replaced by a rule the
+    // user can act on (undo the fade, or lift the span).
+    if transition_only_span(tr, si) {
+        return Err(EditError::TransitionOnlySpan);
     }
     let factor = new_dur / trans.dur;
 
@@ -364,9 +484,17 @@ pub fn retime_transition_on(
         }),
     });
     ops.extend(b_op);
-    // Each clip side gives/gets `delta` of visible time; the blend gives it
-    // back, so two clip sides change the total by `-delta` and a fade's one
-    // clip side leaves it alone.
+    retime_within_limit(tr, &trans, new_dur)?;
+    Ok(Some(Batch {
+        ops,
+        desc: format!("retime transition #{} to {frames} frames", trans.id),
+    }))
+}
+
+/// Each clip side gives/gets `delta` of visible time; the blend gives it back,
+/// so two clip sides change the total by `-delta` and a fade's one clip side
+/// leaves it alone. A grow past the timeline limit is refused up front.
+fn retime_within_limit(tr: &Track, trans: &Transition, new_dur: Seconds) -> Result<(), EditError> {
     let delta = new_dur - trans.dur;
     let clip_sides = i64::from(matches!(trans.a, TransitionSource::Clip { .. }))
         + i64::from(matches!(trans.b, TransitionSource::Clip { .. }));
@@ -374,10 +502,7 @@ pub fn retime_transition_on(
     if tr.end() + total_delta > Seconds::from_integer(MAX_TIMELINE_SECONDS) {
         return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
     }
-    Ok(Some(Batch {
-        ops,
-        desc: format!("retime transition #{} to {frames} frames", trans.id),
-    }))
+    Ok(())
 }
 
 /// Is a transition the segment whose span *ends* at `t`? A blend is part of

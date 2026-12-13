@@ -486,12 +486,11 @@ fn a_ripple_paste_desc_names_the_id_it_spent() {
     );
 }
 
-// An overwrite paste that starts inside a blend consumes the blend (opaque),
-// but its head and tail become gaps: the payload still starts at the
-// playhead and the track keeps its length. The old code dropped the left
-// remainder, so the payload slid to the blend's start and followers shrank.
+// An overwrite paste that starts inside a blend: the surviving left clip
+// reclaims the handle the blend read, so the payload still starts at the
+// playhead and no black gap appears inside the cut.
 #[test]
-fn overwrite_paste_inside_a_blend_keeps_the_playhead() {
+fn overwrite_paste_inside_a_blend_extends_the_left_handle() {
     let mut p = fixture();
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -534,30 +533,32 @@ fn overwrite_paste_inside_a_blend_keeps_the_playhead() {
         before,
         "a replace-paste does not shorten the track"
     );
+    assert_eq!(track.segments.len(), 3, "{:?}", track.segments);
     assert!(
-        matches!(&track.segments[1], Segment::Gap(g) if *g == Gap { duration: Seconds::new(1, 2) }),
-        "the blend's head before 1.5 is a gap: {:?}",
+        matches!(&track.segments[0], Segment::Clip(c) if c.id == 1
+            && c.asset_out == Seconds::new(3, 2)),
+        "C1 reclaims the blend's tail up to the paste: {:?}",
         track.segments
     );
     assert_eq!(
-        track.start_of(2),
+        track.start_of(1),
         Seconds::new(3, 2),
         "the payload starts at the playhead: {:?}",
         track.segments
     );
-    assert!(matches!(&track.segments[2], Segment::Clip(_)));
     assert!(
-        matches!(&track.segments[3], Segment::Clip(c) if c.id == 2),
+        matches!(&track.segments[2], Segment::Clip(c) if c.id == 2
+            && c.asset_in == Seconds::new(7, 2)),
         "C2's tail survives: {:?}",
         track.segments
     );
 }
 
-/// A paste that *ends* inside a blend must also keep the blend's tail: the
-/// old straddle branch returned `None` for a transition and silently shortened
-/// the track. The unconsumed right half becomes a gap.
+/// A paste that *ends* inside a blend: the surviving right clip reclaims the
+/// handle its `b` side read, so the tail is picture and the track keeps its
+/// length without injecting black.
 #[test]
-fn overwrite_paste_ending_inside_a_blend_keeps_the_tail() {
+fn overwrite_paste_ending_inside_a_blend_extends_the_right_handle() {
     let mut p = fixture();
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -608,12 +609,64 @@ fn overwrite_paste_ending_inside_a_blend_keeps_the_tail() {
         before,
         "a paste ending inside a blend does not shorten the track"
     );
+    assert_eq!(track.segments.len(), 3, "{:?}", track.segments);
     assert!(
-        matches!(&track.segments[2], Segment::Gap(g) if *g == Gap { duration: Seconds::new(1, 2) }),
-        "the blend's tail after 1.5 is a gap: {:?}",
+        matches!(&track.segments[2], Segment::Clip(c) if c.id == 2
+            && c.asset_in == Seconds::new(5, 2)),
+        "C2 reclaims the blend's head from the paste end: {:?}",
         track.segments
     );
-    assert!(matches!(&track.segments[3], Segment::Clip(c) if c.id == 2));
+}
+
+/// An overwrite paste (not just a ripple paste) must not accept a yanked
+/// transition on its own: it has no adjacent clips to attach to.
+#[test]
+fn a_standalone_transition_overwrite_is_refused() {
+    let mut p = fixture();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 2)];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let blend = p.timeline.video_track().unwrap().segments[1].clone();
+    assert!(matches!(
+        paste(&p, &blend, 0.0),
+        Err(EditError::PasteOrphanTransition)
+    ));
+}
+
+/// A fade's black side has no handle to reclaim: refuse the overwrite with a
+/// message naming the blend rather than injecting black.
+#[test]
+fn overwrite_inside_a_head_fade_refuses_instead_of_injecting_black() {
+    let mut p = clip_pair();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 3)];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        0.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let payload = Segment::Clip(clip_by_id(&p, 1));
+    assert!(
+        matches!(
+            paste(&p, &payload, 0.5),
+            Err(EditError::OverwriteBlend(id)) if id == 2
+        ),
+        "the head fade's black side cannot supply a handle"
+    );
 }
 
 // The same half-open boundary as a range: a paste whose end is exactly the

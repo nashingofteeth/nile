@@ -64,6 +64,14 @@ pub(super) fn crop_key(
     if at < start || at >= start + c.duration() {
         return Err(EditError::CropKeyOutside);
     }
+    // A keyed crop can't sit beside a blend, and that obstruction exists
+    // before the crop does: name it instead of sending the user to add a crop
+    // that would then be refused.
+    let beside = (si > 0 && matches!(tr.segments[si - 1], Segment::Transition(_)))
+        || (si + 1 < tr.segments.len() && matches!(tr.segments[si + 1], Segment::Transition(_)));
+    if beside {
+        return Err(EditError::KeyedCropTransition(clip));
+    }
     let Some(pos) = c
         .effects
         .iter()

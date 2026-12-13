@@ -1,15 +1,15 @@
 //! Deleting and consuming: remove a segment (with or without ripple — a
-//! track is a sequence, so removal ripples), or consume the segment an edge
-//! would eat. `trim_consume_target_on` answers "which one", which is why the
-//! trim keys live here too.
+//! track is a sequence, so removal ripples). A trim no longer deletes a clip,
+//! so the only consume rule left is the segment-kind routing in
+//! `trim::target`.
 
 use crate::project::Project;
-use crate::time::Seconds;
-use crate::timeline::{Clip, Gap, Segment, Transition, TransitionSource};
+use crate::time::{Seconds, checked_add, checked_div, checked_sub};
+use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment, Transition, TransitionSource};
 
-use super::super::transitions::{blend_ends_at, blend_starts_at};
+use super::super::transitions::transition_only_span;
 use super::super::util::{
-    merge_note, merge_pair, replace_with_many, snap, track_at, video_track_index,
+    merge_note, merge_pair, raw_index_at, replace_with_many, track_at, video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
 
@@ -35,12 +35,6 @@ pub fn delete_segment(project: &Project, index: usize, ripple: bool) -> Result<B
     delete_segment_on(project, video_track_index(project)?, index, ripple)
 }
 
-/// The segment an edge trim at the playhead would consume whole, on the first
-/// video track.
-pub fn trim_consume_target(project: &Project, playhead: f64, out: bool) -> Option<usize> {
-    trim_consume_target_on(project, video_track_index(project).ok()?, playhead, out)
-}
-
 /// Delete a clip by id on the first video track, leaving a gap (dd semantics).
 pub fn delete_clip_by_id(project: &Project, clip_id: u32) -> Result<Batch, EditError> {
     delete_clip_by_id_on(project, video_track_index(project)?, clip_id)
@@ -51,14 +45,11 @@ pub fn delete_clip_by_id(project: &Project, clip_id: u32) -> Result<Batch, EditE
 /// removed (shrinking the timeline); a transition is removed and hands the
 /// frames it had trimmed off its neighbours back to them.
 pub fn delete_under_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
-    let t = snap(project, playhead)?;
-    let (ti, si) = {
-        let ti = track;
-        let si = track_at(project, ti)?
-            .index_at(t)
-            .ok_or(EditError::NoSegment)?;
-        (ti, si)
-    };
+    // Resolve the target from the *unsnapped* position: `--at 1.99` beside a
+    // cut at 2.0 must delete the left clip, not the one the rounding lands on.
+    let ti = track;
+    let tr = track_at(project, ti)?;
+    let si = raw_index_at(tr, playhead, true)?.ok_or(EditError::NoSegment)?;
     let seg = track_at(project, ti)?.segments[si].clone();
     match seg {
         // Removing a transition gives its trimmed spans back to the
@@ -127,102 +118,49 @@ fn delete_clip_leaving_gap(
         end += 1;
     }
     if start == si && end == si {
-        let dur = clip.duration();
-        let mut ops = replace_with_many(
-            ti,
-            si,
-            &Segment::Clip(clip),
-            vec![Segment::Gap(Gap { duration: dur })],
-        );
-        let left_gap = si > 0 && matches!(segs[si - 1], Segment::Gap(_));
-        let right_gap = si + 1 < segs.len() && matches!(segs[si + 1], Segment::Gap(_));
-        let new_gap = Segment::Gap(Gap { duration: dur });
-        match (left_gap, right_gap) {
-            (true, true) => {
-                let total = segs[si - 1].duration() + new_gap.duration() + segs[si + 1].duration();
-                ops.push(EditOp::Replace {
-                    track: ti,
-                    index: si - 1,
-                    before: segs[si - 1].clone(),
-                    after: Segment::Gap(Gap { duration: total }),
-                });
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index: si,
-                    segment: new_gap,
-                });
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index: si,
-                    segment: segs[si + 1].clone(),
-                });
-                desc += " (merged gaps)";
-            }
-            (true, false) => {
-                let total = segs[si - 1].duration() + new_gap.duration();
-                ops.push(EditOp::Replace {
-                    track: ti,
-                    index: si - 1,
-                    before: segs[si - 1].clone(),
-                    after: Segment::Gap(Gap { duration: total }),
-                });
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index: si,
-                    segment: new_gap,
-                });
-                desc += " (merged gaps)";
-            }
-            (false, true) => {
-                let total = new_gap.duration() + segs[si + 1].duration();
-                ops.push(EditOp::Replace {
-                    track: ti,
-                    index: si,
-                    before: new_gap,
-                    after: Segment::Gap(Gap { duration: total }),
-                });
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index: si + 1,
-                    segment: segs[si + 1].clone(),
-                });
-                desc += " (merged gaps)";
-            }
-            (false, false) => {}
-        }
-        return Ok(Batch { ops, desc });
+        return Ok(delete_clip_plain(ti, si, segs, clip, desc));
     }
 
     let before = segs.clone();
     let mut after = before[..start].to_vec();
     let mut suffix = before[end + 1..].to_vec();
     let mut transitions = 0usize;
+    // A blend at the timeline edge has no neighbour to absorb its span, so
+    // that span joins the gap the deleted clip leaves behind instead of
+    // shortening the track.
+    let mut edge_span = Seconds::from_integer(0);
     if start < si
         && let Segment::Transition(t) = &before[start]
     {
         transitions += 1;
-        if let Some(left) = after.last_mut()
-            && !restore_left(left, t)
-            && let Segment::Gap(gap) = left
-        {
-            gap.duration += t.dur;
+        if let Some(left) = after.last_mut() {
+            if !restore_left(left, t)
+                && let Segment::Gap(gap) = left
+            {
+                gap.duration += t.dur;
+            }
+        } else {
+            edge_span += t.dur;
         }
     }
     if end > si
         && let Segment::Transition(t) = &before[end]
     {
         transitions += 1;
-        if let Some(right) = suffix.first_mut()
-            && !restore_right(right, t)
-            && let Segment::Gap(gap) = right
-        {
-            gap.duration += t.dur;
+        if let Some(right) = suffix.first_mut() {
+            if !restore_right(right, t)
+                && let Segment::Gap(gap) = right
+            {
+                gap.duration += t.dur;
+            }
+        } else {
+            edge_span += t.dur;
         }
     }
 
     // The target's visible span becomes a gap. Fold it into neighbouring
     // gaps, including any transition span that had no clip handle.
-    let dur = clip.duration();
+    let dur = clip.duration() + edge_span;
     if let Some(Segment::Gap(gap)) = after.last_mut() {
         gap.duration += dur;
     } else {
@@ -243,6 +181,83 @@ fn delete_clip_leaving_gap(
     Ok(super::replace_track_batch(ti, &before, after, desc))
 }
 
+/// The plain `dd` case with no adjacent transition: swap the clip for its
+/// own duration as a gap, folding it into a gap on either side. Kept out of
+/// [`delete_clip_leaving_gap`] so the transition-restoring path stays the
+/// readable spine.
+fn delete_clip_plain(
+    ti: usize,
+    si: usize,
+    segs: &[Segment],
+    clip: Clip,
+    mut desc: String,
+) -> Batch {
+    let dur = clip.duration();
+    let mut ops = replace_with_many(
+        ti,
+        si,
+        &Segment::Clip(clip),
+        vec![Segment::Gap(Gap { duration: dur })],
+    );
+    let left_gap = si > 0 && matches!(segs[si - 1], Segment::Gap(_));
+    let right_gap = si + 1 < segs.len() && matches!(segs[si + 1], Segment::Gap(_));
+    let new_gap = Segment::Gap(Gap { duration: dur });
+    match (left_gap, right_gap) {
+        (true, true) => {
+            let total = segs[si - 1].duration() + new_gap.duration() + segs[si + 1].duration();
+            ops.push(EditOp::Replace {
+                track: ti,
+                index: si - 1,
+                before: segs[si - 1].clone(),
+                after: Segment::Gap(Gap { duration: total }),
+            });
+            ops.push(EditOp::Remove {
+                track: ti,
+                index: si,
+                segment: new_gap,
+            });
+            ops.push(EditOp::Remove {
+                track: ti,
+                index: si,
+                segment: segs[si + 1].clone(),
+            });
+            desc += " (merged gaps)";
+        }
+        (true, false) => {
+            let total = segs[si - 1].duration() + new_gap.duration();
+            ops.push(EditOp::Replace {
+                track: ti,
+                index: si - 1,
+                before: segs[si - 1].clone(),
+                after: Segment::Gap(Gap { duration: total }),
+            });
+            ops.push(EditOp::Remove {
+                track: ti,
+                index: si,
+                segment: new_gap,
+            });
+            desc += " (merged gaps)";
+        }
+        (false, true) => {
+            let total = new_gap.duration() + segs[si + 1].duration();
+            ops.push(EditOp::Replace {
+                track: ti,
+                index: si,
+                before: new_gap,
+                after: Segment::Gap(Gap { duration: total }),
+            });
+            ops.push(EditOp::Remove {
+                track: ti,
+                index: si + 1,
+                segment: segs[si + 1].clone(),
+            });
+            desc += " (merged gaps)";
+        }
+        (false, false) => {}
+    }
+    Batch { ops, desc }
+}
+
 fn near_transition(project: &Project, ti: usize, si: usize) -> Result<bool, EditError> {
     let segs = &track_at(project, ti)?.segments;
     Ok((si > 0 && matches!(segs[si - 1], Segment::Transition(_)))
@@ -256,11 +271,9 @@ pub fn delete_ripple_on(
     track: usize,
     playhead: f64,
 ) -> Result<Batch, EditError> {
-    let t = snap(project, playhead)?;
     let ti = track;
-    let si = track_at(project, ti)?
-        .index_at(t)
-        .ok_or(EditError::NoSegment)?;
+    let tr = track_at(project, ti)?;
+    let si = raw_index_at(tr, playhead, true)?.ok_or(EditError::NoSegment)?;
     delete_segment_ripple(project, ti, si)
 }
 
@@ -292,7 +305,16 @@ pub(super) fn delete_transition_on(
     si: usize,
     t: Transition,
 ) -> Result<Batch, EditError> {
-    let segs = &track_at(project, ti)?.segments;
+    let tr = track_at(project, ti)?;
+    let segs = &tr.segments;
+    // A transition-only span is a fade that consumed its whole clip; there is
+    // no neighbour to hand a handle back to, so `dd` restores the clip side
+    // instead of discarding the only copy of the material.
+    if transition_only_span(tr, si)
+        && let Some(batch) = restore_consumed_clip(project, ti, si, &t)?
+    {
+        return Ok(batch);
+    }
     let mut ops: Vec<EditOp> = Vec::new();
     let mut restored: Vec<&str> = Vec::new();
 
@@ -346,14 +368,26 @@ pub(super) fn delete_transition_on(
         restored.push("right");
     }
 
-    // One gap, never two: a gap neighbour that was NOT restored (the clip
-    // holding the handle was deleted) leaves the removed span as a second
-    // adjacent gap — the one shape track deletes never produce
-    // (`delete_under_on` fuses). The span must not vanish, which would yank
-    // the followers: it joins the neighbouring gap(s). Any restored side
-    // already covers the whole blend span (both sides overlay it, black
-    // included), so fusing only applies when *nothing* was restored — a
-    // restored handle beside a gap leaves that gap alone.
+    let (ops, desc) = fuse_transition_span(ti, si, segs, t, &restored, ops);
+    Ok(Batch { ops, desc })
+}
+
+/// One gap, never two: a gap neighbour that was NOT restored (the clip
+/// holding the handle was deleted) leaves the removed span as a second
+/// adjacent gap — the one shape track deletes never produce
+/// (`delete_under_on` fuses). The span must not vanish, which would yank the
+/// followers: it joins the neighbouring gap(s). Any restored side already
+/// covers the whole blend span (both sides overlay it, black included), so
+/// fusing only applies when *nothing* was restored — a restored handle beside
+/// a gap leaves that gap alone.
+fn fuse_transition_span(
+    ti: usize,
+    si: usize,
+    segs: &[Segment],
+    t: Transition,
+    restored: &[&str],
+    mut ops: Vec<EditOp>,
+) -> (Vec<EditOp>, String) {
     let dur = t.dur;
     let blend = Segment::Transition(t);
     let plain = restored.is_empty();
@@ -434,7 +468,52 @@ pub(super) fn delete_transition_on(
             segment: blend,
         }),
     }
-    Ok(Batch { ops, desc })
+    (ops, desc)
+}
+
+/// Restore the clip side of a transition-only span as a clip: the whole
+/// source span, effects and rate (source span / `dur`) come back with a fresh
+/// id, and the timeline length is unchanged. One `Replace` op, so undo puts
+/// the transition back exactly.
+fn restore_consumed_clip(
+    project: &Project,
+    ti: usize,
+    si: usize,
+    t: &Transition,
+) -> Result<Option<Batch>, EditError> {
+    let side = match (&t.a, &t.b) {
+        (side @ TransitionSource::Clip { .. }, TransitionSource::Black)
+        | (TransitionSource::Black, side @ TransitionSource::Clip { .. }) => side,
+        _ => return Ok(None),
+    };
+    let TransitionSource::Clip {
+        asset,
+        src_in,
+        src_out,
+        effects,
+    } = side
+    else {
+        return Ok(None);
+    };
+    let span = checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let speed = checked_div(&span, &t.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let clip = Clip {
+        id: project.next_clip_id()?,
+        asset: *asset,
+        asset_in: *src_in,
+        asset_out: *src_out,
+        speed,
+        effects: effects.clone(),
+    };
+    Ok(Some(Batch {
+        ops: vec![EditOp::Replace {
+            track: ti,
+            index: si,
+            before: Segment::Transition(t.clone()),
+            after: Segment::Clip(clip),
+        }],
+        desc: "delete transition (restored the clip it consumed)".to_string(),
+    }))
 }
 
 pub(super) fn delete_segment_ripple(
@@ -451,7 +530,7 @@ pub(super) fn delete_segment_ripple(
     if near_transition(project, ti, si)? {
         // The selected segment is a transition side; remove the blend with
         // it and restore the other side's borrowed length.
-        return super::delete_range_on(project, ti, si, si);
+        return super::delete_range_on(project, ti, si, si, true);
     }
     let mut ops = vec![EditOp::Remove {
         track: ti,
@@ -509,39 +588,6 @@ pub fn delete_segment_on(
     }
 }
 
-/// The segment an edge-trim at the playhead would consume completely (so
-/// the trim should delete it instead). `out` (`o`/`O`) targets the
-/// segment STARTING at the playhead; `!out` (`i`/`I`) the segment ENDING
-/// there — at a shared cut those are the two different neighbours.
-pub fn trim_consume_target_on(
-    project: &Project,
-    track: usize,
-    playhead: f64,
-    out: bool,
-) -> Option<usize> {
-    let t = snap(project, playhead).ok()?;
-    let track = project.timeline.tracks.get(track)?;
-    if out {
-        let si = track.index_at(t)?;
-        // A blend ending here is part of this segment: the playhead is inside
-        // its effective span, not at its edge.
-        (!blend_ends_at(track, t) && track.start_of(si) == t).then_some(si)
-    } else {
-        // A blend starting here is part of the segment ending here.
-        if blend_starts_at(track, t) {
-            return None;
-        }
-        let mut acc = Seconds::from_integer(0);
-        for (i, s) in track.segments.iter().enumerate() {
-            acc += s.duration();
-            if acc == t {
-                return Some(i);
-            }
-        }
-        None
-    }
-}
-
 /// CLI `remove <id>`: replace the clip with a gap (dd semantics).
 pub fn delete_clip_by_id_on(
     project: &Project,
@@ -569,20 +615,36 @@ pub fn delete_clip_by_id_on(
 }
 
 /// Remove a contiguous inclusive range of whole segments in one undo step.
-/// A transition inside the range is removed with its neighbours: the first
-/// blend gives its left handle back to the surviving left segment, the last
-/// blend gives its right handle back, and interior blends disappear with the
-/// range. A range that is exactly one transition keeps the `dd` semantics
-/// (gap spans are preserved when there is no clip handle to restore).
+/// With `ripple` (Extract) a transition inside the range is removed with its
+/// neighbours: the first blend gives its left handle back to the surviving
+/// left segment, the last blend gives its right handle back, and interior
+/// blends disappear with the range. A range that is exactly one transition
+/// keeps the `dd` semantics (gap spans are preserved when there is no clip
+/// handle to restore).
+///
+/// Without `ripple` the range is lifted: the same timeline span becomes one
+/// gap, so followers stay put and boundary gaps merge. A blend inside the
+/// range is dropped with its borrowed handle — the range's whole span is
+/// replaced, never rewritten into an outside neighbour — which is coherent
+/// for every whole-segment range and needs no refusal.
 pub fn delete_range_on(
     project: &Project,
     track: usize,
     start: usize,
     end: usize,
+    ripple: bool,
 ) -> Result<Batch, EditError> {
     let tr = track_at(project, track)?;
-    if start > end || end >= tr.segments.len() {
-        return Err(EditError::SegmentNotFound(start.min(end)));
+    // Name the index that is actually out of range: the probe showed
+    // `--from-seg 0 --to-seg 9` blaming index 0, which exists.
+    if let Some(index) = [end, start]
+        .into_iter()
+        .find(|index| *index >= tr.segments.len())
+    {
+        return Err(EditError::SegmentNotFound(index));
+    }
+    if start > end {
+        return Err(EditError::SegmentNotFound(start));
     }
     // A segment beside a transition is one of its sides: selecting it also
     // selects the blend, so the other side gets its borrowed length back.
@@ -593,6 +655,9 @@ pub fn delete_range_on(
     }
     if end + 1 < tr.segments.len() && matches!(tr.segments[end + 1], Segment::Transition(_)) {
         end += 1;
+    }
+    if !ripple {
+        return lift_range(project, track, start, end);
     }
     if start == end
         && let Segment::Transition(t) = tr.segments[start].clone()
@@ -639,6 +704,55 @@ pub fn delete_range_on(
         desc += " (merged the new seam)";
     }
     Ok(Batch { ops, desc })
+}
+
+/// Lift `[start, end]`: the range's exact timeline span becomes one gap, so
+/// followers (and every other track) stay put. A boundary gap absorbs it and
+/// two surviving gaps fold, keeping the "never two adjacent gaps" shape.
+/// Transitions in the range are dropped with the span they owned; their
+/// outside neighbours keep the handles they already had, which is coherent
+/// because no outside segment is rewritten.
+fn lift_range(
+    project: &Project,
+    track: usize,
+    start: usize,
+    end: usize,
+) -> Result<Batch, EditError> {
+    let before = track_at(project, track)?.segments.clone();
+    let mut duration = Seconds::from_integer(0);
+    for segment in &before[start..=end] {
+        duration = checked_add(&duration, &segment.duration())
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    }
+    let mut after = before[..start].to_vec();
+    let mut suffix = before[end + 1..].to_vec();
+    if let Some(Segment::Gap(gap)) = after.last_mut() {
+        gap.duration = checked_add(&gap.duration, &duration)
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    } else {
+        after.push(Segment::Gap(Gap { duration }));
+    }
+    if let (Some(Segment::Gap(left)), Some(Segment::Gap(right))) =
+        (after.last_mut(), suffix.first())
+    {
+        left.duration = checked_add(&left.duration, &right.duration)
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        suffix.remove(0);
+    }
+    after.extend(suffix);
+    if after == before {
+        // Lifting an isolated gap is already the no-op it asks for.
+        return Ok(Batch {
+            ops: Vec::new(),
+            desc: format!("lifted {} segment(s)", end - start + 1),
+        });
+    }
+    Ok(super::replace_track_batch(
+        track,
+        &before,
+        after,
+        format!("lifted {} segment(s)", end - start + 1),
+    ))
 }
 
 /// A range that contains a transition can change both boundary neighbours;

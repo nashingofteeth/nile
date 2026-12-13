@@ -64,7 +64,13 @@ diff = {
 
 `warnings` is omitted from the JSON when empty and otherwise carries the
 clamp notes the real apply would produce (for example, an out-point pulled
-back to the media end). `action.apply` keeps the plain outcome.
+back to the media end). `action.apply` keeps the plain outcome. A batch that
+the clamp reduces to the pre-edit project reports `changed: false` and records
+no revision, history entry or manual edit; its warnings still describe what
+was dropped. An explicit `Paste.segment` (and a persisted range) is validated
+before any model call — positive speed, representable duration, positive
+gap/transition lengths, pooled assets of the track's kind — so a hostile
+payload is `-32602` and leaves the session writable.
 
 `base_revision` is compare-and-swap: a stale value returns `-32001` with
 `{expected, actual}`. Protocol v4 changed `action` to the `actions` list; v5

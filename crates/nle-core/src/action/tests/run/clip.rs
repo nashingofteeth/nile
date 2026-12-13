@@ -77,6 +77,68 @@ fn yank_fills_the_register_and_paste_consumes_it() {
     assert_eq!(p.timeline.video_track().unwrap().segments.len(), 6);
 }
 #[test]
+fn a_zero_speed_pasted_clip_is_refused_before_any_model_call() {
+    let mut p = fixture();
+    let before = p.clone();
+    let bad = Segment::Clip(Clip {
+        id: 9,
+        asset: p.media[0].id,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(4),
+        speed: Seconds::from_integer(0),
+        effects: Vec::new(),
+    });
+    let mut h = History::default();
+    let mut reg = None;
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: Some(bad),
+        },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, EditError::BadSpeed(ref what) if what == "0"),
+        "{err:?}"
+    );
+    assert_eq!(p, before, "the refused paste changed nothing");
+    assert!(!h.can_undo(), "the refused paste recorded no history");
+}
+
+#[test]
+fn a_zero_duration_pasted_gap_is_refused() {
+    let mut p = fixture();
+    let before = p.clone();
+    let bad = Segment::Gap(Gap {
+        duration: Seconds::from_integer(0),
+    });
+    let mut h = History::default();
+    let mut reg = None;
+    assert!(matches!(
+        run_action(
+            &mut p,
+            &mut h,
+            &mut reg,
+            &Action::Paste {
+                track: 0,
+                at: 1.0,
+                ripple: true,
+                segment: Some(bad),
+            },
+            1.0,
+        ),
+        Err(EditError::InvalidSegment(_))
+    ));
+    assert_eq!(p, before);
+}
+
+#[test]
 fn a_clip_addressed_action_finds_its_own_track() {
     let mut p = fixture();
     let a = p.media[0].id;
@@ -365,6 +427,44 @@ fn a_refused_range_paste_restores_the_rate_it_adopted() {
 // A range yank is a read: the action itself reports no change and writes no
 // history, so a front-end can skip the playhead anchor policy.
 #[test]
+fn a_bad_range_names_the_offending_index() {
+    let mut p = fixture();
+    let len = p.timeline.video_track().unwrap().segments.len();
+    let bad_end = len + 6;
+    for action in [
+        Action::YankRange {
+            track: 0,
+            start: 0,
+            end: bad_end,
+        },
+        Action::DeleteRange {
+            track: 0,
+            start: 2,
+            end: bad_end,
+            ripple: true,
+        },
+    ] {
+        let err = run(&mut p, &mut None, &action).expect_err("the end is past the track");
+        assert!(
+            matches!(err, EditError::SegmentNotFound(index) if index == bad_end),
+            "{action:?}: {err}"
+        );
+    }
+    // A valid end with an invalid start blames the start.
+    let err = run(
+        &mut p,
+        &mut None,
+        &Action::YankRange {
+            track: 0,
+            start: bad_end,
+            end: bad_end,
+        },
+    )
+    .expect_err("the start is past the track");
+    assert!(matches!(err, EditError::SegmentNotFound(index) if index == bad_end));
+}
+
+#[test]
 fn a_range_yank_reports_no_change_and_no_history() {
     let mut p = fixture();
     let mut h = History::default();
@@ -399,6 +499,7 @@ fn range_delete_and_paste_are_catalog_actions() {
             track: 0,
             start: 0,
             end: 1,
+            ripple: true,
         },
     )
     .unwrap();
@@ -441,4 +542,145 @@ fn range_delete_and_paste_are_catalog_actions() {
         .unwrap_err(),
         EditError::RangeRegister
     ));
+}
+
+/// A lift does not change the base track's length, so the other tracks stay
+/// exactly where they were; Extract still removes the same span from them.
+#[test]
+fn a_lift_leaves_other_tracks_in_place() {
+    let with_overlay = || {
+        let mut p = fixture(); // base: [gap 1][clip #1 1..4][gap 2][clip #2 6..8]
+        let a = p.media[0].id;
+        let ai = p.timeline.add_track(TrackKind::Audio);
+        p.timeline.tracks[ai].segments = vec![Segment::Clip(Clip {
+            id: 10,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(8),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })];
+        (p, ai)
+    };
+
+    let (mut p, ai) = with_overlay();
+    let overlay = p.timeline.tracks[ai].segments.clone();
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 1,
+            end: 1,
+            ripple: false,
+        },
+        1.0,
+    )
+    .unwrap();
+    assert!(out.changed);
+    assert_eq!(
+        p.timeline.tracks[ai].segments, overlay,
+        "Lift keeps the other track's timing"
+    );
+    assert_eq!(
+        p.timeline.video_track().unwrap().segments.len(),
+        2,
+        "clip #1 and its neighbouring gaps became one gap"
+    );
+
+    let (mut p, ai) = with_overlay();
+    let mut h = History::default();
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 1,
+            end: 1,
+            ripple: true,
+        },
+        1.0,
+    )
+    .unwrap();
+    assert_ne!(
+        p.timeline.tracks[ai].segments, overlay,
+        "Extract still removes the span from the other track"
+    );
+}
+
+/// Lifting an isolated gap rebuilds the same track, so it is the model's
+/// no-op: no history entry and no landing frame. The range start used to be
+/// reported unconditionally, which jumped the playhead on a `D` that did
+/// nothing.
+#[test]
+fn a_lift_of_an_isolated_gap_reports_no_playhead() {
+    let mut p = fixture(); // [gap 1][clip #1 1..4][gap 2][clip #2 6..8]
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 0,
+            end: 0,
+            ripple: false,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(!out.changed, "the gap already is what it asks for");
+    assert_eq!(out.playhead, None, "a no-op must not move the playhead");
+    assert_eq!(h.depth(), 0, "a no-op writes no history");
+}
+
+/// A Lift shortens nothing, so the current offset stays inside the gap that
+/// replaced the clip: the outcome carries no landing frame and the caller
+/// keeps its position. Extract, by contrast, lands on the range start (the
+/// previous test's `range_delete_and_paste_are_catalog_actions`).
+#[test]
+fn a_lift_keeps_the_playhead_offset() {
+    let mut p = fixture(); // clip #1 spans [1, 4)
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 1,
+            end: 1,
+            ripple: false,
+        },
+        2.0,
+    )
+    .unwrap();
+    assert!(out.changed, "the clip really became a gap");
+    assert_eq!(
+        out.playhead, None,
+        "a Lift leaves the playhead to its caller"
+    );
+    let tr = p.timeline.video_track().unwrap();
+    assert_eq!(
+        p.timeline.end(),
+        Seconds::from_integer(8),
+        "length unchanged"
+    );
+    let idx = tr
+        .index_at(Seconds::from_integer(2))
+        .expect("the offset is still inside the timeline");
+    let Segment::Gap(gap) = &tr.segments[idx] else {
+        panic!("the same offset now sits in the replacement gap");
+    };
+    assert!(
+        tr.start_of(idx) <= Seconds::from_integer(2)
+            && Seconds::from_integer(2) < tr.start_of(idx) + gap.duration,
+        "the merged gap covers the untouched offset"
+    );
 }

@@ -19,16 +19,19 @@ use super::change::{
 
 impl History {
     /// Apply `batch` (records `playhead` — the timeline frame the edit was
-    /// made from — so undo/redo can return there).
+    /// made from — so undo/redo can return there). Returns `false` when the
+    /// post-clamp result is identical to the pre-edit project: a dropped
+    /// paste must not record a phantom transaction, bump the revision or
+    /// manual-edit count, or clear the redo stack.
     pub fn apply(
         &mut self,
         project: &mut Project,
         batch: Batch,
         playhead: i64,
-    ) -> Result<(), EditError> {
+    ) -> Result<bool, EditError> {
         if batch.ops.is_empty() {
             project.validate()?;
-            return Ok(());
+            return Ok(false);
         }
         // A sync ripple edits several tracks at once. Snapshot the whole track
         // list (the same shape as track add/mute/rm), so one undo restores
@@ -37,37 +40,7 @@ impl History {
         let before_annotations = scoped_annotations(project, sequence);
         let touched = batch_tracks(&batch);
         if touched.len() > 1 {
-            let before = project.timeline.tracks.clone();
-            if let Err(e) = apply_batch(project, &batch.ops) {
-                project.timeline.tracks = before;
-                return Err(e);
-            }
-            let notes = clamp_project(project);
-            let (annotations_after, dropped) =
-                reanchor_timeline(&before_annotations, &before, &project.timeline.tracks);
-            project.replace_annotations(sequence, annotations_after.clone());
-            if let Err(e) = project.validate() {
-                project.timeline.tracks = before;
-                project.replace_annotations(sequence, before_annotations);
-                return Err(e.into());
-            }
-            self.warnings.extend(notes);
-            self.warnings.extend(dropped);
-            self.push_change(
-                project,
-                Change::Tracks(TracksChange {
-                    sequence,
-                    before,
-                    after: project.timeline.tracks.clone(),
-                    annotations_before: before_annotations,
-                    annotations_after,
-                    desc: batch.desc,
-                    playhead,
-                    provenance: self.provenance(),
-                }),
-            );
-            project.bump_revision();
-            return Ok(());
+            return self.apply_multi_track(project, batch, playhead, sequence, before_annotations);
         }
         let track = batch_track(&batch, project)?;
         // The whole track list is needed to (a) reanchor timeline annotations
@@ -120,6 +93,21 @@ impl History {
         }
         self.warnings.extend(notes);
         self.warnings.extend(dropped);
+        // A clamp that drops the batch's only clip leaves the track exactly as
+        // it was: report no change and record nothing (the drop warning still
+        // reaches the caller through `warnings`).
+        let changed = match &before_tracks {
+            Some(tracks) => {
+                project.timeline.tracks != *tracks || annotations_after != before_annotations
+            }
+            None => {
+                project.timeline.tracks[track].segments != saved
+                    || annotations_after != before_annotations
+            }
+        };
+        if !changed {
+            return Ok(false);
+        }
         if repaired_neighbour {
             self.push_change(
                 project,
@@ -153,7 +141,56 @@ impl History {
             );
         }
         project.bump_revision();
-        Ok(())
+        Ok(true)
+    }
+
+    /// The multi-track branch of [`History::apply`]: a sync ripple edits
+    /// several tracks at once, so snapshot the whole track list (the same
+    /// shape as track add/mute/rm) and record one [`Change::Tracks`] that
+    /// restores every shifted track together.
+    fn apply_multi_track(
+        &mut self,
+        project: &mut Project,
+        batch: Batch,
+        playhead: i64,
+        sequence: u32,
+        before_annotations: Vec<Annotation>,
+    ) -> Result<bool, EditError> {
+        let before = project.timeline.tracks.clone();
+        if let Err(e) = apply_batch(project, &batch.ops) {
+            project.timeline.tracks = before;
+            return Err(e);
+        }
+        let notes = clamp_project(project);
+        let (annotations_after, dropped) =
+            reanchor_timeline(&before_annotations, &before, &project.timeline.tracks);
+        project.replace_annotations(sequence, annotations_after.clone());
+        if let Err(e) = project.validate() {
+            project.timeline.tracks = before;
+            project.replace_annotations(sequence, before_annotations);
+            return Err(e.into());
+        }
+        self.warnings.extend(notes);
+        self.warnings.extend(dropped);
+        let changed = project.timeline.tracks != before || annotations_after != before_annotations;
+        if !changed {
+            return Ok(false);
+        }
+        self.push_change(
+            project,
+            Change::Tracks(TracksChange {
+                sequence,
+                before,
+                after: project.timeline.tracks.clone(),
+                annotations_before: before_annotations,
+                annotations_after,
+                desc: batch.desc,
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
+        project.bump_revision();
+        Ok(true)
     }
 }
 

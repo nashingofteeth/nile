@@ -4,19 +4,22 @@ use crate::project::Project;
 use crate::time::Seconds;
 use crate::timeline::{Clip, Segment, Transition, TransitionSource};
 
-use super::super::clip::{delete_segment_on, trim_consume_target_on};
-use super::super::transitions::{ensure_blend_fits, move_blend_edge};
-use super::super::util::{at_least_a_frame, snap, source_span, stamp, track_at};
+use super::super::clip::delete_segment_on;
+use super::super::transitions::{ensure_blend_fits, move_blend_edge, transition_only_span};
+use super::super::util::{at_least_a_frame, secs_f64, snap, source_span, stamp, track_at};
 use super::super::{Batch, EditError, EditOp};
-use super::edge::{trim_in_on, trim_out_on};
-use super::gap::{is_gap_at_on, ripple_gap_in_on, ripple_gap_out_on};
-use super::ripple::{trim_in_ripple_on, trim_out_ripple_on};
+use super::edge::{nothing_at, trim_in_at_on, trim_out_at_on};
+use super::gap::{ripple_gap_in_on, ripple_gap_out_on};
+use super::ripple::{trim_in_ripple_at_on, trim_out_ripple_at_on};
+use super::target::{TrimRoute, route_at};
 
 /// The trim keys' routing (`i`/`I`/`o`/`O`): on a gap every case ripples
 /// (the gap just shortens and the followers slide left); on a clip,
-/// `i`/`o` leave the trimmed material as a gap and `I`/`O` ripple. At a
-/// segment's edge the trim would consume it whole, so delete it instead —
-/// `o`/`O` at a segment's start, `i`/`I` at its end.
+/// `i`/`o` leave the trimmed material as a gap and `I`/`O` ripple.
+///
+/// The target is resolved from the raw position first (`target::route_at`),
+/// then the edge inside it is snapped; a clip's opposite edge clamps to one
+/// frame instead of deleting the clip.
 pub fn trim_at_on(
     project: &Project,
     track: usize,
@@ -24,31 +27,48 @@ pub fn trim_at_on(
     out: bool,
     ripple: bool,
 ) -> Result<Batch, EditError> {
-    if let Some(si) = trim_consume_target_on(project, track, playhead, out) {
-        return delete_segment_on(project, track, si, ripple);
+    match route_at(project, track, playhead, out)? {
+        TrimRoute::Nothing => Err(nothing_at(project, playhead)),
+        TrimRoute::Consume(index) => delete_segment_on(project, track, index, ripple),
+        TrimRoute::Edge { index, edge } => dispatch_edge(project, track, index, edge, out, ripple),
     }
-    // Inside a blend the trim addresses the neighbour the transition is part
-    // of (`o`/`O` the preceding clip, `i`/`I` the following one), not the
-    // blend itself.
-    if let Some(batch) = trim_blend_on(project, track, playhead, out)? {
-        return Ok(batch);
-    }
-    if is_gap_at_on(project, track, playhead) {
-        if out {
-            ripple_gap_out_on(project, track, playhead)
-        } else {
-            ripple_gap_in_on(project, track, playhead)
+}
+
+/// Apply a resolved edge to whichever segment it landed on.
+pub(super) fn dispatch_edge(
+    project: &Project,
+    track: usize,
+    index: usize,
+    edge: Seconds,
+    out: bool,
+    ripple: bool,
+) -> Result<Batch, EditError> {
+    let segment = track_at(project, track)?.segments[index].clone();
+    let t = secs_f64(&edge);
+    match segment {
+        Segment::Clip(_) => {
+            if out {
+                if ripple {
+                    trim_out_ripple_at_on(project, track, index, edge)
+                } else {
+                    trim_out_at_on(project, track, index, edge)
+                }
+            } else if ripple {
+                trim_in_ripple_at_on(project, track, index, edge)
+            } else {
+                trim_in_at_on(project, track, index, edge)
+            }
         }
-    } else if out {
-        if ripple {
-            trim_out_ripple_on(project, track, playhead)
-        } else {
-            trim_out_on(project, track, playhead)
+        // A gap trim is inherently a ripple.
+        Segment::Gap(_) => {
+            if out {
+                ripple_gap_out_on(project, track, t)
+            } else {
+                ripple_gap_in_on(project, track, t)
+            }
         }
-    } else if ripple {
-        trim_in_ripple_on(project, track, playhead)
-    } else {
-        trim_in_on(project, track, playhead)
+        Segment::Transition(_) => trim_blend_on(project, track, t, out)?
+            .ok_or_else(|| EditError::NothingToTrim(stamp(project, &edge))),
     }
 }
 
@@ -80,7 +100,7 @@ pub(super) fn trim_blend_on(
     // effective edge is the blend's *other* end, so `o` at the end and `i` at
     // the start are no-ops (they used to collapse the neighbour into a gap).
     // The other two keys (`i` at the end, `o` at the start) are resolve
-    // targets: `trim_consume_target_on` runs first and deletes the blend.
+    // targets: `target::route_at` consumes the blend.
     if (out && t == end) || (!out && t == start) {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }
@@ -88,88 +108,52 @@ pub(super) fn trim_blend_on(
     if t <= start || t >= end {
         return Ok(None);
     }
-    let (Some(Segment::Clip(prev)), Some(Segment::Clip(next))) = (
-        si.checked_sub(1).and_then(|i| tr.segments.get(i)),
-        tr.segments.get(si + 1),
-    ) else {
-        return Err(EditError::NoClipSide);
+    // A clip consumed whole by a fade has no clip segment beside the blend to
+    // move the edge against. Refuse clearly instead of blaming its black side.
+    if transition_only_span(tr, si) {
+        return Err(EditError::TransitionOnlySpan);
+    }
+    // Only a side that is a clip needs its neighbour; a fade's black side has
+    // no clip to move. `prev`/`next` are the visible neighbours, which may be
+    // absent at the timeline edge or be a gap beside a black side.
+    let prev = match si.checked_sub(1).and_then(|i| tr.segments.get(i)) {
+        Some(Segment::Clip(c)) => Some(c.clone()),
+        _ => None,
     };
-    let (prev, next) = (prev.clone(), next.clone());
-    let (
-        TransitionSource::Clip {
-            src_in: a_in,
-            src_out: a_out,
-            ..
-        },
-        TransitionSource::Clip {
-            src_in: b_in,
-            src_out: b_out,
-            ..
-        },
-    ) = (&trans.a, &trans.b)
-    else {
-        return Err(EditError::NoClipSide);
+    let next = match tr.segments.get(si + 1) {
+        Some(Segment::Clip(c)) => Some(c.clone()),
+        _ => None,
     };
-    let a_asset = trans.a.asset().ok_or(EditError::NoClipSide)?;
-    let b_asset = trans.b.asset().ok_or(EditError::NoClipSide)?;
-    let dur = if out { t - start } else { end - t };
+    let left_dist = t - start;
+    let right_dist = end - t;
+    let dur = if out { left_dist } else { right_dist };
     at_least_a_frame(project, &dur)?;
 
-    let (a, b, clip_op) = if out {
+    let (a, b, clip_ops) = if out {
         // The right edge moves left: `a` keeps its start and gives up its far
         // end; the following clip's visible in follows the edge and `b` with
         // it, so the blend keeps `dur` of each side.
-        let next_in = next.asset_in - source_span(&next, end - t);
-        (
-            TransitionSource::Clip {
-                asset: a_asset,
-                src_in: *a_in,
-                src_out: *a_in + source_span(&prev, dur),
-                effects: prev.effects.clone(),
-            },
-            TransitionSource::Clip {
-                asset: b_asset,
-                src_in: *b_in,
-                src_out: next_in,
-                effects: next.effects.clone(),
-            },
-            EditOp::Replace {
-                track: ti,
-                index: si + 1,
-                before: Segment::Clip(next.clone()),
-                after: Segment::Clip(Clip {
-                    asset_in: next_in,
-                    ..next.clone()
-                }),
-            },
-        )
+        trim_blend_out_sides(
+            ti,
+            si,
+            &trans,
+            prev.as_ref(),
+            next.as_ref(),
+            left_dist,
+            right_dist,
+        )?
     } else {
         // The left edge moves right: `b` keeps its end; the preceding clip's
         // visible out follows the edge and `a` with it.
-        let prev_out = prev.asset_out + source_span(&prev, t - start);
-        (
-            TransitionSource::Clip {
-                asset: a_asset,
-                src_in: prev_out,
-                src_out: *a_out,
-                effects: prev.effects.clone(),
-            },
-            TransitionSource::Clip {
-                asset: b_asset,
-                src_in: *b_out - source_span(&next, dur),
-                src_out: *b_out,
-                effects: next.effects.clone(),
-            },
-            EditOp::Replace {
-                track: ti,
-                index: si - 1,
-                before: Segment::Clip(prev.clone()),
-                after: Segment::Clip(Clip {
-                    asset_out: prev_out,
-                    ..prev.clone()
-                }),
-            },
-        )
+        trim_blend_in_sides(
+            ti,
+            si,
+            &trans,
+            prev.as_ref(),
+            next.as_ref(),
+            left_dist,
+            right_dist,
+        )?
     };
     let blend = EditOp::Replace {
         track: ti,
@@ -178,11 +162,12 @@ pub(super) fn trim_blend_on(
         after: Segment::Transition(Transition { dur, a, b, ..trans }),
     };
     // Ascending index order, so a Replace pair can't trip an index check.
-    let ops = if out {
-        vec![blend, clip_op]
+    let mut ops = clip_ops;
+    if out {
+        ops.insert(0, blend);
     } else {
-        vec![clip_op, blend]
-    };
+        ops.push(blend);
+    }
     Ok(Some(Batch {
         ops,
         desc: format!(
@@ -191,6 +176,126 @@ pub(super) fn trim_blend_on(
             stamp(project, &t)
         ),
     }))
+}
+
+/// The `o`/`O` sides: the right edge moves left, so `a` gives up its far end
+/// and the following clip's visible in (and `b`) follow that edge. Returns
+/// both sources and the neighbour Replace, whose index is `si + 1`.
+fn trim_blend_out_sides(
+    ti: usize,
+    si: usize,
+    trans: &Transition,
+    prev: Option<&Clip>,
+    next: Option<&Clip>,
+    left_dist: Seconds,
+    right_dist: Seconds,
+) -> Result<(TransitionSource, TransitionSource, Vec<EditOp>), EditError> {
+    let mut clip_ops = Vec::new();
+    let a = match &trans.a {
+        TransitionSource::Black => TransitionSource::Black,
+        TransitionSource::Clip {
+            asset,
+            src_in,
+            effects,
+            ..
+        } => {
+            let prev = prev.ok_or(EditError::NoClipSide)?;
+            TransitionSource::Clip {
+                asset: *asset,
+                src_in: *src_in,
+                src_out: *src_in + source_span(prev, left_dist),
+                effects: effects.clone(),
+            }
+        }
+    };
+    let b = match &trans.b {
+        TransitionSource::Black => TransitionSource::Black,
+        TransitionSource::Clip {
+            asset,
+            src_in,
+            effects,
+            ..
+        } => {
+            let next = next.ok_or(EditError::NoClipSide)?;
+            let next_in = next.asset_in - source_span(next, right_dist);
+            clip_ops.push(EditOp::Replace {
+                track: ti,
+                index: si + 1,
+                before: Segment::Clip(next.clone()),
+                after: Segment::Clip(Clip {
+                    asset_in: next_in,
+                    ..next.clone()
+                }),
+            });
+            TransitionSource::Clip {
+                asset: *asset,
+                src_in: *src_in,
+                src_out: next_in,
+                effects: effects.clone(),
+            }
+        }
+    };
+    Ok((a, b, clip_ops))
+}
+
+/// The `i`/`I` sides: the left edge moves right, so `b` keeps its end and the
+/// preceding clip's visible out (and `a`) follow that edge. Returns both
+/// sources and the neighbour Replace, whose index is `si - 1`.
+fn trim_blend_in_sides(
+    ti: usize,
+    si: usize,
+    trans: &Transition,
+    prev: Option<&Clip>,
+    next: Option<&Clip>,
+    left_dist: Seconds,
+    right_dist: Seconds,
+) -> Result<(TransitionSource, TransitionSource, Vec<EditOp>), EditError> {
+    let mut clip_ops = Vec::new();
+    let a = match &trans.a {
+        TransitionSource::Black => TransitionSource::Black,
+        TransitionSource::Clip {
+            asset,
+            src_out,
+            effects,
+            ..
+        } => {
+            let prev = prev.ok_or(EditError::NoClipSide)?;
+            let prev_out = prev.asset_out + source_span(prev, left_dist);
+            clip_ops.push(EditOp::Replace {
+                track: ti,
+                index: si - 1,
+                before: Segment::Clip(prev.clone()),
+                after: Segment::Clip(Clip {
+                    asset_out: prev_out,
+                    ..prev.clone()
+                }),
+            });
+            TransitionSource::Clip {
+                asset: *asset,
+                src_in: prev_out,
+                src_out: *src_out,
+                effects: effects.clone(),
+            }
+        }
+    };
+    let b = match &trans.b {
+        TransitionSource::Black => TransitionSource::Black,
+        TransitionSource::Clip {
+            asset,
+            src_out,
+            effects,
+            ..
+        } => {
+            let next = next.ok_or(EditError::NoClipSide)?;
+            TransitionSource::Clip {
+                asset: *asset,
+                src_in: *src_out - source_span(next, right_dist),
+                src_out: *src_out,
+                effects: effects.clone(),
+            }
+        }
+    };
+    Ok((a, b, clip_ops))
 }
 
 /// A trim on a clip that borders a blend on the trimmed side (`out` = the

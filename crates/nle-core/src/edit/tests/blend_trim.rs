@@ -707,12 +707,42 @@ fn speed_retimes_a_clip_between_two_transitions() {
         h.apply(&mut p, batch, 0).unwrap();
     }
     // [C1' 0..3][T{a 3..4, b 0..1}][C2'' 1..3][T{a 3..4, b 0..1}][C3' 1..4]
-    // Both sides must give up `dur × rate` of source, so 2× would need all
-    // 4 s of the middle clip and is refused.
-    assert!(matches!(
-        set_speed(&p, 2, Seconds::from_integer(2)),
-        Err(EditError::TooShort)
-    ));
+    // At 2× the 4 s contribution is 2 s; the two blends give back just
+    // enough timeline for the clip to keep its one visible frame, and the
+    // outside neighbours reclaim the source material at their own rates.
+    let at_two = set_speed(&p, 2, Seconds::from_integer(2)).unwrap();
+    let mut q = p.clone();
+    History::default().apply(&mut q, at_two.clone(), 0).unwrap();
+    let c = clip_by_id(&q, 2);
+    assert_eq!(
+        (c.speed, c.duration()),
+        (2.into(), Seconds::new(29, 15)),
+        "the clip keeps the material both blends gave back"
+    );
+    let segs = &q.timeline.video_track().unwrap().segments;
+    let (Segment::Transition(leading), Segment::Transition(trailing)) = (&segs[1], &segs[3]) else {
+        panic!("expected the two blends, got {segs:?}")
+    };
+    assert_eq!(
+        (leading.dur, trailing.dur),
+        (Seconds::new(1, 30), Seconds::new(1, 30)),
+        "both blends shrink to one frame"
+    );
+    assert_eq!(
+        q.timeline.end(),
+        p.timeline.end() - Seconds::new(1, 15),
+        "the neighbours reclaim their handles"
+    );
+    assert_eq!(side_rate(&q, 1, true), 1.into(), "C1 keeps its rate");
+    assert_eq!(side_rate(&q, 1, false), 2.into(), "C2's head is at 2×");
+    assert_eq!(side_rate(&q, 3, true), 2.into(), "C2's tail is at 2×");
+    assert_eq!(side_rate(&q, 3, false), 1.into(), "C3 keeps its rate");
+    // Undo is one entry for the clip, both blends and both neighbours.
+    let mut back = p.clone();
+    let mut h = History::default();
+    h.apply(&mut back, at_two, 0).unwrap();
+    h.undo(&mut back).unwrap();
+    assert_eq!(without_revision(&p), without_revision(&back));
 
     // 1.5× fits: 4 s of source / 1.5 = 2.667 s, minus the two 1 s sides.
     let batch = set_speed(&p, 2, Seconds::from_integer(3) / Seconds::from_integer(2)).unwrap();
@@ -799,5 +829,77 @@ fn clamp_to_media_snaps_transition_dur_and_clamps_sources() {
             assert_eq!(*src_out, Seconds::from_integer(3), "clamped to the media")
         }
         TransitionSource::Black => panic!("expected a clip side"),
+    }
+}
+
+#[test]
+fn a_trim_at_a_blends_outer_edge_never_deletes_the_neighbour_clip() {
+    // C1 [0,2) · T [2,3) · C2 [3,5). `o` at the blend's end addresses C2's
+    // start, and `i` at its start addresses C1's end: both are no-ops, not a
+    // one-frame clamp and never a delete.
+    let blend = || {
+        let mut p = clip_pair();
+        let mut h = History::default();
+        let batch = add_transition(
+            &p,
+            0,
+            3.0,
+            TransitionKind::Dissolve,
+            Seconds::from_integer(1),
+        )
+        .unwrap();
+        h.apply(&mut p, batch, 0).unwrap();
+        p
+    };
+    for (out, at) in [(true, 3.0), (false, 2.0)] {
+        let p = blend();
+        assert!(
+            matches!(
+                trim_at_on(&p, 0, at, out, false),
+                Err(EditError::NothingToTrim(_))
+            ),
+            "out={out} at {at} is a no-op"
+        );
+        assert_eq!(p.timeline.end(), Seconds::from_integer(5));
+    }
+}
+
+#[test]
+fn a_trim_at_a_blends_own_edge_still_removes_the_blend() {
+    // `o` at the blend's start and `i` at its end are the blend's own edges:
+    // the transition (not a clip) is removed.
+    let blend = || {
+        let mut p = clip_pair();
+        let mut h = History::default();
+        let batch = add_transition(
+            &p,
+            0,
+            3.0,
+            TransitionKind::Dissolve,
+            Seconds::from_integer(1),
+        )
+        .unwrap();
+        h.apply(&mut p, batch, 0).unwrap();
+        p
+    };
+    for (out, at) in [(true, 2.0), (false, 3.0)] {
+        let mut p = blend();
+        let mut h = History::default();
+        let batch = trim_at_on(&p, 0, at, out, false).expect("the blend is removed");
+        h.apply(&mut p, batch, 0).unwrap();
+        assert!(
+            !p.timeline
+                .video_track()
+                .unwrap()
+                .segments
+                .iter()
+                .any(|s| matches!(s, Segment::Transition(_))),
+            "out={out} at {at} removed the blend"
+        );
+        assert_eq!(
+            p.timeline.video_track().unwrap().segments.len(),
+            2,
+            "both clips survive"
+        );
     }
 }

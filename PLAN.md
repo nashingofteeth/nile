@@ -47,7 +47,11 @@ here instead of inventing slices, and T6 freezes the shapes that remain.
 and `T-20261210-dual-apply-undo`. The 2026-12-12 parallel batch landed
 `T-20261212-derive-preset-pin`, `T-20261210-external-media-probes`,
 `T-20261210-transcribe-ranges` and `T-20261210-vertical-reframe`; their
-Outcomes are in `tickets/done/`. The rest of the backlog from the 2026-12-09
+Outcomes are in `tickets/done/`. The timeline NLE alignment
+(`T-20261212-timeline-nle-alignment`) added unsnapped targeting, the one-frame
+trim clamp, transition/paste sync fixes, full-clip fades, blend-aware retimes
+and range Lift; the fully structural `track_shift` plan stays deferred. The
+rest of the backlog from the 2026-12-09
 project note is in `tickets/` too (`scripts/tickets.sh list`). Course
 `init`/`transcribe` are inputs and `--no-steps` is structural (the step pass is
 `steps-run`). The tickets hold the detail; this file only links them.

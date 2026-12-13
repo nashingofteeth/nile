@@ -381,6 +381,7 @@ Options:
       --to-seg <TO_SEG>      Delete a range: last segment index, inclusive
       --track <TRACK>        Track number (1-based; default 1) [default: 1]
       --ripple               Ripple: followers slide left instead of leaving a gap
+      --lift                 Lift a range: leave a same-length gap instead of rippling followers
   -h, --help                 Print help
 ########## nile detect-edits ##########
 Detect the cuts in a rendered file and rebuild an editable timeline
@@ -1427,6 +1428,8 @@ Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
       --track <TRACK>   Track number (1-based; default 1) [default: 1]
       --ripple          Ripple: followers slide left to close the trimmed span
+      --clip <N>        Trim this clip only (its id; finds its own track)
+      --seg <N>         Trim this segment only (0-based, on --track)
   -h, --help            Print help
 ########## nile trim-out ##########
 Move a segment's out-edge to a position (TUI `o` / `O`)
@@ -1438,6 +1441,8 @@ Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
       --track <TRACK>   Track number (1-based; default 1) [default: 1]
       --ripple          Ripple: followers slide left to close the trimmed span
+      --clip <N>        Trim this clip only (its id; finds its own track)
+      --seg <N>         Trim this segment only (0-based, on --track)
   -h, --help            Print help
 ########## nile undo ##########
 Undo the last edit (TUI `u`; works on TUI-made edits too)

@@ -27,7 +27,8 @@ fn a_source_note_refuses_stray_timeline_flags() {
 fn transition_lengths_accept_the_cli_number_forms() {
     assert!(parse("transition --at 1 --percent 1e3", &defaults()).is_ok());
     assert!(parse("transition --at 1 --percent 5.", &defaults()).is_ok());
-    // A negative frame count is the model's refusal, not the parser's.
-    assert!(parse("transition --at 1 --frames -1", &defaults()).is_ok());
+    // The branch (stage 1) refuses a negative length in the shared grammar,
+    // so CLI, `:cmd` and `action.apply` all give the same clear message.
+    assert!(parse("transition --at 1 --frames -1", &defaults()).is_err());
     assert!(parse("transition --at 1 --percent 0", &defaults()).is_err());
 }

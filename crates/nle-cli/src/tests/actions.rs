@@ -115,6 +115,31 @@ fn cli_flags_map_to_the_expected_action() {
             },
         }
     );
+    // A trim's `--clip`/`--seg` is a stable target beside the `--at` edge.
+    assert_eq!(
+        act(&["trim-in", "--at", "2", "--clip", "3"]),
+        Action::TrimIn {
+            track: 0,
+            at: 2.0,
+            ripple: false,
+            target: Some(nle_core::TrimTarget::Clip(3)),
+        }
+    );
+    assert_eq!(
+        act(&["trim-out", "--at", "1", "--seg", "0", "--ripple"]),
+        Action::TrimOut {
+            track: 0,
+            at: 1.0,
+            ripple: true,
+            target: Some(nle_core::TrimTarget::Segment(0)),
+        }
+    );
+    // Clap's `conflicts_with` refuses both selectors before parsing.
+    let both = ["nile", "trim-out", "--at", "1", "--clip", "3", "--seg", "0"]
+        .into_iter()
+        .map(OsString::from);
+    assert!(Cli::try_parse_from(both).is_err());
+
     // Conflicting addressing is refused, not silently picked.
     assert!(try_act(&["yank", "--at", "1", "--clip", "3"]).is_err());
     assert_eq!(
@@ -123,6 +148,25 @@ fn cli_flags_map_to_the_expected_action() {
             track: 1,
             start: 1,
             end: 2,
+            ripple: true,
+        }
+    );
+    assert_eq!(
+        act(&[
+            "delete",
+            "--from-seg",
+            "1",
+            "--to-seg",
+            "2",
+            "--track",
+            "2",
+            "--lift"
+        ]),
+        Action::DeleteRange {
+            track: 1,
+            start: 1,
+            end: 2,
+            ripple: false,
         }
     );
     assert_eq!(
@@ -155,6 +199,23 @@ fn gap_lengths_are_validated_with_a_clear_message() {
             .contains("positive length")
     );
     assert!(gap(&["gap", "--at", "1", "--frames", "3"]).is_ok());
+}
+
+/// A transition length must be positive, with our own message (a zero or
+/// negative value used to fall through to "shorter than one frame").
+#[test]
+fn transition_lengths_are_validated_with_a_clear_message() {
+    for args in [
+        &["transition", "--at", "2", "--frames", "0"][..],
+        &["transition", "--at", "2", "--frames", "-5"][..],
+        &["transition", "--at", "2", "--dur", "0"][..],
+        &["transition", "--at", "2", "--dur", "-1"][..],
+    ] {
+        let err = try_act(args).unwrap_err();
+        assert!(err.contains("must be positive"), "{args:?}: {err}");
+    }
+    assert!(try_act(&["transition", "--at", "2", "--frames", "3"]).is_ok());
+    assert!(try_act(&["transition", "--at", "2", "--dur", "0.5"]).is_ok());
 }
 
 /// A negative `--to` is real (an edge reaching back past time 0) and
@@ -226,5 +287,7 @@ fn transition_lengths_accept_cli_numbers() {
             len: TransitionLen::Percent(1000.0),
         }
     );
-    assert!(try_act(&["transition", "--at", "1", "--frames", "-1"]).is_ok());
+    // The branch's stage-1 rule refuses a negative length in the shared
+    // grammar, so the CLI matches `:cmd` and the wire refusal.
+    assert!(try_act(&["transition", "--at", "1", "--frames", "-1"]).is_err());
 }

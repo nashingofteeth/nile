@@ -131,6 +131,12 @@ pub(crate) enum Cmd {
         /// Ripple: followers slide left to close the trimmed span
         #[arg(long)]
         ripple: bool,
+        /// Trim this clip only (its id; finds its own track)
+        #[arg(long, value_name = "N", conflicts_with = "seg")]
+        clip: Option<u32>,
+        /// Trim this segment only (0-based, on --track)
+        #[arg(long, value_name = "N")]
+        seg: Option<usize>,
     },
     /// Move a segment's out-edge to a position (TUI `o` / `O`)
     TrimOut {
@@ -143,6 +149,12 @@ pub(crate) enum Cmd {
         /// Ripple: followers slide left to close the trimmed span
         #[arg(long)]
         ripple: bool,
+        /// Trim this clip only (its id; finds its own track)
+        #[arg(long, value_name = "N", conflicts_with = "seg")]
+        clip: Option<u32>,
+        /// Trim this segment only (0-based, on --track)
+        #[arg(long, value_name = "N")]
+        seg: Option<usize>,
     },
     /// Split the segment under a position (TUI `s`)
     Split {
@@ -195,6 +207,9 @@ pub(crate) enum Cmd {
         /// Ripple: followers slide left instead of leaving a gap
         #[arg(long)]
         ripple: bool,
+        /// Lift a range: leave a same-length gap instead of rippling followers
+        #[arg(long)]
+        lift: bool,
     },
     /// Yank a segment or a whole-segment range into the shared register (TUI `yy`/`y`)
     Yank {
