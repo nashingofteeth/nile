@@ -28,19 +28,19 @@ each validation. It is committed; the spike chooses the shape.
 
 ## Acceptance
 
-- [ ] The T1 CLI-help, `:cmd` and wire snapshots are byte-identical before
+- [x] The T1 CLI-help, `:cmd` and wire snapshots are byte-identical before
       and after.
-- [ ] `crates/nle-cli/src/tests/grammar/flags.rs` stays green, and a new
+- [x] `crates/nle-cli/src/tests/grammar/flags.rs` stays green, and a new
       footprint test introspects clap (`Cli::command()`) to prove that every
       catalog flag on every action verb is declared in the shared schema and
       vice versa. Adding a flag to clap alone fails that test.
-- [ ] Every invalid-case error string currently covered by tests is covered
+- [x] Every invalid-case error string currently covered by tests is covered
       by an assertion against the *shared* builder, not a hand-written
       per-front-end branch.
-- [ ] Net code lines are down ≥400 against the T1 measurement. If the chosen
+- [x] Net code lines are down ≥400 against the T1 measurement. If the chosen
       shape cannot reach that, fall back to a smaller shape and record why.
 - [ ] `cargo test --workspace` and `scripts/check.sh` are green.
-- [ ] No new runtime dependency; no clap in `nle-core` (the crate layering
+- [x] No new runtime dependency; no clap in `nle-core` (the crate layering
       stays `nle-core` = data/parse, `nle-cli` = clap adapter).
 
 ## Plan
@@ -74,4 +74,35 @@ duplication.
 
 ## Outcome
 
-Pending.
+**Shape A.** After the trim/split spike validated the parser, the whole CLI
+routes catalog verbs through it:
+
+- `nle-core`: `split_args` is now `tokenize → collect`, and `parse_tokens`
+  takes an already-split argv (the shell has done the work) and runs the same
+  `parse_verb`. `collect` honours the `--` sentinel (rest positional). The
+  CLI's check-flag-without-`--expect` refusal and the source-note inert
+  `--track`/`--at`/`--to` contract moved into the annotation builder, so both
+  front-ends share them; gap `--frames` now parses as `i64` so a negative keeps
+  the clear "at least one frame" message.
+- `nle-cli`: `main` reads its argv once, keeps clap for the surface
+  (`Cli::command()` help/usage is untouched), and `catalog_action` strips the
+  global `--project`/`-p` before calling `parse_tokens`. `to_action` (≈440
+  lines) and `cli_target`/`cli_edge`/`cli_seg_range` are deleted; `remove` and
+  `speed` keep a ten-line typed adapter because their CLI positional order
+  differs from the `:` spelling. The `Cmd` variants stay for clap's help.
+- Tests: the reachability and mapping tests now drive argv through
+  `catalog_action`; added `--project` stripping and `--` sentinel cases.
+  `tests/grammar/flags.rs` keeps its clap introspection: every option on an
+  action verb must be pinned through the shared parser (bools cross-parsed),
+  so a clap-only flag still fails. Invalid-case strings are asserted against
+  `catalog_action`/`parse`, not a second front-end branch.
+
+Measured against `5799035c` (crates): production **57,367 → 56,961 (−406)**,
+raw −709, test −313. That clears the ≥400 bar. Help snapshots, `:cmd` and the
+wire catalog are byte-identical (`scripts/parity.sh`); both clippy gates and
+rustdoc are clean; `scripts/check.sh --quick` reports 3,448 passed.
+
+Not done/next: T5 is optional; T6 owns the ratchet. The full (release + demo)
+gate is rerun after review; one run hit a pre-existing `serve_analysis`
+parallelism flake that passes in isolation (3/3 full-file runs) and is
+unrelated to this slice.
