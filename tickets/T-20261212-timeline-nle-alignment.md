@@ -104,7 +104,7 @@ Stage 3 landed on `fix/timeline-nle-alignment` (`f3b135e4..b9dc5a93`):
 |---|---|
 | `f3b135e4` | A full-clip fade against black becomes a transition-only span: the clip segment is replaced by the transition, which owns its whole source span and effects copy. Clip↔clip full overlap and a clip already fading at its far edge still refuse; clip-id addressing for the consumed span is gone. No history bump: the persisted shape is still clip/gap/transition segments. |
 | `650654f1` | A retime beside one or more blends shrinks every adjacent blend to one frame when keeping its placed span would starve the clip; both sides scale to the new `dur` at their own rates, outside neighbours reclaim the freed source, and one undo covers it all. A typed `SpeedBlend` naming the blend is returned only when one frame each cannot fit. |
-| `31fbc71b` | `DeleteRange` gains an additive `ripple` field defaulting to true (old requests stay Extract); `--lift` (visual `D`, `:delete --lift`) leaves an equal gap, folds boundary gaps, keeps other tracks put, and drops a range blend without rewriting an outside neighbour. |
+| `31fbc71b` | `DeleteRange` gains an additive `ripple` field defaulting to true (old requests stay Extract); `--lift` (visual `D`, `:delete --from-seg N --to-seg M --lift`) leaves an equal gap, folds boundary gaps, keeps other tracks put, and drops a range blend without rewriting an outside neighbour. |
 
 Stage-3 follow-ups:
 
@@ -118,8 +118,9 @@ Closeout docs: `docs/pitfalls/transitions.md` (full fades, blend retimes, Lift)
 and `docs/pitfalls/playhead.md` (a range Lift leaves the offset in the new
 gap). The `--seg positional` rule from stage 1 is unchanged.
 
-Remaining deferrals: the `range delete is extract-only` wording is retired
-here; planner cleanup still waits on the growth hint where a suffix match
-cannot name the insertion point (a split inside a clip), with a fully
+Remaining deferrals: the `range delete is extract-only` wording was retired
+in the stage-3 follow-up AGENTS edit (the range-ops bullet now names Extract
+and `--lift`); planner cleanup still waits on the growth hint where a suffix
+match cannot name the insertion point (a split inside a clip), with a fully
 structural `track_shift` plan shared by every base edit as the cleaner end
 state.

@@ -34,9 +34,9 @@ entry, and edits still take an explicit `--at`.
   position; an extend commit records the **entry edge** so undo returns where
   you entered the mode.
 - Deletes: plain (`dd`) keeps the same offset in the resulting gap; ripple
-  (`D`) and gap deletes land on the seam between the neighbours. A range delete
-  (Extract or Lift) lands on the range start; Lift leaves the offset in the
-  new gap, so the playhead does not follow a ripple that did not happen.
+  (`D`) and gap deletes land on the seam between the neighbours. A range
+  Extract lands on the range start; a range Lift leaves the offset in the new
+  gap (no ripple happened), and a no-op lift reports no playhead.
 - **A no-op edit must not move the playhead.** `run_action` reanchors only
   when the outcome `changed`, and no-op actions (`Yank`, `YankRange`, an
   unchanged transition retime) report `false`. Reanchoring a read slid the

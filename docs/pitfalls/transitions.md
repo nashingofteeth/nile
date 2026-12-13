@@ -110,7 +110,10 @@ the export's `xfade` chain.
   undo restores both). A clip↔clip seam still refuses a full overlap, as does
   a clip already fading at its far edge (two adjacent transition-only spans
   would have no clip between them); `at_least_a_frame` is skipped only for the
-  black-sided case.
+  black-sided case. A trim or retime through the span refuses with
+  `TransitionOnlySpan` (no clip is left to give a handle back to); `dd`
+  restores that side as a clip with a fresh id, same source, effects and rate,
+  so deleting a full fade cannot discard the only copy of the material.
 - **A retime may shrink an adjacent blend to one frame.** If keeping the
   blend's `dur` would leave the retimed clip under a frame, `set_speed_on`
   shrinks every blend it touches to one frame, scales both sides to the new
