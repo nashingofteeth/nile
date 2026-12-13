@@ -192,7 +192,7 @@ fn sync_ops(
         // edge belongs at the blend start, and a gap that absorbs it grows at
         // its old end. The raw `--at`/armed-edge hint is only for a change
         // whose first op is inside a clip (the split-inside-a-clip fallback).
-        let start = structural_growth_point(old, &batch)
+        let start = structural_growth_point(old, batch)
             .or_else(|| growth_at.map(|g| grid_time(project.fps.as_ref(), g)))
             .unwrap_or(at);
         return shift_other_tracks(project, track, start, start, true, delta, &mut next);
