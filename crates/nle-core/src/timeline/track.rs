@@ -26,6 +26,11 @@ pub struct Track {
     /// a track written before this field existed still parses.
     #[serde(default)]
     pub muted: bool,
+    /// Whether a length change on the base video track ripples this track.
+    /// Defaults to `true`; the first video track is clamped to it (the
+    /// master sequence) and cannot opt out.
+    #[serde(default = "sync_default")]
+    pub sync: bool,
     /// The segments, in playback order.
     pub segments: Vec<Segment>,
 }
@@ -36,7 +41,18 @@ impl Track {
         Self {
             kind,
             muted: false,
+            sync: true,
             segments: Vec::new(),
+        }
+    }
+
+    /// A track of `kind` with `segments` (the common load path; sync on).
+    pub fn with_segments(kind: TrackKind, segments: Vec<Segment>) -> Self {
+        Self {
+            kind,
+            muted: false,
+            sync: true,
+            segments,
         }
     }
 
@@ -183,6 +199,7 @@ impl Timeline {
             tracks.push(Track {
                 kind: track.kind,
                 muted: track.muted,
+                sync: track.sync,
                 segments,
             });
         }
@@ -332,5 +349,30 @@ impl Timeline {
             }
         }
         Ok(())
+    }
+}
+
+/// `sync` defaults to true for a track written before the field existed.
+fn sync_default() -> bool {
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_defaults_true_and_round_trips_false() {
+        let mut value = serde_json::to_value(Track::new(TrackKind::Video)).expect("track");
+        assert_eq!(value["sync"], true);
+        value.as_object_mut().expect("object").remove("sync");
+        let parsed: Track = serde_json::from_value(value).expect("old track");
+        assert!(parsed.sync, "a missing sync means true");
+
+        let mut off = Track::new(TrackKind::Audio);
+        off.sync = false;
+        let text = serde_json::to_string(&off).expect("serialize");
+        let back: Track = serde_json::from_str(&text).expect("deserialize");
+        assert!(!back.sync);
     }
 }

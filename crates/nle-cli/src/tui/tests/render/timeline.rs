@@ -194,6 +194,7 @@ fn check_verdicts_mark_the_marker_row() {
     p.sequence_mut(second).unwrap().timeline.tracks = vec![Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![seg_clip(1, 2)],
     }];
     let anchor = |clip: u32, from: i64, to: i64| nle_core::Anchor::Timeline {

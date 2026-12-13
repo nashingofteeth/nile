@@ -81,6 +81,7 @@ pub(crate) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> V
             Track {
                 kind: track.kind,
                 muted: false,
+                sync: true,
                 segments,
             }
         })
@@ -91,6 +92,7 @@ pub(crate) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> V
         sliced.push(Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![Segment::Gap(Gap { duration: span })],
         });
     }

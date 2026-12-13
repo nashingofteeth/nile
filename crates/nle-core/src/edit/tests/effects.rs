@@ -630,6 +630,7 @@ fn edits_preserve_per_clip_effects() {
     let track = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![
             Segment::Clip(Clip {
                 id: 1,

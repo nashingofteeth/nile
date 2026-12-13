@@ -57,6 +57,7 @@ fn track(segments: Vec<Segment>) -> Track {
     Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments,
     }
 }
@@ -65,6 +66,7 @@ fn audio_track(segments: Vec<Segment>) -> Track {
     Track {
         kind: TrackKind::Audio,
         muted: false,
+        sync: true,
         segments,
     }
 }

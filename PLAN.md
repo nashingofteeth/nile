@@ -3,9 +3,9 @@
 Project and command: **nile**. Status: **M6 shipped; the expert foundation,
 the clipgen port and the keyed-crop renderer are merged.** The landed
 milestone history is in `docs/history.md`; this file is the forward roadmap.
-**Model versions:** Project v26/history v30. Project files are v26 (v26, or
+**Model versions:** Project v27/history v30. Project files are v27 (v27, or
 the build refuses); sidecar v30 (history v30). The schema pair
-(project v26 / history v30) is recorded in `docs/history.md`.
+(project v27 / history v30) is recorded in `docs/history.md`.
 
 **Next up:** the local Ollama transport. Batch `assemble` is unblocked: the
 intent CAS conflict names the stale intent so a driver can re-propose it
@@ -89,7 +89,7 @@ nile (process)                       mpv window (child) or Rex pane (kitty VO)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nle-expert-kit` (expert manifest/capability check, intent drafts, stores) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v26, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v27, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
@@ -106,9 +106,9 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
   clip start is a prefix sum; overlaps unrepresentable; trailing gap ordinary.
 - **No silent compatibility** (detail in AGENTS.md): a format bump rejects
   old files and nothing migrates automatically. `nile project migrate` is the
-  explicit one-way rewrite for v25 point markers (and backs up/resets a v28
-  history sidecar); rebuilding via `./demo.sh` remains the fallback for other
-  bumps.
+  explicit one-way rewrite for v25/v26 files to v27 (and backs up/resets a
+  pre-v30 history sidecar); rebuilding via `./demo.sh` remains the fallback for
+  other bumps.
 - **Media pool** shared by id: `add_asset` / `asset_usage` / guarded `remove_asset`.
 - **Id allocation** is checked: allocators issue ids from 1, never assign
   `u32::MAX`, and their last assignable id is `u32::MAX - 1`.
@@ -153,9 +153,9 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   variable levels. `nile export --gain-db DB` is the explicit static path (one
   `volume` plus `alimiter=limit=0.7:level=false`) and warns above ~18 dB.
 - **Migration (landed):** `nile project migrate` converts v25 point markers
-  from `Anchor::Timeline` to `Anchor::Sequence` and backs up/resets a v28
-  history sidecar; the version error names the command and backup path. There
-  is still no silent migration, by design.
+  from `Anchor::Timeline` to `Anchor::Sequence` (v26 adds the sync default)
+  and backs up/resets a pre-v30 history sidecar; the version error names the
+  command and backup path. There is still no silent migration, by design.
 - **Audit remediation:** batches one through nine from the durable ledger
   (`~/.local/state/nile/review/`) are merged: batch one — F02.1 state key,
   F04.1 no-op effects, F06.1 time parse, F12.1 gap anchor, F15.1 planner

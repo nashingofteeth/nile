@@ -453,6 +453,7 @@ mod tests {
             tracks: vec![Track {
                 kind: TrackKind::Video,
                 muted: false,
+                sync: true,
                 segments: vec![Segment::Gap(Gap {
                     duration: Seconds::from_integer(2),
                 })],

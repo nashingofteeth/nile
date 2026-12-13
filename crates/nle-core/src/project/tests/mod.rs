@@ -82,6 +82,7 @@ fn audio_track_clip(id: u32) -> Track {
     Track {
         kind: TrackKind::Audio,
         muted: false,
+        sync: true,
         segments: vec![Segment::Clip(Clip {
             id,
             asset: 1,

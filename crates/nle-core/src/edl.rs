@@ -417,11 +417,7 @@ pub fn build(
         };
 
     let video_segs = track_of(&video, false)?;
-    let mut tracks = vec![Track {
-        kind: TrackKind::Video,
-        muted: false,
-        segments: video_segs,
-    }];
+    let mut tracks = vec![Track::with_segments(TrackKind::Video, video_segs)];
 
     // Linked-audio keys: (reel, src_in_frames, src_out_frames). `track_of`
     // above already refused an unrepresentable source frame, so these are
@@ -465,11 +461,7 @@ pub fn build(
         }
         let segs = track_of(&evs, true)?;
         if !segs.is_empty() {
-            tracks.push(Track {
-                kind: TrackKind::Audio,
-                muted: false,
-                segments: segs,
-            });
+            tracks.push(Track::with_segments(TrackKind::Audio, segs));
         }
     }
 

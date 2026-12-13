@@ -70,6 +70,7 @@ fn purge_stumps_rescales_the_out_point_by_speed() {
     let t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![Segment::Clip(Clip {
             id: 1,
             asset: 1,
@@ -94,6 +95,7 @@ fn clamp_to_media_trims_or_drops_past_the_end() {
     let mut t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![
             Segment::Clip(Clip::new(
                 1,
@@ -122,6 +124,7 @@ fn clamp_to_media_trims_or_drops_past_the_end() {
     let mut t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![Segment::Clip(Clip::new(
             3,
             1,
@@ -140,6 +143,7 @@ fn clamp_to_media_floors_when_rounding_would_pass_the_media_end() {
     let mut t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![Segment::Clip(Clip::new(
             1,
             1,
@@ -163,6 +167,7 @@ fn clamp_to_media_clamps_a_negative_in_point() {
     let mut t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![Segment::Clip(Clip {
             id: 1,
             asset: 1,
@@ -188,6 +193,7 @@ fn clamp_to_media_scales_by_speed() {
     let mut t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![Segment::Clip(Clip {
             id: 1,
             asset: 1,
@@ -214,6 +220,7 @@ fn clamp_to_media_ignores_nonpositive_speed() {
     let mut t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![Segment::Clip(Clip {
             id: 1,
             asset: 1,
@@ -238,6 +245,7 @@ fn clamp_to_media_survives_a_frame_rate_past_the_rational_grid() {
     let mut t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![
             Segment::Clip(Clip::new(
                 1,
@@ -291,6 +299,7 @@ fn clamp_to_media_drops_a_clip_whose_in_point_is_past_the_media_end() {
     let mut t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![Segment::Clip(Clip::new(
             1,
             1,

@@ -246,7 +246,7 @@
           "intent.reject",
           "intent.apply"
         ],
-        "project_version": 26,
+        "project_version": 27,
         "protocol": 5,
         "revision": 7
       }
@@ -916,14 +916,15 @@
                 {
                   "kind": "Video",
                   "muted": false,
-                  "segments": []
+                  "segments": [],
+                  "sync": true
                 }
               ]
             },
             "video": null
           }
         ],
-        "version": 26
+        "version": 27
       }
     },
     {

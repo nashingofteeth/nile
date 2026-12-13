@@ -55,8 +55,9 @@ pub use sequence::PresetChoice;
 /// v23 adds the crop origin a split/trim-in advances instead of rewriting
 /// keys; v24 adds optional crop-keyframe easing; v25 adds the per-sequence
 /// audio source (mixed tracks or audio tracks only); v26 adds sequence-level
-/// point markers (an `Anchor::Sequence` with an absolute timeline time).
-pub const PROJECT_VERSION: u32 = 26;
+/// point markers (an `Anchor::Sequence` with an absolute timeline time);
+/// v27 adds the per-track `sync` opt-out (the first video track is clamped on).
+pub const PROJECT_VERSION: u32 = 27;
 
 /// Validate a sequence frame rate: positive and small enough that a
 /// full-length timeline's frame count still fits `i64`.
@@ -92,8 +93,8 @@ pub enum ProjectError {
     /// The file's [`PROJECT_VERSION`] differs from this build's.
     #[error(
         "project version {0} is not supported (this build reads v{expected}); \
-         back up the file and run `nile project migrate` (v25 point markers become \
-         sequence anchors; a v28 history sidecar is backed up and reset)",
+         back up the file and run `nile project migrate` (v25/v26 files become \
+         v27; a pre-v30 history sidecar is backed up and reset)",
         expected = PROJECT_VERSION
     )]
     Version(u32),
@@ -140,6 +141,9 @@ pub enum ProjectError {
     /// Two segments in one sequence share an id.
     #[error("sequence #{0}: segment #{1} is duplicated")]
     SegmentDuplicate(u32, u32),
+    /// The first video track is the master and cannot opt out of sync.
+    #[error("sequence #{0}: the first video track is the master and cannot set sync=false")]
+    BaseTrackSync(u32),
     /// A sequence's stored playhead is negative (it cannot round-trip: the
     /// `"n/d"` field parses only a non-negative rational).
     #[error("sequence #{0} has a negative stored playhead")]

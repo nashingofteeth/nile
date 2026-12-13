@@ -314,6 +314,21 @@ pub fn purge_stumps(track: &Track, fps: Seconds) -> (Vec<Segment>, usize) {
 /// saving, and `History::apply` calls it after every batch, so a recorded
 /// change can never leave a clip reading past EOF.
 pub fn clamp_project(project: &mut Project) -> Vec<String> {
+    // The first video track is the master sequence: a hand-edited flag cannot
+    // opt it out of its own ripple. A repair is a model write, so it must be
+    // reported for the save-time revision bump.
+    let mut notes = Vec::new();
+    if let Some((index, track)) = project
+        .timeline
+        .tracks
+        .iter_mut()
+        .enumerate()
+        .find(|(_, track)| track.kind == crate::timeline::TrackKind::Video)
+        && !track.sync
+    {
+        track.sync = true;
+        notes.push(format!("track {}: sync restored (master)", index + 1));
+    }
     let durations: Vec<(u32, Seconds)> = project
         .media
         .iter()
@@ -330,19 +345,23 @@ pub fn clamp_project(project: &mut Project) -> Vec<String> {
     let Some(fps) = project.fps else {
         // No frame rate means no frame grid or playhead frame, but the
         // source bounds still have to stay inside the media.
-        return project
+        notes.extend(
+            project
+                .timeline
+                .tracks
+                .iter_mut()
+                .flat_map(|t| clamp_sources_to_media(t, &duration)),
+        );
+        return notes;
+    };
+    notes.extend(
+        project
             .timeline
             .tracks
             .iter_mut()
-            .flat_map(|t| clamp_sources_to_media(t, &duration))
-            .collect();
-    };
-    project
-        .timeline
-        .tracks
-        .iter_mut()
-        .flat_map(|t| clamp_to_media(t, &duration, fps))
-        .collect()
+            .flat_map(|t| clamp_to_media(t, &duration, fps)),
+    );
+    notes
 }
 
 /// Clamp every sequence, not only the active one, and restore the active

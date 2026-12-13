@@ -806,6 +806,7 @@ fn clamp_to_media_snaps_transition_dur_and_clamps_sources() {
     let mut t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         // 0.35 s isn't a whole frame at 30 fps; the `a` source runs
         // past a 3 s asset.
         segments: vec![transition_seg(

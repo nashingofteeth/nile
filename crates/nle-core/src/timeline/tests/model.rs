@@ -44,6 +44,7 @@ fn end_is_the_sum_of_segments() {
     let t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![clip(1, 2), gap(1), clip(2, 3)],
     };
     assert_eq!(t.end(), Seconds::from_integer(6));
@@ -58,6 +59,7 @@ fn index_at_and_clip_at() {
     let t = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![clip(1, 2), gap(1), clip(2, 3)],
     };
     assert_eq!(t.index_at(Seconds::from_integer(0)), Some(0));

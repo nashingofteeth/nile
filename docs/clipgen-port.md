@@ -114,7 +114,7 @@ checked-in QA fixtures record `clipgen@212d1c6`. Check
 
 | Contract | Version |
 |---|---|
-| `nile.json` / project | **26** |
+| `nile.json` / project | **27** |
 | Undo sidecar | **30** |
 | JSON-RPC protocol (`nle-protocol`) | **5** |
 | Analysis sidecar (NDJSON, host↔analyzer) | **4** |
@@ -305,7 +305,8 @@ fixture/CLI patterns.
   A `Clip` wraps them as `source_at`/`timeline_offset_of`; edits take the
   `source_span` delta. Speed is a rational rate, and a retime ripples.
 - **The base video track is the master sequence.** Length-changing edits there
-  shift the same span on every other track; overlay/audio edits stay local.
+  shift the same span on every other synced track (a non-base track can set
+  `"sync": false`); overlay/audio edits stay local.
 - **Transitions are opaque, video-only and own their sides.** A trim beside a
   blend moves the blend; deleting a side removes it. Do not treat a blend as a
   clip for source mapping.
@@ -315,7 +316,7 @@ fixture/CLI patterns.
 - **Every write path clamps clips to media.** `Document::save` and
   `History::apply` enforce it; bypassing `Document` can read past EOF.
 - **Project/history versions do not migrate silently.** `nile project migrate`
-  rewrites v25 point markers to v26 and backs up/resets a v29 history sidecar;
+  rewrites v25 point markers to v27 and backs up/resets a v29 history sidecar;
   other old local state is rejected with a clear version error, never partially
   read, and must be rebuilt.
 - **Analysis products are content-addressed and self-describing.** A product

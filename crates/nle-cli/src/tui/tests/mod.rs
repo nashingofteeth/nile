@@ -47,6 +47,7 @@ fn asset_project() -> Project {
         tracks: vec![Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![
                 TimelineSegment::Clip(nle_core::Clip {
                     id: 1,
@@ -164,6 +165,7 @@ fn project() -> Project {
         tracks: vec![Track {
             kind: TrackKind::Video,
             muted: false,
+            sync: true,
             segments: vec![
                 seg_clip(1, 3),
                 TimelineSegment::Gap(TimelineGap {

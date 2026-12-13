@@ -281,6 +281,7 @@ pub(crate) fn render_pool_strip(f: &mut Frame, area: Rect, app: &App, st: &PoolS
     let track = Track {
         kind: TrackKind::Video,
         muted: false,
+        sync: true,
         segments: vec![TimelineSegment::Clip(Clip::new(
             0,
             asset.id,

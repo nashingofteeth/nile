@@ -343,17 +343,17 @@ fn project_save_refuses_the_reserved_max_without_touching_the_file() {
 
 #[test]
 fn a_newer_project_with_a_new_variant_reports_the_version() {
-    // The version gate must run before the body is read: v27 added a
-    // `fit` value this build's enum does not know. Parsing the body first
-    // reports an unknown-variant schema error and hides the real "version
-    // not supported" refusal.
+    // The version gate must run before the body is read: v28 adds a `fit`
+    // value this build's enum does not know. Parsing the body first reports an
+    // unknown-variant schema error and hides the real "version not supported"
+    // refusal.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("newer.json");
-    let text = r#"{"version":27,"sequences":[{"id":1,"name":"S","origin":"Root","timeline":{"tracks":[]},"fit":"zoom"}],"active":1}"#;
+    let text = r#"{"version":28,"sequences":[{"id":1,"name":"S","origin":"Root","timeline":{"tracks":[]},"fit":"zoom"}],"active":1}"#;
     std::fs::write(&path, text).unwrap();
     assert!(matches!(
         Project::load(&path),
-        Err(ProjectError::Version(27))
+        Err(ProjectError::Version(28))
     ));
 }
 
@@ -368,4 +368,11 @@ fn a_v21_file_is_rejected_after_the_fit_bump() {
         Project::load(&path),
         Err(ProjectError::Version(21))
     ));
+}
+
+#[test]
+fn a_persisted_base_track_cannot_opt_out_of_sync() {
+    let mut p = Project::new();
+    p.timeline.track_mut(0).unwrap().sync = false;
+    assert!(matches!(p.validate(), Err(ProjectError::BaseTrackSync(1))));
 }

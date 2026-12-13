@@ -124,7 +124,7 @@ fn history_read_does_not_migrate_a_legacy_sidecar() {
 
 // The middle `.nile/<stem>/history.json` layout shipped before the keyed
 // state dir. It must not look like "no history": a read refuses it, and
-// migrate backs it up/resets it (the v26 project path already runs that).
+// migrate backs it up/resets it (the v26→v27 path already runs that).
 #[test]
 fn an_old_stem_history_is_refused_then_migrated() {
     let s = Sandbox::new();
@@ -140,7 +140,7 @@ fn an_old_stem_history_is_refused_then_migrated() {
     );
 
     let out = s.ok(&["project", "migrate"]);
-    assert!(out.contains("already v26"), "{out}");
+    assert!(out.contains("already v27"), "{out}");
     assert!(!old.exists(), "migrate removed the old-layout sidecar");
     assert!(
         Path::new(&format!("{}.v28.bak", old.display())).exists(),
@@ -228,7 +228,7 @@ fn an_adjacent_old_history_is_reset_by_migrate() {
     let adjacent = s.file("p.history.json");
     std::fs::write(&adjacent, r#"{"version":28,"stacks":{}}"#).expect("old adjacent");
     let out = s.ok(&["project", "migrate"]);
-    assert!(out.contains("already v26"), "{out}");
+    assert!(out.contains("already v27"), "{out}");
     assert!(!adjacent.exists(), "migrate removed the adjacent sidecar");
     assert!(
         Path::new(&format!("{}.v28.bak", adjacent.display())).exists(),
