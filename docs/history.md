@@ -4,6 +4,15 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Releases
+
+`v0.2.0` (2026-12-14) is the first tagged release, after the audit
+remediation, the close-out fixes and project v27/history v30/protocol v6.
+Tags live on `main` and are immutable. The product uses SemVer `0.x` (minor
+for a schema/protocol/CLI break, patch for fixes); `nile --version` prints
+the product and schema versions together. The schema constants remain
+independent of the product version.
+
 ## Agentic protocol hardening (2026-12-14)
 
 `T-20261213-agentic-protocol-hardening` landed in three stages. `--stdio`

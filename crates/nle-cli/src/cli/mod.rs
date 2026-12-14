@@ -36,6 +36,21 @@ pub(crate) use sequence::SequenceCmd;
 mod project;
 pub(crate) use project::ProjectCmd;
 
+/// The product version plus every schema version a binary can care about.
+/// Built from the constants (not a second literal list) so a bump cannot
+/// leave `--version` naming an old format.
+pub(crate) fn long_version() -> String {
+    format!(
+        "{} (project v{}, history v{}, protocol v{}, render {}, evidence {})",
+        env!("CARGO_PKG_VERSION"),
+        nle_core::project::PROJECT_VERSION,
+        nle_core::edit::HISTORY_VERSION,
+        nle_protocol::PROTOCOL_VERSION,
+        crate::proxy::RENDER_VERSION,
+        crate::cmd::frames::EVIDENCE_VERSION,
+    )
+}
+
 #[derive(Parser)]
 #[command(
     name = "nile",

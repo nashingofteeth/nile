@@ -4,6 +4,7 @@
 mod common;
 
 use std::fs;
+use std::process::Command;
 
 use common::behaviour::*;
 use common::*;
@@ -721,4 +722,28 @@ fn a_one_shot_write_keeps_the_state_directory_private() {
         .mode()
         & 0o777;
     assert_eq!(mode, 0o700, "history and clipboard are owner-only");
+}
+
+// `--version` names the product and every schema a binary can match against a
+// project file, so a stale install is diagnosable without opening anything.
+#[test]
+fn version_names_the_product_and_schema() {
+    let out = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .arg("--version")
+        .output()
+        .expect("run nile --version");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    for want in [
+        format!("nile {}", env!("CARGO_PKG_VERSION")),
+        format!("project v{}", nle_core::project::PROJECT_VERSION),
+        format!("history v{}", nle_core::edit::HISTORY_VERSION),
+        format!("protocol v{}", nle_protocol::PROTOCOL_VERSION),
+    ] {
+        assert!(text.contains(&want), "missing {want:?} in:\n{text}");
+    }
 }
