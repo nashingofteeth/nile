@@ -1,5 +1,5 @@
 kind: ticket
-status: active      # proposed | active | blocked | review | done | dropped
+status: done        # proposed | active | blocked | review | done | dropped
 area: tooling            # docs/pitfalls/<area>.md, or tooling | docs
 branch: fix/closeout-exfat-fx
 parent:
@@ -35,4 +35,23 @@ Three loose ends after the audit remediation and the December roadmap batch:
       with F03.2 refuted and F15.3 deferred and a remediation note.
 - [x] The macOS gate blocker `scripts/complexity-budget.sh --self-test` uses a
       portable trim instead of GNU `sed -i`.
-- [ ] Focused tests; full gate on the branch and again on `main` after merge.
+- [x] Focused tests; full gate on the branch and again on `main` after merge.
+
+## Outcome
+Merged to `main` as `1189f55d` (`Merge fix/closeout-exfat-fx: exFAT state
+dir, fx policy, drop Ollama`); the branch was reviewed and deleted. Full gate
+on `main`: 3647 passed / 0 failed (default 2944 + headless 703), release +
+demo.
+
+- exFAT: verified on the mounted drive with a migrated v27 copy — `nile edit`
+  holds `serve.lock`, a second session refuses by owner, quit removes the
+  lock, 12 sequences load. `create_private_dir` only ignores chmod
+  `Unsupported`/`PermissionDenied`; the injected test covers both plus a real
+  error.
+- fx policy: form wins, fields outrank a track row, hints drop before a field;
+  AGENTS and the 40×8/70×20/80×15/80×18 render tests pin it.
+- Ollama is gone from PLAN/docs/SKILL; PLAN's next-up is `T-20261210-text-tool`.
+- The external audit ledger has no `status: open`; F03.2 is refuted and F15.3
+  deferred.
+- `scripts/complexity-budget.sh --self-test` no longer uses GNU `sed -i`, so
+  the macOS gate runs.
