@@ -11,9 +11,9 @@ impl ServeHandler {
     pub(super) fn refresh_foreign(&mut self) {
         let _ = self.session.reload();
         if self.session.adopt_foreign_register() {
-            // The CLI owns the register now; the previous connection no
-            // longer does, so the next paste is an ownerless one.
-            self.ownership.register_owner = None;
+            // A file writer owns the register now; the reserved id 0 refuses
+            // every live connection until one yanks it again.
+            self.ownership.register_owner = Some(0);
         }
     }
 

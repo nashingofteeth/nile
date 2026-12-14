@@ -48,6 +48,7 @@ impl ServeHandler {
     ) -> Result<Reply, RpcError> {
         self.check_revision(base_revision)?;
         reject_explicit_paste_ids(actions)?;
+        self.check_register_actions(actions)?;
         let anchor = self.anchor(from);
         let preview = match actions {
             [action] => self.session.preview(action, secs_f64(&anchor)),

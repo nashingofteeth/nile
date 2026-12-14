@@ -154,7 +154,7 @@ fn a_batch_that_yanks_before_pasting_is_allowed() {
 }
 
 #[test]
-fn a_foreign_register_write_clears_the_register_owner() {
+fn a_foreign_register_write_is_foreign_owned() {
     let (_dir, mut handler) = owned();
     yank(&mut handler);
     assert_eq!(handler.ownership.register_owner, Some(1));
@@ -172,8 +172,9 @@ fn a_foreign_register_write_clears_the_register_owner() {
         .handle(&Call::Hello)
         .expect("hello refreshes the register");
     assert_eq!(
-        handler.ownership.register_owner, None,
-        "the CLI owns the register now"
+        handler.ownership.register_owner,
+        Some(0),
+        "the file writer's register is foreign-owned"
     );
 }
 
@@ -198,4 +199,52 @@ fn an_apply_that_moves_the_cursor_names_the_anchor_owner() {
         )
         .expect("B deletes the first gap");
     assert_eq!(handler.ownership.anchor_owner, Some(2));
+}
+
+#[test]
+fn a_persisted_register_starts_foreign_owned() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("p.json");
+    let mut project = Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    project.timeline.tracks[0].segments = vec![Segment::Gap(Gap {
+        duration: Seconds::from_integer(1),
+    })];
+    project.save(&path).expect("save");
+    let register = nle_core::Register::of(
+        &project,
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    );
+    nle_core::save_register(&path, Some(&register)).expect("persisted register");
+
+    let handler = crate::serve::build_handler(&path).expect("build");
+    assert_eq!(
+        handler.ownership.register_owner,
+        Some(0),
+        "a persisted register is not owned by a live connection"
+    );
+}
+
+#[test]
+fn a_preview_of_another_register_is_refused() {
+    let (_dir, mut handler) = owned();
+    yank(&mut handler);
+    handler.ownership.client = Some(2);
+    let base = handler.session.revision();
+    let error = handler
+        .preview(
+            base,
+            &[Action::Paste {
+                track: 0,
+                at: 0.0,
+                ripple: false,
+                segment: None,
+            }],
+            None,
+        )
+        .expect_err("client 2 may not preview A's register");
+    assert_eq!(error.code, nle_protocol::INVALID_PARAMS, "{error:?}");
+    assert_eq!(error.data.as_ref().unwrap()["kind"], "register_owned");
 }

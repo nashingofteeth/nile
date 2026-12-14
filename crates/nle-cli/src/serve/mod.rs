@@ -137,6 +137,7 @@ pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
     session.set_actor(Actor::Agent("nile-serve".into()));
     // Validate configuration before the queue recovers or dispatches.
     let analyzers = AnalyzerAllowlist::from_env().context("read NILE_ANALYZER_ALLOW")?;
+    let register_owner = session.has_register().then_some(0);
     let bus = new_bus();
     let jobs = JobQueue::start_on(project_path, Arc::clone(&bus)).context("open the job queue")?;
     Ok(ServeHandler {
@@ -144,7 +145,10 @@ pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
         events: Vec::new(),
         poisoned: None,
         jobs,
-        ownership: SessionOwnership::default(),
+        ownership: SessionOwnership {
+            register_owner,
+            ..SessionOwnership::default()
+        },
         bus,
         analyzers,
     })
@@ -158,6 +162,7 @@ pub(crate) fn build_read_only_handler(project_path: &Path) -> Result<ServeHandle
     session.set_actor(Actor::Agent("nile-serve".into()));
     let analyzers = AnalyzerAllowlist::from_env().context("read NILE_ANALYZER_ALLOW")?;
     let bus = new_bus();
+    let register_owner = session.has_register().then_some(0);
     let jobs =
         JobQueue::read_only_on(project_path, Arc::clone(&bus)).context("open the job store")?;
     Ok(ServeHandler {
@@ -165,7 +170,10 @@ pub(crate) fn build_read_only_handler(project_path: &Path) -> Result<ServeHandle
         events: Vec::new(),
         poisoned: None,
         jobs,
-        ownership: SessionOwnership::default(),
+        ownership: SessionOwnership {
+            register_owner,
+            ..SessionOwnership::default()
+        },
         bus,
         analyzers,
     })

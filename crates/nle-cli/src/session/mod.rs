@@ -323,6 +323,16 @@ impl Session {
         matches!(self.backend, Backend::Remote(_))
     }
 
+    /// Whether a register is loaded (from the project or a file writer).
+    /// The server marks a persisted register as foreign-owned so no
+    /// connection may paste it before it yanks.
+    pub fn has_register(&self) -> bool {
+        match &self.backend {
+            Backend::Direct { register, .. } => register.is_some(),
+            Backend::Remote(_) => false,
+        }
+    }
+
     pub fn project(&self) -> &Project {
         match &self.backend {
             Backend::Direct { document, .. } => document.project(),

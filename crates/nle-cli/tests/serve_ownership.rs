@@ -74,6 +74,25 @@ fn a_second_connection_sees_the_register_owner_and_is_refused() {
         other => panic!("expected a server refusal, got {other:?}"),
     }
 
+    let preview_refused = b
+        .preview(
+            hello_b.revision,
+            vec![Action::Paste {
+                track: 0,
+                at: 0.0,
+                ripple: true,
+                segment: None,
+            }],
+            None,
+        )
+        .expect_err("B may not preview A's register either");
+    match preview_refused {
+        ClientError::Server(error) => {
+            assert_eq!(error.data.as_ref().unwrap()["kind"], "register_owned");
+        }
+        other => panic!("expected a server refusal, got {other:?}"),
+    }
+
     let hello_a = a.hello().expect("hello A after yank");
     a.apply(
         hello_a.revision,
@@ -115,6 +134,15 @@ fn a_second_connection_sees_the_register_owner_and_is_refused() {
     let Reply::Intent(intent) = proposed else {
         panic!("expected an intent");
     };
+    let preview_refused = b
+        .call(Call::IntentPreview { id: intent.id })
+        .expect_err("B may not preview A's register through an intent");
+    match preview_refused {
+        ClientError::Server(error) => {
+            assert_eq!(error.data.as_ref().unwrap()["kind"], "register_owned");
+        }
+        other => panic!("expected a server refusal, got {other:?}"),
+    }
     b.call(Call::IntentApprove {
         id: intent.id,
         by: Actor::Human,

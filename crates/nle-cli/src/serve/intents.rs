@@ -84,6 +84,9 @@ impl ServeHandler {
     }
 
     pub(super) fn intent_preview(&mut self, id: u64) -> Result<Reply, RpcError> {
+        let intent = self.intent_store().get(id).map_err(intent_rpc)?;
+        super::actions::reject_explicit_paste_ids(&intent.actions)?;
+        self.check_register_actions(&intent.actions)?;
         let preview = self.session.preview_intent(id).map_err(session_rpc)?;
         let playhead = preview
             .outcome
