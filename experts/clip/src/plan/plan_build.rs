@@ -193,17 +193,15 @@ pub fn build_plan_with_span_keys_aspect(
         });
     }
     let mut at = Seconds::from_integer(0);
-    for (index, span) in spans.iter().enumerate() {
-        let id = u32::try_from(index)
-            .ok()
-            .and_then(|index| clip_id.checked_add(index))
-            .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
+    for span in &spans {
         actions.push(Action::Paste {
             track,
             at: secs_f64(&at),
             ripple: true,
+            // The project assigns fresh ids; `clip_id` above predicts the
+            // first one, which is what the expectations anchor to.
             segment: Some(Segment::Clip(Clip::new(
-                id, span.asset, span.start, span.end,
+                0, span.asset, span.start, span.end,
             ))),
         });
         at += span.end - span.start;
@@ -308,21 +306,14 @@ pub fn build_plan_with_span_keys_aspect(
     // candidate's show-clock mic window: a clip is the base picture plus its
     // sound, not the show's overlays or the whole programme audio.
     let (audio, follower_actions) = match source {
-        Some(sequence) if source_sequence.is_some() => {
-            let first_id = u32::try_from(spans.len())
-                .ok()
-                .and_then(|count| clip_id.checked_add(count))
-                .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
-            compose_followers(
-                project,
-                sequence,
-                &candidate,
-                &sequence_plan,
-                &actions,
-                track,
-                first_id,
-            )?
-        }
+        Some(sequence) if source_sequence.is_some() => compose_followers(
+            project,
+            sequence,
+            &candidate,
+            &sequence_plan,
+            &actions,
+            track,
+        )?,
         _ => (None, Vec::new()),
     };
     actions.extend(follower_actions);
@@ -499,7 +490,6 @@ fn compose_followers(
     plan: &IntentSequence,
     video_actions: &[Action],
     base_track: usize,
-    first_id: u32,
 ) -> Result<(Option<PlannedAudio>, Vec<Action>), Error> {
     let simulated = simulated_project(project, plan, video_actions)?;
     let lengths: Vec<usize> = simulated
@@ -631,11 +621,7 @@ fn compose_followers(
             }
             previous_frame = end_frame;
             let speed = (source_end - source_start) / span;
-            let id = u32::try_from(kept)
-                .ok()
-                .and_then(|offset| first_id.checked_add(offset))
-                .ok_or_else(|| Error::Invalid("clip id space exhausted".into()))?;
-            let mut segment = Clip::new(id, clip.asset, source_start, source_end);
+            let mut segment = Clip::new(0, clip.asset, source_start, source_end);
             segment.speed = speed;
             actions.push(Action::Paste {
                 track: audio_index,

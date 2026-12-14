@@ -37,8 +37,10 @@ impl Hello {
 /// The variants are deliberately few: `Outcome` is shared by preview, apply,
 /// undo and redo because they all report the same shape, and the server
 /// checks that the kind fits the method before writing it.
-// The reply DTO is decoded per call and never stored in bulk; boxing each
-// payload would only add derefs to every client match.
+// The reply DTO is decoded per call and never stored in bulk. `IntentApply`
+// is boxed because its payload is much larger than the others; boxing the
+// sized `Preview`/`Outcome` too would add derefs to every client match for no
+// runtime benefit, so the remaining size spread is allowed.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {

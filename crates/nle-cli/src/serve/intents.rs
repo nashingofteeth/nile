@@ -162,8 +162,11 @@ impl ServeHandler {
                 live,
             ));
         }
+        super::actions::reject_explicit_paste_ids(&intent.actions)?;
 
         let before = self.session.project().playhead;
+        let anchor_at = before;
+        let before_project = self.session.project().clone();
         let current = secs_f64(&before);
         let track = self.active_track();
         let anchor = playhead::edit_anchor(self.session.project(), current, track);
@@ -187,8 +190,9 @@ impl ServeHandler {
             .filter(|id| !known_sequences.contains(id))
             .collect();
         let mut outcome = batch.outcome;
-        if !batch.warnings.is_empty() {
-            outcome.desc = format!("{} — {}", outcome.desc, batch.warnings.join("; "));
+        let warnings = batch.warnings;
+        if !warnings.is_empty() {
+            outcome.desc = format!("{} — {}", outcome.desc, warnings.join("; "));
         }
         let explicit = outcome.playhead.is_some();
         let target = playhead::land_batch(
@@ -222,7 +226,12 @@ impl ServeHandler {
         if let Some(at) = playhead {
             self.events.push(Event::Playhead { at });
         }
-        let wire = self.wire_outcome(outcome, revision, playhead);
+        let after = self.session.project().clone();
+        let mut wire = self.wire_outcome(outcome, revision, playhead);
+        wire.diff = Some(before_project.diff(&after));
+        wire.warnings = warnings;
+        wire.created = super::actions::created_segment_ids(&before_project, &after);
+        wire.anchor = Some(anchor_at);
         Ok(Reply::IntentApply(Box::new(IntentApplied {
             intent,
             sequences,

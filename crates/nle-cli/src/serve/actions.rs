@@ -138,7 +138,7 @@ impl ServeHandler {
 /// Only the `0` sentinel asks for one, so a hard-coded id is a typed refusal
 /// naming the field instead of a silently ignored value. Internal explicit
 /// pastes (the CLI's scratch, fixtures) keep their ids and bypass this.
-fn reject_explicit_paste_ids(actions: &[Action]) -> Result<(), RpcError> {
+pub(super) fn reject_explicit_paste_ids(actions: &[Action]) -> Result<(), RpcError> {
     for action in actions {
         if let Action::Paste {
             segment: Some(nle_core::timeline::Segment::Clip(clip)),
@@ -160,7 +160,10 @@ fn reject_explicit_paste_ids(actions: &[Action]) -> Result<(), RpcError> {
 
 /// New segment ids on the active sequence, in timeline order. Apply reports
 /// them so an agent need not re-read `project.show` to learn a paste's clip.
-fn created_segment_ids(before: &nle_core::Project, after: &nle_core::Project) -> Vec<u32> {
+pub(super) fn created_segment_ids(
+    before: &nle_core::Project,
+    after: &nle_core::Project,
+) -> Vec<u32> {
     let active = after.active_id();
     let Some(sequence) = after.sequence(active) else {
         return Vec::new();
@@ -171,16 +174,14 @@ fn created_segment_ids(before: &nle_core::Project, after: &nle_core::Project) ->
             old.extend(track.segments.iter().filter_map(segment_id));
         }
     }
-    let mut created: Vec<u32> = sequence
+    sequence
         .timeline
         .tracks
         .iter()
         .flat_map(|track| track.segments.iter())
         .filter_map(segment_id)
         .filter(|id| !old.contains(id))
-        .collect();
-    created.sort_unstable();
-    created
+        .collect()
 }
 
 fn segment_id(segment: &nle_core::timeline::Segment) -> Option<u32> {
@@ -200,7 +201,9 @@ pub(super) fn edit_rpc(error: EditError) -> RpcError {
         EditError::ClipNotFound(_) => "clip_not_found",
         EditError::TrackNotFound(_) => "track_not_found",
         EditError::SegmentNotFound(_) => "segment_not_found",
-        EditError::Transition | EditError::PasteTransition => "transition",
+        EditError::Transition => "transition",
+        EditError::PasteTransition => "paste_transition",
+        EditError::SplitTransition => "split_transition",
         EditError::PasteOrphanTransition => "paste_orphan_transition",
         EditError::OverwriteBlend(_) => "overwrite_blend",
         EditError::RangeTransition => "range_transition",
@@ -210,9 +213,27 @@ pub(super) fn edit_rpc(error: EditError) -> RpcError {
         EditError::BlendNoHandle { .. } => "blend_no_handle",
         EditError::RegisterEmpty => "register_empty",
         EditError::EmptyBatch => "empty_batch",
+        EditError::BatchUndoRedo => "batch_undo_redo",
         EditError::NoSegment => "no_segment",
+        EditError::NoClip => "no_clip",
+        EditError::NoGap => "no_gap",
         EditError::SpeedBlend { .. } => "speed_blend",
         EditError::TooLong(_) => "too_long",
+        EditError::TooShort => "too_short",
+        EditError::BadSpeed(_) => "bad_speed",
+        EditError::InvalidSegment(_) => "invalid_segment",
+        EditError::EffectsNeedVideo | EditError::TransitionsNeedVideo => "effects_need_video",
+        EditError::InvalidEffect(_) => "invalid_effect",
+        EditError::NoEffects(_)
+        | EditError::EffectNotFound(..)
+        | EditError::DuplicateEffect(..) => "effect",
+        EditError::BeyondAsset { .. } => "beyond_asset",
+        EditError::BeforeAsset { .. } => "before_asset",
+        EditError::RegisterForeign(_) => "register_foreign",
+        EditError::RangeRegister => "range_register",
+        EditError::LastVideoTrack => "last_video_track",
+        EditError::TrimEdgeOutside { .. } => "trim_edge_outside",
+        EditError::TrimWouldConsume { .. } => "trim_would_consume",
         _ => "edit_refused",
     };
     RpcError::invalid_params_kind(kind, error.to_string())
