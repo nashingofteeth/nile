@@ -370,8 +370,9 @@ sequence; add media and a second sequence first, then switch to it:
 {"jsonrpc":"2.0","id":5,"method":"action.apply","params":{"base_revision":6,"actions":[{"action":"split","track":0,"at":1.0}],"from":"1/2"}}
 ```
 
-`action.preview` additionally returns a structural `diff` and clamp
-`warnings`; `action.apply` returns the plain outcome. Analysis calls sample one
+`action.preview` and `action.apply` both return a structural `diff` and clamp
+`warnings`; apply also names the created segment ids and the anchor it used.
+Analysis calls sample one
 **pooled asset id** and return an `a1-…` product hash; a remote request may name
 only an allowlisted analyzer, never a path. Error codes, sampling rules and the
 event order are in `docs/pitfalls/protocol.md`.

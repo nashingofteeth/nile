@@ -34,18 +34,18 @@ the normal path: timeline-mutating actions produce one undo entry,
 `Yank`/`YankRange` only change the register, and `Action::Undo`/`Redo` are the
 undo operations themselves. A multi-action batch is atomic and one undo
 entry: a failure restores the pre-batch snapshot of the project, histories
-and register, and undo/redo inside a batch is refused. A preview returns
-`diff` and `warnings`; see below. The batch
+and register, and undo/redo inside a batch is refused. Both preview and apply
+return `diff`, `warnings`, `created` and `anchor`; see below. The batch
 plays back on undo in reverse and redo in order (`Change::Group`). Its final
 playhead is the last action's explicit position, else the cursor is clamped;
 the single-action media reanchor does not apply to a batch. A batch's `desc`
 is `batch: <child> · <child>…`, so clients can identify it without parsing
 each child.
 
-`action.preview` returns the outcome fields plus `diff` and `warnings`.
-`settings_changed` covers the sequence's name, fps, video, audio post, fit,
-audio source and export preset.
-The diff shape is:
+`action.preview` and `action.apply` return the outcome fields plus `diff`
+and `warnings`; apply also names the segment ids it created and the anchor it
+used. `settings_changed` covers the sequence's name, fps, video, audio post,
+fit, audio source and export preset. The diff shape is:
 
 ```text
 diff = {
@@ -64,13 +64,22 @@ diff = {
 
 `warnings` is omitted from the JSON when empty and otherwise carries the
 clamp notes the real apply would produce (for example, an out-point pulled
-back to the media end). `action.apply` keeps the plain outcome. A batch that
-the clamp reduces to the pre-edit project reports `changed: false` and records
-no revision, history entry or manual edit; its warnings still describe what
-was dropped. An explicit `Paste.segment` (and a persisted range) is validated
-before any model call — positive speed, representable duration, positive
-gap/transition lengths, pooled assets of the track's kind — so a hostile
-payload is `-32602` and leaves the session writable.
+back to the media end). `created` lists the active sequence's new clip and
+transition ids in timeline order (a ripple paste's split half is included);
+`anchor` is the exact rational `from`, or the stored playhead when absent, so
+an agent can attribute the edit without guessing. An explicit
+`Paste.segment` clip must carry `"id": 0`: the project assigns ids, and a
+hard-coded id is `-32602` with `data.kind = "paste_explicit_id"`; read
+`created` instead. A batch that the clamp reduces to the pre-edit project
+reports `changed: false` and records no revision, history entry or manual
+edit; its warnings still describe what was dropped. An explicit
+`Paste.segment` (and a persisted range) is validated before any model call —
+positive speed, representable duration, positive gap/transition lengths,
+pooled assets of the track's kind — so a hostile payload is `-32602` and
+leaves the session writable. Every `-32602` carries `data.kind` for machine
+dispatch (`clip_not_found`, `segment_not_found`, `blend_no_handle`,
+`paste_explicit_id`, `empty_batch`, …; `invalid_params` is the decode
+default). These are additive fields, so `PROTOCOL_VERSION` stays 5.
 
 `base_revision` is compare-and-swap: a stale value returns `-32001` with
 `{expected, actual}`. Protocol v4 changed `action` to the `actions` list; v5

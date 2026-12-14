@@ -40,15 +40,15 @@ in `crates/nle-protocol/src/call/mod.rs`, while `catalog.rs` holds the
       opt-out for pipes and tests, and a CLI write while served is detected
       instead of overwritten. A two-client test proves exactly one winner and
       no silent loss.
-- [ ] `action.apply` returns the preview `diff`, created clip/transition ids,
+- [x] `action.apply` returns the preview `diff`, created clip/transition ids,
       structured warnings and the playhead/anchor actually used; `paste`
       honours or explicitly refuses `segment.id`.
 - [ ] Cross-call state is owned or visible: the register and pending edit
       anchor are per-client, or `hello` exposes the owner and a stale owner
       refuses. `project.show` stays the persisted `Project`; runtime fields
       go in `hello` or a wrapped reply, not the model.
-- [ ] A poisoned server reports read-only in `hello` before a write;
-      `-32602` errors carry a machine `kind` in `data` (the range index naming
+- [ ] A poisoned server reports read-only in `hello` before a write.
+- [x] `-32602` errors carry a machine `kind` in `data` (the range index naming
       landed with the alignment stage 1).
 - [ ] `crates/nle-cli/tests/serve_foreign.rs` and a `hostile_*` battery cover:
       CLI-vs-serve stale apply (both directions), two stdio servers, a shared
@@ -103,6 +103,23 @@ Stage 1 (isolation and staleness) is in this branch; stages 2–3 remain.
   `stdio_server_takes_the_session_lock`, `stdio_no_lock_allows_a_second_server`
   and `a_foreign_cli_write_is_adopted_not_overwritten` (stale CAS, CLI track
   survives, retry at the fresh revision, undo removes only the server edit).
+Stage 2 (apply result and error kinds) is also in this branch.
+
+- `Outcome` carries `diff`, `warnings`, `created` (active-sequence clip and
+  transition ids, timeline order) and `anchor` (the exact `from`, else the
+  stored playhead); `action.apply` fills all four. `Preview` now flattens the
+  same `Outcome`, so preview and apply decode through one client type and the
+  wire shape stays flat.
+- An explicit `Paste.segment` clip must send `"id": 0`; a hard-coded id is a
+  typed refusal (`EditError::PasteExplicitId`), so agents read `created`
+  instead of guessing.
+- Every `-32602` carries `data.kind`; `edit_rpc` names the common model
+  refusals (`clip_not_found`, `segment_not_found`, `blend_no_handle`,
+  `paste_explicit_id`, `empty_batch`, `speed_blend`, `too_long`, …) and
+  `invalid_params` is the decode default. Additive, so `PROTOCOL_VERSION`
+  stays 5.
+- Tests: `serve_apply_shape` (diff/created/anchor, kinds, paste id) and the
+  model paste-sentinel unit test.
 - Docs: `docs/pitfalls/protocol.md` (lock + foreign-writer adoption),
   `docs/cli.md` (`--no-lock` and the reload contract), `docs/experts.md`
   (`spawn_stdio` takes the lock).
