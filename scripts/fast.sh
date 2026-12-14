@@ -10,7 +10,7 @@
 #   scripts/fast.sh --init                      # create/sync .worktrees/fast
 #   scripts/fast.sh --status                    # base, ahead/behind, installed version
 #   scripts/fast.sh --sync                      # reset a clean, commit-free fast to main
-#   scripts/fast.sh [--debug] [--no-install] "message"
+#   scripts/fast.sh [--release|--debug] [--no-install] "message"
 #
 # The default build is release (the binary you actually run) and installs
 # `nile` + the `nle` symlink into $CARGO_HOME/bin. `--debug` keeps the loop
@@ -80,6 +80,7 @@ if [ "$status" -eq 1 ]; then
   else
     echo "fast worktree: (none; run scripts/fast.sh --init from main)"
   fi
+  echo "base: main $(git rev-parse --short main)"
   echo "ahead of main: $(git rev-list --count main..fast) commit(s)"
   echo "behind main: $(git rev-list --count fast..main) commit(s)"
   echo "installed: $(installed_version)"
@@ -92,15 +93,24 @@ if [ "$init" -eq 1 ]; then
     echo "fast.sh --init: run this from main (currently $branch)" >&2
     exit 2
   fi
-  if [ ! -d .worktrees/fast ]; then
+  path=$(fast_worktree)
+  if [ -z "$path" ]; then
+    if [ -e .worktrees/fast ]; then
+      echo "fast.sh --init: .worktrees/fast exists but is not a git worktree on branch fast; remove or fix it" >&2
+      exit 1
+    fi
     if git show-ref --verify --quiet refs/heads/fast; then
       git worktree add .worktrees/fast fast
     else
       git worktree add .worktrees/fast -b fast main
     fi
+    path=$(fast_worktree)
+  fi
+  if [ -z "$path" ]; then
+    echo "fast.sh --init: could not create a worktree for fast" >&2
+    exit 1
   fi
   git config core.hooksPath .githooks
-  path=$(fast_worktree)
   ahead=$(git rev-list --count main..fast)
   if [ -n "$(git -C "$path" status --porcelain)" ]; then
     echo "fast worktree has uncommitted changes; leaving it as is"
