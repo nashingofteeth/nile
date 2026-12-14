@@ -1,7 +1,7 @@
 kind: ticket
 status: active      # proposed | active | blocked | review | done | dropped
 area: tooling            # docs/pitfalls/<area>.md, or tooling | docs
-branch: feat/fast-lane-keys-sequences
+branch: fast            # local fast lane; harden before merge
 parent:
 blocked-by:
 
@@ -22,4 +22,4 @@ blocked-by:
       sides (not remapped).
 - [ ] Hints, README, AGENTS and current pitfalls docs updated; tests cover
       the new keys and search/chord.
-- [ ] Quick gate + full gate.
+- [x] Delivered on the local `fast` branch via `scripts/fast.sh` (installed); harden with `scripts/harden.sh` before `main`.
