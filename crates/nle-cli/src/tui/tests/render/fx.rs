@@ -163,10 +163,19 @@ fn crop_form_keeps_its_fields_at_40x8() {
         .map(|y| (0..40u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n");
-    for field in ["x", "y", "width", "height"] {
+    for field in ["x %", "y %", "width %", "height %"] {
         assert!(
             text.contains(field),
             "40x8: field {field:?} is clipped:\n{text}"
         );
     }
+    assert!(
+        !text.contains("ctrl-u clears"),
+        "40x8: the form hints drop before a field:\n{text}"
+    );
+    assert_eq!(
+        crate::tui::panels::panel_heights_with_info(1, 0, 0, 40, 8, &hints_for(&app), 6),
+        (1, 0, 0),
+        "status 1 + timeline 1 + form 6 exactly fills 40x8"
+    );
 }

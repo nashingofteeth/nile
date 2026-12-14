@@ -78,10 +78,13 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         let fields = fx_state(app)
             .and_then(|st| st.form.as_ref())
             .map_or(0, |form| form.fields.len());
-        let fields_min = 2 + fields as u16;
-        let full_min = fields_min + 1 + wrapped_hint_rows(&hints, f.area().width);
+        let fields = u16::try_from(fields).unwrap_or(u16::MAX);
+        let fields_min = fields.saturating_add(2);
+        let full_min = fields_min
+            .saturating_add(1)
+            .saturating_add(wrapped_hint_rows(&hints, f.area().width));
         let height = f.area().height;
-        if height > 3 + full_min {
+        if height > full_min.saturating_add(3) {
             full_min
         } else if height > fields_min {
             fields_min
