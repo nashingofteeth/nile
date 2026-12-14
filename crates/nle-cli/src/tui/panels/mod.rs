@@ -312,7 +312,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
         }
         return vec![
             "markers — ↑/↓ select · enter jump · e edit · a add",
-            "x delete · c resolve · }/{ next/prev · M/q close",
+            "x delete · c resolve · ]/[ next/prev · m/q close",
             "space play · h/l ±1s · j/k cuts · w/b clips · n/N gaps",
         ];
     }
@@ -338,7 +338,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "j/k assets · { } ends · J/K keyframe · gg/0 start · G/$ end",
             "h/l ±1s · H/L ±5s · f/F frame · space play",
             "i/o source in/out · I/O jump · x clear · enter inserts the range",
-            "a import · : cmd · d rm · u undo · t/T track · Ctrl-t strips · m/esc close",
+            "a import · : cmd · d rm · u undo · t/T track · Ctrl-t strips · M/esc close",
         ];
     }
     if matches!(app.mode, Mode::Transition(_)) {
@@ -382,15 +382,15 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     }
     if is_sequences(app) {
         return vec![
-            "j/k move · enter switch · a add · D derive",
-            "R regenerate · r refresh · q close",
+            "j/k move · enter switch · / search · <N>enter switch #N",
+            "a add · D derive · R regenerate · r refresh · q close",
         ];
     }
     vec![
         "transport  space · h/l ±1s · H/L ±5s · f/F frame · +=/- zoom · z min/max",
-        "motion     j/k cuts · w/b clips · n/N gaps · }/{ markers · Ctrl-b/f pan",
+        "motion     j/k cuts · w/b clips · n/N gaps · ]/[ markers · Ctrl-b/f pan",
         "edit       i/o trim · s split · S sequences · _ gap · dd/D del · yy/p/P",
-        "           r speed · X transition · e/E extend · [] side · m pool · v visual",
+        "           r speed · X transition · e/E extend · {} side · M pool · v visual",
         "effects    x panel · c/s/e/o add/edit · d/D drop · u undo · Ctrl-r redo",
         "tracks     t/T cycle · <N>t jump · Ctrl-t strips · R reload · : cmd · q quit",
     ]

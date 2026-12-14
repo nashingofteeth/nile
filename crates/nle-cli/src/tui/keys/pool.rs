@@ -58,7 +58,7 @@ pub(crate) fn pool_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
 
     let n = app.project.media.len();
     match key.code {
-        KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => close_pool(app, player),
+        KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('M') => close_pool(app, player),
         // List motion (j/k), list ends ({ }).
         KeyCode::Char('j') | KeyCode::Down => pool_move(app, player, 1, n),
         KeyCode::Char('k') | KeyCode::Up => pool_move(app, player, -1, n),

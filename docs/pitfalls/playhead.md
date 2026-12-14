@@ -65,7 +65,7 @@ entry, and edits still take an explicit `--at`.
   `toggling_the_pool_leaves_the_timeline_playhead_put`.
 - **`:marker next|prev` are explicit seeks.** They land on a marker's resolved
   start, persist through `persist_playhead`, and write no history entry; a
-  miss leaves the playhead (and the file) untouched. The `}`/`{` keys call
+  miss leaves the playhead (and the file) untouched. The `]`/`[` keys call
   this same path, so they share every rule here
   (`marker_keys_step_between_chapters` pins the landing, the persisted cursor
   and the unchanged undo depth).

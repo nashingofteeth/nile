@@ -61,7 +61,7 @@ Port status:
   (33 keys, with a short interjection returning to the open turn) while the
   16:9 alternate keeps the source, and both renders pass `cam` with AAC mic
   audio (right at 1.5/6.7/42.9 s, left at 0.5/20 s).
-- The interactive reviewer is nile's `M` marker mode, not a clipgen command:
+- The interactive reviewer is nile's `m` marker mode, not a clipgen command:
   it follows the playhead and writes sequence-level markers for `clipgen
   feedback` (a bare marker is a traditional edit marker).
 - `nile transcribe --asset <video> --audio <file> [--diarize]` owns the ASR
@@ -220,7 +220,7 @@ returned on the terminal event / record.
 | Angle/crop planning | Sequences, `sequence derive`, `sequence regenerate`, `AddEffect` crop/scale/offset, keyed crop with optional easing, undo | Snapshot derive and regeneration exist; a 9x16/crop preset policy stays in the toolkit. |
 | Cases/expectations | Catalog actions `AnnotationAddAt` with an `AnnotationKind::Expectation`; `annotation.check` | Ready. `subject-in-frame` is source-product based; `words-complete` uses a transcript. |
 | Verification | `annotation.check` returns `CheckReport` (pass/fail/unverifiable); `nile report` | Ready. Check does not write. |
-| Review/provenance | History actors/labels, annotation status/resolve; nile's `M` marker mode | History/provenance is in the model; marker mode supplies the interactive review and writes annotations. |
+| Review/provenance | History actors/labels, annotation status/resolve; nile's `m` marker mode | History/provenance is in the model; marker mode supplies the interactive review and writes annotations. |
 | Batch rendering | `nile job batch --output-dir DIR`; loop `job.submit` | CLI batch exists (one submit per sequence, one revision); no batch wire call. The queue is one-at-a-time. |
 
 ## 6. Remaining gaps after the port
@@ -262,7 +262,7 @@ analysis products/transcripts.
 The toolkit owns planning: selection/candidates, prompts, judge records, edit
 plans and corrections (compiled into nile actions/effects), the case registry
 (`open`/`addressed`/`unresolved`/`dismissed`) and evidence frames. The human
-review surface is nile's `M` marker mode; approval stays in nile.
+review surface is nile's `m` marker mode; approval stays in nile.
 
 Status mapping: `open` ↔ an open annotation; `addressed` ↔ a passing check
 acknowledged in the toolkit; `unresolved` ↔ an open note/expectation;

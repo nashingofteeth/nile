@@ -500,7 +500,7 @@ if output_has 'mode: Visual' "$N" --project nile.json edit --dump --dump-size 80
 else
   echo "  ✗ visual mode did not enter"; exit 1
 fi
-if output_has 'mode: Pool' "$N" --project nile.json edit --dump --dump-size 80x24 --dump-keys m; then
+if output_has 'mode: Pool' "$N" --project nile.json edit --dump --dump-size 80x24 --dump-keys M; then
   echo "  ✓ the media pool opens"
 else
   echo "  ✗ the media pool did not open"; exit 1

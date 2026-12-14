@@ -126,8 +126,8 @@ monitor keeps playing; `:add` probes in-line.
 | `j` / `k` | Next/previous cut |
 | `w` / `b` | Next/previous clip start |
 | `n` / `N` | Next/previous gap |
-| `}` / `{` | Next/previous marker |
-| `M` | Marker mode: playhead-following list; `a` add, enter edit, `x` delete, `c` resolve |
+| `]` / `[` | Next/previous marker |
+| `m` | Marker mode: playhead-following list; `a` add, enter edit, `x` delete, `c` resolve |
 | `gg` / `G` / `0` | Start / end / start |
 | `<` `>` (`,` `.`) | Clip start / clip end |
 | `+` / `=` / `-` | Zoom timeline in / in / out |
@@ -162,9 +162,9 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 | `X` / `xx` | Cross-dissolve at the boundary (count = frames) |
 | `x` / `X` on a blend | Open its length form |
 | `r` on a blend | `:transition --percent` (50 = twice as long) |
-| `m` | Open/close the media pool |
+| `M` | Open/close the media pool |
 | `e` / `E` | Enter extend mode (replace / ripple) |
-| `[` / `]` | Enter extend mode on the right/left side of a cut |
+| `{` / `}` | Enter extend mode on the right/left side of a cut |
 | `r` | Speed command prompt (100 = normal) |
 | `R` | Reload the project from disk |
 
@@ -192,21 +192,23 @@ line without it).
 
 ### Panels
 
-`M` (or `:markers`) follows the playhead so every navigation key keeps its
+`m` (or `:markers`) follows the playhead so every navigation key keeps its
 meaning; a point marker is sequence-level and survives the clip under it.
 `:history` shows the active sequence's undo stack, `:intent` reviews expert
 proposals (`a` approve, `s` skip, `x` reject), and `q`/Esc closes either.
 
 A project can hold several **sequences** — separate timelines with their own
 frame rate, canvas, fit, playhead, export preset and undo stack, sharing one
-media pool. `:sequence ls` lists them, `:sequence N` switches, `:sequence add
-NAME` creates one; `S` opens the switcher. Details:
-[docs/pitfalls/sequences.md](docs/pitfalls/sequences.md).
+media pool. `:sequence ls` lists them sorted by name, `:sequence N` switches
+by sequence id, `:sequence add NAME` creates one; `S` opens the same sorted
+switcher. In the switcher, `/` filters rows by name or id (Enter switches the
+match, Esc clears), and digits build a chord — `17` then Enter switches to
+sequence #17. Details: [docs/pitfalls/sequences.md](docs/pitfalls/sequences.md).
 
 ### Extend mode
 
 `e`/`E` arms the boundary under the playhead — a gap on the right is preferred.
-`[`/`]` arm the right/left side of a cut; either bracket at a transition arms
+`{`/`}` arm the right/left side of a cut; either brace at a transition arms
 the neighbour's real edge. Navigate to the target (the monitor shows the armed
 material), then `e` commits (replaces what it crosses) or `E` inserts space.
 `<`/`>` switch ends, `[`/`]` switch sides, Esc cancels.

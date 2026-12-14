@@ -335,7 +335,7 @@ nudges and measured crop anchors.
 
 `clipgen feedback` turns note/marker annotations on the active sequence (or
 `--sequence`) into cases under the expert workspace's `cases/`. The editor's
-`M` marker mode writes them: it follows the playhead, `a` pauses to add a
+`m` marker mode writes them: it follows the playhead, `a` pauses to add a
 sequence-level marker title, and Enter retitles the marker at the playhead. A
 titled marker is the feedback payload; a bare marker is a traditional edit
 marker and is skipped by `feedback`. It infers a

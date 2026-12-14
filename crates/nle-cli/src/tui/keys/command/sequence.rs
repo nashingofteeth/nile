@@ -52,8 +52,8 @@ pub(crate) fn sequence_command(
             let active = app.project.active_id();
             let lines: Vec<String> = app
                 .project
-                .sequences
-                .iter()
+                .sequences_by_name()
+                .into_iter()
                 .map(|sequence| sequence_line(sequence, active))
                 .collect();
             for line in &lines {

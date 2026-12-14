@@ -82,6 +82,8 @@ fn mode_hint_cases() -> Vec<(&'static str, App)> {
             a.mode = Mode::Sequences(SequencesState {
                 rows: Vec::new(),
                 sel: 0,
+                query: None,
+                goto: None,
             });
             a
         }),
@@ -495,4 +497,29 @@ fn a_long_message_is_elided_in_the_narrow_panel() {
         !message.contains("cursor"),
         "the tail is not silently squeezed in:\n{text}"
     );
+}
+
+// The swapped keys must be advertised by the same hints_for source the
+// panels render — a stale legend is a keymap bug even when the handler moved.
+#[test]
+fn marker_and_pool_hints_name_current_swapped_keys() {
+    let mut markers = App::new(asset_project(), temp_project_path("hint-markers"));
+    markers.mode = Mode::Markers(MarkersState {
+        sel: None,
+        composer: None,
+    });
+    let text = hints_for(&markers).join(" ");
+    assert!(text.contains("]/[ next/prev"), "{text}");
+    assert!(text.contains("m/q close"), "{text}");
+    assert!(!text.contains("}/{"), "{text}");
+
+    let mut pool = App::new(asset_project(), temp_project_path("hint-pool"));
+    pool.mode = Mode::Pool(PoolState {
+        sel: 0,
+        pos: 0.0,
+        resume: 0.0,
+    });
+    let text = hints_for(&pool).join(" ");
+    assert!(text.contains("M/esc close"), "{text}");
+    assert!(!text.contains("m/esc close"), "{text}");
 }

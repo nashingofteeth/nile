@@ -33,6 +33,10 @@ pub(crate) struct IntentsState {
 pub(crate) struct SequencesState {
     pub rows: Vec<SequenceRow>,
     pub sel: usize,
+    /// Active `/` search query; `None` when not searching.
+    pub query: Option<String>,
+    /// Pending numeric chord: digits then Enter switches to this sequence id.
+    pub goto: Option<u32>,
 }
 
 /// One preformatted row: the same `line` `:sequence ls` prints, plus a
@@ -41,6 +45,7 @@ pub(crate) struct SequencesState {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SequenceRow {
     pub id: u32,
+    pub name: String,
     pub line: String,
     pub details: String,
 }

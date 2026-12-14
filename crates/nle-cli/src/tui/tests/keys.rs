@@ -238,7 +238,7 @@ fn marker_keys_step_between_chapters() {
     app.playhead = 0.0;
     app.notice_writes = 0;
     let depth = app.project.depth();
-    handle_key(&mut app, &fake, key('}'));
+    handle_key(&mut app, &fake, key(']'));
     assert_eq!(app.playhead, 1.0);
     assert_eq!(
         app.project.depth(),
@@ -256,18 +256,18 @@ fn marker_keys_step_between_chapters() {
         app.message
     );
 
-    handle_key(&mut app, &fake, key('}'));
+    handle_key(&mut app, &fake, key(']'));
     assert_eq!(
         app.playhead, 5.0,
         "the second press reaches the second chapter"
     );
-    handle_key(&mut app, &fake, key('{'));
+    handle_key(&mut app, &fake, key('['));
     assert_eq!(app.playhead, 1.0, "prev steps back");
 
     // Strict, like the command: a miss leaves the playhead (and the monitor)
     // alone.
     let calls = fake.calls().len();
-    handle_key(&mut app, &fake, key('{'));
+    handle_key(&mut app, &fake, key('['));
     assert_eq!(app.playhead, 1.0, "a miss leaves the playhead put");
     assert_eq!(
         fake.calls().len(),
@@ -291,7 +291,7 @@ fn marker_keys_step_between_chapters() {
     // A forward miss is strict too: no move, no monitor call.
     app.playhead = 5.0;
     let calls = fake.calls().len();
-    handle_key(&mut app, &fake, key('}'));
+    handle_key(&mut app, &fake, key(']'));
     assert_eq!(app.playhead, 5.0, "a miss leaves the playhead put");
     assert_eq!(
         fake.calls().len(),
@@ -321,7 +321,7 @@ fn marker_key_refuses_a_foreign_write() {
     shell.save(&path).unwrap();
 
     app.playhead = 0.0;
-    handle_key(&mut app, &fake, key('}'));
+    handle_key(&mut app, &fake, key(']'));
     assert_eq!(app.playhead, 1.0, "the seek still lands in memory");
     assert!(app.reload_pending, "the caller adopts the foreign file");
     assert!(
