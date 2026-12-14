@@ -743,6 +743,10 @@ fn version_names_the_product_and_schema() {
         format!("project v{}", nle_core::project::PROJECT_VERSION),
         format!("history v{}", nle_core::edit::HISTORY_VERSION),
         format!("protocol v{}", nle_protocol::PROTOCOL_VERSION),
+        // RENDER_VERSION/EVIDENCE_VERSION are crate-private; pin the values
+        // here so a binary-level divergence cannot hide behind the unit test.
+        "render 14".to_string(),
+        "evidence 2".to_string(),
     ] {
         assert!(text.contains(&want), "missing {want:?} in:\n{text}");
     }

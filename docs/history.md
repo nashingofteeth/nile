@@ -6,8 +6,8 @@ acceptance notes that should not be lost.
 
 ## Releases
 
-`v0.2.0` (2026-12-14) is the first tagged release, after the audit
-remediation, the close-out fixes and project v27/history v30/protocol v6.
+Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation
+and close-out merge with project v27/history v30/protocol v6.
 Tags live on `main` and are immutable. The product uses SemVer `0.x` (minor
 for a schema/protocol/CLI break, patch for fixes); `nile --version` prints
 the product and schema versions together. The schema constants remain
