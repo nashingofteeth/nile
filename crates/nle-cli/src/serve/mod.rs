@@ -171,6 +171,7 @@ pub(crate) fn build_read_only_handler(project_path: &Path) -> Result<ServeHandle
         poisoned: None,
         jobs,
         ownership: SessionOwnership {
+            client: Some(1),
             register_owner,
             ..SessionOwnership::default()
         },

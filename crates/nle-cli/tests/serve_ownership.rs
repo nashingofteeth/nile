@@ -3,10 +3,12 @@
 
 mod common;
 
+use common::rpc::call;
 use common::{P, Sandbox, socket_client};
 use nle_core::timeline::Segment;
 use nle_core::{Action, Actor, Target};
 use nle_protocol::{Call, ClientError, Reply};
+use serde_json::json;
 use std::time::Duration;
 
 struct KillOnDrop(std::process::Child);
@@ -160,4 +162,98 @@ fn a_second_connection_sees_the_register_owner_and_is_refused() {
         }
         other => panic!("expected a server refusal, got {other:?}"),
     }
+
+    // The alternate work path reads the same register.
+    let alternate = b
+        .call(Call::IntentPropose {
+            expert: "clip".into(),
+            expert_version: "0.1".into(),
+            sequence: 1,
+            title: "alternate register".into(),
+            brief: String::new(),
+            scope: Default::default(),
+            sequence_plan: None,
+            payload: serde_json::Value::Null,
+            actions: Vec::new(),
+            expectations: Vec::new(),
+            alternate: Some(Box::new(nle_core::IntentWork {
+                sequence_plan: None,
+                sequence: 1,
+                actions: vec![Action::Paste {
+                    track: 0,
+                    at: 0.0,
+                    ripple: true,
+                    segment: None,
+                }],
+                expectations: Vec::new(),
+                scope: Default::default(),
+                payload: serde_json::Value::Null,
+            })),
+            artifacts: Vec::new(),
+            base_revision: after_paste.revision,
+        })
+        .expect("B proposes alternate work");
+    let Reply::Intent(alternate) = alternate else {
+        panic!("expected an intent");
+    };
+    let preview_refused = b
+        .call(Call::IntentPreview { id: alternate.id })
+        .expect_err("alternate preview still reads A's register");
+    match preview_refused {
+        ClientError::Server(error) => {
+            assert_eq!(error.data.as_ref().unwrap()["kind"], "register_owned");
+        }
+        other => panic!("expected a server refusal, got {other:?}"),
+    }
+    b.call(Call::IntentApprove {
+        id: alternate.id,
+        by: Actor::Human,
+    })
+    .expect("B approves the alternate");
+    let refused = b
+        .call(Call::IntentApply {
+            id: alternate.id,
+            base_revision: after_paste.revision,
+        })
+        .expect_err("alternate apply still reads A's register");
+    match refused {
+        ClientError::Server(error) => {
+            assert_eq!(error.data.as_ref().unwrap()["kind"], "register_owned");
+        }
+        other => panic!("expected a server refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_cli_yank_while_served_is_foreign_owned() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    assert!(hello["result"].get("register_owner").is_none());
+
+    sandbox.ok(&["yank", "--seg", "0"]);
+    let hello = call(&mut serve, 2, "hello", None);
+    assert_eq!(hello["result"]["register_owner"], 0, "{hello}");
+
+    let refused = call(
+        &mut serve,
+        3,
+        "action.apply",
+        Some(json!({
+            "base_revision": hello["result"]["revision"],
+            "actions": [{
+                "action": "paste",
+                "track": 0,
+                "at": 0.0,
+                "ripple": true,
+                "segment": null
+            }]
+        })),
+    );
+    assert_eq!(
+        refused["error"]["data"]["kind"], "register_owned",
+        "{refused}"
+    );
+    assert!(serve.finish().success(), "serve exits cleanly");
 }

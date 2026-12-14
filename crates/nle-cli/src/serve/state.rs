@@ -9,11 +9,17 @@ impl ServeHandler {
     /// `project.show` keep working after the file is gone. A mutation calls
     /// [`Self::ensure_current`], which refuses instead of recreating it.
     pub(super) fn refresh_foreign(&mut self) {
+        // Check the register before `reload`: the project/history reload also
+        // re-reads and re-baselines the register, so the later stamp check
+        // would miss a CLI `yank` beside the server.
+        let foreign_register = self.session.register_changed();
         let _ = self.session.reload();
-        if self.session.adopt_foreign_register() {
+        let adopted = self.session.adopt_foreign_register();
+        if foreign_register || adopted {
             // A file writer owns the register now; the reserved id 0 refuses
-            // every live connection until one yanks it again.
-            self.ownership.register_owner = Some(0);
+            // every live connection until one yanks it again. A foreign clear
+            // leaves no register, so no owner.
+            self.ownership.register_owner = self.session.has_register().then_some(0);
         }
     }
 

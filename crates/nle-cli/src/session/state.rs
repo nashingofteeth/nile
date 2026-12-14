@@ -209,7 +209,7 @@ impl Session {
 
     /// Whether a file writer changed the register since we loaded or last
     /// saved it. A remote session leaves the file to the server.
-    fn register_changed(&self) -> bool {
+    pub fn register_changed(&self) -> bool {
         !self.is_remote() && file_stamp(&register_path(&self.path)) != self.register_stamp
     }
 
