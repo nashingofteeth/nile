@@ -197,8 +197,8 @@ user to say so.
 - **CLI, TUI, and serve share one session.** Load/edit/save go through
   `nle-cli/src/session/`; anchoring via `session/playhead.rs` — don't duplicate.
 - **One interactive session per project.** A local TUI, `nile serve` and `nile mcp`
-  share `serve.lock` (`session/lock.rs`); a second refuses, `--stdio --no-lock` is the
-  pipe/test opt-out, remote/`--dump` skip; CLI writes keep the shell↔TUI hand-off.
+  share `serve.lock` (`session/lock.rs`); a second interactive session refuses,
+  `--stdio --no-lock` for pipes/tests, remote/`--dump` skip; CLI writes keep the hand-off.
 - **Range ops are catalog actions.** `DeleteRange`/`YankRange`/`PasteRange` back
   `d`/`y`/`p` via `run_action`, never `edit::delete_range_on`/
   `insert_segments_on`; `DeleteRange` extracts by default (restores the boundary

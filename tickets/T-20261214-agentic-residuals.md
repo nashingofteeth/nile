@@ -53,11 +53,12 @@ check vacuous there; and the AGENTS lock rule does not name the approved
   `hello.register_owner` shows `0`; a fresh register with no owner still
   accepts any connection. `Session::has_register` seeds startup.
 - `action.preview` and `intent.preview` run the same register-owner guard
-  (and the explicit-paste-id guard) before simulating, so another client
-  cannot read the register through the diff.
+  (and the explicit-paste-id guard) before simulating; the guard covers
+  `PasteRange` and both the primary and alternate intent actions.
 - `nile mcp`'s single in-process handler gets client `1`, so its owner check
   is live.
-- Tests: `serve::tests::ownership` (persisted owner, preview refusal, foreign
-  adoption) and `serve_ownership` (action and intent preview refusals).
+- Tests: `serve::tests::ownership` (persisted/MCP owner, zero-owner and range
+  preview/apply refusals, foreign adoption and clear) and `serve_ownership`
+  (CLI yank while served, action/intent/alternate preview and apply refusals).
 - Docs: `docs/pitfalls/protocol.md` names the `0` sentinel, preview guard and
   MCP client id.

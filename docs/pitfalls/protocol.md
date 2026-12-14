@@ -29,9 +29,10 @@ served methods, this connection's `client` id, the `register_owner` and
 `anchor_owner` (the last connection to yank / move the shared playhead), and
 `read_only` (the poison reason, absent while writable). These are session
 state: `project.show` stays the persisted project and carries none of them.
-A register paste from a connection other than `register_owner` is `-32602`
-with `data.kind = "register_owned"`; previews (`action.preview`,
-`intent.preview`) apply the same check. A register with no owner (no register
+A register read (`Paste` without a segment, or `PasteRange`) from a connection
+other than `register_owner` is `-32602` with `data.kind = "register_owned"`;
+previews (`action.preview`, `intent.preview`) apply the same check to the
+primary and alternate intent actions. A register with no owner (no register
 loaded) accepts anyone; a persisted register or a one-shot CLI `yank` is owned
 by the reserved sentinel `0` (bus ids start at 1), so every connection must
 yank before pasting it. A batch that yanks before it pastes is self-contained
