@@ -3,6 +3,17 @@
 Read before using the `fast` branch or changing `scripts/fast.sh`,
 `scripts/harden.sh` or `.githooks/pre-push`.
 
+- **Agent contract.** If the user says **"fast lane"**, **"fast-lane"** or
+  **"quick local"** (or asks for a local edit that installs the binary now),
+  use this lane instead of the normal ticket → branch → review → gate flow:
+  run `scripts/fast.sh --init` from main if the fast worktree is missing or
+  stale, edit in `.worktrees/fast`, run
+  `scripts/fast.sh "message"`, verify
+  `${CARGO_HOME:-$HOME/.cargo}/bin/nile --version`, and report the commit and
+  installed version. Do **not** create a ticket/branch, run
+  `scripts/check.sh`/clippy/rustdoc, run review, push, tag or merge.
+  `/fast-lane` loads the same contract; `scripts/fast.sh --status` shows the
+  base/ahead/behind/installed version.
 - **Two lanes, one validated history.** `fast` is a long-lived **local**
   branch for quick clip/Jev edits; it is built and installed but never pushed.
   `main` stays the validated line: the only way into it is a `harden/<batch>`
@@ -13,8 +24,11 @@ Read before using the `fast` branch or changing `scripts/fast.sh`,
   scripts/fast.sh --init
   ```
 
-  This creates `.worktrees/fast` on the fast branch and enables the advisory
-  pre-push hook (`git config core.hooksPath .githooks`).
+  This creates `.worktrees/fast` on the fast branch, syncs a clean
+  commit-free fast worktree to `main`, and enables the advisory pre-push hook
+  (`git config core.hooksPath .githooks`). `scripts/fast.sh --status` shows
+  the base, ahead/behind counts and the installed binary; `--sync` resets a
+  clean fast worktree with no local commits back to `main`.
 - **The loop.** Work in `.worktrees/fast`:
 
   ```sh

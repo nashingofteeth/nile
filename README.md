@@ -333,7 +333,8 @@ register.
 ## Development
 
 For quick local commits that skip the full gate: `scripts/fast.sh --init`, work
-in `.worktrees/fast`, then `scripts/fast.sh "message"`; `scripts/harden.sh`
+in `.worktrees/fast`, then `scripts/fast.sh "message"` (`--status`/`--sync`
+inspect or reset it; agents can use `/fast-lane`); `scripts/harden.sh`
 merges the batch once the gate passes. Details:
 [docs/fast-lane.md](docs/fast-lane.md). Parallel agents: [docs/worktrees.md](docs/worktrees.md).
 
