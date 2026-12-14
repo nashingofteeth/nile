@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use nle_core::edit::Histories;
 use nle_core::{AudioSettings, ExportPreset, Fit, VideoSettings, frame_of, secs_f64};
 
 use super::{Backend, Session, SessionError};
@@ -155,8 +154,9 @@ impl Session {
             Backend::Direct { document, .. } => {
                 let playhead = frame_of(document.fps.as_ref(), secs_f64(&document.playhead));
                 let desc = document.set_audio(audio, playhead)?;
-                document.save(&self.path)?;
-                document.save_history(&Histories::sidecar_path(&self.path))?;
+                // Through the checked save so the stamps re-baseline and a
+                // later `save_if` does not read our own write as foreign.
+                self.save_if(true, false)?;
                 Ok(desc)
             }
             Backend::Remote(remote) => {

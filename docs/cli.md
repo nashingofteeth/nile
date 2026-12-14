@@ -379,7 +379,9 @@ event order are in `docs/pitfalls/protocol.md`.
 The wire is pre-1.0 and may change. One server is the single writer for the
 project; one-shot CLI edits remain file-based, and the server reloads a file
 they change before its next call, so the stale `base_revision` conflicts
-instead of overwriting them. In `--stdio` mode `stdout` is protocol-only;
+instead of overwriting them. The reverse also holds: a CLI that loaded before
+a server save refuses its own save with "changed on disk" rather than
+overwriting the server's edit. In `--stdio` mode `stdout` is protocol-only;
 logs go to stderr or `NLE_LOG` in both modes. The full contract, including
 error codes and event order, is `docs/pitfalls/protocol.md`.
 

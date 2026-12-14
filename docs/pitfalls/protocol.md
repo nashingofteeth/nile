@@ -634,8 +634,9 @@ same in-process `ServeHandler` as `nile serve --stdio` (so the action
 preview/apply seam, saving, CAS and events are shared, not reimplemented),
 opens the job store read-only, names history edits `Actor::Agent("nile-mcp")`,
 and takes
-`serve.lock` with owner `mcp` before loading anything. `--stdio` serving stays
-lock-free for pipes; the MCP process is the one that owns the lock.
+`serve.lock` with owner `mcp` before loading anything. `--stdio` serving takes
+the same lock before loading; `--stdio --no-lock` is the explicit pipe/test
+opt-out. The MCP process is the one that owns the lock while it runs.
 
 The transport is JSON-RPC 2.0 over NDJSON with the MCP lifecycle:
 `initialize` (echoes one of `2024-11-05`, `2025-03-26`, `2025-06-18`, else

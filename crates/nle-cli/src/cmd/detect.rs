@@ -16,6 +16,7 @@ use super::CommandReport;
 use super::cli_index;
 use super::project::save_and_reset_history;
 use crate::parse_fps_arg;
+use crate::session::WriteGuard;
 /// Arguments for [`cmd_detect_edits`]. A parameter struct keeps the call
 /// site readable and clippy's `too_many_arguments` quiet — the Rust
 /// equivalent of "pass an options object" instead of a long positional list.
@@ -86,6 +87,9 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
     // 59.94 fps source snapped to the source grid would export with a
     // fraction of a frame of error per cut (and the playhead would step
     // off-grid). Load it up front so `reconstruct` uses the right grid.
+    // `--append` edits a project loaded here; capture its baseline before
+    // the load so a save during the (slow) detection is refused, not lost.
+    let append_guard = append.then(|| WriteGuard::capture(project_path));
     let mut append_project = if append {
         Some(Project::load(project_path).with_context(|| {
             format!(
@@ -223,6 +227,9 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
             out.warn(format!("warning: {n}"));
         }
         project.validate()?;
+        if let Some(guard) = &append_guard {
+            guard.check(project_path)?;
+        }
         save_and_reset_history(&project, project_path)?;
         out.summary = format!(
             "✓ {} — appended {} clip(s), {} gap(s) @ {}",

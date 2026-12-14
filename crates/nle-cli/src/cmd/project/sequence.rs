@@ -2,7 +2,10 @@
 
 use super::*;
 
+use crate::session::WriteGuard;
+
 pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<()> {
+    let guard = WriteGuard::capture(project_path);
     match action {
         SequenceCmd::Ls => {
             let project = Project::load(project_path)?;
@@ -92,7 +95,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             let mut doc = Document::new(Project::load(project_path)?);
             let id =
                 doc.add_sequence_with_fit(name.clone(), fps, video, preset.map(Into::into), *fit)?;
-            doc.save(project_path)?;
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
             say!("✓ sequence #{id} {name} (not active — `nile sequence use {id}`)");
             Ok(())
         }
@@ -123,7 +126,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                 preset.map(Into::into),
                 *fit,
             )?;
-            doc.save(project_path)?;
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
             say!(
                 "✓ sequence #{id} {name} (derived from #{from}, not active — `nile sequence use {id}`)"
             );
@@ -132,14 +135,14 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
         SequenceCmd::Fit { id, fit } => {
             let mut doc = Document::new(Project::load(project_path)?);
             let desc = doc.set_fit(*id, *fit)?;
-            doc.save(project_path)?;
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
             say!("✓ {desc}");
             Ok(())
         }
         SequenceCmd::AudioSource { id, source } => {
             let mut doc = Document::new(Project::load(project_path)?);
             let desc = doc.set_audio_source(*id, *source)?;
-            doc.save(project_path)?;
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
             say!("✓ {desc}");
             Ok(())
         }
@@ -156,7 +159,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                     doc.inherit_export_preset(*id)?
                 }
             };
-            doc.save(project_path)?;
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
             say!("✓ {desc}");
             Ok(())
         }
@@ -176,15 +179,15 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                 (Some(_), true) => unreachable!("clap conflicts --preset with --inherit"),
             };
             let desc = doc.regenerate_sequence_with_preset(*id, *force, choice)?;
-            doc.save(project_path)?;
-            doc.save_history(&edit::Histories::sidecar_path(project_path))?;
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
+            crate::session::save_history_with_guard(&doc, project_path, &guard)?;
             say!("✓ {desc}");
             Ok(())
         }
         SequenceCmd::Rename { id, name } => {
             let mut doc = Document::new(Project::load(project_path)?);
             let desc = doc.rename_sequence(*id, name.clone())?;
-            doc.save(project_path)?;
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
             say!("✓ {desc}");
             Ok(())
         }
@@ -193,8 +196,8 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             let histories = edit::Histories::load_project_or_empty(project_path)?;
             let mut doc = Document::with_histories(project, histories);
             let desc = doc.remove_sequence(*id)?;
-            doc.save(project_path)?;
-            doc.save_history(&edit::Histories::sidecar_path(project_path))?;
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
+            crate::session::save_history_with_guard(&doc, project_path, &guard)?;
             say!("✓ {desc}");
             Ok(())
         }
@@ -202,7 +205,8 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             let mut project = Project::load(project_path)?;
             project.select_sequence(*id)?;
             let name = project.active_sequence().name.clone();
-            Document::new(project).save(project_path)?;
+            let mut doc = Document::new(project);
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
             say!("✓ sequence #{id} {name} is active");
             Ok(())
         }
@@ -237,8 +241,8 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             let mut doc = Document::with_histories(project, histories);
             let playhead = frame_of(doc.fps.as_ref(), secs_f64(&doc.playhead));
             let desc = doc.set_audio(audio, playhead)?;
-            doc.save(project_path)?;
-            doc.save_history(&edit::Histories::sidecar_path(project_path))?;
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
+            crate::session::save_history_with_guard(&doc, project_path, &guard)?;
             say!("✓ {desc}");
             Ok(())
         }
@@ -247,6 +251,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
 
 /// `nile group ls|rm` — logical media recordings.
 pub(crate) fn cmd_group(project_path: &Path, action: &GroupCmd) -> Result<()> {
+    let guard = WriteGuard::capture(project_path);
     match action {
         GroupCmd::Ls => {
             let project = Project::load(project_path)?;
@@ -280,8 +285,8 @@ pub(crate) fn cmd_group(project_path: &Path, action: &GroupCmd) -> Result<()> {
             let mut doc = Document::with_histories(project, histories);
             let playhead = frame_of(doc.fps.as_ref(), secs_f64(&doc.playhead));
             let desc = doc.remove_group(*id, playhead)?;
-            doc.save(project_path)?;
-            doc.save_history(&edit::Histories::sidecar_path(project_path))?;
+            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
+            crate::session::save_history_with_guard(&doc, project_path, &guard)?;
             say!("✓ {desc}");
             Ok(())
         }

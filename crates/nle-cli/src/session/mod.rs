@@ -48,6 +48,8 @@ pub enum SessionError {
     Io(#[from] std::io::Error),
     #[error("protocol: {0}")]
     Remote(String),
+    #[error("{0} changed on disk since it was loaded; retry the command")]
+    Stale(String),
 }
 
 impl From<ClientError> for SessionError {
@@ -89,6 +91,64 @@ fn file_stamp(path: &Path) -> Option<FileStamp> {
         len: meta.len(),
         ino,
     })
+}
+
+/// A file baseline for a raw `Document` write path. The `Session` saves keep
+/// their own stamps; commands that build a `Document` directly capture this
+/// before loading and check it before the first write, so a save that landed
+/// in between is a refusal rather than a silent overwrite.
+#[derive(Debug, Clone, Copy)]
+pub struct WriteGuard {
+    project: Option<FileStamp>,
+    history: Option<FileStamp>,
+}
+
+impl WriteGuard {
+    pub fn capture(path: &Path) -> Self {
+        Self {
+            project: file_stamp(path),
+            history: file_stamp(&Histories::sidecar_path(path)),
+        }
+    }
+
+    /// Refuse when either shared file moved since [`Self::capture`]. A
+    /// missing project is not a foreign snapshot (the same rule as
+    /// `Session::changed_on_disk`); a missing sidecar beside a present
+    /// project is a changed history.
+    pub fn check(&self, path: &Path) -> Result<(), SessionError> {
+        let project = file_stamp(path);
+        if project.is_some() && project != self.project {
+            return Err(SessionError::Stale(path.display().to_string()));
+        }
+        let sidecar = Histories::sidecar_path(path);
+        if file_stamp(&sidecar) != self.history {
+            return Err(SessionError::Stale(sidecar.display().to_string()));
+        }
+        Ok(())
+    }
+}
+
+/// Check the guard, then save the project. The raw-path counterpart of
+/// `Session::save_project`.
+pub fn save_with_guard(
+    doc: &mut Document,
+    path: &Path,
+    guard: &WriteGuard,
+) -> Result<(), SessionError> {
+    guard.check(path)?;
+    doc.save(path)?;
+    Ok(())
+}
+
+/// Check the guard, then save the undo sidecar.
+pub fn save_history_with_guard(
+    doc: &Document,
+    path: &Path,
+    guard: &WriteGuard,
+) -> Result<(), SessionError> {
+    guard.check(path)?;
+    doc.save_history(&Histories::sidecar_path(path))?;
+    Ok(())
 }
 
 /// A loaded project plus the state that travels with it across commands.
@@ -185,6 +245,34 @@ impl Session {
         project.is_some()
             && (project != self.project_stamp
                 || file_stamp(&Histories::sidecar_path(&self.path)) != self.history_stamp)
+    }
+
+    /// A save may only write a project it loaded. A different stamp is a
+    /// foreign save that must win; the CLI reports it instead of overwriting.
+    fn ensure_project_current(&self) -> Result<(), SessionError> {
+        if self.is_remote() {
+            return Ok(());
+        }
+        let now = file_stamp(&self.path);
+        if now.is_some() && now != self.project_stamp {
+            Err(SessionError::Stale(self.path.display().to_string()))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The sidecar save also requires the project it describes to be ours.
+    fn ensure_history_current(&self) -> Result<(), SessionError> {
+        self.ensure_project_current()?;
+        if self.is_remote() {
+            return Ok(());
+        }
+        let sidecar = Histories::sidecar_path(&self.path);
+        if file_stamp(&sidecar) != self.history_stamp {
+            Err(SessionError::Stale(sidecar.display().to_string()))
+        } else {
+            Ok(())
+        }
     }
 
     /// Adopt the project, sidecars and register now on disk when a foreign

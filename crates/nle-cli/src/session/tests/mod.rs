@@ -154,6 +154,110 @@ fn reload_adopts_a_foreign_project_and_history_write() {
     );
 }
 
+// The reverse direction: a CLI that loaded before the server saved must not
+// overwrite the server's acknowledged edit on its own save.
+#[test]
+fn a_stale_session_does_not_overwrite_a_saved_edit() {
+    let (_dir, path) = seeded();
+    let mut server = Session::load(&path).expect("server load");
+    let mut cli = Session::load(&path).expect("cli load");
+
+    server
+        .apply_action(
+            &Action::TrackAdd {
+                kind: nle_core::TrackKind::Audio,
+            },
+            0.0,
+        )
+        .expect("server edit");
+    server.persist().expect("server save");
+
+    cli.apply_action(
+        &Action::TrackAdd {
+            kind: nle_core::TrackKind::Video,
+        },
+        0.0,
+    )
+    .expect("cli edit");
+    let error = cli.persist().expect_err("the stale save must refuse");
+    assert!(matches!(error, SessionError::Stale(_)), "{error}");
+
+    let after = Session::load(&path).expect("reload");
+    let kinds: Vec<_> = after
+        .project()
+        .timeline
+        .tracks
+        .iter()
+        .map(|track| track.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![nle_core::TrackKind::Video, nle_core::TrackKind::Audio],
+        "the server's track survived and the stale CLI track did not"
+    );
+}
+
+#[test]
+fn a_sidecar_only_write_is_foreign() {
+    let (_dir, path) = seeded();
+    let session = Session::load(&path).expect("load");
+    let sidecar = Histories::sidecar_path(&path);
+    std::fs::create_dir_all(sidecar.parent().expect("sidecar parent")).expect("state dir");
+    std::fs::write(&sidecar, b"{}\n").expect("foreign sidecar");
+    assert!(
+        session.changed_on_disk(),
+        "the history stamp alone marks a foreign write"
+    );
+}
+
+#[test]
+fn a_write_guard_refuses_a_later_save() {
+    let (_dir, path) = seeded();
+    let guard = WriteGuard::capture(&path);
+    assert!(guard.check(&path).is_ok(), "nothing moved yet");
+
+    let mut server = Session::load(&path).expect("load");
+    server
+        .apply_action(
+            &Action::TrackAdd {
+                kind: nle_core::TrackKind::Audio,
+            },
+            0.0,
+        )
+        .expect("edit");
+    server.persist().expect("save");
+
+    let error = guard
+        .check(&path)
+        .expect_err("the raw-path guard sees the save");
+    assert!(matches!(error, SessionError::Stale(_)), "{error}");
+}
+
+#[test]
+fn reload_preserves_the_server_actor() {
+    let (_dir, path) = seeded();
+    let mut server = Session::load(&path).expect("server load");
+    let actor = Actor::Agent("nile-serve".into());
+    server.set_actor(actor.clone());
+
+    let mut cli = Session::load(&path).expect("cli load");
+    cli.apply_action(
+        &Action::TrackAdd {
+            kind: nle_core::TrackKind::Audio,
+        },
+        0.0,
+    )
+    .expect("foreign edit");
+    cli.persist().expect("foreign save");
+
+    assert!(server.reload().expect("reload"));
+    assert_eq!(
+        server.histories().expect("direct session").actor(),
+        &actor,
+        "the server still records its own actor after adoption"
+    );
+}
+
 #[test]
 fn a_remote_session_round_trips_actions_and_sequences() {
     let dir = tempfile::tempdir().unwrap();

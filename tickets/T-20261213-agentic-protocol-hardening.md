@@ -35,7 +35,7 @@ in `crates/nle-protocol/src/call/mod.rs`, while `catalog.rs` holds the
 
 ## Acceptance
 
-- [ ] A second writer is refused or a stale write is rejected: `--stdio`
+- [x] A second writer is refused or a stale write is rejected: `--stdio`
       acquires `serve.lock` (`session/lock.rs`) by default, with an explicit
       opt-out for pipes and tests, and a CLI write while served is detected
       instead of overwritten. A two-client test proves exactly one winner and
@@ -50,9 +50,10 @@ in `crates/nle-protocol/src/call/mod.rs`, while `catalog.rs` holds the
 - [ ] A poisoned server reports read-only in `hello` before a write;
       `-32602` errors carry a machine `kind` in `data` (the range index naming
       landed with the alignment stage 1).
-- [ ] `crates/nle-cli/tests/serve_protocol.rs` and a `hostile_*` battery cover:
-      CLI-vs-serve stale apply, two stdio servers, a shared register, the
-      structured apply result, poison visibility and the error kind.
+- [ ] `crates/nle-cli/tests/serve_foreign.rs` and a `hostile_*` battery cover:
+      CLI-vs-serve stale apply (both directions), two stdio servers, a shared
+      register, the structured apply result, poison visibility and the error
+      kind.
 - [ ] `docs/pitfalls/protocol.md`, `docs/cli.md` and the wire catalog samples
       are updated; `PROTOCOL_VERSION` bumps only for a breaking shape.
 
@@ -89,10 +90,18 @@ Stage 1 (isolation and staleness) is in this branch; stages 2–3 remain.
   files cannot be read; a mutation returns an internal error. A missing
   project is not a foreign snapshot (the save either recreates it or fails
   and poisons).
-- Tests: `session::tests::reload_adopts_a_foreign_project_and_history_write`;
-  `serve_protocol` gains `stdio_server_takes_the_session_lock`,
-  `stdio_no_lock_allows_a_second_server` and
-  `a_foreign_cli_write_is_adopted_not_overwritten` (stale CAS, CLI track
+- One-shot CLI saves are bounded by the same stamps: `save_project`/
+  `save_history` refuse (`SessionError::Stale`) when another writer saved
+  after they loaded, and `WriteGuard` does the same for the raw
+  `Document` paths (`add`, `detect --append`, sequence/group commands). A
+  stale CLI can no longer overwrite an acknowledged server edit; a missing
+  project is still not treated as foreign.
+- Tests: `session::tests::reload_adopts_a_foreign_project_and_history_write`,
+  `a_stale_session_does_not_overwrite_a_saved_edit`,
+  `a_sidecar_only_write_is_foreign`, `a_write_guard_refuses_a_later_save`,
+  `reload_preserves_the_server_actor`; `serve_foreign` gains
+  `stdio_server_takes_the_session_lock`, `stdio_no_lock_allows_a_second_server`
+  and `a_foreign_cli_write_is_adopted_not_overwritten` (stale CAS, CLI track
   survives, retry at the fresh revision, undo removes only the server edit).
 - Docs: `docs/pitfalls/protocol.md` (lock + foreign-writer adoption),
   `docs/cli.md` (`--no-lock` and the reload contract), `docs/experts.md`

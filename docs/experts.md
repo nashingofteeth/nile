@@ -75,8 +75,8 @@ let preview = context.preview_intent(intent.id)?;
 `ExpertContext::connect(manifest, project_root, reader, writer)` wraps an
 existing connection; `spawn_stdio` starts `nile serve --stdio` in the project
 root (`NILE_BIN` overrides the binary) and kills it on drop. The child takes
-`serve.lock`, so connect to a live socket instead while a TUI or server is
-open;
+`serve.lock`; while a `nile serve` socket is open, connect to that socket
+instead, and while a standalone TUI owns the lock, wait for it to exit.
 `from_handler` is the in-process test seam. Construction validates the
 manifest, canonicalizes the project root, creates the workspace, performs
 `hello`, and refuses a protocol or method mismatch before the expert touches
