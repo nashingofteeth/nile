@@ -30,6 +30,9 @@ working directory (`session_move`), or pass absolute paths.
 
 Plan one slice, branch it in a worktree, commit reviewable steps, run the
 worktree gate, then a `/review` pass (`nile-review` subagent) before merging.
+When the user explicitly asks for the **fast lane** (quick local edit +
+installed binary), use `.worktrees/fast`/`scripts/fast.sh` instead
+(`docs/fast-lane.md`); everything else stays on this branch flow.
 Fix findings on the same branch. Independent slices may run as parallel
 subagents, one worktree per agent, within the machine-relative cap below;
 a docs/decision-only ticket belongs to the integrator, not a worktree. Merge

@@ -30,7 +30,7 @@ see "Learning Rust along the way".
 | render reports, `nile report`, export | `docs/pitfalls/render-report.md` |
 | crop keyframes, keyed crop | `docs/pitfalls/crop-keyframes.md` |
 | experts, `expert.json`, kit, intents | `docs/experts.md`, `docs/pitfalls/intents.md` |
-| worktrees, parallel agents | `docs/worktrees.md` |
+| worktrees, parallel agents; fast lane | `docs/worktrees.md`, `docs/fast-lane.md` |
 | the borrow checker or clippy | `docs/rust-notes.md` |
 | long audits, `/audit` | `docs/review-loop.md` |
 
@@ -71,8 +71,7 @@ explainers and commit-adjacent notes:
 
 ## Working loop
 
-One slice, one branch; each step is the default, and skipping one needs the
-user to say so.
+One slice, one branch; each step is the default, skipping one needs the user to say so — except **fast lane** ("fast lane"/"fast-lane"/"quick local"): edit in `.worktrees/fast` on `fast`, run `scripts/fast.sh "msg"` (fmt/build/install/commit, `Fast-Lane: true`; no ticket/review/gate, never push), harden with `scripts/harden.sh` — `docs/fast-lane.md`.
 
 1. **Plan first.** File or claim a `tickets/` item (`tickets/README.md`; a
    one-commit fix is exempt), settle scope, model/API, tests and docs before editing; no second roadmap. In Plan mode, edit nothing.
