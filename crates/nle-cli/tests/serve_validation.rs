@@ -26,7 +26,7 @@ fn a_zero_speed_paste_is_rejected_without_poisoning_stdio() {
             "ripple": true,
             "segment": {
                 "Clip": {
-                    "id": 9,
+                    "id": 0,
                     "asset": 1,
                     "asset_in": "0/1",
                     "asset_out": "4/1",
@@ -88,7 +88,7 @@ fn a_zero_speed_paste_does_not_latch_the_socket_server_read_only() {
         ripple: true,
         segment: Some(nle_core::timeline::Segment::Clip(
             nle_core::timeline::Clip {
-                id: 9,
+                id: 0,
                 asset: 1,
                 asset_in: nle_core::Seconds::from_integer(0),
                 asset_out: nle_core::Seconds::from_integer(4),

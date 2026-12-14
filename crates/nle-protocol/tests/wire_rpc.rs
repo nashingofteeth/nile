@@ -68,9 +68,9 @@ fn apply_moves_the_revision_and_preview_does_not() {
                 desc: "preview 2".into(),
                 changed: true,
                 playhead: None,
+                diff: Some(ProjectDiff::default()),
+                ..Default::default()
             },
-            diff: ProjectDiff::default(),
-            warnings: Vec::new(),
         })
     );
 
@@ -90,6 +90,7 @@ fn apply_moves_the_revision_and_preview_does_not() {
             desc: "applied 2".into(),
             changed: true,
             playhead: Some(Seconds::new(5, 2)),
+            ..Default::default()
         })
     );
 }
@@ -159,6 +160,7 @@ fn undo_and_redo_share_the_outcome_shape() {
             desc: "undo".into(),
             changed: true,
             playhead: None,
+            ..Default::default()
         })
     );
     let (redone, _) = exchange(&mut fake, Call::Redo { base_revision: 0 });
@@ -170,6 +172,7 @@ fn undo_and_redo_share_the_outcome_shape() {
             desc: "redo".into(),
             changed: true,
             playhead: None,
+            ..Default::default()
         })
     );
 }

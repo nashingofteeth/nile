@@ -83,13 +83,17 @@ impl ServeHandler {
             desc: outcome.desc,
             changed: outcome.changed,
             playhead,
+            diff: None,
+            warnings: Vec::new(),
+            created: Vec::new(),
+            anchor: None,
         }
     }
 
-    /// The undo anchor: the request's `from`, or the shared playhead.
-    pub(super) fn anchor_seconds(&self, from: Option<Seconds>) -> f64 {
-        from.map(|t| secs_f64(&t))
-            .unwrap_or_else(|| secs_f64(&self.session.project().playhead))
+    /// The undo anchor: the request's `from`, or the shared playhead. Kept
+    /// exact for the reply; the edit seam takes seconds.
+    pub(super) fn anchor(&self, from: Option<Seconds>) -> Seconds {
+        from.unwrap_or(self.session.project().playhead)
     }
 
     /// A history frame as exact timeline seconds. Without an fps the model's

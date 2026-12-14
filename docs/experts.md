@@ -20,7 +20,7 @@ expert starts and refuses a capability mismatch.
   "version": "0.1.0",
   "description": "Social clip selection, angle/crop, feedback and delivery",
   "entrypoints": { "cli": "clipgen", "skill": "skill/SKILL.md" },
-  "protocol": { "min": 5, "requires": ["intent.*", "action.*", "analysis.*", "job.*"] },
+  "protocol": { "min": 6, "requires": ["intent.*", "action.*", "analysis.*", "job.*"] },
   "permissions": {
     "project": "read-write",
     "analysis": "read-write",

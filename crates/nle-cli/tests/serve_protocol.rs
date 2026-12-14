@@ -14,7 +14,7 @@ fn protocol_server_round_trip() {
     let mut serve = sandbox.serve();
 
     let hello = call(&mut serve, 1, "hello", None);
-    assert_eq!(hello["result"]["protocol"], 5);
+    assert_eq!(hello["result"]["protocol"], 6);
     assert_eq!(
         hello["result"]["project_version"],
         nle_core::project::PROJECT_VERSION
@@ -272,7 +272,7 @@ fn preview_reports_clamp_warnings() {
                 "at": 6.0,
                 "ripple": false,
                 "segment": {"Clip": {
-                    "id": 99,
+                    "id": 0,
                     "asset": 1,
                     "asset_in": "0/1",
                     "asset_out": "99/1",

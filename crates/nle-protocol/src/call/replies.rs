@@ -37,6 +37,11 @@ impl Hello {
 /// The variants are deliberately few: `Outcome` is shared by preview, apply,
 /// undo and redo because they all report the same shape, and the server
 /// checks that the kind fits the method before writing it.
+// The reply DTO is decoded per call and never stored in bulk. `IntentApply`
+// is boxed because its payload is much larger than the others; boxing the
+// sized `Preview`/`Outcome` too would add derefs to every client match for no
+// runtime benefit, so the remaining size spread is allowed.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     /// The whole project document.
@@ -82,7 +87,7 @@ pub enum Reply {
     /// One stored intent, after a read or lifecycle transition.
     Intent(Intent),
     /// The intent plus the outcome of applying it.
-    IntentApply(IntentApplied),
+    IntentApply(Box<IntentApplied>),
 }
 
 impl Reply {
@@ -261,7 +266,9 @@ impl Reply {
             | Call::IntentApprove { .. }
             | Call::IntentSkip { .. }
             | Call::IntentReject { .. } => serde_json::from_value(result).map(Reply::Intent),
-            Call::IntentApply { .. } => serde_json::from_value(result).map(Reply::IntentApply),
+            Call::IntentApply { .. } => {
+                serde_json::from_value(result).map(|applied| Reply::IntentApply(Box::new(applied)))
+            }
             Call::JobSubmit { .. }
             | Call::JobGet { .. }
             | Call::JobCancel { .. }
@@ -277,7 +284,7 @@ impl Reply {
 }
 
 /// The common result of a mutating (or previewing) call.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Outcome {
     /// The document revision after the call. A preview reports the current
     /// revision: it did not change anything.
@@ -297,6 +304,22 @@ pub struct Outcome {
         skip_serializing_if = "Option::is_none"
     )]
     pub playhead: Option<Seconds>,
+    /// The structural change the call made (apply) or would make (preview).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<nle_core::ProjectDiff>,
+    /// Clamp repairs the apply had to make, or the preview predicts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    /// Segment ids created on the active sequence, in timeline order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub created: Vec<u32>,
+    /// The anchor (`from`, else the stored playhead) the edit used.
+    #[serde(
+        default,
+        with = "nle_core::time::rational_ser::opt",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub anchor: Option<Seconds>,
 }
 
 /// Notes and markers for one sequence.

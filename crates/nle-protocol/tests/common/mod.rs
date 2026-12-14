@@ -66,14 +66,14 @@ impl Handler for Fake {
                 self.last_from = *from;
                 Ok(Reply::Preview(Preview {
                     outcome: Outcome {
-                        revision: self.revision,
-                        depth: 0,
-                        desc: format!("preview {}", actions.first().map_or(0, Action::slot)),
-                        changed: true,
-                        playhead: None,
+                        diff: Some(ProjectDiff::default()),
+                        ..outcome(
+                            self.revision,
+                            0,
+                            format!("preview {}", actions.first().map_or(0, Action::slot)),
+                            None,
+                        )
                     },
-                    diff: ProjectDiff::default(),
-                    warnings: Vec::new(),
                 }))
             }
             Call::ActionApply {
@@ -92,35 +92,22 @@ impl Handler for Fake {
                     revision: self.revision,
                 });
                 self.events.push(Event::Playhead { at: playhead });
-                Ok(Reply::Outcome(Outcome {
-                    revision: self.revision,
-                    depth: 0,
-                    desc: format!("applied {}", actions.first().map_or(0, Action::slot)),
-                    changed: true,
-                    playhead: Some(playhead),
-                }))
+                Ok(Reply::Outcome(outcome(
+                    self.revision,
+                    0,
+                    format!("applied {}", actions.first().map_or(0, Action::slot)),
+                    Some(playhead),
+                )))
             }
             Call::Undo { base_revision } => {
                 self.check(*base_revision)?;
                 self.revision = self.revision.saturating_sub(1);
-                Ok(Reply::Outcome(Outcome {
-                    revision: self.revision,
-                    depth: 0,
-                    desc: "undo".to_string(),
-                    changed: true,
-                    playhead: None,
-                }))
+                Ok(Reply::Outcome(outcome(self.revision, 0, "undo", None)))
             }
             Call::Redo { base_revision } => {
                 self.check(*base_revision)?;
                 self.revision += 1;
-                Ok(Reply::Outcome(Outcome {
-                    revision: self.revision,
-                    depth: 0,
-                    desc: "redo".to_string(),
-                    changed: true,
-                    playhead: None,
-                }))
+                Ok(Reply::Outcome(outcome(self.revision, 0, "redo", None)))
             }
             Call::SequenceList => Ok(Reply::Sequences(SequenceList {
                 revision: self.revision,
@@ -405,14 +392,9 @@ impl Handler for Fake {
             }
             Call::IntentPreview { id } => Ok(Reply::Preview(Preview {
                 outcome: Outcome {
-                    revision: self.revision,
-                    depth: 0,
-                    desc: format!("preview intent #{id}"),
-                    changed: true,
-                    playhead: None,
+                    diff: Some(ProjectDiff::default()),
+                    ..outcome(self.revision, 0, format!("preview intent #{id}"), None)
                 },
-                diff: ProjectDiff::default(),
-                warnings: Vec::new(),
             })),
             Call::IntentApprove { id, by } => {
                 let mut intent = sample_intent(*id);
@@ -452,17 +434,11 @@ impl Handler for Fake {
                 self.events.push(Event::ProjectChanged {
                     revision: self.revision,
                 });
-                Ok(Reply::IntentApply(IntentApplied {
+                Ok(Reply::IntentApply(Box::new(IntentApplied {
                     intent,
                     sequences: Vec::new(),
-                    outcome: Outcome {
-                        revision: self.revision,
-                        depth: 1,
-                        desc: "apply intent".to_string(),
-                        changed: true,
-                        playhead: Some(Seconds::new(1, 2)),
-                    },
-                }))
+                    outcome: outcome(self.revision, 1, "apply intent", Some(Seconds::new(1, 2))),
+                })))
             }
         }
     }
@@ -563,6 +539,24 @@ pub fn sample_intent(id: u64) -> Intent {
         },
     }];
     intent
+}
+
+/// A reply outcome with the fields the protocol tests care about; the
+/// apply-only extras stay at their defaults.
+fn outcome(
+    revision: u64,
+    depth: u64,
+    desc: impl Into<String>,
+    playhead: Option<Seconds>,
+) -> Outcome {
+    Outcome {
+        revision,
+        depth,
+        desc: desc.into(),
+        changed: true,
+        playhead,
+        ..Default::default()
+    }
 }
 
 pub fn summary(id: u32, name: &str) -> SequenceSummary {

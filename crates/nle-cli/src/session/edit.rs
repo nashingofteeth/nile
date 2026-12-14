@@ -104,17 +104,23 @@ impl Session {
                 let preview: WirePreview = remote
                     .call(|client| client.preview(revision, actions.to_vec(), Some(at)))
                     .map_err(remote_edit_error)?;
+                let diff = preview.outcome.diff.clone().unwrap_or_default();
+                let warnings = preview.outcome.warnings.clone();
                 let outcome = WireOutcome {
                     revision: preview.outcome.revision,
                     depth: preview.outcome.depth,
                     desc: preview.outcome.desc,
                     changed: preview.outcome.changed,
                     playhead: preview.outcome.playhead,
+                    diff: None,
+                    warnings: Vec::new(),
+                    created: Vec::new(),
+                    anchor: None,
                 };
                 Ok(PreviewOutcome {
                     outcome: remote_action_outcome(&outcome, remote.project.fps.as_ref())?,
-                    diff: preview.diff,
-                    warnings: preview.warnings,
+                    diff,
+                    warnings,
                 })
             }
         }

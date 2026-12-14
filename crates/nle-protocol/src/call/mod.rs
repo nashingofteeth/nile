@@ -35,7 +35,7 @@ pub use crate::sequence_summary::{SequenceList, SequenceSummary};
 /// and the crate version. Bump it for a breaking method, field, or unit
 /// change. Additive methods and events stay on the current version;
 /// `hello.methods` is the fine-grained capability list.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// `#[serde(skip_serializing_if)]` for the additive `inherit` flags: an
 /// explicit `false` stays off the wire, so an old golden call is unchanged.
