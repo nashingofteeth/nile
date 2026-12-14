@@ -30,14 +30,16 @@ served methods, this connection's `client` id, the `register_owner` and
 `read_only` (the poison reason, absent while writable). These are session
 state: `project.show` stays the persisted project and carries none of them.
 A register paste from a connection other than `register_owner` is `-32602`
-with `data.kind = "register_owned"`; an ownerless register (fresh load) accepts
-anyone. A batch that yanks before it pastes is self-contained and allowed; a
-paste after a yank still reads the pre-batch register. A one-shot CLI `yank`
-is adopted on the next call and clears the owner (the file writer wins, exactly
-like the project reload). `anchor_owner` follows every shared-cursor write:
+with `data.kind = "register_owned"`; previews (`action.preview`,
+`intent.preview`) apply the same check. A register with no owner (no register
+loaded) accepts anyone; a persisted register or a one-shot CLI `yank` is owned
+by the reserved sentinel `0` (bus ids start at 1), so every connection must
+yank before pasting it. A batch that yanks before it pastes is self-contained
+and allowed; a paste after a yank still reads the pre-batch register. `anchor_owner` follows every shared-cursor write:
 `playhead.set`, an apply that lands a cursor, `intent.apply`, and a sequence
 switch/regenerate that adopts a different stored cursor. `read_only` is the
-save/panic reason; it is never in `project.show`. `Outcome` and the flattened
+save/panic reason; it is never in `project.show`. `nile mcp` is one in-process
+session with client id `1`. `Outcome` and the flattened
 `Preview` also carry `depth`.
 
 ## Actions
