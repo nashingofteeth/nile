@@ -121,7 +121,12 @@ impl SessionLock {
                     Err(e)
                         if matches!(
                             e.kind(),
-                            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                            io::ErrorKind::NotFound
+                                | io::ErrorKind::ConnectionRefused
+                                // A path longer than `sun_path` cannot name a
+                                // live socket (macOS's limit is shorter than
+                                // Linux's); let the lock decide instead.
+                                | io::ErrorKind::InvalidInput
                         ) =>
                     {
                         let Some((owner_pid, existing)) = read_owner(&lock) else {
@@ -361,6 +366,22 @@ mod tests {
         // Unlikely to be a live PID and outside the script's accepted range.
         std::fs::write(&lock, format!("{}\ntui\n", u32::MAX)).unwrap();
         let guard = SessionLock::acquire(&path, Owner::Tui).expect("stale lock is replaced");
+        assert_eq!(read_owner(&lock).expect("fresh lock").1, Owner::Tui);
+        drop(guard);
+    }
+
+    #[test]
+    fn a_stale_lock_on_a_sun_path_too_long_is_cleared() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let deep = dir.path().join("x".repeat(120));
+        std::fs::create_dir_all(&deep).expect("deep dir");
+        let path = deep.join("p.json");
+        nle_core::Project::new().save(&path).expect("save");
+        let lock = session_lock_path(&path);
+        std::fs::create_dir_all(lock.parent().unwrap()).expect("state dir");
+        std::fs::write(&lock, format!("{}\ntui\n", u32::MAX)).expect("stale lock");
+        let guard = SessionLock::acquire(&path, Owner::Tui)
+            .expect("a too-long socket path is not a live server");
         assert_eq!(read_owner(&lock).expect("fresh lock").1, Owner::Tui);
         drop(guard);
     }
