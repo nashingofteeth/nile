@@ -10,6 +10,11 @@ impl ServeHandler {
     /// [`Self::ensure_current`], which refuses instead of recreating it.
     pub(super) fn refresh_foreign(&mut self) {
         let _ = self.session.reload();
+        if self.session.adopt_foreign_register() {
+            // The CLI owns the register now; the previous connection no
+            // longer does, so the next paste is an ownerless one.
+            self.ownership.register_owner = None;
+        }
     }
 
     /// Strict adoption for a mutation. A one-shot CLI edit beside `serve`
@@ -21,6 +26,21 @@ impl ServeHandler {
             Err(error) => Err(RpcError::internal(format!(
                 "the project changed on disk but could not be reloaded: {error}"
             ))),
+        }
+    }
+
+    /// A register paste is a cross-call reference: refuse it when another
+    /// connection filled the register, so a stale yank cannot insert someone
+    /// else's clip. An empty owner (a fresh session) accepts anyone.
+    pub(super) fn require_register_owner(&self) -> Result<(), RpcError> {
+        match (self.ownership.register_owner, self.ownership.client) {
+            (Some(owner), Some(client)) if owner != client => Err(RpcError::invalid_params_kind(
+                "register_owned",
+                format!(
+                    "the yank register belongs to client {owner} — yank it here or pass an explicit segment"
+                ),
+            )),
+            _ => Ok(()),
         }
     }
 
@@ -116,6 +136,7 @@ impl ServeHandler {
     pub(super) fn playhead_set(&mut self, at: Seconds) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.session.set_playhead(secs_f64(&at));
+        self.ownership.anchor_owner = self.ownership.client;
         self.save_project_or_poison()?;
         let at = self.session.project().playhead;
         self.events.push(Event::Playhead { at });

@@ -19,6 +19,14 @@ fn protocol_server_round_trip() {
         hello["result"]["project_version"],
         nle_core::project::PROJECT_VERSION
     );
+    assert!(
+        hello["result"]["client"].is_u64(),
+        "hello names this connection: {hello}"
+    );
+    assert!(
+        hello["result"].get("read_only").is_none(),
+        "a fresh server is writable: {hello}"
+    );
     let revision = hello["result"]["revision"].as_u64().expect("revision");
     assert!(
         hello["result"]["methods"]

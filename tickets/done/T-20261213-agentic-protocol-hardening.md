@@ -1,7 +1,7 @@
 kind: ticket
-status: active
+status: done
 area: protocol
-branch: feat/agentic-apply-shape
+branch: feat/agentic-ownership
 parent:
 blocked-by:
 
@@ -43,18 +43,18 @@ in `crates/nle-protocol/src/call/mod.rs`, while `catalog.rs` holds the
 - [x] `action.apply` returns the preview `diff`, created clip/transition ids,
       structured warnings and the playhead/anchor actually used; `paste`
       honours or explicitly refuses `segment.id`.
-- [ ] Cross-call state is owned or visible: the register and pending edit
+- [x] Cross-call state is owned or visible: the register and pending edit
       anchor are per-client, or `hello` exposes the owner and a stale owner
       refuses. `project.show` stays the persisted `Project`; runtime fields
       go in `hello` or a wrapped reply, not the model.
-- [ ] A poisoned server reports read-only in `hello` before a write.
+- [x] A poisoned server reports read-only in `hello` before a write.
 - [x] `-32602` errors carry a machine `kind` in `data` (the range index naming
       landed with the alignment stage 1).
-- [ ] `crates/nle-cli/tests/serve_foreign.rs` and a `hostile_*` battery cover:
+- [x] `crates/nle-cli/tests/serve_foreign.rs` and a `hostile_*` battery cover:
       CLI-vs-serve stale apply (both directions), two stdio servers, a shared
       register, the structured apply result, poison visibility and the error
       kind.
-- [ ] `docs/pitfalls/protocol.md`, `docs/cli.md` and the wire catalog samples
+- [x] `docs/pitfalls/protocol.md`, `docs/cli.md` and the wire catalog samples
       are updated; `PROTOCOL_VERSION` bumps only for a breaking shape.
 
 ## Plan
@@ -130,6 +130,43 @@ batch/effect/speed/asset/range refusals; the clip expert's wire pastes now
 send the `0` sentinel (its predicted cursor still anchors expectations).
 Tests add timeline order, preview-anchor-no-created, no-op, transition,
 intent refusal and intent shape.
+Stage 3 (ownership and poison visibility) is in this branch.
+
+- `Hello` gains `client`, `register_owner`, `anchor_owner` and `read_only`.
+  The socket `ConnectionHandler` stamps its bus id before each call; stdio uses
+  its single bus id. `yank`/`yank_range` set the register owner; `playhead.set`
+  sets the anchor owner. `project.show` stays the persisted model.
+- A register paste (`segment: null`) from a different client is `-32602`
+  with `kind: register_owned`; the owner and an unowned register may paste.
+- A poisoned handler reports `read_only` in `hello` before any write; reads
+  keep working and `project.show` has no runtime field.
+- Tests: `serve::tests::ownership` (owner stamp, stale refusal, anchor owner,
+  poison hello) and `serve_ownership` (two socket clients).
+Review S10 fixes: `intent.apply` shares the register guard/stamp; any apply,
+intent apply or sequence switch that moves the shared cursor stamps
+`anchor_owner`; a one-shot CLI register write is adopted and clears the owner;
+a `[Yank, Paste]` batch is allowed; the save-failure test asserts `hello`
+reports the real poison reason. `SessionOwnership` names the shared state
+honestly.
+- Docs: `docs/pitfalls/protocol.md` hello/ownership/error-kind section.
 - Docs: `docs/pitfalls/protocol.md` (lock + foreign-writer adoption),
   `docs/cli.md` (`--no-lock` and the reload contract), `docs/experts.md`
   (`spawn_stdio` takes the lock).
+
+### Final closeout
+
+Three stages landed. Stage 1 (merged `6d36b522`, plus the macOS lock fix
+`27b482b7`) locked `--stdio`, refused a stale writer and adopted a foreign CLI
+edit. Stage 2 (merged `eb861bb6`) added the apply report (`diff`, `warnings`,
+timeline-ordered `created`, exact `anchor`), the `0` paste-id sentinel and
+`data.kind` on every `-32602`; protocol v6 names the id tightening. Stage 3
+(this branch) exposes `client`/`register_owner`/`anchor_owner`/`read_only` in
+`hello`, refuses another client's register paste (`register_owned`), and
+stamps every cursor move. The final integration gate reported **3640 passed**
+(2940 default + 700 headless), plus release/install/demo.
+
+Residual decisions: a server restart has no persisted register owner (the
+persisted register is ownerless and accepts anyone), `intent.preview` is a
+guarded read that may still show another client's register, `nile mcp` has no
+connection id behind its read-only handler, and the AGENTS `--stdio --no-lock`
+exception still needs approval.

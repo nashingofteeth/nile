@@ -15,6 +15,18 @@ pub struct Hello {
     pub active: u32,
     /// Every method this server serves, from the generated [`METHODS`].
     pub methods: Vec<String>,
+    /// This connection's server-issued id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<u64>,
+    /// The client that last filled the yank register, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub register_owner: Option<u64>,
+    /// The client that last moved the shared playhead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_owner: Option<u64>,
+    /// Why the server is read-only, when a save or panic poisoned it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<String>,
 }
 
 impl Hello {
@@ -28,7 +40,27 @@ impl Hello {
             depth,
             active,
             methods: METHODS.iter().map(|m| (*m).to_string()).collect(),
+            client: None,
+            register_owner: None,
+            anchor_owner: None,
+            read_only: None,
         }
+    }
+
+    /// Attach the live connection ownership and poison state. All four are
+    /// session state, not model state, so they stay out of `project.show`.
+    pub fn with_ownership(
+        mut self,
+        client: Option<u64>,
+        register_owner: Option<u64>,
+        anchor_owner: Option<u64>,
+        read_only: Option<String>,
+    ) -> Self {
+        self.client = client;
+        self.register_owner = register_owner;
+        self.anchor_owner = anchor_owner;
+        self.read_only = read_only;
+        self
     }
 }
 

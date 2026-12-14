@@ -71,12 +71,13 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool, no_lock: bool) -> Resu
         };
         #[cfg(not(unix))]
         let _ = no_lock;
-        let handler = build_handler(project_path)?;
+        let mut handler = build_handler(project_path)?;
         let bus = Arc::clone(&handler.bus);
         let (sender, receiver) = std::sync::mpsc::sync_channel(events::WRITER_QUEUE);
         let writer =
             events::spawn_writer(io::stdout(), receiver).context("spawn the stdout writer")?;
         let id = bus.connect(sender.clone());
+        handler.ownership.client = Some(id);
         // Same partial-frame policy as a socket connection: the pump makes
         // stdin pollable, so a frame with no newline cannot wedge the process.
         let reader = BufReader::new(FrameDeadline::new(
@@ -143,6 +144,7 @@ pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
         events: Vec::new(),
         poisoned: None,
         jobs,
+        ownership: SessionOwnership::default(),
         bus,
         analyzers,
     })
@@ -163,12 +165,26 @@ pub(crate) fn build_read_only_handler(project_path: &Path) -> Result<ServeHandle
         events: Vec::new(),
         poisoned: None,
         jobs,
+        ownership: SessionOwnership::default(),
         bus,
         analyzers,
     })
 }
 
-/// The live server state. One instance serves one project on one connection.
+/// Cross-call ownership for the shared handler. `client` is stamped for the
+/// current call under the mutex; the two owners are process-wide state.
+#[derive(Debug, Default)]
+pub(crate) struct SessionOwnership {
+    /// This connection's server-issued id.
+    pub(crate) client: Option<u64>,
+    /// The client that last filled the yank register.
+    pub(crate) register_owner: Option<u64>,
+    /// The client that last moved the shared playhead.
+    pub(crate) anchor_owner: Option<u64>,
+}
+
+/// The live server state. One instance serves one project; socket
+/// connections share it behind a mutex, stdio owns it for the one pipe.
 pub(crate) struct ServeHandler {
     pub(crate) session: Session,
     pub(crate) events: Vec<Event>,
@@ -176,6 +192,9 @@ pub(crate) struct ServeHandler {
     /// The durable job queue this server owns. `nile serve` is the only
     /// process that writes it, so no file lock is needed here.
     pub(crate) jobs: std::sync::Arc<JobQueue>,
+    /// This connection's id and the cross-call owners. Per-connection ids are
+    /// set by `ConnectionHandler` (socket) or at stdio startup.
+    pub(crate) ownership: SessionOwnership,
     /// Live worker-event fan-out. The queue holds the same `Arc`, so a render
     /// thread can reach this handler's connections without holding its lock.
     pub(crate) bus: Arc<EventBus>,
@@ -188,11 +207,19 @@ impl ServeHandler {
     /// The handshake: live revision, undo depth and active sequence. Kept
     /// apart so `handle`'s match stays under the complexity ratchet.
     fn hello(&self) -> Reply {
-        Reply::Hello(Hello::new(
-            self.session.revision(),
-            self.session.depth() as u64,
-            self.session.project().active_id(),
-        ))
+        Reply::Hello(
+            Hello::new(
+                self.session.revision(),
+                self.session.depth() as u64,
+                self.session.project().active_id(),
+            )
+            .with_ownership(
+                self.ownership.client,
+                self.ownership.register_owner,
+                self.ownership.anchor_owner,
+                self.poisoned.clone(),
+            ),
+        )
     }
 }
 

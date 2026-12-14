@@ -56,9 +56,11 @@ Outcomes are in `tickets/done/`. The timeline NLE alignment
 trim clamp, transition/paste sync fixes, full-clip fades, blend-aware retimes
 and range Lift. Its residual cleanups are filed: the structural
 `track_shift` plan (`T-20261213-track-shift-plan`), the full-fade span's clip
-identity (`T-20261213-full-fade-clip-identity`), linked A/V pairs
-(`T-20261213-linked-av-pairs`) and agentic protocol hardening
-(`T-20261213-agentic-protocol-hardening`). The rest of the backlog from the 2026-12-09
+identity (`T-20261213-full-fade-clip-identity`) and linked A/V pairs
+(`T-20261213-linked-av-pairs`). The agentic protocol hardening
+(`T-20261213-agentic-protocol-hardening`) landed on protocol v6: the stdio
+lock, stale-writer CAS, structured apply/error kinds, and `hello`
+ownership/poison state. The rest of the backlog from the 2026-12-09
 project note is in `tickets/` too (`scripts/tickets.sh list`). Course
 `init`/`transcribe` are inputs and `--no-steps` is structural (the step pass is
 `steps-run`). The tickets hold the detail; this file only links them.

@@ -96,6 +96,7 @@ impl ServeHandler {
         self.events
             .push(Event::SequenceChanged { active, revision });
         if after != before {
+            self.ownership.anchor_owner = self.ownership.client;
             self.events.push(Event::Playhead { at: after });
         }
         Ok(Reply::Sequence(SequenceReply {
@@ -224,6 +225,7 @@ impl ServeHandler {
         self.events
             .push(Event::SequenceChanged { active, revision });
         if id == active && after != before {
+            self.ownership.anchor_owner = self.ownership.client;
             self.events.push(Event::Playhead { at: after });
         }
         Ok(Reply::Sequence(SequenceReply {

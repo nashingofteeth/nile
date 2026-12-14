@@ -195,6 +195,18 @@ impl Session {
         Ok(())
     }
 
+    /// Adopt a register a file writer changed, returning whether it did.
+    /// The server clears its register owner on `true`: the on-disk register is
+    /// the writer's now, not the previous connection's.
+    pub fn adopt_foreign_register(&mut self) -> bool {
+        if self.register_changed() {
+            self.adopt_register();
+            true
+        } else {
+            false
+        }
+    }
+
     /// Whether a file writer changed the register since we loaded or last
     /// saved it. A remote session leaves the file to the server.
     fn register_changed(&self) -> bool {

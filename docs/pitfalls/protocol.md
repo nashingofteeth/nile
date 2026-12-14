@@ -24,8 +24,21 @@ method to the invocation, then a sample to `all_calls()`; the `METHODS.len()`
 assertion fails until the sample exists. `hello` reports `PROTOCOL_VERSION`
 (bump only for a breaking method, field or unit change; additive methods stay
 on the current version and are listed in `hello.methods`), the `nile.json`
-version, the model revision, the active sequence's undo depth and id, and the
-served methods. `Outcome` and the flattened `Preview` also carry `depth`.
+version, the model revision, the active sequence's undo depth and id, the
+served methods, this connection's `client` id, the `register_owner` and
+`anchor_owner` (the last connection to yank / move the shared playhead), and
+`read_only` (the poison reason, absent while writable). These are session
+state: `project.show` stays the persisted project and carries none of them.
+A register paste from a connection other than `register_owner` is `-32602`
+with `data.kind = "register_owned"`; an ownerless register (fresh load) accepts
+anyone. A batch that yanks before it pastes is self-contained and allowed; a
+paste after a yank still reads the pre-batch register. A one-shot CLI `yank`
+is adopted on the next call and clears the owner (the file writer wins, exactly
+like the project reload). `anchor_owner` follows every shared-cursor write:
+`playhead.set`, an apply that lands a cursor, `intent.apply`, and a sequence
+switch/regenerate that adopts a different stored cursor. `read_only` is the
+save/panic reason; it is never in `project.show`. `Outcome` and the flattened
+`Preview` also carry `depth`.
 
 ## Actions
 
@@ -79,8 +92,8 @@ positive speed, representable duration, positive gap/transition lengths,
 pooled assets of the track's kind — so a hostile payload is `-32602` and
 leaves the session writable. Every `-32602` carries `data.kind` for machine
 dispatch (`clip_not_found`, `segment_not_found`, `blend_no_handle`,
-`paste_explicit_id`, `empty_batch`, …; `invalid_params` is the decode
-default). The reply fields are additive; v6 tightens the explicit paste id, not the shape.
+`paste_explicit_id`, `empty_batch`, `register_owned`, …; `invalid_params` is
+the decode default). The reply fields are additive; v6 tightens the explicit paste id, not the shape.
 
 `base_revision` is compare-and-swap: a stale value returns `-32001` with
 `{expected, actual}`. Protocol v4 changed `action` to the `actions` list; v5

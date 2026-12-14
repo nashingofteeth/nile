@@ -76,6 +76,7 @@ impl ServeHandler {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
         reject_explicit_paste_ids(actions)?;
+        self.check_register_actions(actions)?;
 
         // Match the TUI's media-frame policy on the base video track: an edit
         // that moves material under the playhead keeps the same source frame,
@@ -116,8 +117,12 @@ impl ServeHandler {
         });
 
         self.save_or_poison(outcome.changed, playhead.is_some())?;
+        if playhead.is_some() {
+            self.ownership.anchor_owner = self.ownership.client;
+        }
 
         let revision = self.session.revision();
+        self.note_register_actions(actions);
         if outcome.changed {
             self.events.push(Event::ProjectChanged { revision });
         }
@@ -131,6 +136,37 @@ impl ServeHandler {
         wire.created = created_segment_ids(&before_project, &after);
         wire.anchor = Some(anchor_at);
         Ok(Reply::Outcome(wire))
+    }
+}
+
+impl ServeHandler {
+    /// Register ownership inside one action list: a paste that reads the
+    /// register must run before any yank in the same batch, or belong to the
+    /// client that filled it. A self-contained `[Yank, Paste]` batch is
+    /// therefore allowed; a paste after a yank still reads the old register.
+    pub(super) fn check_register_actions(&self, actions: &[Action]) -> Result<(), RpcError> {
+        let mut yanked = false;
+        for action in actions {
+            match action {
+                Action::Yank { .. } | Action::YankRange { .. } => yanked = true,
+                Action::Paste { segment: None, .. } if !yanked => {
+                    self.require_register_owner()?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// A batch that filled the register belongs to this client, whatever the
+    /// register held before it.
+    pub(super) fn note_register_actions(&mut self, actions: &[Action]) {
+        if actions
+            .iter()
+            .any(|action| matches!(action, Action::Yank { .. } | Action::YankRange { .. }))
+        {
+            self.ownership.register_owner = self.ownership.client;
+        }
     }
 }
 
