@@ -71,13 +71,26 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
     };
     let hints = hints_for(app);
     // The open fx form renders its fields and the only copy of its hints
-    // inside the info area, which has no scroll: reserve what it needs so a
-    // short terminal does not clip `height` or the keys.
+    // inside the info area, which has no scroll. Form wins: keep fields +
+    // hints while a three-row timeline still fits, otherwise keep the fields
+    // and let the form hints drop (never clip a field for its hints).
     let info_min = if is_fx(app) && fx_state(app).is_some_and(|st| st.form.is_some()) {
         let fields = fx_state(app)
             .and_then(|st| st.form.as_ref())
             .map_or(0, |form| form.fields.len());
-        2 + fields as u16 + 1 + wrapped_hint_rows(&hints, f.area().width)
+        let fields = u16::try_from(fields).unwrap_or(u16::MAX);
+        let fields_min = fields.saturating_add(2);
+        let full_min = fields_min
+            .saturating_add(1)
+            .saturating_add(wrapped_hint_rows(&hints, f.area().width));
+        let height = f.area().height;
+        if height > full_min.saturating_add(3) {
+            full_min
+        } else if height > fields_min {
+            fields_min
+        } else {
+            full_min.min(height.saturating_sub(1))
+        }
     } else {
         3
     };
@@ -175,8 +188,14 @@ pub(crate) fn panel_heights_with_info(
     let min_info = info_min.max(3);
     // The info floor wins over the timeline's usual four-row minimum: an
     // open form has no scroll, so shrink the timeline rather than clip it.
-    let max_tl = height.saturating_sub(1 + min_info).max(3);
-    let timeline_h = want_tl.min(max_tl).max(3);
+    // Without a form floor, keep the timeline's old three-row minimum when
+    // height allows, but never overflow a shorter terminal.
+    let max_tl = height.saturating_sub(1 + min_info);
+    let timeline_h = if info_min > 3 {
+        want_tl.min(max_tl)
+    } else {
+        want_tl.min(max_tl).max(3.min(max_tl))
+    };
     // Bottom panels only when they fit without squeezing the tracks.
     let leftover = height.saturating_sub(1 + timeline_h + min_info);
     let msg_h = if leftover >= 3 { 3 } else { 0 };

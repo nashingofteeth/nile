@@ -23,14 +23,16 @@ Three loose ends after the audit remediation and the December roadmap batch:
 - The external audit ledger still marks fixed findings `open`.
 
 ## Acceptance
-- [ ] `create_private_dir` treats `Unsupported`/`PermissionDenied` chmod as
+- [x] `create_private_dir` treats `Unsupported`/`PermissionDenied` chmod as
       best-effort; a real exFAT v27 copy acquires `serve.lock` under `nile
       edit`, a second session refuses, quit removes the lock, and the 12
       sequences load.
-- [ ] AGENTS records the form-wins exception; at 40×8 the crop form shows all
+- [x] AGENTS records the form-wins exception; at 40×8 the crop form shows all
       four fields, and timeline/bottom panels never overflow.
-- [ ] README/PLAN/docs no longer mention a local Ollama transport; PLAN's
+- [x] README/PLAN/docs no longer mention a local Ollama transport; PLAN's
       "Next up" is the text tool (`T-20261210-text-tool`).
-- [ ] `~/.local/state/nile/review-post2/state.md` marks every finding fixed,
+- [x] `~/.local/state/nile/review-post2/state.md` marks every finding fixed,
       with F03.2 refuted and F15.3 deferred and a remediation note.
+- [x] The macOS gate blocker `scripts/complexity-budget.sh --self-test` uses a
+      portable trim instead of GNU `sed -i`.
 - [ ] Focused tests; full gate on the branch and again on `main` after merge.

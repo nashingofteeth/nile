@@ -259,8 +259,9 @@ if [ "$mode" = self-test ]; then
   if run > /dev/null 2>&1; then
     echo "self-test: new allow passed" >&2; exit 1
   fi
-  sed -i '$d' "$src"
-  sed -i '$d' "$src"
+  # Drop the two appended lines portably (BSD sed has no `-i` without a suffix).
+  awk '{ a[NR] = $0 } END { for (i = 1; i <= NR - 2; i++) print a[i] }' "$src" > "$tmp/src.trim"
+  cp "$tmp/src.trim" "$src"
 
   # 7. Lowering is allowed; --update shrinks the baseline to current values.
   cp "$tmp/exact" "$base"

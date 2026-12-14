@@ -7,17 +7,18 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v30 (history v30). The schema pair
 (project v27 / history v30) is recorded in `docs/history.md`.
 
-**Next up:** the local Ollama transport. Batch `assemble` is unblocked: the
-intent CAS conflict names the stale intent so a driver can re-propose it
-(`T-20261210-intent-assemble-cas`). The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
+**Next up:** the settled text tool (`T-20261210-text-tool`): `Segment::Text`,
+typed style, `drawtext` export/preview and `nile text`/`:text`. Batch
+`assemble` is unblocked: the intent CAS conflict names the stale intent so a
+driver can re-propose it (`T-20261210-intent-assemble-cas`). The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
 cached EDL), static/linear audio normalization, `nile project migrate` and the
 macOS Rex monitor pane have landed. Details under “Open / deferred”.
 
 The fresh 16-slice audit remediation landed as `T-20261211-audit-remediation-2`
 (merged `504be4c8`), with the sequence-aware visual-cache follow-ups in
-`T-20261211-visual-cache-followups` (merged `2ed13e74`). Its only deferred
-policy is the fx-form vs timeline sizing priority at 60×18/40×8, which needs
-an AGENTS wording decision.
+`T-20261211-visual-cache-followups` (merged `2ed13e74`). Its deferred fx-form
+policy was settled in `T-20261214-closeout-exfat-fx`: the open form wins, its
+fields outrank a track row, and its hints drop before a field.
 
 **Code reduction:** `T-20261212-code-reduction-parity` filed six
 parity-locked slices. T1 (`T-20261212-code-parity-harness`, merged

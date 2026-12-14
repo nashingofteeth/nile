@@ -143,3 +143,39 @@ fn crop_form_keeps_its_hints_on_narrow_and_short_terminals() {
         );
     }
 }
+
+// Policy: the open form's fields outrank the timeline and its hints. At 40×8
+// the four fields must survive even though the timeline and form hints cannot.
+#[test]
+fn crop_form_keeps_its_fields_at_40x8() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("fx-crop-40x8"));
+    app.loaded = true;
+    app.playhead = 1.0;
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, key('c'));
+    let mut term = Terminal::new(TestBackend::new(40, 8)).unwrap();
+    term.draw(|f| render(f, &app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let text: String = (0..8u16)
+        .map(|y| (0..40u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for field in ["x %", "y %", "width %", "height %"] {
+        assert!(
+            text.contains(field),
+            "40x8: field {field:?} is clipped:\n{text}"
+        );
+    }
+    assert!(
+        !text.contains("ctrl-u clears"),
+        "40x8: the form hints drop before a field:\n{text}"
+    );
+    assert_eq!(
+        crate::tui::panels::panel_heights_with_info(1, 0, 0, 40, 8, &hints_for(&app), 6),
+        (1, 0, 0),
+        "status 1 + timeline 1 + form 6 exactly fills 40x8"
+    );
+}

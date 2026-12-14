@@ -221,7 +221,7 @@ user to say so.
   else `:import`; never shell out — it quotes paths and probes on a worker.
 - **The timeline panel sizes to show every track** (`panel_heights_with_info`;
   `panel_heights` is the test wrapper): one row per track, two filmstrip rows
-  per video track when on, waveform rows, marker and borders; keys/message drop first; hints ≲76 cols.
+  per video track when on, waveform rows, marker and borders; keys/message drop first; an open fx form's fields outrank a track row and its hints drop before a field; hints ≲76 cols.
 
 ## Playhead
 

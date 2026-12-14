@@ -181,15 +181,45 @@ pub fn save_default_project(cwd: &Path, project: Option<&Path>) -> std::io::Resu
 
 /// Create a state directory owner-only. History, clipboard and analysis are
 /// private; a permissive umask must not expose the directory even for a
-/// one-shot CLI write that never acquires a session lock.
+/// one-shot CLI write that never acquires a session lock. The chmod is
+/// best-effort: exFAT/FAT/SMB have no POSIX ownership and reject it
+/// (`Unsupported`/`PermissionDenied`), which must not block the session lock
+/// the way the hard-link fallback no longer does.
 pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    create_private_dir_with(dir, |dir| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = dir;
+            Ok(())
+        }
+    })
+}
+
+/// [`create_private_dir`] with the chmod operation injected, so a
+/// filesystem that rejects it (exFAT/FAT/SMB) is testable without the mount.
+fn create_private_dir_with(
+    dir: &Path,
+    chmod: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    match chmod(dir) {
+        Ok(()) => Ok(()),
+        // No POSIX ownership to restrict: the lock must still be placed.
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error),
     }
-    Ok(())
 }
 
 /// The pre-state-directory adjacent history sidecar, resolved beside the
@@ -367,5 +397,22 @@ mod tests {
         let alias = dir.path().join("alias.json");
         std::os::unix::fs::symlink(&real, &alias).unwrap();
         assert_eq!(legacy_history_path(&alias), legacy_history_path(&real));
+    }
+
+    #[test]
+    fn create_private_dir_treats_chmod_refusal_as_best_effort() {
+        use std::io::{Error, ErrorKind};
+
+        for kind in [ErrorKind::Unsupported, ErrorKind::PermissionDenied] {
+            let dir = tempfile::tempdir().unwrap().path().join("state");
+            create_private_dir_with(&dir, |_| Err(Error::from(kind)))
+                .unwrap_or_else(|e| panic!("{kind:?} must be best-effort: {e}"));
+            assert!(dir.is_dir(), "{kind:?}: the directory is still created");
+        }
+        let dir = tempfile::tempdir().unwrap().path().join("state");
+        assert!(
+            create_private_dir_with(&dir, |_| Err(Error::from(ErrorKind::Other))).is_err(),
+            "a real chmod failure still propagates"
+        );
     }
 }
