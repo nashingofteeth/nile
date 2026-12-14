@@ -1,5 +1,5 @@
 kind: ticket
-status: review
+status: done
 area: protocol
 branch: fix/agentic-residuals
 parent:
@@ -62,3 +62,9 @@ check vacuous there; and the AGENTS lock rule does not name the approved
   (CLI yank while served, action/intent/alternate preview and apply refusals).
 - Docs: `docs/pitfalls/protocol.md` names the `0` sentinel, preview guard and
   MCP client id.
+
+Review S01 closed the remaining holes: MCP now stamps client 1, a CLI yank is
+detected before the reload re-baselines the register, `PasteRange` and intent
+alternates share the guard, a foreign clear leaves no owner, and the tests
+exercise each path. The final gate reported **3652 passed** (2946 default +
+706 headless), with release/install/demo.
