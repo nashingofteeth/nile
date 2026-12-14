@@ -294,7 +294,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         notes.push(format!("warning: {n}"));
     }
     project.validate()?;
-    save_and_reset_history(&project, args.project)?;
+    save_and_reset_history(&project, args.project, None)?;
     let clips = project
         .timeline
         .tracks

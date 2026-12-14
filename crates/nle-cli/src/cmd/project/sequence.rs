@@ -201,15 +201,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             say!("✓ {desc}");
             Ok(())
         }
-        SequenceCmd::Use { id } => {
-            let mut project = Project::load(project_path)?;
-            project.select_sequence(*id)?;
-            let name = project.active_sequence().name.clone();
-            let mut doc = Document::new(project);
-            crate::session::save_with_guard(&mut doc, project_path, &guard)?;
-            say!("✓ sequence #{id} {name} is active");
-            Ok(())
-        }
+        SequenceCmd::Use { id } => sequence_use(project_path, *id, &guard),
         SequenceCmd::Audio {
             normalize,
             fade_in,
@@ -250,6 +242,18 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
 }
 
 /// `nile group ls|rm` — logical media recordings.
+/// `sequence use`: switch the stored cursor's sequence. Kept out of
+/// `cmd_sequence` so the dispatch stays under the complexity ratchet.
+fn sequence_use(project_path: &Path, id: u32, guard: &WriteGuard) -> Result<()> {
+    let mut project = Project::load(project_path)?;
+    project.select_sequence(id)?;
+    let name = project.active_sequence().name.clone();
+    let mut doc = Document::new(project);
+    crate::session::save_with_guard(&mut doc, project_path, guard)?;
+    say!("✓ sequence #{id} {name} is active");
+    Ok(())
+}
+
 pub(crate) fn cmd_group(project_path: &Path, action: &GroupCmd) -> Result<()> {
     let guard = WriteGuard::capture(project_path);
     match action {

@@ -87,8 +87,6 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
     // 59.94 fps source snapped to the source grid would export with a
     // fraction of a frame of error per cut (and the playhead would step
     // off-grid). Load it up front so `reconstruct` uses the right grid.
-    // `--append` edits a project loaded here; capture its baseline before
-    // the load so a save during the (slow) detection is refused, not lost.
     let append_guard = append.then(|| WriteGuard::capture(project_path));
     let mut append_project = if append {
         Some(Project::load(project_path).with_context(|| {
@@ -227,10 +225,7 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
             out.warn(format!("warning: {n}"));
         }
         project.validate()?;
-        if let Some(guard) = &append_guard {
-            guard.check(project_path)?;
-        }
-        save_and_reset_history(&project, project_path)?;
+        save_and_reset_history(&project, project_path, append_guard.as_ref())?;
         out.summary = format!(
             "✓ {} — appended {} clip(s), {} gap(s) @ {}",
             project_path.display(),
@@ -276,7 +271,7 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
         out.warn(format!("warning: {n}"));
     }
     project.validate()?;
-    save_and_reset_history(&project, project_path)?;
+    save_and_reset_history(&project, project_path, None)?;
 
     out.summary = format!(
         "✓ {} — {} cut(s) → {} clip(s), {} gap(s) @ {}",

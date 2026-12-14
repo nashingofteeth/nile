@@ -207,7 +207,7 @@ pub(crate) fn import_edl_work(args: EdlImport<'_>) -> Result<CommandReport> {
         notes.push(format!("warning: {n}"));
     }
     project.validate()?;
-    save_and_reset_history(&project, project_path)?;
+    save_and_reset_history(&project, project_path, None)?;
     let action = if append { "appended" } else { "imported" };
     let mut report = CommandReport::new(format!(
         "✓ {} — {} {} event(s) → {} track(s), {} asset(s)",

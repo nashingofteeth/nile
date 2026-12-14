@@ -202,7 +202,7 @@ pub(crate) fn import_otio_work(args: OtioImport<'_>) -> Result<CommandReport> {
     // Keep every clip inside its media and on the frame grid.
     let clamp_notes = edit::clamp_project(&mut project);
     project.validate()?;
-    save_and_reset_history(&project, project_path)?;
+    save_and_reset_history(&project, project_path, None)?;
 
     let mut report = CommandReport::new(String::new());
     report.warnings = scan_notes;
