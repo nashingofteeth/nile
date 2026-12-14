@@ -123,7 +123,7 @@ fn a_trim_or_split_does_not_chomp() {
     let mut app = App::new(asset_project(), temp_project_path("chomp-split"));
     app.loaded = true;
     app.playhead = 1.0;
-    handle_key(&mut app, &fake, key('s'));
+    handle_key(&mut app, &fake, key('c'));
     assert_eq!(app.croc.act(), CrocAct::Snap, "{}", app.message);
 }
 

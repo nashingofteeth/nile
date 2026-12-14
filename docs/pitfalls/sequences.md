@@ -38,7 +38,7 @@ other bumps still rebuild with `./demo.sh`.
   and does not switch the active sequence.
 - `Project::select_sequence` is model-only. Use `Document::select_sequence` in
   a front-end so the history switches too.
-- The TUI switcher (`S`) and `:sequence ls` / `nile sequence ls` sort by name
+- The TUI switcher (`s`) and `:sequence ls` / `nile sequence ls` sort by name
   (case-insensitive, id tie-break). Sorting never changes identity: `/`
   filters by name/id, and digits then Enter (`<N>enter`) switch to the
   sequence whose **id** is N, not the Nth row. Esc clears a search without
@@ -149,7 +149,7 @@ by `edl://`, so the monitor proxies it; the proxy hash includes the fit.
   `:sequence regenerate ID [--force] [--preset TIER|--inherit]`. Switching
   resets the active track (tracks are per sequence), adopts the target's
   stored playhead, saves the project, and rebuilds the monitor.
-  `S` and bare `:sequence`/`:seq` open a **snapshot** switcher: rows and
+  `s` and bare `:sequence`/`:seq` open a **snapshot** switcher: rows and
   details are read on open and on `r`, Enter switches through the same
   `select_sequence`, and `a`/`D`/`R` only prefill the add/derive/regenerate
   command — the panel never writes by itself.

@@ -110,8 +110,8 @@ agent edits arrive on the next poll, and `:import` uses `media.add`, while
 stopped. The timeline shows one row per track; navigation and edits follow the
 **active track**, while the monitor plays the composite of every unmuted
 track. The keymap is vim-flavored rather than a vim clone: motions use vim
-vocabulary, edits keep NLE mnemonics (`i`/`o` are trim in/out; `s` splits; `S`
-opens the sequence switcher). Commands that need processes (`:import`,
+vocabulary, edits keep NLE mnemonics (`i`/`o` are trim in/out; `c` cuts/splits;
+`s` opens the sequence switcher). Commands that need processes (`:import`,
 `:export`, `:detect`, `:edl-import`, `:otio-import`) run on a worker, so the
 monitor keeps playing; `:add` probes in-line.
 
@@ -144,8 +144,8 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 | Key | Action |
 |---|---|
 | `i` / `o` | Trim in/out; uppercase (`I`/`O`) ripples |
-| `s` | Split at the playhead |
-| `S` | Sequence switcher (also `:seq`) |
+| `c` | Cut/split at the playhead |
+| `s` | Sequence switcher (also `:seq`) |
 | `v` | Visual segment selection |
 | `_` | Insert a gap (count = frames) |
 | `dd` / `D` | Delete (leave a gap) / delete and ripple |
@@ -200,7 +200,7 @@ proposals (`a` approve, `s` skip, `x` reject), and `q`/Esc closes either.
 A project can hold several **sequences** — separate timelines with their own
 frame rate, canvas, fit, playhead, export preset and undo stack, sharing one
 media pool. `:sequence ls` lists them sorted by name, `:sequence N` switches
-by sequence id, `:sequence add NAME` creates one; `S` opens the same sorted
+by sequence id, `:sequence add NAME` creates one; `s` opens the same sorted
 switcher. In the switcher, `/` filters rows by name or id (Enter switches the
 match, Esc clears), and digits build a chord — `17` then Enter switches to
 sequence #17. Details: [docs/pitfalls/sequences.md](docs/pitfalls/sequences.md).

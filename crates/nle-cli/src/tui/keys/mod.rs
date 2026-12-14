@@ -276,8 +276,9 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                 },
             );
         }
-        // `s` is the NLE split mnemonic; `S` opens the sequence switcher.
-        KeyCode::Char('s') => {
+        // `c` is the NLE cut/split mnemonic; `s` opens the sequence switcher
+        // (the effects panel keeps its own `c` crop / `s` scale).
+        KeyCode::Char('c') => {
             run_action(
                 app,
                 player,
@@ -287,7 +288,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                 },
             );
         }
-        KeyCode::Char('S') => open_sequences(app),
+        KeyCode::Char('s') => open_sequences(app),
         KeyCode::Char('_') => {
             run_action(
                 app,

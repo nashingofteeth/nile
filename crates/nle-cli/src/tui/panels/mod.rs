@@ -389,7 +389,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     vec![
         "transport  space · h/l ±1s · H/L ±5s · f/F frame · +=/- zoom · z min/max",
         "motion     j/k cuts · w/b clips · n/N gaps · ]/[ markers · Ctrl-b/f pan",
-        "edit       i/o trim · s split · S sequences · _ gap · dd/D del · yy/p/P",
+        "edit       i/o trim · c split · s sequences · _ gap · dd/D del · yy/p/P",
         "           r speed · X transition · e/E extend · {} side · M pool · v visual",
         "effects    x panel · c/s/e/o add/edit · d/D drop · u undo · Ctrl-r redo",
         "tracks     t/T cycle · <N>t jump · Ctrl-t strips · R reload · : cmd · q quit",
