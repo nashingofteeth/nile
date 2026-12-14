@@ -14,7 +14,7 @@ pub(crate) fn cmd_add(
 ) -> Result<()> {
     // Capture before the load: a save that lands during probing or staging
     // must win, not be overwritten by the pool/settings write below.
-    let guard = WriteGuard::capture(project_path);
+    let mut guard = WriteGuard::capture(project_path);
     let mut doc = Document::with_histories(
         Project::load(project_path)?,
         edit::Histories::load_project_or_empty(project_path)?,
@@ -64,7 +64,7 @@ pub(crate) fn cmd_add(
     // addition (undo removes the asset again) plus the first-clip settings.
     // The insert itself goes through the catalog below — the same `Paste` the
     // TUI's pool insert runs.
-    save_with_guard(&mut doc, project_path, &guard)?;
+    save_with_guard(&mut doc, project_path, &mut guard)?;
     if imported {
         save_history_with_guard(&doc, project_path, &guard)?;
     }

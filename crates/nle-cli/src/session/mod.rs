@@ -133,10 +133,12 @@ impl WriteGuard {
 pub fn save_with_guard(
     doc: &mut Document,
     path: &Path,
-    guard: &WriteGuard,
+    guard: &mut WriteGuard,
 ) -> Result<(), SessionError> {
     guard.check(path)?;
     doc.save(path)?;
+    // Our own project save must not read as foreign to a later sidecar save.
+    guard.project = file_stamp(path);
     Ok(())
 }
 
