@@ -28,7 +28,7 @@ fn owned() -> (tempfile::TempDir, ServeHandler) {
         events: Vec::new(),
         poisoned: None,
         jobs: jobs.clone(),
-        ownership: ConnectionState {
+        ownership: SessionOwnership {
             client: Some(1),
             ..Default::default()
         },
@@ -124,4 +124,78 @@ fn hello_reports_read_only_before_a_write_does() {
         panic!("expected project");
     };
     assert_eq!(project.active_id(), 1);
+}
+
+#[test]
+fn a_batch_that_yanks_before_pasting_is_allowed() {
+    let (_dir, mut handler) = owned();
+    yank(&mut handler);
+    handler.ownership.client = Some(2);
+    let base = handler.session.revision();
+    handler
+        .apply(
+            base,
+            &[
+                Action::Yank {
+                    track: 0,
+                    target: Target::Segment(1),
+                },
+                Action::Paste {
+                    track: 0,
+                    at: 0.0,
+                    ripple: false,
+                    segment: None,
+                },
+            ],
+            None,
+        )
+        .expect("the batch fills the register before it reads it");
+    assert_eq!(handler.ownership.register_owner, Some(2));
+}
+
+#[test]
+fn a_foreign_register_write_clears_the_register_owner() {
+    let (_dir, mut handler) = owned();
+    yank(&mut handler);
+    assert_eq!(handler.ownership.register_owner, Some(1));
+
+    let path = handler.session.path().to_path_buf();
+    let project = handler.session.project().clone();
+    let register = nle_core::Register::of(
+        &project,
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    );
+    nle_core::save_register(&path, Some(&register)).expect("foreign yank");
+    handler
+        .handle(&Call::Hello)
+        .expect("hello refreshes the register");
+    assert_eq!(
+        handler.ownership.register_owner, None,
+        "the CLI owns the register now"
+    );
+}
+
+#[test]
+fn an_apply_that_moves_the_cursor_names_the_anchor_owner() {
+    let (_dir, mut handler) = owned();
+    handler
+        .playhead_set(Seconds::from_integer(1))
+        .expect("A moves the cursor");
+    handler.ownership.client = Some(2);
+    let base = handler.session.revision();
+    handler
+        .apply(
+            base,
+            &[Action::DeleteRange {
+                track: 0,
+                start: 0,
+                end: 0,
+                ripple: true,
+            }],
+            None,
+        )
+        .expect("B deletes the first gap");
+    assert_eq!(handler.ownership.anchor_owner, Some(2));
 }

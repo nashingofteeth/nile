@@ -163,6 +163,7 @@ impl ServeHandler {
             ));
         }
         super::actions::reject_explicit_paste_ids(&intent.actions)?;
+        self.check_register_actions(&intent.actions)?;
 
         let before = self.session.project().playhead;
         let anchor_at = before;
@@ -209,6 +210,10 @@ impl ServeHandler {
             (explicit || now != before).then_some(now)
         });
         self.save_or_poison(outcome.changed, playhead.is_some())?;
+        if playhead.is_some() {
+            self.ownership.anchor_owner = self.ownership.client;
+        }
+        self.note_register_actions(&intent.actions);
 
         intent.mark_applied().map_err(intent_rpc)?;
         store.save(&intent).map_err(intent_rpc)?;

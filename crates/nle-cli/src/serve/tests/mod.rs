@@ -20,7 +20,7 @@ fn handler() -> ServeHandler {
         session,
         events: Vec::new(),
         poisoned: None,
-        ownership: ConnectionState::default(),
+        ownership: SessionOwnership::default(),
         bus: jobs.bus(),
         jobs,
         analyzers: AnalyzerAllowlist::default(),

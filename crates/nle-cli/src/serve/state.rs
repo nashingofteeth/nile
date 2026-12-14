@@ -10,6 +10,11 @@ impl ServeHandler {
     /// [`Self::ensure_current`], which refuses instead of recreating it.
     pub(super) fn refresh_foreign(&mut self) {
         let _ = self.session.reload();
+        if self.session.adopt_foreign_register() {
+            // The CLI owns the register now; the previous connection no
+            // longer does, so the next paste is an ownerless one.
+            self.ownership.register_owner = None;
+        }
     }
 
     /// Strict adoption for a mutation. A one-shot CLI edit beside `serve`

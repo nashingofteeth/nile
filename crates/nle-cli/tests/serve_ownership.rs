@@ -5,8 +5,8 @@ mod common;
 
 use common::{P, Sandbox, socket_client};
 use nle_core::timeline::Segment;
-use nle_core::{Action, Target};
-use nle_protocol::ClientError;
+use nle_core::{Action, Actor, Target};
+use nle_protocol::{Call, ClientError, Reply};
 use std::time::Duration;
 
 struct KillOnDrop(std::process::Child);
@@ -86,4 +86,50 @@ fn a_second_connection_sees_the_register_owner_and_is_refused() {
         None,
     )
     .expect("A may paste its own register");
+
+    // `intent.apply` is the second mutation path: a register paste there must
+    // obey the same owner check.
+    let after_paste = b.hello().expect("hello after A's paste");
+    let proposed = b
+        .call(Call::IntentPropose {
+            expert: "clip".into(),
+            expert_version: "0.1".into(),
+            sequence: 1,
+            title: "register".into(),
+            brief: String::new(),
+            scope: Default::default(),
+            sequence_plan: None,
+            payload: serde_json::Value::Null,
+            actions: vec![Action::Paste {
+                track: 0,
+                at: 0.0,
+                ripple: true,
+                segment: None,
+            }],
+            expectations: Vec::new(),
+            alternate: None,
+            artifacts: Vec::new(),
+            base_revision: after_paste.revision,
+        })
+        .expect("B proposes");
+    let Reply::Intent(intent) = proposed else {
+        panic!("expected an intent");
+    };
+    b.call(Call::IntentApprove {
+        id: intent.id,
+        by: Actor::Human,
+    })
+    .expect("B approves");
+    let refused = b
+        .call(Call::IntentApply {
+            id: intent.id,
+            base_revision: after_paste.revision,
+        })
+        .expect_err("B still does not own the register");
+    match refused {
+        ClientError::Server(error) => {
+            assert_eq!(error.data.as_ref().unwrap()["kind"], "register_owned");
+        }
+        other => panic!("expected a server refusal, got {other:?}"),
+    }
 }

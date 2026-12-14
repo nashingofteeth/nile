@@ -144,7 +144,7 @@ pub(crate) fn build_handler(project_path: &Path) -> Result<ServeHandler> {
         events: Vec::new(),
         poisoned: None,
         jobs,
-        ownership: ConnectionState::default(),
+        ownership: SessionOwnership::default(),
         bus,
         analyzers,
     })
@@ -165,15 +165,16 @@ pub(crate) fn build_read_only_handler(project_path: &Path) -> Result<ServeHandle
         events: Vec::new(),
         poisoned: None,
         jobs,
-        ownership: ConnectionState::default(),
+        ownership: SessionOwnership::default(),
         bus,
         analyzers,
     })
 }
 
-/// Session state that belongs to one connection, not the model.
+/// Cross-call ownership for the shared handler. `client` is stamped for the
+/// current call under the mutex; the two owners are process-wide state.
 #[derive(Debug, Default)]
-pub(crate) struct ConnectionState {
+pub(crate) struct SessionOwnership {
     /// This connection's server-issued id.
     pub(crate) client: Option<u64>,
     /// The client that last filled the yank register.
@@ -182,7 +183,8 @@ pub(crate) struct ConnectionState {
     pub(crate) anchor_owner: Option<u64>,
 }
 
-/// The live server state. One instance serves one project on one connection.
+/// The live server state. One instance serves one project; socket
+/// connections share it behind a mutex, stdio owns it for the one pipe.
 pub(crate) struct ServeHandler {
     pub(crate) session: Session,
     pub(crate) events: Vec<Event>,
@@ -192,7 +194,7 @@ pub(crate) struct ServeHandler {
     pub(crate) jobs: std::sync::Arc<JobQueue>,
     /// This connection's id and the cross-call owners. Per-connection ids are
     /// set by `ConnectionHandler` (socket) or at stdio startup.
-    pub(crate) ownership: ConnectionState,
+    pub(crate) ownership: SessionOwnership,
     /// Live worker-event fan-out. The queue holds the same `Arc`, so a render
     /// thread can reach this handler's connections without holding its lock.
     pub(crate) bus: Arc<EventBus>,

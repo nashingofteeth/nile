@@ -17,7 +17,7 @@ fn a_save_failure_poisons_mutations() {
         session,
         events: Vec::new(),
         poisoned: None,
-        ownership: ConnectionState::default(),
+        ownership: SessionOwnership::default(),
         bus: jobs.bus(),
         jobs,
         analyzers: crate::serve::AnalyzerAllowlist::default(),
@@ -51,6 +51,13 @@ fn a_save_failure_poisons_mutations() {
         handler.handle(&Call::ProjectShow),
         Ok(Reply::Project(_))
     ));
+    let Reply::Hello(hello) = handler.handle(&Call::Hello).expect("hello is a read") else {
+        panic!("expected hello");
+    };
+    assert!(
+        hello.read_only.is_some(),
+        "the saved failure is visible before the next write: {hello:?}"
+    );
 }
 
 /// A panicking handler poisons the shared mutex, but a later connection
@@ -74,7 +81,7 @@ fn a_panicked_handler_leaves_reads_available() {
         session,
         events: Vec::new(),
         poisoned: None,
-        ownership: ConnectionState::default(),
+        ownership: SessionOwnership::default(),
         bus: jobs.bus(),
         jobs,
         analyzers: crate::serve::AnalyzerAllowlist::default(),
@@ -202,7 +209,7 @@ fn a_handler_panic_keeps_an_earlier_save_failure_reason() {
         session,
         events: Vec::new(),
         poisoned: Some("save failed: disk full".into()),
-        ownership: ConnectionState::default(),
+        ownership: SessionOwnership::default(),
         bus: jobs.bus(),
         jobs,
         analyzers: crate::serve::AnalyzerAllowlist::default(),
