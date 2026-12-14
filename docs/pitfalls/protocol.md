@@ -35,16 +35,17 @@ the normal path: timeline-mutating actions produce one undo entry,
 undo operations themselves. A multi-action batch is atomic and one undo
 entry: a failure restores the pre-batch snapshot of the project, histories
 and register, and undo/redo inside a batch is refused. Both preview and apply
-return `diff`, `warnings`, `created` and `anchor`; see below. The batch
+return `diff`, `warnings` and the exact `anchor`; apply additionally returns
+`created`; see below. The batch
 plays back on undo in reverse and redo in order (`Change::Group`). Its final
 playhead is the last action's explicit position, else the cursor is clamped;
 the single-action media reanchor does not apply to a batch. A batch's `desc`
 is `batch: <child> · <child>…`, so clients can identify it without parsing
 each child.
 
-`action.preview` and `action.apply` return the outcome fields plus `diff`
-and `warnings`; apply also names the segment ids it created and the anchor it
-used. `settings_changed` covers the sequence's name, fps, video, audio post,
+`action.preview` and `action.apply` return the outcome fields plus `diff`,
+`warnings` and the exact anchor they used; apply also names the segment ids it
+created. `settings_changed` covers the sequence's name, fps, video, audio post,
 fit, audio source and export preset. The diff shape is:
 
 ```text
@@ -79,11 +80,12 @@ pooled assets of the track's kind — so a hostile payload is `-32602` and
 leaves the session writable. Every `-32602` carries `data.kind` for machine
 dispatch (`clip_not_found`, `segment_not_found`, `blend_no_handle`,
 `paste_explicit_id`, `empty_batch`, …; `invalid_params` is the decode
-default). These are additive fields, so `PROTOCOL_VERSION` stays 5.
+default). The reply fields are additive; v6 tightens the explicit paste id, not the shape.
 
 `base_revision` is compare-and-swap: a stale value returns `-32001` with
 `{expected, actual}`. Protocol v4 changed `action` to the `actions` list; v5
-gave `action.preview` its `diff`/`warnings` reply.
+gave `action.preview` its `diff`/`warnings` reply; v6 refuses a nonzero explicit
+paste clip id (the project assigns ids).
 
 `from` is the optional rational undo anchor; absent means the shared
 `Project.playhead`. It is an **input**: the returned `Outcome.playhead` is the
@@ -112,7 +114,7 @@ revision bump, save, history entry or event. Absent `sequence` means the
 active one; an unknown sequence is invalid params (`-32602`), never an empty
 list. The log is derived from that sequence's own stack, so a client can
 review another timeline without switching the edit scope. Additive, so
-`PROTOCOL_VERSION` stays 5.
+`PROTOCOL_VERSION` stays 6.
 
 ## Sequences
 
@@ -137,7 +139,7 @@ switch, and
 returns the new `SequenceSummary`. It is the same model-write path as
 `sequence.add` (CAS, revision bump, both events). A hand-edited spec with an
 unknown or invalid key is a typed refusal, never an ignored override.
-Additive, so `PROTOCOL_VERSION` stays 5.
+Additive, so `PROTOCOL_VERSION` stays 6.
 `sequence.regenerate {base_revision, id, force?, preset?, inherit?}` refreshes
 a `Derived` sequence from its current source: the same CAS/save/events path as
 derive, without switching. It reapplies the spec's fps/video/fit/preset and any
@@ -147,7 +149,7 @@ recorded derive choice, `preset` re-pins that tier in the regenerated spec, and
 `inherit: true` clears the pin and follows the source. `preset` and `inherit`
 conflict. `manual_edits > 0` refuses unless `force` is set; force discards the
 target's edits and resets its undo stack. Annotations become fresh copies of
-the source expectations. Additive, so `PROTOCOL_VERSION` stays 5.
+the source expectations. Additive, so `PROTOCOL_VERSION` stays 6.
 `sequence.preset {base_revision, id, preset?, inherit?}` sets that sequence's
 default export tier by id (it need not be active): send a `preset` to set it
 (and pin it on a derived sequence), or `inherit: true` to drop the pin and
@@ -156,7 +158,7 @@ is sending both; CAS, revision bump, save, then `project.changed` +
 `sequence.changed`. Every `SequenceSummary` carries `preset`. `sequence.fit {base_revision, id, fit}` sets the fit by id on the
 same CAS/save/events path; `fit` is `stretch`, `contain` or `cover`. Every
 summary carries `fit`, missing reads as `stretch`. Additive, so
-`PROTOCOL_VERSION` stays 5.
+`PROTOCOL_VERSION` stays 6.
 `sequence.audio {base_revision, audio}` sets the active sequence's
 loudness/fade settings. `audio` is the model's `AudioSettings` serde form
 (`{"normalize":bool,"fade_in":"1/2","fade_out":"1/1"}`; missing fields default
@@ -250,7 +252,7 @@ request and `nile analysis detect`/`analyze-audio` store the same product for
 the same window. Analysis is beside the project, not in it: no save, revision
 bump, history entry or event. A missing asset/stream or a bad window is
 `-32602`; sampling and product-store failures are `-32603`. Additive, so
-`PROTOCOL_VERSION` stays 5.
+`PROTOCOL_VERSION` stays 6.
 
 `analysis.run {asset, input, start?, duration?, fps?, width?, height?,
 sample_rate?, channels?, window?, task, params?, analyzer}` runs an
@@ -265,7 +267,7 @@ handshake; an unknown key, a path-like value or an unadvertised task is
 `window` is forwarded to the child as the host-normalized per-channel
 `window_samples`; absent sends none. The product summary carries `schema`
 (`clip.frame_stats/1`) and no frame/window count. Additive, so
-`PROTOCOL_VERSION` stays 5.
+`PROTOCOL_VERSION` stays 6.
 
 `analysis.list {kind?}` returns `{items}` with one summary per stored record,
 ordered by address within family: transcripts carry `hash`, `asset`, `words`;
@@ -308,7 +310,7 @@ the server's cwd is its own. It writes analysis state only
 (cache, transcripts, turns), so no project save, revision bump, history entry
 or event. The command resolves the project-side inputs under the handler lock
 and runs ffmpeg/Python outside it, like the analysis jobs. Additive, so
-`PROTOCOL_VERSION` stays 5.
+`PROTOCOL_VERSION` stays 6.
 
 ## Intents
 
@@ -317,7 +319,7 @@ project; `intent.list` filters on the recorded target sequence and both are
 plain reads (no revision bump, save, history entry or event). Each list row
 carries the primary counts plus an optional `alternate` `{sequence,
 sequence_plan, actions, expectations}` block (omitted when there is none;
-additive, so the protocol version stays 5), so a panel can show both aspects
+additive, so the protocol version stays 6), so a panel can show both aspects
 without a get.
 `intent.propose {expert, expert_version, sequence, title, brief?, scope?,
 sequence_plan?, payload?, actions?, expectations?, alternate?, artifacts?,
@@ -361,7 +363,7 @@ plus `playhead` when the cursor moved), and only then marks the intent
 already saved: the project revision moved, so a retry conflicts instead of
 duplicating the edit; the intent is left for a person to inspect.
 
-Additive, so `PROTOCOL_VERSION` stays 5. MCP deliberately exposes no
+Additive, so `PROTOCOL_VERSION` stays 6. MCP deliberately exposes no
 approve/skip/reject/apply intent tool.
 
 ## Jobs

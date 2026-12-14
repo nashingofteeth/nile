@@ -111,15 +111,25 @@ Stage 2 (apply result and error kinds) is also in this branch.
   same `Outcome`, so preview and apply decode through one client type and the
   wire shape stays flat.
 - An explicit `Paste.segment` clip must send `"id": 0`; a hard-coded id is a
-  typed refusal (`EditError::PasteExplicitId`), so agents read `created`
+  wire refusal (`-32602`, `kind: paste_explicit_id`) at the server boundary,
+  so internal CLI/TUI/fixture pastes keep their ids and agents read `created`
   instead of guessing.
 - Every `-32602` carries `data.kind`; `edit_rpc` names the common model
   refusals (`clip_not_found`, `segment_not_found`, `blend_no_handle`,
   `paste_explicit_id`, `empty_batch`, `speed_blend`, `too_long`, …) and
-  `invalid_params` is the decode default. Additive, so `PROTOCOL_VERSION`
-  stays 5.
-- Tests: `serve_apply_shape` (diff/created/anchor, kinds, paste id) and the
-  model paste-sentinel unit test.
+  `invalid_params` is the decode default. The reply fields are additive; v6
+  is the explicit-paste-id validation tightening.
+- Tests: `serve_apply_shape` (diff/created/anchor, timeline order, preview,
+  no-op, kinds, paste id, intent apply). The refusal is wire-level, so no
+  model unit test is needed.
+Review S09 fixes: `created` keeps timeline order instead of sorting ids;
+`intent.apply` runs the same explicit-paste guard and fills
+`diff`/`warnings`/`created`/`anchor`; protocol **v6** records the nonzero
+paste-id refusal (the reply fields stay additive); the error-kind table covers
+batch/effect/speed/asset/range refusals; the clip expert's wire pastes now
+send the `0` sentinel (its predicted cursor still anchors expectations).
+Tests add timeline order, preview-anchor-no-created, no-op, transition,
+intent refusal and intent shape.
 - Docs: `docs/pitfalls/protocol.md` (lock + foreign-writer adoption),
   `docs/cli.md` (`--no-lock` and the reload contract), `docs/experts.md`
   (`spawn_stdio` takes the lock).
