@@ -84,6 +84,10 @@ impl ServeHandler {
     }
 
     pub(super) fn intent_preview(&mut self, id: u64) -> Result<Reply, RpcError> {
+        let intent = self.intent_store().get(id).map_err(intent_rpc)?;
+        let actions: Vec<&nle_core::Action> = intent_actions(&intent).collect();
+        super::actions::reject_explicit_paste_ids(actions.iter().copied())?;
+        self.check_register_actions(actions.iter().copied())?;
         let preview = self.session.preview_intent(id).map_err(session_rpc)?;
         let playhead = preview
             .outcome
@@ -162,8 +166,9 @@ impl ServeHandler {
                 live,
             ));
         }
-        super::actions::reject_explicit_paste_ids(&intent.actions)?;
-        self.check_register_actions(&intent.actions)?;
+        let actions: Vec<&nle_core::Action> = intent_actions(&intent).collect();
+        super::actions::reject_explicit_paste_ids(actions.iter().copied())?;
+        self.check_register_actions(actions.iter().copied())?;
 
         let before = self.session.project().playhead;
         let anchor_at = before;
@@ -213,7 +218,8 @@ impl ServeHandler {
         if playhead.is_some() {
             self.ownership.anchor_owner = self.ownership.client;
         }
-        self.note_register_actions(&intent.actions);
+        self.note_register_actions(actions.iter().copied());
+        drop(actions);
 
         intent.mark_applied().map_err(intent_rpc)?;
         store.save(&intent).map_err(intent_rpc)?;
@@ -243,6 +249,15 @@ impl ServeHandler {
             outcome: wire,
         })))
     }
+}
+
+/// The primary and alternate catalog actions, in the order the document
+/// applies them. Every register/paste guard must walk both.
+fn intent_actions(intent: &Intent) -> impl Iterator<Item = &nle_core::Action> {
+    intent
+        .actions
+        .iter()
+        .chain(intent.alternate.iter().flat_map(|work| work.actions.iter()))
 }
 
 /// Store/lifecycle refusals are the caller's; I/O and corrupt state are the

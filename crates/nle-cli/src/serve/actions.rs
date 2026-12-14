@@ -48,6 +48,7 @@ impl ServeHandler {
     ) -> Result<Reply, RpcError> {
         self.check_revision(base_revision)?;
         reject_explicit_paste_ids(actions)?;
+        self.check_register_actions(actions)?;
         let anchor = self.anchor(from);
         let preview = match actions {
             [action] => self.session.preview(action, secs_f64(&anchor)),
@@ -144,12 +145,15 @@ impl ServeHandler {
     /// register must run before any yank in the same batch, or belong to the
     /// client that filled it. A self-contained `[Yank, Paste]` batch is
     /// therefore allowed; a paste after a yank still reads the old register.
-    pub(super) fn check_register_actions(&self, actions: &[Action]) -> Result<(), RpcError> {
+    pub(super) fn check_register_actions<'a>(
+        &self,
+        actions: impl IntoIterator<Item = &'a Action>,
+    ) -> Result<(), RpcError> {
         let mut yanked = false;
         for action in actions {
             match action {
                 Action::Yank { .. } | Action::YankRange { .. } => yanked = true,
-                Action::Paste { segment: None, .. } if !yanked => {
+                Action::Paste { segment: None, .. } | Action::PasteRange { .. } if !yanked => {
                     self.require_register_owner()?;
                 }
                 _ => {}
@@ -160,9 +164,12 @@ impl ServeHandler {
 
     /// A batch that filled the register belongs to this client, whatever the
     /// register held before it.
-    pub(super) fn note_register_actions(&mut self, actions: &[Action]) {
+    pub(super) fn note_register_actions<'a>(
+        &mut self,
+        actions: impl IntoIterator<Item = &'a Action>,
+    ) {
         if actions
-            .iter()
+            .into_iter()
             .any(|action| matches!(action, Action::Yank { .. } | Action::YankRange { .. }))
         {
             self.ownership.register_owner = self.ownership.client;
@@ -174,7 +181,9 @@ impl ServeHandler {
 /// Only the `0` sentinel asks for one, so a hard-coded id is a typed refusal
 /// naming the field instead of a silently ignored value. Internal explicit
 /// pastes (the CLI's scratch, fixtures) keep their ids and bypass this.
-pub(super) fn reject_explicit_paste_ids(actions: &[Action]) -> Result<(), RpcError> {
+pub(super) fn reject_explicit_paste_ids<'a>(
+    actions: impl IntoIterator<Item = &'a Action>,
+) -> Result<(), RpcError> {
     for action in actions {
         if let Action::Paste {
             segment: Some(nle_core::timeline::Segment::Clip(clip)),
