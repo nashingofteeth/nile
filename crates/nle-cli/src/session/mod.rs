@@ -48,6 +48,8 @@ pub enum SessionError {
     Io(#[from] std::io::Error),
     #[error("protocol: {0}")]
     Remote(String),
+    #[error("{0} changed on disk since it was loaded; retry the command")]
+    Stale(String),
 }
 
 impl From<ClientError> for SessionError {
@@ -91,10 +93,75 @@ fn file_stamp(path: &Path) -> Option<FileStamp> {
     })
 }
 
+/// A file baseline for a raw `Document` write path. The `Session` saves keep
+/// their own stamps; commands that build a `Document` directly capture this
+/// before loading and check it before the first write, so a save that landed
+/// in between is a refusal rather than a silent overwrite.
+#[derive(Debug, Clone, Copy)]
+pub struct WriteGuard {
+    project: Option<FileStamp>,
+    history: Option<FileStamp>,
+}
+
+impl WriteGuard {
+    pub fn capture(path: &Path) -> Self {
+        Self {
+            project: file_stamp(path),
+            history: file_stamp(&Histories::sidecar_path(path)),
+        }
+    }
+
+    /// Refuse when either shared file moved since [`Self::capture`]. A
+    /// missing project is not a foreign snapshot (the same rule as
+    /// `Session::changed_on_disk`); a missing sidecar beside a present
+    /// project is a changed history.
+    pub fn check(&self, path: &Path) -> Result<(), SessionError> {
+        let project = file_stamp(path);
+        if project.is_some() && project != self.project {
+            return Err(SessionError::Stale(path.display().to_string()));
+        }
+        let sidecar = Histories::sidecar_path(path);
+        if file_stamp(&sidecar) != self.history {
+            return Err(SessionError::Stale(sidecar.display().to_string()));
+        }
+        Ok(())
+    }
+}
+
+/// Check the guard, then save the project. The raw-path counterpart of
+/// `Session::save_project`.
+pub fn save_with_guard(
+    doc: &mut Document,
+    path: &Path,
+    guard: &mut WriteGuard,
+) -> Result<(), SessionError> {
+    guard.check(path)?;
+    doc.save(path)?;
+    // Our own project save must not read as foreign to a later sidecar save.
+    guard.project = file_stamp(path);
+    Ok(())
+}
+
+/// Check the guard, then save the undo sidecar.
+pub fn save_history_with_guard(
+    doc: &Document,
+    path: &Path,
+    guard: &WriteGuard,
+) -> Result<(), SessionError> {
+    guard.check(path)?;
+    doc.save_history(&Histories::sidecar_path(path))?;
+    Ok(())
+}
+
 /// A loaded project plus the state that travels with it across commands.
 pub struct Session {
     backend: Backend,
     path: PathBuf,
+    /// The project file and its undo sidecar as we last read/wrote them; a
+    /// different stamp is a foreign writer. The server reloads before serving
+    /// a call, so a stale apply conflicts instead of overwriting the edit.
+    project_stamp: Option<FileStamp>,
+    history_stamp: Option<FileStamp>,
     /// The register sidecar as we last read/wrote it; a different stamp is a
     /// file writer's yank and must not be clobbered by our next save.
     register_stamp: Option<FileStamp>,
@@ -117,6 +184,8 @@ impl Session {
             Ok(Some(remote)) => Ok(Self {
                 backend: Backend::Remote(remote),
                 path: path.to_path_buf(),
+                project_stamp: None,
+                history_stamp: None,
                 register_stamp: None,
             }),
             Ok(None) => Self::load(path),
@@ -128,16 +197,20 @@ impl Session {
     /// shared register beside `path`.
     pub fn from_histories(project: Project, histories: Histories, path: PathBuf) -> Self {
         let register = load_register(&path);
-        // Read the stamp *after* `load_register`, which may copy a legacy
+        // Read the stamps *after* `load_register`, which may copy a legacy
         // sidecar into the state directory: that migration is ours, not a
         // foreign write.
         let register_stamp = file_stamp(&register_path(&path));
+        let project_stamp = file_stamp(&path);
+        let history_stamp = file_stamp(&Histories::sidecar_path(&path));
         Self {
             backend: Backend::Direct {
                 document: Document::with_histories(project, histories),
                 register,
             },
             path,
+            project_stamp,
+            history_stamp,
             register_stamp,
         }
     }
@@ -156,8 +229,83 @@ impl Session {
                 register,
             },
             path: path.to_path_buf(),
+            project_stamp: file_stamp(path),
+            history_stamp: file_stamp(&Histories::sidecar_path(path)),
             register_stamp,
         })
+    }
+
+    /// Whether a foreign writer replaced the project or its undo sidecar. A
+    /// missing project is not a foreign snapshot: reads keep the in-memory
+    /// model, and the next save recreates the file or fails (then poisons the
+    /// server). A remote session leaves both files to the server.
+    pub fn changed_on_disk(&self) -> bool {
+        if self.is_remote() {
+            return false;
+        }
+        let project = file_stamp(&self.path);
+        project.is_some()
+            && (project != self.project_stamp
+                || file_stamp(&Histories::sidecar_path(&self.path)) != self.history_stamp)
+    }
+
+    /// A save may only write a project it loaded. A different stamp is a
+    /// foreign save that must win; the CLI reports it instead of overwriting.
+    fn ensure_project_current(&self) -> Result<(), SessionError> {
+        if self.is_remote() {
+            return Ok(());
+        }
+        let now = file_stamp(&self.path);
+        if now.is_some() && now != self.project_stamp {
+            Err(SessionError::Stale(self.path.display().to_string()))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The sidecar save also requires the project it describes to be ours.
+    fn ensure_history_current(&self) -> Result<(), SessionError> {
+        self.ensure_project_current()?;
+        if self.is_remote() {
+            return Ok(());
+        }
+        let sidecar = Histories::sidecar_path(&self.path);
+        if file_stamp(&sidecar) != self.history_stamp {
+            Err(SessionError::Stale(sidecar.display().to_string()))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Adopt the project, sidecars and register now on disk when a foreign
+    /// writer changed them. Returns whether anything was adopted.
+    ///
+    /// The server calls this before every call: a one-shot CLI edit beside
+    /// `nile serve` used to be invisible, and the server's next apply would
+    /// overwrite it. Reloading makes the stale `base_revision` fail CAS
+    /// instead. The actor survives, so a reloaded session still records
+    /// `nile-serve`.
+    pub fn reload(&mut self) -> Result<bool, SessionError> {
+        if self.is_remote() || !self.changed_on_disk() {
+            return Ok(false);
+        }
+        let actor = match &self.backend {
+            Backend::Direct { document, .. } => document.actor().clone(),
+            Backend::Remote(_) => return Ok(false),
+        };
+        let project = Project::load(&self.path)?;
+        let histories = Histories::load_project_or_empty(&self.path)?;
+        let register = load_register(&self.path);
+        let project_stamp = file_stamp(&self.path);
+        let history_stamp = file_stamp(&Histories::sidecar_path(&self.path));
+        let register_stamp = file_stamp(&register_path(&self.path));
+        let mut document = Document::with_histories(project, histories);
+        document.set_actor(actor);
+        self.backend = Backend::Direct { document, register };
+        self.project_stamp = project_stamp;
+        self.history_stamp = history_stamp;
+        self.register_stamp = register_stamp;
+        Ok(true)
     }
 
     /// Adopt a single stack for the active sequence (tests, scratch dumps).

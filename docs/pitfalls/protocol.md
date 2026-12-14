@@ -573,25 +573,31 @@ protocol-only; the reader thread keeps the partial-frame deadline and
 
 `nile serve` binds `.nile/<project-id>/session.sock` and takes its lock, then
 loads the project, its history sidecar, and the yank register (or uses one
-stdin/stdout connection
-with `--stdio`). It is a **single-writer** interface: a `serve.lock` beside
-the socket serializes startup, one server owns the socket, a second server
-refuses, and multiple client connections are serialized through one handler
-except `analysis.detect`/`analysis.audio`/`analysis.run`: those resolve their
-asset and request under the handler and run the sampler/detector outside the
-lock (see the analysis section below).
+stdin/stdout connection with `--stdio`). It is a **single-writer** interface:
+a `serve.lock` beside the socket serializes startup, one server owns the
+socket, a second server refuses, and multiple client connections are
+serialized through one handler except
+`analysis.detect`/`analysis.audio`/`analysis.run`: those resolve their asset
+and request under the handler and run the sampler/detector outside the lock
+(see the analysis section below).
 A standalone local TUI (`nile edit` with no live socket) takes the same lock
 through `session/lock.rs`; a TUI attached to a server does not take a second.
 Socket mode binds and takes the lock **before** the handler is built, so a
 refused second server cannot recover the job queue or spawn a dispatcher.
-`--stdio` has no singleton gate (tests and pipes use separate projects).
+`--stdio` takes the same lock before loading; `--no-lock` is the explicit
+opt-out for pipes and test harnesses that own the project directory, so a
+second pipe server cannot appear by accident.
 A killed server leaves its socket and lock behind; a killed standalone TUI
 leaves only the lock (plus any sidecars, such as `history.json`, it had
 already written). The next start checks the lock PID and clears a dead
 owner's state; the lock's second line names the owner (`serve`, `tui` or
-`mcp`). One-shot CLI edits are still file-based; do
-not run them alongside the server; `nile edit` attaches to the socket when it
-is live. Foreign-change adoption is not implemented for file writers. The
+`mcp`). One-shot CLI edits remain file-based. Before every call the server
+tries to adopt a foreign write by comparing the project and history stamps it
+last read or wrote; a mutation requires the reload, so the caller's stale
+`base_revision` fails CAS instead of overwriting the CLI's edit. A read keeps
+its snapshot if the new files cannot be read (a missing project is not a
+foreign snapshot); a mutation returns an internal error instead of saving
+over it. `nile edit` attaches to the socket when it is live. The
 socket path is `sun_path`-limited (about 108 bytes on Linux), so very deep
 project trees fail in the pre-bind liveness `UnixStream::connect` (context
 "check the project socket"), before `UnixListener::bind`. Action mutations go through one `apply`, which
@@ -628,8 +634,9 @@ same in-process `ServeHandler` as `nile serve --stdio` (so the action
 preview/apply seam, saving, CAS and events are shared, not reimplemented),
 opens the job store read-only, names history edits `Actor::Agent("nile-mcp")`,
 and takes
-`serve.lock` with owner `mcp` before loading anything. `--stdio` serving stays
-lock-free for pipes; the MCP process is the one that owns the lock.
+`serve.lock` with owner `mcp` before loading anything. `--stdio` serving takes
+the same lock before loading; `--stdio --no-lock` is the explicit pipe/test
+opt-out. The MCP process is the one that owns the lock while it runs.
 
 The transport is JSON-RPC 2.0 over NDJSON with the MCP lifecycle:
 `initialize` (echoes one of `2024-11-05`, `2025-03-26`, `2025-06-18`, else

@@ -2,9 +2,7 @@
 use std::time::{Duration, Instant};
 
 use nle_core::edit::Histories;
-use nle_core::{
-    ProjectError, Register, grid_time, load_register, register_path, save_register, secs_f64,
-};
+use nle_core::{Register, grid_time, load_register, register_path, save_register, secs_f64};
 
 use super::{Backend, Session, SessionError, file_stamp};
 
@@ -112,25 +110,38 @@ impl Session {
         }
     }
 
-    /// Save only the project (a playhead move, a TUI reload).
-    pub fn save_project(&mut self) -> Result<(), ProjectError> {
+    /// Save only the project (a playhead move, a TUI reload). A foreign save
+    /// that landed after this session loaded is refused, not overwritten.
+    pub fn save_project(&mut self) -> Result<(), SessionError> {
+        self.ensure_project_current()?;
         match &mut self.backend {
-            Backend::Direct { document, .. } => document.save(&self.path),
+            Backend::Direct { document, .. } => {
+                document.save(&self.path)?;
+                // Our own write, not a foreign one: re-baseline the stamp so
+                // the next `changed_on_disk` does not reload our own save.
+                self.project_stamp = file_stamp(&self.path);
+                Ok(())
+            }
             Backend::Remote(remote) => match remote.take_save_error() {
-                Some(reason) => Err(ProjectError::Io(std::io::Error::other(reason))),
+                Some(reason) => Err(SessionError::Remote(reason)),
                 None => Ok(()),
             },
         }
     }
 
-    /// Save only the undo stack beside the project.
-    pub fn save_history(&mut self) -> std::io::Result<()> {
+    /// Save only the undo stack beside the project. The project must still be
+    /// the one this stack describes.
+    pub fn save_history(&mut self) -> Result<(), SessionError> {
+        self.ensure_history_current()?;
         match &mut self.backend {
             Backend::Direct { document, .. } => {
-                document.save_history(&Histories::sidecar_path(&self.path))
+                let sidecar = Histories::sidecar_path(&self.path);
+                document.save_history(&sidecar)?;
+                self.history_stamp = file_stamp(&sidecar);
+                Ok(())
             }
             Backend::Remote(remote) => match remote.take_save_error() {
-                Some(reason) => Err(std::io::Error::other(reason)),
+                Some(reason) => Err(SessionError::Remote(reason)),
                 None => Ok(()),
             },
         }
@@ -141,6 +152,7 @@ impl Session {
     pub fn reset_history(&mut self) {
         if let Backend::Direct { document, .. } = &mut self.backend {
             document.reset_history(&self.path);
+            self.history_stamp = None;
         }
     }
 
@@ -162,6 +174,11 @@ impl Session {
             };
         }
         if changed || playhead_moved {
+            // Check both files before either write: a project saved under a
+            // stale stack (or the reverse) is not a half-transaction.
+            if changed {
+                self.ensure_history_current()?;
+            }
             self.save_project()?;
         }
         if changed {

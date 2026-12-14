@@ -559,6 +559,7 @@ fn clap_and_colon_agree_that_strict_bools_take_no_value() {
         ("video-only", &["detect-edits", "in.mp4", "--video-only"]),
         ("list", &["detect-edits", "in.mp4", "--list"]),
         ("stdio", &["serve", "--stdio"]),
+        ("no-lock", &["serve", "--stdio", "--no-lock"]),
         (
             "copy",
             &[

@@ -561,9 +561,13 @@ fn walk_state(base: &Path, dir: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
         let entry = entry.unwrap();
         let path = entry.path();
         let relative = path.strip_prefix(base).unwrap();
+        // A live session owns `serve.lock`; a killed child leaves it for the
+        // next starter to clear, just like a killed socket server. It is
+        // session state, not project content, so it is not part of this
+        // read-only assertion (the same reason `analysis/` is excluded).
         if relative
             .components()
-            .any(|part| part.as_os_str() == "analysis")
+            .any(|part| matches!(part.as_os_str().to_str(), Some("analysis" | "serve.lock")))
         {
             continue;
         }

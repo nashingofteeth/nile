@@ -28,6 +28,8 @@ use nle_protocol::{Call, Event, Handler, Hello, Reply, RpcError, Server};
 
 use crate::jobs::JobQueue;
 use crate::session::Session;
+#[cfg(unix)]
+use crate::session::lock::{Owner, SessionLock};
 
 mod actions;
 mod analysis;
@@ -53,12 +55,22 @@ use transport::{bind_socket, serve_bound};
 /// `--stdio` is set. The socket is the default so a TUI and an agent can
 /// share one writer; the stdio mode is for pipes and tests.
 ///
-/// Socket mode binds and locks **before** the handler exists, so a second
-/// server cannot recover jobs or start a dispatcher just to fail at bind.
-/// `--stdio` is deliberately unguarded: it has no singleton gate, and callers
-/// (tests, pipes) are responsible for using separate projects.
-pub(crate) fn cmd_serve(project_path: &Path, stdio: bool) -> Result<()> {
+/// Both modes take `serve.lock` **before** the handler exists, so a second
+/// server cannot recover jobs or start a dispatcher just to fail later.
+/// `--no-lock` is the stdio-only opt-out for a harness that owns the project
+/// directory; without it, a second stdio server is refused like a socket one.
+pub(crate) fn cmd_serve(project_path: &Path, stdio: bool, no_lock: bool) -> Result<()> {
     if stdio {
+        // Hold the guard for the whole pipe session. On non-Unix there is no
+        // lock support; the socket path is Unix-only anyway.
+        #[cfg(unix)]
+        let _lock = if no_lock {
+            None
+        } else {
+            Some(SessionLock::acquire(project_path, Owner::Serve)?)
+        };
+        #[cfg(not(unix))]
+        let _ = no_lock;
         let handler = build_handler(project_path)?;
         let bus = Arc::clone(&handler.bus);
         let (sender, receiver) = std::sync::mpsc::sync_channel(events::WRITER_QUEUE);
@@ -172,14 +184,23 @@ pub(crate) struct ServeHandler {
     pub(crate) analyzers: AnalyzerAllowlist,
 }
 
+impl ServeHandler {
+    /// The handshake: live revision, undo depth and active sequence. Kept
+    /// apart so `handle`'s match stays under the complexity ratchet.
+    fn hello(&self) -> Reply {
+        Reply::Hello(Hello::new(
+            self.session.revision(),
+            self.session.depth() as u64,
+            self.session.project().active_id(),
+        ))
+    }
+}
+
 impl Handler for ServeHandler {
     fn handle(&mut self, call: &Call) -> Result<Reply, RpcError> {
+        self.refresh_foreign();
         match call {
-            Call::Hello => Ok(Reply::Hello(Hello::new(
-                self.session.revision(),
-                self.session.depth() as u64,
-                self.session.project().active_id(),
-            ))),
+            Call::Hello => Ok(self.hello()),
             Call::ProjectShow => Ok(Reply::Project(self.session.project().clone())),
             Call::TimelineEdl { track } => self.edl(*track),
             Call::ActionPreview {

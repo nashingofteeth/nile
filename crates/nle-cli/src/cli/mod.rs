@@ -800,6 +800,10 @@ pub(crate) enum Cmd {
         /// Use stdin/stdout instead of the project socket (pipes, tests)
         #[arg(long)]
         stdio: bool,
+        /// Skip the per-project session lock (stdio only; for pipes and tests
+        /// that own the project directory)
+        #[arg(long, requires = "stdio")]
+        no_lock: bool,
     },
 
     /// Expose the project to an agent over Model Context Protocol on stdio

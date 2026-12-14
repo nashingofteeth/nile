@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::session::{WriteGuard, save_history_with_guard, save_with_guard};
+
 pub(crate) fn cmd_add(
     project_path: &Path,
     file: &Path,
@@ -10,6 +12,9 @@ pub(crate) fn cmd_add(
     in_point: Option<&str>,
     out_point: Option<&str>,
 ) -> Result<()> {
+    // Capture before the load: a save that lands during probing or staging
+    // must win, not be overwritten by the pool/settings write below.
+    let mut guard = WriteGuard::capture(project_path);
     let mut doc = Document::with_histories(
         Project::load(project_path)?,
         edit::Histories::load_project_or_empty(project_path)?,
@@ -59,9 +64,9 @@ pub(crate) fn cmd_add(
     // addition (undo removes the asset again) plus the first-clip settings.
     // The insert itself goes through the catalog below — the same `Paste` the
     // TUI's pool insert runs.
-    doc.save(project_path)?;
+    save_with_guard(&mut doc, project_path, &mut guard)?;
     if imported {
-        doc.save_history(&edit::Histories::sidecar_path(project_path))?;
+        save_history_with_guard(&doc, project_path, &guard)?;
     }
     run_cli_action(project_path, &action)
 }

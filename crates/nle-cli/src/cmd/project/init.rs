@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::session::WriteGuard;
+
 pub(crate) fn resolve_default_project(cwd: &Path) -> Result<std::path::PathBuf> {
     Ok(state::load_default_project(cwd)?.unwrap_or_else(|| std::path::PathBuf::from("nile.json")))
 }
@@ -37,7 +39,7 @@ pub(crate) fn cmd_init(path: &Path, force: bool) -> Result<()> {
             path.display()
         );
     }
-    save_and_reset_history(&Project::new(), path)?;
+    save_and_reset_history(&Project::new(), path, None)?;
     say!("✓ created {}", path.display());
     Ok(())
 }
@@ -46,7 +48,14 @@ pub(crate) fn cmd_init(path: &Path, force: bool) -> Result<()> {
 /// CLI write re-baselines the project, so any persisted stack no longer
 /// matches it (the next TUI session starts fresh rather than refusing every
 /// undo). See AGENTS.md "Compatibility: none, by design".
-pub(crate) fn save_and_reset_history(project: &Project, path: &Path) -> Result<()> {
+pub(crate) fn save_and_reset_history(
+    project: &Project,
+    path: &Path,
+    guard: Option<&WriteGuard>,
+) -> Result<()> {
+    if let Some(guard) = guard {
+        guard.check(path)?;
+    }
     // Through Document so the clamp-before-save rule holds on this path too;
     // callers that print clamp notes have already done the same clamp.
     // A rebuild replaces the payload but must not rewind the revision: carry
