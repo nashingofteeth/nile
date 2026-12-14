@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: sequences
 branch: feat/track-sync-toggle
 parent:
