@@ -277,6 +277,7 @@ fn a_remote_session_round_trips_actions_and_sequences() {
             session: direct,
             events: Vec::new(),
             poisoned: None,
+            ownership: crate::serve::ConnectionState::default(),
             bus: jobs.bus(),
             jobs,
             analyzers: crate::serve::AnalyzerAllowlist::default(),

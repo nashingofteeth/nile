@@ -326,6 +326,7 @@ fn spawn_connection(
         let handler = ConnectionHandler {
             shared,
             events: Vec::new(),
+            client: id,
         };
         let reader = FrameDeadline::new(reader, PARTIAL_FRAME_DEADLINE, FRAME_POLL);
         let mut server = Server::new(BufReader::new(reader), ChannelWriter::new(sender), handler);
@@ -372,6 +373,9 @@ impl Drop for ConnectionCleanup {
 pub(super) struct ConnectionHandler {
     pub(super) shared: Arc<Mutex<ServeHandler>>,
     pub(super) events: Vec<Event>,
+    /// The bus id this connection registered; it is the client token `hello`
+    /// reports and the register/anchor owners compare against.
+    pub(super) client: u64,
 }
 
 #[cfg(unix)]
@@ -398,6 +402,7 @@ impl Handler for ConnectionHandler {
                 handler
             }
         };
+        handler.ownership.client = Some(self.client);
         // An analysis run resolves under the lock (asset/probe/allowlist) and
         // then executes without it: sampling and the detector child may take
         // seconds, and other connections must still reach `project.show`.

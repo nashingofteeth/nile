@@ -76,6 +76,15 @@ impl ServeHandler {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
         reject_explicit_paste_ids(actions)?;
+        if actions
+            .iter()
+            .any(|action| matches!(action, Action::Paste { segment: None, .. }))
+        {
+            self.require_register_owner()?;
+        }
+        let yanked = actions
+            .iter()
+            .any(|action| matches!(action, Action::Yank { .. } | Action::YankRange { .. }));
 
         // Match the TUI's media-frame policy on the base video track: an edit
         // that moves material under the playhead keeps the same source frame,
@@ -118,6 +127,9 @@ impl ServeHandler {
         self.save_or_poison(outcome.changed, playhead.is_some())?;
 
         let revision = self.session.revision();
+        if yanked {
+            self.ownership.register_owner = self.ownership.client;
+        }
         if outcome.changed {
             self.events.push(Event::ProjectChanged { revision });
         }

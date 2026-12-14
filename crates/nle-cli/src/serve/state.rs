@@ -24,6 +24,21 @@ impl ServeHandler {
         }
     }
 
+    /// A register paste is a cross-call reference: refuse it when another
+    /// connection filled the register, so a stale yank cannot insert someone
+    /// else's clip. An empty owner (a fresh session) accepts anyone.
+    pub(super) fn require_register_owner(&self) -> Result<(), RpcError> {
+        match (self.ownership.register_owner, self.ownership.client) {
+            (Some(owner), Some(client)) if owner != client => Err(RpcError::invalid_params_kind(
+                "register_owned",
+                format!(
+                    "the yank register belongs to client {owner} — yank it here or pass an explicit segment"
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
     pub(super) fn check_revision(&self, base_revision: u64) -> Result<(), RpcError> {
         if base_revision == self.session.revision() {
             Ok(())
@@ -116,6 +131,7 @@ impl ServeHandler {
     pub(super) fn playhead_set(&mut self, at: Seconds) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.session.set_playhead(secs_f64(&at));
+        self.ownership.anchor_owner = self.ownership.client;
         self.save_project_or_poison()?;
         let at = self.session.project().playhead;
         self.events.push(Event::Playhead { at });

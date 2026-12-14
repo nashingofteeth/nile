@@ -4,6 +4,7 @@ use nle_core::{Project, Seconds};
 mod actions;
 mod history;
 mod jobs;
+mod ownership;
 mod poison;
 mod transport;
 
@@ -19,6 +20,7 @@ fn handler() -> ServeHandler {
         session,
         events: Vec::new(),
         poisoned: None,
+        ownership: ConnectionState::default(),
         bus: jobs.bus(),
         jobs,
         analyzers: AnalyzerAllowlist::default(),

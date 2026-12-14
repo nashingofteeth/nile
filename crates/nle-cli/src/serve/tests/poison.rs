@@ -17,6 +17,7 @@ fn a_save_failure_poisons_mutations() {
         session,
         events: Vec::new(),
         poisoned: None,
+        ownership: ConnectionState::default(),
         bus: jobs.bus(),
         jobs,
         analyzers: crate::serve::AnalyzerAllowlist::default(),
@@ -73,6 +74,7 @@ fn a_panicked_handler_leaves_reads_available() {
         session,
         events: Vec::new(),
         poisoned: None,
+        ownership: ConnectionState::default(),
         bus: jobs.bus(),
         jobs,
         analyzers: crate::serve::AnalyzerAllowlist::default(),
@@ -126,6 +128,7 @@ fn a_panicked_handler_leaves_reads_available() {
     let mut reads = ConnectionHandler {
         shared: Arc::clone(&shared),
         events: Vec::new(),
+        client: 1,
     };
     assert!(matches!(reads.handle(&Call::Hello), Ok(Reply::Hello(_))));
     assert!(
@@ -199,6 +202,7 @@ fn a_handler_panic_keeps_an_earlier_save_failure_reason() {
         session,
         events: Vec::new(),
         poisoned: Some("save failed: disk full".into()),
+        ownership: ConnectionState::default(),
         bus: jobs.bus(),
         jobs,
         analyzers: crate::serve::AnalyzerAllowlist::default(),
@@ -214,6 +218,7 @@ fn a_handler_panic_keeps_an_earlier_save_failure_reason() {
     let mut reads = ConnectionHandler {
         shared: Arc::clone(&shared),
         events: Vec::new(),
+        client: 1,
     };
     assert!(matches!(reads.handle(&Call::Hello), Ok(Reply::Hello(_))));
     assert_eq!(

@@ -348,6 +348,10 @@ mod tests {
             depth: 0,
             active: 1,
             methods: methods.iter().map(|m| (*m).to_string()).collect(),
+            client: None,
+            register_owner: None,
+            anchor_owner: None,
+            read_only: None,
         }
     }
 
