@@ -55,6 +55,20 @@ cargo build --release --no-default-features
 If `nile` is not found after installing, `cargo install` put it in
 `$CARGO_HOME/bin` (default `~/.cargo/bin`); add that directory to `PATH`.
 
+## Versions
+
+`nile --version` prints the product version **and** the formats it speaks, so
+a binary can be matched to a project file without opening it:
+
+```text
+nile 0.2.0 (project v27, history v30, protocol v6, render 14, evidence 2)
+```
+
+Releases are git tags `vX.Y.Z` on `main`. The product follows SemVer `0.x`:
+a minor bump for a schema/protocol/CLI-breaking change, a patch for fixes.
+The schema constants (project/history/protocol/render/evidence) move
+independently and are not the product version.
+
 ## Quick start
 
 ```sh

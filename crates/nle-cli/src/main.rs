@@ -73,6 +73,7 @@ pub(crate) use cli::{
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+#[cfg(test)]
 use clap::Parser;
 use nle_core::edit;
 use nle_core::{Action, Seconds, Target, parse_rate};
@@ -109,9 +110,20 @@ pub(crate) fn edit_message(e: &edit::EditError) -> String {
     }
 }
 
+/// Parse argv with the schema-aware long version (clap's derive `version`
+/// only knows the package version).
+fn parse_cli(argv: Vec<std::ffi::OsString>) -> Cli {
+    use clap::{CommandFactory, FromArgMatches};
+    // `long_version` needs a `'static` string; leak the one built at startup.
+    let long: &'static str = Box::leak(cli::long_version().into_boxed_str());
+    let command = Cli::command().long_version(long);
+    let matches = command.get_matches_from(argv);
+    Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit())
+}
+
 fn main() -> Result<()> {
     let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    let cli = Cli::parse_from(argv.clone());
+    let cli = parse_cli(argv.clone());
     let cwd = std::env::current_dir()?;
     if let Cmd::Default { file, unset } = &cli.command {
         if cli.project.is_some() {
