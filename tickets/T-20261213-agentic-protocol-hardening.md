@@ -1,7 +1,7 @@
 kind: ticket
 status: active
 area: protocol
-branch: feat/agentic-apply-shape
+branch: feat/agentic-ownership
 parent:
 blocked-by:
 
