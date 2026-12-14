@@ -181,13 +181,24 @@ pub fn save_default_project(cwd: &Path, project: Option<&Path>) -> std::io::Resu
 
 /// Create a state directory owner-only. History, clipboard and analysis are
 /// private; a permissive umask must not expose the directory even for a
-/// one-shot CLI write that never acquires a session lock.
+/// one-shot CLI write that never acquires a session lock. The chmod is
+/// best-effort: exFAT/FAT/SMB have no POSIX ownership and reject it
+/// (`Unsupported`/`PermissionDenied`), which must not block the session lock
+/// the way the hard-link fallback no longer does.
 pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        match std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)) {
+            Ok(()) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied
+                ) => {}
+            Err(error) => return Err(error),
+        }
     }
     Ok(())
 }

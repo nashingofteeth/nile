@@ -71,7 +71,7 @@ Port status:
 - `clipgen cv` samples one asset/window through `nile frames`, runs
   `python/ml/visual_cv.py` and writes planner rows plus an optional
   `nile sheet` contact sheet.
-- Remaining: a local Ollama transport. Batch `assemble` can drive the
+- Remaining: batch `assemble` can drive the
   deliver → re-propose → re-approve loop: a stale intent's CAS conflict now
   carries its id, so the driver names exactly the entry to re-propose. The
   `verify`/`audit` media probes are split — crop stability is nile's
@@ -225,9 +225,8 @@ returned on the terminal event / record.
 
 ## 6. Remaining gaps after the port
 
-1. **Local Ollama is not a transport.** `opencode run` is the only model
-   boundary; nile keeps no HTTP stack. A local model needs an explicit
-   transport decision (CLI or a minimal client) before it is added.
+1. **No local-model transport.** `opencode run` is the only model boundary;
+   nile keeps no HTTP stack, and there is no planned local transport.
 2. **Batch assembly is a driver loop.** An approved intent applies against its
    base revision; delivering one makes the others stale, and the CAS conflict
    names the stale id so the driver re-proposes and re-approves it.
