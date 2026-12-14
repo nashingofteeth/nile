@@ -90,12 +90,10 @@ impl ServeHandler {
             .playhead
             .map(|frame| self.frame_seconds(frame))
             .transpose()?;
-        let outcome = self.wire_outcome(preview.outcome, self.session.revision(), playhead);
-        Ok(Reply::Preview(nle_protocol::Preview {
-            outcome,
-            diff: preview.diff,
-            warnings: preview.warnings,
-        }))
+        let mut outcome = self.wire_outcome(preview.outcome, self.session.revision(), playhead);
+        outcome.diff = Some(preview.diff);
+        outcome.warnings = preview.warnings;
+        Ok(Reply::Preview(nle_protocol::Preview { outcome }))
     }
 
     pub(super) fn intent_approve(&mut self, id: u64, by: Actor) -> Result<Reply, RpcError> {
@@ -225,11 +223,11 @@ impl ServeHandler {
             self.events.push(Event::Playhead { at });
         }
         let wire = self.wire_outcome(outcome, revision, playhead);
-        Ok(Reply::IntentApply(IntentApplied {
+        Ok(Reply::IntentApply(Box::new(IntentApplied {
             intent,
             sequences,
             outcome: wire,
-        }))
+        })))
     }
 }
 

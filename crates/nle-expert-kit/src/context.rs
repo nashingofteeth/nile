@@ -427,7 +427,7 @@ impl ExpertContext {
             Reply::IntentApply(applied) => {
                 self.revision = applied.outcome.revision;
                 self.hello.revision = self.revision;
-                Ok(applied)
+                Ok(*applied)
             }
             other => Err(ContextError::UnexpectedReply(other.kind())),
         }

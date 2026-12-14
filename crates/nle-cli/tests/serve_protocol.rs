@@ -272,7 +272,7 @@ fn preview_reports_clamp_warnings() {
                 "at": 6.0,
                 "ripple": false,
                 "segment": {"Clip": {
-                    "id": 99,
+                    "id": 0,
                     "asset": 1,
                     "asset_in": "0/1",
                     "asset_out": "99/1",

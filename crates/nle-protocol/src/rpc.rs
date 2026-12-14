@@ -166,9 +166,21 @@ impl RpcError {
         Self::new(METHOD_NOT_FOUND, format!("method not found: {method}"))
     }
 
-    /// An invalid-params error (`-32602`) with a decode detail.
+    /// An invalid-params error (`-32602`) with a decode detail. The default
+    /// machine kind is `invalid_params`; callers that can name a stable
+    /// refusal use [`Self::invalid_params_kind`].
     pub fn invalid_params(detail: impl Into<String>) -> Self {
-        Self::new(INVALID_PARAMS, format!("invalid params: {}", detail.into()))
+        Self::invalid_params_kind("invalid_params", detail)
+    }
+
+    /// An invalid-params error with a machine-readable `kind` in `data`, so an
+    /// agent can branch without parsing prose.
+    pub fn invalid_params_kind(kind: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            code: INVALID_PARAMS,
+            message: format!("invalid params: {}", detail.into()),
+            data: Some(serde_json::json!({ "kind": kind.into() })),
+        }
     }
 
     /// An internal error (`-32603`) for a server-side failure.

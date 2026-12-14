@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use nle_core::jobs::JobRecord;
-use nle_core::{Intent, ProjectDiff, Seconds};
+use nle_core::{Intent, Seconds};
 
 use crate::call::Outcome;
 
@@ -95,17 +95,12 @@ pub struct TranscribeReply {
     pub turns: Option<std::path::PathBuf>,
 }
 
-/// `action.preview` result: the would-be outcome, a structural diff and the
-/// clamp warnings a real apply would have to repair. The outcome fields are
-/// flattened, so the JSON stays the same flat shape as before.
+/// `action.preview` result: the would-be outcome flattened, carrying the
+/// structural diff and clamp warnings inside [`Outcome`]. Keeping one shape
+/// means apply and preview decode through the same client type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Preview {
     /// The outcome the batch would produce.
     #[serde(flatten)]
     pub outcome: Outcome,
-    /// The structural project diff the batch would make.
-    pub diff: ProjectDiff,
-    /// Clamp repairs a real apply would have to make.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub warnings: Vec<String>,
 }

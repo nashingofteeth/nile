@@ -23,6 +23,7 @@ fn golden_response_and_error_envelopes() {
             desc: "applied".into(),
             changed: true,
             playhead: Some(Seconds::new(1, 2)),
+            ..Default::default()
         })
         .expect("outcome"),
     };

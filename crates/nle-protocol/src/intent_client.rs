@@ -131,7 +131,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         base_revision: u64,
     ) -> Result<IntentApplied, ClientError> {
         match self.call(Call::IntentApply { id, base_revision })? {
-            Reply::IntentApply(applied) => Ok(applied),
+            Reply::IntentApply(applied) => Ok(*applied),
             other => Err(ClientError::UnexpectedReply(other.kind())),
         }
     }

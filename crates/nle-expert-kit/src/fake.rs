@@ -153,9 +153,9 @@ impl Handler for FakeNile {
                         desc: format!("preview intent #{id}"),
                         changed: true,
                         playhead: None,
+                        diff: Some(ProjectDiff::default()),
+                        ..Default::default()
                     },
-                    diff: ProjectDiff::default(),
-                    warnings: Vec::new(),
                 }))
             }
             Call::IntentApply { id, base_revision } => {
@@ -177,7 +177,7 @@ impl Handler for FakeNile {
                 state.intents.insert(*id, intent.clone());
                 let revision = state.revision;
                 state.events.push(Event::ProjectChanged { revision });
-                Ok(Reply::IntentApply(IntentApplied {
+                Ok(Reply::IntentApply(Box::new(IntentApplied {
                     intent,
                     sequences: Vec::new(),
                     outcome: Outcome {
@@ -186,8 +186,9 @@ impl Handler for FakeNile {
                         desc: "apply intent".into(),
                         changed: true,
                         playhead: Some(Seconds::new(1, 2)),
+                        ..Default::default()
                     },
-                }))
+                })))
             }
             _ => Err(RpcError::method_not_found(call.method())),
         }

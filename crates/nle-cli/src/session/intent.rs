@@ -266,7 +266,7 @@ fn preview_outcome(
 ) -> Result<nle_core::PreviewOutcome, SessionError> {
     Ok(nle_core::PreviewOutcome {
         outcome: remote_action_outcome(&preview.outcome, fps)?,
-        diff: preview.diff,
-        warnings: preview.warnings,
+        diff: preview.outcome.diff.clone().unwrap_or_default(),
+        warnings: preview.outcome.warnings.clone(),
     })
 }
