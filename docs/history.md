@@ -4,6 +4,18 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
 forward roadmap is `PLAN.md`; this file keeps the measurements and the
 acceptance notes that should not be lost.
 
+## Agentic protocol hardening (2026-12-14)
+
+`T-20261213-agentic-protocol-hardening` landed in three stages. `--stdio`
+took `serve.lock` (with `--no-lock` for pipes/tests), session stamps refuse a
+stale CLI save while the server adopts a foreign CLI edit, and `action.apply`
+reports `diff`, clamp `warnings`, timeline-ordered `created` ids and the exact
+`anchor`. Every `-32602` carries `data.kind`; an explicit paste clip must send
+the `0` sentinel (protocol v6). `hello` exposes the connection `client`, the
+`register_owner`/`anchor_owner` and `read_only`, and a register paste from
+another client is a `register_owned` refusal. The final gate reported 3640
+passed (2940 default + 700 headless), plus release/install/demo.
+
 ## Timeline NLE alignment (2026-12-12)
 
 Five read-only probes (trim/gaps, insert/delete/range, transitions/speed,

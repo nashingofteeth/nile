@@ -31,7 +31,14 @@ served methods, this connection's `client` id, the `register_owner` and
 state: `project.show` stays the persisted project and carries none of them.
 A register paste from a connection other than `register_owner` is `-32602`
 with `data.kind = "register_owned"`; an ownerless register (fresh load) accepts
-anyone. `Outcome` and the flattened `Preview` also carry `depth`.
+anyone. A batch that yanks before it pastes is self-contained and allowed; a
+paste after a yank still reads the pre-batch register. A one-shot CLI `yank`
+is adopted on the next call and clears the owner (the file writer wins, exactly
+like the project reload). `anchor_owner` follows every shared-cursor write:
+`playhead.set`, an apply that lands a cursor, `intent.apply`, and a sequence
+switch/regenerate that adopts a different stored cursor. `read_only` is the
+save/panic reason; it is never in `project.show`. `Outcome` and the flattened
+`Preview` also carry `depth`.
 
 ## Actions
 
