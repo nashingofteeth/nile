@@ -158,14 +158,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ffmpeg 9 for `-/filter_complex` and the behaviour tests; shellcheck
-      # for the script gate. mpv/yazi are runtime-only (tests use FakeMpv).
-      # `ffmpeg@9` is an alias today and a keg-only formula once 10 ships;
-      # prepend its bin either way so no older image ffmpeg wins.
+      # ffmpeg 9 with drawtext/freetype for `-/filter_complex` and the
+      # behaviour tests; shellcheck for the script gate. mpv/yazi are
+      # runtime-only (tests use FakeMpv). The slim `ffmpeg`/`ffmpeg@9`
+      # formula omits freetype, so the text tests could not render; brew's
+      # keg-only `ffmpeg-full` carries drawtext. Prepend its bin so no older
+      # image ffmpeg wins.
       - name: Install system tools
         run: |
-          brew install ffmpeg@9 shellcheck
-          echo "$(brew --prefix ffmpeg@9)/bin" >> "$GITHUB_PATH"
+          brew install ffmpeg-full shellcheck
+          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
