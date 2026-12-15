@@ -104,7 +104,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   renames the image over the output. The monitor's `still_quiet` keeps preview
   quality, the proxy canvas and the frame-sliced cache under `cache/still`.
 - **The black filler is warmed off-thread.** The first ready EDL fills its
-  pending windows with `cache/black/<w>x<h>_<accelerated_numer>_<accelerated_denom>_<BLACK_FILE_SECS>.mp4`; `start_preview` spawns
+  pending windows with `cache/black/<w>x<h>_<fps_numer>_<fps_denom>_<BLACK_FILE_SECS>.mp4`; `start_preview` spawns
   its generation so that ffmpeg does not add to the first picture's wait. A
   cache hit is a stat.
 - **Scoped builds keep the audio master on a short timeline.** Each proxy
