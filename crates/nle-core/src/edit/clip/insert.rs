@@ -1,8 +1,8 @@
 //! Range inserts, the cross-track ripple, and the span-removal half of a sync.
 
 use crate::project::Project;
-use crate::time::Seconds;
-use crate::timeline::{Gap, Segment, Track};
+use crate::time::{Seconds, checked_sub};
+use crate::timeline::{Gap, MAX_TIMELINE_SECONDS, Segment, Track};
 
 use super::super::util::{
     at_least_a_frame, merge_pair, replace_with_many, secs_f64, snap, split_sides, stamp, track_at,
@@ -178,6 +178,8 @@ fn split_segment_at(
             ))
         }
         Segment::Transition(_) => Err(EditError::Transition),
+        // A text segment cannot be cut in two (v1).
+        Segment::Text(_) => Err(EditError::TextSplit),
     }
 }
 
@@ -252,7 +254,28 @@ pub(super) fn insert_segments_on_with(
     let mut batch = if t <= Seconds::from_integer(0) {
         plain_insert(track, tr, 0, payload, &desc)
     } else if t >= tr.end() {
-        plain_insert(track, tr, tr.segments.len(), payload, &desc)
+        let end = tr.end();
+        if t == end {
+            plain_insert(track, tr, tr.segments.len(), payload, &desc)
+        } else {
+            // Past the end: the void from the track end to `t` is one gap
+            // (coalesced with a trailing gap and a gap payload), never a
+            // silent clamp to the track end.
+            let void = checked_sub(&t, &end).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let mut pieces = Vec::with_capacity(payload.len() + 1);
+            if void > Seconds::from_integer(0) {
+                pieces.push(Segment::Gap(Gap { duration: void }));
+            }
+            pieces.extend(payload);
+            let pieces = coalesce_gaps(pieces);
+            plain_insert(
+                track,
+                tr,
+                tr.segments.len(),
+                pieces,
+                &format!("{desc} (after a gap)"),
+            )
+        }
     } else {
         let si = tr.index_at(t).ok_or(EditError::NoSegment)?;
         let seg = tr.segments[si].clone();
@@ -262,6 +285,7 @@ pub(super) fn insert_segments_on_with(
         } else {
             match &seg {
                 Segment::Transition(_) => return Err(EditError::PasteTransition),
+                Segment::Text(_) => return Err(EditError::TextSplit),
                 Segment::Gap(g) => {
                     let (head_ok, tail_ok) = split_sides(project, g.duration, offset);
                     if !head_ok {
@@ -458,6 +482,7 @@ fn fresh_payload(segments: &[Segment], next: &mut Option<u32>) -> Result<Vec<Seg
         match &mut segment {
             Segment::Clip(c) => c.id = take_id(next)?,
             Segment::Transition(t) => t.id = take_id(next)?,
+            Segment::Text(t) => t.id = take_id(next)?,
             Segment::Gap(_) => {}
         }
         out.push(segment);

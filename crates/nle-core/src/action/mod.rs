@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::annotation::{Anchor, AnnotationKind};
 use crate::time::Seconds;
-use crate::timeline::{Ease, Effect, Gap, Segment, TrackKind, TransitionKind};
+use crate::timeline::{Ease, Effect, Gap, Segment, TextStyle, TrackKind, TransitionKind};
 
 /// Default crossfade length, in project frames.
 pub const DEFAULT_TRANSITION_FRAMES: i64 = 12;
@@ -73,6 +73,17 @@ pub enum Edge {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GapLen {
+    /// A whole number of project frames.
+    Frames(i64),
+    /// An absolute length in seconds, snapped to the frame grid at run time.
+    Seconds(f64),
+}
+
+/// How long a text segment is. `Seconds` resolves against the project's
+/// frame rate at run time, like `GapLen`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextLen {
     /// A whole number of project frames.
     Frames(i64),
     /// An absolute length in seconds, snapped to the frame grid at run time.
@@ -374,6 +385,30 @@ pub enum Action {
         /// Id of the asset to remove.
         id: u32,
     },
+    /// Add a rendered text segment on a video track (`:text add`).
+    AddText {
+        /// 0-based track index.
+        track: usize,
+        /// Timeline position to insert the text at, in seconds.
+        at: f64,
+        /// How long the text runs.
+        len: TextLen,
+        /// The rendered text.
+        text: String,
+        /// The typed style.
+        style: TextStyle,
+    },
+    /// Edit a text segment's content and style (`:text set`).
+    SetText {
+        /// 0-based track index (unless the target is an id).
+        track: usize,
+        /// Which text segment to edit.
+        target: Target,
+        /// The new text.
+        text: String,
+        /// The new style (replaces the old one wholesale).
+        style: TextStyle,
+    },
     /// Step back one history entry (`u`, `:undo`).
     Undo,
     /// Re-apply the newest undone entry (`:redo`).
@@ -550,6 +585,19 @@ action_table! {
     30 => Action::TrackSync { .. } => Action::TrackSync {
         track: 0,
         sync: false,
+    },
+    31 => Action::AddText { .. } => Action::AddText {
+        track: 0,
+        at: 1.0,
+        len: TextLen::Frames(30),
+        text: "title".into(),
+        style: TextStyle::default(),
+    },
+    32 => Action::SetText { .. } => Action::SetText {
+        track: 0,
+        target: Target::Clip(1),
+        text: "new title".into(),
+        style: TextStyle::default(),
     },
 }
 

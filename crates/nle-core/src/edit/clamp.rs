@@ -240,6 +240,31 @@ pub fn clamp_to_media(
             }
             true
         }
+        Segment::Text(t) => {
+            let id = t.id;
+            match whole_frames(t.duration, fps) {
+                Some(frames) if frames < 1 => {
+                    notes.push(format!("text #{id}: holds no whole frame — dropped"));
+                    return false;
+                }
+                Some(frames) => {
+                    if let Some(dur) = frame_secs(frames)
+                        && dur != t.duration
+                    {
+                        notes.push(format!(
+                            "text #{id}: dur {} → {}",
+                            format_seconds(&t.duration),
+                            format_seconds(&dur)
+                        ));
+                        t.duration = dur;
+                    }
+                }
+                // A frame below the `Rational64` grid: the duration is already
+                // the closest expressible one.
+                None => {}
+            }
+            true
+        }
         Segment::Gap(_) => true,
     });
     notes
@@ -332,6 +357,7 @@ fn clamp_sources_to_media(
             }
             true
         }
+        Segment::Text(_) => true,
         Segment::Gap(_) => true,
     });
     notes
@@ -382,6 +408,11 @@ pub fn purge_stumps(track: &Track, fps: Seconds) -> (Vec<Segment>, usize) {
                 let mut t = t.clone();
                 t.dur = dur;
                 Segment::Transition(t)
+            }
+            Segment::Text(t) => {
+                let mut t = t.clone();
+                t.duration = dur;
+                Segment::Text(t)
             }
         };
         // Dropping a stump can leave two gaps adjacent; fold them.

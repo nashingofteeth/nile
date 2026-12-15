@@ -134,13 +134,7 @@ pub(crate) fn cmd_seek(project_path: &Path, at: Option<&str>) -> Result<()> {
 }
 
 pub(crate) fn show_report(project: &Project) -> String {
-    let clip_count: usize = project
-        .timeline
-        .tracks
-        .iter()
-        .flat_map(|t| t.segments.iter())
-        .filter(|s| matches!(s, Segment::Clip(_)))
-        .count();
+    let material = material_label(project);
 
     let mut out = String::new();
     if project.sequences.len() > 1 {
@@ -150,11 +144,7 @@ pub(crate) fn show_report(project: &Project) -> String {
             project.active_sequence().name
         );
     }
-    out += &format!(
-        "{} clip(s) · {} s",
-        clip_count,
-        format_seconds(&project.timeline.end())
-    );
+    out += &format!("{material} · {} s", format_seconds(&project.timeline.end()));
     if let Some(fps) = &project.fps {
         out += &format!(" · {}/{} fps", fps.numer(), fps.denom());
     }
@@ -184,6 +174,18 @@ pub(crate) fn show_report(project: &Project) -> String {
                         t.id,
                         format_seconds(&cursor),
                         format_seconds(&end)
+                    );
+                    cursor = end;
+                }
+                Segment::Text(t) => {
+                    let end = cursor + t.duration;
+                    out += &format!(
+                        "      [{si}] text #{} \"{}\" {}–{} ({} bytes)\n",
+                        t.id,
+                        t.text.escape_debug(),
+                        format_seconds(&cursor),
+                        format_seconds(&end),
+                        t.text.len()
                     );
                     cursor = end;
                 }
@@ -242,4 +244,27 @@ pub(crate) fn show_report(project: &Project) -> String {
         }
     }
     out
+}
+
+/// Clips and texts across the active timeline: "N clip(s)" unless text is
+/// present, then "N clip(s) + M text".
+fn material_label(project: &Project) -> String {
+    let (mut clips, mut texts) = (0usize, 0usize);
+    for segment in project
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|t| t.segments.iter())
+    {
+        match segment {
+            Segment::Clip(_) => clips += 1,
+            Segment::Text(_) => texts += 1,
+            _ => {}
+        }
+    }
+    if texts == 0 {
+        format!("{clips} clip(s)")
+    } else {
+        format!("{clips} clip(s) + {texts} text")
+    }
 }

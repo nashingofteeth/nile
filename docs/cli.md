@@ -70,7 +70,7 @@ nile annotation add --marker "Intro" --timeline --at 0  # sequence marker
 nile annotation add --marker --timeline --at 12.5       # bare marker
 nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # clip-relative range
 nile annotation retitle 3 "New title"   # blank "" clears a marker title
-nile project migrate                      # v25 point markers -> v27; reset v29 history
+nile project migrate                      # v25/v26 project -> v28; reset pre-v31 history
 # CHECK = cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver
 nile annotation add --expect cam --asset 1 --timeline --at 2 --to 5
 nile annotation add --expect crop-stable --max-move 10 --timeline --at 2 --track 2
@@ -150,6 +150,9 @@ nile transition --at 3 --frames 20
 nile undo / nile redo
 nile history [--sequence N] [--limit N]   # read-only undo/redo log
 nile purge-stumps
+nile text add "Opening title" --at 1 --dur 2 --color #ffffff --size-pct 10
+nile text add "Card" --at 4 --frames 45 --background #000000 --align center
+nile text set "New title" --clip 4 --position bottom --font /path/to/font.ttf
 ```
 
 `--at` is the playhead in the TUI; `--to` may be negative (a gap head reaching

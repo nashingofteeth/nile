@@ -25,6 +25,7 @@ mod effects;
 mod export;
 mod filter;
 mod keyed;
+mod text;
 mod track;
 pub use export::{
     AudioCodec, ExportSpec, export, export_audio_quiet, export_quiet, export_quiet_progress,
@@ -98,6 +99,34 @@ pub enum CompileError {
     /// A keyed-crop pass spans a range the exact rational cannot represent.
     #[error("a keyed crop pass has a span too large to represent")]
     CropSpan,
+    /// A text segment sits on an audio track.
+    #[error("a text is on an audio track — text is video-only")]
+    TextOnAudioTrack,
+    /// No system font candidate exists; the style must name a font file.
+    #[error("no system font found — pass --font with a font file path")]
+    NoSystemFont,
+    /// An explicit font path does not exist.
+    #[error("font file not found: {0}")]
+    MissingFont(String),
+    /// The classic single-video concat path cannot render text.
+    #[error("a text must render through the multi-track graph")]
+    TextNeedsMultiTrack,
+}
+
+/// One text payload the graph references through `text_token`/`font_token`
+/// placeholders. The exporter writes `text` to a temp file and substitutes
+/// both tokens with the real path before running ffmpeg; compiling the graph
+/// stays pure and testable without a font or temp file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextPayload {
+    /// Token the graph's `textfile=` option carries.
+    pub text_token: String,
+    /// Token the graph's `fontfile=` option carries.
+    pub font_token: String,
+    /// Exact text written to the temp file (`expansion=none` keeps it literal).
+    pub text: String,
+    /// Resolved font path.
+    pub font: String,
 }
 
 /// Why an export could not start, write its filter script, or finish.
@@ -140,6 +169,9 @@ pub struct ExportPlan {
     pub frames: i64,
     /// Exact total duration (sum of segment durations).
     pub duration: Seconds,
+    /// Text payloads the graph references by placeholder token, in compile
+    /// order. Empty when the project holds no text.
+    pub texts: Vec<TextPayload>,
 }
 
 /// Translate the project's tracks into an ffmpeg graph. A single video
@@ -177,15 +209,16 @@ pub fn compile_export_with_quality(
     let video_count = project.timeline.video_tracks().count();
     let audio_count = project.timeline.audio_tracks().count();
     // The classic path is byte-identical only for the simple case — and it
-    // can't express a transition at all, so those fall through.
-    let has_transition = project.timeline.tracks.iter().any(|t| {
+    // can't express a transition or a text (drawtext needs the overlay graph),
+    // so those fall through.
+    let has_graph_only = project.timeline.tracks.iter().any(|t| {
         t.segments
             .iter()
-            .any(|s| matches!(s, Segment::Transition(_)))
+            .any(|s| matches!(s, Segment::Transition(_) | Segment::Text(_)))
     });
     if video_count <= 1
         && audio_count == 0
-        && !has_transition
+        && !has_graph_only
         && project.audio_source == nle_core::AudioSource::Mix
     {
         return compile_single_video(project, gain_db, preview, false);
@@ -209,14 +242,14 @@ pub fn compile_audio_only(
     }
     let video_count = project.timeline.video_tracks().count();
     let audio_count = project.timeline.audio_tracks().count();
-    let has_transition = project.timeline.tracks.iter().any(|t| {
+    let has_graph_only = project.timeline.tracks.iter().any(|t| {
         t.segments
             .iter()
-            .any(|s| matches!(s, Segment::Transition(_)))
+            .any(|s| matches!(s, Segment::Transition(_) | Segment::Text(_)))
     });
     if video_count <= 1
         && audio_count == 0
-        && !has_transition
+        && !has_graph_only
         && project.audio_source == nle_core::AudioSource::Mix
     {
         return compile_single_video(project, gain_db, true, true);

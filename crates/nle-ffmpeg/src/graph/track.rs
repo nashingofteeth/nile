@@ -11,7 +11,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use nle_core::format_seconds;
-use nle_core::timeline::{Effect, Segment, TrackKind, TransitionKind, TransitionSource};
+use nle_core::timeline::{
+    Effect, Segment, TextSegment, Track, TrackKind, TransitionKind, TransitionSource,
+};
 use nle_core::{Project, Seconds};
 
 use super::CompileError;
@@ -22,6 +24,7 @@ use super::filter::{
     secs_f64, video_setpts,
 };
 use super::keyed::{keyed_crop, keyed_crop_video};
+use super::text::text_chain;
 
 /// Distinct input files with the earliest source time each is used at.
 ///
@@ -117,36 +120,18 @@ pub(super) fn compile_single_video(
         match seg {
             Segment::Transition(_) => return Err(CompileError::Transition),
             Segment::Clip(c) => {
-                let asset = project
-                    .asset(c.asset)
-                    .ok_or(CompileError::MissingAsset(c.asset))?;
-                // One -i per distinct asset; the graph is sequential, so
-                // inputs are never busy twice.
-                let input = inputs.index(c.asset, &asset.path, c.asset_in, asset.is_image());
-                let keyed = keyed_crop(c).cloned();
-                if !audio_only && keyed.is_some() && c.effects.len() > 1 {
-                    return Err(CompileError::KeyedCropEffects);
-                }
-                pieces.push(Piece::Clip {
-                    input,
-                    src_start: format_seconds(&c.asset_in),
-                    src_dur: format_seconds(&c.source_duration()),
-                    out_dur: format_seconds(&c.duration()),
-                    duration: c.duration(),
-                    speed: c.speed,
-                    effects: if audio_only || keyed.is_some() {
-                        String::new()
-                    } else {
-                        clip_effects(c, asset, (w, h))?
-                    },
-                    keyed,
-                    canvas: asset.video_size(),
-                    has_audio: asset.probe.has_audio(),
-                });
+                pieces.push(single_clip_piece(
+                    project,
+                    c,
+                    &mut inputs,
+                    (w, h),
+                    audio_only,
+                )?);
             }
             Segment::Gap(g) => pieces.push(Piece::Gap {
                 dur: format_seconds(&g.duration),
             }),
+            Segment::Text(_) => return Err(CompileError::TextNeedsMultiTrack),
         }
     }
 
@@ -249,6 +234,44 @@ pub(super) fn compile_single_video(
         fps,
         frames,
         duration,
+        texts: Vec::new(),
+    })
+}
+
+/// One clip's classic-path piece: its input slot, source/duration strings and
+/// pre-rendered effects (empty under `audio_only` or a keyed crop).
+fn single_clip_piece(
+    project: &Project,
+    c: &nle_core::Clip,
+    inputs: &mut Inputs,
+    size: (u32, u32),
+    audio_only: bool,
+) -> Result<Piece, CompileError> {
+    let asset = project
+        .asset(c.asset)
+        .ok_or(CompileError::MissingAsset(c.asset))?;
+    // One -i per distinct asset; the graph is sequential, so inputs are never
+    // busy twice.
+    let input = inputs.index(c.asset, &asset.path, c.asset_in, asset.is_image());
+    let keyed = keyed_crop(c).cloned();
+    if !audio_only && keyed.is_some() && c.effects.len() > 1 {
+        return Err(CompileError::KeyedCropEffects);
+    }
+    Ok(Piece::Clip {
+        input,
+        src_start: format_seconds(&c.asset_in),
+        src_dur: format_seconds(&c.source_duration()),
+        out_dur: format_seconds(&c.duration()),
+        duration: c.duration(),
+        speed: c.speed,
+        effects: if audio_only || keyed.is_some() {
+            String::new()
+        } else {
+            clip_effects(c, asset, size)?
+        },
+        keyed,
+        canvas: asset.video_size(),
+        has_audio: asset.probe.has_audio(),
     })
 }
 
@@ -298,14 +321,10 @@ pub(super) fn compile_multi_track(
     }
 
     let tracks_only = project.audio_source == nle_core::AudioSource::Tracks;
-    let audio_post = audio_post_chain(
-        &project.audio,
-        total,
-        has_audio_material(project, tracks_only),
-        gain_db,
-    );
+    let audio_post = multi_audio_post(project, total, tracks_only, gain_db);
     let mut graph = String::new();
     let mut inputs = Inputs::new();
+    let mut texts: Vec<super::TextPayload> = Vec::new();
 
     // Video tracks are always layers (an empty one is a black base or a
     // no-op transparent overlay); an empty audio track would add only
@@ -332,11 +351,7 @@ pub(super) fn compile_multi_track(
         .iter()
         .all(|&ti| project.timeline.tracks[ti].kind != TrackKind::Video)
     {
-        graph.push_str(&format!(
-            "color=c=black:s={w}x{h}:r={fps_s}:d={dur},format=yuva420p[vbase];\n",
-            dur = format_seconds(&total)
-        ));
-        video_labels.push("[vbase]".into());
+        push_black_canvas(&mut graph, &mut video_labels, (w, h), &fps_s, total);
     }
 
     for &ti in &included {
@@ -563,29 +578,32 @@ pub(super) fn compile_multi_track(
                     }
                     push_audio_silence(&mut graph, &mut a_labels, &dur, ti, idx);
                 }
+                Segment::Text(t) => {
+                    let emit = TextEmit {
+                        graph: &mut graph,
+                        video_labels: &mut v_labels,
+                        audio_labels: &mut a_labels,
+                        texts: &mut texts,
+                        geo: &geo,
+                    };
+                    push_text_layer(emit, t, is_video, transparent, audio_only, ti, idx)?;
+                }
             }
             idx += 1;
         }
 
-        // Pad the layer out to the timeline length so every layer spans it.
-        if track.end() < total {
-            let dur = format_seconds(&(total - track.end()));
-            if is_video {
-                push_video_gap(&mut graph, &mut v_labels, &geo, transparent, &dur, ti, idx);
-            }
-            push_audio_silence(&mut graph, &mut a_labels, &dur, ti, idx);
-            idx += 1;
-        }
-
-        let n = idx;
-        let v_in: String = v_labels.concat();
-        let a_in: String = a_labels.concat();
-        if is_video {
-            graph.push_str(&format!("{v_in}concat=n={n}:v=1:a=0[vt{ti}];\n"));
-            video_labels.push(format!("[vt{ti}]"));
-        }
-        graph.push_str(&format!("{a_in}concat=n={n}:v=0:a=1[at{ti}];\n"));
-        audio_labels.push(format!("[at{ti}]"));
+        finish_layer(
+            &mut LayerOut {
+                graph: &mut graph,
+                video_labels: &mut video_labels,
+                audio_labels: &mut audio_labels,
+            },
+            (track, &geo),
+            (&mut v_labels, &mut a_labels),
+            (ti, idx),
+            (is_video, transparent),
+            total,
+        );
     }
 
     // Video: overlay bottom→top (all layers are yuva420p), then drop alpha.
@@ -622,7 +640,115 @@ pub(super) fn compile_multi_track(
         fps,
         frames,
         duration: total,
+        texts,
     })
+}
+
+/// The multi-track programme audio-post filters for the whole timeline.
+fn multi_audio_post(
+    project: &Project,
+    total: Seconds,
+    tracks_only: bool,
+    gain_db: Option<f64>,
+) -> String {
+    audio_post_chain(
+        &project.audio,
+        total,
+        has_audio_material(project, tracks_only),
+        gain_db,
+    )
+}
+
+/// What a finished layer appends to (the graph and the outer label lists).
+struct LayerOut<'a> {
+    graph: &'a mut String,
+    video_labels: &'a mut Vec<String>,
+    audio_labels: &'a mut Vec<String>,
+}
+
+/// Pad a track's layer to the timeline length, concatenate its segments and
+/// push the track's output labels.
+#[allow(clippy::type_complexity)]
+fn finish_layer(
+    out: &mut LayerOut<'_>,
+    (track, geo): (&Track, &Geometry<'_>),
+    (v_labels, a_labels): (&mut Vec<String>, &mut Vec<String>),
+    (ti, mut idx): (usize, usize),
+    (is_video, transparent): (bool, bool),
+    total: Seconds,
+) {
+    if track.end() < total {
+        let dur = format_seconds(&(total - track.end()));
+        if is_video {
+            push_video_gap(out.graph, v_labels, geo, transparent, &dur, ti, idx);
+        }
+        push_audio_silence(out.graph, a_labels, &dur, ti, idx);
+        idx += 1;
+    }
+    let n = idx;
+    let v_in: String = v_labels.concat();
+    let a_in: String = a_labels.concat();
+    if is_video {
+        out.graph
+            .push_str(&format!("{v_in}concat=n={n}:v=1:a=0[vt{ti}];\n"));
+        out.video_labels.push(format!("[vt{ti}]"));
+    }
+    out.graph
+        .push_str(&format!("{a_in}concat=n={n}:v=0:a=1[at{ti}];\n"));
+    out.audio_labels.push(format!("[at{ti}]"));
+}
+
+/// The shared state a text layer emits into (one struct keeps the
+/// multi-track loop within its measured size).
+struct TextEmit<'a> {
+    graph: &'a mut String,
+    video_labels: &'a mut Vec<String>,
+    audio_labels: &'a mut Vec<String>,
+    texts: &'a mut Vec<super::TextPayload>,
+    geo: &'a Geometry<'a>,
+}
+
+/// Emit one text segment: the drawtext video chain (or a transparent/base gap
+/// stand-in under `audio_only`) plus silence audio, pushing both labels.
+fn push_text_layer(
+    emit: TextEmit<'_>,
+    t: &TextSegment,
+    is_video: bool,
+    transparent: bool,
+    audio_only: bool,
+    ti: usize,
+    idx: usize,
+) -> Result<(), CompileError> {
+    if !is_video {
+        return Err(CompileError::TextOnAudioTrack);
+    }
+    let dur = format_seconds(&t.duration);
+    if audio_only {
+        push_video_gap(
+            emit.graph,
+            emit.video_labels,
+            emit.geo,
+            transparent,
+            &dur,
+            ti,
+            idx,
+        );
+    } else {
+        let label = format!("v{ti}_{idx}");
+        let chain = text_chain(
+            t,
+            emit.geo.w,
+            emit.geo.h,
+            emit.geo.fps_s,
+            &dur,
+            emit.texts,
+            &label,
+        )?;
+        emit.graph.push_str(&chain);
+        emit.video_labels.push(format!("[{label}]"));
+    }
+    push_audio_silence(emit.graph, emit.audio_labels, &dur, ti, idx);
+    Ok(())
 }
 
 /// Whether any lower, unmuted video track has picture (a clip or a blend)
@@ -673,6 +799,22 @@ fn push_video_gap(
         fps = geo.fps_s
     ));
     labels.push(format!("[v{ti}_{idx}]"));
+}
+
+/// A black base layer for a fully muted picture, so the audio tracks still
+/// have a video layer to sit under.
+fn push_black_canvas(
+    graph: &mut String,
+    video_labels: &mut Vec<String>,
+    (w, h): (u32, u32),
+    fps_s: &str,
+    total: Seconds,
+) {
+    graph.push_str(&format!(
+        "color=c=black:s={w}x{h}:r={fps_s}:d={dur},format=yuva420p[vbase];\n",
+        dur = format_seconds(&total)
+    ));
+    video_labels.push("[vbase]".into());
 }
 
 /// A silence segment for a track's audio. Pushes its output label too.

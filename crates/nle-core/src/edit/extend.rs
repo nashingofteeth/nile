@@ -4,7 +4,7 @@
 
 use crate::project::Project;
 use crate::time::Seconds;
-use crate::timeline::{Clip, Gap, Segment};
+use crate::timeline::{Clip, Gap, Segment, Track};
 
 use super::transitions::{Straddle, ensure_blend_fits, shift_blend_side};
 use super::trim::{ripple_gap_in_on, trim_or_absorb_head, trim_or_absorb_tail};
@@ -116,6 +116,19 @@ pub(super) fn extend_gap_ending_at(
     extend_gap_tail_on(project, track, si, end, ripple).map(Some)
 }
 
+/// The extendable clip `clip_id` on `track`: a text refuses typed (no source
+/// to pull from), any other id is `ClipNotFound`.
+fn armed_clip(track: &Track, clip_id: u32) -> Result<(usize, Clip), EditError> {
+    let si = track
+        .clip_or_text_index(clip_id)
+        .ok_or(EditError::ClipNotFound(clip_id))?;
+    match &track.segments[si] {
+        Segment::Clip(c) => Ok((si, c.clone())),
+        Segment::Text(_) => Err(EditError::TextExtend),
+        Segment::Gap(_) | Segment::Transition(_) => Err(EditError::ClipNotFound(clip_id)),
+    }
+}
+
 /// Extend a clip edge outward to `t` without touching neighbors —
 /// followers reseat structurally, so the timeline grows by the
 /// extension. The extension consumes source material: the head reaches
@@ -132,13 +145,7 @@ pub fn extend_edge_on(
     let t = snap(project, playhead)?;
     let ti = track;
     let track = track_at(project, ti)?;
-    let si = track
-        .clip_index(clip_id)
-        .ok_or(EditError::ClipNotFound(clip_id))?;
-    let c = match &track.segments[si] {
-        Segment::Clip(c) => c.clone(),
-        Segment::Gap(_) | Segment::Transition(_) => return Err(EditError::ClipNotFound(clip_id)),
-    };
+    let (si, c) = armed_clip(track, clip_id)?;
     let edge = track.start_of(si)
         + if head {
             Seconds::from_integer(0)
@@ -247,7 +254,9 @@ pub fn extend_gap_end_on(
         .ok_or(EditError::NoSegment)?;
     let g = match &track.segments[last] {
         Segment::Gap(g) => g.clone(),
-        Segment::Clip(_) | Segment::Transition(_) => return Err(EditError::NoGap),
+        Segment::Clip(_) | Segment::Transition(_) | Segment::Text(_) => {
+            return Err(EditError::NoGap);
+        }
     };
     let gap_start = track.start_of(last);
     if t <= gap_start {
@@ -494,13 +503,7 @@ pub fn absorb_outward_on(
     let t = snap(project, playhead)?;
     let ti = track;
     let track = track_at(project, ti)?;
-    let si = track
-        .clip_index(clip_id)
-        .ok_or(EditError::ClipNotFound(clip_id))?;
-    let c = match &track.segments[si] {
-        Segment::Clip(c) => c.clone(),
-        Segment::Gap(_) | Segment::Transition(_) => return Err(EditError::ClipNotFound(clip_id)),
-    };
+    let (si, c) = armed_clip(track, clip_id)?;
     let start = track.start_of(si);
     let edge = start
         + if head {

@@ -28,7 +28,7 @@ pub(super) fn resolve_track(
             .timeline
             .tracks
             .iter()
-            .position(|t| t.clip_index(id).is_some())
+            .position(|t| t.clip_or_text_index(id).is_some())
             .ok_or(EditError::ClipNotFound(id)),
         _ => {
             if project.timeline.track(track).is_none() {
@@ -187,7 +187,7 @@ pub(super) fn segment_at(
 /// *unsnapped* position: rounding `--at` first can move it across a cut
 /// (`1.99` snaps to the next clip at 30 fps), which addressed the wrong
 /// neighbour near a cut.
-fn segment_index_at(
+pub(super) fn segment_index_at(
     project: &Project,
     track: usize,
     target: Target,
@@ -198,7 +198,9 @@ fn segment_index_at(
         .ok_or(EditError::TrackNotFound(track))?;
     let index = match target {
         Target::At(at) => edit::raw_index_at(t, at, true)?.ok_or(EditError::NoSegment)?,
-        Target::Clip(id) => t.clip_index(id).ok_or(EditError::ClipNotFound(id))?,
+        Target::Clip(id) => t
+            .clip_or_text_index(id)
+            .ok_or(EditError::ClipNotFound(id))?,
         Target::Segment(index) => {
             if index >= t.segments.len() {
                 return Err(EditError::SegmentNotFound(index));
@@ -219,6 +221,12 @@ pub(super) fn arm(
 ) -> Result<Armed, EditError> {
     let head = edge == Edge::In;
     if let Target::Clip(id) = target {
+        if let Some(t) = project.timeline.track(track)
+            && let Some(i) = t.clip_or_text_index(id)
+            && matches!(t.segments[i], Segment::Text(_))
+        {
+            return Err(EditError::TextExtend);
+        }
         return Ok(Armed::Clip { id, head });
     }
     let (index, seg) = segment_index_at(project, track, target)?;
@@ -231,6 +239,8 @@ pub(super) fn arm(
         }),
         // A transition isn't material to extend; phase 1 refuses it.
         Segment::Transition(_) => Err(EditError::Transition),
+        // Text has no source material to pull from (v1).
+        Segment::Text(_) => Err(EditError::TextExtend),
     }
 }
 
@@ -246,5 +256,6 @@ pub(super) fn yank_desc(project: &Project, seg: &Segment) -> String {
             None => "yanked gap".to_string(),
         },
         Segment::Transition(t) => format!("yanked transition #{}", t.id),
+        Segment::Text(t) => format!("yanked text #{}", t.id),
     }
 }

@@ -612,7 +612,9 @@ fn commit_at_opposite_end_deletes_armed_clip() {
         .iter()
         .filter_map(|s| match s {
             TimelineSegment::Clip(c) => Some(c.id),
-            TimelineSegment::Gap(_) | TimelineSegment::Transition(_) => None,
+            TimelineSegment::Gap(_) | TimelineSegment::Transition(_) | TimelineSegment::Text(_) => {
+                None
+            }
         })
         .collect();
     assert_eq!(ids, vec![1, 3], "armed #2 removed, follower #3 kept");
@@ -645,4 +647,45 @@ fn extend_mode_hops_over_a_blend() {
         app.message
     );
     assert!(app.message.contains("blend"), "{}", app.message);
+}
+
+// `]` / `[` on a text's edge refuses typed: extend is a source operation, so
+// the bracket must not arm the text as a gap ("gap vanished").
+#[test]
+fn extend_brackets_on_a_text_refuse_typed() {
+    use nle_core::timeline::{TextSegment, TextStyle};
+    let mut p = asset_project(); // [Clip #1 0..3][Gap 3..5][Clip #2 5..7]
+    p.timeline.video_track_mut().unwrap().segments[1] = TimelineSegment::Text(TextSegment {
+        id: 10,
+        duration: Seconds::from_integer(2),
+        text: "T".into(),
+        style: TextStyle::default(),
+    });
+    assert_eq!(
+        armed_on_side(&p, 5.0, Side::Left, 0),
+        None,
+        "a text on the left is not a gap to arm"
+    );
+    assert_eq!(
+        armed_on_side(&p, 3.0, Side::Right, 0),
+        None,
+        "a text on the right is not a gap to arm"
+    );
+    let mut app = App::new(p.clone(), temp_project_path("extend-text-bracket"));
+    app.loaded = true;
+    let fake = FakeMpv::new();
+    app.playhead = 5.0; // `}` (Left) sees the text ending here
+    handle_key(&mut app, &fake, key('}'));
+    assert!(
+        app.message.contains("can't be extended"),
+        "typed refusal expected, got {:?}",
+        app.message
+    );
+    app.playhead = 3.0; // `{` (Right) sees the text starting here
+    handle_key(&mut app, &fake, key('{'));
+    assert!(
+        app.message.contains("can't be extended"),
+        "typed refusal expected, got {:?}",
+        app.message
+    );
 }

@@ -56,8 +56,9 @@ pub use sequence::PresetChoice;
 /// keys; v24 adds optional crop-keyframe easing; v25 adds the per-sequence
 /// audio source (mixed tracks or audio tracks only); v26 adds sequence-level
 /// point markers (an `Anchor::Sequence` with an absolute timeline time);
-/// v27 adds the per-track `sync` opt-out (the first video track is clamped on).
-pub const PROJECT_VERSION: u32 = 27;
+/// v27 adds the per-track `sync` opt-out (the first video track is clamped on);
+/// v28 adds `Segment::Text` (rendered titles on video tracks, with a typed style).
+pub const PROJECT_VERSION: u32 = 28;
 
 /// Validate a sequence frame rate: positive and small enough that a
 /// full-length timeline's frame count still fits `i64`.
@@ -93,8 +94,9 @@ pub enum ProjectError {
     /// The file's [`PROJECT_VERSION`] differs from this build's.
     #[error(
         "project version {0} is not supported (this build reads v{expected}); \
-         back up the file and run `nile project migrate` (v25/v26 files become \
-         v27; a pre-v30 history sidecar is backed up and reset)",
+         back up the file and either rebuild it or run `nile project migrate` \
+         (v25/v26 files become v28; a v27 file is rebuild-only; a pre-v31 \
+         history sidecar is backed up and reset)",
         expected = PROJECT_VERSION
     )]
     Version(u32),

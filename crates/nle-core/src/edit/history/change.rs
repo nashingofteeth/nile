@@ -13,7 +13,8 @@ use crate::project::{Asset, AudioSettings, Project};
 use crate::provenance::Provenance;
 use crate::time::Seconds;
 use crate::timeline::{
-    Clip, Effect, Gap, Segment, Track, Transition, TransitionKind, TransitionSource,
+    Clip, Effect, Gap, Segment, TextSegment, TextStyle, Track, Transition, TransitionKind,
+    TransitionSource,
 };
 
 use super::super::EditError;
@@ -52,6 +53,18 @@ pub enum Atom {
         /// Length of the gap in exact seconds.
         #[serde(with = "crate::time::rational_ser")]
         duration: Seconds,
+    },
+    /// A text segment, restored bit-for-bit (text, duration and style).
+    Text {
+        /// Segment id, stable across index shifts.
+        id: u32,
+        /// Length of the text in exact seconds.
+        #[serde(with = "crate::time::rational_ser")]
+        duration: Seconds,
+        /// The rendered text.
+        text: String,
+        /// The typed style.
+        style: TextStyle,
     },
     /// A transition, with both of its source sides (as stored on the model
     /// segment), so undo/redo restores it bit-for-bit.
@@ -337,6 +350,12 @@ pub(super) fn atom_from_segment(seg: &Segment) -> Atom {
             a: t.a.clone(),
             b: t.b.clone(),
         },
+        Segment::Text(t) => Atom::Text {
+            id: t.id,
+            duration: t.duration,
+            text: t.text.clone(),
+            style: t.style.clone(),
+        },
     }
 }
 
@@ -372,6 +391,17 @@ pub(super) fn segment_from_atom(atom: &Atom) -> Segment {
             kind: *kind,
             a: a.clone(),
             b: b.clone(),
+        }),
+        Atom::Text {
+            id,
+            duration,
+            text,
+            style,
+        } => Segment::Text(TextSegment {
+            id: *id,
+            duration: *duration,
+            text: text.clone(),
+            style: style.clone(),
         }),
     }
 }

@@ -74,7 +74,7 @@ pub(super) fn frame_aligned(project: &Project) -> bool {
                         }
                     }
                 }
-                Segment::Gap(_) => {}
+                Segment::Gap(_) | Segment::Text(_) => {}
             }
             true
         })
@@ -117,7 +117,7 @@ pub(super) fn track_starts_on_a_frame(project: &Project, track: &Track, at: Seco
             };
             on_frame_grid(c.source_at(at - start), fps)
         }
-        Segment::Gap(_) => true,
+        Segment::Gap(_) | Segment::Text(_) => true,
         // `chunks` widens each chunk over every blend it touches, so a cut can
         // only land inside one if that widening did not converge.
         Segment::Transition(_) => false,

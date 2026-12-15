@@ -58,6 +58,20 @@ pub(super) fn dispatch_edge(
                 trim_in_at_on(project, track, index, edge)
             }
         }
+        // Text trims clamp to one visible frame and ripple like a clip.
+        Segment::Text(_) => {
+            if out {
+                if ripple {
+                    trim_out_ripple_at_on(project, track, index, edge)
+                } else {
+                    trim_out_at_on(project, track, index, edge)
+                }
+            } else if ripple {
+                trim_in_ripple_at_on(project, track, index, edge)
+            } else {
+                trim_in_at_on(project, track, index, edge)
+            }
+        }
         // A gap trim is inherently a ripple.
         Segment::Gap(_) => {
             if out {

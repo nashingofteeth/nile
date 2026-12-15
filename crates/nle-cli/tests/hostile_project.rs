@@ -417,7 +417,7 @@ fn migrate_refuses_an_invalid_active_without_panicking() {
 }
 
 #[test]
-fn migrate_refuses_an_invalid_v27_body_before_resetting_history() {
+fn migrate_refuses_an_invalid_current_body_before_resetting_history() {
     let s = Sandbox::new();
     s.hostile_base();
     let mut project: serde_json::Value =
@@ -440,7 +440,7 @@ fn migrate_refuses_an_invalid_v27_body_before_resetting_history() {
     assert_eq!(
         std::fs::read_to_string(&sidecar).expect("history kept"),
         old,
-        "an invalid v27 file must not reset its history sidecar"
+        "an invalid current-version file must not reset its history sidecar"
     );
     let backups: Vec<_> = std::fs::read_dir(sidecar.parent().unwrap())
         .unwrap()

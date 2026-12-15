@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 
 use super::super::motion::fmt_timecode;
-use nle_core::timeline::Segment as TimelineSegment;
+use nle_core::timeline::{Segment as TimelineSegment, Track};
 use nle_core::{Armed, track_label};
 
 use super::super::actions::{clip_under, grid_time};
@@ -122,15 +122,8 @@ pub(crate) fn render_info(f: &mut Frame, area: Rect, app: &App) {
     }
 
     let stats = format!(
-        "{} clip(s) · {} · {} fps · undo depth {}",
-        app.track()
-            .map(|t| {
-                t.segments
-                    .iter()
-                    .filter(|s| matches!(s, TimelineSegment::Clip(_)))
-                    .count()
-            })
-            .unwrap_or(0),
+        "{} · {} · {} fps · undo depth {}",
+        material_count(app.track()),
         fmt_timecode(app.total(), app.project.fps.as_ref()),
         app.project
             .fps
@@ -159,4 +152,42 @@ pub(crate) fn render_info(f: &mut Frame, area: Rect, app: &App) {
             .block(Block::bordered().title(" info ")),
         area,
     );
+}
+
+/// Clips and texts on a track, rendered as the info panel's material count:
+/// "N clip(s)" unless the track also holds text, then "N clip(s) + M text".
+fn material_count(track: Option<&Track>) -> String {
+    let (mut clips, mut texts) = (0usize, 0usize);
+    for seg in track.into_iter().flat_map(|t| &t.segments) {
+        match seg {
+            TimelineSegment::Clip(_) => clips += 1,
+            TimelineSegment::Text(_) => texts += 1,
+            _ => {}
+        }
+    }
+    if texts == 0 {
+        format!("{clips} clip(s)")
+    } else {
+        format!("{clips} clip(s) + {texts} text")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::time::Seconds;
+    use nle_core::timeline::{TextSegment, TextStyle};
+
+    #[test]
+    fn material_count_names_text_when_present() {
+        let mut track = Track::new(nle_core::timeline::TrackKind::Video);
+        assert_eq!(material_count(Some(&track)), "0 clip(s)");
+        track.segments = vec![TimelineSegment::Text(TextSegment {
+            id: 1,
+            duration: Seconds::from_integer(1),
+            text: "T".into(),
+            style: TextStyle::default(),
+        })];
+        assert_eq!(material_count(Some(&track)), "0 clip(s) + 1 text");
+    }
 }

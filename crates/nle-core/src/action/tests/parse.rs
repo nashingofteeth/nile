@@ -37,6 +37,8 @@ fn every_action_has_a_colon_spelling() {
         "annotation retitle 1 hello",
         "effect crop --clip 1 --at 1 --x 10 --w 90",
         "annotation add --marker Intro --timeline --at 2",
+        "text add Hello --at 1 --dur 2",
+        "text set New --clip 1 --color #ff0000",
     ];
     let mut seen = vec![false; SLOTS];
     for spec in SPECS {

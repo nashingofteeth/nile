@@ -175,6 +175,16 @@ pub(super) fn audio_hash_for(project: &Project, version: u64) -> u64 {
                         segs.push(AudioKeySeg::Gap(pair(&g.duration)));
                     }
                 }
+                TimelineSegment::Text(t) => {
+                    // Text is silent, like a gap on the audio key.
+                    if let Some(AudioKeySeg::Gap((n, d))) = segs.last_mut() {
+                        let total = Seconds::new(*n, *d) + t.duration;
+                        *n = *total.numer();
+                        *d = *total.denom();
+                    } else {
+                        segs.push(AudioKeySeg::Gap(pair(&t.duration)));
+                    }
+                }
                 TimelineSegment::Transition(t) => {
                     segs.push(AudioKeySeg::Transition {
                         kind: match t.kind {

@@ -26,7 +26,7 @@ see "Learning Rust along the way".
 | transitions, blends | `docs/pitfalls/transitions.md` |
 | `nle-protocol`, `serve`, wire methods | `docs/pitfalls/protocol.md` |
 | sequences, selection, `nile sequence` | `docs/pitfalls/sequences.md` |
-| annotations, `nile annotation`, `analysis`, `nile analysis` | `docs/pitfalls/annotations.md` |
+| annotations, `nile annotation`, analysis (`nile analysis`); text, `nile text` | `docs/pitfalls/annotations.md`, `docs/pitfalls/text.md` |
 | analysis sampling, cache/analysis | `docs/pitfalls/analysis.md` |
 | render reports, `nile report`, export | `docs/pitfalls/render-report.md` |
 | crop keyframes, keyed crop | `docs/pitfalls/crop-keyframes.md` |

@@ -12,7 +12,7 @@ use super::{Asset, Project, ProjectError, SequenceOrigin, check_sequence_fps};
 use crate::annotation::{Anchor, Annotation, AnnotationKind, SourceRef};
 use crate::expect::Expectation;
 use crate::time::{Seconds, format_seconds};
-use crate::timeline::{Segment, TrackKind, TransitionSource};
+use crate::timeline::{Segment, TextSegment, TimelineError, TrackKind, TransitionSource};
 
 impl Project {
     /// Structural sanity of the whole project.
@@ -102,6 +102,9 @@ impl Project {
                                 return Err(ProjectError::Asset(clip.asset, reason));
                             }
                         }
+                        Segment::Text(text) => {
+                            check_text_segment(sequence, text, &mut segment_ids)?;
+                        }
                         // A transition owns its source spans too, so its assets
                         // must be pooled exactly like a clip's (`remove_asset`
                         // already refuses to strand one) — and carry picture: the
@@ -188,7 +191,7 @@ impl Project {
                                 }
                             }
                         }
-                        Segment::Gap(_) => {}
+                        Segment::Gap(_) | Segment::Text(_) => {}
                     }
                 }
             }
@@ -393,4 +396,27 @@ impl Project {
         }
         Ok(())
     }
+}
+
+/// Validate one text segment: its id joins the shared clip/transition id
+/// space, and with a sequence frame rate it must run at least one frame.
+fn check_text_segment(
+    sequence: &super::Sequence,
+    text: &TextSegment,
+    segment_ids: &mut HashSet<u32>,
+) -> Result<(), ProjectError> {
+    id_has_room("clip", text.id)?;
+    if !segment_ids.insert(text.id) {
+        return Err(ProjectError::SegmentDuplicate(sequence.id, text.id));
+    }
+    if let Some(fps) = sequence.fps {
+        let frame = Seconds::from_integer(1) / fps;
+        if text.duration < frame {
+            return Err(ProjectError::Timeline(TimelineError::Corrupt(format!(
+                "text #{}: shorter than one frame",
+                text.id
+            ))));
+        }
+    }
+    Ok(())
 }

@@ -1,4 +1,5 @@
 use super::*;
+mod text_cases;
 
 mod flags;
 mod help;
@@ -59,6 +60,10 @@ const PARITY_CASES: &[&[&str]] = &[
     &[
         "effect", "crop", "--clip", "1", "--at", "1", "--x", "10", "--w", "90",
     ],
+    &[
+        "text", "add", "Hello", "--at", "1", "--dur", "2", "--color", "#ff0000",
+    ],
+    &["text", "set", "New", "--clip", "1", "--background", "none"],
 ];
 
 /// Valid argvs for flags the one-per-slot sweep does not name: alternative
@@ -66,6 +71,8 @@ const PARITY_CASES: &[&[&str]] = &[
 /// `--flag=value`) and the annotation-check / effect flag sets. Each is
 /// cross-parsed through clap and `:cmd`; the coverage guard counts its flags
 /// as pinned.
+const TEXT_CASES: &[&[&str]] = text_cases::CASES;
+
 const EXTRA_CASES: &[&[&str]] = &[
     // Per-verb completeness: a flag name already pinned on one verb still
     // needs its own case on another (the guard keys pins by verb + flag).
@@ -479,7 +486,7 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
 #[test]
 fn alternative_flag_spellings_parse_identically_in_cli_and_catalog() {
     let defaults = nle_core::ParseDefaults::default();
-    for argv in EXTRA_CASES {
+    for argv in EXTRA_CASES.iter().chain(TEXT_CASES) {
         let cli = clap_action(argv);
         let catalog = nle_core::action::parse(&argv.join(" "), &defaults)
             .unwrap_or_else(|e| panic!("{argv:?}: {e}"));
@@ -538,7 +545,7 @@ fn conflicting_and_incomplete_flags_refuse_in_both_front_ends() {
 fn value_flags_accept_inline_equals_spelling_in_both_front_ends() {
     let defaults = nle_core::ParseDefaults::default();
     let mut checked = 0usize;
-    for argv in PARITY_CASES.iter().chain(EXTRA_CASES) {
+    for argv in PARITY_CASES.iter().chain(EXTRA_CASES).chain(TEXT_CASES) {
         for i in 0..argv.len().saturating_sub(1) {
             let Some(name) = argv[i].strip_prefix("--") else {
                 continue;

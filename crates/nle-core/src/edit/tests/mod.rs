@@ -45,7 +45,7 @@ fn clip_by_id(p: &Project, id: u32) -> Clip {
         .iter()
         .filter_map(|s| match s {
             Segment::Clip(c) => Some(c),
-            Segment::Gap(_) | Segment::Transition(_) => None,
+            Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
         })
         .find(|c| c.id == id)
         .unwrap()
@@ -60,7 +60,7 @@ fn clip_ids(p: &Project) -> Vec<u32> {
         .iter()
         .filter_map(|s| match s {
             Segment::Clip(c) => Some(c.id),
-            Segment::Gap(_) | Segment::Transition(_) => None,
+            Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
         })
         .collect()
 }

@@ -198,6 +198,7 @@ fn plan_transition_side(
     };
     let c = match &segs[i] {
         Segment::Transition(_) => return Err(EditError::Transition),
+        Segment::Text(_) => return Err(EditError::TextTransition),
         Segment::Gap(_) => return Ok(plan),
         Segment::Clip(c) => c,
     };

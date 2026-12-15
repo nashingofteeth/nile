@@ -78,6 +78,28 @@ pub(in crate::edit) fn trim_or_absorb_head(
             });
             Ok(())
         }
+        Segment::Text(text) => {
+            let remainder = start + text.duration - t;
+            if at_least_a_frame(project, &remainder).is_err() {
+                absorbed.push(format!("text #{}", text.id));
+                ops.push(EditOp::Remove {
+                    track: ti,
+                    index,
+                    segment: Segment::Text(text),
+                });
+                return Ok(());
+            }
+            let mut after = text.clone();
+            after.duration = remainder;
+            absorbed.push(format!("trimmed text #{}", text.id));
+            ops.push(EditOp::Replace {
+                track: ti,
+                index,
+                before: Segment::Text(text),
+                after: Segment::Text(after),
+            });
+            Ok(())
+        }
     }
 }
 
@@ -145,6 +167,28 @@ pub(in crate::edit) fn trim_or_absorb_tail(
                 index,
                 before: Segment::Clip(c),
                 after: Segment::Clip(after),
+            });
+            Ok(())
+        }
+        Segment::Text(text) => {
+            let remainder = t - start;
+            if at_least_a_frame(project, &remainder).is_err() {
+                absorbed.push(format!("text #{}", text.id));
+                ops.push(EditOp::Remove {
+                    track: ti,
+                    index,
+                    segment: Segment::Text(text),
+                });
+                return Ok(());
+            }
+            let mut after = text.clone();
+            after.duration = remainder;
+            absorbed.push(format!("trimmed text #{}", text.id));
+            ops.push(EditOp::Replace {
+                track: ti,
+                index,
+                before: Segment::Text(text),
+                after: Segment::Text(after),
             });
             Ok(())
         }

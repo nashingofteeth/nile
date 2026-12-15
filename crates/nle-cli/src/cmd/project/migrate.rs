@@ -1,10 +1,10 @@
-//! `nile project migrate`: the explicit v25→v27 anchor/flag conversion.
+//! `nile project migrate`: the explicit v25/v26→v28 anchor/flag conversion.
 //!
 //! There is no silent compatibility: a v25 project is read as raw JSON, point
 //! markers are resolved through its tracks and rewritten as `Anchor::Sequence`
-//! (`{on:"sequence", time}`), and the file is written as v27 after a backup.
+//! (`{on:"sequence", time}`), and the file is written as v28 after a backup.
 //! A v26 project only gains the defaulted track `sync` flag.
-//! The v29 undo sidecar cannot be replayed by v30; it is backed up and reset,
+//! A pre-v31 undo sidecar cannot be replayed by v31; it is backed up and reset,
 //! which is the same manual recovery the version error used to require.
 
 use std::path::{Path, PathBuf};
@@ -41,12 +41,18 @@ fn migrate(project_path: &Path) -> Result<()> {
     }
     if version == u64::from(PROJECT_VERSION) {
         // Validate the current body before touching its sidecar: an invalid
-        // hand-edited v27 file must not have its history backed up and reset.
+        // hand-edited current-version file must not have its history backed up and reset.
         Project::load(project_path).context("project body is invalid")?;
         // Still repair an old undo sidecar from a hand-converted file.
         reset_history(project_path)?;
         say!("project is already v{PROJECT_VERSION}; nothing to convert");
         return Ok(());
+    }
+    if version == 27 {
+        bail!(
+            "project v27 is the previous schema and is not migrated (only v25/v26 are) — \
+             rebuild with ./demo.sh or `nile init` (v{PROJECT_VERSION})"
+        );
     }
     if version != 25 && version != 26 {
         bail!("only v25/v26→v{PROJECT_VERSION} migration is supported; this file is v{version}");
@@ -90,7 +96,7 @@ fn migrate(project_path: &Path) -> Result<()> {
     // Write through the one safe path: validate, clamp every sequence, resolve
     // a symlink to the real file, carry the existing mode, and rename a temp
     // into place. A structurally invalid body is refused before the write, not
-    // left as a v27 file the loader will reject.
+    // left as a current-version file the loader will reject.
     let mut migrated: Project =
         serde_json::from_value(value).context("migrated project body does not match the model")?;
     // This body came from a file that was never through `load`, so validate
@@ -117,7 +123,7 @@ fn migrate(project_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Back up and remove a pre-v30 history sidecar, in the current keyed
+/// Back up and remove a pre-v31 history sidecar, in the current keyed
 /// directory and in the old `.nile/<stem>/` layout. A current sidecar is left
 /// alone; a missing one is not an error.
 fn reset_history(project_path: &Path) -> Result<()> {
@@ -263,7 +269,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(27));
+        assert_eq!(value["version"], json!(28));
         for track in value["sequences"][0]["timeline"]["tracks"]
             .as_array()
             .expect("tracks")
@@ -366,7 +372,7 @@ mod tests {
                 .is_symlink(),
             "the alias stays a symlink"
         );
-        assert_eq!(version(&real), 27, "the real file is migrated");
+        assert_eq!(version(&real), 28, "the real file is migrated");
     }
 
     #[cfg(unix)]
@@ -381,5 +387,16 @@ mod tests {
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o644, "the atomic replace carries the old mode");
+    }
+    #[test]
+    fn a_v27_project_is_refused_with_a_rebuild_hint() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut value = serde_json::to_value(Project::new()).unwrap();
+        value["version"] = json!(27);
+        let path = dir.path().join("nile.json");
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+        let err = migrate(&path).unwrap_err().to_string();
+        assert!(err.contains("v27"), "{err}");
+        assert!(err.contains("rebuild"), "{err}");
     }
 }

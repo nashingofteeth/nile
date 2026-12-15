@@ -15,6 +15,9 @@ pub(crate) use media::MediaCmd;
 mod annotation;
 pub(crate) use annotation::AnnotationCmd;
 
+mod text;
+pub(crate) use text::TextCmd;
+
 mod analysis;
 pub(crate) use analysis::AnalysisCmd;
 
@@ -411,6 +414,11 @@ pub(crate) enum Cmd {
     Annotation {
         #[command(subcommand)]
         action: AnnotationCmd,
+    },
+    /// Rendered text titles: add or edit a text segment on a video track
+    Text {
+        #[command(subcommand)]
+        action: TextCmd,
     },
     /// Analysis products stored beside the project: transcripts
     Analysis {

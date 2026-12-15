@@ -472,7 +472,7 @@ fn first_video_size(project: &Project, timeline: &Timeline) -> Option<(u32, u32)
         .iter()
         .find_map(|segment| match segment {
             Segment::Clip(clip) => project.asset(clip.asset).and_then(|a| a.video_size()),
-            Segment::Gap(_) | Segment::Transition(_) => None,
+            Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
         })
         .or_else(|| project.media.iter().find_map(|a| a.video_size()))
 }

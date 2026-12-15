@@ -471,6 +471,7 @@ fn clip_ids(p: &Project) -> Vec<(usize, u32)> {
             t.segments.iter().filter_map(move |s| match s {
                 Segment::Clip(c) => Some((ti, c.id)),
                 Segment::Transition(t) => Some((ti, t.id)),
+                Segment::Text(t) => Some((ti, t.id)),
                 Segment::Gap(_) => None,
             })
         })

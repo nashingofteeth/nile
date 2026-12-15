@@ -112,7 +112,7 @@ impl Track {
         let i = self.index_at(t)?;
         match &self.segments[i] {
             Segment::Clip(c) => Some(c),
-            Segment::Gap(_) | Segment::Transition(_) => None,
+            Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
         }
     }
 
@@ -121,6 +121,28 @@ impl Track {
         self.segments
             .iter()
             .position(|s| matches!(s, Segment::Clip(c) if c.id == id))
+    }
+
+    /// Index of the clip or text segment with the given id — the id set
+    /// `--clip N` addresses (transitions share the id space but are not
+    /// clip-targeted by id).
+    pub fn clip_or_text_index(&self, id: u32) -> Option<usize> {
+        self.segments.iter().position(|s| match s {
+            Segment::Clip(c) => c.id == id,
+            Segment::Text(t) => t.id == id,
+            Segment::Gap(_) | Segment::Transition(_) => false,
+        })
+    }
+
+    /// Index of any id-bearing segment (clip, transition, or text) with the
+    /// given id — the id space is shared per sequence.
+    pub fn segment_id_index(&self, id: u32) -> Option<usize> {
+        self.segments.iter().position(|s| match s {
+            Segment::Clip(c) => c.id == id,
+            Segment::Transition(t) => t.id == id,
+            Segment::Text(t) => t.id == id,
+            Segment::Gap(_) => false,
+        })
     }
 }
 
@@ -185,6 +207,11 @@ impl Timeline {
                                 ));
                             }
                             segments.push(Segment::Transition(tr.clone()));
+                        }
+                        Segment::Text(t) => {
+                            let mut t = t.clone();
+                            t.duration = take_end - take_start;
+                            segments.push(Segment::Text(t));
                         }
                     }
                 }
@@ -292,6 +319,14 @@ impl Timeline {
                     Segment::Gap(g) => {
                         if g.duration <= Seconds::from_integer(0) {
                             return Err(bad("gap has a non-positive duration"));
+                        }
+                    }
+                    Segment::Text(t) => {
+                        if track.kind != TrackKind::Video {
+                            return Err(bad("a text is on an audio track"));
+                        }
+                        if let Some(why) = t.validation_error() {
+                            return Err(bad(&why));
                         }
                     }
                     Segment::Transition(t) => {

@@ -59,6 +59,7 @@ impl Project {
                 t.segments.iter().filter_map(|s| match s {
                     Segment::Clip(c) => Some(c.id),
                     Segment::Transition(t) => Some(t.id),
+                    Segment::Text(t) => Some(t.id),
                     Segment::Gap(_) => None,
                 })
             }),

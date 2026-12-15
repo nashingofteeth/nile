@@ -19,6 +19,7 @@ pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u6
         s.hash(&mut hasher);
     }
     hash_lut_files(seg, &mut hasher);
+    hash_text_font(seg, &mut hasher);
     w.hash(&mut hasher);
     h.hash(&mut hasher);
     // The render bakes the project rate in (`fps=…`), so it belongs in the
@@ -45,7 +46,7 @@ pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u6
                 assets.push(b);
             }
         }
-        Segment::Gap(_) => {}
+        Segment::Gap(_) | Segment::Text(_) => {}
     }
     for id in assets {
         id.hash(&mut hasher);
@@ -81,7 +82,7 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
                 }
             }
         }
-        Segment::Gap(_) => return,
+        Segment::Gap(_) | Segment::Text(_) => return,
     }
     for e in effects {
         if let Effect::Lut { path } = e {
@@ -91,6 +92,22 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
             {
                 t.hash(hasher);
             }
+        }
+    }
+}
+
+/// Hash an explicit text font's path and mtime: the segment JSON carries only
+/// the path, so editing a custom font in place would otherwise serve a stale
+/// proxy/still while the export bakes the new glyphs.
+fn hash_text_font(seg: &Segment, hasher: &mut DefaultHasher) {
+    if let Segment::Text(t) = seg
+        && let Some(font) = &t.style.font
+    {
+        font.hash(hasher);
+        if let Ok(m) = std::fs::metadata(font)
+            && let Ok(t) = m.modified()
+        {
+            t.hash(hasher);
         }
     }
 }
@@ -118,6 +135,7 @@ pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> 
     for track in tracks {
         for seg in &track.segments {
             hash_lut_files(seg, &mut hasher);
+            hash_text_font(seg, &mut hasher);
             let mut assets: Vec<u32> = Vec::new();
             match seg {
                 Segment::Clip(c) => assets.push(c.asset),
@@ -125,7 +143,7 @@ pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> 
                     assets.extend(t.a.asset());
                     assets.extend(t.b.asset());
                 }
-                Segment::Gap(_) => {}
+                Segment::Gap(_) | Segment::Text(_) => {}
             }
             for id in assets {
                 id.hash(&mut hasher);

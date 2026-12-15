@@ -131,17 +131,28 @@ fn sequence_details(sequence: &Sequence) -> String {
         .as_ref()
         .map(|video| format!("{}×{}", video.width, video.height))
         .unwrap_or_else(|| "no size".into());
-    let clips = sequence
+    let (mut clips, mut texts) = (0usize, 0usize);
+    for segment in sequence
         .timeline
         .tracks
         .iter()
         .flat_map(|track| &track.segments)
-        .filter(|segment| matches!(segment, TimelineSegment::Clip(_)))
-        .count();
+    {
+        match segment {
+            TimelineSegment::Clip(_) => clips += 1,
+            TimelineSegment::Text(_) => texts += 1,
+            _ => {}
+        }
+    }
+    let material = if texts == 0 {
+        format!("{clips} clip(s)")
+    } else {
+        format!("{clips} clip(s) + {texts} text")
+    };
     let duration = fmt_timecode(secs(&sequence.timeline.end()), sequence.fps.as_ref());
     let playhead = fmt_timecode(secs(&sequence.playhead), sequence.fps.as_ref());
     format!(
-        "{origin} · {fps} · {video} · audio {}\n{clips} clip(s) · {duration} · {} manual edit(s) · playhead {playhead}",
+        "{origin} · {fps} · {video} · audio {}\n{material} · {duration} · {} manual edit(s) · playhead {playhead}",
         sequence.audio_source.label(),
         sequence.manual_edits
     )
@@ -183,5 +194,26 @@ pub(crate) fn set_sel(app: &mut App, sel: usize) {
     if let Mode::Sequences(state) = &mut app.mode {
         let len = visible_rows(state).len();
         state.sel = sel.min(len.saturating_sub(1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::time::Seconds;
+    use nle_core::timeline::{TextSegment, TextStyle};
+
+    #[test]
+    fn sequence_details_names_text_when_present() {
+        let mut p = nle_core::Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        p.timeline.video_track_mut().unwrap().segments = vec![TimelineSegment::Text(TextSegment {
+            id: 1,
+            duration: Seconds::from_integer(1),
+            text: "T".into(),
+            style: TextStyle::default(),
+        })];
+        let details = sequence_details(p.active_sequence());
+        assert!(details.contains("0 clip(s) + 1 text"), "{details}");
     }
 }

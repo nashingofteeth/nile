@@ -197,11 +197,14 @@ pub fn add_effect_on(
         return Err(EditError::EffectsNeedVideo);
     }
     let si = tr
-        .clip_index(clip_id)
+        .clip_or_text_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let before = tr.segments[si].clone();
     let Segment::Clip(c) = &before else {
-        return Err(EditError::ClipNotFound(clip_id));
+        return match &before {
+            Segment::Text(_) => Err(EditError::TextEffects),
+            _ => Err(EditError::ClipNotFound(clip_id)),
+        };
     };
     let kind = effect.kind();
     let mut c = c.clone();
@@ -257,11 +260,14 @@ pub fn replace_effect_on(
         return Err(EditError::EffectsNeedVideo);
     }
     let si = tr
-        .clip_index(clip_id)
+        .clip_or_text_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let before = tr.segments[si].clone();
     let Segment::Clip(c) = &before else {
-        return Err(EditError::ClipNotFound(clip_id));
+        return match &before {
+            Segment::Text(_) => Err(EditError::TextEffects),
+            _ => Err(EditError::ClipNotFound(clip_id)),
+        };
     };
     if index >= c.effects.len() {
         return Err(EditError::EffectNotFound(clip_id, index));
@@ -308,11 +314,14 @@ pub fn remove_effect_on(
         return Err(EditError::EffectsNeedVideo);
     }
     let si = tr
-        .clip_index(clip_id)
+        .clip_or_text_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let before = tr.segments[si].clone();
     let Segment::Clip(c) = &before else {
-        return Err(EditError::ClipNotFound(clip_id));
+        return match &before {
+            Segment::Text(_) => Err(EditError::TextEffects),
+            _ => Err(EditError::ClipNotFound(clip_id)),
+        };
     };
     let at = match index {
         Some(i) if i < c.effects.len() => i,
@@ -345,11 +354,14 @@ pub fn clear_effects_on(project: &Project, track: usize, clip_id: u32) -> Result
         return Err(EditError::EffectsNeedVideo);
     }
     let si = tr
-        .clip_index(clip_id)
+        .clip_or_text_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let before = tr.segments[si].clone();
     let Segment::Clip(c) = &before else {
-        return Err(EditError::ClipNotFound(clip_id));
+        return match &before {
+            Segment::Text(_) => Err(EditError::TextEffects),
+            _ => Err(EditError::ClipNotFound(clip_id)),
+        };
     };
     if c.effects.is_empty() {
         return Err(EditError::NoEffects(clip_id));

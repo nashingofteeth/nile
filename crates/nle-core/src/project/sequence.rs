@@ -163,7 +163,7 @@ impl Project {
         }
         let fps = segments.iter().find_map(|segment| match segment {
             Segment::Clip(clip) => self.asset(clip.asset).and_then(|asset| asset.fps()),
-            Segment::Gap(_) | Segment::Transition(_) => None,
+            Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
         });
         let Some(fps) = fps else {
             return false;

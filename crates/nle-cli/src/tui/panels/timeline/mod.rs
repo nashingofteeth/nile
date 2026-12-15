@@ -184,7 +184,7 @@ pub(crate) fn track_has_audio(project: &Project, track: &Track) -> bool {
                     .and_then(|id| project.asset(id))
                     .is_some_and(|a| a.probe.has_audio())
             }),
-            TimelineSegment::Gap(_) => false,
+            TimelineSegment::Gap(_) | TimelineSegment::Text(_) => false,
         })
 }
 
@@ -200,6 +200,7 @@ pub(crate) fn track_has_video(project: &Project, track: &Track) -> bool {
                     .is_some_and(|a| a.probe.has_video())
             }),
             TimelineSegment::Gap(_) => false,
+            TimelineSegment::Text(_) => true,
         })
 }
 
@@ -234,6 +235,7 @@ fn draw_filmstrip_rows(
     let view_end = view.start + view.span;
     let gap_style = Style::default().fg(Color::Black).bg(Color::DarkGray);
     let trans_style = Style::default().fg(Color::Black).bg(Color::Magenta);
+    let text_style = Style::default().fg(Color::Black).bg(Color::Green);
     let placeholder = Style::default().bg(Color::Rgb(0, 64, 64));
     let mut lines: Vec<Vec<(char, Style)>> = (0..rows)
         .map(|_| vec![(' ', gap_style); bar.width as usize])
@@ -266,6 +268,9 @@ fn draw_filmstrip_rows(
                         line[x as usize] = (' ', trans_style);
                     }
                 }
+            }
+            TimelineSegment::Text(t) => {
+                draw_text_band(&mut lines, x0..x1, &t.text, text_style);
             }
             TimelineSegment::Clip(c) => {
                 let key = FilmstripKey::new(c.asset, &c.asset_in, &c.asset_out);
@@ -338,6 +343,25 @@ fn draw_filmstrip_rows(
         })
         .collect();
     f.render_widget(Paragraph::new(lines), bar);
+}
+
+/// A text segment draws its first line as a label band on the filmstrip row;
+/// the monitor shows the rendered title.
+fn draw_text_band(
+    lines: &mut [Vec<(char, Style)>],
+    columns: std::ops::Range<u16>,
+    text: &str,
+    style: Style,
+) {
+    let label: Vec<char> = text.lines().next().unwrap_or("").chars().collect();
+    let start = columns.start;
+    for x in columns {
+        let ch = label.get((x - start) as usize).copied().unwrap_or(' ');
+        for (r, line) in lines.iter_mut().enumerate() {
+            let at = if r == 0 { ch } else { ' ' };
+            line[x as usize] = (at, style);
+        }
+    }
 }
 
 fn rgb_color((r, g, b): (u8, u8, u8)) -> Color {
@@ -432,6 +456,12 @@ pub(crate) fn track_parts(
                     secs(&t.dur),
                     "trans".to_string(),
                     Style::default().bg(Color::Magenta).fg(Color::Black),
+                    soft,
+                ),
+                TimelineSegment::Text(t) => (
+                    secs(&t.duration),
+                    format!("\"{}\"", t.text.lines().next().unwrap_or("")),
+                    Style::default().bg(Color::Green).fg(Color::Black),
                     soft,
                 ),
                 TimelineSegment::Gap(g) => (secs(&g.duration), "gap".to_string(), gap_style, soft),

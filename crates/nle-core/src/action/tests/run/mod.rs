@@ -13,5 +13,6 @@ mod speed;
 mod sync;
 mod sync_blend;
 mod targeting;
+mod text;
 mod tracks;
 mod transition;

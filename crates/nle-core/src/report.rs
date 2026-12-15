@@ -420,6 +420,14 @@ fn topmost_source(project: &Project, at: Seconds, until: Seconds) -> Option<Fram
         };
         match &track.segments[index] {
             Segment::Gap(_) => continue,
+            // A transparent text lets the layer below show through; an opaque
+            // title card is its own full-frame picture.
+            Segment::Text(text) => {
+                if text.style.background.is_some() {
+                    return Some(FrameSource::Black);
+                }
+                continue;
+            }
             Segment::Clip(clip) => {
                 let start = track.start_of(index);
                 let segment_end = start + track.segments[index].duration();

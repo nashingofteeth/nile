@@ -107,6 +107,24 @@ pub(super) fn trim_in_at_on(
         });
     }
 
+    if let Segment::Text(text) = &track.segments[si] {
+        let delta = t - track.start_of(si);
+        if delta <= Seconds::from_integer(0) {
+            return Err(EditError::NothingToTrim(stamp(project, &t)));
+        }
+        return trim_text_edge(
+            project,
+            track,
+            ti,
+            si,
+            text,
+            text.duration - delta,
+            delta,
+            true,
+            t,
+        );
+    }
+
     // Gap region: [first..=last] are Gap segments; the playhead trims the
     // region's in-edge.
     let (ti, first, last, rs, _re) = gap_region_at(project, ti, &t)?;
@@ -238,6 +256,15 @@ pub(super) fn trim_out_at_on(
         });
     }
 
+    if let Segment::Text(text) = &track.segments[si] {
+        let new_len = t - track.start_of(si);
+        if new_len <= Seconds::from_integer(0) || new_len >= text.duration {
+            return Err(EditError::NothingToTrim(stamp(project, &t)));
+        }
+        let trimmed = text.duration - new_len;
+        return trim_text_edge(project, track, ti, si, text, new_len, trimmed, false, t);
+    }
+
     // Gap region: the playhead trims the region's out-edge.
     let (ti, first, last, _rs, re) = gap_region_at(project, ti, &t)?;
     let delta = re - t;
@@ -284,6 +311,67 @@ pub(super) fn trim_out_at_on(
         ops,
         desc: format!("trim gap out to {}", stamp(project, &t)),
     })
+}
+
+/// Replace a text segment with one of `new_dur` and leave the `trimmed` span
+/// as a gap on the trimmed side (grow a neighbouring gap or insert a piece),
+/// coalescing any gaps the edit joins. Shared by the in/out text trims.
+#[allow(clippy::too_many_arguments)]
+fn trim_text_edge(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    si: usize,
+    text: &crate::timeline::TextSegment,
+    new_dur: Seconds,
+    trimmed: Seconds,
+    head: bool,
+    t: Seconds,
+) -> Result<Batch, EditError> {
+    at_least_a_frame(project, &new_dur)?;
+    let mut after = text.clone();
+    after.duration = new_dur;
+    let mut ops = vec![EditOp::Replace {
+        track: ti,
+        index: si,
+        before: Segment::Text(text.clone()),
+        after: Segment::Text(after),
+    }];
+    let gap_index = if head {
+        si.checked_sub(1)
+    } else {
+        (si + 1 < track.segments.len()).then_some(si + 1)
+    };
+    let grew_gap =
+        gap_index.is_some_and(|gi| matches!(track.segments.get(gi), Some(Segment::Gap(_))));
+    if let Some(gi) = gap_index
+        && let Segment::Gap(g) = &track.segments[gi]
+    {
+        ops.push(EditOp::Replace {
+            track: ti,
+            index: gi,
+            before: Segment::Gap(g.clone()),
+            after: Segment::Gap(Gap {
+                duration: g.duration + trimmed,
+            }),
+        });
+    } else if let Some(g) = gap_piece(trimmed) {
+        ops.push(EditOp::Insert {
+            track: ti,
+            index: if head { si } else { si + 1 },
+            segment: g,
+        });
+    }
+    let desc = if head {
+        format!("trim in to {}", stamp(project, &t))
+    } else {
+        format!("trim out to {}", stamp(project, &t))
+    };
+    if grew_gap {
+        coalesce_gaps_in_batch(project, ti, Batch { ops, desc })
+    } else {
+        Ok(Batch { ops, desc })
+    }
 }
 
 /// The message for a route that lands on nothing to trim.

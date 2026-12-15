@@ -70,6 +70,7 @@ pub enum ProxyError {
 /// scale. So a proxy is needed for
 /// - an effect, or a non-1× retime (the raw source would play unfiltered);
 /// - a transition (it is a blend of two sides);
+/// - a text segment (drawtext is not an `edl://` entry; always proxied);
 /// - a non-stretch sequence **fit**, which `edl://` cannot express;
 /// - a clip whose picture **size** differs from the sequence's. The export
 ///   scales every clip to the sequence geometry (`scale=w:h,setsar=1`), while
@@ -90,6 +91,9 @@ pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
                 || silenced_embedded_audio(project, c)
         }
         Segment::Transition(_) => true,
+        // Text always renders through the export graph (drawtext is not an
+        // `edl://` entry), so it is always proxied.
+        Segment::Text(_) => true,
         Segment::Gap(_) => false,
     }
 }

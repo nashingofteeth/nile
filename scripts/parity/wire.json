@@ -246,7 +246,7 @@
           "intent.reject",
           "intent.apply"
         ],
-        "project_version": 27,
+        "project_version": 28,
         "protocol": 6,
         "revision": 7
       }
@@ -924,7 +924,7 @@
             "video": null
           }
         ],
-        "version": 27
+        "version": 28
       }
     },
     {

@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: done
 area: annotations
-branch:
+branch: feat/text-tool
 parent:
 blocked-by:
 
@@ -89,3 +89,56 @@ escaping; alpha is an output-format concern (`yuva420p`), so the compositor
 and proxy policy follow from whether a segment is transparent.
 
 ## Outcome
+
+Delivered on `feat/text-tool` as five commits (claim `5042f4ba`, code
+`2742fe72`, `347ad321`, `0ddab407`, `a7aa4c65`); the full gate passed
+(`CHECK_SKIP_INSTALL=1 scripts/check.sh`: 3,838 tests passed, 0 failed,
+clippy/doc/budgets/parity clean).
+
+- Model: `Segment::Text(TextSegment { id, duration, text, style })`; typed
+  `TextStyle { size_pct, color, background, box_color, align, position, font }`
+  (`box` is spelled `box_color` in Rust; JSON carries a nested `Text` object
+  with the same fields). Project v28/history v31 (`Atom::Text`); v27/v30
+  refused; v25/v26 `project migrate` writes v28.
+- Catalog: `Action::AddText { track, at, len: TextLen, text, style }` and
+  `Action::SetText { track, target, text, style }` (slot 31/32) plus the
+  `text add|set` CLI/`:cmd` grammar and `nile text` clap surface; `:text` is
+  the TUI entry (no key).
+- Edits: add ripples and base-track syncs; trim clamps to one frame and
+  ripples; delete/yank/paste/undo round-trip; split/speed/effects/transitions/
+  gap-inside/extend/audio-track are typed refusals that leave the project
+  untouched.
+- Render: `graph/text.rs` emits `color=black@0.0` (or opaque `0xRRGGBB` base)
+  → `drawtext` from `textfile`/`fontfile` placeholders with `expansion=none`
+  and typed `text_align`/`x`/`y`/`box` options → `yuva420p`; `ExportPlan`
+  carries `TextPayload`s and `materialize_text` writes temp files and
+  substitutes escaped paths. Fonts come from `SYSTEM_FONTS`; missing/no font
+  are typed compile errors. Any text forces the multi-track graph; the
+  classic concat path stays byte-identical without text; audio-only compiles
+  skip text.
+- Preview/proxy: `needs_proxy` is always true for text; transparent text over
+  lower picture is a `Mix` composite window, opaque cards and base-track text
+  are single proxy segments; `nile edl`/monitor use the rendered proxy.
+- Tests/docs: `behaviour_text.rs` (pixels, EDL/proxy, still, trim/yank/paste,
+  undo/reload), `hostile_text.rs` (filter-syntax lookalikes literal, `%{n}`
+  not expanded, validation/refusals, version refusal), unit tests for the
+  model/catalog/graph/composite/proxy/TUI command, `docs/pitfalls/text.md`,
+  annotations note, README, docs/cli.md, AGENTS map, parity snapshots.
+
+Review (`nile-review`) found seven items — AddText past a track end, TUI
+extend brackets on a text, text-only `nile edit`, AddText's undo playhead,
+the v27 migrate hint, a duplicate shortcoming in the closed ticket, and
+token lookalikes in font-path materialisation; all are fixed in `aeefe5d4`
+with tests (plus a font mtime in the proxy/span cache keys and escaped
+`nile show` text). Re-run gate after the fixes: 3,848 tests passed, 0 failed.
+
+Deviations/notes: the `text` CLI/`:cmd` grammar landed in the first commit so
+the per-commit parity tests stayed green (the docs/batteries followed in the
+last). `SetText` carries `track` (the ticket sketch omitted it) because
+`Target::At`/`Segment` address a track. Local macOS hosts whose `ffmpeg` is
+brew's slim build lack drawtext; the text tests fall back to the keg-only
+`ffmpeg-full` bin dir when present (`brew install ffmpeg-full` was installed
+here), and CI's gpl ffmpeg 9 includes the filter. `nile project migrate`
+converts v25/v26 straight to v28; a v27 project file is refused (rebuild).
+Residual risk: none known beyond the host ffmpeg build requirement for
+drawtext.

@@ -115,6 +115,14 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
             start: secs_f64(&track.start_of(idx)),
             at,
         })),
+        Segment::Text(t) => Some(Anchor::Gap(GapAnchor {
+            start: secs_f64(&track.start_of(idx)),
+            at,
+            transition: None,
+            left: clip_before(track, idx),
+            right: clip_after(track, idx),
+            dur: t.duration,
+        })),
         Segment::Gap(g) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&track.start_of(idx)),
             at,
@@ -336,6 +344,7 @@ pub fn reanchors(action: &Action) -> bool {
         | Action::AnnotationRemove { .. }
         | Action::AnnotationResolve { .. }
         | Action::CropKey { .. }
+        | Action::SetText { .. }
         | Action::Yank { .. }
         | Action::YankRange { .. }
         | Action::Undo
@@ -348,6 +357,7 @@ pub fn reanchors(action: &Action) -> bool {
         | Action::Paste { .. }
         | Action::DeleteRange { .. }
         | Action::PasteRange { .. }
+        | Action::AddText { .. }
         | Action::SetSpeed { .. }
         | Action::Extend { .. }
         | Action::Transition { .. }
@@ -426,17 +436,31 @@ mod tests {
                 start: 0,
                 end: 1,
             },
+            Action::SetText {
+                track: 0,
+                target: Target::Clip(1),
+                text: "new".into(),
+                style: nle_core::timeline::TextStyle::default(),
+            },
             Action::Undo,
             Action::Redo,
         ];
         for action in &excluded {
             assert!(!reanchors(action), "{action:?} leaves the playhead put");
         }
-        // A media edit still takes the anchor branch.
+        // A media edit still takes the anchor branch; adding a text ripples
+        // the track like any insert.
         assert!(reanchors(&Action::Delete {
             track: 0,
             target: Target::At(4.0),
             ripple: true,
+        }));
+        assert!(reanchors(&Action::AddText {
+            track: 0,
+            at: 1.0,
+            len: nle_core::TextLen::Frames(30),
+            text: "title".into(),
+            style: nle_core::timeline::TextStyle::default(),
         }));
         // Every catalog slot must be classified: a new track-list action that
         // forgets the exclude table would otherwise default to reanchoring.

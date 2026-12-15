@@ -203,6 +203,49 @@
       "action": "track_sync",
       "sync": false,
       "track": 0
+    },
+    {
+      "action": "add_text",
+      "at": 1.0,
+      "len": {
+        "frames": 30
+      },
+      "style": {
+        "align": "center",
+        "background": null,
+        "box_color": null,
+        "color": {
+          "b": 255,
+          "g": 255,
+          "r": 255
+        },
+        "font": null,
+        "position": "center",
+        "size_pct": 10
+      },
+      "text": "title",
+      "track": 0
+    },
+    {
+      "action": "set_text",
+      "style": {
+        "align": "center",
+        "background": null,
+        "box_color": null,
+        "color": {
+          "b": 255,
+          "g": 255,
+          "r": 255
+        },
+        "font": null,
+        "position": "center",
+        "size_pct": 10
+      },
+      "target": {
+        "clip": 1
+      },
+      "text": "new title",
+      "track": 0
     }
   ]
 }
