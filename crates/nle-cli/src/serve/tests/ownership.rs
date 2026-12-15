@@ -202,6 +202,34 @@ fn an_apply_that_moves_the_cursor_names_the_anchor_owner() {
 }
 
 #[test]
+fn a_cli_edit_does_not_revoke_register_ownership() {
+    let (_dir, mut handler) = owned();
+    yank(&mut handler);
+    assert_eq!(handler.ownership.register_owner, Some(1));
+
+    let path = handler.session.path().to_path_buf();
+    let mut cli = Session::load(&path).expect("cli load");
+    cli.apply_action(
+        &Action::TrackAdd {
+            kind: nle_core::TrackKind::Audio,
+        },
+        0.0,
+    )
+    .expect("cli edit");
+    cli.persist().expect("cli save");
+
+    let reply = handler.handle(&Call::Hello).expect("hello");
+    let Reply::Hello(hello) = reply else {
+        panic!("expected hello");
+    };
+    assert_eq!(
+        hello.register_owner,
+        Some(1),
+        "a project/history-only CLI save must not restamp or steal the register"
+    );
+}
+
+#[test]
 fn a_persisted_register_starts_foreign_owned() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("p.json");

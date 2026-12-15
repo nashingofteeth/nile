@@ -134,6 +134,50 @@ fn an_old_adjacent_register_is_copied_into_the_state_directory() {
     assert!(!legacy.exists(), "clearing removes the legacy copy too");
 }
 
+#[cfg(unix)]
+#[test]
+fn register_save_and_legacy_copy_use_a_private_state_dir() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("nile.json");
+    let reg = one(
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(2),
+        }),
+        None,
+    );
+    save_register(&project, Some(&reg)).unwrap();
+    let new = register_path(&project);
+    let state = new.parent().unwrap();
+    assert_eq!(
+        std::fs::metadata(state).unwrap().permissions().mode() & 0o777,
+        0o700,
+        "clipboard state dir is private"
+    );
+    assert_eq!(
+        std::fs::metadata(&new).unwrap().permissions().mode() & 0o777,
+        0o600,
+        "clipboard sidecar is private"
+    );
+
+    let legacy = dir.path().join("nile.clipboard.json");
+    std::fs::copy(&new, &legacy).unwrap();
+    std::fs::set_permissions(&legacy, std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::remove_dir_all(state).unwrap();
+    assert_eq!(load_register(&project), Some(reg));
+    assert_eq!(
+        std::fs::metadata(state).unwrap().permissions().mode() & 0o777,
+        0o700,
+        "migration recreates the state dir private"
+    );
+    assert_eq!(
+        std::fs::metadata(&new).unwrap().permissions().mode() & 0o777,
+        0o600,
+        "migrated clipboard does not inherit 0644"
+    );
+}
+
 #[test]
 fn the_read_only_loader_leaves_a_legacy_register_in_place() {
     let dir = tempfile::tempdir().unwrap();

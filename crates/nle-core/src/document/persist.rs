@@ -29,9 +29,10 @@ impl Document {
         Ok(())
     }
 
-    /// Persist the undo stack beside the project.
-    pub fn save_history(&self, path: &Path) -> std::io::Result<()> {
-        self.histories.save(path)
+    /// Persist the undo stack beside the project file at `project_path`
+    /// (writing `.nile/project-<name>/history.json`, never the project file).
+    pub fn save_history(&self, project_path: &Path) -> std::io::Result<()> {
+        self.histories.save(&Histories::sidecar_path(project_path))
     }
 
     /// Drop every stack and remove the sidecar (a rebuild re-baselines).

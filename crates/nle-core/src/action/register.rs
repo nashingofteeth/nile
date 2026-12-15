@@ -129,14 +129,15 @@ pub fn register_path(project_path: &Path) -> PathBuf {
 }
 
 /// The yanked segments a project's register holds, if any. A legacy adjacent
-/// sidecar is copied into the state directory on first read.
+/// sidecar is copied into the state directory on this read.
 pub fn load_register(project_path: &Path) -> Option<Register> {
     load_register_with(project_path, true)
 }
 
 /// Like [`load_register`], but reads a legacy sidecar without copying it into
-/// the state directory. Diagnostics (`edit --dump`) use this so inspecting a
-/// project never writes to it.
+/// the state directory. Sessions and diagnostics (`edit --dump`) use this so
+/// loading or refusing a command never writes; the first register write
+/// migrates the legacy value atomically through [`save_register`].
 pub fn load_register_without_migration(project_path: &Path) -> Option<Register> {
     load_register_with(project_path, false)
 }
@@ -158,11 +159,8 @@ fn load_register_with(project_path: &Path, migrate: bool) -> Option<Register> {
     if file.version != REGISTER_VERSION || file.entries.is_empty() {
         return None;
     }
-    if migrate && let Some(old) = legacy {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::copy(old, &path);
+    if migrate && legacy.is_some() {
+        copy_legacy_private(&path, &text);
     }
     Some(Register {
         entries: file
@@ -205,9 +203,34 @@ pub fn save_register(project_path: &Path, register: Option<&Register>) -> std::i
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(dir)?;
+    crate::state::create_private_dir(dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(json.as_bytes())?;
     tmp.persist(path).map_err(|e| e.error)?;
     Ok(())
+}
+
+/// Copy a legacy adjacent register atomically into the private state
+/// directory. Best-effort like the migration it serves; the temp file keeps
+/// the private 0600 mode instead of inheriting the old file's permissions.
+fn copy_legacy_private(path: &Path, text: &str) {
+    use std::io::Write as _;
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    let dir = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    if crate::state::create_private_dir(dir).is_err() {
+        return;
+    }
+    let Ok(mut tmp) = tempfile::NamedTempFile::new_in(dir) else {
+        return;
+    };
+    if tmp.write_all(text.as_bytes()).is_err() {
+        return;
+    }
+    let _ = tmp.persist(path);
 }

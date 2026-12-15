@@ -392,6 +392,37 @@ fn sequence_audio_command_sets_prints_and_undoes() {
 // `:sequence audio` writes the project and its history, not the register.
 // Re-stamping all three would hide a `nile yank` that landed first.
 #[test]
+fn sequence_audio_does_not_restamp_the_register() {
+    let path = temp_project_path("sequence-audio-clean-register");
+    let p = asset_project();
+    p.save(&path).unwrap();
+    let reg = nle_core::Register::of(
+        &p,
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(4),
+        }),
+    );
+    nle_core::save_register(&path, Some(&reg)).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+    let bytes = std::fs::read(nle_core::register_path(&path)).unwrap();
+
+    let set = cmd(&mut app, "sequence audio --normalize");
+    assert!(set.contains("normalize on"), "{set}");
+    assert!(
+        !app.external_change(),
+        "the project/history save did not touch the register"
+    );
+    assert_eq!(
+        std::fs::read(nle_core::register_path(&path)).unwrap(),
+        bytes,
+        "the register file stayed byte-identical"
+    );
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
+#[test]
 fn sequence_audio_adopts_a_foreign_register() {
     let path = temp_project_path("sequence-audio-register");
     let p = asset_project();

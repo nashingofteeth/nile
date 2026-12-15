@@ -23,7 +23,7 @@ use nle_core::{MediaPart, Project, Seconds};
 use nle_ffmpeg::probe;
 
 use super::super::project::save_and_reset_history;
-use super::{CommandReport, append_timeline, settle_video_size};
+use super::{CommandReport, append_timeline, prepare_import, settle_video_size};
 use crate::parse_fps_arg;
 
 use nle_core::atem::{
@@ -57,28 +57,10 @@ pub(crate) fn cmd_import_atem(args: AtemImport<'_>) -> Result<()> {
 }
 
 fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
-    if args.append && args.force {
-        bail!("--append and --force are mutually exclusive");
-    }
     if args.track.is_some() && !args.append {
         bail!("--track needs --append");
     }
-    let mut project = if args.append {
-        Project::load(args.project).with_context(|| {
-            format!(
-                "--append needs an existing project at {}",
-                args.project.display()
-            )
-        })?
-    } else {
-        if args.project.exists() && !args.force {
-            bail!(
-                "{} already exists (use --force to overwrite, or --append)",
-                args.project.display()
-            );
-        }
-        Project::new()
-    };
+    let (guard, mut project) = prepare_import(args.project, args.append, args.force)?;
     let text = std::fs::read_to_string(args.file)
         .with_context(|| format!("reading {}", args.file.display()))?;
     let show_dir = args.file.parent().unwrap_or(Path::new("."));
@@ -294,7 +276,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         notes.push(format!("warning: {n}"));
     }
     project.validate()?;
-    save_and_reset_history(&project, args.project, None)?;
+    save_and_reset_history(&project, args.project, Some(&guard))?;
     let clips = project
         .timeline
         .tracks

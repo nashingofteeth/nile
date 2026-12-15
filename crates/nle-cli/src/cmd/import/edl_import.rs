@@ -72,27 +72,7 @@ pub(crate) fn import_edl_work(args: EdlImport<'_>) -> Result<CommandReport> {
         size: size_arg,
         force,
     } = args;
-    if append && force {
-        bail!(
-            "--append and --force are mutually exclusive: --append adds to the existing project, --force replaces it"
-        );
-    }
-    let mut project = if append {
-        Project::load(project_path).with_context(|| {
-            format!(
-                "--append needs an existing project at {}",
-                project_path.display()
-            )
-        })?
-    } else {
-        if project_path.exists() && !force {
-            bail!(
-                "{} already exists (use --force to overwrite, or --append)",
-                project_path.display()
-            );
-        }
-        Project::new()
-    };
+    let (guard, mut project) = prepare_import(project_path, append, force)?;
     let text = std::fs::read_to_string(edl_path)
         .with_context(|| format!("reading {}", edl_path.display()))?;
     let doc = edl::parse(&text).with_context(|| format!("parsing {}", edl_path.display()))?;
@@ -207,7 +187,7 @@ pub(crate) fn import_edl_work(args: EdlImport<'_>) -> Result<CommandReport> {
         notes.push(format!("warning: {n}"));
     }
     project.validate()?;
-    save_and_reset_history(&project, project_path, None)?;
+    save_and_reset_history(&project, project_path, Some(&guard))?;
     let action = if append { "appended" } else { "imported" };
     let mut report = CommandReport::new(format!(
         "✓ {} — {} {} event(s) → {} track(s), {} asset(s)",
