@@ -234,6 +234,9 @@ pub(super) fn insert_segments_on_with(
     }
     let t = snap(project, at)?;
     let tr = track_at(project, track)?;
+    if tr.segments.is_empty() && t < Seconds::from_integer(0) {
+        return Err(EditError::NoSegment);
+    }
     let payload = fresh_payload(segments, next)?;
     let desc = format!(
         "pasted {} segment(s) at {}",

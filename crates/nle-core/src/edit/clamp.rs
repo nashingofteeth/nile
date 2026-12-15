@@ -49,17 +49,24 @@ fn clamp_clip_out(
     (frames, new_out)
 }
 
+/// What clamping one transition side did.
+enum SideClamp {
+    Kept,
+    Clamped,
+    Outside,
+}
+
 /// Clamp one transition side to its asset while preserving its playback rate
 /// across a duration snap. `keep_out` anchors an outgoing (left) side at its
-/// outer out-point and an incoming (right) side at its in-point. Returns
-/// `None` when no source span survives inside the media.
+/// outer out-point and an incoming (right) side at its in-point. A side with
+/// unknown media duration is left untouched, like the clip clamp.
 fn clamp_transition_side(
     side: &mut TransitionSource,
     old_dur: Seconds,
     new_dur: Seconds,
     media: &dyn Fn(u32) -> Option<Seconds>,
     keep_out: bool,
-) -> Option<bool> {
+) -> SideClamp {
     let TransitionSource::Clip {
         asset,
         src_in,
@@ -67,15 +74,17 @@ fn clamp_transition_side(
         ..
     } = side
     else {
-        return Some(false);
+        return SideClamp::Kept;
     };
-    let d = media(*asset)?;
+    let Some(d) = media(*asset) else {
+        return SideClamp::Kept;
+    };
     let zero = Seconds::from_integer(0);
     let (old_in, old_out) = (*src_in, *src_out);
     // A side already wholly past the media has no overlap to preserve; the
     // transition is dropped rather than resurrected inside the file.
     if old_out.min(d) <= old_in.max(zero) {
-        return None;
+        return SideClamp::Outside;
     }
     let span = checked_sub(&old_out, &old_in).unwrap_or(zero);
     let target_span = checked_div(&span, &old_dur)
@@ -105,12 +114,16 @@ fn clamp_transition_side(
         }
     };
     if new_out <= new_in {
-        return None;
+        return SideClamp::Outside;
     }
     let clamped = new_in != old_in || new_out != old_out;
     *src_in = new_in;
     *src_out = new_out;
-    Some(clamped)
+    if clamped {
+        SideClamp::Clamped
+    } else {
+        SideClamp::Kept
+    }
 }
 
 /// Keep one track's clips inside their media and on the frame grid. The
@@ -206,11 +219,12 @@ pub fn clamp_to_media(
             let mut clamped = false;
             for (keep_out, side) in [(true, &mut t.a), (false, &mut t.b)] {
                 match clamp_transition_side(side, old_dur, t.dur, media, keep_out) {
-                    None => {
+                    SideClamp::Outside => {
                         outside = true;
                         break;
                     }
-                    Some(side_clamped) => clamped |= side_clamped,
+                    SideClamp::Clamped => clamped = true,
+                    SideClamp::Kept => {}
                 }
             }
             if outside {

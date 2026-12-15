@@ -208,7 +208,7 @@ fn extend_gap_over_or_into_another_gap_merges() {
     }
     // Head mirror: [Gap 2][Clip #1][Gap 1], grow the trailing gap's head to 1
     // (gap boundary) and 2 (inside/through the leading gap).
-    for to in [1.99, 2.0] {
+    for to in [1.0, 2.0] {
         let mut p = Project::new();
         p.fps = Some(Seconds::from_integer(30));
         let (a, _) = p

@@ -17,7 +17,9 @@ mod tracks;
 mod transition;
 
 use super::{Action, GapLen, Outcome, Register, Target, TrimTarget};
-use ops::{arm, delete_batch, delete_span, resolve_track, segment_at, yank_desc};
+use ops::{
+    arm, delete_batch, delete_range_span, delete_span, resolve_track, segment_at, yank_desc,
+};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
 use sync::{apply_synced, apply_synced_with_span, plan_sync};
@@ -132,7 +134,7 @@ pub fn run_action(
             let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
             let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
             let span = if *ripple {
-                range_start.map(|start| (start, start))
+                delete_range_span(project, *track, *start, *end)?
             } else {
                 None
             };

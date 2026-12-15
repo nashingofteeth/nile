@@ -488,6 +488,10 @@ fn a_negative_position_on_an_empty_track_refuses_gap_and_paste() {
         paste_on(&p, 0, &payload, -1.0),
         Err(EditError::NoSegment)
     ));
+    assert!(matches!(
+        insert_segments_on(&p, 0, -1.0, &[payload]),
+        Err(EditError::NoSegment)
+    ));
     assert!(p.timeline.video_track().unwrap().segments.is_empty());
 }
 

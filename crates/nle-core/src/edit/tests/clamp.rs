@@ -330,6 +330,35 @@ fn clamping_a_transition_keeps_its_side_rate() {
 }
 
 #[test]
+fn clamping_keeps_a_transition_with_unknown_media_duration() {
+    let fps = Seconds::from_integer(30);
+    let mut t = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        segments: vec![Segment::Transition(Transition {
+            id: 1,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: 1,
+                src_in: Seconds::from_integer(5),
+                src_out: Seconds::from_integer(6),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Black,
+        })],
+    };
+    let before = t.clone();
+    let notes = clamp_to_media(&mut t, &|_| None, fps);
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(
+        t, before,
+        "unknown media duration leaves the transition alone"
+    );
+}
+
+#[test]
 fn clamping_drops_a_transition_side_wholly_outside_the_media() {
     let fps = Seconds::from_integer(30);
     for (src_in, src_out) in [(-2, -1), (4, 5)] {

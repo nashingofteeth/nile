@@ -572,6 +572,32 @@ fn a_clamp_dropped_range_paste_reports_no_playhead() {
     assert_eq!(h.depth(), 0, "no history entry");
 }
 
+#[test]
+fn a_negative_range_paste_on_an_empty_track_refuses_without_a_history_entry() {
+    let src = fixture();
+    let reg = Register::of_range(
+        &src,
+        &[Segment::Gap(crate::timeline::Gap {
+            duration: Seconds::from_integer(1),
+        })],
+    );
+    let mut empty = Project::new();
+    empty.fps = Some(Seconds::from_integer(30));
+    let mut register = Some(reg);
+    let mut h = History::default();
+    let err = run_action(
+        &mut empty,
+        &mut h,
+        &mut register,
+        &Action::PasteRange { track: 0, at: -1.0 },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::NoSegment), "{err}");
+    assert_eq!(h.depth(), 0);
+    assert!(empty.timeline.video_track().unwrap().segments.is_empty());
+}
+
 /// A lift does not change the base track's length, so the other tracks stay
 /// exactly where they were; Extract still removes the same span from them.
 #[test]

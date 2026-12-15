@@ -441,6 +441,66 @@ fn a_range_extract_beside_a_blend_syncs_by_the_range_span() {
 }
 
 #[test]
+fn a_range_extract_with_unrestored_left_blend_syncs_the_removed_span() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id, ain: i64, aout: i64| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    // A head fade has no left neighbour to restore, so [Transition, clip]
+    // removes the whole 6 s span; the overlay must lose [0,6), not a shifted
+    // window derived only from the clip start.
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 6)];
+    let fade = edit::add_transition(&p, 0, 0.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
+        .expect("head fade");
+    History::default().apply(&mut p, fade, 0).unwrap();
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![clip(6, 0, 8)];
+    let old_end = p.timeline.video_track().unwrap().end();
+
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 1,
+            end: 1,
+            ripple: true,
+        },
+        0.0,
+    )
+    .expect("the range extract succeeds");
+    assert!(out.changed, "{}", out.desc);
+    assert!(!out.desc.contains("sync skipped"), "{}", out.desc);
+    assert!(
+        p.timeline.video_track().unwrap().segments.is_empty(),
+        "the head fade and its clip were removed"
+    );
+    let overlay = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&overlay[..], [Segment::Clip(c)]
+            if c.id == 7
+                && c.asset_in == old_end
+                && c.asset_out == Seconds::from_integer(8)
+                && c.duration() == Seconds::from_integer(2)),
+        "the overlay loses [0,{old_end}): {overlay:?}"
+    );
+}
+
+#[test]
 fn a_synced_insert_at_a_blend_far_edge_moves_the_blend_with_its_clip() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
