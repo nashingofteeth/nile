@@ -125,6 +125,13 @@ clippy/doc/budgets/parity clean).
   model/catalog/graph/composite/proxy/TUI command, `docs/pitfalls/text.md`,
   annotations note, README, docs/cli.md, AGENTS map, parity snapshots.
 
+Review (`nile-review`) found seven items — AddText past a track end, TUI
+extend brackets on a text, text-only `nile edit`, AddText's undo playhead,
+the v27 migrate hint, a duplicate shortcoming in the closed ticket, and
+token lookalikes in font-path materialisation; all are fixed in `aeefe5d4`
+with tests (plus a font mtime in the proxy/span cache keys and escaped
+`nile show` text). Re-run gate after the fixes: 3,848 tests passed, 0 failed.
+
 Deviations/notes: the `text` CLI/`:cmd` grammar landed in the first commit so
 the per-commit parity tests stayed green (the docs/batteries followed in the
 last). `SetText` carries `track` (the ticket sketch omitted it) because
