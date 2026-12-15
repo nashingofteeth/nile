@@ -546,6 +546,21 @@ pub(crate) enum Cmd {
         #[arg(long, value_name = "FILE")]
         out: PathBuf,
     },
+    /// Export one composite frame of the timeline as an image
+    Still {
+        /// Timeline position (seconds or timecode; quantized to its frame)
+        #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
+        at: String,
+        /// Output image (.png, .jpg, .ppm, …)
+        #[arg(long, value_name = "FILE")]
+        out: PathBuf,
+        /// Export this sequence instead of the active one
+        #[arg(long, value_name = "N")]
+        sequence: Option<u32>,
+        /// Print a JSON object with frame, time, sequence, output and size
+        #[arg(long)]
+        json: bool,
+    },
     /// Print the report written beside an exported file (output-relative)
     Report {
         /// The exported video (or its .report.json)

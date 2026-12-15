@@ -297,9 +297,10 @@ fn the_sidecar_round_trips_every_sequence() {
     doc.apply(batch, 0).unwrap();
 
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nle.history.json");
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
     doc.save_history(&path).unwrap();
-    let loaded = Histories::load(&path).unwrap();
+    let loaded = Histories::load(&Histories::sidecar_path(&path)).unwrap();
     assert_eq!(loaded.get(1).unwrap().depth(), 1);
     assert_eq!(loaded.get(second).unwrap().depth(), 1);
 

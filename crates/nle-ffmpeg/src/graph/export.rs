@@ -139,6 +139,66 @@ pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan
     Ok(plan)
 }
 
+/// One composite frame compiled down to its graph and output argv.
+///
+/// The decide/apply split lets tests assert the one-frame trim range and the
+/// input seeks without spawning ffmpeg.
+pub(super) struct StillCommand {
+    pub(super) plan: ExportPlan,
+    pub(super) graph: String,
+    pub(super) vout: &'static str,
+}
+
+/// Decide the filter graph for the single frame starting at `at`. The audio
+/// branch is a nullsink so the graph stays complete without encoding sound.
+pub(super) fn still_command(
+    project: &Project,
+    at: Seconds,
+    preview: bool,
+) -> Result<StillCommand, ExportError> {
+    let mut p = project.clone();
+    p.audio.normalize = false;
+    let plan = compile_export_with_quality(&p, None, preview)?;
+    let fps = project.fps.ok_or(CompileError::NoFps)?;
+    let frame = Seconds::new(*fps.denom(), *fps.numer());
+    let (mut graph, vout, aout) = apply_output_range(plan.graph.clone(), at, frame);
+    graph.push_str(&format!(";\n[{aout}]anullsink\n"));
+    Ok(StillCommand { plan, graph, vout })
+}
+
+/// Apply a [`StillCommand`]: ffmpeg argv for one image at `output`.
+pub(super) fn still_args(command: &StillCommand, script: &Path, output: &Path) -> Vec<String> {
+    let mut args: Vec<String> = vec!["-y".into()];
+    input_args(&mut args, &command.plan, true);
+    args.push("-/filter_complex".into());
+    args.push(script.display().to_string());
+    args.push("-map".into());
+    args.push(format!("[{}]", command.vout));
+    args.push("-frames:v".into());
+    args.push("1".into());
+    args.push("-update".into());
+    args.push("1".into());
+    args.push("-an".into());
+    args.push("--".into());
+    args.push(local_path_arg(output));
+    args
+}
+
+fn still_frame_quiet(
+    project: &Project,
+    at: Seconds,
+    output: &Path,
+    preview: bool,
+) -> Result<ExportPlan, ExportError> {
+    require_utf8_output(output)?;
+    let command = still_command(project, at, preview)?;
+    let script = NamedTempFile::new()?;
+    std::fs::write(script.path(), &command.graph)?;
+    let args = still_args(&command, script.path(), output);
+    run_ffmpeg_opt(&args, false)?;
+    Ok(command.plan)
+}
+
 /// Render one composite frame at `at` to `output` (a PNG). Preview quality,
 /// no audio measurement: this is the instant picture while a window proxy
 /// renders. The audio branch is a nullsink so the graph is complete.
@@ -147,31 +207,17 @@ pub fn still_quiet(
     at: Seconds,
     output: &Path,
 ) -> Result<ExportPlan, ExportError> {
-    require_utf8_output(output)?;
-    let mut p = project.clone();
-    p.audio.normalize = false;
-    let plan = compile_export_with_quality(&p, None, true)?;
-    let fps = project.fps.ok_or(CompileError::NoFps)?;
-    let frame = Seconds::new(*fps.denom(), *fps.numer());
-    let (mut graph, vout, aout) = apply_output_range(plan.graph.clone(), at, frame);
-    graph.push_str(&format!(";\n[{aout}]anullsink\n"));
-    let script = NamedTempFile::new()?;
-    std::fs::write(script.path(), &graph)?;
-    let mut args: Vec<String> = vec!["-y".into()];
-    input_args(&mut args, &plan, true);
-    args.push("-/filter_complex".into());
-    args.push(script.path().display().to_string());
-    args.push("-map".into());
-    args.push(format!("[{vout}]"));
-    args.push("-frames:v".into());
-    args.push("1".into());
-    args.push("-update".into());
-    args.push("1".into());
-    args.push("-an".into());
-    args.push("--".into());
-    args.push(local_path_arg(output));
-    run_ffmpeg_opt(&args, false)?;
-    Ok(plan)
+    still_frame_quiet(project, at, output, true)
+}
+
+/// Render one composite frame at `at` to an image, using the deliverable
+/// graph (2x keyed crops) rather than preview quality. Used by `nile still`.
+pub fn still_export_quiet(
+    project: &Project,
+    at: Seconds,
+    output: &Path,
+) -> Result<ExportPlan, ExportError> {
+    still_frame_quiet(project, at, output, false)
 }
 
 /// The audio-master argv: every `-i` guarded by [`local_path_arg`], the

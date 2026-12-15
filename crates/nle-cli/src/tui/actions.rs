@@ -261,25 +261,29 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
             }
             app.set_message(&outcome.desc);
             // The register is shared with the CLI (`nile yank`/`nile paste`).
-            // Check only *that* file before saving it: the save re-stamps the
-            // file, which would hide the shell's yank from the guard. The
-            // project and its history still save — an unrelated edit must not
-            // be rolled back by a foreign register.
-            match persist_register(app) {
-                Ok(true) => {}
-                Ok(false) if !outcome.changed => {
-                    // A yank's only output is the register, so a refused
-                    // write is the action's result. Normal adopts the shell's
-                    // file now; a held mode leaves it to `watch_foreign`,
-                    // because reloading would invalidate the mode's indices.
-                    if matches!(app.mode, Mode::Normal) {
-                        let file = app.foreign_file().unwrap_or("a session file").to_string();
-                        return adopt_foreign(app, player, &file);
+            // Only a register-writing action touches that file; checking
+            // *that* file before saving it catches a shell's yank, because
+            // the write re-stamps it. The project and its history still save
+            // — an unrelated edit must not be rolled back by a foreign
+            // register.
+            if crate::session::action_touches_register(action) {
+                match persist_register(app) {
+                    Ok(true) => {}
+                    Ok(false) if !outcome.changed => {
+                        // A yank's only output is the register, so a refused
+                        // write is the action's result. Normal adopts the
+                        // shell's file now; a held mode leaves it to
+                        // `watch_foreign`, because reloading would invalidate
+                        // the mode's indices.
+                        if matches!(app.mode, Mode::Normal) {
+                            let file = app.foreign_file().unwrap_or("a session file").to_string();
+                            return adopt_foreign(app, player, &file);
+                        }
+                        return false;
                     }
-                    return false;
+                    Ok(false) => {}
+                    Err(e) => app.fail(&format!("register save failed: {e}")),
                 }
-                Ok(false) => {}
-                Err(e) => app.fail(&format!("register save failed: {e}")),
             }
             if outcome.changed {
                 persist_and_refresh(app, player)

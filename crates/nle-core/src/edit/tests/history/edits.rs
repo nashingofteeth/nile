@@ -84,6 +84,59 @@ fn a_no_op_track_edit_records_nothing() {
 }
 
 #[test]
+fn edit_tracks_clamps_clip_bounds_before_recording() {
+    let mut p = fixture();
+    let mut h = History::default();
+    h.edit_tracks(&mut p, 0, |p| {
+        if let Segment::Clip(c) = &mut p.timeline.tracks[0].segments[0] {
+            c.asset_out = Seconds::from_integer(99);
+        }
+        Ok("stretch".into())
+    })
+    .unwrap();
+    let clamped = clip_by_id(&p, 1);
+    assert_eq!(
+        clamped.asset_out,
+        Seconds::from_integer(10),
+        "the media clamp is inside the recorded change"
+    );
+    assert!(
+        h.drain_warnings().iter().any(|w| w.contains("clip #1")),
+        "the clamp reports its repair"
+    );
+    h.undo(&mut p).unwrap();
+    assert_eq!(clip_by_id(&p, 1).asset_out, Seconds::from_integer(3));
+}
+
+#[test]
+fn undo_refuses_a_change_recorded_for_another_sequence() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let batch = split_on(&p, 0, 4.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let second = p
+        .add_sequence("Copy", Some(Seconds::from_integer(30)), None)
+        .unwrap();
+    let source = p.sequence(1).unwrap().timeline.clone();
+    p.sequence_mut(second).unwrap().timeline = source;
+    let mut histories = Histories::default();
+    histories.set(second, h);
+    let mut forged = crate::document::Document::with_histories(p, histories);
+    forged.select_sequence(second).unwrap();
+    let before = forged.project().clone();
+    let err = forged.undo().unwrap_err();
+    assert!(
+        matches!(err, EditError::History(_)),
+        "a cross-sequence stack must refuse: {err}"
+    );
+    assert_eq!(
+        without_revision(forged.project()),
+        without_revision(&before),
+        "the wrong sequence was not rewritten"
+    );
+}
+
+#[test]
 fn a_raw_batch_with_a_missing_track_refuses() {
     let mut p = fixture();
     let mut h = History::default();

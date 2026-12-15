@@ -30,7 +30,10 @@ use std::time::SystemTime;
 #[cfg(any(test, feature = "tui"))]
 use nle_core::edit::History;
 use nle_core::edit::{Actor, EditError, Histories};
-use nle_core::{Document, Project, ProjectError, Register, load_register, register_path};
+use nle_core::{
+    Action, Document, Project, ProjectError, Register, load_register_without_migration,
+    register_path,
+};
 use nle_protocol::ClientError;
 
 /// A session file or remote failure. Project-loader errors pass through
@@ -126,6 +129,22 @@ impl WriteGuard {
         }
         Ok(())
     }
+
+    /// Accept the history sidecar a legacy copy-in wrote while this process
+    /// was loading. Without this, a guard captured before the load would
+    /// mistake the loader's own migration for a concurrent writer.
+    pub fn accept_history_migration(&mut self, path: &Path) {
+        if self.history.is_none() {
+            self.history = file_stamp(&Histories::sidecar_path(path));
+        }
+    }
+}
+
+/// Whether an action writes the shared yank register. Register-only edits
+/// must still restamp the file when the value is unchanged, so a live server
+/// sees a one-shot CLI yank took ownership.
+pub(crate) fn action_touches_register(action: &Action) -> bool {
+    matches!(action, Action::Yank { .. } | Action::YankRange { .. })
 }
 
 /// Check the guard, then save the project. The raw-path counterpart of
@@ -149,7 +168,7 @@ pub fn save_history_with_guard(
     guard: &WriteGuard,
 ) -> Result<(), SessionError> {
     guard.check(path)?;
-    doc.save_history(&Histories::sidecar_path(path))?;
+    doc.save_history(path)?;
     Ok(())
 }
 
@@ -165,6 +184,13 @@ pub struct Session {
     /// The register sidecar as we last read/wrote it; a different stamp is a
     /// file writer's yank and must not be clobbered by our next save.
     register_stamp: Option<FileStamp>,
+    /// The register value as last read/wrote, so `save_if` writes the
+    /// register only when an action actually changed it (a project/history
+    /// save must not restamp or steal a live connection's register).
+    register_saved: Option<Register>,
+    /// An action in this session wrote the register (even to the same
+    /// value), so the next save must restamp the sidecar.
+    register_touched: bool,
 }
 
 impl Session {
@@ -187,6 +213,8 @@ impl Session {
                 project_stamp: None,
                 history_stamp: None,
                 register_stamp: None,
+                register_saved: None,
+                register_touched: false,
             }),
             Ok(None) => Self::load(path),
             Err(e) => Err(SessionError::Io(e)),
@@ -196,10 +224,11 @@ impl Session {
     /// Adopt a project and its per-sequence histories (the TUI), and read the
     /// shared register beside `path`.
     pub fn from_histories(project: Project, histories: Histories, path: PathBuf) -> Self {
-        let register = load_register(&path);
-        // Read the stamps *after* `load_register`, which may copy a legacy
-        // sidecar into the state directory: that migration is ours, not a
-        // foreign write.
+        // Read a legacy register without copying it into the state directory.
+        // A refused command must not mutate disk; the first register write
+        // lands the migrated value atomically through `save_register`.
+        let register = load_register_without_migration(&path);
+        let register_saved = register.clone();
         let register_stamp = file_stamp(&register_path(&path));
         let project_stamp = file_stamp(&path);
         let history_stamp = file_stamp(&Histories::sidecar_path(&path));
@@ -212,6 +241,8 @@ impl Session {
             project_stamp,
             history_stamp,
             register_stamp,
+            register_saved,
+            register_touched: false,
         }
     }
 
@@ -221,7 +252,8 @@ impl Session {
     pub fn load_readonly(path: &Path) -> Result<Self, SessionError> {
         let project = Project::load(path)?;
         let histories = Histories::load_current_or_empty(path)?;
-        let register = nle_core::load_register_without_migration(path);
+        let register = load_register_without_migration(path);
+        let register_saved = register.clone();
         let register_stamp = file_stamp(&register_path(path));
         Ok(Self {
             backend: Backend::Direct {
@@ -232,6 +264,8 @@ impl Session {
             project_stamp: file_stamp(path),
             history_stamp: file_stamp(&Histories::sidecar_path(path)),
             register_stamp,
+            register_saved,
+            register_touched: false,
         })
     }
 
@@ -295,7 +329,8 @@ impl Session {
         };
         let project = Project::load(&self.path)?;
         let histories = Histories::load_project_or_empty(&self.path)?;
-        let register = load_register(&self.path);
+        let register = load_register_without_migration(&self.path);
+        let register_saved = register.clone();
         let project_stamp = file_stamp(&self.path);
         let history_stamp = file_stamp(&Histories::sidecar_path(&self.path));
         let register_stamp = file_stamp(&register_path(&self.path));
@@ -305,6 +340,8 @@ impl Session {
         self.project_stamp = project_stamp;
         self.history_stamp = history_stamp;
         self.register_stamp = register_stamp;
+        self.register_saved = register_saved;
+        self.register_touched = false;
         Ok(true)
     }
 

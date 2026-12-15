@@ -257,3 +257,42 @@ fn a_cli_yank_while_served_is_foreign_owned() {
     );
     assert!(serve.finish().success(), "serve exits cleanly");
 }
+
+/// A CLI yank that repeats the server's own selection must still restamp the
+/// register: the live connection loses paste rights because a shell writer
+/// took ownership, even though the JSON value is byte-identical.
+#[test]
+fn a_cli_yank_of_the_same_segment_is_still_foreign_owned() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].clone();
+    let applied = call(
+        &mut serve,
+        2,
+        "action.apply",
+        Some(json!({
+            "base_revision": revision,
+            "actions": [{
+                "action": "yank",
+                "track": 0,
+                "target": {"segment": 0}
+            }]
+        })),
+    );
+    assert!(applied.get("error").is_none(), "{applied}");
+    let hello = call(&mut serve, 3, "hello", None);
+    assert_ne!(
+        hello["result"]["register_owner"], 0,
+        "the connection that yanked owns the register: {hello}"
+    );
+
+    sandbox.ok(&["yank", "--seg", "0"]);
+    let hello = call(&mut serve, 4, "hello", None);
+    assert_eq!(
+        hello["result"]["register_owner"], 0,
+        "the repeated CLI yank must take register ownership: {hello}"
+    );
+    assert!(serve.finish().success(), "serve exits cleanly");
+}

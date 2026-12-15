@@ -396,47 +396,20 @@ fn main() -> Result<()> {
                 },
             );
         }
-        Cmd::Sheet {
-            asset,
-            start,
-            end,
-            columns,
-            width,
-            height,
-            cam,
-            cams,
+        Cmd::Sheet { .. } => return dispatch_sheet(&project, &cli.command),
+        Cmd::Still {
+            at,
             out,
+            sequence,
+            json,
         } => {
-            let only: Vec<u32> = cams
-                .as_deref()
-                .map(|value| {
-                    value
-                        .split(',')
-                        .map(|part| {
-                            let cam = part.trim().parse::<u32>().map_err(|_| {
-                                anyhow::anyhow!("--cams expects whole camera numbers")
-                            })?;
-                            if cam == 0 {
-                                anyhow::bail!("--cams numbers are 1-based, got 0");
-                            }
-                            Ok(cam)
-                        })
-                        .collect::<Result<Vec<_>, anyhow::Error>>()
-                })
-                .transpose()?
-                .unwrap_or_default();
-            return cmd::sheet::cmd_sheet(
+            return cmd::still::cmd_still(
                 &project,
-                cmd::sheet::SheetArgs {
-                    asset: *asset,
-                    start: start.as_deref(),
-                    end: end.as_deref(),
-                    columns: *columns,
-                    width: *width,
-                    height: *height,
-                    cams: cam,
-                    only: &only,
+                cmd::still::StillArgs {
+                    at,
                     out,
+                    sequence: *sequence,
+                    json: *json,
                 },
             );
         }
@@ -607,6 +580,57 @@ fn main() -> Result<()> {
     // verb is parsed exactly as the TUI parses it.
     let action = catalog_action(&cli, &argv).map_err(anyhow::Error::msg)?;
     run_cli_action(&project, &action)
+}
+
+/// Dispatch `sheet`: parse `--cams` into 1-based ids and call the command.
+fn dispatch_sheet(project: &std::path::Path, command: &Cmd) -> Result<()> {
+    let Cmd::Sheet {
+        asset,
+        start,
+        end,
+        columns,
+        width,
+        height,
+        cam,
+        cams,
+        out,
+    } = command
+    else {
+        unreachable!("sheet dispatch on a non-sheet command");
+    };
+    let only: Vec<u32> = cams
+        .as_deref()
+        .map(|value| {
+            value
+                .split(',')
+                .map(|part| {
+                    let cam = part
+                        .trim()
+                        .parse::<u32>()
+                        .map_err(|_| anyhow::anyhow!("--cams expects whole camera numbers"))?;
+                    if cam == 0 {
+                        anyhow::bail!("--cams numbers are 1-based, got 0");
+                    }
+                    Ok(cam)
+                })
+                .collect::<Result<Vec<_>, anyhow::Error>>()
+        })
+        .transpose()?
+        .unwrap_or_default();
+    cmd::sheet::cmd_sheet(
+        project,
+        cmd::sheet::SheetArgs {
+            asset: *asset,
+            start: start.as_deref(),
+            end: end.as_deref(),
+            columns: *columns,
+            width: *width,
+            height: *height,
+            cams: cam,
+            only: &only,
+            out,
+        },
+    )
 }
 
 /// The catalog action a CLI [`Cmd`] names. `remove` and `speed` keep a tiny

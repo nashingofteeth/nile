@@ -28,10 +28,10 @@ mod keyed;
 mod track;
 pub use export::{
     AudioCodec, ExportSpec, export, export_audio_quiet, export_quiet, export_quiet_progress,
-    export_quiet_progress_cancel, export_range_quiet, still_quiet,
+    export_quiet_progress_cancel, export_range_quiet, still_export_quiet, still_quiet,
 };
 #[cfg(test)]
-use export::{apply_encoder_tail, explain_old_ffmpeg};
+use export::{apply_encoder_tail, explain_old_ffmpeg, still_args, still_command};
 #[cfg(test)]
 use filter::audio_post_chain;
 pub use filter::{

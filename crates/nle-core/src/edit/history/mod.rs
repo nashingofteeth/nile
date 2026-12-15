@@ -109,6 +109,22 @@ impl History {
                 return Err(e);
             }
         };
+        // Reject a structurally invalid closure result before clamping: the
+        // clamp repairs the master track's sync flag, so validating only
+        // after it would turn a refused `track sync 1 off` into a silent
+        // no-op. Reanchor first so dropping a referenced clip stays valid.
+        let (reanchored, _) =
+            reanchor_timeline(&before_annotations, &before, &project.timeline.tracks);
+        project.replace_annotations(sequence, reanchored);
+        if let Err(e) = project.validate() {
+            project.timeline.tracks = before;
+            project.replace_annotations(sequence, before_annotations);
+            return Err(e.into());
+        }
+        // Every write path clamps clips to their media after the closure runs,
+        // so the recorded `after` is the state undo restores and save cannot
+        // repair a clip outside the stack.
+        let notes = super::clamp::clamp_project(project);
         let (annotations_after, dropped) =
             reanchor_timeline(&before_annotations, &before, &project.timeline.tracks);
         project.replace_annotations(sequence, annotations_after.clone());
@@ -118,12 +134,13 @@ impl History {
             return Err(e.into());
         }
         let after = project.timeline.tracks.clone();
+        self.warnings.extend(notes);
+        self.warnings.extend(dropped);
         if after == before && annotations_after == before_annotations {
             // A closure that changed nothing must not consume an undo step or
             // clear the redo stack.
             return Ok(desc);
         }
-        self.warnings.extend(dropped);
         self.push_change(
             project,
             Change::Tracks(TracksChange {

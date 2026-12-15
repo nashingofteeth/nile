@@ -54,6 +54,7 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         ("transcribe", "Python ASR/diarization sidecars"),
         ("frames", "ffmpeg stills"),
         ("sheet", "ffmpeg contact sheet"),
+        ("still", "ffmpeg one composite frame image"),
         ("report", "read-only render report"),
         ("sequence", "sequence metadata/session commands"),
         ("cache", "on-disk cache maintenance"),
