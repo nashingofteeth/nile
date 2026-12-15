@@ -34,7 +34,7 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   model and as an expanded integer-coefficient expression on the same frame
   lattice in the renderer, so a cut still replays the authored line. Author
   it with `--ease linear|smoothstep` (`smooth` is an alias); the TUI panel
-  authors linear keys only.
+  toggles the destination key's ease with `e`.
 - **The TUI editor keeps Normal motions.** The crop-key list (`K` on a keyed
   crop, or Enter on it in the effects panel) forwards every other key to
   normal: `↑`/`↓` pick a key and jump the playhead to it, `←`/`→` move it a

@@ -379,7 +379,7 @@ fn parse_verb(verb: &str, f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
         "yank" => sequence::yank(f, d),
         "paste" => sequence::paste(f, d),
         "speed" => {
-            // `:speed 50` (the `R` prompt's spelling) or `:speed --rate 50 --clip 3`.
+            // `:speed 50` (the `r` prompt's spelling) or `:speed --rate 50 --clip 3`.
             // The value is a percentage: 100 = normal, 50 = half, 200 = double.
             let rate = f.positional().or_else(|| f.take("rate")).ok_or_else(|| {
                 ParseError::Invalid("usage: :speed PERCENT [--clip N]".to_string())

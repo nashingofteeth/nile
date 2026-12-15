@@ -10,8 +10,8 @@ use super::RENDER_VERSION;
 
 /// Everything the render depends on: the segment (effects, transition,
 /// source spans, speed), the output geometry and frame rate, the sequence's
-/// audio post, and the media it reads (path + mtime, so replacing a file
-/// invalidates).
+/// cleared audio post (callers pass `without_post`), and the media it reads
+/// (path + mtime, so replacing a file invalidates).
 pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u64 {
     let mut hasher = DefaultHasher::new();
     RENDER_VERSION.hash(&mut hasher);
@@ -96,8 +96,8 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
 }
 
 /// The cache key for a composite span: every sliced track (kinds, effects,
-/// transitions, speeds), the output geometry and rate, the sequence's audio
-/// post and sound source, and each asset the slice reads (path + mtime, so
+/// transitions, speeds), the output geometry and rate, the cleared audio post
+/// and sound source, and each asset the slice reads (path + mtime, so
 /// replacing a file invalidates).
 pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -110,8 +110,8 @@ pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> 
     w.hash(&mut hasher);
     h.hash(&mut hasher);
     project.fps.hash(&mut hasher);
-    // The composite is the export graph too: fit, audio post and the sound
-    // source included.
+    // The composite is the export graph too: fit, cleared audio post and the
+    // sound source included.
     project.fit.hash(&mut hasher);
     project.audio.hash(&mut hasher);
     project.audio_source.hash(&mut hasher);

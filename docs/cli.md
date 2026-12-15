@@ -2,8 +2,9 @@
 
 `nile` (and its `nle` symlink) is the command-line front-end. Every timeline
 edit is also a TUI action; the TUI `:` line takes these flags, with `:speed`
-and `:remove` as its two edit-verb exceptions, and a few process verbs named
-differently — `README.md` lists both. The TUI tour is `README.md`; the wire
+as its one edit-verb exception (and the CLI's `remove ID` alias), and a few
+process verbs named differently — `README.md` lists both. The TUI tour is
+`README.md`; the wire
 contract is `docs/pitfalls/protocol.md`.
 
 Every command has `--help`. Times accept seconds (`12.5`) or timecodes

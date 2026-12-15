@@ -182,13 +182,13 @@ to off/zero). It is a model write recorded on the active sequence's undo
 stack: CAS, revision bump, save, then `project.changed` + `sequence.changed`.
 Every `SequenceSummary` carries the current `audio`, so `sequence.list` and
 the reply show the setting without a `project.show`. Additive, so
-`PROTOCOL_VERSION` stays at 5.
+`PROTOCOL_VERSION` stays 6.
 `sequence.audio_source {base_revision, id, source}` sets where that sequence's
 sound comes from by id (it need not be active). `source` is `mix` (embedded
 video sound plus audio tracks, the default) or `tracks` (audio tracks only).
 It is a model write like `sequence.fit`: CAS, revision bump, save, then
 `project.changed` + `sequence.changed`. Every `SequenceSummary` carries the
-current `audio_source`. Additive, so `PROTOCOL_VERSION` stays at 5.
+current `audio_source`. Additive, so `PROTOCOL_VERSION` stays 6.
 
 Every `SequenceSummary` carries the current `fit`, so `sequence.list` and the
 reply show the framing without a `project.show`. It also carries
@@ -203,7 +203,7 @@ newer peer's origin stays readable (and serializes back as
 `{"kind":"unknown"}`). The derive `spec` is model state and stays out of the
 summary — a client that needs it reads `project.show`. A missing
 `origin`/`manual_edits` reads as root and 0, so an older peer's summary
-parses. Additive, so `PROTOCOL_VERSION` stays at 5.
+parses. Additive, so `PROTOCOL_VERSION` stays 6.
 
 Actions apply to the active sequence. A client that wants another timeline
 calls `sequence.use` first; there is deliberately no per-call sequence field,
@@ -236,7 +236,7 @@ A source anchor is a media time (`asset` or group clock), so timeline edits do
 not move it; a timeline anchor is `{clip, source}` and follows the clip; a
 sequence anchor is an absolute `{time}` point and stays put (a gap-capable
 traditional marker). This method is additive, so
-`PROTOCOL_VERSION` stays at 5.
+`PROTOCOL_VERSION` stays 6.
 
 `annotation.check {report, sequence?, id?}` evaluates a render report against
 the expectations on its sequence and returns `{report, checks, summary}`. The
@@ -248,7 +248,7 @@ sequence the project does not have is invalid params (`-32602`), never an
 empty pass, while an unknown `id` filters the set to nothing. `report` must be
 an absolute path (after `~` expansion): the server's cwd is its own, so a
 relative path would name a different file than the client meant. Additive, so
-`PROTOCOL_VERSION` stays at 5.
+`PROTOCOL_VERSION` stays 6.
 
 ## Analysis
 
@@ -257,7 +257,7 @@ state (`.nile/<project-id>/analysis/transcripts/t1-…`) and returns `{hash}`. W
 are source seconds; the server checks the asset and its probed duration. It
 writes analysis state only: no project save, revision bump, history entry or
 event. Malformed words are `-32602`; a read-only, corrupt or otherwise failing
-store is `-32603` (internal). Additive, so `PROTOCOL_VERSION` stays at 5.
+store is `-32603` (internal). Additive, so `PROTOCOL_VERSION` stays 6.
 
 `analysis.detect {asset, start?, duration?, fps?, width?, height?, labels,
 min_confidence?, analyzer?}` and `analysis.audio {asset, start?, duration?,
@@ -457,7 +457,7 @@ if it never started) to be older than `now - days`; ties break on id, which is
 submission order. Queued and running jobs are never pruned, so the server and
 not the client owns the plan. A directory that cannot be deleted does not
 abort the pass: it is reported in `failed` while the rest are removed.
-Additive, so `PROTOCOL_VERSION` stays at 5.
+Additive, so `PROTOCOL_VERSION` stays 6.
 
 `nile job batch` adds no method: it is a client-side loop over `job.submit`.
 It reads `hello` and `sequence.list` once, refuses duplicate or unknown ids and

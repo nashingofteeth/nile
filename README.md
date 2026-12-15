@@ -128,7 +128,7 @@ monitor keeps playing; `:add` probes in-line.
 | `w` / `b` | Next/previous clip start |
 | `n` / `N` | Next/previous gap |
 | `]` / `[` | Next/previous marker |
-| `m` | Marker mode: playhead-following list; `a` add, enter edit, `x` delete, `c` resolve |
+| `m` | Marker mode: playhead-following list; `a` add, Enter jump, `e` retitle, `x` delete, `c` resolve |
 | `gg` / `G` / `0` | Start / end / start |
 | `<` `>` (`,` `.`) | Clip start / clip end |
 | `+` / `=` / `-` | Zoom timeline in / in / out |
@@ -241,9 +241,10 @@ row shows `proxies 2/5 · 43%` while it builds. The crocodile reacts to edits
 ## Command line
 
 The `:` line shares the CLI grammar: `--at` defaults to the playhead, `--track`
-to the active track, `--clip` to the clip under the playhead. Two edit verbs
-differ: `:speed PERCENT --clip N` (the CLI takes `<ID> <RATE>`), and `:remove
-N` lands on `delete --clip N`. The full CLI reference — project and media,
+to the active track, `--clip` to the clip under the playhead. One edit verb
+differs: `:speed PERCENT --clip N` (the CLI takes `<ID> <RATE>`); `nile remove
+ID` is a CLI alias for `delete --clip ID` (there is no `:remove` command). The
+full CLI reference — project and media,
 edits, effects, import/export, jobs, intents, serve and MCP — is
 [docs/cli.md](docs/cli.md).
 
