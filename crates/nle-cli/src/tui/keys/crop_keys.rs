@@ -338,8 +338,9 @@ fn move_key_to(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize
         None => return,
     };
     let rebase = new_at < Seconds::from_integer(0);
-    if rebase {
-        next.rebase_crop_to_head();
+    if rebase && !next.rebase_crop_to_head() {
+        app.set_message("crop key time is out of range");
+        return;
     }
     let Effect::Crop {
         keys: effect_keys, ..
@@ -548,22 +549,23 @@ pub(crate) fn apply_crop_key_form(app: &mut App, player: &dyn Mpv, form: &FxForm
         ease: kf.ease,
     };
     let mut effect = clip.effects[kf.effect].clone();
-    if rebase {
-        effect.rebase_crop_to_head();
+    {
+        let Effect::Crop { keys, .. } = &mut effect else {
+            return false;
+        };
+        if let Some(old) = kf.existing_at
+            && let Ok(i) = keys.binary_search_by(|k| k.at.cmp(&old))
+        {
+            keys.remove(i);
+        }
+    }
+    if rebase && !effect.rebase_crop_to_head() {
+        app.fail("crop key time is out of range");
+        return false;
     }
     let Effect::Crop { keys, .. } = &mut effect else {
         return false;
     };
-    let old_at = if rebase {
-        kf.existing_at.map(|old| old - origin)
-    } else {
-        kf.existing_at
-    };
-    if let Some(old) = old_at
-        && let Ok(i) = keys.binary_search_by(|k| k.at.cmp(&old))
-    {
-        keys.remove(i);
-    }
     match keys.binary_search_by(|k| k.at.cmp(&key.at)) {
         Ok(i) => keys[i] = key.clone(),
         Err(i) => keys.insert(i, key.clone()),

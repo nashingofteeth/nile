@@ -95,7 +95,9 @@ pub(super) fn crop_key(
     // the visible head first so the whole visible clip stays authorable.
     let mut authored = at - start + origin;
     if authored < Seconds::from_integer(0) {
-        effect.rebase_crop_to_head();
+        if !effect.rebase_crop_to_head() {
+            return Err(EditError::InvalidEffect("crop key time is out of range"));
+        }
         authored = at - start;
     }
     let Effect::Crop { keys, .. } = &mut effect else {

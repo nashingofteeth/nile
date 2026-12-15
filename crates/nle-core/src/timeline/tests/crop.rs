@@ -502,6 +502,35 @@ fn rebasing_a_head_extend_keeps_visible_key_times() {
 }
 
 #[test]
+fn rebase_refuses_an_unrepresentable_key_shift() {
+    let mut effect = crop_effect(
+        (0.0, 0.0, 100.0, 100.0),
+        vec![CropKey {
+            at: Seconds::from_integer(i64::MAX),
+            x: 1.0,
+            y: 0.0,
+            w: 50.0,
+            h: 100.0,
+            ease: Ease::Linear,
+        }],
+    );
+    let Effect::Crop { origin, .. } = &mut effect else {
+        panic!("crop");
+    };
+    *origin = -Seconds::from_integer(1);
+    assert!(!effect.rebase_crop_to_head(), "the overflow is refused");
+    let Effect::Crop { keys, origin, .. } = &effect else {
+        panic!("crop");
+    };
+    assert_eq!(*origin, -Seconds::from_integer(1), "origin is untouched");
+    assert_eq!(
+        keys[0].at,
+        Seconds::from_integer(i64::MAX),
+        "the key is untouched"
+    );
+}
+
+#[test]
 fn a_past_end_key_interpolates_then_stops_at_the_duration() {
     // Keeper and endpoint keys are on the authored spacing (1 → 20), so at
     // 5 s the window is 70 × 4/19; at the clip end it is 70 × 9/19, not the

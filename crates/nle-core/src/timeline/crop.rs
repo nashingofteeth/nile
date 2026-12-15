@@ -81,7 +81,8 @@ impl Effect {
     /// hold anchors the line at the visible head instead: every key shifts by
     /// `-origin` and `origin` becomes zero. Visible key times (`at - origin`)
     /// do not change. Returns false when the line already starts at or after
-    /// the head.
+    /// the head, or when any shift would overflow the rational time bound
+    /// (the effect is left untouched).
     pub fn rebase_crop_to_head(&mut self) -> bool {
         let Effect::Crop { keys, origin, .. } = self else {
             return false;
@@ -91,8 +92,15 @@ impl Effect {
             return false;
         }
         let shift = -*origin;
-        for key in keys.iter_mut() {
-            key.at += shift;
+        let Some(shifted): Option<Vec<Seconds>> = keys
+            .iter()
+            .map(|key| checked_add(&key.at, &shift))
+            .collect()
+        else {
+            return false;
+        };
+        for (key, at) in keys.iter_mut().zip(shifted) {
+            key.at = at;
         }
         *origin = zero;
         true

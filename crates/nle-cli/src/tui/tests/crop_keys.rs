@@ -195,6 +195,44 @@ fn head_extended_app() -> (App, FakeMpv) {
     (app, FakeMpv::new())
 }
 
+fn far_key_head_extended_app() -> (App, FakeMpv) {
+    let mut p = asset_project();
+    let TimelineSegment::Clip(clip) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("fixture clip");
+    };
+    clip.effects.push(Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 100.0,
+        keys: vec![make_key(i64::MAX, 10.0, 10.0, 50.0, 80.0, Ease::Linear)],
+        origin: -Seconds::from_integer(1),
+    });
+    let mut app = App::new(p, temp_project_path("crop-keys-far"));
+    app.loaded = true;
+    app.playhead = 0.0;
+    (app, FakeMpv::new())
+}
+
+#[test]
+fn a_refuses_an_overflowing_head_hold_rebase_without_panicking() {
+    let (mut app, fake) = far_key_head_extended_app();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    handle_key(&mut app, &fake, key('a'));
+    assert!(
+        app.message.contains("out of range"),
+        "typed refusal: {}",
+        app.message
+    );
+    let clip = clip_by_id(&app.project, 1).expect("clip");
+    let Effect::Crop { keys, origin, .. } = &clip.effects[0] else {
+        panic!("crop");
+    };
+    assert_eq!(*origin, -Seconds::from_integer(1), "origin untouched");
+    assert_eq!(keys.len(), 1, "no key added");
+}
+
 #[test]
 fn a_adds_a_key_in_a_head_extended_hold_by_rebasing() {
     let (mut app, fake) = head_extended_app();
