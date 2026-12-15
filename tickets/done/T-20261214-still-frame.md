@@ -75,7 +75,8 @@ by the output extension, and print or record its timeline frame identity.
 
 ## Outcome
 
-Landed on `feat/still-frame` (`cc3ad5cd..09bb0453`, claim at `779f56e1`).
+Landed on `feat/still-frame`, rebased cleanly onto `main` `7145c082`
+(`89d66aa0..e7acb72f`, claim at `4a3bf0bc`).
 
 - `nile still --at TIME --out FILE [--sequence N] [--json]` renders one
   composite frame at deliverable quality on the sequence canvas, quantizing
@@ -98,13 +99,17 @@ Landed on `feat/still-frame` (`cc3ad5cd..09bb0453`, claim at `779f56e1`).
   non-UTF-8 refusal and a planted temp symlink. Docs: `docs/cli.md`,
   `README.md`, `docs/pitfalls/mpv-ffmpeg.md`, parity help snapshots.
 
-Review S03 at `16ad0c3a` found F03.1 (non-UTF-8 path lossy → leftover temp)
-and F03.2 (predictable temp symlink); both fixed in `09bb0453` with guards.
-F03.3 is this close. Full `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed:
-default 2,984 / headless 720 → `test totals: 3,704 passed, 0 failed,
+Review S03 (pre-rebase `16ad0c3a`) found F03.1 (non-UTF-8 path lossy →
+leftover temp) and F03.2 (predictable temp symlink); both fixed in
+`c9346b1e` with guards. F03.3 is the close. Re-review S04 at `cdc88d8a`
+found F04.1 (stale rebased hashes/totals) and F04.2 (the planted-symlink
+guard raced a fast child); `e7acb72f` makes the temp dir explicitly 0700 and
+adds the deterministic `image_temp_is_private_random_and_dropped` test.
+Full `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed on the rebased tree:
+default 3,003 / headless 727 → `test totals: 3,730 passed, 0 failed,
 0 ignored`; demo completed.
 
-Follow-up `test(still)` adds the deferred still-vs-export comparisons on
-`testsrc2` media: a 2× clip with eq and a half-width crop at frame 17, and a
-30000/1001 sequence at frame 47 (`behaviour_still.rs`, lossless export
-fixture).
+Follow-up `test(still)` (`cdc88d8a`) adds the deferred still-vs-export
+comparisons on `testsrc2` media: a 2× clip with eq and a half-width crop at
+frame 17, and a 30000/1001 sequence at frame 47 (`behaviour_still.rs`,
+lossless export fixture).
