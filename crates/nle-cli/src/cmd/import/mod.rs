@@ -20,11 +20,47 @@ use super::detect::append_spans;
 use super::project::secs_f64;
 use super::{CommandReport, asset_summary};
 use crate::say;
+use crate::session::{WriteGuard, save_history_with_guard, save_with_guard};
+
+/// Guard, then load an existing project for `--append`, or prepare a fresh
+/// one for `--force`/new. Shared by the EDL/OTIO/ATEM rebuilders so none can
+/// overwrite a concurrent save during the probe/import.
+pub(super) fn prepare_import(
+    project_path: &Path,
+    append: bool,
+    force: bool,
+) -> Result<(WriteGuard, Project)> {
+    if append && force {
+        bail!(
+            "--append and --force are mutually exclusive: --append adds to the existing project, --force replaces it"
+        );
+    }
+    let guard = WriteGuard::capture(project_path);
+    let project = if append {
+        Project::load(project_path).with_context(|| {
+            format!(
+                "--append needs an existing project at {}",
+                project_path.display()
+            )
+        })?
+    } else {
+        if project_path.exists() && !force {
+            bail!(
+                "{} already exists (use --force to overwrite, or --append)",
+                project_path.display()
+            );
+        }
+        Project::new()
+    };
+    Ok((guard, project))
+}
+
 pub(crate) fn cmd_import(
     project_path: &Path,
     files: &[PathBuf],
     group: Option<&str>,
 ) -> Result<()> {
+    let mut guard = WriteGuard::capture(project_path);
     let mut doc = Document::with_histories(
         Project::load(project_path)?,
         edit::Histories::load_project_or_empty(project_path)?,
@@ -86,8 +122,8 @@ pub(crate) fn cmd_import(
     }
     let added = ids.len();
     if added > 0 || group_id.is_some() {
-        doc.save(project_path)?;
-        doc.save_history(&edit::Histories::sidecar_path(project_path))?;
+        save_with_guard(&mut doc, project_path, &mut guard)?;
+        save_history_with_guard(&doc, project_path, &guard)?;
     }
     if let Some(id) = group_id {
         say!(

@@ -40,6 +40,9 @@ fn migrate(project_path: &Path) -> Result<()> {
         );
     }
     if version == u64::from(PROJECT_VERSION) {
+        // Validate the current body before touching its sidecar: an invalid
+        // hand-edited v27 file must not have its history backed up and reset.
+        Project::load(project_path).context("project body is invalid")?;
         // Still repair an old undo sidecar from a hand-converted file.
         reset_history(project_path)?;
         say!("project is already v{PROJECT_VERSION}; nothing to convert");

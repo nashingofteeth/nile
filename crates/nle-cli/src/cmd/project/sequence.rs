@@ -245,10 +245,9 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
 /// `sequence use`: switch the stored cursor's sequence. Kept out of
 /// `cmd_sequence` so the dispatch stays under the complexity ratchet.
 fn sequence_use(project_path: &Path, id: u32, guard: &mut WriteGuard) -> Result<()> {
-    let mut project = Project::load(project_path)?;
-    project.select_sequence(id)?;
-    let name = project.active_sequence().name.clone();
-    let mut doc = Document::new(project);
+    let mut doc = Document::new(Project::load(project_path)?);
+    doc.select_sequence(id)?;
+    let name = doc.active_sequence().name.clone();
     crate::session::save_with_guard(&mut doc, project_path, guard)?;
     say!("✓ sequence #{id} {name} is active");
     Ok(())

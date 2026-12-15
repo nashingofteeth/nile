@@ -394,17 +394,20 @@ pub fn clamp_project_all(project: &mut Project) -> Vec<String> {
     let active = project.active_id();
     let ids: Vec<u32> = project.sequences.iter().map(|s| s.id).collect();
     let mut notes = Vec::new();
+    // Leave an invalid project (empty sequence list or missing active id) to
+    // `validate()` so a save refuses with a typed error instead of panicking.
+    if !ids.contains(&active) {
+        return notes;
+    }
     for id in ids {
-        project
-            .select_sequence(id)
-            .expect("id came from the sequence list");
+        if project.select_sequence(id).is_err() {
+            continue;
+        }
         notes.extend(clamp_project(project));
         let last = project.last_frame();
         // Both ends: a negative rational serializes but cannot be read back.
         project.playhead = project.playhead.clamp(Seconds::from_integer(0), last);
     }
-    project
-        .select_sequence(active)
-        .expect("the active sequence still exists");
+    let _ = project.select_sequence(active);
     notes
 }

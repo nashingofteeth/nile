@@ -266,6 +266,54 @@ fn rebuild_clamps_and_drops_the_old_stack() {
 }
 
 #[test]
+fn save_history_takes_the_project_path_and_leaves_the_project_file() {
+    let mut doc = document();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.save_history(&path).unwrap();
+    assert!(
+        Project::load(&path).is_ok(),
+        "the project file stays a project"
+    );
+    assert!(
+        crate::edit::Histories::sidecar_path(&path).exists(),
+        "the sidecar lands in the project state directory"
+    );
+}
+
+#[test]
+fn save_refuses_an_empty_project_instead_of_panicking() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+
+    let mut empty = Project::new();
+    empty.sequences.clear();
+    let mut doc = Document::new(empty);
+    assert!(matches!(
+        doc.save(&path),
+        Err(crate::project::ProjectError::NoSequences)
+    ));
+
+    let mut value = serde_json::to_value(Project::new()).unwrap();
+    value["active"] = serde_json::json!(99);
+    let missing_active: Project = serde_json::from_value(value).unwrap();
+    let mut doc = Document::new(missing_active);
+    assert!(matches!(
+        doc.save(&path),
+        Err(crate::project::ProjectError::SequenceNotFound(99))
+    ));
+
+    let mut empty = Project::new();
+    empty.sequences.clear();
+    let (mut doc, _) = Document::rebuild(empty);
+    assert!(matches!(
+        doc.save(&path),
+        Err(crate::project::ProjectError::NoSequences)
+    ));
+}
+
+#[test]
 fn a_repairing_save_bumps_the_revision() {
     let mut doc = document();
     if let Segment::Clip(c) = &mut doc.project.timeline.video_track_mut().unwrap().segments[0] {

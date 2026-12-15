@@ -416,6 +416,40 @@ fn migrate_refuses_an_invalid_active_without_panicking() {
     }
 }
 
+#[test]
+fn migrate_refuses_an_invalid_v27_body_before_resetting_history() {
+    let s = Sandbox::new();
+    s.hostile_base();
+    let mut project: serde_json::Value =
+        serde_json::from_str(&s.read(P)).expect("the base project");
+    project["sequences"] = json!([]);
+    s.write(P, &serde_json::to_string_pretty(&project).expect("json"));
+    let sidecar = nle_core::edit::Histories::sidecar_path(&s.file(P));
+    std::fs::create_dir_all(sidecar.parent().expect("state dir")).expect("state dir");
+    let old = format!(
+        "{{\"version\":{},\"stacks\":{{}}}}\n",
+        nle_core::edit::HISTORY_VERSION - 1
+    );
+    std::fs::write(&sidecar, &old).expect("seed old history");
+
+    let out = s.run(&["project", "migrate"]);
+    let text = merged(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("no sequences"), "{text}");
+    assert!(!text.contains("panicked"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(&sidecar).expect("history kept"),
+        old,
+        "an invalid v27 file must not reset its history sidecar"
+    );
+    let backups: Vec<_> = std::fs::read_dir(sidecar.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".bak"))
+        .collect();
+    assert!(backups.is_empty(), "no history backup was made");
+}
+
 /// The global `--project` is a path, so a raw-byte spelling must behave like
 /// any other symlink to the project: commands and undo land on the real
 /// `p.json`, and `state_dir`'s `canonicalize` keeps history and the register

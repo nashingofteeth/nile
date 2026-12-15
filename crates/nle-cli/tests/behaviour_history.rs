@@ -101,6 +101,29 @@ fn history_limit_keeps_the_newest_entries() {
     assert_eq!(json["depth"], 3, "depth still reports the whole stack");
 }
 
+#[cfg(unix)]
+#[test]
+fn history_reads_a_symlinked_projects_legacy_sidecar() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["split", "--at", "1"]);
+    let current = s.state_dir().join("history.json");
+    let legacy = s.file("p.history.json");
+    std::fs::copy(&current, &legacy).expect("seed the legacy sidecar");
+    std::fs::remove_file(&current).expect("remove the current sidecar");
+    std::os::unix::fs::symlink("p.json", s.path().join("alias.json")).expect("alias");
+
+    let out = s.ok_on("alias.json", &["history"]);
+    assert!(
+        out.contains("#1 done"),
+        "a symlink spelling reads the real project's legacy history: {out}"
+    );
+    assert!(
+        !current.exists(),
+        "a read must not migrate the legacy sidecar"
+    );
+}
+
 #[test]
 fn history_read_does_not_migrate_a_legacy_sidecar() {
     let s = Sandbox::new();

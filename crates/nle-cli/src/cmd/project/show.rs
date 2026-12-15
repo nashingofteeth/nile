@@ -111,6 +111,7 @@ pub(crate) fn cmd_show(
 /// `nile seek [TIME]` — move the stored playhead (snapped to the frame grid,
 /// clamped into the timeline) or print it. The TUI opens where it lands.
 pub(crate) fn cmd_seek(project_path: &Path, at: Option<&str>) -> Result<()> {
+    let mut guard = crate::session::WriteGuard::capture(project_path);
     let mut project = Project::load(project_path)?;
     let Some(s) = at else {
         say!("{}", format_seconds(&project.playhead));
@@ -119,7 +120,7 @@ pub(crate) fn cmd_seek(project_path: &Path, at: Option<&str>) -> Result<()> {
     let t = parse_signed_time(s).with_context(|| format!("invalid time {s:?}"))?;
     let landed = project.set_playhead(secs_f64(&t));
     let mut doc = Document::new(project);
-    doc.save(project_path)?;
+    crate::session::save_with_guard(&mut doc, project_path, &mut guard)?;
     log::line(&format!("seek -> {landed} s"));
     let frame = frame_of(doc.fps.as_ref(), landed);
     match doc.fps {
