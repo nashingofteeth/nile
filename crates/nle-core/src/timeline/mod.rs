@@ -39,12 +39,13 @@ pub(crate) use crop::clamp_crop_window;
 #[cfg(test)]
 use crop::keyed_passes;
 pub use crop::{
-    CropPass, CropWindow, crop_passes, crop_passes_at, window_size_pixels, window_start_pixels,
+    CropPass, CropWindow, checked_crop_passes_at, crop_passes, crop_passes_at, window_size_pixels,
+    window_start_pixels,
 };
 pub use effects::{CROP_RUNGS, CropKey, Ease, Effect, EffectGeometry};
 pub use model::{
-    Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, checked_source_time,
-    clip_position, offset_of_source, source_time,
+    Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, checked_offset_of_source,
+    checked_source_time, clip_position, offset_of_source, source_time,
 };
 pub use track::{Timeline, Track, TrackKind};
 

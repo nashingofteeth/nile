@@ -291,6 +291,31 @@ fn purge_stumps_survives_a_frame_rate_past_the_rational_grid() {
 }
 
 #[test]
+fn clamp_to_media_survives_an_extreme_frame_rate() {
+    let fps = Seconds::new(i64::MAX, 86400);
+    let mut t = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        segments: vec![Segment::Clip(Clip::new(
+            1,
+            1,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        ))],
+    };
+    let notes = clamp_to_media(&mut t, &|_| Some(Seconds::from_integer(10)), fps);
+    // No panic: the checked source crossing keeps the clip inside the media
+    // and returns ordinary notes instead of `.expect` on an overflowing
+    // rational.
+    assert!(t.segments.len() <= 1, "{notes:?}");
+    if let Some(Segment::Clip(c)) = t.segments.first() {
+        assert!(c.asset_in >= Seconds::from_integer(0));
+        assert!(c.asset_out <= Seconds::from_integer(10));
+    }
+}
+
+#[test]
 fn clamp_to_media_drops_a_clip_whose_in_point_is_past_the_media_end() {
     // 10^18 s in-point on a 6 s file: the media-clamped span is hugely
     // negative, so the frame count is unrepresentable at i64::MAX fps too.

@@ -252,6 +252,22 @@ pub(super) fn compile_single_video(
     })
 }
 
+/// One clip side's rendered source duration and speed, refusing a side whose
+/// span or `span / dur` rate does not fit the exact rational.
+fn transition_side_source(
+    side: &TransitionSource,
+    dur: Seconds,
+    id: u32,
+) -> Result<(String, Seconds), CompileError> {
+    let span = side
+        .checked_span()
+        .ok_or(CompileError::TransitionRate(id))?;
+    let speed = side
+        .checked_rate(dur)
+        .ok_or(CompileError::TransitionRate(id))?;
+    Ok((format_seconds(&span), speed))
+}
+
 /// Multi-track graph: each video track is a layer composited bottom→top
 /// with `overlay` — gaps in an upper layer are transparent (`black@0.0`,
 /// `yuva420p`) so lower layers show through; the bottom layer's gaps are
@@ -400,8 +416,8 @@ pub(super) fn compile_multi_track(
                             TransitionSource::Clip {
                                 asset: asset_id,
                                 src_in,
-                                src_out,
                                 effects,
+                                ..
                             } => {
                                 let asset = project
                                     .asset(*asset_id)
@@ -409,10 +425,9 @@ pub(super) fn compile_multi_track(
                                 let input =
                                     inputs.index(*asset_id, &asset.path, *src_in, asset.is_image());
                                 let src_start = format_seconds(src_in);
-                                let src_dur = format_seconds(&(*src_out - *src_in));
                                 // The span renders into `dur`, so its rate is
                                 // source-per-timeline = src_dur / dur.
-                                let speed = (*src_out - *src_in) / dur;
+                                let (src_dur, speed) = transition_side_source(side, dur, tr.id)?;
                                 let (vfade, afade) = fade
                                     .as_ref()
                                     .map(|(video, audio)| (video.as_str(), audio.as_str()))

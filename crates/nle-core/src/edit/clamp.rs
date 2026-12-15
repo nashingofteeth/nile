@@ -4,7 +4,47 @@
 
 use crate::project::Project;
 use crate::time::{Seconds, checked_frames_to_seconds, format_seconds, whole_frames};
-use crate::timeline::{Clip, Gap, Segment, Track, TransitionSource, offset_of_source, source_time};
+use crate::timeline::{
+    Clip, Gap, Segment, Track, TransitionSource, checked_offset_of_source, checked_source_time,
+    source_time,
+};
+
+/// Snap one clip's media-clamped out-point onto the frame grid, keeping the
+/// source boundaries inside the media. Returns the frame count used for the
+/// whole-frame check (or `None` when the grid cannot represent the span) and
+/// the chosen out-point. A checked failure at an extreme rate falls back to
+/// the media-clamped out-point instead of panicking.
+fn clamp_clip_out(
+    in_: Seconds,
+    speed: Seconds,
+    out: Seconds,
+    media_end: Seconds,
+    fps: Seconds,
+) -> (Option<i64>, Seconds) {
+    let frame_secs = |n: i64| checked_frames_to_seconds(n, fps);
+    let mut frames =
+        checked_offset_of_source(in_, speed, out).and_then(|span| whole_frames(span, fps));
+    let new_out = match frames {
+        Some(n) => match frame_secs(n) {
+            Some(step) => match checked_source_time(in_, speed, step) {
+                Some(new_out) if new_out <= media_end => new_out,
+                Some(_) => {
+                    frames = Some(n - 1);
+                    frame_secs(n - 1)
+                        .and_then(|step| checked_source_time(in_, speed, step))
+                        .unwrap_or(out)
+                }
+                None => {
+                    frames = None;
+                    out
+                }
+            },
+            None => out,
+        },
+        None => out,
+    };
+    (frames, new_out)
+}
 
 /// Keep one track's clips inside their media and on the frame grid. The
 /// source range is clamped to `[0, media]` (in-point ≥ 0, out-point ≤ the
@@ -44,29 +84,7 @@ pub fn clamp_to_media(
             // EDL source TC before its offset, say) reads before the file start.
             let in_ = c.asset_in.max(zero);
             let out = c.asset_out.min(d);
-            let mut frames = whole_frames(offset_of_source(in_, c.speed, out), fps);
-            let new_out = match frames {
-                Some(n) => match frame_secs(n) {
-                    Some(step) => {
-                        let new_out = source_time(in_, c.speed, step);
-                        if new_out > d {
-                            frames = Some(n - 1);
-                            frame_secs(n - 1)
-                                .map(|step| source_time(in_, c.speed, step))
-                                .unwrap_or(out)
-                        } else {
-                            new_out
-                        }
-                    }
-                    None => out,
-                },
-                // A frame below the `Rational64` grid this timeline can
-                // encode: keep the media-clamped out-point, the closest
-                // expressible one. An unrepresentable count from an inverted
-                // span is not a grid problem — the whole-frame check below
-                // drops it.
-                None => out,
-            };
+            let (frames, new_out) = clamp_clip_out(in_, c.speed, out, d, fps);
             if !frames.map_or(out > in_, |frames| frames >= 1) {
                 notes.push(format!("clip #{}: holds no whole frame — dropped", c.id));
                 return false;

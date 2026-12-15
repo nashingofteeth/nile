@@ -149,6 +149,47 @@ fn set_speed_refuses_hostile_transition_bounds_instead_of_panicking() {
     ));
 }
 
+/// The transition side's duration times an accepted extreme fps overflows the
+/// raw rational product. The speed planner must return `TooLong`, not panic
+/// inside `Ratio`.
+#[test]
+fn set_speed_refuses_hostile_fps_with_a_blend_instead_of_panicking() {
+    use crate::timeline::{Transition, TransitionKind, TransitionSource};
+
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(i64::MAX, 86400));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Transition(Transition {
+            id: 1,
+            dur: Seconds::new(1, 3),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Black,
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::new(1, 3),
+                effects: Vec::new(),
+            },
+        }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset: a,
+            asset_in: Seconds::new(1, 3),
+            asset_out: Seconds::from_integer(1),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+    ];
+
+    assert!(matches!(
+        set_speed(&p, 2, Seconds::from_integer(1)),
+        Err(EditError::TooLong(_))
+    ));
+}
+
 /// A rate so small that the quotient overflows the i64 rational is
 /// refused — not wrapped (release) or panicked on (debug). The hostile
 /// battery's `speed 1/i64::MAX` case found this.

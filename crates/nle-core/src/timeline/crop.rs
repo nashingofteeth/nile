@@ -46,7 +46,7 @@ impl Effect {
         else {
             return None;
         };
-        let authored = at + *origin;
+        let authored = checked_add(&at, origin)?;
         // A key exactly at the authored time is the state at that instant. It
         // matters at the clip end: the renderer starts no pass for a key at
         // `duration`, but a split/trim landing there still sees that key.
@@ -122,18 +122,10 @@ impl CropPass {
     /// back as a key, renders the frame, or judges it in a CV check must run
     /// `clamp_crop_window`.
     pub fn window_at(&self, at: Seconds) -> CropWindow {
-        let zero = Seconds::from_integer(0);
         let one = Seconds::from_integer(1);
-        let authored = at + self.origin;
-        let span = self.end - self.start;
-        let fraction = if span > zero {
-            checked_sub(&authored, &self.start)
-                .and_then(|elapsed| checked_div(&elapsed, &span))
-                .map(|fraction| fraction.clamp(zero, one))
-                .unwrap_or(one)
-        } else {
-            one
-        };
+        let fraction = checked_add(&at, &self.origin)
+            .map(|authored| linear_fraction(self.start, self.end, authored))
+            .unwrap_or(one);
         CropWindow {
             x: interpolate_eased(self.x0, self.x1, fraction, self.ease),
             y: interpolate_eased(self.y0, self.y1, fraction, self.ease),
@@ -246,6 +238,14 @@ fn exact_interpolate(x0: f64, x1: f64, fraction: Seconds) -> Option<Seconds> {
 /// endpoint, rendered only up to the clip end. A first key past the end still
 /// defines the head ramp (cut at the end) instead of holding the base.
 pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
+    crop_passes_checked(effect, duration).unwrap_or_default()
+}
+
+/// [`crop_passes`] with checked authored timestamps: `None` when an origin or
+/// key makes `origin + duration` or a local bound unrepresentable. The
+/// exporter refuses that as a typed crop-span error instead of panicking or
+/// silently approximating.
+fn crop_passes_checked(effect: &Effect, duration: Seconds) -> Option<Vec<CropPass>> {
     let Effect::Crop {
         x,
         y,
@@ -255,7 +255,7 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
         origin,
     } = effect
     else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let base = CropWindow {
         x: *x,
@@ -265,9 +265,9 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
     };
     let zero = Seconds::from_integer(0);
     if keys.is_empty() {
-        return vec![CropPass {
+        return Some(vec![CropPass {
             start: *origin,
-            end: *origin + duration,
+            end: checked_add(origin, &duration)?,
             render_start: zero,
             render_end: duration,
             origin: *origin,
@@ -278,7 +278,7 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
             w: base.w,
             h: base.h,
             ease: Ease::Linear,
-        }];
+        }]);
     }
     let keys: Vec<&CropKey> = keys.iter().collect();
     debug_assert!(
@@ -294,7 +294,7 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
     let mut keys = keys;
     keys.sort_by_key(|key| key.at);
 
-    let visible_end = *origin + duration;
+    let visible_end = checked_add(origin, &duration)?;
     let mut passes = Vec::new();
     // A head extension has no authored line before 0: hold the base until
     // the authored head, then the normal plan starts at local `-origin`.
@@ -323,12 +323,12 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
             // Map that onto the local clip; a pass wholly before the head or
             // after the tail disappears.
             let local_start = if pass.start > *origin {
-                pass.start - *origin
+                checked_sub(&pass.start, origin)?
             } else {
                 zero
             };
             let render_start = local_start.max(zero);
-            let render_end = (pass.render_end - *origin).min(duration);
+            let render_end = checked_sub(&pass.render_end, origin)?.min(duration);
             if render_start >= render_end {
                 continue;
             }
@@ -348,7 +348,7 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
             });
         }
     }
-    passes
+    Some(passes)
 }
 
 /// The **rendered** plan at `fps`: a pass whose window size changes is split
@@ -360,13 +360,23 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
 /// key ranges); the exporter and the CV checks use this function so a zoom's
 /// size and motion cannot drift between render and verification.
 pub fn crop_passes_at(effect: &Effect, duration: Seconds, fps: Seconds) -> Vec<CropPass> {
-    let passes = crop_passes(effect, duration);
+    checked_crop_passes_at(effect, duration, fps).unwrap_or_default()
+}
+
+/// [`crop_passes_at`] with checked timestamps: `None` when the authored line
+/// or a dense pass span is unrepresentable (the exporter's `CropSpan` path).
+pub fn checked_crop_passes_at(
+    effect: &Effect,
+    duration: Seconds,
+    fps: Seconds,
+) -> Option<Vec<CropPass>> {
+    let passes = crop_passes_checked(effect, duration)?;
     let Effect::Crop { keys, .. } = effect else {
-        return passes;
+        return Some(passes);
     };
     let zero = Seconds::from_integer(0);
     if fps <= zero || keys.is_empty() {
-        return passes;
+        return Some(passes);
     }
     let mut out = Vec::with_capacity(passes.len());
     for pass in passes {
@@ -381,37 +391,45 @@ pub fn crop_passes_at(effect: &Effect, duration: Seconds, fps: Seconds) -> Vec<C
             .iter()
             .find(|key| key.at == pass.end)
             .map_or((pass.w, pass.h), |key| (key.w, key.h));
-        out.extend(densify_pass(pass, w1, h1, fps));
+        out.extend(densify_pass(pass, w1, h1, fps)?);
     }
-    out
+    Some(out)
 }
 
 /// Split one sparse pass into per-frame passes when its size changes.
-fn densify_pass(pass: CropPass, w1: f64, h1: f64, fps: Seconds) -> Vec<CropPass> {
+fn densify_pass(pass: CropPass, w1: f64, h1: f64, fps: Seconds) -> Option<Vec<CropPass>> {
     if (w1 - pass.w).abs() < 1e-9 && (h1 - pass.h).abs() < 1e-9 {
-        return vec![pass];
+        return Some(vec![pass]);
     }
-    let zero = Seconds::from_integer(0);
-    let span = pass.end - pass.start;
-    if span <= zero {
-        return vec![pass];
+    let span = checked_sub(&pass.end, &pass.start)?;
+    if span <= Seconds::from_integer(0) {
+        return Some(vec![pass]);
     }
-    let start_frame = frame_of(Some(&fps), secs_f64(&pass.start));
-    let end_frame = frame_of(Some(&fps), secs_f64(&pass.end));
+    // Only the pass's rendered window exists on the timeline: a key past the
+    // clip end still defines the interpolation slope (`pass.end` can be far
+    // in the future), but densifying must stop at `render_end` or a
+    // hand-edited huge key spins the exporter forever.
+    let visible_start = checked_add(&pass.origin, &pass.render_start)?.max(pass.start);
+    let visible_end = checked_add(&pass.origin, &pass.render_end)?.min(pass.end);
+    if visible_end <= visible_start {
+        return Some(vec![pass]);
+    }
+    let start_frame = frame_of(Some(&fps), secs_f64(&visible_start));
+    let end_frame = frame_of(Some(&fps), secs_f64(&visible_end));
     if end_frame - start_frame < 2 {
-        return vec![pass];
+        return Some(vec![pass]);
     }
     let mut out = Vec::new();
     for frame in start_frame..end_frame {
         // Keep the authored endpoints exact; interior boundaries land on the
         // frame grid.
         let t0 = if frame == start_frame {
-            pass.start
+            visible_start
         } else {
             frame_to_seconds_nearest(frame, fps)
         };
         let t1 = if frame + 1 == end_frame {
-            pass.end
+            visible_end
         } else {
             frame_to_seconds_nearest(frame + 1, fps)
         };
@@ -426,8 +444,8 @@ fn densify_pass(pass: CropPass, w1: f64, h1: f64, fps: Seconds) -> Vec<CropPass>
         let h0 = interpolate_eased(pass.h, h1, f0, pass.ease);
         let x1 = interpolate_eased(pass.x0, pass.x1, f1, pass.ease);
         let y1 = interpolate_eased(pass.y0, pass.y1, f1, pass.ease);
-        let render_start = (t0 - pass.origin).max(pass.render_start);
-        let render_end = (t1 - pass.origin).min(pass.render_end);
+        let render_start = checked_sub(&t0, &pass.origin)?.max(pass.render_start);
+        let render_end = checked_sub(&t1, &pass.origin)?.min(pass.render_end);
         if render_start >= render_end {
             continue;
         }
@@ -446,20 +464,28 @@ fn densify_pass(pass: CropPass, w1: f64, h1: f64, fps: Seconds) -> Vec<CropPass>
             ease: Ease::Linear,
         });
     }
-    if out.is_empty() { vec![pass] } else { out }
+    Some(if out.is_empty() { vec![pass] } else { out })
 }
 
-fn pass_fraction(pass: CropPass, at: Seconds) -> Seconds {
+/// The authored pass fraction at `at`, clamped to `0..=1`. An unrepresentable
+/// span or subtraction falls back to `1` instead of panicking in `Ratio`.
+fn linear_fraction(start: Seconds, end: Seconds, at: Seconds) -> Seconds {
     let zero = Seconds::from_integer(0);
     let one = Seconds::from_integer(1);
-    let span = pass.end - pass.start;
+    let Some(span) = checked_sub(&end, &start) else {
+        return one;
+    };
     if span <= zero {
         return one;
     }
-    checked_sub(&at, &pass.start)
+    checked_sub(&at, &start)
         .and_then(|elapsed| checked_div(&elapsed, &span))
         .map(|fraction| fraction.clamp(zero, one))
         .unwrap_or(one)
+}
+
+fn pass_fraction(pass: CropPass, at: Seconds) -> Seconds {
+    linear_fraction(pass.start, pass.end, at)
 }
 
 /// The authored plan over an ordered key slice, capped at `visible_end`.

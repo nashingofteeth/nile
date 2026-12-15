@@ -314,8 +314,9 @@ pub fn half_frame(fps: Seconds) -> Option<Seconds> {
 // These are the exact checked ops the model needs so that a hand-edited
 // project or an extreme rate is *refused*, never wrapped or panicked on.
 
-/// `a + b`, or `None` on overflow.
-pub(crate) fn checked_add(a: &Seconds, b: &Seconds) -> Option<Seconds> {
+/// `a + b`, or `None` on overflow. Public so readers (a keyed-crop compiler
+/// building an authored offset) can turn raw `Ratio` addition into a refusal.
+pub fn checked_add(a: &Seconds, b: &Seconds) -> Option<Seconds> {
     ratio_op(a, b, i128::checked_add)
 }
 

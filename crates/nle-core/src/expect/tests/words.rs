@@ -495,6 +495,46 @@ fn a_transcript_asset_must_exist_sound_and_be_shown() {
 }
 
 #[test]
+fn hostile_transition_side_does_not_panic() {
+    // A hand-edited side with large coprime rationals makes `span / dur`
+    // overflow the exact rational; the words check skips it instead of
+    // panicking in `Ratio`.
+    let big = 10_000_000_000_000_000i64;
+    let hostile = Segment::Transition(Transition {
+        id: 1,
+        dur: Seconds::new(1, big - 1),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset: 1,
+            src_in: Seconds::new(1, big),
+            src_out: Seconds::new(big - 1, big),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Black,
+    });
+    let project = project_with(vec![track(vec![hostile]), track(vec![clip(1, 3, 5)])]);
+    let report = report(&[(150, shot(1, 3))]);
+    let (_dir, store) = temp_store();
+    let hash = store
+        .import(&transcript(1, vec![word("blend", 1, 2)]))
+        .unwrap();
+    let expect = range(with_transcript(&hash, 1.0), 0, 5);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &expect,
+        &AnalysisStores::with_transcripts(store.clone()),
+    );
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(
+        outcome
+            .detail
+            .unwrap_or_default()
+            .contains("not on the checked sequence")
+    );
+}
+
+#[test]
 fn a_transition_side_shows_words_and_a_muted_track_does_not() {
     let report = report(&[(150, shot(1, 3))]);
     let (_dir, store) = temp_store();

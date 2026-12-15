@@ -1,12 +1,12 @@
 //! Trims at or beside a transition: the blend moves, never a gap.
 
 use crate::project::Project;
-use crate::time::Seconds;
-use crate::timeline::{Clip, Segment, Transition, TransitionSource};
+use crate::time::{Seconds, checked_add, checked_mul, checked_sub};
+use crate::timeline::{Clip, MAX_TIMELINE_SECONDS, Segment, Transition, TransitionSource};
 
 use super::super::clip::delete_segment_on;
 use super::super::transitions::{ensure_blend_fits, move_blend_edge, transition_only_span};
-use super::super::util::{at_least_a_frame, secs_f64, snap, source_span, stamp, track_at};
+use super::super::util::{at_least_a_frame, checked_source_span, secs_f64, snap, stamp, track_at};
 use super::super::{Batch, EditError, EditOp};
 use super::edge::{nothing_at, trim_in_at_on, trim_out_at_on};
 use super::gap::{ripple_gap_in_on, ripple_gap_out_on};
@@ -95,7 +95,7 @@ pub(super) fn trim_blend_on(
         return Ok(None);
     };
     let start = tr.start_of(si);
-    let end = start + trans.dur;
+    let end = checked_add(&start, &trans.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     // At the blend's own far edge there is nothing to trim: the neighbour's
     // effective edge is the blend's *other* end, so `o` at the end and `i` at
     // the start are no-ops (they used to collapse the neighbour into a gap).
@@ -124,8 +124,8 @@ pub(super) fn trim_blend_on(
         Some(Segment::Clip(c)) => Some(c.clone()),
         _ => None,
     };
-    let left_dist = t - start;
-    let right_dist = end - t;
+    let left_dist = checked_sub(&t, &start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let right_dist = checked_sub(&end, &t).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let dur = if out { left_dist } else { right_dist };
     at_least_a_frame(project, &dur)?;
 
@@ -200,10 +200,14 @@ fn trim_blend_out_sides(
             ..
         } => {
             let prev = prev.ok_or(EditError::NoClipSide)?;
+            let span = checked_source_span(prev, left_dist)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let src_out =
+                checked_add(src_in, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             TransitionSource::Clip {
                 asset: *asset,
                 src_in: *src_in,
-                src_out: *src_in + source_span(prev, left_dist),
+                src_out,
                 effects: effects.clone(),
             }
         }
@@ -217,7 +221,10 @@ fn trim_blend_out_sides(
             ..
         } => {
             let next = next.ok_or(EditError::NoClipSide)?;
-            let next_in = next.asset_in - source_span(next, right_dist);
+            let span = checked_source_span(next, right_dist)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let next_in = checked_sub(&next.asset_in, &span)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             clip_ops.push(EditOp::Replace {
                 track: ti,
                 index: si + 1,
@@ -260,7 +267,10 @@ fn trim_blend_in_sides(
             ..
         } => {
             let prev = prev.ok_or(EditError::NoClipSide)?;
-            let prev_out = prev.asset_out + source_span(prev, left_dist);
+            let span = checked_source_span(prev, left_dist)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let prev_out = checked_add(&prev.asset_out, &span)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             clip_ops.push(EditOp::Replace {
                 track: ti,
                 index: si - 1,
@@ -287,15 +297,55 @@ fn trim_blend_in_sides(
             ..
         } => {
             let next = next.ok_or(EditError::NoClipSide)?;
+            let span = checked_source_span(next, right_dist)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let src_in =
+                checked_sub(src_out, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             TransitionSource::Clip {
                 asset: *asset,
-                src_in: *src_out - source_span(next, right_dist),
+                src_in,
                 src_out: *src_out,
                 effects: effects.clone(),
             }
         }
     };
     Ok((a, b, clip_ops))
+}
+
+/// The blend's side on a ripple-trimmed neighbour: it follows the clip's new
+/// edge while keeping its own rate (`span / dur`). `None` when the side is
+/// black; an overflowing rate or span is refused.
+fn tracked_ripple_side(
+    blend: &Transition,
+    side: &TransitionSource,
+    out: bool,
+    after: &Clip,
+) -> Result<Option<TransitionSource>, EditError> {
+    let TransitionSource::Clip { asset, effects, .. } = side else {
+        return Ok(None);
+    };
+    let rate = side
+        .checked_rate(blend.dur)
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let span = checked_mul(&blend.dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let tracked = if out {
+        TransitionSource::Clip {
+            asset: *asset,
+            src_in: after.asset_out,
+            src_out: checked_add(&after.asset_out, &span)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
+            effects: effects.clone(),
+        }
+    } else {
+        TransitionSource::Clip {
+            asset: *asset,
+            src_in: checked_sub(&after.asset_in, &span)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
+            src_out: after.asset_in,
+            effects: effects.clone(),
+        }
+    };
+    Ok(Some(tracked))
 }
 
 /// A trim on a clip that borders a blend on the trimmed side (`out` = the
@@ -338,21 +388,29 @@ pub(super) fn trim_beside_blend_on(
     };
     let seg_start = tr.start_of(si);
     let delta = if out {
-        seg_start + c.duration() - t
+        let end = checked_add(&seg_start, &c.duration())
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        checked_sub(&end, &t).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
     } else {
-        t - seg_start
+        checked_sub(&t, &seg_start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
     };
     if delta <= Seconds::from_integer(0) {
         return Ok(None);
     }
     let mut after = if out {
+        let spanned = checked_source_span(c, t - seg_start)
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         Clip {
-            asset_out: c.asset_in + source_span(c, t - seg_start),
+            asset_out: checked_add(&c.asset_in, &spanned)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
             ..c.clone()
         }
     } else {
+        let spanned =
+            checked_source_span(c, delta).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         Clip {
-            asset_in: c.asset_in + source_span(c, delta),
+            asset_in: checked_add(&c.asset_in, &spanned)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
             ..c.clone()
         }
     };
@@ -366,30 +424,8 @@ pub(super) fn trim_beside_blend_on(
         // The side on the trimmed neighbour follows its new edge; the blend's
         // `dur` and its other side stay put, so the rate is unchanged.
         let side = if out { &blend.a } else { &blend.b };
-        let TransitionSource::Clip {
-            asset,
-            src_in,
-            src_out,
-            effects,
-        } = side
-        else {
+        let Some(tracked) = tracked_ripple_side(blend, side, out, &after)? else {
             return Ok(None);
-        };
-        let rate = (*src_out - *src_in) / blend.dur;
-        let tracked = if out {
-            TransitionSource::Clip {
-                asset: *asset,
-                src_in: after.asset_out,
-                src_out: after.asset_out + blend.dur * rate,
-                effects: effects.clone(),
-            }
-        } else {
-            TransitionSource::Clip {
-                asset: *asset,
-                src_in: after.asset_in - blend.dur * rate,
-                src_out: after.asset_in,
-                effects: effects.clone(),
-            }
         };
         if out {
             Transition {
@@ -403,9 +439,11 @@ pub(super) fn trim_beside_blend_on(
             }
         }
     } else if out {
-        move_blend_edge(blend, bstart, t, bstart + blend.dur, true)
+        let bend =
+            checked_add(&bstart, &blend.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        move_blend_edge(blend, bstart, t, bend, true)?
     } else {
-        move_blend_edge(blend, bstart, bstart, t, false)
+        move_blend_edge(blend, bstart, bstart, t, false)?
     };
     ensure_blend_fits(project, &next)?;
     let clip_op = EditOp::Replace {

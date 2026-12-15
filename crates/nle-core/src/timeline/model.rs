@@ -100,12 +100,23 @@ pub fn checked_source_time(
     checked_add(&asset_in, &checked_mul(&timeline_offset, &speed)?)
 }
 
+/// [`offset_of_source`] with checked arithmetic: `None` when the source
+/// span or the division by `speed` is not representable.
+pub fn checked_offset_of_source(
+    asset_in: Seconds,
+    speed: Seconds,
+    source: Seconds,
+) -> Option<Seconds> {
+    let span = checked_sub(&source, &asset_in)?;
+    checked_div(&span, &speed)
+}
+
 /// The inverse of [`source_time`]: a source time's offset from the span start.
 pub fn offset_of_source(asset_in: Seconds, speed: Seconds, source: Seconds) -> Seconds {
     // Same validated-project contract as `Clip::duration`: say what failed
     // rather than panic inside `Ratio`.
-    let span = checked_sub(&source, &asset_in).expect("source offsets stay representable");
-    checked_div(&span, &speed).expect("offset_of_source needs a validated non-zero speed")
+    checked_offset_of_source(asset_in, speed, source)
+        .expect("offset_of_source needs a validated representable source and non-zero speed")
 }
 
 /// Absolute timeline position of `clip`'s `source` time, across tracks.
@@ -163,6 +174,26 @@ impl TransitionSource {
             TransitionSource::Clip { asset, .. } => Some(*asset),
             TransitionSource::Black => None,
         }
+    }
+
+    /// The clip side's source span, or `None` for black or an overflowing
+    /// subtraction. Black needs no span; a clip side whose endpoints cannot
+    /// be subtracted is a hostile hand-edited value that callers refuse or
+    /// skip instead of panicking in `Ratio`'s operators.
+    pub fn checked_span(&self) -> Option<Seconds> {
+        match self {
+            TransitionSource::Clip {
+                src_in, src_out, ..
+            } => checked_sub(src_out, src_in),
+            TransitionSource::Black => None,
+        }
+    }
+
+    /// The clip side's playback rate (`span / dur`), checked for overflow.
+    /// Black has no rate; callers distinguish it with `is_black`-style
+    /// matching when an absent rate must not hide a hostile clip side.
+    pub fn checked_rate(&self, dur: Seconds) -> Option<Seconds> {
+        checked_div(&self.checked_span()?, &dur)
     }
 }
 
