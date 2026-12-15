@@ -765,25 +765,90 @@ fn analysis_get_reports_a_corrupt_record_as_internal() {
     assert_eq!(reply["error"]["code"], -32603, "{reply}");
 }
 
-/// A stored product can be up to 256 MiB, but `analysis.get` carries one wire
+/// A stored record can be up to 256 MiB, but `analysis.get` carries one wire
 /// line. The file-size gate must refuse it before reading or deserializing:
 /// a sparse file makes the allocation bug fast to reproduce.
 #[test]
 fn an_over_large_analysis_record_is_rejected_without_full_allocation() {
     let sandbox = Sandbox::new();
     sandbox.base();
-    let dir = nle_core::state::state_dir(&sandbox.file(common::P)).join("analysis/products");
-    std::fs::create_dir_all(&dir).unwrap();
-    let hash = "a1-0000000000000001";
-    let file = std::fs::File::create(dir.join(hash)).unwrap();
-    file.set_len(49 * 1024 * 1024).unwrap();
-    drop(file);
+    let root = nle_core::state::state_dir(&sandbox.file(common::P)).join("analysis");
     let mut serve = sandbox.serve();
-    let reply = call(&mut serve, 1, "analysis.get", Some(json!({"hash": hash})));
-    assert_eq!(reply["error"]["code"], -32603, "{reply}");
-    let message = reply["error"]["message"].as_str().unwrap_or_default();
+    for (id, (dir, prefix)) in [("products", "a1"), ("transcripts", "t1")]
+        .into_iter()
+        .enumerate()
+    {
+        let dir = root.join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let hash = format!("{prefix}-0000000000000001");
+        let file = std::fs::File::create(dir.join(&hash)).unwrap();
+        file.set_len(49 * 1024 * 1024).unwrap();
+        drop(file);
+        let reply = call(
+            &mut serve,
+            id as u64 + 1,
+            "analysis.get",
+            Some(json!({"hash": hash})),
+        );
+        assert_eq!(reply["error"]["code"], -32603, "{reply}");
+        let message = reply["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("too large for one wire line"),
+            "the size gate, not a parse error, refuses {hash}: {reply}"
+        );
+    }
+}
+
+/// A valid transcript padded with trailing JSON whitespace past the wire cap
+/// would be listed without the metadata gate; `analysis.list` must skip it
+/// before parsing, and `analysis.get` must refuse it cheaply.
+#[test]
+fn analysis_list_skips_an_oversized_record_without_loading_it() {
+    use std::io::Write as _;
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    sandbox.write(
+        "take.json",
+        r#"{"words":[{"text":"hello","start":"0/1","end":"1/1"}]}"#,
+    );
+    let hash = sandbox
+        .ok(&["analysis", "import", "--asset", "1", "take.json"])
+        .trim()
+        .to_string();
+    let path = nle_core::state::state_dir(&sandbox.file(common::P))
+        .join("analysis/transcripts")
+        .join(&hash);
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    let spaces = vec![b' '; 64 * 1024];
+    let mut remaining = 49 * 1024 * 1024usize;
+    while remaining > 0 {
+        let n = remaining.min(spaces.len());
+        file.write_all(&spaces[..n]).unwrap();
+        remaining -= n;
+    }
+    drop(file);
+
+    let mut serve = sandbox.serve();
+    let list = call(
+        &mut serve,
+        1,
+        "analysis.list",
+        Some(json!({"kind": "transcript"})),
+    );
     assert!(
-        message.contains("too large for one wire line"),
-        "the size gate, not a parse error, refuses it: {reply}"
+        list["result"]["items"].as_array().unwrap().is_empty(),
+        "the oversized record is skipped without parsing: {list}"
+    );
+    let got = call(&mut serve, 2, "analysis.get", Some(json!({"hash": hash})));
+    assert_eq!(got["error"]["code"], -32603, "{got}");
+    assert!(
+        got["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("too large for one wire line")),
+        "{got}"
     );
 }

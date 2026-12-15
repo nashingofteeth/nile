@@ -143,6 +143,25 @@ fn a_future_version_is_named_before_the_hash() {
 }
 
 #[test]
+fn bounded_reads_refuse_and_listing_skips_oversized_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = TranscriptStore::at(&dir.path().join("nile.json"));
+    let hash = store.import(&sample()).unwrap();
+    let len = std::fs::metadata(store.dir().unwrap().join(&hash))
+        .unwrap()
+        .len();
+    assert!(matches!(
+        store.get_with_limit(&hash, len - 1),
+        Err(AnalysisError::TooLarge { .. })
+    ));
+    assert!(
+        store.list_with_limit(len - 1).unwrap().is_empty(),
+        "an oversized entry is skipped before parsing"
+    );
+    assert_eq!(store.list_with_limit(len).unwrap().len(), 1);
+}
+
+#[test]
 fn a_bad_address_is_refused_before_it_touches_a_path() {
     let dir = tempfile::tempdir().unwrap();
     let store = TranscriptStore::at(&dir.path().join("nile.json"));

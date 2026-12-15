@@ -200,10 +200,13 @@ impl Session {
                 let playhead = target.and_then(|_| (explicit || now != before).then_some(now));
                 self.save_if(batch.outcome.changed, playhead.is_some())?;
                 let mut warnings = Vec::new();
-                if let Err(error) = intent.mark_applied().and_then(|()| store.save(&intent)) {
+                let mut stored = intent.clone();
+                if let Err(error) = stored.mark_applied().and_then(|()| store.save(&stored)) {
                     warnings.push(format!(
                         "project update saved, but intent store was not updated: {error}"
                     ));
+                } else {
+                    intent = stored;
                 }
                 Ok(AppliedIntent {
                     intent,
@@ -218,11 +221,12 @@ impl Session {
                 remote
                     .refresh_after(&applied.outcome)
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
+                let warnings = applied.outcome.warnings.clone();
                 let outcome = remote_action_outcome(&applied.outcome, remote.project.fps.as_ref())?;
                 Ok(AppliedIntent {
                     intent: applied.intent,
                     outcome,
-                    warnings: Vec::new(),
+                    warnings,
                 })
             }
         }

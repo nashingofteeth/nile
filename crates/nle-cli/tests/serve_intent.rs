@@ -409,6 +409,78 @@ fn a_failed_cli_intent_store_save_surfaces_the_saved_project_update() {
     );
 }
 
+#[cfg(unix)]
+struct KillOnDrop(std::process::Child);
+#[cfg(unix)]
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The CLI connected to a live socket session must print the server's
+/// post-save warning too, not only the direct-session path.
+#[cfg(unix)]
+#[test]
+fn a_failed_remote_session_intent_store_save_surfaces_the_warning() {
+    use nle_core::{Action, Actor, Intent, IntentSequence, IntentState, Project};
+    use std::os::unix::fs::PermissionsExt;
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let project = Project::load(&sandbox.file(P)).expect("project");
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        Actor::Agent("clip/0.1".into()),
+        1,
+        "Remote apply failure".into(),
+        project.revision,
+        true,
+    );
+    intent.sequence_plan = Some(IntentSequence::Derive {
+        from: 1,
+        name: "Remote copy".into(),
+        video: None,
+        canvas: None,
+        fit: None,
+        fps: None,
+        preset: None,
+        audio_source: None,
+        force: false,
+    });
+    intent.actions = vec![Action::Split { track: 0, at: 1.0 }];
+    let store = nle_core::IntentStore::at(&sandbox.file(P));
+    let intent = store.create(intent).expect("store intent");
+    let approved = sandbox.ok(&["intent", "approve", &intent.id.to_string()]);
+    assert!(approved.contains("approved"), "{approved}");
+
+    let _server = KillOnDrop(common::spawn_socket_server(&sandbox, &[]));
+    let store_dir = sandbox.state_dir().join("intents");
+    let original = std::fs::metadata(&store_dir)
+        .expect("intent store dir")
+        .permissions();
+    std::fs::set_permissions(&store_dir, std::fs::Permissions::from_mode(0o555))
+        .expect("make the intent store read-only");
+    let out = sandbox.run(&["intent", "apply", &intent.id.to_string()]);
+    std::fs::set_permissions(&store_dir, original).expect("restore the intent store dir");
+
+    let text = common::merged(&out);
+    assert!(out.status.success(), "saved update is surfaced: {text}");
+    assert!(
+        text.contains("project update saved, but intent store was not updated"),
+        "the remote session forwards the server warning: {text}"
+    );
+    let after = Project::load(&sandbox.file(P)).expect("project after apply");
+    assert_eq!(after.sequences.len(), 2, "the plan was saved");
+    assert_eq!(
+        store.get(intent.id).expect("stored intent").state,
+        IntentState::Approved,
+        "the store still shows the pre-apply state for inspection"
+    );
+}
+
 #[test]
 fn a_configured_policy_skip_unlocks_apply() {
     let sandbox = Sandbox::new();
@@ -545,6 +617,10 @@ fn a_failed_intent_store_save_surfaces_the_saved_project_update() {
             .iter()
             .any(|warning| warning.as_str().is_some_and(|w| w.contains("intent store"))),
         "{applied}"
+    );
+    assert_eq!(
+        applied["result"]["intent"]["state"], "approved",
+        "the reply carries the stored pre-apply state when the store was not updated: {applied}"
     );
     assert_eq!(serve.read()["method"], "project.changed");
     assert_eq!(serve.read()["method"], "sequence.changed");

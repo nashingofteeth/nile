@@ -249,11 +249,16 @@ impl ServeHandler {
         wire.anchor = Some(anchor_at);
         // The project is durable and its events are queued; a failed final
         // store update is reported on the successful reply instead of hiding
-        // the mutation behind an error response with no events.
-        if let Err(error) = intent.mark_applied().and_then(|()| store.save(&intent)) {
+        // the mutation behind an error response with no events. The reply
+        // carries the stored state (pre-apply) on that failure, not a phantom
+        // applied state that the next read contradicts.
+        let mut stored = intent.clone();
+        if let Err(error) = stored.mark_applied().and_then(|()| store.save(&stored)) {
             wire.warnings.push(format!(
                 "project update saved, but intent store was not updated: {error}"
             ));
+        } else {
+            intent = stored;
         }
         Ok(Reply::IntentApply(Box::new(IntentApplied {
             intent,

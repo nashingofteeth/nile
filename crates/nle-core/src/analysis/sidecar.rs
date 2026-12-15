@@ -13,6 +13,13 @@ use super::fnv1a64;
 use super::product::AnalysisProduct;
 use super::transcript::Transcript;
 
+/// The file's byte length when it exceeds `max_bytes`; missing/unreadable
+/// files fall through to the real read so its error keeps its normal shape.
+fn file_too_large(path: &Path, max_bytes: u64) -> Option<u64> {
+    let bytes = std::fs::metadata(path).ok()?.len();
+    (bytes > max_bytes).then_some(bytes)
+}
+
 /// A transcript-store failure. Every variant is a message for the check's
 /// unverifiable detail: a missing or corrupt store must never become a panic
 /// in the middle of a render review.
@@ -34,6 +41,17 @@ pub enum AnalysisError {
     /// says what was found.
     #[error("transcript {0} is corrupt: {1}")]
     Corrupt(String, String),
+    /// A stored transcript exceeds a caller's byte limit (wired reads use
+    /// this to refuse before allocating the whole file).
+    #[error("transcript {hash} is {bytes} bytes (limit {limit})")]
+    TooLarge {
+        /// The transcript hash.
+        hash: String,
+        /// Actual file size.
+        bytes: u64,
+        /// Caller-supplied byte limit.
+        limit: u64,
+    },
     /// The store has no directory (the report-only case), so writes are
     /// refused.
     #[error("no transcript store")]
@@ -110,6 +128,14 @@ impl TranscriptStore {
     /// skipped rather than failing the listing. Listing is a view, not a
     /// repair: it never rewrites a file or bumps the project revision.
     pub fn list(&self) -> Result<Vec<super::TranscriptSummary>, AnalysisError> {
+        self.list_with_limit(u64::MAX)
+    }
+
+    /// [`Self::list`] skipping files over `max_bytes` before loading them.
+    pub fn list_with_limit(
+        &self,
+        max_bytes: u64,
+    ) -> Result<Vec<super::TranscriptSummary>, AnalysisError> {
         let Some(root) = self.root.as_deref() else {
             return Ok(Vec::new());
         };
@@ -126,7 +152,7 @@ impl TranscriptStore {
             if !is_transcript_hash(hash) {
                 continue;
             }
-            if let Ok(transcript) = self.load(hash) {
+            if let Ok(transcript) = self.load_with_limit(hash, max_bytes) {
                 summaries.push(super::TranscriptSummary::of(hash, &transcript));
             }
         }
@@ -140,6 +166,12 @@ impl TranscriptStore {
         self.load(hash)
     }
 
+    /// [`Self::get`] refusing a file larger than `max_bytes` from metadata
+    /// before reading it.
+    pub fn get_with_limit(&self, hash: &str, max_bytes: u64) -> Result<Transcript, AnalysisError> {
+        self.load_with_limit(hash, max_bytes)
+    }
+
     /// Read the transcript at `hash`, verifying the address still describes
     /// the content it names.
     ///
@@ -147,6 +179,11 @@ impl TranscriptStore {
     /// `t1-` + 16 lowercase hex digits is accepted, so `../nile.json` is an
     /// invalid address, not a file read.
     pub fn load(&self, hash: &str) -> Result<Transcript, AnalysisError> {
+        self.load_with_limit(hash, u64::MAX)
+    }
+
+    /// [`Self::load`] with a metadata size gate before the file read.
+    pub fn load_with_limit(&self, hash: &str, max_bytes: u64) -> Result<Transcript, AnalysisError> {
         if !is_transcript_hash(hash) {
             return Err(AnalysisError::Invalid(format!(
                 "not a transcript hash: {hash:?}"
@@ -156,6 +193,13 @@ impl TranscriptStore {
             return Err(AnalysisError::NotFound(hash.to_string()));
         };
         let path = root.join(hash);
+        if let Some(bytes) = file_too_large(&path, max_bytes) {
+            return Err(AnalysisError::TooLarge {
+                hash: hash.to_string(),
+                bytes,
+                limit: max_bytes,
+            });
+        }
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -222,6 +266,16 @@ pub enum ProductError {
     /// what was found.
     #[error("product {0} is corrupt: {1}")]
     Corrupt(String, String),
+    /// A stored product exceeds a caller's byte limit.
+    #[error("product {hash} is {bytes} bytes (limit {limit})")]
+    TooLarge {
+        /// The product address.
+        hash: String,
+        /// Actual file size.
+        bytes: u64,
+        /// Caller-supplied byte limit.
+        limit: u64,
+    },
     /// The store has no directory (the report-only case), so writes are
     /// refused.
     #[error("no product store")]
@@ -355,6 +409,14 @@ impl ProductStore {
     /// and a non-`a1-` name or a file that does not validate is skipped. A
     /// listing never rewrites a product or touches the project revision.
     pub fn list(&self) -> Result<Vec<super::ProductSummary>, ProductError> {
+        self.list_with_limit(u64::MAX)
+    }
+
+    /// [`Self::list`] skipping files over `max_bytes` before loading them.
+    pub fn list_with_limit(
+        &self,
+        max_bytes: u64,
+    ) -> Result<Vec<super::ProductSummary>, ProductError> {
         let Some(root) = self.root.as_deref() else {
             return Ok(Vec::new());
         };
@@ -371,7 +433,7 @@ impl ProductStore {
             if !is_product_hash(hash) {
                 continue;
             }
-            if let Ok(product) = self.load(hash) {
+            if let Ok(product) = self.load_with_limit(hash, max_bytes) {
                 summaries.push(super::ProductSummary::of(hash, &product));
             }
         }
@@ -385,9 +447,28 @@ impl ProductStore {
         self.load(address)
     }
 
+    /// [`Self::get`] refusing a file larger than `max_bytes` from metadata
+    /// before reading it.
+    pub fn get_with_limit(
+        &self,
+        address: &str,
+        max_bytes: u64,
+    ) -> Result<AnalysisProduct, ProductError> {
+        self.load_with_limit(address, max_bytes)
+    }
+
     /// Read the product at `address`, verifying that the address still
     /// describes its content.
     pub fn load(&self, address: &str) -> Result<AnalysisProduct, ProductError> {
+        self.load_with_limit(address, u64::MAX)
+    }
+
+    /// [`Self::load`] with a metadata size gate before the file read.
+    pub fn load_with_limit(
+        &self,
+        address: &str,
+        max_bytes: u64,
+    ) -> Result<AnalysisProduct, ProductError> {
         if !is_product_hash(address) {
             return Err(ProductError::Invalid(format!(
                 "not a product hash: {address:?}"
@@ -396,7 +477,15 @@ impl ProductStore {
         let Some(root) = self.root.as_deref() else {
             return Err(ProductError::NotFound(address.to_string()));
         };
-        let bytes = match std::fs::read(root.join(address)) {
+        let path = root.join(address);
+        if let Some(bytes) = file_too_large(&path, max_bytes) {
+            return Err(ProductError::TooLarge {
+                hash: address.to_string(),
+                bytes,
+                limit: max_bytes,
+            });
+        }
+        let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Err(ProductError::NotFound(address.to_string()));

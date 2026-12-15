@@ -343,10 +343,11 @@ impl ServeHandler {
     pub(super) fn analysis_list(&self, kind: Option<AnalysisKind>) -> Result<Reply, RpcError> {
         let project_path = self.session.path();
         let mut items = Vec::new();
+        let wire_limit = MAX_ANALYSIS_RECORD_BYTES as u64;
         if kind != Some(AnalysisKind::Product) {
             items.extend(
                 TranscriptStore::at(project_path)
-                    .list()
+                    .list_with_limit(wire_limit)
                     .map_err(transcript_read_error)?
                     .into_iter()
                     .map(AnalysisSummary::from),
@@ -355,7 +356,7 @@ impl ServeHandler {
         if kind != Some(AnalysisKind::Transcript) {
             items.extend(
                 ProductStore::at(project_path)
-                    .list()
+                    .list_with_limit(wire_limit)
                     .map_err(product_read_error)?
                     .into_iter()
                     .map(AnalysisSummary::from),
@@ -370,18 +371,18 @@ impl ServeHandler {
     /// file is internal.
     pub(super) fn analysis_get(&self, hash: &str) -> Result<Reply, RpcError> {
         let project_path = self.session.path();
+        let wire_limit = MAX_ANALYSIS_RECORD_BYTES as u64;
         let record = if is_transcript_hash(hash) {
             let transcript = TranscriptStore::at(project_path)
-                .get(hash)
+                .get_with_limit(hash, wire_limit)
                 .map_err(transcript_read_error)?;
             AnalysisRecord::Transcript {
                 hash: hash.to_string(),
                 transcript,
             }
         } else if is_product_hash(hash) {
-            refuse_oversized_product(project_path, hash)?;
             let product = ProductStore::at(project_path)
-                .get(hash)
+                .get_with_limit(hash, wire_limit)
                 .map_err(product_read_error)?;
             AnalysisRecord::Product {
                 hash: hash.to_string(),
@@ -402,23 +403,6 @@ impl ServeHandler {
         }
         Ok(Reply::AnalysisRecord(record))
     }
-}
-
-/// The file is canonical JSON plus a newline, and the wire record adds a
-/// wrapper around it, so a file over the wire cap can never fit. Checking
-/// its size first keeps a single read from allocating hundreds of MiB before
-/// the documented refusal.
-fn refuse_oversized_product(project_path: &Path, hash: &str) -> Result<(), RpcError> {
-    let Some(dir) = ProductStore::at(project_path).dir().map(Path::to_path_buf) else {
-        return Ok(());
-    };
-    let Ok(meta) = std::fs::metadata(dir.join(hash)) else {
-        return Ok(());
-    };
-    if meta.len() > MAX_ANALYSIS_RECORD_BYTES as u64 {
-        return Err(too_large_for_wire(hash));
-    }
-    Ok(())
 }
 
 fn too_large_for_wire(hash: &str) -> RpcError {
@@ -451,16 +435,18 @@ fn transcript_read_error(error: AnalysisError) -> RpcError {
     match error {
         // The address was valid but names nothing: the request is wrong.
         AnalysisError::NotFound(_) => RpcError::invalid_params(error.to_string()),
+        AnalysisError::TooLarge { hash, .. } => too_large_for_wire(&hash),
         // A stored record that no longer validates is the server's state,
         // not the caller's params.
-        _ => RpcError::internal(error.to_string()),
+        other => RpcError::internal(other.to_string()),
     }
 }
 
 fn product_read_error(error: ProductError) -> RpcError {
     match error {
         ProductError::NotFound(_) => RpcError::invalid_params(error.to_string()),
-        _ => RpcError::internal(error.to_string()),
+        ProductError::TooLarge { hash, .. } => too_large_for_wire(&hash),
+        other => RpcError::internal(other.to_string()),
     }
 }
 

@@ -125,6 +125,25 @@ fn a_product_schema_or_sampler_bump_is_incompatible_not_stale() {
 }
 
 #[test]
+fn bounded_product_reads_refuse_and_listing_skips_oversized_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProductStore::at(&dir.path().join("nile.json"));
+    let hash = store.import(&product_in(dir.path())).unwrap();
+    let len = std::fs::metadata(store.dir().unwrap().join(&hash))
+        .unwrap()
+        .len();
+    assert!(matches!(
+        store.get_with_limit(&hash, len - 1),
+        Err(ProductError::TooLarge { .. })
+    ));
+    assert!(
+        store.list_with_limit(len - 1).unwrap().is_empty(),
+        "an oversized product is skipped before parsing"
+    );
+    assert_eq!(store.list_with_limit(len).unwrap().len(), 1);
+}
+
+#[test]
 fn a_bad_product_address_is_refused_before_it_touches_a_path() {
     let dir = tempfile::tempdir().unwrap();
     let store = ProductStore::at(&dir.path().join("nile.json"));
