@@ -3,6 +3,9 @@
 Read before touching `annotation.rs`, the `Change::Annotations` path, or
 `nile annotation`.
 
+- **Annotations are notes, not rendered titles.** A visible title is
+  `Segment::Text` on a video track (`docs/pitfalls/text.md`); annotations
+  carry notes, markers and expectations only and never enter the render graph.
 - **A source anchor is a media time, not a timeline position.** Trims,
   splits, ripples and paste cannot move it. Do not "helpfully" rewrite a
   source time when a clip moves.

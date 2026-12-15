@@ -269,17 +269,8 @@ fn draw_filmstrip_rows(
                     }
                 }
             }
-            // A text segment draws its first line as a label band; the
-            // monitor shows the rendered title.
             TimelineSegment::Text(t) => {
-                let label: Vec<char> = t.text.lines().next().unwrap_or("").chars().collect();
-                for x in x0..x1 {
-                    let ch = label.get((x - x0) as usize).copied().unwrap_or(' ');
-                    for (r, line) in lines.iter_mut().enumerate() {
-                        let at = if r == 0 { ch } else { ' ' };
-                        line[x as usize] = (at, text_style);
-                    }
-                }
+                draw_text_band(&mut lines, x0..x1, &t.text, text_style);
             }
             TimelineSegment::Clip(c) => {
                 let key = FilmstripKey::new(c.asset, &c.asset_in, &c.asset_out);
@@ -352,6 +343,25 @@ fn draw_filmstrip_rows(
         })
         .collect();
     f.render_widget(Paragraph::new(lines), bar);
+}
+
+/// A text segment draws its first line as a label band on the filmstrip row;
+/// the monitor shows the rendered title.
+fn draw_text_band(
+    lines: &mut [Vec<(char, Style)>],
+    columns: std::ops::Range<u16>,
+    text: &str,
+    style: Style,
+) {
+    let label: Vec<char> = text.lines().next().unwrap_or("").chars().collect();
+    let start = columns.start;
+    for x in columns {
+        let ch = label.get((x - start) as usize).copied().unwrap_or(' ');
+        for (r, line) in lines.iter_mut().enumerate() {
+            let at = if r == 0 { ch } else { ' ' };
+            line[x as usize] = (at, style);
+        }
+    }
 }
 
 fn rgb_color((r, g, b): (u8, u8, u8)) -> Color {

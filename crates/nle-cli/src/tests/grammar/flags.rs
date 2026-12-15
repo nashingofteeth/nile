@@ -177,7 +177,11 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
 
     let mut pinned: BTreeSet<(String, String)> = BTreeSet::new();
     let mut cases_by_verb: BTreeMap<String, Vec<&[&str]>> = BTreeMap::new();
-    for argv in PARITY_CASES.iter().chain(EXTRA_CASES) {
+    for argv in PARITY_CASES
+        .iter()
+        .chain(EXTRA_CASES)
+        .chain(super::TEXT_CASES)
+    {
         pin_argv(&root, argv, &mut pinned);
         cases_by_verb
             .entry(verb_path(&root, argv))

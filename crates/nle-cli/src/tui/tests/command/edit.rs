@@ -146,3 +146,45 @@ fn effect_command_adds_an_effect() {
         }]
     );
 }
+
+// `:text add` and `:text set` are the TUI entry for rendered titles (no new
+// key): they drive the same catalog actions as `nile text`, defaulting --at
+// and --clip to the playhead/segment under it.
+#[test]
+fn text_command_adds_and_sets_a_title() {
+    let path = temp_project_path("text-cmd");
+    let mut app = App::new(asset_project(), path);
+    app.loaded = true;
+    app.playhead = 1.0;
+    let msg = cmd(&mut app, "text add Hello --dur 1");
+    assert!(!msg.is_empty(), "a notice names the edit");
+    let track = app.project.timeline.video_track().unwrap();
+    let text = track
+        .segments
+        .iter()
+        .find_map(|s| match s {
+            TimelineSegment::Text(t) => Some(t.clone()),
+            _ => None,
+        })
+        .expect("the text segment was added");
+    assert_eq!(text.text, "Hello");
+    assert_eq!(text.duration, Seconds::from_integer(1));
+    assert_eq!(text.style, nle_core::timeline::TextStyle::default());
+
+    // Set addresses the text under the playhead (or --clip N).
+    app.playhead = 1.5;
+    let msg = cmd(&mut app, "text set New --color #ff0000 --size-pct 20");
+    assert!(!msg.is_empty());
+    let track = app.project.timeline.video_track().unwrap();
+    let edited = track
+        .segments
+        .iter()
+        .find_map(|s| match s {
+            TimelineSegment::Text(t) => Some(t.clone()),
+            _ => None,
+        })
+        .expect("the text is still there");
+    assert_eq!(edited.id, text.id);
+    assert_eq!(edited.text, "New");
+    assert_eq!(edited.style.size_pct, 20);
+}

@@ -181,8 +181,10 @@ mod tests {
 
     #[test]
     fn an_explicit_missing_font_is_a_typed_compile_error() {
-        let mut style = TextStyle::default();
-        style.font = Some("/definitely/not/a/font.ttf".into());
+        let style = TextStyle {
+            font: Some("/definitely/not/a/font.ttf".into()),
+            ..TextStyle::default()
+        };
         assert!(matches!(
             resolve_font(&style),
             Err(CompileError::MissingFont(p)) if p == "/definitely/not/a/font.ttf"
@@ -212,10 +214,12 @@ mod tests {
             .copied()
             .find(|p| Path::new(p).is_file())
             .unwrap_or("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
-        let mut style = TextStyle::default();
-        style.font = Some(font.into());
-        style.color = Rgb { r: 255, g: 0, b: 0 };
-        style.box_color = Some(Rgb { r: 0, g: 0, b: 255 });
+        let style = TextStyle {
+            font: Some(font.into()),
+            color: Rgb { r: 255, g: 0, b: 0 },
+            box_color: Some(Rgb { r: 0, g: 0, b: 255 }),
+            ..TextStyle::default()
+        };
         let chain = text_chain(
             &seg(style.clone()),
             320,
@@ -251,12 +255,14 @@ mod tests {
         assert_eq!(payloads[0].text, seg(style.clone()).text);
         assert_eq!(payloads[0].font, font);
 
-        let mut opaque = style;
-        opaque.background = Some(Rgb {
-            r: 10,
-            g: 20,
-            b: 30,
-        });
+        let opaque = TextStyle {
+            background: Some(Rgb {
+                r: 10,
+                g: 20,
+                b: 30,
+            }),
+            ..style
+        };
         let chain =
             text_chain(&seg(opaque), 320, 240, "30/1", "2", &mut payloads, "v1").expect("chain");
         assert!(chain.contains("color=c=0x0a141e:s=320x240"), "{chain}");

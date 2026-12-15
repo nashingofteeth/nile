@@ -191,6 +191,18 @@ a linear key at the playhead, `e` toggles linear/smoothstep ease, `x` deletes
 (keeping at least one key) and Esc/q returns to the effects panel. Collisions
 and leaving the clip refuse.
 
+**Text titles.** `:text add "Opening title" --at 1 --dur 2` adds a rendered
+text segment on a video track (the only TUI entry; there is no key); `:text
+set "New title" --clip N` edits its content and style. Style flags are
+`--size-pct N` (percent of frame height), `--color #rrggbb`,
+`--background #rrggbb|none` (an opaque full-frame card), `--box-color
+#rrggbb|none`, `--align left|center|right`, `--position top|center|bottom`
+and `--font PATH` (default: a system font). A text trims, ripples, deletes,
+yanks/pastes and undoes like a clip; split, speed, effects and transitions
+refuse it. Transparent text composites over lower tracks and is text over
+black on the base track; the monitor proxies text through the export graph
+(`docs/pitfalls/text.md`).
+
 **Transition form.** Inside a blend, `x`/`X` opens the frames field and `r`
 the rate.
 

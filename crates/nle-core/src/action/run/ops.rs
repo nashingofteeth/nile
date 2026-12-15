@@ -221,6 +221,12 @@ pub(super) fn arm(
 ) -> Result<Armed, EditError> {
     let head = edge == Edge::In;
     if let Target::Clip(id) = target {
+        if let Some(t) = project.timeline.track(track)
+            && let Some(i) = t.clip_or_text_index(id)
+            && matches!(t.segments[i], Segment::Text(_))
+        {
+            return Err(EditError::TextExtend);
+        }
         return Ok(Armed::Clip { id, head });
     }
     let (index, seg) = segment_index_at(project, track, target)?;

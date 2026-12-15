@@ -5,9 +5,35 @@ use crate::project::Project;
 use crate::time::{checked_frames_to_seconds, secs_f64};
 use crate::timeline::{MAX_TIMELINE_SECONDS, TextStyle};
 
-use super::super::{Outcome, Target, TextLen};
+use super::super::{Action, Outcome, Target, TextLen};
 use super::ops::segment_index_at;
 use super::{apply, apply_synced, resolve_track};
+
+/// Dispatch the two text catalog actions (called from the executor's single
+/// arm so `run_action` stays within its measured size).
+pub(super) fn run(
+    project: &mut Project,
+    history: &mut History,
+    action: &Action,
+    from: f64,
+) -> Result<Outcome, EditError> {
+    match action {
+        Action::AddText {
+            track,
+            at,
+            len,
+            text,
+            style,
+        } => add(project, history, *track, *at, *len, text, style, from),
+        Action::SetText {
+            track,
+            target,
+            text,
+            style,
+        } => set(project, history, *track, *target, text, style, from),
+        _ => unreachable!("text::run handles only AddText and SetText"),
+    }
+}
 
 /// Add a text segment of the resolved length at `at`. The length is snapped
 /// to the project's frame grid (frames or seconds), and the insert ripples

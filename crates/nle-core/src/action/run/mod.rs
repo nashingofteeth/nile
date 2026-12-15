@@ -280,19 +280,9 @@ pub fn run_action(
         }
         Action::AnnotationRemove { id } => annotations::remove(project, history, *id, from),
         Action::AnnotationResolve { id } => annotations::resolve(project, history, *id, from),
-        Action::AddText {
-            track,
-            at,
-            len,
-            text,
-            style,
-        } => text::add(project, history, *track, *at, *len, text, style, from),
-        Action::SetText {
-            track,
-            target,
-            text,
-            style,
-        } => text::set(project, history, *track, *target, text, style, from),
+        Action::AddText { .. } | Action::SetText { .. } => {
+            text::run(project, history, action, from)
+        }
         Action::Undo => {
             let o = history.undo(project)?;
             Ok(Outcome {
