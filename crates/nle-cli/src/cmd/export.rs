@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 
 use nle_core::Project;
@@ -177,6 +177,12 @@ pub(crate) fn cmd_export(
     sequence: Option<u32>,
     options: &ExportOptions,
 ) -> Result<()> {
+    if output.to_str().is_none() {
+        bail!(
+            "export output path must be valid UTF-8 for ffmpeg: {}",
+            output.display()
+        );
+    }
     say!(
         "{}",
         run_export(project_path, output, sequence, options, false)?

@@ -18,6 +18,7 @@ mod effects;
 mod extend;
 mod fade_trim;
 mod history;
+mod matrix;
 mod rational;
 mod speed;
 mod tracks;

@@ -163,6 +163,16 @@ fn the_focus_window_renders_first_then_the_nearest() {
     assert_eq!(order, vec![2, 1, 3, 0]);
 }
 
+#[test]
+fn the_focus_boundary_renders_the_starting_unit_first() {
+    let mut p = video_project();
+    p.timeline.tracks[0].segments = vec![effect_clip(1, 1, secs(0), secs(12))];
+    let units = plan(&p, secs(6)).expect("plan");
+    // focus == 6 is the half-open start of [6,12), not the end of [0,6).
+    let order = render_order(&units, secs(6));
+    assert_eq!(order, vec![1, 0]);
+}
+
 // A composite span is cut into windows, but a boundary that would land inside
 // a transition moves to the transition's end: a longer window, never a partial
 // crossfade.

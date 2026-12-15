@@ -499,6 +499,49 @@ mod tests {
         assert_eq!(landed, None, "a no-op leaves the playhead to its caller");
     }
 
+    #[test]
+    fn a_batch_clamps_instead_of_reanchoring() {
+        let project = shortened_project(); // 2 s
+        let last = secs_f64(&project.last_frame());
+        let anchor = Some(Anchor::Gap(GapAnchor {
+            start: 0.0,
+            at: 1.0,
+            transition: None,
+            left: None,
+            right: None,
+            dur: Seconds::from_integer(2),
+        }));
+        let actions = [
+            Action::Delete {
+                track: 0,
+                target: Target::At(1.0),
+                ripple: true,
+            },
+            Action::Delete {
+                track: 0,
+                target: Target::At(1.0),
+                ripple: true,
+            },
+        ];
+        let landed = land_batch(
+            &project,
+            6.0,
+            0,
+            anchor,
+            &actions,
+            &Outcome {
+                desc: "batch".into(),
+                changed: true,
+                playhead: None,
+            },
+        );
+        assert_eq!(
+            landed,
+            Some(last),
+            "a multi-action batch clamps the cursor, never reanchoring the old media"
+        );
+    }
+
     /// `land`'s own clamp: a recorded undo/redo frame past the shortened
     /// timeline's final frame lands on `last_frame`, never `end`. The
     /// end-to-end counterpart is

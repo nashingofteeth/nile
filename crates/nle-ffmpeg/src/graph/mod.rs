@@ -112,6 +112,9 @@ pub enum ExportError {
     /// The ffmpeg process failed, was cancelled, or could not spawn.
     #[error(transparent)]
     Ffmpeg(#[from] FfmpegError),
+    /// The output path cannot be passed losslessly through ffmpeg's argv.
+    #[error("export output path must be valid UTF-8 for ffmpeg: {0:?}")]
+    NonUtf8Output(PathBuf),
 }
 
 /// A compiled, ready-to-run export.

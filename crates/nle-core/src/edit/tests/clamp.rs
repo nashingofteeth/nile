@@ -291,6 +291,75 @@ fn purge_stumps_survives_a_frame_rate_past_the_rational_grid() {
 }
 
 #[test]
+fn clamping_a_transition_keeps_its_side_rate() {
+    let fps = Seconds::from_integer(30);
+    // dur 1/50 is not on the 30 fps grid; the side plays at 2x (span 1/25).
+    let mut t = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        segments: vec![Segment::Transition(Transition {
+            id: 1,
+            dur: Seconds::new(1, 50),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: 1,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::new(1, 25),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Black,
+        })],
+    };
+    clamp_to_media(&mut t, &|_| Some(Seconds::from_integer(10)), fps);
+    let Segment::Transition(tr) = &t.segments[0] else {
+        panic!("expected a transition")
+    };
+    assert_eq!(tr.dur, Seconds::new(1, 30));
+    let TransitionSource::Clip {
+        src_in, src_out, ..
+    } = &tr.a
+    else {
+        panic!("expected a clip side")
+    };
+    assert_eq!(
+        (*src_out - *src_in) / tr.dur,
+        Seconds::from_integer(2),
+        "snapping dur must rescale the side span, not change its rate"
+    );
+}
+
+#[test]
+fn clamping_drops_a_transition_side_wholly_outside_the_media() {
+    let fps = Seconds::from_integer(30);
+    for (src_in, src_out) in [(-2, -1), (4, 5)] {
+        let mut t = Track {
+            kind: TrackKind::Video,
+            muted: false,
+            sync: true,
+            segments: vec![Segment::Transition(Transition {
+                id: 1,
+                dur: Seconds::from_integer(1),
+                kind: TransitionKind::Dissolve,
+                a: TransitionSource::Clip {
+                    asset: 1,
+                    src_in: Seconds::from_integer(src_in),
+                    src_out: Seconds::from_integer(src_out),
+                    effects: Vec::new(),
+                },
+                b: TransitionSource::Black,
+            })],
+        };
+        clamp_to_media(&mut t, &|_| Some(Seconds::from_integer(3)), fps);
+        assert!(
+            t.segments.is_empty(),
+            "src {src_in}..{src_out} wholly outside media must drop: {:?}",
+            t.segments
+        );
+    }
+}
+
+#[test]
 fn clamp_to_media_survives_an_extreme_frame_rate() {
     let fps = Seconds::new(i64::MAX, 86400);
     let mut t = Track {

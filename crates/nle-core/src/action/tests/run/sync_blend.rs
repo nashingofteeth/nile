@@ -369,6 +369,78 @@ fn a_far_edge_insert_after_a_gap_before_the_blend_grows_at_the_gap_end() {
 }
 
 #[test]
+fn a_range_extract_beside_a_blend_syncs_by_the_range_span() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let (b, _) = p
+        .add_asset("/media/blue.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id, asset, ain: i64, aout: i64| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(1, a, 0, 2), clip(2, b, 0, 2)];
+    let blend = edit::add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .expect("dissolve");
+    History::default().apply(&mut p, blend, 0).unwrap();
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![clip(6, a, 0, 4)];
+
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 0,
+            end: 1,
+            ripple: true,
+        },
+        0.0,
+    )
+    .expect("the range extract succeeds");
+    assert!(out.changed, "{}", out.desc);
+    assert!(!out.desc.contains("sync skipped"), "{}", out.desc);
+    // The base restored clip #2 to [0,2), a net -1 s.
+    let base = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(base.len(), 1, "{base:?}");
+    assert!(
+        matches!(&base[0], Segment::Clip(c) if c.id == 2 && c.duration() == Seconds::from_integer(2))
+    );
+    // The overlay must lose the same [0,1) span, keeping its tail at 0..3.
+    let overlay = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&overlay[..], [Segment::Clip(c)]
+            if c.id == 7
+                && c.asset_in == Seconds::from_integer(1)
+                && c.asset_out == Seconds::from_integer(4)
+                && c.duration() == Seconds::from_integer(3)),
+        "the overlay loses [0,1), not the tail: {overlay:?}"
+    );
+    assert_eq!(
+        p.timeline.track(vi).unwrap().start_of(0),
+        Seconds::from_integer(0)
+    );
+}
+
+#[test]
 fn a_synced_insert_at_a_blend_far_edge_moves_the_blend_with_its_clip() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));

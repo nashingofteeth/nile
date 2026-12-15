@@ -191,6 +191,22 @@ fn m_opens_and_closes_marker_mode_without_quitting() {
 }
 
 #[test]
+fn intercepted_marker_key_cancels_a_pending_sequence() {
+    let fake = FakeMpv::new();
+    let mut app = markers_app(0.0);
+    cmd(&mut app, "markers");
+    handle_key(&mut app, &fake, key('d'));
+    assert_eq!(app.pending, Pending::D);
+    handle_key(&mut app, &fake, key('c'));
+    assert_eq!(
+        app.pending,
+        Pending::None,
+        "the marker resolve key cancels the pending d sequence"
+    );
+    assert!(matches!(app.mode, Mode::Markers(_)));
+}
+
+#[test]
 fn arrows_select_a_marker_and_enter_jumps_to_it() {
     let fake = FakeMpv::new();
     let mut app = markers_app(0.0);

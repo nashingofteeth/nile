@@ -68,6 +68,29 @@ fn a_ready_preview_loads_before_the_build_finishes() {
     assert!(app.preview.is_some(), "the build keeps running");
 }
 
+#[test]
+fn a_new_ready_edl_drops_old_ready_ranges() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.preview = Some(PreviewJob::for_test(rx));
+    app.playhead = 1.5;
+    app.preview_ready = vec![(2.0, 3.0)];
+    app.preview_pending_ready = vec![(2.0, 3.0)];
+    app.preview_pending_fresh = true;
+    tx.send(PreviewMsg::Ready {
+        build: "edl://second".into(),
+        range: (1.0, 2.0),
+    })
+    .unwrap();
+    poll_preview(&mut app, &fake);
+    assert_eq!(
+        app.preview_ready,
+        vec![(1.0, 2.0)],
+        "the new EDL's ready ranges replace the old build's, not merge with them"
+    );
+}
+
 // A window behind/ahead of the playhead must not restart playback: only the
 // playhead's own window swaps the EDL. The final build still lands normally.
 #[test]

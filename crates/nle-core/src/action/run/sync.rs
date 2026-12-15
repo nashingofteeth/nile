@@ -198,10 +198,15 @@ fn sync_ops(
         return shift_other_tracks(project, track, start, start, true, delta, &mut next);
     }
     // Shrink: the changed region ends at `at`; when the delete names its span
-    // use that start (and derive the end from the base delta so the two tracks
-    // still shift by the same amount).
+    // use that start and the net delta for the length (a restored boundary
+    // handle can make the span shorter than the nominal address), so every
+    // track shifts by the same amount.
     let (start, end) = match shrink_span {
-        Some((start, end)) => (start, end),
+        Some((start, _end)) => (
+            start,
+            checked_sub(&start, &delta)
+                .ok_or(SyncError::Fatal(EditError::TooLong(MAX_TIMELINE_SECONDS)))?,
+        ),
         None => (at + delta, at),
     };
     let start = if start < zero { zero } else { start };

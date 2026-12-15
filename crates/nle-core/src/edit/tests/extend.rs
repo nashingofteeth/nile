@@ -173,6 +173,59 @@ fn extend_gap_tail_moves_any_gap() {
 }
 
 #[test]
+fn extend_gap_over_or_into_another_gap_merges() {
+    let clip = |asset| {
+        Segment::Clip(Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(1),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    let gap = |n: i64| {
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(n),
+        })
+    };
+    // Tail: [Gap 1][Clip #1][Gap 2], grow the leading gap to 2 (gap boundary)
+    // and 3 (inside/through the trailing gap).
+    for to in [2.0, 3.0] {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let (a, _) = p
+            .add_asset("/media/red.mp4".into(), probe_report("10"))
+            .expect("asset");
+        p.timeline.video_track_mut().unwrap().segments = vec![gap(1), clip(a), gap(2)];
+        let batch = extend_gap_tail(&p, 0, to, false).unwrap();
+        let mut h = History::default();
+        h.apply(&mut p, batch, 0).unwrap();
+        let segs = &p.timeline.video_track().unwrap().segments;
+        assert_eq!(segs.len(), 1, "to {to}: adjacent gaps must merge: {segs:?}");
+        assert!(matches!(&segs[0], Segment::Gap(g) if g.duration == Seconds::from_integer(4)));
+        assert_eq!(p.timeline.end(), Seconds::from_integer(4));
+    }
+    // Head mirror: [Gap 2][Clip #1][Gap 1], grow the trailing gap's head to 1
+    // (gap boundary) and 2 (inside/through the leading gap).
+    for to in [1.99, 2.0] {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let (a, _) = p
+            .add_asset("/media/red.mp4".into(), probe_report("10"))
+            .expect("asset");
+        p.timeline.video_track_mut().unwrap().segments = vec![gap(2), clip(a), gap(1)];
+        let batch = extend_gap_head(&p, 2, to, false).unwrap();
+        let mut h = History::default();
+        h.apply(&mut p, batch, 0).unwrap();
+        let segs = &p.timeline.video_track().unwrap().segments;
+        assert_eq!(segs.len(), 1, "to {to}: adjacent gaps must merge: {segs:?}");
+        assert!(matches!(&segs[0], Segment::Gap(g) if g.duration == Seconds::from_integer(4)));
+        assert_eq!(p.timeline.end(), Seconds::from_integer(4));
+    }
+}
+
+#[test]
 fn notices_use_frame_stamps() {
     let p = fixture(); // 30 fps
     let b = split(&p, 1.0).unwrap();

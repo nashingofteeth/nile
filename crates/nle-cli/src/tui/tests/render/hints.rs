@@ -1,6 +1,7 @@
 use super::*;
 use nle_core::Seconds;
 
+use crate::tui::keys::crop_keys::open_key_form;
 use crate::tui::state::MarkerComposer;
 
 // The keys panel reserves six inner rows (panel_heights gives it 8 with
@@ -131,6 +132,44 @@ fn mode_hint_cases() -> Vec<(&'static str, App)> {
                 items: Vec::new(),
                 sel: 0,
             });
+            a
+        }),
+        ("crop keys", {
+            let mut a = App::new(asset_project(), temp_project_path("t"));
+            set_effects(
+                &mut a,
+                1,
+                vec![Effect::Crop {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 100.0,
+                    h: 100.0,
+                    keys: Vec::new(),
+                    origin: Seconds::from_integer(0),
+                }],
+            );
+            a.mode = Mode::CropKeys(CropKeysState {
+                clip: 1,
+                effect: 0,
+                sel: 0,
+            });
+            a
+        }),
+        ("crop key form", {
+            let mut a = App::new(asset_project(), temp_project_path("t"));
+            set_effects(
+                &mut a,
+                1,
+                vec![Effect::Crop {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 100.0,
+                    h: 100.0,
+                    keys: Vec::new(),
+                    origin: Seconds::from_integer(0),
+                }],
+            );
+            open_key_form(&mut a, 1, 0, None, 0);
             a
         }),
     ];
