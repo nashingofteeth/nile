@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: annotations
-branch:
+branch: feat/text-tool
 parent:
 blocked-by:
 
