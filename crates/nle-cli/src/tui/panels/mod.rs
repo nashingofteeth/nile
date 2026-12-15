@@ -7,6 +7,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 
+use self::crop_keys::render_crop_keys;
 use self::fx::{form_hint, render_fx, render_transition_form};
 use self::history::render_history;
 use self::info::render_info;
@@ -19,10 +20,11 @@ use self::settings::render_settings;
 use self::status::render_status;
 use self::timeline::{filmstrip_rows, render_timeline, track_has_audio};
 use super::{
-    App, Mode, fx_state, is_fx, is_history, is_intents, is_jobs, is_markers, is_pool, is_sequences,
-    is_settings, pool_strip_active,
+    App, Mode, fx_state, is_crop_keys, is_fx, is_history, is_intents, is_jobs, is_markers, is_pool,
+    is_sequences, is_settings, pool_strip_active,
 };
 
+pub(super) mod crop_keys;
 pub(super) mod fx;
 pub(super) mod history;
 pub(super) mod info;
@@ -139,6 +141,8 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         render_sequences(f, info, app);
     } else if is_settings(app) {
         render_settings(f, info, app);
+    } else if is_crop_keys(app) {
+        render_crop_keys(f, info, app);
     } else if is_markers(app) {
         render_markers(f, info, app);
     } else {
@@ -354,14 +358,19 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     if is_fx(app) {
         if let Some(form) = fx_state(app).and_then(|st| st.form.as_ref()) {
             let mut hints = form_hint(form.kind).to_vec();
-            hints.push("letters jump · tab/↑↓ field · space toggles lock · enter applies");
-            hints.push("ctrl-u clears · esc cancels");
+            if form.kind == "crop key" {
+                hints.push("letters jump · tab/↑↓ field · enter applies");
+                hints.push("ctrl-u clears · esc cancels");
+            } else {
+                hints.push("letters jump · tab/↑↓ field · space toggles lock · enter applies");
+                hints.push("ctrl-u clears · esc cancels");
+            }
             return hints;
         }
         return vec![
             "effects — rows apply in order at export; the monitor re-renders",
             "j/k select · 1-9 edit · d drop · D clear all · u undo · Ctrl-r redo",
-            "c/s/e/o add/edit crop/scale/eq/offset · x transition · q close",
+            "c/s/e/o add/edit crop/scale/eq/offset · K crop keys · x transition · q close",
         ];
     }
     if is_jobs(app) {
@@ -394,6 +403,13 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
         return vec![
             "settings — the active sequence (fps/canvas are read-only)",
             "j/k move · enter/space cycle or edit fades · S/q close",
+        ];
+    }
+    if is_crop_keys(app) {
+        return vec![
+            "crop keys — ease shapes the move ending at each key",
+            "j/k select · space jump · enter edit · a add at playhead",
+            "e toggle ease · d delete · esc/q back",
         ];
     }
     vec![

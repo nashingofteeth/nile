@@ -842,7 +842,7 @@ fn moving_a_full_width_crop_shrinks_it_to_the_edge() {
 }
 
 #[test]
-fn a_keyed_crop_refuses_the_static_edit_form() {
+fn a_keyed_crop_opens_the_key_list_instead_of_the_static_form() {
     let fake = FakeMpv::new();
     let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
     let mut app = App::new(asset_project(), temp_project_path("fx-crop-key"));
@@ -870,8 +870,12 @@ fn a_keyed_crop_refuses_the_static_edit_form() {
 
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, enter);
-    assert!(app.message.contains("keyed crop"), "{}", app.message);
-    assert!(fx_state(&app).unwrap().form.is_none(), "no static form");
+    assert!(
+        matches!(app.mode, Mode::CropKeys(state) if state.clip == 1 && state.effect == 0),
+        "{:?}",
+        app.mode
+    );
+    assert!(app.message.contains("crop keys"), "{}", app.message);
     let Effect::Crop { keys, .. } = &clip_of(&app.project, 1).effects[0] else {
         panic!("crop");
     };
