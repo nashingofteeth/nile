@@ -185,10 +185,6 @@ fn add_key(app: &mut App, player: &dyn Mpv, state: CropKeysState) {
     let Some((_, _, start)) = clip_location(&app.project, state.clip) else {
         return;
     };
-    let Some(Effect::Crop { origin, .. }) = clip.effects.get(state.effect) else {
-        return;
-    };
-    let origin = *origin;
     let grid = grid_time(app.project.fps.as_ref(), app.playhead);
     let local = if grid > start {
         grid - start
@@ -216,10 +212,12 @@ fn add_key(app: &mut App, player: &dyn Mpv, state: CropKeysState) {
     if !applied {
         return;
     }
-    let authored = grid - start + origin;
     let sel = clip_by_id(&app.project, state.clip)
         .and_then(|c| match c.effects.get(state.effect) {
-            Some(Effect::Crop { keys, .. }) => keys.binary_search_by(|k| k.at.cmp(&authored)).ok(),
+            Some(Effect::Crop { keys, origin, .. }) => {
+                let authored = local + *origin;
+                keys.binary_search_by(|k| k.at.cmp(&authored)).ok()
+            }
             _ => None,
         })
         .unwrap_or(0);
@@ -313,7 +311,9 @@ fn move_to_playhead(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: 
 }
 
 /// Move key `sel` to authored time `new_at`. Times are clip-relative in the
-/// list/form; the sequence start never enters the bounds test.
+/// list/form; the sequence start never enters the bounds test. A target in a
+/// head extension's pre-authored hold rebases the crop line to the visible
+/// head first, so the key lands at the same local time.
 fn move_key_to(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize, new_at: Seconds) {
     let Some((keys, origin, _)) = keys_of(app, state) else {
         return;
@@ -333,57 +333,68 @@ fn move_key_to(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize
         ));
         return;
     }
-    if new_at < Seconds::from_integer(0) {
-        app.set_message("crop key cannot sit in the head hold before the authored crop line");
-        return;
+    let mut next = match clip.effects.get(state.effect) {
+        Some(effect) => effect.clone(),
+        None => return,
+    };
+    let rebase = new_at < Seconds::from_integer(0);
+    if rebase {
+        next.rebase_crop_to_head();
     }
-    if keys
+    let Effect::Crop {
+        keys: effect_keys, ..
+    } = &mut next
+    else {
+        return;
+    };
+    let target_at = if rebase { local } else { new_at };
+    if effect_keys
         .iter()
         .enumerate()
-        .any(|(i, other)| i != sel && other.at == new_at)
+        .any(|(i, other)| i != sel && other.at == target_at)
     {
         app.set_message(&format!(
             "another crop key is already at {} s",
-            format_seconds(&(new_at - origin))
+            format_seconds(&local)
         ));
         return;
     }
+    if sel < effect_keys.len() {
+        effect_keys.remove(sel);
+    }
     let moved = CropKey {
-        at: new_at,
+        at: target_at,
         ..k.clone()
     };
-    let Ok(effect) = modified_effect(&app.project, state.clip, state.effect, |keys| {
-        keys.remove(sel);
-        match keys.binary_search_by(|probe| probe.at.cmp(&moved.at)) {
-            Ok(i) => keys[i] = moved.clone(),
-            Err(i) => keys.insert(i, moved.clone()),
-        }
-    }) else {
+    match effect_keys.binary_search_by(|probe| probe.at.cmp(&moved.at)) {
+        Ok(i) => effect_keys[i] = moved.clone(),
+        Err(i) => effect_keys.insert(i, moved.clone()),
+    }
+    if let Some(why) = next.validation_error() {
+        app.set_message(&format!("crop key: {why}"));
         return;
-    };
+    }
     if run_action(
         app,
         player,
         &Action::AddEffect {
             track: app.active(),
             clip: state.clip,
-            effect,
+            effect: next,
             index: Some(state.effect),
         },
     ) {
         let new_sel = clip_by_id(&app.project, state.clip)
             .and_then(|c| match c.effects.get(state.effect) {
-                Some(Effect::Crop { keys, .. }) => {
-                    keys.binary_search_by(|probe| probe.at.cmp(&moved.at)).ok()
+                Some(Effect::Crop { keys, origin, .. }) => {
+                    let authored = local + *origin;
+                    keys.binary_search_by(|probe| probe.at.cmp(&authored)).ok()
                 }
                 _ => None,
             })
             .unwrap_or(0);
         set_sel(app, new_sel);
-        app.set_message(&format!(
-            "crop key moved to {} s",
-            format_seconds(&(moved.at - origin))
-        ));
+        app.set_message(&format!("crop key moved to {} s", format_seconds(&local)));
     }
 }
 
@@ -459,12 +470,8 @@ pub(crate) fn open_key_form(
     });
 }
 
-/// Apply the crop-key form: validate, update the key list in one effect
-/// replacement, then return to the list with the edited key selected.
-pub(crate) fn apply_crop_key_form(app: &mut App, player: &dyn Mpv, form: &FxForm) -> bool {
-    let Some(kf) = &form.keyframe else {
-        return false;
-    };
+/// Parse the crop-key form: time, x, y, width, height.
+fn parse_crop_key_fields(form: &FxForm) -> Result<(f64, f64, f64, f64, f64), String> {
     let value = |i: usize| form.fields.get(i).map_or("", FxField::effective);
     let parse = |i: usize, what: &str| -> Result<f64, String> {
         value(i)
@@ -472,16 +479,22 @@ pub(crate) fn apply_crop_key_form(app: &mut App, player: &dyn Mpv, form: &FxForm
             .parse::<f64>()
             .map_err(|_| format!("{what} must be a number"))
     };
-    let parsed = (|| -> Result<(f64, f64, f64, f64, f64), String> {
-        Ok((
-            parse(0, "time")?,
-            parse(1, "crop x")?,
-            parse(2, "crop y")?,
-            parse(3, "crop width")?,
-            parse(4, "crop height")?,
-        ))
-    })();
-    let (time, x, y, w, h) = match parsed {
+    Ok((
+        parse(0, "time")?,
+        parse(1, "crop x")?,
+        parse(2, "crop y")?,
+        parse(3, "crop width")?,
+        parse(4, "crop height")?,
+    ))
+}
+
+/// Apply the crop-key form: validate, update the key list in one effect
+/// replacement, then return to the list with the edited key selected.
+pub(crate) fn apply_crop_key_form(app: &mut App, player: &dyn Mpv, form: &FxForm) -> bool {
+    let Some(kf) = &form.keyframe else {
+        return false;
+    };
+    let (time, x, y, w, h) = match parse_crop_key_fields(form) {
         Ok(v) => v,
         Err(msg) => {
             app.fail(&msg);
@@ -509,12 +522,13 @@ pub(crate) fn apply_crop_key_form(app: &mut App, player: &dyn Mpv, form: &FxForm
         ));
         return false;
     }
-    if authored < Seconds::from_integer(0) {
-        app.fail("crop key cannot sit in the head hold before the authored crop line");
-        return false;
-    }
+    // A head extension holds the base before authored 0. Authoring a key
+    // there rebases the crop line onto the visible head: the key lands at
+    // `local` and the existing keys shift with the line.
+    let rebase = authored < Seconds::from_integer(0);
+    let target_at = if rebase { local } else { authored };
     let Some(snapped) = (CropKey {
-        at: authored,
+        at: target_at,
         x,
         y,
         w,
@@ -526,7 +540,7 @@ pub(crate) fn apply_crop_key_form(app: &mut App, player: &dyn Mpv, form: &FxForm
         return false;
     };
     let key = CropKey {
-        at: authored,
+        at: target_at,
         x,
         y,
         w,
@@ -534,10 +548,18 @@ pub(crate) fn apply_crop_key_form(app: &mut App, player: &dyn Mpv, form: &FxForm
         ease: kf.ease,
     };
     let mut effect = clip.effects[kf.effect].clone();
+    if rebase {
+        effect.rebase_crop_to_head();
+    }
     let Effect::Crop { keys, .. } = &mut effect else {
         return false;
     };
-    if let Some(old) = kf.existing_at
+    let old_at = if rebase {
+        kf.existing_at.map(|old| old - origin)
+    } else {
+        kf.existing_at
+    };
+    if let Some(old) = old_at
         && let Ok(i) = keys.binary_search_by(|k| k.at.cmp(&old))
     {
         keys.remove(i);

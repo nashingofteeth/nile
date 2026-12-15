@@ -176,6 +176,78 @@ fn a_adds_at_the_playhead_and_x_deletes_but_keeps_one() {
     assert!(app.message.contains("at least one key"), "{}", app.message);
 }
 
+fn head_extended_app() -> (App, FakeMpv) {
+    let mut p = asset_project();
+    let TimelineSegment::Clip(clip) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("fixture clip");
+    };
+    clip.effects.push(Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 100.0,
+        keys: vec![make_key(0, 10.0, 10.0, 50.0, 80.0, Ease::Linear)],
+        origin: -Seconds::from_integer(1),
+    });
+    let mut app = App::new(p, temp_project_path("crop-keys-head"));
+    app.loaded = true;
+    app.playhead = 0.0;
+    (app, FakeMpv::new())
+}
+
+#[test]
+fn a_adds_a_key_in_a_head_extended_hold_by_rebasing() {
+    let (mut app, fake) = head_extended_app();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    handle_key(&mut app, &fake, key('a'));
+    assert_eq!(app.message, "crop key added");
+    let clip = clip_by_id(&app.project, 1).expect("clip");
+    let Effect::Crop { keys, origin, .. } = &clip.effects[0] else {
+        panic!("crop");
+    };
+    assert_eq!(*origin, Seconds::from_integer(0), "the line rebased");
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    assert_eq!(keys[0].at, Seconds::from_integer(0));
+    assert_eq!(keys[1].at, Seconds::from_integer(1));
+    assert!(matches!(&app.mode, Mode::CropKeys(state) if state.sel == 0));
+}
+
+#[test]
+fn m_moves_a_key_into_a_head_extended_hold_by_rebasing() {
+    let (mut app, fake) = head_extended_app();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    handle_key(&mut app, &fake, key('m'));
+    assert_eq!(app.message, "crop key moved to 0 s");
+    let clip = clip_by_id(&app.project, 1).expect("clip");
+    let Effect::Crop { keys, origin, .. } = &clip.effects[0] else {
+        panic!("crop");
+    };
+    assert_eq!(*origin, Seconds::from_integer(0), "the line rebased");
+    assert_eq!(keys.len(), 1, "{keys:?}");
+    assert_eq!(keys[0].at, Seconds::from_integer(0));
+}
+
+#[test]
+fn the_key_form_rebases_when_the_time_lands_in_a_head_extended_hold() {
+    let (mut app, fake) = head_extended_app();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    handle_key(&mut app, &fake, enter());
+    handle_key(&mut app, &fake, key('0'));
+    handle_key(&mut app, &fake, key('.'));
+    handle_key(&mut app, &fake, key('5'));
+    handle_key(&mut app, &fake, enter());
+    let clip = clip_by_id(&app.project, 1).expect("clip");
+    let Effect::Crop { keys, origin, .. } = &clip.effects[0] else {
+        panic!("crop");
+    };
+    assert_eq!(*origin, Seconds::from_integer(0), "the line rebased");
+    assert_eq!(keys.len(), 1, "{keys:?}");
+    assert_eq!(keys[0].at, Seconds::new(1, 2));
+}
+
 #[test]
 fn enter_edits_geometry_and_time_and_esc_returns_to_the_list() {
     let (mut app, fake) = keyed_app();

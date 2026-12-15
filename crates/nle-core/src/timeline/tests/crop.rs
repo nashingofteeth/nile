@@ -460,6 +460,48 @@ fn a_head_extend_holds_the_base_before_the_authored_head() {
 }
 
 #[test]
+fn rebasing_a_head_extend_keeps_visible_key_times() {
+    let mut effect = crop_effect(
+        (10.0, 20.0, 50.0, 40.0),
+        vec![
+            crop_key(0, 30.0, 20.0, 50.0, 40.0),
+            crop_key(2, 60.0, 20.0, 50.0, 40.0),
+        ],
+    );
+    let Effect::Crop { origin, .. } = &mut effect else {
+        panic!("crop");
+    };
+    *origin = -Seconds::from_integer(1);
+    let before: Vec<_> = [1.0, 1.5, 2.5]
+        .iter()
+        .map(|t| {
+            effect.crop_window_at(
+                Seconds::new((t * 1000.0) as i64, 1000),
+                Seconds::from_integer(3),
+            )
+        })
+        .collect();
+    assert!(effect.rebase_crop_to_head());
+    assert!(!effect.rebase_crop_to_head(), "already at the head");
+    let Effect::Crop { keys, origin, .. } = &effect else {
+        panic!("crop");
+    };
+    assert_eq!(*origin, Seconds::from_integer(0));
+    assert_eq!(keys[0].at, Seconds::from_integer(1));
+    assert_eq!(keys[1].at, Seconds::from_integer(3));
+    for (index, t) in [1.0, 1.5, 2.5].iter().enumerate() {
+        assert_eq!(
+            before[index],
+            effect.crop_window_at(
+                Seconds::new((t * 1000.0) as i64, 1000),
+                Seconds::from_integer(3)
+            ),
+            "local {t} samples the same authored line"
+        );
+    }
+}
+
+#[test]
 fn a_past_end_key_interpolates_then_stops_at_the_duration() {
     // Keeper and endpoint keys are on the authored spacing (1 → 20), so at
     // 5 s the window is 70 × 4/19; at the clip end it is 70 × 9/19, not the
