@@ -15,7 +15,7 @@ use nle_core::track_label;
 use nle_core::{Seconds, secs_f64};
 
 use super::super::motion::{Viewport, on_boundary, truncate_label};
-use super::super::{App, Mode, pool_strip_active, secs};
+use super::super::{App, Mode, clip_by_id, clip_location, pool_strip_active, secs};
 use super::pool::render_pool_strip;
 pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
     // While the pool is open the monitor is off the project, so the timeline

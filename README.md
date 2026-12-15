@@ -180,8 +180,9 @@ the gap), `yank --from-seg A --to-seg B`, and `paste --range`.
 clears. Add crop/scale/eq/offset with `c`/`s`/`e`/`o`; LUTs are
 `:effect lut --path FILE` only for now. A blank field keeps the applied value,
 one effect per kind (adding a kind again edits it). On a crop, `K` opens the
-**crop-key editor** (Enter on a keyed crop does too): all Normal motions keep
-working while it is open; `↑`/`↓` select a key (jumping the playhead to it),
+**crop-key editor** (Enter on a keyed crop does too): its keyframes appear on
+the marker row as magenta diamonds (same quantizer as the playhead) while it
+is open, and all Normal motions keep working; `↑`/`↓` select a key (jumping the playhead to it),
 `←`/`→` move it ±1 frame (digits count: `3→` = 3 frames), Shift/Ctrl+`←`/`→`
 move ±1 s, `m` snaps it to the playhead, `Enter` edits clip-relative
 time/x/y/w/h, `a` adds
