@@ -31,8 +31,8 @@ entry, and edits still take an explicit `--at`.
   A serve `action.apply` applies the shared media-frame policy to a sole
   `Extend` too (it has no extend mode to suppress the anchor), so it can move
   with the follower — the generic landing rule, not the TUI's exception. Undo/redo restore the **pre-edit**
-  position; an extend commit records the **entry edge** so undo returns where
-  you entered the mode.
+  position; an extend commit records the **armed edge at commit** so undo
+  returns to the edge the commit moved (including after a side flip).
 - Deletes: plain (`dd`) keeps the same offset in the resulting gap; ripple
   (`D`) and gap deletes land on the seam between the neighbours. A range
   Extract lands on the range start; a range Lift leaves the offset in the new

@@ -126,6 +126,9 @@ pub(crate) fn cmd_trim(
     preset: &str,
     bitrate: &str,
 ) -> Result<()> {
+    if input.to_str().is_none() || output.to_str().is_none() {
+        bail!("trim input/output paths must be valid UTF-8 for ffmpeg");
+    }
     let start = parse_time(in_point).with_context(|| format!("invalid --in time: {in_point:?}"))?;
     let end =
         parse_time(out_point).with_context(|| format!("invalid --out time: {out_point:?}"))?;

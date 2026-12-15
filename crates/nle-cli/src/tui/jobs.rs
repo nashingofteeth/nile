@@ -675,6 +675,7 @@ pub(crate) fn start_preview(app: &mut App) {
         preview_time(app.playhead + PREVIEW_AHEAD),
     );
     app.preview_scope = Some((secs_f64(&scope.0), secs_f64(&scope.1)));
+    app.preview_pending_fresh = true;
     // `preview_ready` and `preview_needs_proxy` describe the monitor's EDL,
     // not this build: a rebuild at the warm edge keeps the old EDL playable,
     // so clearing them would route Play to the (mid-clip) stream meanwhile.
@@ -755,7 +756,11 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
             }
             Ok(PreviewMsg::Ready { build, range }) => {
                 app.preview_needs_proxy = build.needs_proxy;
-                push_ready_range(&mut app.preview_ready, range);
+                if app.preview_pending_fresh {
+                    app.preview_pending_ready.clear();
+                    app.preview_pending_fresh = false;
+                }
+                push_ready_range(&mut app.preview_pending_ready, range);
                 app.last_preview = Some(build.clone());
                 // While a playback stream owns the monitor, keep the new EDL
                 // ready for the next seek/pause but do not replace the stream.
@@ -779,6 +784,7 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
                 if app.pool_on_monitor {
                     app.pool_handoff = Some(app.playhead);
                 }
+                app.preview_ready = app.preview_pending_ready.clone();
                 player.load_with_audio(&build.url, Some(app.playhead), build.audio.as_deref());
                 app.still_on_monitor = false;
                 app.still_at = None;
@@ -810,6 +816,10 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
                     // (`exit_extend` reloads when extend leaves).
                     match result {
                         Ok(build) => {
+                            if app.preview_pending_fresh {
+                                app.preview_pending_ready.clear();
+                                app.preview_pending_fresh = false;
+                            }
                             app.last_preview = Some(build.clone());
                             if app.stream.is_some() {
                                 return;
@@ -819,6 +829,7 @@ pub(crate) fn poll_preview(app: &mut App, player: &dyn Mpv) {
                             if app.pool_on_monitor {
                                 app.pool_handoff = Some(app.playhead);
                             }
+                            app.preview_ready = app.preview_pending_ready.clone();
                             player.load_with_audio(
                                 &build.url,
                                 Some(app.playhead),

@@ -3,7 +3,10 @@
 //! sub-frame leftovers a grid-snapped edit can strand.
 
 use crate::project::Project;
-use crate::time::{Seconds, checked_frames_to_seconds, format_seconds, whole_frames};
+use crate::time::{
+    Seconds, checked_add, checked_div, checked_frames_to_seconds, checked_mul, checked_sub,
+    format_seconds, whole_frames,
+};
 use crate::timeline::{
     Clip, Gap, Segment, Track, TransitionSource, checked_offset_of_source, checked_source_time,
     source_time,
@@ -44,6 +47,83 @@ fn clamp_clip_out(
         None => out,
     };
     (frames, new_out)
+}
+
+/// What clamping one transition side did.
+enum SideClamp {
+    Kept,
+    Clamped,
+    Outside,
+}
+
+/// Clamp one transition side to its asset while preserving its playback rate
+/// across a duration snap. `keep_out` anchors an outgoing (left) side at its
+/// outer out-point and an incoming (right) side at its in-point. A side with
+/// unknown media duration is left untouched, like the clip clamp.
+fn clamp_transition_side(
+    side: &mut TransitionSource,
+    old_dur: Seconds,
+    new_dur: Seconds,
+    media: &dyn Fn(u32) -> Option<Seconds>,
+    keep_out: bool,
+) -> SideClamp {
+    let TransitionSource::Clip {
+        asset,
+        src_in,
+        src_out,
+        ..
+    } = side
+    else {
+        return SideClamp::Kept;
+    };
+    let Some(d) = media(*asset) else {
+        return SideClamp::Kept;
+    };
+    let zero = Seconds::from_integer(0);
+    let (old_in, old_out) = (*src_in, *src_out);
+    // A side already wholly past the media has no overlap to preserve; the
+    // transition is dropped rather than resurrected inside the file.
+    if old_out.min(d) <= old_in.max(zero) {
+        return SideClamp::Outside;
+    }
+    let span = checked_sub(&old_out, &old_in).unwrap_or(zero);
+    let target_span = checked_div(&span, &old_dur)
+        .and_then(|rate| checked_mul(&rate, &new_dur))
+        .unwrap_or(span);
+    // The media length caps the span when the side was already out of bounds.
+    let target_span = if target_span > d { d } else { target_span };
+    let (new_in, new_out) = if keep_out {
+        let out = old_out.min(d).max(zero);
+        let mut in_ = checked_sub(&out, &target_span).unwrap_or(zero);
+        if in_ < zero {
+            in_ = zero;
+            let out = checked_add(&in_, &target_span).unwrap_or(d).min(d);
+            (in_, out)
+        } else {
+            (in_, out)
+        }
+    } else {
+        let in_ = old_in.max(zero).min(d);
+        let mut out = checked_add(&in_, &target_span).unwrap_or(d);
+        if out > d {
+            out = d;
+            let in_ = checked_sub(&out, &target_span).unwrap_or(zero).max(zero);
+            (in_, out)
+        } else {
+            (in_, out)
+        }
+    };
+    if new_out <= new_in {
+        return SideClamp::Outside;
+    }
+    let clamped = new_in != old_in || new_out != old_out;
+    *src_in = new_in;
+    *src_out = new_out;
+    if clamped {
+        SideClamp::Clamped
+    } else {
+        SideClamp::Kept
+    }
 }
 
 /// Keep one track's clips inside their media and on the frame grid. The
@@ -111,8 +191,9 @@ pub fn clamp_to_media(
         }
         Segment::Transition(t) => {
             let id = t.id;
+            let old_dur = t.dur;
             // The duration lands on the frame grid; each source span stays
-            // inside its media.
+            // inside its media at the same rate.
             match whole_frames(t.dur, fps) {
                 Some(frames) if frames < 1 => {
                     notes.push(format!("transition #{id}: holds no whole frame — dropped"));
@@ -136,28 +217,15 @@ pub fn clamp_to_media(
             }
             let mut outside = false;
             let mut clamped = false;
-            for side in [&mut t.a, &mut t.b] {
-                let TransitionSource::Clip {
-                    asset,
-                    src_in,
-                    src_out,
-                    ..
-                } = side
-                else {
-                    continue;
-                };
-                let Some(d) = media(*asset) else {
-                    continue;
-                };
-                let in_ = (*src_in).max(zero);
-                let out = (*src_out).min(d);
-                if out <= in_ {
-                    outside = true;
-                    break;
+            for (keep_out, side) in [(true, &mut t.a), (false, &mut t.b)] {
+                match clamp_transition_side(side, old_dur, t.dur, media, keep_out) {
+                    SideClamp::Outside => {
+                        outside = true;
+                        break;
+                    }
+                    SideClamp::Clamped => clamped = true,
+                    SideClamp::Kept => {}
                 }
-                clamped |= in_ != *src_in || out != *src_out;
-                *src_in = in_;
-                *src_out = out;
             }
             if outside {
                 notes.push(format!(

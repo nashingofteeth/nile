@@ -36,6 +36,7 @@ pub(crate) fn open_markers(app: &mut App) {
 
 pub(crate) fn markers_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     if composer_open(app) {
+        app.pending = Pending::None;
         composer_key(app, player, key);
         return;
     }
@@ -45,13 +46,34 @@ pub(crate) fn markers_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
             app.mode = Mode::Normal;
             app.set_message("timeline");
         }
-        KeyCode::Char('a') => open_new(app, player),
-        KeyCode::Up => move_selection(app, -1),
-        KeyCode::Down => move_selection(app, 1),
-        KeyCode::Enter => jump_to_selected(app, player),
-        KeyCode::Char('e') => edit_selected(app, player),
-        KeyCode::Char('x') | KeyCode::Delete | KeyCode::Backspace => remove_selected(app, player),
-        KeyCode::Char('c') => resolve_selected(app, player),
+        KeyCode::Char('a') => {
+            app.pending = Pending::None;
+            open_new(app, player);
+        }
+        KeyCode::Up => {
+            app.pending = Pending::None;
+            move_selection(app, -1);
+        }
+        KeyCode::Down => {
+            app.pending = Pending::None;
+            move_selection(app, 1);
+        }
+        KeyCode::Enter => {
+            app.pending = Pending::None;
+            jump_to_selected(app, player);
+        }
+        KeyCode::Char('e') => {
+            app.pending = Pending::None;
+            edit_selected(app, player);
+        }
+        KeyCode::Char('x') | KeyCode::Delete | KeyCode::Backspace => {
+            app.pending = Pending::None;
+            remove_selected(app, player);
+        }
+        KeyCode::Char('c') => {
+            app.pending = Pending::None;
+            resolve_selected(app, player);
+        }
         _ => normal_key(app, player, key),
     }
 }

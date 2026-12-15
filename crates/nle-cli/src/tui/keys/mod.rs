@@ -147,6 +147,9 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
 
     // Horizontal pan, vim-style page navigation. Ctrl-r stays with redo.
     if key.modifiers.contains(KeyModifiers::CONTROL) {
+        // None of these are pending-sequence starters, so they cancel `g`/`d`/
+        // `y` before their early return.
+        app.pending = Pending::None;
         match code {
             KeyCode::Char('b') => {
                 app.pan_timeline(-0.5);

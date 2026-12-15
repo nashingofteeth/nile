@@ -293,6 +293,33 @@ fn m_snaps_to_the_playhead_and_follows_the_reordered_key() {
 }
 
 #[test]
+fn intercepted_key_cancels_a_pending_sequence() {
+    let (mut app, fake) = keyed_app();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    let before = app.project.timeline.video_track().unwrap().segments.len();
+
+    handle_key(&mut app, &fake, key('d'));
+    assert_eq!(app.pending, Pending::D, "d arms the delete sequence");
+    handle_key(&mut app, &fake, key('e'));
+    assert_eq!(
+        app.pending,
+        Pending::None,
+        "intercepted e cancels the pending d"
+    );
+    handle_key(&mut app, &fake, key('d'));
+    assert_eq!(
+        app.project.timeline.video_track().unwrap().segments.len(),
+        before,
+        "d,e,d must not complete dd and delete the clip"
+    );
+    assert!(
+        matches!(&app.project.timeline.video_track().unwrap().segments[0], TimelineSegment::Clip(c) if c.id == 1),
+        "clip #1 survives"
+    );
+}
+
+#[test]
 fn a_clip_starting_later_still_uses_clip_relative_key_time() {
     let mut p = asset_project();
     // Move clip #1 behind a 2 s gap: sequence time 2..5, local time 0..3.

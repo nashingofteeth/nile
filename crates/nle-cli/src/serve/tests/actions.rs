@@ -2,7 +2,8 @@ use super::super::actions::edit_rpc;
 use super::super::sequences::analysis_error;
 use super::*;
 use nle_core::analysis::AnalysisError;
-use nle_core::{Action, EditError, Project, Seconds, frame_of};
+use nle_core::timeline::{Clip, Gap, Segment};
+use nle_core::{Action, Edge, EditError, Project, Seconds, Target, frame_of};
 
 #[test]
 fn a_stale_base_revision_is_a_conflict() {
@@ -140,6 +141,78 @@ fn a_batch_playhead_at_an_extreme_rate_lands_on_a_representable_bound() {
     let loaded = Project::load(&path).expect("the saved project loads");
     assert_eq!(loaded.revision, revision);
     assert_eq!(loaded.playhead, playhead);
+}
+
+#[test]
+fn serve_applies_media_anchor_to_a_sole_extend() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("p.json");
+    let mut project = Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = project
+        .add_asset(
+            "/media/red.mp4".into(),
+            nle_core::testing::probe_video("10"),
+        )
+        .expect("asset");
+    let clip = |id, ain: i64, aout: i64| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    // [C1 0..3][gap 3..5][C2 5..7], cursor at 5.5 (source 0.5 in C2).
+    project.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1, 0, 3),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(2),
+        }),
+        clip(2, 0, 2),
+    ];
+    project.playhead = Seconds::new(11, 2);
+    project.save(&path).expect("save");
+    let session = Session::load(&path).expect("load");
+    let jobs = JobQueue::start(&path).expect("queue");
+    let mut h = ServeHandler {
+        session,
+        events: Vec::new(),
+        poisoned: None,
+        ownership: SessionOwnership::default(),
+        bus: jobs.bus(),
+        jobs,
+        analyzers: crate::serve::AnalyzerAllowlist::default(),
+    };
+    let base = h.session.revision();
+    let reply = h
+        .apply(
+            base,
+            &[Action::Extend {
+                track: 0,
+                target: Target::Clip(1),
+                edge: Edge::Out,
+                to: 6.0,
+                ripple: true,
+            }],
+            None,
+        )
+        .expect("the sole extend applies");
+    let Reply::Outcome(outcome) = reply else {
+        panic!("expected an outcome reply");
+    };
+    assert_eq!(
+        outcome.playhead,
+        Some(Seconds::new(17, 2)),
+        "the sole Extend follows C2 from 5.5 to 8.5, not the committed target 6"
+    );
+    assert_eq!(
+        h.session.project().playhead,
+        Seconds::new(17, 2),
+        "the stored cursor moved with the follower"
+    );
 }
 
 #[test]

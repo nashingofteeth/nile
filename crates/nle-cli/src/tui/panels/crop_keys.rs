@@ -33,8 +33,7 @@ pub(crate) fn render_crop_keys(f: &mut Frame, area: Rect, app: &App) {
     };
     if keys.is_empty() {
         f.render_widget(
-            Paragraph::new("no keys yet — press a to add one at the playhead")
-                .style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new("no keys yet").style(Style::default().fg(Color::DarkGray)),
             inner,
         );
         return;

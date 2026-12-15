@@ -4,14 +4,13 @@ use crate::project::Project;
 use crate::time::{Seconds, checked_add, checked_mul, checked_sub};
 use crate::timeline::{Clip, MAX_TIMELINE_SECONDS, Segment, Transition, TransitionSource};
 
-use super::super::clip::delete_segment_on;
 use super::super::transitions::{ensure_blend_fits, move_blend_edge, transition_only_span};
 use super::super::util::{at_least_a_frame, checked_source_span, secs_f64, snap, stamp, track_at};
 use super::super::{Batch, EditError, EditOp};
 use super::edge::{nothing_at, trim_in_at_on, trim_out_at_on};
 use super::gap::{ripple_gap_in_on, ripple_gap_out_on};
 use super::ripple::{trim_in_ripple_at_on, trim_out_ripple_at_on};
-use super::target::{TrimRoute, route_at};
+use super::target::{TrimRoute, consume_segment, route_at};
 
 /// The trim keys' routing (`i`/`I`/`o`/`O`): on a gap every case ripples
 /// (the gap just shortens and the followers slide left); on a clip,
@@ -29,7 +28,7 @@ pub fn trim_at_on(
 ) -> Result<Batch, EditError> {
     match route_at(project, track, playhead, out)? {
         TrimRoute::Nothing => Err(nothing_at(project, playhead)),
-        TrimRoute::Consume(index) => delete_segment_on(project, track, index, ripple),
+        TrimRoute::Consume(index) => consume_segment(project, track, index, ripple),
         TrimRoute::Edge { index, edge } => dispatch_edge(project, track, index, edge, out, ripple),
     }
 }
@@ -77,8 +76,9 @@ pub(super) fn dispatch_edge(
 /// blend's right edge (the preceding clip's out, and the following clip's in),
 /// `i`/`I` its left edge. The clip on the moved side covers what the blend
 /// gives up, so `a`/`b` stay contiguous and `span / dur` stays 1× — the blend
-/// shrinks instead of playing faster. A fade's black side has no clip, so it
-/// is refused rather than guessed at.
+/// shrinks instead of playing faster. A fade's black side needs no clip
+/// neighbour; only a clip side with a missing/stale neighbour refuses
+/// `NoClipSide`.
 pub(super) fn trim_blend_on(
     project: &Project,
     track: usize,
@@ -110,12 +110,14 @@ pub(super) fn trim_blend_on(
     }
     // A clip consumed whole by a fade has no clip segment beside the blend to
     // move the edge against. Refuse clearly instead of blaming its black side.
+    // (A normal black side is skipped below; only the borrowed clip side needs
+    // a matching neighbour.)
     if transition_only_span(tr, si) {
         return Err(EditError::TransitionOnlySpan);
     }
-    // Only a side that is a clip needs its neighbour; a fade's black side has
-    // no clip to move. `prev`/`next` are the visible neighbours, which may be
-    // absent at the timeline edge or be a gap beside a black side.
+    // Only a side that is a clip needs its neighbour; a fade's black side
+    // needs no clip (it is skipped, not refused). The side still checks that
+    // a clip side's neighbour exists and matches its borrowed handle.
     let prev = match si.checked_sub(1).and_then(|i| tr.segments.get(i)) {
         Some(Segment::Clip(c)) => Some(c.clone()),
         _ => None,

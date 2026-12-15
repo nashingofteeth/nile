@@ -7,15 +7,14 @@ use crate::project::Project;
 use crate::time::Seconds;
 use crate::timeline::{Clip, Gap, Segment};
 
-use super::super::clip::delete_segment_on;
 use super::super::util::{
-    at_least_a_frame, exact_time, gap_piece, gap_region_at, source_span, stamp, track_at,
-    video_track_index,
+    at_least_a_frame, coalesce_gaps_in_batch, exact_time, gap_piece, gap_region_at, source_span,
+    stamp, track_at, video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
 use super::blend::trim_beside_blend_on;
 use super::gap::shrink_gap_region;
-use super::target::{TrimRoute, route_at};
+use super::target::{TrimRoute, consume_segment, route_at};
 
 /// `i` — trim the in-point of the clip ending at the playhead on the first
 /// video track, leaving the trimmed material as a gap.
@@ -37,7 +36,7 @@ pub fn trim_out(project: &Project, playhead: f64) -> Result<Batch, EditError> {
 pub fn trim_in_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
     match route_at(project, track, playhead, false)? {
         TrimRoute::Nothing => Err(nothing_at(project, playhead)),
-        TrimRoute::Consume(index) => delete_segment_on(project, track, index, false),
+        TrimRoute::Consume(index) => consume_segment(project, track, index, false),
         TrimRoute::Edge { index, edge } => trim_in_at_on(project, track, index, edge),
     }
 }
@@ -92,10 +91,8 @@ pub(super) fn trim_in_at_on(
                     duration: g.duration + delta,
                 }),
             });
-            return Ok(Batch {
-                ops,
-                desc: format!("trim in to {}", stamp(project, &t)),
-            });
+            let desc = format!("trim in to {}", stamp(project, &t));
+            return coalesce_gaps_in_batch(project, ti, Batch { ops, desc });
         }
         if let Some(g) = gap_piece(delta) {
             ops.push(EditOp::Insert {
@@ -171,7 +168,7 @@ pub(super) fn trim_in_at_on(
 pub fn trim_out_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
     match route_at(project, track, playhead, true)? {
         TrimRoute::Nothing => Err(nothing_at(project, playhead)),
-        TrimRoute::Consume(index) => delete_segment_on(project, track, index, false),
+        TrimRoute::Consume(index) => consume_segment(project, track, index, false),
         TrimRoute::Edge { index, edge } => trim_out_at_on(project, track, index, edge),
     }
 }
@@ -225,10 +222,8 @@ pub(super) fn trim_out_at_on(
                     duration: g.duration + trimmed,
                 }),
             });
-            return Ok(Batch {
-                ops,
-                desc: format!("trim out to {}", stamp(project, &t)),
-            });
+            let desc = format!("trim out to {}", stamp(project, &t));
+            return coalesce_gaps_in_batch(project, ti, Batch { ops, desc });
         }
         if let Some(g) = gap_piece(trimmed) {
             ops.push(EditOp::Insert {

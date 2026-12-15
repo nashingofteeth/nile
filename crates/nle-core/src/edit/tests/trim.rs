@@ -656,6 +656,111 @@ fn a_speed_retimed_clip_keeps_one_frame_of_source() {
 }
 
 #[test]
+fn adjacent_gaps_trim_as_one_region() {
+    // [Gap 1][Gap 1][Clip #7 2..4][Clip #9 4..6]: adjacent gaps read as one
+    // two-second gap region.
+    let project = || {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let (a, _) = p
+            .add_asset("/media/red.mp4".into(), probe_report("10"))
+            .expect("asset");
+        p.timeline.video_track_mut().unwrap().segments = vec![
+            Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            }),
+            Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            }),
+            Segment::Clip(Clip {
+                id: 7,
+                asset: a,
+                asset_in: Seconds::from_integer(0),
+                asset_out: Seconds::from_integer(2),
+                speed: Seconds::from_integer(1),
+                effects: Vec::new(),
+            }),
+            Segment::Clip(Clip {
+                id: 9,
+                asset: a,
+                asset_in: Seconds::from_integer(0),
+                asset_out: Seconds::from_integer(2),
+                speed: Seconds::from_integer(1),
+                effects: Vec::new(),
+            }),
+        ];
+        p
+    };
+
+    // `i` at the region's end consumes both gap fragments, like one Gap 2.
+    let mut p = project();
+    let mut h = History::default();
+    let batch = trim_at_on(&p, 0, 2.0, false, false).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        shape(&p),
+        vec![
+            row(
+                "clip #7",
+                Seconds::from_integer(0),
+                Seconds::from_integer(2)
+            ),
+            row(
+                "clip #9",
+                Seconds::from_integer(2),
+                Seconds::from_integer(2)
+            ),
+        ]
+    );
+
+    // An internal gap seam trims the region (leaves one 1 s gap), not one
+    // fragment's edge.
+    let mut p = project();
+    let mut h = History::default();
+    let batch = trim_at_on(&p, 0, 1.0, false, false).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        shape(&p),
+        vec![
+            row("gap", Seconds::from_integer(0), Seconds::from_integer(1)),
+            row(
+                "clip #7",
+                Seconds::from_integer(1),
+                Seconds::from_integer(2)
+            ),
+            row(
+                "clip #9",
+                Seconds::from_integer(3),
+                Seconds::from_integer(2)
+            ),
+        ]
+    );
+
+    // Trimming clip #7's head grows the whole preceding gap region and
+    // coalesces it with the adjacent fragment.
+    let mut p = project();
+    let mut h = History::default();
+    let batch = trim_at_on(&p, 0, 3.0, false, false).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        shape(&p),
+        vec![
+            row("gap", Seconds::from_integer(0), Seconds::from_integer(3)),
+            row(
+                "clip #7",
+                Seconds::from_integer(3),
+                Seconds::from_integer(1)
+            ),
+            row(
+                "clip #9",
+                Seconds::from_integer(4),
+                Seconds::from_integer(2)
+            ),
+        ]
+    );
+}
+
+#[test]
 fn a_one_frame_clip_cannot_be_trimmed_at_its_opposite_edge() {
     // There is no frame left to give: a trim here is a no-op, never a delete.
     let mut p = Project::new();

@@ -560,6 +560,42 @@ fn non_utf8_argv_is_refused_cleanly() {
     s.assert_loads("non-UTF-8 --at", &text);
 }
 
+#[cfg(unix)]
+#[test]
+fn non_utf8_export_and_trim_output_paths_refuse_before_rendering() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let s = Sandbox::new();
+    s.base();
+    let bad = OsStr::from_bytes(b"out-\xff.mp4");
+    for argv in [
+        &[OsStr::new("export"), OsStr::new("-o"), bad][..],
+        &[
+            OsStr::new("trim"),
+            OsStr::new("red.mp4"),
+            OsStr::new("--in"),
+            OsStr::new("0"),
+            OsStr::new("--out"),
+            OsStr::new("1"),
+            OsStr::new("-o"),
+            bad,
+        ][..],
+    ] {
+        let out = s.run_os(argv);
+        let text = merged(&out);
+        assert!(!text.contains("panicked"), "{argv:?}: {text}");
+        assert_eq!(out.status.code(), Some(1), "{argv:?}: {text}");
+        assert!(text.contains("valid UTF-8"), "{argv:?}: {text}");
+    }
+    let lossy = s.file("out-\u{fffd}.mp4");
+    assert!(
+        !lossy.exists(),
+        "a lossy output name must not be written: {}",
+        lossy.display()
+    );
+}
+
 #[test]
 fn trim_refuses_an_overflowing_exact_rational_span() {
     let s = Sandbox::new();

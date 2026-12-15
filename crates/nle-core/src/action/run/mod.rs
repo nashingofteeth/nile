@@ -17,7 +17,9 @@ mod tracks;
 mod transition;
 
 use super::{Action, GapLen, Outcome, Register, Target, TrimTarget};
-use ops::{arm, delete_batch, delete_span, resolve_track, segment_at, yank_desc};
+use ops::{
+    arm, delete_batch, delete_range_span, delete_span, resolve_track, segment_at, yank_desc,
+};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
 use sync::{apply_synced, apply_synced_with_span, plan_sync};
@@ -129,9 +131,15 @@ pub fn run_action(
             end,
             ripple,
         } => {
-            let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
             let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
-            let mut out = apply_synced(project, history, *track, batch, from, None)?;
+            let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
+            let span = if *ripple {
+                delete_range_span(project, *track, *start, *end)?
+            } else {
+                None
+            };
+            let mut out =
+                apply_synced_with_span(project, history, *track, batch, from, None, span)?;
             // Only an Extract lands on the range start: it closed the span, so
             // the survivors meet there. A Lift keeps the timeline length and
             // the playhead's offset inside the same-length gap, so it reports
@@ -190,7 +198,9 @@ pub fn run_action(
                     batch.ops.extend(sync);
                     Ok(batch)
                 })?;
-            out.playhead = Some(frame_of(project.fps.as_ref(), *at));
+            if out.changed {
+                out.playhead = Some(frame_of(project.fps.as_ref(), *at));
+            }
             Ok(out)
         }
         Action::SetSpeed { track, clip, rate } => {
