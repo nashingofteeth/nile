@@ -440,6 +440,22 @@ fn main() -> Result<()> {
                 },
             );
         }
+        Cmd::Still {
+            at,
+            out,
+            sequence,
+            json,
+        } => {
+            return cmd::still::cmd_still(
+                &project,
+                cmd::still::StillArgs {
+                    at,
+                    out,
+                    sequence: *sequence,
+                    json: *json,
+                },
+            );
+        }
         Cmd::Report { .. } => unreachable!("handled before project resolution"),
         Cmd::AnalysisAnalyzer { .. } => unreachable!("handled before project resolution"),
         Cmd::Job { action } => return cmd::job::cmd_job(&project, action),

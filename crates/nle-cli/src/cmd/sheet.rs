@@ -12,7 +12,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 
@@ -298,7 +297,7 @@ fn write_image(out: &Path, ppm: &[u8]) -> Result<()> {
     let file_name = out
         .file_name()
         .with_context(|| format!("{} names no image file", out.display()))?;
-    let temp = temp_path(out, file_name);
+    let temp = super::image_temp_path(out, file_name);
     let work = || -> Result<()> {
         if out
             .extension()
@@ -334,21 +333,6 @@ fn write_image(out: &Path, ppm: &[u8]) -> Result<()> {
         let _ = fs::remove_file(temp.with_extension("ppm"));
     }
     result
-}
-
-/// A unique temp beside `out`, keeping the target's extension so ffmpeg
-/// infers the right encoder (`sheet.jpg` → `.<pid>.<n>.tmp.jpg`).
-fn temp_path(out: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
-    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-    let hit = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let mut name = std::ffi::OsString::from(".");
-    name.push(file_name);
-    name.push(format!(".{}.{hit}.tmp", std::process::id()));
-    if let Some(extension) = out.extension() {
-        name.push(".");
-        name.push(extension);
-    }
-    out.with_file_name(name)
 }
 
 /// `nile sheet …`.

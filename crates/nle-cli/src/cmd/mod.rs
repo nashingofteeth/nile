@@ -2,7 +2,8 @@
 //! keeps the clap surface and the dispatch; every command body lives here so
 //! the TUI can call the same work functions.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::Result;
 
@@ -24,7 +25,25 @@ pub(crate) mod media;
 pub(crate) mod project;
 pub(crate) mod schedule;
 pub(crate) mod sheet;
+pub(crate) mod still;
 pub(crate) mod transcribe;
+
+/// A unique temp beside `out`, keeping the target's extension so ffmpeg
+/// infers the right encoder (`frame.jpg` → `.<pid>.<n>.tmp.jpg`). Image
+/// writers rename the finished temp over `out` so a failed render never
+/// leaves a truncated file or follows a symlink.
+pub(crate) fn image_temp_path(out: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let hit = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let mut name = std::ffi::OsString::from(".");
+    name.push(file_name);
+    name.push(format!(".{}.{hit}.tmp", std::process::id()));
+    if let Some(extension) = out.extension() {
+        name.push(".");
+        name.push(extension);
+    }
+    out.with_file_name(name)
+}
 
 /// A CLI time: seconds or timecode, optionally negative (an extend target
 /// can reach back past time 0).
