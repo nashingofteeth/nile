@@ -43,6 +43,12 @@ pub(crate) fn image_temp(out: &Path) -> Result<(tempfile::TempDir, PathBuf)> {
         .prefix(".nile-image-")
         .tempdir_in(parent)
         .with_context(|| format!("creating a temp directory beside {}", out.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
+            .with_context(|| format!("securing a temp directory beside {}", out.display()))?;
+    }
     let mut name = std::ffi::OsString::from("image");
     if let Some(extension) = out.extension() {
         name.push(".");
@@ -170,4 +176,40 @@ pub(crate) fn asset_summary(a: &Asset) -> String {
         " · no audio"
     };
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_temp_is_private_random_and_dropped() {
+        let parent = tempfile::tempdir().expect("parent tempdir");
+        let out = parent.path().join("frame.png");
+        let (dir, image) = image_temp(&out).expect("image temp");
+        let dir_path = dir.path().to_path_buf();
+        assert_eq!(
+            image.file_name().and_then(|n| n.to_str()),
+            Some("image.png")
+        );
+        assert_eq!(image.parent(), Some(dir_path.as_path()));
+        assert!(
+            dir_path.starts_with(parent.path()) && dir_path != parent.path(),
+            "the temp directory is a sibling under the output's parent"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&dir_path)
+                .expect("temp dir metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o700, "the temp directory is private");
+        }
+        let (_second, second_image) = image_temp(&out).expect("second image temp");
+        assert_ne!(image, second_image, "temp directories do not share names");
+        drop(dir);
+        assert!(!dir_path.exists(), "dropping the temp dir removes it");
+    }
 }
