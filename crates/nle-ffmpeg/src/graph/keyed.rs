@@ -10,7 +10,7 @@
 use nle_core::Seconds;
 use nle_core::format_seconds;
 use nle_core::project::Fit;
-use nle_core::timeline::{Clip, Ease, Effect, crop_passes_at, window_size_pixels};
+use nle_core::timeline::{Clip, Ease, Effect, checked_crop_passes_at, window_size_pixels};
 
 use super::CompileError;
 use super::filter::{fit_chain_flags, video_setpts};
@@ -243,7 +243,7 @@ pub(super) fn keyed_crop_video(
     // The pass plan is nle-core's: the CV checks sample the same ranges and
     // windows, so a head ramp or size step cannot drift between render and
     // verification.
-    let passes = crop_passes_at(effect, duration, fps);
+    let passes = checked_crop_passes_at(effect, duration, fps).ok_or(CompileError::CropSpan)?;
     if passes.is_empty() {
         return Err(CompileError::KeyedCropEffects);
     }
@@ -283,7 +283,7 @@ pub(super) fn keyed_crop_video(
         let offset = nle_core::time::checked_add(&pass.render_start, &pass.origin)
             .and_then(|at| nle_core::time::checked_sub(&at, &pass.start))
             .map(|offset| offset.max(Seconds::from_integer(0)))
-            .unwrap_or(Seconds::from_integer(0));
+            .ok_or(CompileError::CropSpan)?;
         let (pw, ph) = window_size_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
         let (pw, ph) = (pw.saturating_mul(factor), ph.saturating_mul(factor));
         // Keep the moving x/y in fractional pixels: rounding the pass endpoint

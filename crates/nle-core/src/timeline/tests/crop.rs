@@ -640,11 +640,45 @@ fn tiny_first_and_huge_second_crop_keys_do_not_overflow_densify() {
         ],
     );
     let duration = Seconds::from_integer(2);
-    let dense = crop_passes_at(&effect, duration, Seconds::from_integer(30));
+    let fps = Seconds::from_integer(30);
+    assert!(
+        crate::timeline::checked_crop_passes_at(&effect, duration, fps).is_none(),
+        "the unrepresentable span is refused"
+    );
+    let dense = crop_passes_at(&effect, duration, fps);
     assert!(dense.len() <= 61, "densify escaped the clip window");
     for pass in &dense {
         let _ = pass.window_at(Seconds::from_integer(1));
     }
+}
+
+#[test]
+fn hostile_origin_does_not_overflow_crop_passes() {
+    let Effect::Crop {
+        x, y, w, h, keys, ..
+    } = crop_effect(
+        (0.0, 0.0, 100.0, 100.0),
+        vec![crop_key(1, 0.0, 0.0, 100.0, 100.0)],
+    )
+    else {
+        panic!("crop");
+    };
+    let effect = Effect::Crop {
+        x,
+        y,
+        w,
+        h,
+        keys,
+        origin: Seconds::new(1, i64::MAX),
+    };
+    let duration = Seconds::from_integer(2);
+    let fps = Seconds::from_integer(30);
+    assert!(
+        crate::timeline::checked_crop_passes_at(&effect, duration, fps).is_none(),
+        "the hostile origin is refused"
+    );
+    let dense = crop_passes_at(&effect, duration, fps);
+    assert!(dense.len() <= 61, "passes stay bounded by the clip window");
 }
 
 #[test]
