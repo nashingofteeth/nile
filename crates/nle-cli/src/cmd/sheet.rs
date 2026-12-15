@@ -12,7 +12,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 
@@ -282,73 +281,44 @@ fn tile_row(
     Ok(out)
 }
 
-/// Write the sheet through a sibling temp and one rename.
+/// Write the sheet through a private temp directory and one rename.
 ///
 /// Writing the target directly would follow a symlink (or write through a
 /// hard link) the caller did not intend; a rename replaces the directory
-/// entry, so the outside inode is untouched. For other extensions the PPM
-/// intermediate is converted at a temp path with the target's own extension,
-/// then renamed in.
+/// entry, so the outside inode is untouched. The temp directory also keeps
+/// the intermediate PPM out of reach of a planted symlink. For other
+/// extensions the PPM is converted at a temp path with the target's own
+/// extension, then renamed in.
 fn write_image(out: &Path, ppm: &[u8]) -> Result<()> {
-    if let Some(parent) = out.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
-    let file_name = out
-        .file_name()
+    out.file_name()
         .with_context(|| format!("{} names no image file", out.display()))?;
-    let temp = temp_path(out, file_name);
-    let work = || -> Result<()> {
-        if out
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("ppm"))
-        {
-            fs::write(&temp, ppm).with_context(|| format!("writing {}", temp.display()))?;
-        } else {
-            let intermediate = temp.with_extension("ppm");
-            fs::write(&intermediate, ppm)
-                .with_context(|| format!("writing {}", intermediate.display()))?;
-            let output = Command::new("ffmpeg")
-                .args(["-nostdin", "-v", "error", "-y", "-i"])
-                .arg(nle_ffmpeg::local_path_arg(&intermediate))
-                .args(["-frames:v", "1", "--"])
-                .arg(nle_ffmpeg::local_path_arg(&temp))
-                .output();
-            let _ = fs::remove_file(&intermediate);
-            let output = output.with_context(|| format!("converting {}", out.display()))?;
-            if !output.status.success() {
-                bail!(
-                    "ffmpeg convert: {}",
-                    String::from_utf8_lossy(&output.stderr).trim()
-                );
-            }
+    let (_dir, temp) = super::image_temp(out)?;
+    if out
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ppm"))
+    {
+        fs::write(&temp, ppm).with_context(|| format!("writing {}", temp.display()))?;
+    } else {
+        let intermediate = temp.with_file_name("image.ppm");
+        fs::write(&intermediate, ppm)
+            .with_context(|| format!("writing {}", intermediate.display()))?;
+        let output = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-y", "-i"])
+            .arg(nle_ffmpeg::local_path_arg(&intermediate))
+            .args(["-frames:v", "1", "--"])
+            .arg(nle_ffmpeg::local_path_arg(&temp))
+            .output();
+        let output = output.with_context(|| format!("converting {}", out.display()))?;
+        if !output.status.success() {
+            bail!(
+                "ffmpeg convert: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
         }
-        fs::rename(&temp, out)
-            .with_context(|| format!("replacing {} with {}", out.display(), temp.display()))?;
-        Ok(())
-    };
-    let result = work();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-        let _ = fs::remove_file(temp.with_extension("ppm"));
     }
-    result
-}
-
-/// A unique temp beside `out`, keeping the target's extension so ffmpeg
-/// infers the right encoder (`sheet.jpg` → `.<pid>.<n>.tmp.jpg`).
-fn temp_path(out: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
-    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-    let hit = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let mut name = std::ffi::OsString::from(".");
-    name.push(file_name);
-    name.push(format!(".{}.{hit}.tmp", std::process::id()));
-    if let Some(extension) = out.extension() {
-        name.push(".");
-        name.push(extension);
-    }
-    out.with_file_name(name)
+    fs::rename(&temp, out)
+        .with_context(|| format!("replacing {} with {}", out.display(), temp.display()))?;
+    Ok(())
 }
 
 /// `nile sheet …`.

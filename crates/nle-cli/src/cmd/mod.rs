@@ -2,9 +2,9 @@
 //! keeps the clap surface and the dispatch; every command body lives here so
 //! the TUI can call the same work functions.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use nle_core::{Action, Asset, Target, format_seconds, frame_of, parse_signed_time, secs_f64};
 
@@ -24,7 +24,39 @@ pub(crate) mod media;
 pub(crate) mod project;
 pub(crate) mod schedule;
 pub(crate) mod sheet;
+pub(crate) mod still;
 pub(crate) mod transcribe;
+
+/// A private sibling temp directory and the image path inside it, keeping
+/// `out`'s extension so ffmpeg infers the right encoder. The directory is
+/// 0700 and randomly named, so a planted symlink in the parent cannot be
+/// followed; dropping the directory removes a failed render. Callers rename
+/// the finished image over `out` so the target itself is replaced, not
+/// written through.
+pub(crate) fn image_temp(out: &Path) -> Result<(tempfile::TempDir, PathBuf)> {
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+    let dir = tempfile::Builder::new()
+        .prefix(".nile-image-")
+        .tempdir_in(parent)
+        .with_context(|| format!("creating a temp directory beside {}", out.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
+            .with_context(|| format!("securing a temp directory beside {}", out.display()))?;
+    }
+    let mut name = std::ffi::OsString::from("image");
+    if let Some(extension) = out.extension() {
+        name.push(".");
+        name.push(extension);
+    }
+    let image = dir.path().join(name);
+    Ok((dir, image))
+}
 
 /// A CLI time: seconds or timecode, optionally negative (an extend target
 /// can reach back past time 0).
@@ -144,4 +176,40 @@ pub(crate) fn asset_summary(a: &Asset) -> String {
         " · no audio"
     };
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_temp_is_private_random_and_dropped() {
+        let parent = tempfile::tempdir().expect("parent tempdir");
+        let out = parent.path().join("frame.png");
+        let (dir, image) = image_temp(&out).expect("image temp");
+        let dir_path = dir.path().to_path_buf();
+        assert_eq!(
+            image.file_name().and_then(|n| n.to_str()),
+            Some("image.png")
+        );
+        assert_eq!(image.parent(), Some(dir_path.as_path()));
+        assert!(
+            dir_path.starts_with(parent.path()) && dir_path != parent.path(),
+            "the temp directory is a sibling under the output's parent"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&dir_path)
+                .expect("temp dir metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o700, "the temp directory is private");
+        }
+        let (_second, second_image) = image_temp(&out).expect("second image temp");
+        assert_ne!(image, second_image, "temp directories do not share names");
+        drop(dir);
+        assert!(!dir_path.exists(), "dropping the temp dir removes it");
+    }
 }

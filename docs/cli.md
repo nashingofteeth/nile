@@ -112,6 +112,12 @@ nile sheet --asset 1 --start 0 --end 4 --cams 1,2,3 --columns 3 --out sheet.jpg
 # CAM n groups (--cams filters) or explicit --cam N=FILE rows. Feed it to the
 # clip expert:
 #   clipgen plan --angles --judge-sheet sheet.jpg
+nile still --at 12.5 --out frame.png
+# one composite timeline frame (top layers, effects, transitions); --at is
+# quantized to the containing frame, gaps are black, and --json prints
+# sequence, timeline_frame, timeline_time, output, width and height.
+# --sequence N picks a non-active sequence; the format follows the extension
+# (.png, .jpg/.jpeg, .ppm, ...); an out-of-range --at is refused.
 nile annotation add --expect words-complete --timeline --at 2 --to 5 --transcript t1-…
 nile annotation ls                        # id, status, anchor and text
 nile annotation resolve 1                 # undoable; rm deletes instead

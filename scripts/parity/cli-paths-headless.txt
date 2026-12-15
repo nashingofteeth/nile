@@ -79,6 +79,7 @@ nile sheet
 nile show
 nile speed
 nile split
+nile still
 nile track
 nile track add
 nile track ls
