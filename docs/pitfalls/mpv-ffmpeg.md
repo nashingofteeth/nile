@@ -15,6 +15,14 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
     dir, mpv's IPC is unauthenticated, so another local process could still
     connect. `spawn_args` in `crates/nle-cli/src/mpv.rs` is the single list;
     the guard is `spawn_args_ignore_user_config`.
+- **The monitor window fits the visible screen at the video aspect and stays
+  centred.** The window output passes `--autofit=100%x100%`,
+  `--geometry=50%:50%` and `--force-window-position=yes`. Without them mpv's
+  default auto-resize recentres at raw pixel sizes whenever preview loads mix
+  resolutions (720-px proxies, sequence-canvas black filler, stills, 9:16 vs
+  16:9 sequences) — a 1080×1920 filler exceeded the display and moved the
+  window on every navigation load. The Rex pane has its own fixed kitty box
+  and gets none of these window flags.
 
 ## mpv states
 

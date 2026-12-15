@@ -161,7 +161,17 @@ fn spawn_args(
         "--framedrop=no".to_string(),
     ];
     match output {
-        Output::Window => args.push("--force-window=yes".to_string()),
+        Output::Window => {
+            args.push("--force-window=yes".to_string());
+            // Preview files mix resolutions (720-px proxies, sequence-canvas
+            // black filler, stills, 16:9 vs 9:16 sequences). mpv's default
+            // auto-resize recentres at raw pixel sizes, which can exceed the
+            // screen. Cap to the visible screen at the video aspect and keep
+            // the window centred on every resize.
+            args.push("--autofit=100%x100%".to_string());
+            args.push("--geometry=50%:50%".to_string());
+            args.push("--force-window-position=yes".to_string());
+        }
         Output::KittyPane => {
             args.push("--force-window=no".to_string());
             args.push("--vo=kitty".to_string());
@@ -684,6 +694,16 @@ mod tests {
             args.iter().any(|arg| arg == "--force-window=yes"),
             "the window branch must ask for a window: {args:?}"
         );
+        for framed in [
+            "--autofit=100%x100%",
+            "--geometry=50%:50%",
+            "--force-window-position=yes",
+        ] {
+            assert!(
+                args.iter().any(|arg| arg == framed),
+                "the window must fit and stay centred ({framed}): {args:?}"
+            );
+        }
         for shared in [
             "--no-terminal",
             "--idle=yes",
@@ -799,6 +819,16 @@ fn kitty_pane_args_use_kitty_and_no_window() {
         !args.iter().any(|arg| arg == "--force-window=yes"),
         "a pane must not ask for a separate window: {args:?}"
     );
+    for window_only in [
+        "--autofit=100%x100%",
+        "--geometry=50%:50%",
+        "--force-window-position=yes",
+    ] {
+        assert!(
+            !args.iter().any(|arg| arg == window_only),
+            "a pane has no window to frame: {args:?}"
+        );
+    }
     assert!(
         args.iter().any(|arg| arg == "--input-terminal=no"),
         "a pane must not enable mouse reporting: {args:?}"
