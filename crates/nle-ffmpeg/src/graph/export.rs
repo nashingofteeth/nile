@@ -19,7 +19,8 @@ use crate::trim::{
 use super::filter::secs_f64;
 use super::normalize::measure_normalize_gain;
 use super::{
-    CompileError, ExportError, ExportPlan, compile_audio_only, compile_export_with_quality,
+    CompileError, ExportError, ExportPlan, TextPayload, compile_audio_only,
+    compile_export_with_quality,
 };
 
 /// Hardware encoders can't sit directly after a software filter graph —
@@ -139,6 +140,35 @@ pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan
     Ok(plan)
 }
 
+/// A graph with text placeholders replaced, plus the temp text files that
+/// must stay alive while ffmpeg runs.
+struct Materialized {
+    graph: String,
+    _files: Vec<NamedTempFile>,
+}
+
+/// Write each text payload to a temp file and substitute its token and the
+/// font token with escaped real paths.
+fn materialize_text(graph: &str, payloads: &[TextPayload]) -> Result<Materialized, ExportError> {
+    let mut graph = graph.to_string();
+    let mut files = Vec::with_capacity(payloads.len());
+    for payload in payloads {
+        let file = NamedTempFile::new()?;
+        std::fs::write(file.path(), &payload.text)?;
+        let path = file.path().to_string_lossy();
+        graph = graph.replace(&payload.text_token, &super::text::filter_value(&path));
+        graph = graph.replace(
+            &payload.font_token,
+            &super::text::filter_value(&payload.font),
+        );
+        files.push(file);
+    }
+    Ok(Materialized {
+        graph,
+        _files: files,
+    })
+}
+
 /// One composite frame compiled down to its graph and output argv.
 ///
 /// The decide/apply split lets tests assert the one-frame trim range and the
@@ -192,8 +222,9 @@ fn still_frame_quiet(
 ) -> Result<ExportPlan, ExportError> {
     require_utf8_output(output)?;
     let command = still_command(project, at, preview)?;
+    let materialized = materialize_text(&command.graph, &command.plan.texts)?;
     let script = NamedTempFile::new()?;
-    std::fs::write(script.path(), &command.graph)?;
+    std::fs::write(script.path(), &materialized.graph)?;
     let args = still_args(&command, script.path(), output);
     run_ffmpeg_opt(&args, false)?;
     Ok(command.plan)
@@ -427,6 +458,10 @@ fn run_export(
         None => (plan.graph.clone(), "vout", "aout"),
     };
     let (graph, vmap) = apply_encoder_tail(graph, spec.encoder, vout);
+    // Text payloads become temp files and their tokens real escaped paths;
+    // the guard keeps the files alive until ffmpeg exits.
+    let materialized = materialize_text(&graph, &plan.texts)?;
+    let graph = materialized.graph;
 
     // Long graphs exceed argv limits — pass via `-/filter_complex`, the
     // ffmpeg 9 file-read syntax (ffmpeg ≤8 used -filter_complex_script,
@@ -485,6 +520,7 @@ mod tests {
             fps: Seconds::from_integer(30),
             frames: 60,
             duration: Seconds::from_integer(2),
+            texts: Vec::new(),
         }
     }
 
@@ -629,5 +665,30 @@ mod tests {
         assert_eq!(inputs, vec!["./a:b.mp4", "/abs/c:d.mp4"]);
         assert_eq!(args.last().map(String::as_str), Some("./o:v.m4a"));
         assert_eq!(args[args.len() - 2], "--", "the output stays positional");
+    }
+
+    #[test]
+    fn text_placeholders_become_temp_files_with_escaped_paths() {
+        let payloads = vec![TextPayload {
+            text_token: "__NILE_TEXT_0__".into(),
+            font_token: "__NILE_FONT_0__".into(),
+            text: "Hello 'x' %{pts}\n".into(),
+            font: "/fonts/a:b.ttf".into(),
+        }];
+        let graph = "drawtext=fontfile=__NILE_FONT_0__:textfile=__NILE_TEXT_0__:expansion=none";
+        let materialized = materialize_text(graph, &payloads).expect("materialize");
+        assert!(
+            !materialized.graph.contains("__NILE_"),
+            "{}",
+            materialized.graph
+        );
+        assert!(
+            materialized.graph.contains("fontfile='/fonts/a:b.ttf'"),
+            "a colon in a font path stays a quoted option value: {}",
+            materialized.graph
+        );
+        assert_eq!(materialized._files.len(), 1);
+        let written = std::fs::read_to_string(materialized._files[0].path()).expect("text file");
+        assert_eq!(written, "Hello 'x' %{pts}\n");
     }
 }

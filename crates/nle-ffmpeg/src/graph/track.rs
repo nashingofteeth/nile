@@ -22,6 +22,7 @@ use super::filter::{
     secs_f64, video_setpts,
 };
 use super::keyed::{keyed_crop, keyed_crop_video};
+use super::text::text_chain;
 
 /// Distinct input files with the earliest source time each is used at.
 ///
@@ -147,7 +148,7 @@ pub(super) fn compile_single_video(
             Segment::Gap(g) => pieces.push(Piece::Gap {
                 dur: format_seconds(&g.duration),
             }),
-            Segment::Text(_) => return Err(CompileError::TextUnsupported),
+            Segment::Text(_) => return Err(CompileError::TextNeedsMultiTrack),
         }
     }
 
@@ -250,6 +251,7 @@ pub(super) fn compile_single_video(
         fps,
         frames,
         duration,
+        texts: Vec::new(),
     })
 }
 
@@ -307,6 +309,7 @@ pub(super) fn compile_multi_track(
     );
     let mut graph = String::new();
     let mut inputs = Inputs::new();
+    let mut texts: Vec<super::TextPayload> = Vec::new();
 
     // Video tracks are always layers (an empty one is a black base or a
     // no-op transparent overlay); an empty audio track would add only
@@ -564,7 +567,21 @@ pub(super) fn compile_multi_track(
                     }
                     push_audio_silence(&mut graph, &mut a_labels, &dur, ti, idx);
                 }
-                Segment::Text(_) => return Err(CompileError::TextUnsupported),
+                Segment::Text(t) => {
+                    if !is_video {
+                        return Err(CompileError::TextOnAudioTrack);
+                    }
+                    let dur = format_seconds(&t.duration);
+                    if is_video && !audio_only {
+                        let chain =
+                            text_chain(t, w, h, &fps_s, &dur, &mut texts, &format!("v{ti}_{idx}"))?;
+                        graph.push_str(&chain);
+                        v_labels.push(format!("[v{ti}_{idx}]"));
+                    } else if is_video {
+                        push_video_gap(&mut graph, &mut v_labels, &geo, transparent, &dur, ti, idx);
+                    }
+                    push_audio_silence(&mut graph, &mut a_labels, &dur, ti, idx);
+                }
             }
             idx += 1;
         }
@@ -624,6 +641,7 @@ pub(super) fn compile_multi_track(
         fps,
         frames,
         duration: total,
+        texts,
     })
 }
 
