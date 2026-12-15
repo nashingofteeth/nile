@@ -12,7 +12,7 @@ use crate::mpv::Mpv;
 use super::super::actions::run_action;
 use super::super::helpers::{clip_by_id, clip_location};
 use super::super::state::{CropKeysState, FieldKind, FxField, FxForm, FxState, KeyframeForm};
-use super::super::{App, Mode};
+use super::super::{App, Mode, Pending};
 use super::normal_key;
 
 /// Open the crop-key list for crop effect `effect` on `clip`.
@@ -39,12 +39,14 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     match key.code {
         KeyCode::Esc | KeyCode::Char('q') => {
             app.count = None;
+            app.pending = Pending::None;
             back_to_fx(app, state);
         }
         // List motion is Up/Down (and Home/End); j/k, h/l and every other
         // Normal motion forward to normal_key so the timeline still navigates.
         KeyCode::Up => {
             app.count = None;
+            app.pending = Pending::None;
             set_sel(app, sel.saturating_sub(1));
             if let Some(k) = keys.get(sel.saturating_sub(1)) {
                 app.seek_to(player, secs_f64(&(start + (k.at - origin))));
@@ -52,6 +54,7 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         }
         KeyCode::Down => {
             app.count = None;
+            app.pending = Pending::None;
             let next = (sel + 1).min(len.saturating_sub(1));
             set_sel(app, next);
             if let Some(k) = keys.get(next) {
@@ -60,6 +63,7 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         }
         KeyCode::Home => {
             app.count = None;
+            app.pending = Pending::None;
             set_sel(app, 0);
             if let Some(k) = keys.first() {
                 app.seek_to(player, secs_f64(&(start + (k.at - origin))));
@@ -67,6 +71,7 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         }
         KeyCode::End => {
             app.count = None;
+            app.pending = Pending::None;
             set_sel(app, len.saturating_sub(1));
             if let Some(k) = keys.last() {
                 app.seek_to(player, secs_f64(&(start + (k.at - origin))));
@@ -74,6 +79,7 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         }
         KeyCode::Enter => {
             app.count = None;
+            app.pending = Pending::None;
             if let Some(k) = keys.get(sel).cloned() {
                 open_key_form(app, state.clip, state.effect, Some(&k), sel);
             } else {
@@ -82,20 +88,24 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         }
         KeyCode::Char('a') => {
             app.count = None;
+            app.pending = Pending::None;
             add_key(app, player, state);
         }
         KeyCode::Char('e') => {
             app.count = None;
+            app.pending = Pending::None;
             toggle_ease(app, player, state, sel);
         }
         KeyCode::Char('x') => {
             app.count = None;
+            app.pending = Pending::None;
             delete_key(app, player, state, sel);
         }
         // Move the selected key in time: arrows are unbound in Normal, so
         // Left/Right = one frame and Shift/Ctrl+Left/Right = one second; m
         // lands on the playhead. All other Normal motions stay untouched.
         KeyCode::Left | KeyCode::Right => {
+            app.pending = Pending::None;
             let right = key.code == KeyCode::Right;
             let mult = app.count.take().unwrap_or(1).max(1) as i64;
             let step = if key
@@ -114,6 +124,7 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         }
         KeyCode::Char('m') => {
             app.count = None;
+            app.pending = Pending::None;
             move_to_playhead(app, player, state, sel);
         }
         _ => normal_key(app, player, key),

@@ -287,6 +287,21 @@ fn reanchor_touching_blends(
     Ok(ops)
 }
 
+/// Fold adjacent Gap pieces a replace-paste composed at a boundary.
+fn coalesce_paste_gaps(pieces: Vec<Segment>) -> Vec<Segment> {
+    let mut merged: Vec<Segment> = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        if let Segment::Gap(g) = &piece
+            && let Some(Segment::Gap(prev)) = merged.last_mut()
+        {
+            prev.duration += g.duration;
+            continue;
+        }
+        merged.push(piece);
+    }
+    merged
+}
+
 /// `p` — replace-paste: drop the clipboard at the playhead, overwriting
 /// whatever its span covers. Covered gaps vanish, wholly-covered clips
 /// are removed, and a straddled follower is trimmed at its near edge;
@@ -318,6 +333,9 @@ pub fn paste_on(
     let mut ids = FreshIds::new(project);
     let (pasted, _) = pasted_with_id(&mut ids, snapshot)?;
 
+    if track.segments.is_empty() && t < Seconds::from_integer(0) {
+        return Err(EditError::NoSegment);
+    }
     // At/past the end (or an empty track): nothing to overwrite — append,
     // bridging the void with a gap when there's distance to cover.
     if track.segments.is_empty() || t >= track.end() {
@@ -433,20 +451,7 @@ pub fn paste_on(
 
     // Coalesce adjacent gaps the paste produced (a pasted gap butting an
     // existing one).
-    let pieces: Vec<Segment> = {
-        let mut merged: Vec<Segment> = Vec::with_capacity(pieces.len());
-        for piece in pieces {
-            if let Segment::Gap(g) = &piece
-                && let Some(Segment::Gap(prev)) = merged.last_mut()
-            {
-                let total = prev.duration + g.duration;
-                prev.duration = total;
-                continue;
-            }
-            merged.push(piece);
-        }
-        merged
-    };
+    let pieces = coalesce_paste_gaps(pieces);
 
     blend_ops.extend(reanchor_touching_blends(
         project, track, ti, si, t, target, &pasted,

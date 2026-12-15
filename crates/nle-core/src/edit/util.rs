@@ -4,13 +4,14 @@
 
 use crate::project::Project;
 use crate::time::{
-    Seconds, checked_frames_to_seconds, checked_mul, format_seconds, product_at_least_one,
+    Seconds, checked_add, checked_frames_to_seconds, checked_mul, format_seconds,
+    product_at_least_one,
 };
 use crate::timeline::{
     Clip, Gap, MAX_TIMELINE_SECONDS, Segment, TimelineError, Track, TrackKind, source_time,
 };
 
-use super::{EditError, EditOp};
+use super::{Batch, EditError, EditOp};
 
 pub(super) fn video_track_index(project: &Project) -> Result<usize, EditError> {
     project
@@ -214,6 +215,48 @@ pub(super) fn merge_note(left: &Segment, right: &Segment) -> String {
         (Segment::Clip(a), Segment::Clip(b)) => format!("merged clips #{}+#{}", a.id, b.id),
         _ => "merged gaps".to_string(),
     }
+}
+
+/// Fold any adjacent Gap segments a batch produced and keep the "never two
+/// adjacent gaps" invariant at the batch boundary. Ops are simulated on a
+/// clone so callers do not have to reason about index shifts from removals;
+/// a clean result returns the original `batch` unchanged.
+pub(super) fn coalesce_gaps_in_batch(
+    project: &Project,
+    track: usize,
+    batch: Batch,
+) -> Result<Batch, EditError> {
+    let before = project
+        .timeline
+        .track(track)
+        .ok_or(EditError::TrackNotFound(track))?
+        .segments
+        .clone();
+    let mut after = project.clone();
+    for op in &batch.ops {
+        op.apply(&mut after)?;
+    }
+    let segments = &mut after
+        .timeline
+        .track_mut(track)
+        .ok_or(EditError::TrackNotFound(track))?
+        .segments;
+    let mut merged: Vec<Segment> = Vec::with_capacity(segments.len());
+    for segment in segments.drain(..) {
+        if let (Some(Segment::Gap(previous)), Segment::Gap(next)) = (merged.last_mut(), &segment) {
+            previous.duration = checked_add(&previous.duration, &next.duration)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        } else {
+            merged.push(segment);
+        }
+    }
+    if merged.len() == before.len() {
+        return Ok(batch);
+    }
+    let desc = batch.desc.clone();
+    Ok(super::clip::replace_track_batch(
+        track, &before, merged, desc,
+    ))
 }
 
 /// Build a Replace+Inserts batch that swaps the segment at `index` for a

@@ -277,7 +277,7 @@ pub(super) fn split(
 
 /// The render order: the unit containing `focus` first, then nearest by
 /// distance from the focus (behind and ahead), ties in timeline order.
-/// Stable `sort_by_key` is the tie-breaker.
+/// Stability is the tie-breaker.
 pub(super) fn render_order(units: &[Unit<'_>], focus: Seconds) -> Vec<usize> {
     let mut order: Vec<usize> = (0..units.len())
         .filter(|&i| units[i].needs_render())
@@ -286,13 +286,16 @@ pub(super) fn render_order(units: &[Unit<'_>], focus: Seconds) -> Vec<usize> {
     order
 }
 
-fn distance(unit: &Unit<'_>, focus: Seconds) -> Seconds {
-    if focus < unit.start {
-        unit.start - focus
-    } else if focus >= unit.end {
-        focus - unit.end
+/// A half-open unit containing `focus` sorts before a unit that merely ends
+/// at the same boundary; the boolean keeps that containment rank explicit
+/// instead of letting the preceding unit tie at distance zero.
+fn distance(unit: &Unit<'_>, focus: Seconds) -> (u8, Seconds) {
+    if unit.start <= focus && focus < unit.end {
+        (0, Seconds::from_integer(0))
+    } else if focus < unit.start {
+        (1, unit.start - focus)
     } else {
-        Seconds::from_integer(0)
+        (1, focus - unit.end)
     }
 }
 

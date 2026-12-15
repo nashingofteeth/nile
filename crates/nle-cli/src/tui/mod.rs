@@ -250,9 +250,17 @@ pub struct App {
     /// The timeline range the current preview warms; playback crossing it
     /// starts a focused rebuild instead of rendering the whole sequence.
     pub(crate) preview_scope: Option<(f64, f64)>,
-    /// Ranges already rendered by this build; a seek inside one needs no
-    /// still fallback.
+    /// Ranges already rendered by the EDL the monitor loaded; a seek inside
+    /// one needs no still fallback.
     pub(crate) preview_ready: Vec<(f64, f64)>,
+    /// Ranges the in-flight build has rendered so far; they replace
+    /// `preview_ready` only when the build's EDL actually loads. Until the
+    /// first Ready of a new build they still describe `last_preview`.
+    pub(crate) preview_pending_ready: Vec<(f64, f64)>,
+    /// A new build has started and has not delivered its first Ready yet, so
+    /// that Ready must replace `preview_pending_ready`, not merge with the
+    /// previous EDL's ranges.
+    pub(crate) preview_pending_fresh: bool,
     /// A one-frame still rendering for an unproxied playhead.
     pub(crate) still: Option<StillJob>,
     /// The monitor is showing a still (until the window proxy or a stream).
@@ -351,6 +359,8 @@ impl App {
             preview_progress: None,
             preview_scope: None,
             preview_ready: Vec::new(),
+            preview_pending_ready: Vec::new(),
+            preview_pending_fresh: false,
             still: None,
             still_on_monitor: false,
             still_at: None,
@@ -537,6 +547,10 @@ impl App {
         self.still_at = None;
         if let Some(build) = &self.last_preview {
             self.stream_handoff = Some(target);
+            // The EDL being loaded may be a build whose Ready ranges landed
+            // while the stream owned the monitor; its readiness replaces the
+            // previous EDL's.
+            self.preview_ready = self.preview_pending_ready.clone();
             player.load_with_audio(&build.url, Some(target), build.audio.as_deref());
             player.set_pause(!resume);
         }

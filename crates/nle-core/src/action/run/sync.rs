@@ -197,9 +197,10 @@ fn sync_ops(
             .unwrap_or(at);
         return shift_other_tracks(project, track, start, start, true, delta, &mut next);
     }
-    // Shrink: the changed region ends at `at`; when the delete names its span
-    // use that start (and derive the end from the base delta so the two tracks
-    // still shift by the same amount).
+    // Shrink: when the delete names its exact span, use both ends (a boundary
+    // blend restored, folded, or swallowed with the range changes the span
+    // independently of the nominal addressed segment); otherwise the suffix
+    // diff gives it.
     let (start, end) = match shrink_span {
         Some((start, end)) => (start, end),
         None => (at + delta, at),

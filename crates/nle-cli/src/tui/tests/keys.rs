@@ -279,6 +279,11 @@ fn marker_keys_step_between_chapters() {
         "{}",
         app.message
     );
+    assert_eq!(
+        secs(&Project::load(&path).unwrap().playhead),
+        1.0,
+        "a marker miss leaves the file untouched"
+    );
 
     // The `:` route is unchanged: same landing, same notice shape.
     app.playhead = 0.0;
@@ -299,9 +304,58 @@ fn marker_keys_step_between_chapters() {
         "a forward miss does not seek the monitor"
     );
     assert!(app.message.contains("no next marker"), "{}", app.message);
+    assert_eq!(
+        secs(&Project::load(&path).unwrap().playhead),
+        1.0,
+        "a forward marker miss leaves the file untouched"
+    );
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}
+
+#[test]
+fn ctrl_keys_cancel_a_pending_sequence() {
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+    let mut app = App::new(asset_project(), temp_project_path("ctrl-pending"));
+    let fake = FakeMpv::new();
+    let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    for (starter, chord) in [('d', 'b'), ('g', 'f'), ('d', 't')] {
+        handle_key(&mut app, &fake, key(starter));
+        assert_ne!(app.pending, Pending::None, "starter {starter:?}");
+        handle_key(&mut app, &fake, ctrl(chord));
+        assert_eq!(
+            app.pending,
+            Pending::None,
+            "Ctrl-{chord} must cancel the pending sequence"
+        );
+    }
+}
+
+#[test]
+fn extend_ctrl_keys_cancel_a_pending_sequence() {
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+    let mut app = App::new(asset_project(), temp_project_path("extend-ctrl-pending"));
+    app.mode = Mode::Extend(ExtendState {
+        track: 0,
+        armed: Armed::Clip { id: 1, head: false },
+        edge_pos: 3.0,
+        ripple: false,
+        lo: 0.0,
+        hi: Some(9.0),
+        mat: None,
+        preview_off: -1.0,
+        preview_speed: 1.0,
+    });
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('g'));
+    assert_eq!(app.pending, Pending::G);
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL),
+    );
+    assert_eq!(app.pending, Pending::None);
 }
 
 // A key seek is still a write: a shell that moved the cursor first wins.

@@ -124,6 +124,7 @@ pub fn export_quiet(project: &Project, spec: &ExportSpec) -> Result<ExportPlan, 
 /// encoded; this is the continuous audio master used by the monitor to avoid
 /// mpv reinitialising its audio chain at every EDL source switch.
 pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan, ExportError> {
+    require_utf8_output(output)?;
     // Measure once for a constant master; without it `loudnorm` would pump on
     // quiet speech and the monitor would hear the level move. Audio-only keeps
     // the keyed-crop video work out of the master entirely.
@@ -189,6 +190,7 @@ fn still_frame_quiet(
     output: &Path,
     preview: bool,
 ) -> Result<ExportPlan, ExportError> {
+    require_utf8_output(output)?;
     let command = still_command(project, at, preview)?;
     let script = NamedTempFile::new()?;
     std::fs::write(script.path(), &command.graph)?;
@@ -396,6 +398,16 @@ fn export_args(
     args
 }
 
+/// `local_path_arg` renders through `Path::display`, so a non-UTF-8 output
+/// would silently become U+FFFD bytes. Refuse before any graph work or spawn.
+fn require_utf8_output(output: &Path) -> Result<(), ExportError> {
+    if output.to_str().is_some() {
+        Ok(())
+    } else {
+        Err(ExportError::NonUtf8Output(output.to_path_buf()))
+    }
+}
+
 fn run_export(
     project: &Project,
     spec: &ExportSpec,
@@ -404,6 +416,7 @@ fn run_export(
     range: Option<(Seconds, Seconds)>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<ExportPlan, ExportError> {
+    require_utf8_output(&spec.output)?;
     // The explicit `--gain-db` wins; otherwise measure the programme once and
     // bake that one gain in, so a quiet mix does not pump. A failed
     // measurement falls back to the dynamic `loudnorm` path.
@@ -538,6 +551,33 @@ mod tests {
         );
         assert!(container_args(Path::new("out.mp4")).contains(&"-movflags".to_string()));
         assert!(container_args(Path::new("out.mkv")).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_outputs_refuse_before_running() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt as _;
+        let bad = PathBuf::from(OsStr::from_bytes(b"out-\xff.mp4"));
+        let spec = ExportSpec {
+            output: bad.clone(),
+            encoder: Encoder::Cpu,
+            crf: 18,
+            preset: "ultrafast".into(),
+            bitrate: "8M".into(),
+            audio: AudioCodec::Aac,
+            gain_db: None,
+            preview: true,
+        };
+        let project = Project::new();
+        for result in [
+            export_quiet(&project, &spec),
+            export_audio_quiet(&project, &bad),
+            still_quiet(&project, Seconds::from_integer(0), &bad),
+            still_export_quiet(&project, Seconds::from_integer(0), &bad),
+        ] {
+            assert!(matches!(result, Err(ExportError::NonUtf8Output(_))));
+        }
     }
 
     #[test]

@@ -15,6 +15,7 @@ use crate::project::Project;
 use crate::time::{Seconds, checked_frames_to_seconds};
 use crate::timeline::{Segment, Track};
 
+use super::super::clip::{delete_range_on, delete_segment_on};
 use super::super::transitions::{blend_ends_at, blend_starts_at};
 use super::super::util::{exact_time, raw_index_at, snap, stamp, track_at};
 use super::super::{Batch, EditError};
@@ -51,6 +52,32 @@ pub(super) fn route_at(
         return Ok(TrimRoute::Nothing);
     };
     route_on(project, tr, index, at, out)
+}
+
+/// Consume the segment/route at `index`: a whole adjacent-gap region reads as
+/// one gap, so consuming any of its edges removes the full run, not one
+/// fragment. Other segments keep the single-segment delete rule.
+pub(super) fn consume_segment(
+    project: &Project,
+    track: usize,
+    index: usize,
+    ripple: bool,
+) -> Result<Batch, EditError> {
+    let tr = track_at(project, track)?;
+    if matches!(tr.segments.get(index), Some(Segment::Gap(_))) {
+        let mut first = index;
+        while first > 0 && matches!(tr.segments[first - 1], Segment::Gap(_)) {
+            first -= 1;
+        }
+        let mut last = index;
+        while last + 1 < tr.segments.len() && matches!(tr.segments[last + 1], Segment::Gap(_)) {
+            last += 1;
+        }
+        if first != last {
+            return delete_range_on(project, track, first, last, true);
+        }
+    }
+    delete_segment_on(project, track, index, ripple)
 }
 
 /// Resolve and apply a trim addressed by a stable index (`--clip N` /
@@ -117,9 +144,31 @@ fn route_on(
     out: bool,
 ) -> Result<TrimRoute, EditError> {
     let segment = &tr.segments[index];
+    let raw = exact_time(at)?;
+    if matches!(segment, Segment::Gap(_)) {
+        // Adjacent gaps are one region: only the region's outer edge is
+        // consumed; an internal boundary trims the region like an interior
+        // playhead instead of deleting just one fragment.
+        let mut first = index;
+        while first > 0 && matches!(tr.segments[first - 1], Segment::Gap(_)) {
+            first -= 1;
+        }
+        let mut last = index;
+        while last + 1 < tr.segments.len() && matches!(tr.segments[last + 1], Segment::Gap(_)) {
+            last += 1;
+        }
+        let region_start = tr.start_of(first);
+        let region_end = tr.start_of(last) + tr.segments[last].duration();
+        if (out && raw == region_start) || (!out && raw == region_end) {
+            return Ok(TrimRoute::Consume(index));
+        }
+        return Ok(match clamp_inside(project, region_start, region_end, at) {
+            Some(edge) => TrimRoute::Edge { index, edge },
+            None => TrimRoute::Nothing,
+        });
+    }
     let start = tr.start_of(index);
     let end = start + segment.duration();
-    let raw = exact_time(at)?;
     let far = if out { raw == start } else { raw == end };
     if far {
         return Ok(match segment {
@@ -140,8 +189,9 @@ fn route_on(
                     None => TrimRoute::Nothing,
                 }
             }
-            // Gaps and transitions keep the consume rule: they are not clips.
-            Segment::Gap(_) | Segment::Transition(_) => TrimRoute::Consume(index),
+            // Transitions keep the consume rule: they are not clips.
+            Segment::Transition(_) => TrimRoute::Consume(index),
+            Segment::Gap(_) => unreachable!("gaps handled above"),
         });
     }
     match clamp_inside(project, start, end, at) {

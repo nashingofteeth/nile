@@ -474,6 +474,28 @@ fn insert_gap_splits_clip_adds_to_gap_and_grows() {
 // gap instead of spawning a second, adjacent one.
 
 #[test]
+fn a_negative_position_on_an_empty_track_refuses_gap_and_paste() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    assert!(matches!(
+        insert_gap_on(&p, 0, -1.0, 30),
+        Err(EditError::NoSegment)
+    ));
+    let payload = Segment::Gap(Gap {
+        duration: Seconds::from_integer(1),
+    });
+    assert!(matches!(
+        paste_on(&p, 0, &payload, -1.0),
+        Err(EditError::NoSegment)
+    ));
+    assert!(matches!(
+        insert_segments_on(&p, 0, -1.0, &[payload]),
+        Err(EditError::NoSegment)
+    ));
+    assert!(p.timeline.video_track().unwrap().segments.is_empty());
+}
+
+#[test]
 fn insert_gap_merges_into_an_adjacent_gap() {
     // [Clip #1 [0..2)] [Gap 1 @2..3] [Clip #2 [3..5)]: `_` at C2's head.
     let mut p = fixture();

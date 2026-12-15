@@ -9,7 +9,8 @@ use crate::timeline::{Clip, Gap, Segment};
 use super::transitions::{Straddle, ensure_blend_fits, shift_blend_side};
 use super::trim::{ripple_gap_in_on, trim_or_absorb_head, trim_or_absorb_tail};
 use super::util::{
-    raw_index_at, secs_f64, segment_note, snap, source_span, stamp, track_at, video_track_index,
+    coalesce_gaps_in_batch, raw_index_at, secs_f64, segment_note, snap, source_span, stamp,
+    track_at, video_track_index,
 };
 use super::{Batch, EditError, EditOp};
 
@@ -367,7 +368,7 @@ pub fn extend_gap_tail_on(
     if !absorbed.is_empty() {
         desc += &format!(" (absorbed {})", absorbed.join(", "));
     }
-    Ok(Batch { ops, desc })
+    coalesce_gaps_in_batch(project, ti, Batch { ops, desc })
 }
 
 /// Move a gap's HEAD (left edge) leftward to `playhead`, growing it over
@@ -475,7 +476,7 @@ pub fn extend_gap_head_on(
     if !absorbed.is_empty() {
         desc += &format!(" (absorbed {})", absorbed.join(", "));
     }
-    Ok(Batch { ops, desc })
+    coalesce_gaps_in_batch(project, ti, Batch { ops, desc })
 }
 
 /// Extend a clip edge outward past neighboring segments (`e`): everything

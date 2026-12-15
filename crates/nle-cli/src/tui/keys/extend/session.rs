@@ -224,6 +224,23 @@ pub(crate) fn extend_inert(app: &mut App) {
     app.set_message("exit extend mode first (Esc)");
 }
 
+/// Ctrl-b/Ctrl-f pan with a count-independent half-second step and cancel a
+/// pending `gg`. Returns whether the key was consumed.
+fn ctrl_pan(app: &mut App, code: KeyCode) -> bool {
+    app.pending = Pending::None;
+    match code {
+        KeyCode::Char('b') => {
+            app.pan_timeline(-0.5);
+            true
+        }
+        KeyCode::Char('f') => {
+            app.pan_timeline(0.5);
+            true
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn extend_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     let code = key.code;
 
@@ -245,18 +262,9 @@ pub(crate) fn extend_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     if key
         .modifiers
         .contains(crossterm::event::KeyModifiers::CONTROL)
+        && ctrl_pan(app, code)
     {
-        match code {
-            KeyCode::Char('b') => {
-                app.pan_timeline(-0.5);
-                return;
-            }
-            KeyCode::Char('f') => {
-                app.pan_timeline(0.5);
-                return;
-            }
-            _ => {}
-        }
+        return;
     }
 
     // `gg` still works (lands on the range start via clamp).

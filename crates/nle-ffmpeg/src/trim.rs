@@ -131,6 +131,9 @@ pub enum TrimError {
     /// The underlying ffmpeg invocation failed.
     #[error(transparent)]
     Ffmpeg(#[from] FfmpegError),
+    /// A path cannot be passed losslessly through ffmpeg's argv.
+    #[error("trim input/output paths must be valid UTF-8 for ffmpeg: {0:?}")]
+    NonUtf8(PathBuf),
 }
 
 /// Everything needed to perform one cut.
@@ -419,6 +422,12 @@ pub(crate) fn error_lines(lines: &[String]) -> String {
 /// Build the argument list for a trim. Exposed so tests (and later the
 /// graph compiler) can inspect the exact command without running it.
 pub fn build_args(spec: &TrimSpec) -> Result<Vec<String>, TrimError> {
+    if spec.input.to_str().is_none() {
+        return Err(TrimError::NonUtf8(spec.input.clone()));
+    }
+    if spec.output.to_str().is_none() {
+        return Err(TrimError::NonUtf8(spec.output.clone()));
+    }
     if spec.end <= spec.start {
         return Err(TrimError::Range {
             start: format_seconds(&spec.start),
@@ -676,6 +685,20 @@ mod tests {
         s.start = Seconds::from_integer(10);
         s.end = Seconds::from_integer(10);
         assert!(matches!(build_args(&s), Err(TrimError::Range { .. })));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_paths_refuse_before_argv_is_built() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt as _;
+        let bad = PathBuf::from(OsStr::from_bytes(b"out-\xff.mp4"));
+        let mut input = spec();
+        input.input = bad.clone();
+        assert!(matches!(build_args(&input), Err(TrimError::NonUtf8(_))));
+        let mut output = spec();
+        output.output = bad;
+        assert!(matches!(build_args(&output), Err(TrimError::NonUtf8(_))));
     }
 
     #[test]

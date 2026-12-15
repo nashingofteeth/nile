@@ -144,6 +144,9 @@ pub fn insert_gap_on(
     }
     let ti = track;
     let track = track_at(project, ti)?;
+    if track.segments.is_empty() && t < Seconds::from_integer(0) {
+        return Err(EditError::NoSegment);
+    }
     let desc = format!("insert gap at {}", stamp(project, &t));
 
     // At a blend's far edge the gap belongs before the blend: it must move
