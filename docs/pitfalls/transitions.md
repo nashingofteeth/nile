@@ -34,7 +34,7 @@ the export's `xfade` chain.
   too.
   Extend mode hops to the blend's far end (`blend_far_end`).
 - **Retime resizes the blend, not the sides' rates.** `retime_transition_on`
-  (the `x`/`X` frames form, `R`'s `--percent`, and `transition --frames/--dur`)
+  (the `x`/`X` frames form, `r`'s `--percent`, and `transition --frames/--dur`)
   replaces `dur` and scales each clip side's span by `new/old`, so the
   neighbour keeps its rate and gives up or takes back the extra material. Two
   clip sides change the timeline by `-delta` (a longer blend shortens it); a

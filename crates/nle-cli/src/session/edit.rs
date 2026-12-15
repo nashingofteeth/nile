@@ -15,7 +15,8 @@ impl Session {
     /// Run one catalog action, recording it in the session's history and
     /// register. The caller decides whether to save.
     pub fn apply_action(&mut self, action: &Action, from: f64) -> Result<ActionOutcome, EditError> {
-        match &mut self.backend {
+        let touched = super::action_touches_register(action);
+        let outcome = match &mut self.backend {
             Backend::Direct { document, register } => document.edit(action, from, register),
             Backend::Remote(remote) => {
                 let at = grid_time(remote.project.fps.as_ref(), from);
@@ -28,7 +29,11 @@ impl Session {
                     .map_err(|e| EditError::Remote(e.to_string()))?;
                 remote_action_outcome(&outcome, remote.project.fps.as_ref())
             }
+        };
+        if outcome.is_ok() && touched {
+            self.register_touched = true;
         }
+        outcome
     }
 
     /// Run several actions as one undo step. Atomic: a failure restores the
@@ -38,7 +43,8 @@ impl Session {
         actions: &[Action],
         from: f64,
     ) -> Result<BatchOutcome, EditError> {
-        match &mut self.backend {
+        let touched = actions.iter().any(super::action_touches_register);
+        let outcome = match &mut self.backend {
             Backend::Direct { document, register } => {
                 document.edit_actions(actions, from, register)
             }
@@ -56,7 +62,11 @@ impl Session {
                     warnings: Vec::new(),
                 })
             }
+        };
+        if outcome.is_ok() && touched {
+            self.register_touched = true;
         }
+        outcome
     }
 
     /// Direct-only prepared batch (an extend commit builds one before

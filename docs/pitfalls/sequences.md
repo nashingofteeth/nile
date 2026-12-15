@@ -211,7 +211,7 @@ the wire `sequence.preset {inherit:true}`); `--inherit` conflicts with a tier.
   `sequence.derive` copies the source tier unless its optional `preset`
   overrides. `sequence.preset {base_revision, id, preset|inherit}` is the CAS
   setter; `sequence.list`/`SequenceSummary` carry `preset`. Additive, so
-  `PROTOCOL_VERSION` stays 5.
+  `PROTOCOL_VERSION` stays 6.
 - The CLI's `nile sequence ls` prints `· preset <tier>` on every row; the
   TUI's `:sequence ls` row prints `· <tier>` without the word `preset`.
 
@@ -254,7 +254,7 @@ derivation:
   happened to equal the source at derive time is still ambiguous until the
   user re-pins it, because the spec never recorded which choice was made.
 - `sequence.derive` exposes the same operation over the protocol. Additive, so
-  `PROTOCOL_VERSION` stays 5.
+  `PROTOCOL_VERSION` stays 6.
 
 ## Regenerating a derived sequence
 
@@ -293,5 +293,5 @@ revision.
 - The listing marks derived rows `· from #N` and shows `· N manual edit(s)`
   when the gate would refuse a plain regeneration.
 - Regeneration adds no project field (the spec is a JSON value), so it needs
-  no version bump of its own; `PROTOCOL_VERSION` stays 5 (the method is
+  no version bump of its own; `PROTOCOL_VERSION` stays 6 (the method is
   additive).

@@ -232,6 +232,14 @@ pub(super) fn substitute(
     change: &Change,
     forward: bool,
 ) -> Result<(), EditError> {
+    if let Some(sequence) = change.sequence()
+        && sequence != project.active_id()
+    {
+        return Err(EditError::History(format!(
+            "change belongs to sequence #{sequence}, active sequence is #{}",
+            project.active_id()
+        )));
+    }
     match change {
         Change::Track(c) => substitute_topology(project, c, forward)?,
         Change::Tracks(c) => substitute_tracks(project, c, forward)?,

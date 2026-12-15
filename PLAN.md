@@ -198,6 +198,3 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 ## Open decisions (non-blocking)
 
 1. M7 GUI technology.
-2. Per-track sync lock: let an overlay/audio track opt in or out of the base
-   track's ripple. Current rule: the first video track is always the master
-   (`T-20261210-track-sync-lock`).

@@ -35,7 +35,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
     clip whose embedded sound the sequence silences (`audio_source = tracks`,
     the silenced-embedded-audio rule in `proxy::needs_proxy`); hashed by
     the segment + geometry + fps + fit + `audio_source` + the assets it reads;
-  - a *span* where another track is audible (`proxy::composite_proxy`): every
+  - a *span* where another track is audible (`proxy::composite_proxy_with`): every
     unmuted track's slice of it, hashed the same way over the slices. A slice
     advances a keyed crop's origin but never rewrites or truncates its keys;
     the pass plan only clips the visible window.
@@ -104,7 +104,7 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   renames the image over the output. The monitor's `still_quiet` keeps preview
   quality, the proxy canvas and the frame-sliced cache under `cache/still`.
 - **The black filler is warmed off-thread.** The first ready EDL fills its
-  pending windows with `cache/black/<w>x<h>_<fps>.mp4`; `start_preview` spawns
+  pending windows with `cache/black/<w>x<h>_<fps_numer>_<fps_denom>_<BLACK_FILE_SECS>.mp4`; `start_preview` spawns
   its generation so that ffmpeg does not add to the first picture's wait. A
   cache hit is a stat.
 - **Scoped builds keep the audio master on a short timeline.** Each proxy
@@ -143,7 +143,8 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
 - The hash includes `RENDER_VERSION` (`proxy/mod.rs`), the segment/track JSON,
   each used asset's path + mtime **and its stored probe** (the graph reads
   `has_audio`, `is_image`, video size), the LUT path/mtime, geometry, fps,
-  fit, audio post and source. Bump `RENDER_VERSION` when the *meaning* of the
+  fit, sound source, and the audio post (cleared before hashing, so changing
+  normalize/fades does not invalidate a proxy). Bump `RENDER_VERSION` when the *meaning* of the
   graph changes, or stale renders are served.
   The 6→7 bump is the keyed-crop frame-lattice rewrite: an origin-0 clip
   serializes identically, so the JSON hash alone would reuse an old proxy.
@@ -276,13 +277,16 @@ just no longer drags the audio clock with it.
   restores `fltp`/48 kHz/stereo) before any fade — NaN × 0 is still NaN. The
   export succeeds with silence instead of failing; no second decode pass. A
   fades-only chain is safe on silence and gets no guard.
-- **Previews never measure.** `run_export` measures the programme once for
-  the static gain, but only for a deliverable (`should_measure_normalize` is
-  `!spec.preview`). A proxy window, the Play stream and a still take the fast
-  dynamic path. The measurement decodes the whole programme and ignores the
-  cancel flag, so a preview that measured blocked its worker for minutes — and
-  `stop_stream` joins that worker on the UI thread, freezing the TUI
-  (craft-wrapped: `stop_stream -> join -> measure_normalize_gain`). The join
+- **Proxy previews never measure; the audio master can.** `run_export`
+  measures the programme once for the static gain, but only for a deliverable
+  (`should_measure_normalize` is `!spec.preview`). A proxy window, the Play
+  stream and a still take the fast dynamic path. The monitor's continuous
+  audio master (`export_audio_quiet` via `ensure_audio_master`) still calls
+  `measure_normalize_gain` once for the programme when normalize is active;
+  that pass ignores cancel. The measurement decodes the whole programme and
+  ignores the cancel flag, so a preview that measured blocked its worker for
+  minutes — and `stop_stream` joins that worker on the UI thread, freezing the
+  TUI (craft-wrapped: `stop_stream -> join -> measure_normalize_gain`). The join
   is only safe because every preview step now observes cancel.
 
 - **Chunks defer audio post to the final mux.** A chunk graph renders plain

@@ -91,6 +91,69 @@ fn save_if_does_not_clobber_a_foreign_register() {
 }
 
 #[test]
+fn a_refused_command_does_not_migrate_the_legacy_register() {
+    let (_dir, path) = seeded();
+    let project = Project::load(&path).expect("load");
+    let reg = Register::of(
+        &project,
+        Segment::Gap(Gap {
+            duration: nle_core::Seconds::from_integer(1),
+        }),
+    );
+    nle_core::save_register(&path, Some(&reg)).expect("seed register");
+    let current = nle_core::register_path(&path);
+    let legacy = path.with_extension("clipboard.json");
+    std::fs::copy(&current, &legacy).expect("copy legacy register");
+    std::fs::remove_file(&current).expect("remove current register");
+
+    let mut session = Session::load(&path).expect("load");
+    assert_eq!(session.register(), Some(&reg), "the legacy value loads");
+    assert!(
+        session.apply_action(&Action::Undo, 0.0).is_err(),
+        "undo on an empty stack is refused"
+    );
+    assert!(
+        !current.exists(),
+        "a refused command must not copy the legacy register into .nile/"
+    );
+}
+
+#[test]
+fn save_if_does_not_restamp_an_unchanged_register() {
+    let (_dir, path) = seeded();
+    let project = Project::load(&path).expect("load");
+    let reg = Register::of(
+        &project,
+        Segment::Gap(Gap {
+            duration: nle_core::Seconds::from_integer(1),
+        }),
+    );
+    nle_core::save_register(&path, Some(&reg)).expect("seed register");
+    let mut session = Session::load(&path).expect("load");
+    #[cfg(unix)]
+    let before = {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(nle_core::register_path(&path))
+            .expect("register metadata")
+            .ino()
+    };
+    session.set_playhead(1.0);
+    session.persist().expect("save project and history");
+    #[cfg(unix)]
+    assert_eq!(
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            std::fs::metadata(nle_core::register_path(&path))
+                .expect("register metadata")
+                .ino()
+        },
+        before,
+        "an unchanged register is not rewritten by a project save"
+    );
+    assert_eq!(session.register(), Some(&reg));
+}
+
+#[test]
 fn preview_does_not_touch_the_live_document_or_file() {
     let (_dir, path) = seeded();
     let mut session = Session::load(&path).expect("load");

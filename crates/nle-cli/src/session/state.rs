@@ -2,7 +2,9 @@
 use std::time::{Duration, Instant};
 
 use nle_core::edit::Histories;
-use nle_core::{Register, grid_time, load_register, register_path, save_register, secs_f64};
+use nle_core::{
+    Register, grid_time, load_register_without_migration, register_path, save_register, secs_f64,
+};
 
 use super::{Backend, Session, SessionError, file_stamp};
 
@@ -99,8 +101,11 @@ impl Session {
     pub fn save_register(&mut self) -> std::io::Result<()> {
         match &mut self.backend {
             Backend::Direct { register, .. } => {
-                save_register(&self.path, register.as_ref())?;
+                let value = register.clone();
+                save_register(&self.path, value.as_ref())?;
                 self.register_stamp = file_stamp(&register_path(&self.path));
+                self.register_saved = value;
+                self.register_touched = false;
                 Ok(())
             }
             Backend::Remote(remote) => match remote.take_save_error() {
@@ -135,9 +140,8 @@ impl Session {
         self.ensure_history_current()?;
         match &mut self.backend {
             Backend::Direct { document, .. } => {
-                let sidecar = Histories::sidecar_path(&self.path);
-                document.save_history(&sidecar)?;
-                self.history_stamp = file_stamp(&sidecar);
+                document.save_history(&self.path)?;
+                self.history_stamp = file_stamp(&Histories::sidecar_path(&self.path));
                 Ok(())
             }
             Backend::Remote(remote) => match remote.take_save_error() {
@@ -189,10 +193,22 @@ impl Session {
             // instead of overwriting it. The action that triggered this save
             // loses its register change, which is the no-clobber guarantee.
             self.adopt_register();
-        } else {
+        } else if self.register_dirty() || self.register_touched {
+            // Only a register-writing action (a yank, even to the same value)
+            // writes the sidecar; a project/history save must leave its inode
+            // stamp alone.
             self.save_register()?;
         }
         Ok(())
+    }
+
+    /// Whether the in-memory register differs from the last value read from
+    /// or written to disk. A remote session keeps its register on the server.
+    fn register_dirty(&self) -> bool {
+        match &self.backend {
+            Backend::Direct { register, .. } => register.as_ref() != self.register_saved.as_ref(),
+            Backend::Remote(_) => false,
+        }
     }
 
     /// Adopt a register a file writer changed, returning whether it did.
@@ -219,7 +235,10 @@ impl Session {
         if self.is_remote() {
             return;
         }
-        self.set_register(load_register(&self.path));
+        let register = load_register_without_migration(&self.path);
+        self.set_register(register.clone());
+        self.register_saved = register;
         self.register_stamp = file_stamp(&register_path(&self.path));
+        self.register_touched = false;
     }
 }

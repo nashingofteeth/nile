@@ -35,7 +35,7 @@ fn load_read_only(project_path: &Path) -> Result<Histories> {
                     old_stem.display()
                 );
             }
-            let legacy = project_path.with_extension("history.json");
+            let legacy = nle_core::state::legacy_history_path(project_path);
             match Histories::load(&legacy) {
                 Ok(histories) => Ok(histories),
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(Histories::default()),

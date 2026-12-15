@@ -443,7 +443,7 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
     }
 
     // `:speed --rate` is a deliberate `:cmd` superset of the CLI's
-    // positional percentage (the `R` prompt's spelling); it must mean
+    // positional percentage (the `r` prompt's spelling); it must mean
     // the same action, not a second grammar.
     assert_eq!(
         nle_core::action::parse("speed --rate 200 --clip 1", &defaults).unwrap(),
