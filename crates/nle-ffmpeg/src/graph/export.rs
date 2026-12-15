@@ -562,6 +562,7 @@ mod tests {
             export_quiet(&project, &spec),
             export_audio_quiet(&project, &bad),
             still_quiet(&project, Seconds::from_integer(0), &bad),
+            still_export_quiet(&project, Seconds::from_integer(0), &bad),
         ] {
             assert!(matches!(result, Err(ExportError::NonUtf8Output(_))));
         }
