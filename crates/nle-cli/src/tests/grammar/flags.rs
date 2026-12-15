@@ -352,12 +352,10 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
                     if GLOBAL.contains(&key.1.as_str()) {
                         continue;
                     }
-                    if nle_core::action::SHORT_FLAGS
-                        .iter()
-                        .any(|(s, _)| *s == short.to_string().as_str())
-                    {
-                        pinned.insert(key);
-                    } else if !pinned.contains(&key) {
+                    // The global SHORT_FLAGS table proves the tokenizer knows
+                    // the spelling; it does not prove a parity case exercised
+                    // it on *this* verb. Only a case spelling `-x` pins it.
+                    if !pinned.contains(&key) {
                         uncovered.push(format!("{} ({sub_path})", key.1));
                     }
                 }

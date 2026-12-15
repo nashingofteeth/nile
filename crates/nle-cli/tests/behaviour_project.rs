@@ -550,13 +550,19 @@ fn a_cli_effect_undo_restores_the_stored_playhead() {
 }
 
 // A LUT path crosses two parsers: `:` splits filter options, `,` separates
-// option values and `'` closes the graph quote, so each needs its own escape.
-// The unit test pins the emitted string; only a real ffmpeg run proves the
-// string parses, and a comma needs a different escape from the others.
+// option values and `'` closes the graph quote, so each needs its own escape;
+// a backslash is the escape character itself, so it needs doubling. The unit
+// test pins the emitted string; only a real ffmpeg run proves the string
+// parses, and a comma needs a different escape from the others.
 #[test]
 fn a_lut_path_with_metacharacters_exports() {
     const CUBE: &str = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
-    for name in ["a:b'c[;x].cube", "a,b:c'[;x].cube"] {
+    for name in [
+        "a:b'c[;x].cube",
+        "a,b:c'[;x].cube",
+        "a\\b:c'[;x].cube",
+        "a,b'c\\[;x].cube",
+    ] {
         let s = Sandbox::new();
         s.base();
         let lut = s.file(name);

@@ -353,6 +353,51 @@ fn static_gain(spec: &ExportSpec, project: &Project) -> Option<f64> {
     }
 }
 
+/// The deliverable/preview argv for one compiled graph. Split out so the `--`
+/// option terminator before the positional output is pinned by argv tests.
+fn export_args(
+    plan: &ExportPlan,
+    spec: &ExportSpec,
+    script: &Path,
+    vmap: &str,
+    aout: &str,
+) -> Vec<String> {
+    let mut args: Vec<String> = vec!["-y".into()];
+    // export decodes in software (filters want sw frames)
+    args.extend(device_args(spec.encoder, false));
+    input_args(&mut args, plan, spec.preview);
+    args.push("-/filter_complex".into());
+    args.push(script.display().to_string());
+    args.push("-map".into());
+    args.push(format!("[{vmap}]"));
+    args.push("-map".into());
+    args.push(format!("[{aout}]"));
+    args.extend(video_encode_args(
+        spec.encoder,
+        spec.crf,
+        &spec.preset,
+        &spec.bitrate,
+    ));
+    match spec.audio {
+        AudioCodec::Aac => {
+            args.push("-c:a".into());
+            args.push("aac".into());
+            args.push("-b:a".into());
+            args.push("192k".into());
+        }
+        AudioCodec::Pcm => {
+            args.push("-c:a".into());
+            args.push("pcm_s16le".into());
+        }
+    }
+    args.extend(container_args(&spec.output));
+    // `--` ends option parsing (protects outputs named like options); the
+    // helper keeps a protocol-like relative name (`a:b.mp4`) a file too.
+    args.push("--".into());
+    args.push(local_path_arg(&spec.output));
+    args
+}
+
 /// `local_path_arg` renders through `Path::display`, so a non-UTF-8 output
 /// would silently become U+FFFD bytes. Refuse before any graph work or spawn.
 fn require_utf8_output(output: &Path) -> Result<(), ExportError> {
@@ -388,40 +433,7 @@ fn run_export(
     // which was removed).
     let script = NamedTempFile::new()?;
     std::fs::write(script.path(), &graph)?;
-
-    let mut args: Vec<String> = vec!["-y".into()];
-    // export decodes in software (filters want sw frames)
-    args.extend(device_args(spec.encoder, false));
-    input_args(&mut args, &plan, spec.preview);
-    args.push("-/filter_complex".into());
-    args.push(script.path().display().to_string());
-    args.push("-map".into());
-    args.push(format!("[{vmap}]"));
-    args.push("-map".into());
-    args.push(format!("[{aout}]"));
-    args.extend(video_encode_args(
-        spec.encoder,
-        spec.crf,
-        &spec.preset,
-        &spec.bitrate,
-    ));
-    match spec.audio {
-        AudioCodec::Aac => {
-            args.push("-c:a".into());
-            args.push("aac".into());
-            args.push("-b:a".into());
-            args.push("192k".into());
-        }
-        AudioCodec::Pcm => {
-            args.push("-c:a".into());
-            args.push("pcm_s16le".into());
-        }
-    }
-    args.extend(container_args(&spec.output));
-    // `--` ends option parsing (protects outputs named like options); the
-    // helper keeps a protocol-like relative name (`a:b.mp4`) a file too.
-    args.push("--".into());
-    args.push(local_path_arg(&spec.output));
+    let args = export_args(&plan, spec, script.path(), vmap, aout);
 
     if echo {
         eprintln!("$ ffmpeg {}", args.join(" "));
@@ -566,6 +578,37 @@ mod tests {
         ] {
             assert!(matches!(result, Err(ExportError::NonUtf8Output(_))));
         }
+    }
+
+    #[test]
+    fn the_deliverable_argv_puts_a_dash_output_behind_the_terminator() {
+        let spec = ExportSpec {
+            output: PathBuf::from("-out.mp4"),
+            encoder: Encoder::Cpu,
+            crf: 18,
+            preset: "ultrafast".into(),
+            bitrate: "8M".into(),
+            audio: AudioCodec::Aac,
+            gain_db: None,
+            preview: false,
+        };
+        let args = export_args(
+            &plan(&["in.mp4"]),
+            &spec,
+            Path::new("graph.txt"),
+            "vout",
+            "aout",
+        );
+        assert_eq!(
+            &args[args.len() - 2..],
+            ["--", "-out.mp4"],
+            "the output name must follow the option terminator: {args:?}"
+        );
+        assert_eq!(
+            args.iter().filter(|arg| *arg == "--").count(),
+            1,
+            "exactly one terminator: {args:?}"
+        );
     }
 
     #[test]

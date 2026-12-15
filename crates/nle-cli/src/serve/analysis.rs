@@ -343,10 +343,11 @@ impl ServeHandler {
     pub(super) fn analysis_list(&self, kind: Option<AnalysisKind>) -> Result<Reply, RpcError> {
         let project_path = self.session.path();
         let mut items = Vec::new();
+        let wire_limit = MAX_ANALYSIS_RECORD_BYTES as u64;
         if kind != Some(AnalysisKind::Product) {
             items.extend(
                 TranscriptStore::at(project_path)
-                    .list()
+                    .list_with_limit(wire_limit)
                     .map_err(transcript_read_error)?
                     .into_iter()
                     .map(AnalysisSummary::from),
@@ -355,7 +356,7 @@ impl ServeHandler {
         if kind != Some(AnalysisKind::Transcript) {
             items.extend(
                 ProductStore::at(project_path)
-                    .list()
+                    .list_with_limit(wire_limit)
                     .map_err(product_read_error)?
                     .into_iter()
                     .map(AnalysisSummary::from),
@@ -370,9 +371,10 @@ impl ServeHandler {
     /// file is internal.
     pub(super) fn analysis_get(&self, hash: &str) -> Result<Reply, RpcError> {
         let project_path = self.session.path();
+        let wire_limit = MAX_ANALYSIS_RECORD_BYTES as u64;
         let record = if is_transcript_hash(hash) {
             let transcript = TranscriptStore::at(project_path)
-                .get(hash)
+                .get_with_limit(hash, wire_limit)
                 .map_err(transcript_read_error)?;
             AnalysisRecord::Transcript {
                 hash: hash.to_string(),
@@ -380,7 +382,7 @@ impl ServeHandler {
             }
         } else if is_product_hash(hash) {
             let product = ProductStore::at(project_path)
-                .get(hash)
+                .get_with_limit(hash, wire_limit)
                 .map_err(product_read_error)?;
             AnalysisRecord::Product {
                 hash: hash.to_string(),
@@ -397,12 +399,16 @@ impl ServeHandler {
         let bytes = serde_json::to_vec(&record)
             .map_err(|error| RpcError::internal(format!("analysis record {hash}: {error}")))?;
         if !record_fits_one_line(bytes.len()) {
-            return Err(RpcError::internal(format!(
-                "analysis record {hash} is too large for one wire line (limit {MAX_ANALYSIS_RECORD_BYTES} bytes); add a paginated read"
-            )));
+            return Err(too_large_for_wire(hash));
         }
         Ok(Reply::AnalysisRecord(record))
     }
+}
+
+fn too_large_for_wire(hash: &str) -> RpcError {
+    RpcError::internal(format!(
+        "analysis record {hash} is too large for one wire line (limit {MAX_ANALYSIS_RECORD_BYTES} bytes); add a paginated read"
+    ))
 }
 
 /// Leave room for the JSON-RPC envelope inside [`nle_protocol::MAX_LINE`].
@@ -429,16 +435,18 @@ fn transcript_read_error(error: AnalysisError) -> RpcError {
     match error {
         // The address was valid but names nothing: the request is wrong.
         AnalysisError::NotFound(_) => RpcError::invalid_params(error.to_string()),
+        AnalysisError::TooLarge { hash, .. } => too_large_for_wire(&hash),
         // A stored record that no longer validates is the server's state,
         // not the caller's params.
-        _ => RpcError::internal(error.to_string()),
+        other => RpcError::internal(other.to_string()),
     }
 }
 
 fn product_read_error(error: ProductError) -> RpcError {
     match error {
         ProductError::NotFound(_) => RpcError::invalid_params(error.to_string()),
-        _ => RpcError::internal(error.to_string()),
+        ProductError::TooLarge { hash, .. } => too_large_for_wire(&hash),
+        other => RpcError::internal(other.to_string()),
     }
 }
 

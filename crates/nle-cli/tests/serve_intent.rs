@@ -73,6 +73,11 @@ fn an_intent_is_proposed_previewed_approved_and_applied_once() {
     let show = call(&mut serve, 6, "project.show", None);
     assert_eq!(show["result"]["revision"], revision, "preview did not save");
     assert_eq!(show["result"]["sequences"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        preview["result"]["anchor"],
+        active(&show["result"])["playhead"],
+        "intent.preview reports the stored-playhead anchor like action.preview: {preview}"
+    );
 
     // Apply is gated on approval/skip.
     let refused = call(
@@ -345,6 +350,137 @@ fn the_cli_lists_reviews_and_applies_one_intent() {
     assert_eq!(clips, 3);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_failed_cli_intent_store_save_surfaces_the_saved_project_update() {
+    use nle_core::{Action, Actor, Intent, IntentSequence, IntentState, Project};
+    use std::os::unix::fs::PermissionsExt;
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let project = Project::load(&sandbox.file(P)).expect("project");
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        Actor::Agent("clip/0.1".into()),
+        1,
+        "CLI apply failure".into(),
+        project.revision,
+        true,
+    );
+    intent.sequence_plan = Some(IntentSequence::Derive {
+        from: 1,
+        name: "CLI copy".into(),
+        video: None,
+        canvas: None,
+        fit: None,
+        fps: None,
+        preset: None,
+        audio_source: None,
+        force: false,
+    });
+    intent.actions = vec![Action::Split { track: 0, at: 1.0 }];
+    let store = nle_core::IntentStore::at(&sandbox.file(P));
+    let intent = store.create(intent).expect("store intent");
+    let approved = sandbox.ok(&["intent", "approve", &intent.id.to_string()]);
+    assert!(approved.contains("approved"), "{approved}");
+
+    let store_dir = sandbox.state_dir().join("intents");
+    let original = std::fs::metadata(&store_dir)
+        .expect("intent store dir")
+        .permissions();
+    std::fs::set_permissions(&store_dir, std::fs::Permissions::from_mode(0o555))
+        .expect("make the intent store read-only");
+    let out = sandbox.run(&["intent", "apply", &intent.id.to_string()]);
+    std::fs::set_permissions(&store_dir, original).expect("restore the intent store dir");
+
+    let text = common::merged(&out);
+    assert!(out.status.success(), "saved update is surfaced: {text}");
+    assert!(
+        text.contains("project update saved, but intent store was not updated"),
+        "{text}"
+    );
+    let after = Project::load(&sandbox.file(P)).expect("project after apply");
+    assert_eq!(after.sequences.len(), 2, "the plan was saved");
+    assert_eq!(
+        store.get(intent.id).expect("stored intent").state,
+        IntentState::Approved,
+        "the store still shows the pre-apply state for inspection"
+    );
+}
+
+#[cfg(unix)]
+struct KillOnDrop(std::process::Child);
+#[cfg(unix)]
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The CLI connected to a live socket session must print the server's
+/// post-save warning too, not only the direct-session path.
+#[cfg(unix)]
+#[test]
+fn a_failed_remote_session_intent_store_save_surfaces_the_warning() {
+    use nle_core::{Action, Actor, Intent, IntentSequence, IntentState, Project};
+    use std::os::unix::fs::PermissionsExt;
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let project = Project::load(&sandbox.file(P)).expect("project");
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        Actor::Agent("clip/0.1".into()),
+        1,
+        "Remote apply failure".into(),
+        project.revision,
+        true,
+    );
+    intent.sequence_plan = Some(IntentSequence::Derive {
+        from: 1,
+        name: "Remote copy".into(),
+        video: None,
+        canvas: None,
+        fit: None,
+        fps: None,
+        preset: None,
+        audio_source: None,
+        force: false,
+    });
+    intent.actions = vec![Action::Split { track: 0, at: 1.0 }];
+    let store = nle_core::IntentStore::at(&sandbox.file(P));
+    let intent = store.create(intent).expect("store intent");
+    let approved = sandbox.ok(&["intent", "approve", &intent.id.to_string()]);
+    assert!(approved.contains("approved"), "{approved}");
+
+    let _server = KillOnDrop(common::spawn_socket_server(&sandbox, &[]));
+    let store_dir = sandbox.state_dir().join("intents");
+    let original = std::fs::metadata(&store_dir)
+        .expect("intent store dir")
+        .permissions();
+    std::fs::set_permissions(&store_dir, std::fs::Permissions::from_mode(0o555))
+        .expect("make the intent store read-only");
+    let out = sandbox.run(&["intent", "apply", &intent.id.to_string()]);
+    std::fs::set_permissions(&store_dir, original).expect("restore the intent store dir");
+
+    let text = common::merged(&out);
+    assert!(out.status.success(), "saved update is surfaced: {text}");
+    assert!(
+        text.contains("project update saved, but intent store was not updated"),
+        "the remote session forwards the server warning: {text}"
+    );
+    let after = Project::load(&sandbox.file(P)).expect("project after apply");
+    assert_eq!(after.sequences.len(), 2, "the plan was saved");
+    assert_eq!(
+        store.get(intent.id).expect("stored intent").state,
+        IntentState::Approved,
+        "the store still shows the pre-apply state for inspection"
+    );
+}
+
 #[test]
 fn a_configured_policy_skip_unlocks_apply() {
     let sandbox = Sandbox::new();
@@ -376,6 +512,135 @@ fn a_configured_policy_skip_unlocks_apply() {
         Some(json!({"id": id, "base_revision": revision})),
     );
     assert_eq!(applied["result"]["changed"], true, "{applied}");
+}
+
+/// An alternate-only sequence plan still created a sequence, so it must emit
+/// `sequence.changed` just like a primary plan.
+#[test]
+fn an_alternate_sequence_plan_emits_sequence_changed() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let proposed = call(
+        &mut serve,
+        2,
+        "intent.propose",
+        Some(json!({
+            "expert": "clip",
+            "expert_version": "0.1",
+            "sequence": 1,
+            "title": "Alternate plan",
+            "brief": "only the alternate creates",
+            "alternate": {
+                "sequence": 0,
+                "sequence_plan": {"kind": "create", "name": "Alt sequence"},
+                "actions": [],
+                "expectations": []
+            },
+            "base_revision": revision
+        })),
+    );
+    let id = proposed["result"]["id"].as_u64().expect("intent id");
+    let approved = call(
+        &mut serve,
+        3,
+        "intent.approve",
+        Some(json!({"id": id, "by": "Human"})),
+    );
+    assert_eq!(approved["result"]["state"], "approved", "{approved}");
+    let applied = call(
+        &mut serve,
+        4,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": revision})),
+    );
+    assert_eq!(
+        applied["result"]["sequences"].as_array().unwrap().len(),
+        1,
+        "{applied}"
+    );
+    assert_eq!(serve.read()["method"], "project.changed");
+    let event = serve.read();
+    assert_eq!(
+        event["method"], "sequence.changed",
+        "an alternate-only plan still creates a sequence: {event}"
+    );
+    assert!(serve.finish().success(), "serve exits cleanly");
+}
+
+/// The project write is durable before the final store update. A failed
+/// store write must not turn the saved update into an error reply that drops
+/// its events; the reply carries a warning and the store keeps the old state
+/// for a person to inspect.
+#[cfg(unix)]
+#[test]
+fn a_failed_intent_store_save_surfaces_the_saved_project_update() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let id = propose(&mut serve, 2, revision);
+    let approved = call(
+        &mut serve,
+        3,
+        "intent.approve",
+        Some(json!({"id": id, "by": "Human"})),
+    );
+    assert_eq!(approved["result"]["state"], "approved", "{approved}");
+
+    let store_dir = sandbox.state_dir().join("intents");
+    let original = std::fs::metadata(&store_dir)
+        .expect("intent store dir")
+        .permissions();
+    std::fs::set_permissions(&store_dir, std::fs::Permissions::from_mode(0o555))
+        .expect("make the intent store read-only");
+    let applied = call(
+        &mut serve,
+        4,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": revision})),
+    );
+    std::fs::set_permissions(&store_dir, original).expect("restore the intent store dir");
+
+    assert!(
+        applied.get("error").is_none(),
+        "the durable project update is surfaced: {applied}"
+    );
+    let warnings = applied["result"]["warnings"]
+        .as_array()
+        .expect("the store failure is a warning");
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.as_str().is_some_and(|w| w.contains("intent store"))),
+        "{applied}"
+    );
+    assert_eq!(
+        applied["result"]["intent"]["state"], "approved",
+        "the reply carries the stored pre-apply state when the store was not updated: {applied}"
+    );
+    assert_eq!(serve.read()["method"], "project.changed");
+    assert_eq!(serve.read()["method"], "sequence.changed");
+
+    let after = call(&mut serve, 5, "project.show", None);
+    assert_eq!(
+        after["result"]["revision"], applied["result"]["revision"],
+        "the saved project revision is visible"
+    );
+    assert_eq!(
+        active(&after["result"])["name"],
+        "Intent copy",
+        "the saved edit is visible in the project"
+    );
+    let stored = call(&mut serve, 6, "intent.get", Some(json!({"id": id})));
+    assert_eq!(
+        stored["result"]["state"], "approved",
+        "the store still shows the pre-apply state for inspection: {stored}"
+    );
+    assert!(serve.finish().success(), "serve exits cleanly");
 }
 
 #[test]

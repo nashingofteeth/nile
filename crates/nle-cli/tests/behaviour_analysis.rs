@@ -473,10 +473,11 @@ fn analysis_detect_feeds_a_subject_in_frame_check() {
 }
 
 #[test]
-fn frames_reads_a_relative_colon_asset() {
+fn frames_reads_a_relative_metachar_asset() {
     let s = Sandbox::new();
     s.base(); // red is asset #1
-    fs::copy(s.file("red.mp4"), s.file("a:b.mp4")).expect("copy to a colon name");
+    let name = "a:b'c[d],e\\f.mp4";
+    fs::copy(s.file("red.mp4"), s.file(name)).expect("copy to a metachar name");
     let project_path = s.file(P);
     let mut project = nle_core::Project::load(&project_path).expect("load the base");
     project
@@ -484,8 +485,10 @@ fn frames_reads_a_relative_colon_asset() {
         .iter_mut()
         .find(|asset| asset.id == 1)
         .expect("red is asset #1")
-        .path = std::path::PathBuf::from("a:b.mp4");
-    project.save(&project_path).expect("save the colon asset");
+        .path = std::path::PathBuf::from(name);
+    project
+        .save(&project_path)
+        .expect("save the metachar asset");
 
     let out = s.file("colon-stills");
     let manifest = s.ok(&[
@@ -505,7 +508,7 @@ fn frames_reads_a_relative_colon_asset() {
     ]);
     assert!(
         std::path::PathBuf::from(manifest.trim()).is_file(),
-        "the colon asset sampled: {manifest}"
+        "the metachar asset sampled: {manifest}"
     );
 }
 

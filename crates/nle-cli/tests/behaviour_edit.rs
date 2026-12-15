@@ -200,6 +200,287 @@ fn clip_addresses_are_ids_not_indices() {
     s.assert_px("g.mp4", 3.0, GREEN, "the base green is untouched");
 }
 
+/// Renumber asset ids to 101/102/103 and clip ids to 11/22/33 so no id equals
+/// a 1-based position. Every id-addressed CLI verb must find the named clip
+/// or asset, never an index, on this fixture.
+#[test]
+fn renumbered_ids_are_addressed_by_id_across_the_cli() {
+    let s = Sandbox::new();
+    s.base();
+    let mut project: serde_json::Value =
+        serde_json::from_str(&s.read(P)).expect("the base project");
+    let asset_map = |old: u64| 100 + old;
+    for (i, asset) in project["media"]
+        .as_array_mut()
+        .expect("media pool")
+        .iter_mut()
+        .enumerate()
+    {
+        asset["id"] = serde_json::json!(101 + i as u64);
+    }
+    for track in project["sequences"][0]["timeline"]["tracks"]
+        .as_array_mut()
+        .expect("tracks")
+    {
+        for segment in track["segments"].as_array_mut().expect("segments") {
+            let Some(clip) = segment.get_mut("Clip") else {
+                continue;
+            };
+            let old_id = clip["id"].as_u64().expect("clip id");
+            clip["id"] = serde_json::json!(old_id * 11);
+            let old_asset = clip["asset"].as_u64().expect("asset id");
+            clip["asset"] = serde_json::json!(asset_map(old_asset));
+        }
+    }
+    // Also carry non-positional group, annotation and sequence ids so their
+    // verbs exercise the same id-vs-index rule.
+    project["groups"] = serde_json::json!([{
+        "id": 7,
+        "name": "CAM 1",
+        "parts": [{
+            "asset": 101,
+            "group_start": "0/1",
+            "file_start": "0/1",
+            "duration": "1/1"
+        }]
+    }]);
+    project["annotations"] = serde_json::json!([{
+        "id": 7,
+        "sequence": 1,
+        "kind": {"kind": "note", "text": "note"},
+        "anchor": {"on": "source", "source": {"of": "asset", "id": 102}, "time": "0/1"},
+        "provenance": {"actor": "Human", "at": 0}
+    }]);
+    let mut other = project["sequences"][0].clone();
+    other["id"] = serde_json::json!(9);
+    other["name"] = serde_json::json!("Other");
+    project["sequences"]
+        .as_array_mut()
+        .expect("sequences")
+        .push(other);
+    let fixture = serde_json::to_string_pretty(&project).expect("json");
+    let reset = |s: &Sandbox| s.write(P, &fixture);
+    let segments = |s: &Sandbox| -> Vec<serde_json::Value> {
+        let project: serde_json::Value =
+            serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+        project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .expect("segments")
+            .clone()
+    };
+    let clip = |segs: &[serde_json::Value], id: u64| -> Option<serde_json::Value> {
+        segs.iter()
+            .find(|segment| segment["Clip"]["id"] == id)
+            .map(|segment| segment["Clip"].clone())
+    };
+
+    // delete and remove --clip address the renumbered id.
+    for argv in [&["delete", "--clip", "22"][..], &["remove", "22"][..]] {
+        reset(&s);
+        s.ok(argv);
+        let segs = segments(&s);
+        let ids: Vec<u64> = segs
+            .iter()
+            .filter_map(|segment| segment["Clip"]["id"].as_u64())
+            .collect();
+        assert!(!ids.contains(&22), "{argv:?} left clip #22: {segs:?}");
+        assert!(ids.contains(&11) && ids.contains(&33), "{argv:?}: {segs:?}");
+    }
+
+    // Effect add/remove/clear act on clip #22 only.
+    reset(&s);
+    s.ok(&["effect", "eq", "--clip", "22", "--saturation", "0"]);
+    let segs = segments(&s);
+    assert_eq!(
+        clip(&segs, 22).unwrap()["effects"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        clip(&segs, 11).unwrap()["effects"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    s.ok(&["effect", "rm", "--clip", "22", "--index", "0"]);
+    assert!(
+        clip(&segments(&s), 22).unwrap()["effects"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    s.ok(&["effect", "eq", "--clip", "22", "--saturation", "0"]);
+    s.ok(&["effect", "clear", "--clip", "22"]);
+    let segs = segments(&s);
+    assert!(
+        clip(&segs, 22).unwrap()["effects"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        clip(&segs, 33).unwrap()["effects"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // Speed and trims by --clip.
+    reset(&s);
+    s.ok(&["speed", "22", "200"]);
+    let segs = segments(&s);
+    assert_eq!(clip(&segs, 22).unwrap()["speed"], "2/1");
+    assert_eq!(clip(&segs, 11).unwrap()["speed"], "1/1");
+
+    reset(&s);
+    s.ok(&["trim-in", "--clip", "22", "--at", "2.5"]);
+    let segs = segments(&s);
+    assert_eq!(clip(&segs, 22).unwrap()["asset_in"], "1/2");
+    assert_eq!(clip(&segs, 11).unwrap()["asset_in"], "0/1");
+
+    reset(&s);
+    s.ok(&["trim-out", "--clip", "22", "--at", "3.5"]);
+    let segs = segments(&s);
+    assert_eq!(clip(&segs, 22).unwrap()["asset_out"], "3/2");
+
+    // Extend the last clip by id (it has no follower to absorb).
+    reset(&s);
+    s.ok(&["extend", "--clip", "33", "--edge", "out", "--to", "7"]);
+    let segs = segments(&s);
+    assert_eq!(clip(&segs, 33).unwrap()["asset_out"], "3/1");
+
+    // Yank by id pastes the green source, not a positional neighbour.
+    reset(&s);
+    s.ok(&["yank", "--clip", "22"]);
+    s.ok(&["paste", "--at", "6"]);
+    let segs = segments(&s);
+    let pasted = segs
+        .last()
+        .and_then(|segment| segment.get("Clip"))
+        .expect("pasted clip");
+    assert_eq!(pasted["asset"], 102);
+    assert_eq!(pasted["asset_in"], "0/1");
+    assert_eq!(pasted["asset_out"], "2/1");
+
+    // `frames --clip` and `frames --asset` both resolve the renumbered ids.
+    reset(&s);
+    let clip_out = s.file("by-clip-frames");
+    let manifest = s.ok(&[
+        "frames",
+        "--clip",
+        "22",
+        "--fps",
+        "5",
+        "--width",
+        "8",
+        "--height",
+        "6",
+        "--out",
+        clip_out.to_str().expect("UTF-8 path"),
+    ]);
+    assert!(
+        std::path::Path::new(manifest.trim()).is_file(),
+        "{manifest}"
+    );
+    let asset_out = s.file("by-asset-frames");
+    let manifest = s.ok(&[
+        "frames",
+        "--asset",
+        "102",
+        "--duration",
+        "1",
+        "--fps",
+        "5",
+        "--width",
+        "8",
+        "--height",
+        "6",
+        "--out",
+        asset_out.to_str().expect("UTF-8 path"),
+    ]);
+    assert!(
+        std::path::Path::new(manifest.trim()).is_file(),
+        "{manifest}"
+    );
+
+    // A source annotation resolves the renumbered asset id.
+    reset(&s);
+    s.ok(&["annotation", "add", "hi", "--asset", "102", "--time", "0"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(
+        project["annotations"][1]["anchor"]["source"]["id"], 102,
+        "the source note names asset #102"
+    );
+
+    // Non-positional annotation, group and sequence ids are addressed by id.
+    reset(&s);
+    s.ok(&["annotation", "retitle", "7", "changed"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(project["annotations"][0]["kind"]["text"], "changed");
+
+    reset(&s);
+    s.ok(&["annotation", "resolve", "7"]);
+    assert!(
+        s.ok(&["annotation", "ls"]).contains("[resolved]"),
+        "resolve addressed annotation #7"
+    );
+
+    reset(&s);
+    s.ok(&["annotation", "rm", "7"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert!(project["annotations"].as_array().unwrap().is_empty());
+
+    reset(&s);
+    s.ok(&["group", "rm", "7"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert!(project["groups"].as_array().unwrap().is_empty());
+
+    reset(&s);
+    s.ok(&["sequence", "use", "9"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(project["active"], 9);
+
+    reset(&s);
+    // Drop the copied sequence so asset #103 is unused once the blue clip is
+    // removed from the active sequence too.
+    let mut single: serde_json::Value = serde_json::from_str(&fixture).expect("fixture JSON");
+    single["sequences"].as_array_mut().unwrap().truncate(1);
+    s.write(P, &serde_json::to_string_pretty(&single).expect("json"));
+    s.ok(&["delete", "--clip", "33"]);
+    s.ok(&["media", "rm", "103"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let asset_ids: Vec<u64> = project["media"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|asset| asset["id"].as_u64())
+        .collect();
+    assert!(
+        !asset_ids.contains(&103),
+        "media rm removed asset #103: {asset_ids:?}"
+    );
+
+    // `analysis import --asset` resolves the renumbered pooled asset.
+    reset(&s);
+    s.write(
+        "take.json",
+        r#"{"words":[{"text":"hello","start":"0/1","end":"1/1"}]}"#,
+    );
+    let hash = s
+        .ok(&["analysis", "import", "--asset", "102", "take.json"])
+        .trim()
+        .to_string();
+    assert!(hash.starts_with("t1-"), "{hash}");
+}
+
 #[test]
 fn paste_over_vs_ripple() {
     let s = Sandbox::new();

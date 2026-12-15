@@ -133,6 +133,17 @@ fn a_still_plan_trims_one_frame_at_the_requested_position() {
         "overwrite image: {args:?}"
     );
     assert_eq!(args.last().map(String::as_str), Some("frame.png"));
+    assert_eq!(
+        args[args.len() - 2],
+        "--",
+        "the still output stays behind the option terminator: {args:?}"
+    );
+    let dash = still_args(&command, script, Path::new("-frame.png"));
+    assert_eq!(
+        &dash[dash.len() - 2..],
+        ["--", "-frame.png"],
+        "a dash-prefixed still output is positional: {dash:?}"
+    );
 }
 
 /// A preview seeks each input to the clip's `asset_in`, not the timeline
