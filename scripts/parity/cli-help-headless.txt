@@ -1353,8 +1353,8 @@ Options:
       --track <TRACK>            Track number (1-based; default 1) [default: 1]
       --size-pct <SIZE_PCT>      Font size as a percentage of the frame height (1..=100)
       --color <COLOR>            Glyph colour, #rrggbb
-      --background <BACKGROUND>  Opaque full-frame background colour, #rrggbb (default: transparent)
-      --box-color <BOX_COLOR>    Filled box colour behind the glyphs, #rrggbb (default: none)
+      --background <BACKGROUND>  Opaque full-frame background colour, #rrggbb|none (default: transparent)
+      --box-color <BOX_COLOR>    Filled box colour behind the glyphs, #rrggbb|none (default: none)
       --align <ALIGN>            Horizontal alignment: left|center|right
       --position <POSITION>      Vertical position: top|center|bottom
       --font <FONT>              Explicit font file path
@@ -1375,8 +1375,8 @@ Options:
       --track <TRACK>            Track number (1-based; default 1) [default: 1]
       --size-pct <SIZE_PCT>      Font size as a percentage of the frame height (1..=100)
       --color <COLOR>            Glyph colour, #rrggbb
-      --background <BACKGROUND>  Opaque full-frame background colour, #rrggbb (default: transparent)
-      --box-color <BOX_COLOR>    Filled box colour behind the glyphs, #rrggbb (default: none)
+      --background <BACKGROUND>  Opaque full-frame background colour, #rrggbb|none (default: transparent)
+      --box-color <BOX_COLOR>    Filled box colour behind the glyphs, #rrggbb|none (default: none)
       --align <ALIGN>            Horizontal alignment: left|center|right
       --position <POSITION>      Vertical position: top|center|bottom
       --font <FONT>              Explicit font file path

@@ -192,7 +192,7 @@ pub(crate) fn show_report(project: &Project) -> String {
                     out += &format!(
                         "      [{si}] text #{} \"{}\" {}–{} ({} bytes)\n",
                         t.id,
-                        t.text.lines().next().unwrap_or(""),
+                        t.text.escape_debug(),
                         format_seconds(&cursor),
                         format_seconds(&end),
                         t.text.len()

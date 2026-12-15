@@ -30,10 +30,10 @@ pub(crate) enum TextCmd {
         /// Glyph colour, #rrggbb
         #[arg(long)]
         color: Option<String>,
-        /// Opaque full-frame background colour, #rrggbb (default: transparent)
+        /// Opaque full-frame background colour, #rrggbb|none (default: transparent)
         #[arg(long)]
         background: Option<String>,
-        /// Filled box colour behind the glyphs, #rrggbb (default: none)
+        /// Filled box colour behind the glyphs, #rrggbb|none (default: none)
         #[arg(long)]
         box_color: Option<String>,
         /// Horizontal alignment: left|center|right
@@ -68,10 +68,10 @@ pub(crate) enum TextCmd {
         /// Glyph colour, #rrggbb
         #[arg(long)]
         color: Option<String>,
-        /// Opaque full-frame background colour, #rrggbb (default: transparent)
+        /// Opaque full-frame background colour, #rrggbb|none (default: transparent)
         #[arg(long)]
         background: Option<String>,
-        /// Filled box colour behind the glyphs, #rrggbb (default: none)
+        /// Filled box colour behind the glyphs, #rrggbb|none (default: none)
         #[arg(long)]
         box_color: Option<String>,
         /// Horizontal alignment: left|center|right

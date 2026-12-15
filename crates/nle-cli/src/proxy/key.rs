@@ -19,6 +19,7 @@ pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u6
         s.hash(&mut hasher);
     }
     hash_lut_files(seg, &mut hasher);
+    hash_text_font(seg, &mut hasher);
     w.hash(&mut hasher);
     h.hash(&mut hasher);
     // The render bakes the project rate in (`fps=…`), so it belongs in the
@@ -95,6 +96,22 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
     }
 }
 
+/// Hash an explicit text font's path and mtime: the segment JSON carries only
+/// the path, so editing a custom font in place would otherwise serve a stale
+/// proxy/still while the export bakes the new glyphs.
+fn hash_text_font(seg: &Segment, hasher: &mut DefaultHasher) {
+    if let Segment::Text(t) = seg
+        && let Some(font) = &t.style.font
+    {
+        font.hash(hasher);
+        if let Ok(m) = std::fs::metadata(font)
+            && let Ok(t) = m.modified()
+        {
+            t.hash(hasher);
+        }
+    }
+}
+
 /// The cache key for a composite span: every sliced track (kinds, effects,
 /// transitions, speeds), the output geometry and rate, the cleared audio post
 /// and sound source, and each asset the slice reads (path + mtime, so
@@ -118,6 +135,7 @@ pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> 
     for track in tracks {
         for seg in &track.segments {
             hash_lut_files(seg, &mut hasher);
+            hash_text_font(seg, &mut hasher);
             let mut assets: Vec<u32> = Vec::new();
             match seg {
                 Segment::Clip(c) => assets.push(c.asset),

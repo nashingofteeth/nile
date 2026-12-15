@@ -90,8 +90,6 @@ and proxy policy follow from whether a segment is transparent.
 
 ## Outcome
 
-## Outcome
-
 Delivered on `feat/text-tool` as five commits (claim `5042f4ba`, code
 `2742fe72`, `347ad321`, `0ddab407`, `a7aa4c65`); the full gate passed
 (`CHECK_SKIP_INSTALL=1 scripts/check.sh`: 3,838 tests passed, 0 failed,

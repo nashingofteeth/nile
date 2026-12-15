@@ -79,7 +79,7 @@ pub(crate) fn armed_on_side(
             },
             // A gap presents the edge at the cut: its tail where it ends
             // (left side) or its head where it starts (right side).
-            TimelineSegment::Gap(_) | TimelineSegment::Text(_) => match side {
+            TimelineSegment::Gap(_) => match side {
                 Side::Left if (end - t).abs() < eps => {
                     return Some((Armed::GapTail { index: i }, end));
                 }
@@ -88,9 +88,36 @@ pub(crate) fn armed_on_side(
                 }
                 _ => {}
             },
+            // A text has no source material to extend; the bracket callers
+            // turn this into the typed refusal via `text_on_side`.
+            TimelineSegment::Text(_) => {}
         }
     }
     None
+}
+
+/// Does a text segment sit on `side` of the cut at `t`? Extend is a source
+/// operation, so a bracket on a text refuses typed rather than "no clip".
+pub(crate) fn text_on_side(project: &Project, t: f64, side: Side, ti: usize) -> bool {
+    let Some(track) = project.timeline.track(ti) else {
+        return false;
+    };
+    let eps = 1e-6;
+    let mut acc = 0.0;
+    for seg in &track.segments {
+        let (start, end) = (acc, acc + secs(&seg.duration()));
+        acc = end;
+        if let TimelineSegment::Text(_) = seg {
+            let hit = match side {
+                Side::Left => (end - t).abs() < eps,
+                Side::Right => (start - t).abs() < eps,
+            };
+            if hit {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Is `t` a blend's edge — the cut between a clip and a transition?
@@ -208,7 +235,11 @@ pub(crate) fn side_hint(side: Side) -> &'static str {
 pub(crate) fn enter_extend_side(app: &mut App, player: &dyn Mpv, side: Side) {
     let Some((armed, mut edge)) = armed_on_side(&app.project, app.playhead, side, app.active())
     else {
-        app.set_message(side_hint(side));
+        if text_on_side(&app.project, app.playhead, side, app.active()) {
+            app.fail("a text segment can't be extended — trim it instead");
+        } else {
+            app.set_message(side_hint(side));
+        }
         return;
     };
     // The blend beside the cut is part of the clip: arm its far end.
@@ -239,7 +270,11 @@ pub(crate) fn enter_extend_side(app: &mut App, player: &dyn Mpv, side: Side) {
 pub(crate) fn set_extend_side(app: &mut App, player: &dyn Mpv, side: Side) {
     let Some(st) = extend_state(app) else { return };
     let Some((armed, mut edge)) = armed_on_side(&app.project, st.edge_pos, side, st.track) else {
-        app.set_message(side_hint(side));
+        if text_on_side(&app.project, st.edge_pos, side, st.track) {
+            app.fail("a text segment can't be extended — trim it instead");
+        } else {
+            app.set_message(side_hint(side));
+        }
         return;
     };
     // Same hop as entering the mode: a blend beside the cut is part of the

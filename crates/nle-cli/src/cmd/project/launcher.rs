@@ -54,14 +54,10 @@ pub(crate) fn cmd_edit(
     }
     // Attach to `nile serve` when its socket is live; otherwise load the file.
     let session = crate::session::Session::open(project_path)?;
-    // The monitor plays the composite, so any video track with a clip counts.
-    let has_clip = session
-        .project()
-        .timeline
-        .video_tracks()
-        .any(|t| t.segments.iter().any(|s| matches!(s, Segment::Clip(_))));
-    if !has_clip {
-        bail!("timeline is empty — add clips first (the monitor needs content)");
+    // The monitor plays the composite, so any video track with picture
+    // material — a clip or a rendered text — counts.
+    if !has_timeline_material(session.project()) {
+        bail!("timeline is empty — add clips or text first (the monitor needs content)");
     }
     let media_title = format!(
         "nile — {}",
@@ -88,4 +84,39 @@ pub(crate) fn cmd_edit(
     // here before the terminal is initialized.
     tui::run(session, player, lock, !no_stream)?;
     Ok(())
+}
+
+/// Does any unmuted-or-not video track hold picture material (a clip or a
+/// rendered text)? A text-only timeline is valid content for the monitor.
+pub(crate) fn has_timeline_material(project: &nle_core::Project) -> bool {
+    project.timeline.video_tracks().any(|t| {
+        t.segments
+            .iter()
+            .any(|s| matches!(s, Segment::Clip(_) | Segment::Text(_)))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::time::Seconds;
+    use nle_core::timeline::{TextSegment, TextStyle};
+
+    fn text_project() -> nle_core::Project {
+        let mut p = nle_core::Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Text(TextSegment {
+            id: 1,
+            duration: Seconds::from_integer(1),
+            text: "Title".into(),
+            style: TextStyle::default(),
+        })];
+        p
+    }
+
+    #[test]
+    fn edit_launcher_accepts_a_text_only_timeline() {
+        assert!(!has_timeline_material(&nle_core::Project::new()));
+        assert!(has_timeline_material(&text_project()));
+    }
 }

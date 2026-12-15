@@ -365,3 +365,19 @@ impl SandboxExt for Sandbox {
         merged(&out)
     }
 }
+
+#[test]
+fn text_add_records_its_own_position_for_undo() {
+    let path = drawtext_path();
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["seek", "0"]);
+    ok_path(&s, &path, &["text", "add", "Hi", "--at", "5", "--dur", "1"]);
+    ok_path(&s, &path, &["undo"]);
+    let v: serde_json::Value = serde_json::from_str(&s.read(P)).expect("project json");
+    assert_eq!(text_count(&s), 0, "undo removed the text");
+    assert_eq!(
+        v["sequences"][0]["playhead"], "5/1",
+        "undo returns to the --at the text edit was made from"
+    );
+}

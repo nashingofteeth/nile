@@ -394,3 +394,35 @@ fn text_added_to_the_base_track_syncs_other_tracks() {
         .map(|i| overlay_track.start_of(i));
     assert_eq!(clip_start, Some(Seconds::from_integer(1)));
 }
+
+#[test]
+fn add_text_past_the_end_leaves_a_gap() {
+    let mut p = fixture(); // ends at 8 s
+    let mut reg = None;
+    let mut h = History::default();
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &add(10.0, crate::TextLen::Frames(30), "Late"),
+        10.0,
+    )
+    .unwrap();
+    let track = p.timeline.video_track().unwrap();
+    assert_eq!(
+        track.end(),
+        Seconds::from_integer(11),
+        "void 8..10 + 1 s text"
+    );
+    let text_index = track
+        .segments
+        .iter()
+        .position(|s| matches!(s, Segment::Text(_)))
+        .expect("text");
+    assert_eq!(track.start_of(text_index), Seconds::from_integer(10));
+    assert!(
+        matches!(track.segments.get(text_index.wrapping_sub(1)), Some(Segment::Gap(g)) if g.duration == Seconds::from_integer(2)),
+        "{:?}",
+        track.segments
+    );
+}

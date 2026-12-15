@@ -95,7 +95,10 @@ pub(crate) fn run_cli_action(project_path: &Path, action: &Action) -> Result<()>
         | Action::Paste { at, .. }
         | Action::PasteRange { at, .. }
         | Action::Transition { at, .. } => *at,
-        Action::Delete { target, .. } | Action::Yank { target, .. } => match target {
+        Action::AddText { at, .. } => *at,
+        Action::Delete { target, .. }
+        | Action::Yank { target, .. }
+        | Action::SetText { target, .. } => match target {
             Target::At(t) => *t,
             _ => stored,
         },

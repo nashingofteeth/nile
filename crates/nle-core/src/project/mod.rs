@@ -94,8 +94,9 @@ pub enum ProjectError {
     /// The file's [`PROJECT_VERSION`] differs from this build's.
     #[error(
         "project version {0} is not supported (this build reads v{expected}); \
-         back up the file and run `nile project migrate` (v25/v26 files become \
-         v28; a pre-v31 history sidecar is backed up and reset)",
+         back up the file and either rebuild it or run `nile project migrate` \
+         (v25/v26 files become v28; a v27 file is rebuild-only; a pre-v31 \
+         history sidecar is backed up and reset)",
         expected = PROJECT_VERSION
     )]
     Version(u32),

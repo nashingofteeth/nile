@@ -150,23 +150,46 @@ struct Materialized {
 /// Write each text payload to a temp file and substitute its token and the
 /// font token with escaped real paths.
 fn materialize_text(graph: &str, payloads: &[TextPayload]) -> Result<Materialized, ExportError> {
-    let mut graph = graph.to_string();
+    let mut replacements: Vec<(String, String)> = Vec::with_capacity(payloads.len() * 2);
     let mut files = Vec::with_capacity(payloads.len());
     for payload in payloads {
         let file = NamedTempFile::new()?;
         std::fs::write(file.path(), &payload.text)?;
-        let path = file.path().to_string_lossy();
-        graph = graph.replace(&payload.text_token, &super::text::filter_value(&path));
-        graph = graph.replace(
-            &payload.font_token,
-            &super::text::filter_value(&payload.font),
-        );
+        let path = file.path().to_string_lossy().into_owned();
+        replacements.push((payload.text_token.clone(), super::text::filter_value(&path)));
+        replacements.push((
+            payload.font_token.clone(),
+            super::text::filter_value(&payload.font),
+        ));
         files.push(file);
     }
     Ok(Materialized {
-        graph,
+        graph: replace_tokens_once(graph, &replacements),
         _files: files,
     })
+}
+
+/// One left-to-right pass over `graph`: a token at the current position is
+/// replaced with its escaped value, and the value is **never rescanned** —
+/// a user-chosen font path that literally spells another token stays
+/// literal instead of being substituted/corrupted by a later payload.
+fn replace_tokens_once(graph: &str, replacements: &[(String, String)]) -> String {
+    let mut out = String::with_capacity(graph.len());
+    let mut rest = graph;
+    while !rest.is_empty() {
+        if let Some((token, value)) = replacements
+            .iter()
+            .find(|(token, _)| rest.starts_with(token.as_str()))
+        {
+            out.push_str(value);
+            rest = &rest[token.len()..];
+        } else {
+            let ch = rest.chars().next().expect("rest is non-empty");
+            out.push(ch);
+            rest = &rest[ch.len_utf8()..];
+        }
+    }
+    out
 }
 
 /// One composite frame compiled down to its graph and output argv.
@@ -690,5 +713,41 @@ mod tests {
         assert_eq!(materialized._files.len(), 1);
         let written = std::fs::read_to_string(materialized._files[0].path()).expect("text file");
         assert_eq!(written, "Hello 'x' %{pts}\n");
+    }
+
+    #[test]
+    fn a_font_path_spelling_another_token_stays_literal() {
+        let payloads = vec![
+            TextPayload {
+                text_token: "__NILE_TEXT_0__".into(),
+                font_token: "__NILE_FONT_0__".into(),
+                text: "A".into(),
+                font: "/tmp/__NILE_FONT_1__".into(),
+            },
+            TextPayload {
+                text_token: "__NILE_TEXT_1__".into(),
+                font_token: "__NILE_FONT_1__".into(),
+                text: "B".into(),
+                font: "/tmp/b.ttf".into(),
+            },
+        ];
+        let graph = "drawtext=fontfile=__NILE_FONT_0__:textfile=__NILE_TEXT_0__:fontsize=20\n\
+             drawtext=fontfile=__NILE_FONT_1__:textfile=__NILE_TEXT_1__:fontsize=20";
+        let materialized = materialize_text(graph, &payloads).expect("materialize");
+        assert!(
+            materialized
+                .graph
+                .contains("fontfile='/tmp/__NILE_FONT_1__':textfile='"),
+            "a token-lookalike font path is not rewritten by the later payload: {}",
+            materialized.graph
+        );
+        assert!(
+            materialized.graph.contains("fontfile='/tmp/b.ttf'"),
+            "{}",
+            materialized.graph
+        );
+        assert_eq!(materialized.graph.matches("__NILE_FONT_0__").count(), 0);
+        assert_eq!(materialized.graph.matches("__NILE_TEXT_0__").count(), 0);
+        assert_eq!(materialized.graph.matches("__NILE_TEXT_1__").count(), 0);
     }
 }
