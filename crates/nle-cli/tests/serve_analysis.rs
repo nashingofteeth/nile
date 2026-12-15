@@ -764,3 +764,26 @@ fn analysis_get_reports_a_corrupt_record_as_internal() {
     );
     assert_eq!(reply["error"]["code"], -32603, "{reply}");
 }
+
+/// A stored product can be up to 256 MiB, but `analysis.get` carries one wire
+/// line. The file-size gate must refuse it before reading or deserializing:
+/// a sparse file makes the allocation bug fast to reproduce.
+#[test]
+fn an_over_large_analysis_record_is_rejected_without_full_allocation() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let dir = nle_core::state::state_dir(&sandbox.file(common::P)).join("analysis/products");
+    std::fs::create_dir_all(&dir).unwrap();
+    let hash = "a1-0000000000000001";
+    let file = std::fs::File::create(dir.join(hash)).unwrap();
+    file.set_len(49 * 1024 * 1024).unwrap();
+    drop(file);
+    let mut serve = sandbox.serve();
+    let reply = call(&mut serve, 1, "analysis.get", Some(json!({"hash": hash})));
+    assert_eq!(reply["error"]["code"], -32603, "{reply}");
+    let message = reply["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("too large for one wire line"),
+        "the size gate, not a parse error, refuses it: {reply}"
+    );
+}

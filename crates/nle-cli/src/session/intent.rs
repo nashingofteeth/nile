@@ -12,11 +12,12 @@ use nle_protocol::{IntentApplied as WireIntentApplied, IntentSummary, Preview as
 use super::remote::{remote_action_outcome, remote_edit_error};
 use super::{Backend, Session, SessionError};
 
-/// A local apply's result: the applied intent, the edit outcome and the
-/// playhead the caller should emit/announce.
+/// A local apply's result: the applied intent, the edit outcome and any
+/// post-save warning the caller should surface.
 pub(crate) struct AppliedIntent {
     pub(crate) intent: Intent,
     pub(crate) outcome: nle_core::Outcome,
+    pub(crate) warnings: Vec<String>,
 }
 
 impl Session {
@@ -198,11 +199,16 @@ impl Session {
                 let now = self.project().playhead;
                 let playhead = target.and_then(|_| (explicit || now != before).then_some(now));
                 self.save_if(batch.outcome.changed, playhead.is_some())?;
-                intent.mark_applied()?;
-                store.save(&intent)?;
+                let mut warnings = Vec::new();
+                if let Err(error) = intent.mark_applied().and_then(|()| store.save(&intent)) {
+                    warnings.push(format!(
+                        "project update saved, but intent store was not updated: {error}"
+                    ));
+                }
                 Ok(AppliedIntent {
                     intent,
                     outcome: batch.outcome,
+                    warnings,
                 })
             }
             Backend::Remote(remote) => {
@@ -216,6 +222,7 @@ impl Session {
                 Ok(AppliedIntent {
                     intent: applied.intent,
                     outcome,
+                    warnings: Vec::new(),
                 })
             }
         }

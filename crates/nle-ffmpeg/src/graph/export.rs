@@ -351,37 +351,21 @@ fn static_gain(spec: &ExportSpec, project: &Project) -> Option<f64> {
     }
 }
 
-fn run_export(
-    project: &Project,
+/// The deliverable/preview argv for one compiled graph. Split out so the `--`
+/// option terminator before the positional output is pinned by argv tests.
+fn export_args(
+    plan: &ExportPlan,
     spec: &ExportSpec,
-    echo: bool,
-    mut progress: Option<&mut dyn FnMut(f64)>,
-    range: Option<(Seconds, Seconds)>,
-    cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<ExportPlan, ExportError> {
-    // The explicit `--gain-db` wins; otherwise measure the programme once and
-    // bake that one gain in, so a quiet mix does not pump. A failed
-    // measurement falls back to the dynamic `loudnorm` path.
-    let gain = static_gain(spec, project);
-    let plan = compile_export_with_quality(project, gain, spec.preview)?;
-    let (graph, vout, aout) = match range {
-        Some((offset, duration)) => apply_output_range(plan.graph.clone(), offset, duration),
-        None => (plan.graph.clone(), "vout", "aout"),
-    };
-    let (graph, vmap) = apply_encoder_tail(graph, spec.encoder, vout);
-
-    // Long graphs exceed argv limits — pass via `-/filter_complex`, the
-    // ffmpeg 9 file-read syntax (ffmpeg ≤8 used -filter_complex_script,
-    // which was removed).
-    let script = NamedTempFile::new()?;
-    std::fs::write(script.path(), &graph)?;
-
+    script: &Path,
+    vmap: &str,
+    aout: &str,
+) -> Vec<String> {
     let mut args: Vec<String> = vec!["-y".into()];
     // export decodes in software (filters want sw frames)
     args.extend(device_args(spec.encoder, false));
-    input_args(&mut args, &plan, spec.preview);
+    input_args(&mut args, plan, spec.preview);
     args.push("-/filter_complex".into());
-    args.push(script.path().display().to_string());
+    args.push(script.display().to_string());
     args.push("-map".into());
     args.push(format!("[{vmap}]"));
     args.push("-map".into());
@@ -409,6 +393,34 @@ fn run_export(
     // helper keeps a protocol-like relative name (`a:b.mp4`) a file too.
     args.push("--".into());
     args.push(local_path_arg(&spec.output));
+    args
+}
+
+fn run_export(
+    project: &Project,
+    spec: &ExportSpec,
+    echo: bool,
+    mut progress: Option<&mut dyn FnMut(f64)>,
+    range: Option<(Seconds, Seconds)>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<ExportPlan, ExportError> {
+    // The explicit `--gain-db` wins; otherwise measure the programme once and
+    // bake that one gain in, so a quiet mix does not pump. A failed
+    // measurement falls back to the dynamic `loudnorm` path.
+    let gain = static_gain(spec, project);
+    let plan = compile_export_with_quality(project, gain, spec.preview)?;
+    let (graph, vout, aout) = match range {
+        Some((offset, duration)) => apply_output_range(plan.graph.clone(), offset, duration),
+        None => (plan.graph.clone(), "vout", "aout"),
+    };
+    let (graph, vmap) = apply_encoder_tail(graph, spec.encoder, vout);
+
+    // Long graphs exceed argv limits — pass via `-/filter_complex`, the
+    // ffmpeg 9 file-read syntax (ffmpeg ≤8 used -filter_complex_script,
+    // which was removed).
+    let script = NamedTempFile::new()?;
+    std::fs::write(script.path(), &graph)?;
+    let args = export_args(&plan, spec, script.path(), vmap, aout);
 
     if echo {
         eprintln!("$ ffmpeg {}", args.join(" "));
@@ -526,6 +538,37 @@ mod tests {
         );
         assert!(container_args(Path::new("out.mp4")).contains(&"-movflags".to_string()));
         assert!(container_args(Path::new("out.mkv")).is_empty());
+    }
+
+    #[test]
+    fn the_deliverable_argv_puts_a_dash_output_behind_the_terminator() {
+        let spec = ExportSpec {
+            output: PathBuf::from("-out.mp4"),
+            encoder: Encoder::Cpu,
+            crf: 18,
+            preset: "ultrafast".into(),
+            bitrate: "8M".into(),
+            audio: AudioCodec::Aac,
+            gain_db: None,
+            preview: false,
+        };
+        let args = export_args(
+            &plan(&["in.mp4"]),
+            &spec,
+            Path::new("graph.txt"),
+            "vout",
+            "aout",
+        );
+        assert_eq!(
+            &args[args.len() - 2..],
+            ["--", "-out.mp4"],
+            "the output name must follow the option terminator: {args:?}"
+        );
+        assert_eq!(
+            args.iter().filter(|arg| *arg == "--").count(),
+            1,
+            "exactly one terminator: {args:?}"
+        );
     }
 
     #[test]

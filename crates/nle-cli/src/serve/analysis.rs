@@ -379,6 +379,7 @@ impl ServeHandler {
                 transcript,
             }
         } else if is_product_hash(hash) {
+            refuse_oversized_product(project_path, hash)?;
             let product = ProductStore::at(project_path)
                 .get(hash)
                 .map_err(product_read_error)?;
@@ -397,12 +398,33 @@ impl ServeHandler {
         let bytes = serde_json::to_vec(&record)
             .map_err(|error| RpcError::internal(format!("analysis record {hash}: {error}")))?;
         if !record_fits_one_line(bytes.len()) {
-            return Err(RpcError::internal(format!(
-                "analysis record {hash} is too large for one wire line (limit {MAX_ANALYSIS_RECORD_BYTES} bytes); add a paginated read"
-            )));
+            return Err(too_large_for_wire(hash));
         }
         Ok(Reply::AnalysisRecord(record))
     }
+}
+
+/// The file is canonical JSON plus a newline, and the wire record adds a
+/// wrapper around it, so a file over the wire cap can never fit. Checking
+/// its size first keeps a single read from allocating hundreds of MiB before
+/// the documented refusal.
+fn refuse_oversized_product(project_path: &Path, hash: &str) -> Result<(), RpcError> {
+    let Some(dir) = ProductStore::at(project_path).dir().map(Path::to_path_buf) else {
+        return Ok(());
+    };
+    let Ok(meta) = std::fs::metadata(dir.join(hash)) else {
+        return Ok(());
+    };
+    if meta.len() > MAX_ANALYSIS_RECORD_BYTES as u64 {
+        return Err(too_large_for_wire(hash));
+    }
+    Ok(())
+}
+
+fn too_large_for_wire(hash: &str) -> RpcError {
+    RpcError::internal(format!(
+        "analysis record {hash} is too large for one wire line (limit {MAX_ANALYSIS_RECORD_BYTES} bytes); add a paginated read"
+    ))
 }
 
 /// Leave room for the JSON-RPC envelope inside [`nle_protocol::MAX_LINE`].

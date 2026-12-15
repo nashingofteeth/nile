@@ -88,6 +88,7 @@ impl ServeHandler {
         let actions: Vec<&nle_core::Action> = intent_actions(&intent).collect();
         super::actions::reject_explicit_paste_ids(actions.iter().copied())?;
         self.check_register_actions(actions.iter().copied())?;
+        let anchor = self.session.project().playhead;
         let preview = self.session.preview_intent(id).map_err(session_rpc)?;
         let playhead = preview
             .outcome
@@ -97,6 +98,7 @@ impl ServeHandler {
         let mut outcome = self.wire_outcome(preview.outcome, self.session.revision(), playhead);
         outcome.diff = Some(preview.diff);
         outcome.warnings = preview.warnings;
+        outcome.anchor = Some(anchor);
         Ok(Reply::Preview(nle_protocol::Preview { outcome }))
     }
 
@@ -221,14 +223,16 @@ impl ServeHandler {
         self.note_register_actions(actions.iter().copied());
         drop(actions);
 
-        intent.mark_applied().map_err(intent_rpc)?;
-        store.save(&intent).map_err(intent_rpc)?;
-
         let revision = self.session.revision();
         if outcome.changed {
             self.events.push(Event::ProjectChanged { revision });
         }
-        if intent.sequence_plan.is_some() {
+        if intent.sequence_plan.is_some()
+            || intent
+                .alternate
+                .as_ref()
+                .is_some_and(|work| work.sequence_plan.is_some())
+        {
             self.events.push(Event::SequenceChanged {
                 active: self.session.project().active_id(),
                 revision,
@@ -243,6 +247,14 @@ impl ServeHandler {
         wire.warnings = warnings;
         wire.created = super::actions::created_segment_ids(&before_project, &after);
         wire.anchor = Some(anchor_at);
+        // The project is durable and its events are queued; a failed final
+        // store update is reported on the successful reply instead of hiding
+        // the mutation behind an error response with no events.
+        if let Err(error) = intent.mark_applied().and_then(|()| store.save(&intent)) {
+            wire.warnings.push(format!(
+                "project update saved, but intent store was not updated: {error}"
+            ));
+        }
         Ok(Reply::IntentApply(Box::new(IntentApplied {
             intent,
             sequences,

@@ -487,6 +487,89 @@ fn alternative_flag_spellings_parse_identically_in_cli_and_catalog() {
     }
 }
 
+/// The accepted-action sweep above only proves agreement when both sides
+/// accept. Conflicting or incomplete flag combinations must also be refused
+/// by both front-ends; otherwise one side silently accepts a bad line.
+#[test]
+fn conflicting_and_incomplete_flags_refuse_in_both_front_ends() {
+    let defaults = nle_core::ParseDefaults::default();
+    let cases: &[&[&str]] = &[
+        &["delete", "--from-seg", "1"],
+        &["delete", "--from-seg", "1", "--to-seg", "2", "--at", "3"],
+        &["yank", "--from-seg", "1", "--to-seg", "2", "--clip", "3"],
+        &["paste", "--at", "1", "--range", "--ripple"],
+        &["gap", "--at", "1", "--frames", "2", "--dur", "1"],
+        &["transition", "--at", "1", "--frames", "2", "--dur", "1"],
+        &["extend", "--clip", "1", "--edge", "in"],
+        &["trim-in", "--at", "1", "--clip", "1", "--seg", "2"],
+        &["effect", "crop", "--clip", "1", "--x", "100"],
+        &["delete", "--at", "1", "--clip", "2"],
+        &[
+            "annotation",
+            "add",
+            "hi",
+            "--asset",
+            "1",
+            "--group",
+            "1",
+            "--time",
+            "0",
+        ],
+    ];
+    for argv in cases {
+        let mut full: Vec<std::ffi::OsString> = vec![std::ffi::OsString::from("nile")];
+        full.extend(argv.iter().map(std::ffi::OsString::from));
+        let cli_refused = match Cli::try_parse_from(full.clone()) {
+            Err(_) => true,
+            Ok(cli) => catalog_action(&cli, &full).is_err(),
+        };
+        assert!(cli_refused, "clap accepted {argv:?}");
+        assert!(
+            nle_core::action::parse(&argv.join(" "), &defaults).is_err(),
+            ":cmd accepted {argv:?}"
+        );
+    }
+}
+
+/// Every value flag accepts clap's inline `--flag=value` spelling, and `:cmd`
+/// tokenizes it identically. One or two split/gap cases are not enough for a
+/// new flag to avoid the inline path.
+#[test]
+fn value_flags_accept_inline_equals_spelling_in_both_front_ends() {
+    let defaults = nle_core::ParseDefaults::default();
+    let mut checked = 0usize;
+    for argv in PARITY_CASES.iter().chain(EXTRA_CASES) {
+        for i in 0..argv.len().saturating_sub(1) {
+            let Some(name) = argv[i].strip_prefix("--") else {
+                continue;
+            };
+            if name.contains('=')
+                || argv[i + 1].starts_with('-')
+                || nle_core::action::BOOL_FLAGS.contains(&name)
+            {
+                continue;
+            }
+            let mut inline: Vec<String> = argv.iter().map(|s| (*s).to_string()).collect();
+            let value = inline[i + 1].clone();
+            inline[i] = format!("--{name}={value}");
+            inline.remove(i + 1);
+            let refs: Vec<&str> = inline.iter().map(String::as_str).collect();
+            let cli = clap_action(&refs);
+            let catalog = nle_core::action::parse(&refs.join(" "), &defaults)
+                .unwrap_or_else(|e| panic!("{refs:?}: {e}"));
+            assert_eq!(
+                cli, catalog,
+                "inline {refs:?} disagrees with the CLI and :cmd"
+            );
+            checked += 1;
+        }
+    }
+    assert!(
+        checked > 30,
+        "the inline sweep exercised only {checked} flags"
+    );
+}
+
 /// The `:cmd` tokenizer's strict-bool list is only a mirror of clap if
 /// every strict clap bool is on it. Walk clap's command tree rather than
 /// write a second hand list: an option with a long spelling and clap's
@@ -534,6 +617,58 @@ fn every_clap_strict_bool_is_a_strict_colon_bool() {
     // and must not be treated as strict.
     assert!(!clap_bools.iter().any(|flag| flag == "normalize"));
     assert!(!nle_core::action::BOOL_FLAGS.contains(&"normalize"));
+}
+
+/// Optional-value bools (`[BOOL]` / `[TEXT]`, `num_args = 0..=1`) are a
+/// second hand-maintained cross-parse list. Walk clap for them too: a new
+/// optional bool missing from `OPTIONAL_BOOL_FLAGS` would be tokenized as a
+/// required-value option in `:cmd`, so a bare `--flag` would eat the next word
+/// or fail. Size parity catches stale entries and the two lists must not
+/// overlap.
+#[test]
+fn every_clap_optional_bool_is_an_optional_colon_bool() {
+    use clap::CommandFactory as _;
+
+    fn optional_bools(cmd: &clap::Command, out: &mut Vec<String>) {
+        for arg in cmd.get_arguments() {
+            if let Some(long) = arg.get_long()
+                && matches!(arg.get_action(), clap::ArgAction::Set)
+                && arg
+                    .get_num_args()
+                    .is_some_and(|range| range.min_values() == 0 && range.max_values() == 1)
+                && !matches!(arg.get_id().as_str(), "help" | "version")
+            {
+                out.push(long.to_string());
+            }
+        }
+        for sub in cmd.get_subcommands() {
+            optional_bools(sub, out);
+        }
+    }
+
+    let mut clap_optional = Vec::new();
+    optional_bools(&Cli::command(), &mut clap_optional);
+    clap_optional.sort();
+    clap_optional.dedup();
+    for flag in &clap_optional {
+        assert!(
+            nle_core::action::OPTIONAL_BOOL_FLAGS.contains(&flag.as_str()),
+            "--{flag} is an optional-value clap bool but missing from OPTIONAL_BOOL_FLAGS"
+        );
+        assert!(
+            !nle_core::action::BOOL_FLAGS.contains(&flag.as_str()),
+            "--{flag} is optional-value, not a strict bool"
+        );
+    }
+    let mut listed: Vec<String> = nle_core::action::OPTIONAL_BOOL_FLAGS
+        .iter()
+        .map(|flag| flag.to_string())
+        .collect();
+    listed.sort();
+    assert_eq!(
+        clap_optional, listed,
+        "the clap walk and OPTIONAL_BOOL_FLAGS must name the same flags"
+    );
 }
 
 /// Clap refuses `--flag=false` for a strict bool; the shared tokenizer

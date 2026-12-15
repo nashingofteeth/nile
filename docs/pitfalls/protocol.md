@@ -376,8 +376,10 @@ while leaving both created sequences. Apply bumps the revision, saves project
 and history, emits `project.changed` (and `sequence.changed` when a plan ran,
 plus `playhead` when the cursor moved), and only then marks the intent
 `applied` in the store. If that final store write fails, the project is
-already saved: the project revision moved, so a retry conflicts instead of
-duplicating the edit; the intent is left for a person to inspect.
+already saved: the reply still reports the successful update with its events
+and a warning, the stored intent keeps its pre-apply state for a person to
+inspect, and the project revision moved so a retry conflicts instead of
+duplicating the edit.
 
 Additive, so `PROTOCOL_VERSION` stays 6. MCP deliberately exposes no
 approve/skip/reject/apply intent tool.

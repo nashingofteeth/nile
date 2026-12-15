@@ -10,8 +10,8 @@ use anyhow::Result;
 
 use nle_core::{Actor, Intent, IntentState};
 
-use crate::say;
 use crate::session::Session;
+use crate::{say, say_err};
 
 use crate::IntentCmd;
 
@@ -110,6 +110,9 @@ pub(crate) fn cmd_intent(project_path: &Path, action: &IntentCmd) -> Result<()> 
         IntentCmd::Apply { id, base_revision } => {
             let revision = (*base_revision).unwrap_or_else(|| session.revision());
             let applied = session.apply_intent(*id, revision)?;
+            for warning in &applied.warnings {
+                say_err!("{warning}");
+            }
             if applied.outcome.changed {
                 say!(
                     "✓ intent #{} applied — {}",

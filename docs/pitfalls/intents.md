@@ -33,7 +33,9 @@ methods.
   `-32001` naming `expected`/`actual`, and an intent-baseline mismatch also
   carries `intent` (the id a batch driver re-proposes). Marking the store `applied` happens
   after the project save succeeds; a store failure after that save is the
-  documented residual (the project moved, the review did not).
+  documented residual (the project moved, the review did not) and the
+  successful reply carries a warning plus the project events, leaving the
+  stored intent in its pre-apply state for inspection.
 - **Approval policy** is `.nile/<project-id>/approval.json` (version 1):
   `default_required`, `skip_by` (`human`/`policy`) and named policies. No file
   means: required, both skip actors allowed, no named policies.
