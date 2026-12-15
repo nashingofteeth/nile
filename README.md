@@ -183,7 +183,9 @@ one effect per kind (adding a kind again edits it). On a crop, `K` opens the
 **crop-key editor** (Enter on a keyed crop does too): `j`/`k` select a key,
 space jumps the playhead to it, `Enter` edits its time/x/y/w/h, `a` adds a
 linear key at the playhead, `e` toggles linear/smoothstep ease, `d` deletes
-(keeping at least one key) and Esc/q returns to the effects panel.
+(keeping at least one key) and Esc/q returns to the effects panel. Move a key
+in time with `h`/`l` (±1 frame), `H`/`L` (±1 second, digits count: `5L` = 5 s)
+or `m` to snap it to the playhead; collisions and leaving the clip refuse.
 
 **Transition form.** Inside a blend, `x`/`X` opens the frames field and `r`
 the rate.

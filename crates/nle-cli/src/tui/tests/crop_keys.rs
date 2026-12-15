@@ -103,7 +103,8 @@ fn enter_on_a_keyed_crop_lists_its_keys() {
     }
     let hints = hints_for(&app).join(" ");
     assert!(hints.contains("enter edit"), "{hints}");
-    assert!(hints.contains("e toggle ease"), "{hints}");
+    assert!(hints.contains("e ease"), "{hints}");
+    assert!(hints.contains("h/l ±1 frame"), "{hints}");
 }
 
 #[test]
@@ -214,4 +215,55 @@ fn k_opens_the_list_on_a_static_crop_to_add_the_first_key() {
     assert!(grid(&app, 80, 8).contains("no keys yet"));
     handle_key(&mut app, &fake, key('a'));
     assert_eq!(crop_keys(&app).len(), 1);
+}
+
+#[test]
+fn h_and_l_move_by_frame_and_honor_counts() {
+    let (mut app, fake) = keyed_app();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    handle_key(&mut app, &fake, key('l'));
+    assert_eq!(crop_keys(&app)[0].at, Seconds::new(1, 30));
+    handle_key(&mut app, &fake, key('3'));
+    handle_key(&mut app, &fake, key('l'));
+    assert_eq!(crop_keys(&app)[0].at, Seconds::new(4, 30));
+    handle_key(&mut app, &fake, key('h'));
+    assert_eq!(crop_keys(&app)[0].at, Seconds::new(3, 30));
+    assert!(app.message.contains("moved to"), "{}", app.message);
+}
+
+#[test]
+fn moves_refuse_a_collision_or_leaving_the_clip() {
+    let (mut app, fake) = keyed_app();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    // Key 0 is at 0 s: H/L would cross 1 s where key 1 sits; h would leave.
+    handle_key(&mut app, &fake, key('h'));
+    assert_eq!(crop_keys(&app)[0].at, Seconds::from_integer(0));
+    assert!(app.message.contains("inside the clip"), "{}", app.message);
+    handle_key(&mut app, &fake, key('L'));
+    assert_eq!(crop_keys(&app)[0].at, Seconds::from_integer(0));
+    assert!(app.message.contains("another crop key"), "{}", app.message);
+    // Key 1 at 1 s can move later by a second.
+    handle_key(&mut app, &fake, key('j'));
+    handle_key(&mut app, &fake, key('L'));
+    assert_eq!(crop_keys(&app)[1].at, Seconds::from_integer(2));
+}
+
+#[test]
+fn m_snaps_to_the_playhead_and_follows_the_reordered_key() {
+    let (mut app, fake) = keyed_app();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    app.playhead = 2.0;
+    handle_key(&mut app, &fake, key('m'));
+    let after = crop_keys(&app);
+    assert_eq!(after[1].at, Seconds::from_integer(2));
+    assert_eq!(after[0].at, Seconds::from_integer(1));
+    assert!(
+        matches!(&app.mode, Mode::CropKeys(state) if state.sel == 1),
+        "selection follows the moved key: {:?}",
+        app.mode
+    );
+    assert!(app.message.contains("2 s"), "{}", app.message);
 }

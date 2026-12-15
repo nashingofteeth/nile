@@ -408,8 +408,8 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     if is_crop_keys(app) {
         return vec![
             "crop keys — ease shapes the move ending at each key",
-            "j/k select · space jump · enter edit · a add at playhead",
-            "e toggle ease · d delete · esc/q back",
+            "j/k select · space jump · enter edit · a add · e ease · d delete",
+            "h/l ±1 frame · H/L ±1s · m to playhead · digits count · esc/q back",
         ];
     }
     vec![

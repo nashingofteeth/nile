@@ -3,7 +3,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use nle_core::time::{Seconds, grid_time, secs_f64};
+use nle_core::time::{Seconds, format_seconds, grid_time, secs_f64};
 use nle_core::timeline::{CropKey, Ease, Effect};
 use nle_core::{Action, Project};
 
@@ -16,6 +16,7 @@ use super::super::{App, Mode};
 
 /// Open the crop-key list for crop effect `effect` on `clip`.
 pub(crate) fn open_crop_keys(app: &mut App, clip: u32, effect: usize) {
+    app.count = None;
     app.mode = Mode::CropKeys(CropKeysState {
         clip,
         effect,
@@ -25,6 +26,12 @@ pub(crate) fn open_crop_keys(app: &mut App, clip: u32, effect: usize) {
 }
 
 pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
+    if let KeyCode::Char(c @ '0'..='9') = key.code {
+        let d = c.to_digit(10).unwrap_or(0);
+        app.count = Some(app.count.unwrap_or(0).saturating_mul(10).saturating_add(d));
+        return;
+    }
+    let mult = app.count.take().unwrap_or(1).max(1);
     let Mode::CropKeys(state) = app.mode else {
         return;
     };
@@ -58,6 +65,32 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         KeyCode::Char('a') => add_key(app, player, state),
         KeyCode::Char('e') => toggle_ease(app, player, state, sel),
         KeyCode::Char('d') => delete_key(app, player, state, sel),
+        // Move the selected key in time: h/l one frame, H/L one second,
+        // counts multiply, m lands on the playhead. Every nudge snaps to the
+        // project frame grid and keeps the list selection on the moved key.
+        KeyCode::Char('h') | KeyCode::Char('H') => {
+            let step = if key.code == KeyCode::Char('h') {
+                frame_delta(app, -(mult as f64))
+            } else {
+                Some(-(mult as f64))
+            };
+            match step {
+                Some(delta) => move_selected(app, player, state, sel, delta),
+                None => app.set_message("sequence has no fps — cannot move by frame"),
+            }
+        }
+        KeyCode::Char('l') | KeyCode::Char('L') => {
+            let step = if key.code == KeyCode::Char('l') {
+                frame_delta(app, mult as f64)
+            } else {
+                Some(mult as f64)
+            };
+            match step {
+                Some(delta) => move_selected(app, player, state, sel, delta),
+                None => app.set_message("sequence has no fps — cannot move by frame"),
+            }
+        }
+        KeyCode::Char('m') => move_to_playhead(app, player, state, sel),
         _ => {}
     }
 }
@@ -211,6 +244,107 @@ fn delete_key(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize)
     ) {
         set_sel(app, sel.min(keys.len().saturating_sub(2)));
         app.set_message("crop key deleted");
+    }
+}
+
+/// Seconds for `frames` at the project fps, or `None` without an fps.
+fn frame_delta(app: &App, frames: f64) -> Option<f64> {
+    let fps = app.project.fps?;
+    Some(frames / secs_f64(&fps))
+}
+
+fn move_selected(
+    app: &mut App,
+    player: &dyn Mpv,
+    state: CropKeysState,
+    sel: usize,
+    delta_seconds: f64,
+) {
+    let Some((keys, origin, start)) = keys_of(app, state) else {
+        return;
+    };
+    let Some(k) = keys.get(sel) else { return };
+    let seq = start + (k.at - origin);
+    let fps = app.project.fps;
+    let grid = grid_time(fps.as_ref(), secs_f64(&seq) + delta_seconds);
+    move_selected_to(app, player, state, sel, grid);
+}
+
+fn move_to_playhead(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize) {
+    let fps = app.project.fps;
+    let grid = grid_time(fps.as_ref(), app.playhead);
+    move_selected_to(app, player, state, sel, grid);
+}
+
+fn move_selected_to(
+    app: &mut App,
+    player: &dyn Mpv,
+    state: CropKeysState,
+    sel: usize,
+    grid: Seconds,
+) {
+    let Some((keys, origin, start)) = keys_of(app, state) else {
+        return;
+    };
+    let Some(k) = keys.get(sel).cloned() else {
+        return;
+    };
+    let Some(clip) = clip_by_id(&app.project, state.clip) else {
+        return;
+    };
+    let duration = clip.duration();
+    let authored = grid - start + origin;
+    if authored < Seconds::from_integer(0) || grid < start || grid >= start + duration {
+        app.set_message("crop key must stay inside the clip's visible span");
+        return;
+    }
+    if keys
+        .iter()
+        .enumerate()
+        .any(|(i, other)| i != sel && other.at == authored)
+    {
+        app.set_message(&format!(
+            "another crop key is already at {} s",
+            format_seconds(&(start + (authored - origin)))
+        ));
+        return;
+    }
+    let moved = CropKey {
+        at: authored,
+        ..k.clone()
+    };
+    let Ok(effect) = modified_effect(&app.project, state.clip, state.effect, |keys| {
+        keys.remove(sel);
+        match keys.binary_search_by(|probe| probe.at.cmp(&moved.at)) {
+            Ok(i) => keys[i] = moved.clone(),
+            Err(i) => keys.insert(i, moved.clone()),
+        }
+    }) else {
+        return;
+    };
+    if run_action(
+        app,
+        player,
+        &Action::AddEffect {
+            track: app.active(),
+            clip: state.clip,
+            effect,
+            index: Some(state.effect),
+        },
+    ) {
+        let new_sel = clip_by_id(&app.project, state.clip)
+            .and_then(|c| match c.effects.get(state.effect) {
+                Some(Effect::Crop { keys, .. }) => {
+                    keys.binary_search_by(|probe| probe.at.cmp(&moved.at)).ok()
+                }
+                _ => None,
+            })
+            .unwrap_or(0);
+        set_sel(app, new_sel);
+        app.set_message(&format!(
+            "crop key moved to {} s",
+            format_seconds(&(start + (moved.at - origin)))
+        ));
     }
 }
 
