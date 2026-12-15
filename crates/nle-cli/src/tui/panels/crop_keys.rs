@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, Paragraph};
 use nle_core::time::format_seconds;
 use nle_core::timeline::{Ease, Effect};
 
-use super::super::helpers::{clip_by_id, clip_location};
+use super::super::helpers::clip_by_id;
 use super::super::{App, Mode};
 
 pub(crate) fn render_crop_keys(f: &mut Frame, area: Rect, app: &App) {
@@ -29,9 +29,6 @@ pub(crate) fn render_crop_keys(f: &mut Frame, area: Rect, app: &App) {
         return;
     };
     let Some(Effect::Crop { keys, origin, .. }) = clip.effects.get(state.effect) else {
-        return;
-    };
-    let Some((_, _, start)) = clip_location(&app.project, state.clip) else {
         return;
     };
     if keys.is_empty() {
@@ -53,7 +50,7 @@ pub(crate) fn render_crop_keys(f: &mut Frame, area: Rect, app: &App) {
         } else {
             Style::default()
         };
-        let seq = start + (key.at - *origin);
+        let local = key.at - *origin;
         let ease = match key.ease {
             Ease::Linear => "linear",
             Ease::Smoothstep => "smoothstep",
@@ -61,7 +58,7 @@ pub(crate) fn render_crop_keys(f: &mut Frame, area: Rect, app: &App) {
         let line = format!(
             " {:>2}  {:>8} s  x {:.2} y {:.2} w {:.2} h {:.2}  {ease}",
             index + 1,
-            format_seconds(&seq),
+            format_seconds(&local),
             key.x,
             key.y,
             key.w,

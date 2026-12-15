@@ -264,7 +264,7 @@ fn moves_refuse_a_collision_or_leaving_the_clip() {
     // Key 0 is at 0 s: Left leaves; Shift+Right crosses 1 s where key 1 sits.
     handle_key(&mut app, &fake, left());
     assert_eq!(crop_keys(&app)[0].at, Seconds::from_integer(0));
-    assert!(app.message.contains("inside the clip"), "{}", app.message);
+    assert!(app.message.contains("visible span"), "{}", app.message);
     handle_key(&mut app, &fake, right_with(KeyModifiers::SHIFT));
     assert_eq!(crop_keys(&app)[0].at, Seconds::from_integer(0));
     assert!(app.message.contains("another crop key"), "{}", app.message);
@@ -290,4 +290,54 @@ fn m_snaps_to_the_playhead_and_follows_the_reordered_key() {
         app.mode
     );
     assert!(app.message.contains("2 s"), "{}", app.message);
+}
+
+#[test]
+fn a_clip_starting_later_still_uses_clip_relative_key_time() {
+    let mut p = asset_project();
+    // Move clip #1 behind a 2 s gap: sequence time 2..5, local time 0..3.
+    let TimelineSegment::Clip(mut clip) = p.timeline.tracks[0].segments.remove(0) else {
+        panic!("fixture clip");
+    };
+    clip.effects.push(Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![
+            make_key(0, 10.0, 10.0, 50.0, 80.0, Ease::Linear),
+            make_key(1, 20.0, 20.0, 60.0, 60.0, Ease::Smoothstep),
+        ],
+        origin: Seconds::from_integer(0),
+    });
+    p.timeline.tracks[0].segments.insert(
+        0,
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(2),
+        }),
+    );
+    p.timeline.tracks[0]
+        .segments
+        .insert(1, TimelineSegment::Clip(clip));
+    let mut app = App::new(p, temp_project_path("crop-keys-offset"));
+    app.loaded = true;
+    app.playhead = 2.0;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    let text = grid(&app, 100, 8);
+    assert!(
+        text.contains("0 s"),
+        "local time 0, not sequence 2:\n{text}"
+    );
+    assert!(!text.contains(" 2 s"), "{text}");
+
+    // Editing the first key to 0.5 s is within the segment (2..5) and works.
+    handle_key(&mut app, &fake, enter());
+    handle_key(&mut app, &fake, key('0'));
+    handle_key(&mut app, &fake, key('.'));
+    handle_key(&mut app, &fake, key('5'));
+    handle_key(&mut app, &fake, enter());
+    assert_eq!(crop_keys(&app)[0].at, Seconds::new(1, 2));
+    assert!(matches!(app.mode, Mode::CropKeys(_)), "{:?}", app.mode);
 }
