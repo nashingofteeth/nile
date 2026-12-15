@@ -110,8 +110,8 @@ agent edits arrive on the next poll, and `:import` uses `media.add`, while
 stopped. The timeline shows one row per track; navigation and edits follow the
 **active track**, while the monitor plays the composite of every unmuted
 track. The keymap is vim-flavored rather than a vim clone: motions use vim
-vocabulary, edits keep NLE mnemonics (`i`/`o` are trim in/out; `s` splits; `S`
-opens the sequence switcher). Commands that need processes (`:import`,
+vocabulary, edits keep NLE mnemonics (`i`/`o` are trim in/out; `c` cuts/splits;
+`s` opens the sequence switcher). Commands that need processes (`:import`,
 `:export`, `:detect`, `:edl-import`, `:otio-import`) run on a worker, so the
 monitor keeps playing; `:add` probes in-line.
 
@@ -126,8 +126,8 @@ monitor keeps playing; `:add` probes in-line.
 | `j` / `k` | Next/previous cut |
 | `w` / `b` | Next/previous clip start |
 | `n` / `N` | Next/previous gap |
-| `}` / `{` | Next/previous marker |
-| `M` | Marker mode: playhead-following list; `a` add, enter edit, `x` delete, `c` resolve |
+| `]` / `[` | Next/previous marker |
+| `m` | Marker mode: playhead-following list; `a` add, enter edit, `x` delete, `c` resolve |
 | `gg` / `G` / `0` | Start / end / start |
 | `<` `>` (`,` `.`) | Clip start / clip end |
 | `+` / `=` / `-` | Zoom timeline in / in / out |
@@ -144,8 +144,9 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 | Key | Action |
 |---|---|
 | `i` / `o` | Trim in/out; uppercase (`I`/`O`) ripples |
-| `s` | Split at the playhead |
-| `S` | Sequence switcher (also `:seq`) |
+| `c` | Cut/split at the playhead |
+| `s` | Sequence switcher (also `:seq`; toggles) |
+| `S` | Settings panel for the active sequence |
 | `v` | Visual segment selection |
 | `_` | Insert a gap (count = frames) |
 | `dd` / `D` | Delete (leave a gap) / delete and ripple |
@@ -162,9 +163,9 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 | `X` / `xx` | Cross-dissolve at the boundary (count = frames) |
 | `x` / `X` on a blend | Open its length form |
 | `r` on a blend | `:transition --percent` (50 = twice as long) |
-| `m` | Open/close the media pool |
+| `M` | Open/close the media pool |
 | `e` / `E` | Enter extend mode (replace / ripple) |
-| `[` / `]` | Enter extend mode on the right/left side of a cut |
+| `{` / `}` | Enter extend mode on the right/left side of a cut |
 | `r` | Speed command prompt (100 = normal) |
 | `R` | Reload the project from disk |
 
@@ -178,7 +179,16 @@ the gap), `yank --from-seg A --to-seg B`, and `paste --range`.
 **Effects panel.** `j`/`k` select, `Enter` or `1`–`9` edits, `d` drops, `D`
 clears. Add crop/scale/eq/offset with `c`/`s`/`e`/`o`; LUTs are
 `:effect lut --path FILE` only for now. A blank field keeps the applied value,
-one effect per kind (adding a kind again edits it).
+one effect per kind (adding a kind again edits it). On a crop, `K` opens the
+**crop-key editor** (Enter on a keyed crop does too): its keyframes appear on
+the marker row as magenta diamonds (same quantizer as the playhead) while it
+is open, and all Normal motions keep working; `↑`/`↓` select a key (jumping the playhead to it),
+`←`/`→` move it ±1 frame (digits count: `3→` = 3 frames), Shift/Ctrl+`←`/`→`
+move ±1 s, `m` snaps it to the playhead, `Enter` edits clip-relative
+time/x/y/w/h, `a` adds
+a linear key at the playhead, `e` toggles linear/smoothstep ease, `x` deletes
+(keeping at least one key) and Esc/q returns to the effects panel. Collisions
+and leaving the clip refuse.
 
 **Transition form.** Inside a blend, `x`/`X` opens the frames field and `r`
 the rate.
@@ -192,21 +202,23 @@ line without it).
 
 ### Panels
 
-`M` (or `:markers`) follows the playhead so every navigation key keeps its
+`m` (or `:markers`) follows the playhead so every navigation key keeps its
 meaning; a point marker is sequence-level and survives the clip under it.
 `:history` shows the active sequence's undo stack, `:intent` reviews expert
 proposals (`a` approve, `s` skip, `x` reject), and `q`/Esc closes either.
 
 A project can hold several **sequences** — separate timelines with their own
 frame rate, canvas, fit, playhead, export preset and undo stack, sharing one
-media pool. `:sequence ls` lists them, `:sequence N` switches, `:sequence add
-NAME` creates one; `S` opens the switcher. Details:
-[docs/pitfalls/sequences.md](docs/pitfalls/sequences.md).
+media pool. `:sequence ls` lists them sorted by name, `:sequence N` switches
+by sequence id, `:sequence add NAME` creates one; `s` opens the same sorted
+switcher (press `s` again, `q` or Esc to close it). In the switcher, `/` filters rows by name or id (Enter switches the
+match, Esc clears), and digits build a chord — `17` then Enter switches to
+sequence #17. Details: [docs/pitfalls/sequences.md](docs/pitfalls/sequences.md).
 
 ### Extend mode
 
 `e`/`E` arms the boundary under the playhead — a gap on the right is preferred.
-`[`/`]` arm the right/left side of a cut; either bracket at a transition arms
+`{`/`}` arm the right/left side of a cut; either brace at a transition arms
 the neighbour's real edge. Navigate to the target (the monitor shows the armed
 material), then `e` commits (replaces what it crosses) or `E` inserts space.
 `<`/`>` switch ends, `[`/`]` switch sides, Esc cancels.

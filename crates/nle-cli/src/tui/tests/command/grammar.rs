@@ -77,7 +77,7 @@ fn a_command_from_the_pool_restores_the_timeline() {
     let fake = FakeMpv::new();
     let mut app = App::new(asset_project(), temp_project_path("pool-cmd"));
     app.loaded = true;
-    handle_key(&mut app, &fake, key('m')); // open the pool
+    handle_key(&mut app, &fake, key('M')); // open the pool
     handle_key(&mut app, &fake, key(':')); // …and the command line
     assert!(matches!(app.mode, Mode::Command(_)));
     handle_key(
@@ -95,7 +95,7 @@ fn a_command_from_the_pool_restores_the_timeline() {
     // that it came from the pool.
     let mut app = App::new(asset_project(), temp_project_path("pool-cmd2"));
     app.loaded = true;
-    handle_key(&mut app, &fake, key('m'));
+    handle_key(&mut app, &fake, key('M'));
     handle_key(&mut app, &fake, key('a'));
     assert!(app.pending_import_picker);
     open_import_fallback(&mut app);

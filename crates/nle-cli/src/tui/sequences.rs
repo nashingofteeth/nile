@@ -22,26 +22,62 @@ pub(crate) fn open_sequences(app: &mut App) {
         .position(|row| row.id == active)
         .unwrap_or_default();
     let count = rows.len();
-    app.mode = Mode::Sequences(SequencesState { rows, sel });
+    app.mode = Mode::Sequences(SequencesState {
+        rows,
+        sel,
+        query: None,
+        goto: None,
+    });
     app.set_message(&format!("sequences: {count}"));
 }
 
-/// Re-read the project and keep the cursor, clamped (`r`).
+/// Re-read the project and keep the selected sequence, clamped (`r`).
 pub(crate) fn refresh_sequences(app: &mut App) {
     let rows = rows(app);
+    let selected = selected_id(app);
     if let Mode::Sequences(state) = &mut app.mode {
         state.rows = rows;
-        state.sel = state.sel.min(state.rows.len().saturating_sub(1));
+        state.goto = None;
+        let (pos, len) = {
+            let visible = visible_rows(state);
+            (
+                selected.and_then(|id| visible.iter().position(|row| row.id == id)),
+                visible.len(),
+            )
+        };
+        state.sel = pos.unwrap_or(0).min(len.saturating_sub(1));
     }
 }
 
+/// The rows after the active `/` filter, in sorted order.
+pub(crate) fn visible_rows(state: &SequencesState) -> Vec<&SequenceRow> {
+    match &state.query {
+        Some(query) => {
+            let needle = query.to_lowercase();
+            let id_needle = needle.trim_start_matches('#');
+            state
+                .rows
+                .iter()
+                .filter(|row| {
+                    row.name.to_lowercase().contains(&needle)
+                        || (!id_needle.is_empty() && row.id.to_string().contains(id_needle))
+                })
+                .collect()
+        }
+        None => state.rows.iter().collect(),
+    }
+}
+
+/// Sorted by display name (case-insensitive, id tie-break); the id stays the
+/// stable identity.
 fn rows(app: &App) -> Vec<SequenceRow> {
     let active = app.project.active_id();
     app.project
-        .sequences
-        .iter()
+        .sequences_by_name()
+        .into_iter()
         .map(|sequence| SequenceRow {
             id: sequence.id,
+            name: sequence.name.clone(),
             line: sequence_line(sequence, active),
             details: sequence_details(sequence),
         })
@@ -114,16 +150,19 @@ fn sequence_details(sequence: &Sequence) -> String {
 /// The selected row, clamped to the snapshot.
 pub(crate) fn sequences_sel(app: &App) -> Option<usize> {
     match &app.mode {
-        Mode::Sequences(state) => Some(state.sel.min(state.rows.len().saturating_sub(1))),
+        Mode::Sequences(state) => {
+            let len = visible_rows(state).len();
+            Some(state.sel.min(len.saturating_sub(1)))
+        }
         _ => None,
     }
 }
 
-/// The selected sequence id, if the snapshot has a row.
+/// The selected sequence id, if the visible snapshot has a row.
 pub(crate) fn selected_id(app: &App) -> Option<u32> {
     let sel = sequences_sel(app)?;
     match &app.mode {
-        Mode::Sequences(state) => state.rows.get(sel).map(|row| row.id),
+        Mode::Sequences(state) => visible_rows(state).get(sel).map(|row| row.id),
         _ => None,
     }
 }
@@ -133,7 +172,7 @@ pub(crate) fn move_sel(app: &mut App, delta: isize) {
         return;
     };
     let len = match &app.mode {
-        Mode::Sequences(state) => state.rows.len(),
+        Mode::Sequences(state) => visible_rows(state).len(),
         _ => return,
     };
     let next = (sel as isize + delta).clamp(0, len.saturating_sub(1) as isize) as usize;
@@ -142,6 +181,7 @@ pub(crate) fn move_sel(app: &mut App, delta: isize) {
 
 pub(crate) fn set_sel(app: &mut App, sel: usize) {
     if let Mode::Sequences(state) = &mut app.mode {
-        state.sel = sel.min(state.rows.len().saturating_sub(1));
+        let len = visible_rows(state).len();
+        state.sel = sel.min(len.saturating_sub(1));
     }
 }

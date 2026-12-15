@@ -191,6 +191,7 @@ pub(crate) fn form_for(kind: &'static str) -> FxForm {
         // overrides this when the form is opened.
         lock: kind == "scale",
         aspect: 1.0,
+        keyframe: None,
     }
 }
 
@@ -278,7 +279,7 @@ pub(crate) fn edit_effect_at(app: &mut App, clip: u32, index: usize) {
     if let Effect::Crop { keys, .. } = &effect
         && !keys.is_empty()
     {
-        app.set_message("keyed crop — add keys with :effect crop --at T");
+        super::crop_keys::open_crop_keys(app, clip, index);
         return;
     }
     let kind = effect.kind();
@@ -389,6 +390,10 @@ pub(crate) fn apply_fx_form(app: &mut App, player: &dyn Mpv) {
     let Some(form) = fx_state(app).and_then(|s| s.form.clone()) else {
         return;
     };
+    if form.keyframe.is_some() {
+        super::crop_keys::apply_crop_key_form(app, player, &form);
+        return;
+    }
     let effect = match form_effect(&form) {
         Ok(effect) => effect,
         Err(msg) => {
@@ -544,6 +549,18 @@ pub(crate) fn fx_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         // Selecting an applied effect opens it for editing (blank keeps the
         // current value); `d`/`D` remain the way to remove.
         KeyCode::Enter => open_edit_form(app),
+        // Keyframes live on a crop: open the key list from the panel (works
+        // for a static crop too, so the first key can be added here).
+        KeyCode::Char('K') => {
+            if matches!(
+                c.effects.get(sel.min(n.saturating_sub(1))),
+                Some(Effect::Crop { .. })
+            ) {
+                super::crop_keys::open_crop_keys(app, clip, sel.min(n.saturating_sub(1)));
+            } else {
+                app.set_message("keyframes are only on crop effects");
+            }
+        }
         KeyCode::Char('d') => {
             if n == 0 {
                 app.set_message("no effects to drop");
@@ -610,8 +627,17 @@ pub(crate) fn fx_form_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     };
     match key.code {
         KeyCode::Esc => {
-            set_fx_form(app, None);
-            app.set_message("effects");
+            if let Some(kf) = &form.keyframe {
+                app.mode = Mode::CropKeys(crate::tui::state::CropKeysState {
+                    clip: kf.clip,
+                    effect: kf.effect,
+                    sel: kf.return_sel,
+                });
+                app.set_message("crop keys");
+            } else {
+                set_fx_form(app, None);
+                app.set_message("effects");
+            }
         }
         KeyCode::Tab | KeyCode::Down => fx_move_focus(app, 1),
         KeyCode::BackTab | KeyCode::Up => fx_move_focus(app, -1),

@@ -137,7 +137,7 @@ pub(crate) fn marker_line(project: &nle_core::Project, marker: &nle_core::Annota
     )
 }
 
-/// `}` / `{` in Normal mode — the same strict step as `:marker next|prev`.
+/// `]` / `[` in Normal mode — the same strict step as `:marker next|prev`.
 /// A key has no command-result slot, so the notice returned by the shared
 /// path is written here; doing it in one place is what keeps the keybinding
 /// from growing a laxer rule than the `:` line.

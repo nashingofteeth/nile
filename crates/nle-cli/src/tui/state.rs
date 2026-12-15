@@ -33,6 +33,10 @@ pub(crate) struct IntentsState {
 pub(crate) struct SequencesState {
     pub rows: Vec<SequenceRow>,
     pub sel: usize,
+    /// Active `/` search query; `None` when not searching.
+    pub query: Option<String>,
+    /// Pending numeric chord: digits then Enter switches to this sequence id.
+    pub goto: Option<u32>,
 }
 
 /// One preformatted row: the same `line` `:sequence ls` prints, plus a
@@ -41,8 +45,16 @@ pub(crate) struct SequencesState {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SequenceRow {
     pub id: u32,
+    pub name: String,
     pub line: String,
     pub details: String,
+}
+
+/// Settings panel state: the selected field row. Values are read live from
+/// the active sequence on render/key; the panel holds no copy.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SettingsState {
+    pub sel: usize,
 }
 
 /// Marker mode state: the open title composer, if any. The panel itself
@@ -181,6 +193,28 @@ pub(crate) struct FxForm {
     pub lock: bool,
     /// The ratio to preserve when `lock` is on (`width / height`).
     pub aspect: f64,
+    /// Crop-keyframe form target; `None` for ordinary effect forms.
+    pub keyframe: Option<KeyframeForm>,
+}
+
+/// A crop-key edit/add form: the authored key being replaced (`existing_at`)
+/// or `None` for a new key at the playhead. On apply the crop effect is
+/// replaced in one undo step and the key list returns with `return_sel`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct KeyframeForm {
+    pub clip: u32,
+    pub effect: usize,
+    pub existing_at: Option<nle_core::time::Seconds>,
+    pub ease: nle_core::timeline::Ease,
+    pub return_sel: usize,
+}
+
+/// Crop-key list state: the clip, the crop effect row and the selected key.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CropKeysState {
+    pub clip: u32,
+    pub effect: usize,
+    pub sel: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]

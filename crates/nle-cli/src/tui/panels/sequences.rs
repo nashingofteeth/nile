@@ -7,11 +7,22 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
-use super::super::sequences::sequences_sel;
+use super::super::sequences::{sequences_sel, visible_rows};
 use super::super::{App, Mode};
 
 pub(crate) fn render_sequences(f: &mut Frame, area: Rect, app: &App) {
-    let block = Block::bordered().title(" sequences ");
+    let (query, goto) = match &app.mode {
+        Mode::Sequences(state) => (state.query.clone(), state.goto),
+        _ => (None, None),
+    };
+    let mut title = " sequences ".to_string();
+    if let Some(query) = &query {
+        title = format!(" sequences  /{query} ");
+    }
+    if let Some(number) = goto {
+        title = format!("{}→ #{number} ", title.trim_end_matches(' ')).replace("  ", " ");
+    }
+    let block = Block::bordered().title(title);
     let inner = block.inner(area);
     f.render_widget(block, area);
     let Mode::Sequences(state) = &app.mode else {
@@ -27,11 +38,22 @@ pub(crate) fn render_sequences(f: &mut Frame, area: Rect, app: &App) {
         );
         return;
     }
+    let visible = visible_rows(state);
+    if visible.is_empty() {
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                format!("no sequences match /{}", query.unwrap_or_default()),
+                Style::default().fg(Color::DarkGray),
+            ))),
+            inner,
+        );
+        return;
+    }
 
     let active = app.project.active_id();
     let sel = sequences_sel(app).unwrap_or(0);
     let mut rows: Vec<Line> = Vec::new();
-    for (index, row) in state.rows.iter().enumerate() {
+    for (index, row) in visible.iter().enumerate() {
         let style = if index == sel {
             Style::default()
                 .fg(Color::Black)
@@ -53,7 +75,7 @@ pub(crate) fn render_sequences(f: &mut Frame, area: Rect, app: &App) {
         }
     }
     let height = inner.height as usize;
-    let details = rows.len().saturating_sub(state.rows.len());
+    let details = rows.len().saturating_sub(visible.len());
     let selected_end = sel + 1 + details;
     let scroll = if height == 0 {
         0

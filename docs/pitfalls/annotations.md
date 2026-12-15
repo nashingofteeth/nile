@@ -53,7 +53,7 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   so trimming follows the footage. `Action::AnnotationRetitle` replaces a
   note or marker's text; a blank marker title makes it bare, and a no-op text
   change records nothing.
-- **Marker mode is a playhead-following lens, not a reduced keymap.** `M` or
+- **Marker mode is a playhead-following lens, not a reduced keymap.** `m` or
   `:markers` lists the active sequence's markers; every Normal navigation key
   keeps its meaning, `↑`/`↓` select a marker, Enter jumps to the selected one,
   `e` retitles it, `a` composes a new title at the playhead, `x` removes and
@@ -62,7 +62,7 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   the marker row draws `◆` at each point.
 - **`:marker next|prev` are strict.** They seek to the next/previous marker
   **start** on the active sequence (`annotation_span`), not the current one,
-  and leave the playhead put when there is none. The `}`/`{` keys call the
+  and leave the playhead put when there is none. The `]`/`[` keys call the
   same step. `:marker ls` prints the
   resolved timecode and title in playback order; points beyond the current
   end are listed but not stepped to. `ls`, `next` and `prev` are

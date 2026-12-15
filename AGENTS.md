@@ -214,7 +214,7 @@ One slice, one branch; each step is the default, skipping one needs the user to 
 - **Case encodes ripple** (`e`/`E`, `i`/`I`, `o`/`O`) everywhere except visual
   range deletes (`d` extracts, `D` lifts). **`hints_for` is the single source of
   mode hints**; the panel shows only the latest notice; `:help` prints `COMMAND_HELP`.
-- A key-capturing panel forwards valid actions; `m` toggles the pool; track
+- A key-capturing panel forwards valid actions; `M` toggles the pool; track
   changes retarget `enter` but keep the preview (`select_active_track`).
 - **Import is yazi-first but optional.** `a` runs `yazi --chooser-file`,
   else `:import`; never shell out — it quotes paths and probes on a worker.

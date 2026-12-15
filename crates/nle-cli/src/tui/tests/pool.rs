@@ -183,10 +183,10 @@ fn toggling_the_pool_leaves_the_timeline_playhead_put() {
     let mut app = App::new(asset_project(), temp_project_path("t"));
     app.playhead = 1.5;
     let fake = FakeMpv::new();
-    handle_key(&mut app, &fake, key('m'));
+    handle_key(&mut app, &fake, key('M'));
     assert!(is_pool(&app), "{}", app.message);
     assert_eq!(app.playhead, 1.5, "opening the pool keeps the cursor");
-    handle_key(&mut app, &fake, key('m'));
+    handle_key(&mut app, &fake, key('M'));
     assert!(!is_pool(&app), "{}", app.message);
     assert_eq!(app.playhead, 1.5, "closing the pool restores the cursor");
 }
@@ -649,14 +649,14 @@ fn pool_reopen_returns_to_the_last_row() {
     app.loaded = true;
     let fake = FakeMpv::new();
 
-    handle_key(&mut app, &fake, key('m')); // open
+    handle_key(&mut app, &fake, key('M')); // open
     handle_key(&mut app, &fake, key('j')); // second row
     assert_eq!(pool_sel(&app), Some(1));
     set_pool_pos(&mut app, 3.0);
 
-    handle_key(&mut app, &fake, key('m')); // close (captures row/clock)
+    handle_key(&mut app, &fake, key('M')); // close (captures row/clock)
     assert!(!is_pool(&app));
-    handle_key(&mut app, &fake, key('m')); // reopen
+    handle_key(&mut app, &fake, key('M')); // reopen
     assert_eq!(pool_sel(&app), Some(1), "reopened on the last row");
     assert_eq!(pool_pos(&app), 3.0, "and at the last preview clock");
 }
@@ -672,7 +672,7 @@ fn pool_command_preserves_the_pool_state() {
     let mut app = App::new(p, temp_project_path("t"));
     app.loaded = true;
     let fake = FakeMpv::new();
-    handle_key(&mut app, &fake, key('m'));
+    handle_key(&mut app, &fake, key('M'));
     handle_key(&mut app, &fake, key('j'));
     set_pool_pos(&mut app, 4.0);
     handle_key(&mut app, &fake, key(':'));
@@ -684,7 +684,7 @@ fn pool_command_preserves_the_pool_state() {
     );
     assert!(!is_pool(&app));
 
-    handle_key(&mut app, &fake, key('m'));
+    handle_key(&mut app, &fake, key('M'));
     assert_eq!(pool_sel(&app), Some(1), "same asset selected");
     assert_eq!(pool_pos(&app), 4.0, "same preview clock");
 }
@@ -696,7 +696,7 @@ fn pool_a_requests_the_import_picker() {
     let mut app = App::new(asset_project(), temp_project_path("t"));
     app.loaded = true;
     let fake = FakeMpv::new();
-    handle_key(&mut app, &fake, key('m')); // open the pool
+    handle_key(&mut app, &fake, key('M')); // open the pool
     handle_key(&mut app, &fake, key('a'));
     assert!(app.pending_import_picker);
     assert!(is_pool(&app), "the pool stays open for the picker");

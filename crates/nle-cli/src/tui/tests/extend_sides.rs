@@ -13,7 +13,7 @@ use nle_core::{Armed, CommitKind, VideoSettings, clip_span, plan_commit, resolve
 #[test]
 fn arm_and_extend_middle_gap() {
     let p = asset_project(); // [C1 0..3][gap 3..5][C2 5..7]
-    // `]` (Left) at the gap's end arms its tail; `[` (Right) at its
+    // `}` (Left) at the gap's end arms its tail; `{` (Right) at its
     // start arms its head — each edge sits at the cut.
     assert_eq!(
         armed_on_side(&p, 5.0, Side::Left, 0),
@@ -320,11 +320,11 @@ fn brackets_arm_the_documented_side() {
     let mut app = App::new(p.clone(), path.clone());
     app.loaded = true;
     app.playhead = 3.0;
-    handle_key(&mut app, &fake, key('['));
+    handle_key(&mut app, &fake, key('{'));
     assert!(
         matches!(&app.mode, Mode::Extend(st)
             if st.armed == Armed::GapHead { index: 2 } && st.edge_pos == 3.0),
-        "`[` arms the gap on the right: {:?} ({})",
+        "`{{` arms the gap on the right: {:?} ({})",
         app.mode,
         app.message
     );
@@ -332,11 +332,11 @@ fn brackets_arm_the_documented_side() {
     let mut app = App::new(p, path);
     app.loaded = true;
     app.playhead = 3.0;
-    handle_key(&mut app, &fake, key(']'));
+    handle_key(&mut app, &fake, key('}'));
     assert!(
         matches!(&app.mode, Mode::Extend(st)
             if st.armed == Armed::Clip { id: 1, head: false } && st.edge_pos == 3.0),
-        "`]` arms the clip on the left: {:?} ({})",
+        "`}}` arms the clip on the left: {:?} ({})",
         app.mode,
         app.message
     );
@@ -469,10 +469,10 @@ fn plan_bounds_beside_a_blend_leave_room_for_the_shifted_side() {
 fn brackets_from_either_blend_edge_arm_the_same_neighbour() {
     let fake = FakeMpv::new();
     for (pos, k, armed, edge, off) in [
-        (2.0, ']', Armed::Clip { id: 1, head: false }, 3.0, 0.0),
-        (3.0, ']', Armed::Clip { id: 1, head: false }, 3.0, 0.0),
-        (2.0, '[', Armed::Clip { id: 2, head: true }, 2.0, 2.0),
-        (3.0, '[', Armed::Clip { id: 2, head: true }, 2.0, 2.0),
+        (2.0, '}', Armed::Clip { id: 1, head: false }, 3.0, 0.0),
+        (3.0, '}', Armed::Clip { id: 1, head: false }, 3.0, 0.0),
+        (2.0, '{', Armed::Clip { id: 2, head: true }, 2.0, 2.0),
+        (3.0, '{', Armed::Clip { id: 2, head: true }, 2.0, 2.0),
     ] {
         let mut app = App::new(blend_pair(), temp_project_path("blend-brackets"));
         app.loaded = true;
@@ -496,7 +496,7 @@ fn switching_sides_at_a_blend_end_lands_on_the_real_edge() {
     let mut app = App::new(blend_pair(), temp_project_path("blend-switch"));
     app.loaded = true;
     app.playhead = 2.0;
-    handle_key(&mut app, &fake, key(']')); // C1 tail at the blend's end
+    handle_key(&mut app, &fake, key('}')); // C1 tail at the blend's end
     assert!(matches!(
         &app.mode,
         Mode::Extend(st) if st.armed == Armed::Clip { id: 1, head: false }
@@ -638,7 +638,7 @@ fn extend_mode_hops_over_a_blend() {
     app.loaded = true;
     app.playhead = 2.0; // the blend's start
     let fake = FakeMpv::new();
-    handle_key(&mut app, &fake, key(']')); // C1 tail: hop to 3.0
+    handle_key(&mut app, &fake, key('}')); // C1 tail: hop to 3.0
     assert!(
         matches!(&app.mode, Mode::Extend(st) if st.edge_pos == 3.0),
         "expected extend mode at the blend's far end; message = {:?}",

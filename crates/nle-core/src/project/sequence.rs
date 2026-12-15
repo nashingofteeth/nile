@@ -117,6 +117,19 @@ impl Project {
         self.sequences.iter().find(|sequence| sequence.id == id)
     }
 
+    /// Sequences sorted by display name (case-insensitive, id tie-break).
+    /// Sorting is presentation only: ids remain the stable identity.
+    pub fn sequences_by_name(&self) -> Vec<&Sequence> {
+        let mut sequences: Vec<&Sequence> = self.sequences.iter().collect();
+        sequences.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        sequences
+    }
+
     /// The sequence with `id`, mutably.
     pub fn sequence_mut(&mut self, id: u32) -> Option<&mut Sequence> {
         self.sequences.iter_mut().find(|sequence| sequence.id == id)
