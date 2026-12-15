@@ -97,6 +97,12 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   one-frame EOF must not read as the sequence's end (`sync` gates `eof` on
   `still_on_monitor`). Only with streaming enabled: `--no-stream` has no Play
   path to take over from a PNG.
+- **`nile still` is the export graph, not the monitor's sliced cache still.**
+  `nle_ffmpeg::still_export_quiet` renders one frame at the exact rational
+  frame time, at deliverable quality and sequence canvas, so a blend frame is
+  included whole; the CLI writes a sibling temp and renames it over the
+  output. The monitor's `still_quiet` keeps preview quality, the proxy canvas
+  and the frame-sliced cache under `cache/still`.
 - **The black filler is warmed off-thread.** The first ready EDL fills its
   pending windows with `cache/black/<w>x<h>_<fps>.mp4`; `start_preview` spawns
   its generation so that ffmpeg does not add to the first picture's wait. A

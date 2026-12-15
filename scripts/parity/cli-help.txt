@@ -35,6 +35,7 @@ Commands:
   transcribe    Transcribe audio through the Python ML sidecars (ASR + diarization)
   frames        Write numbered PPM stills plus a JSON manifest for one source window
   sheet         Write a contact-sheet image (one row per camera, one column per sample)
+  still         Export one composite frame of the timeline as an image
   report        Print the report written beside an exported file (output-relative)
   track         Timeline tracks: list, add, mute, sync, remove
   sequence      Sequences: list, add, derive, switch the active one, audio post
@@ -1323,6 +1324,18 @@ Options:
       --at <TIME>       Where to cut (seconds or timecode)
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
       --track <TRACK>   Track number (1-based; default 1) [default: 1]
+  -h, --help            Print help
+########## nile still ##########
+Export one composite frame of the timeline as an image
+
+Usage: nile still [OPTIONS] --at <TIME> --out <FILE>
+
+Options:
+      --at <TIME>       Timeline position (seconds or timecode; quantized to its frame)
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --out <FILE>      Output image (.png, .jpg, .ppm, …)
+      --sequence <N>    Export this sequence instead of the active one
+      --json            Print a JSON object with frame, time, sequence, output and size
   -h, --help            Print help
 ########## nile track ##########
 Timeline tracks: list, add, mute, sync, remove
