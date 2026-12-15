@@ -92,6 +92,9 @@ pub enum CompileError {
     /// A keyframed crop sits inside a transition boundary.
     #[error("a keyframed crop can't render inside a transition")]
     KeyedCropTransition,
+    /// A transition side's source span or rate is not a representable rational.
+    #[error("transition #{0}: source span or rate is too large to represent")]
+    TransitionRate(u32),
 }
 
 /// Why an export could not start, write its filter script, or finish.

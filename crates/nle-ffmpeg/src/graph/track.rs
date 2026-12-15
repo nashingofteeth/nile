@@ -400,8 +400,8 @@ pub(super) fn compile_multi_track(
                             TransitionSource::Clip {
                                 asset: asset_id,
                                 src_in,
-                                src_out,
                                 effects,
+                                ..
                             } => {
                                 let asset = project
                                     .asset(*asset_id)
@@ -409,10 +409,15 @@ pub(super) fn compile_multi_track(
                                 let input =
                                     inputs.index(*asset_id, &asset.path, *src_in, asset.is_image());
                                 let src_start = format_seconds(src_in);
-                                let src_dur = format_seconds(&(*src_out - *src_in));
+                                let span = side
+                                    .checked_span()
+                                    .ok_or(CompileError::TransitionRate(tr.id))?;
+                                let src_dur = format_seconds(&span);
                                 // The span renders into `dur`, so its rate is
                                 // source-per-timeline = src_dur / dur.
-                                let speed = (*src_out - *src_in) / dur;
+                                let speed = side
+                                    .checked_rate(dur)
+                                    .ok_or(CompileError::TransitionRate(tr.id))?;
                                 let (vfade, afade) = fade
                                     .as_ref()
                                     .map(|(video, audio)| (video.as_str(), audio.as_str()))

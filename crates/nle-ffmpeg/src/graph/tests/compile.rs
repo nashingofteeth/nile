@@ -31,6 +31,37 @@ fn a_transition_on_an_audio_track_is_refused() {
 }
 
 #[test]
+fn a_hostile_transition_side_rate_is_refused_before_rendering() {
+    let mut p = project_with_two_clips();
+    let a = p.media[0].id;
+    let big = 10_000_000_000_000_000i64;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Transition(Transition {
+            id: 7,
+            dur: Seconds::new(1, big - 1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::new(1, big),
+                src_out: Seconds::new(big - 1, big),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Black,
+        }),
+        Segment::Clip(Clip::new(
+            3,
+            a,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )),
+    ];
+    assert!(
+        matches!(compile_export(&p), Err(CompileError::TransitionRate(7))),
+        "the graph compiler must refuse an unrepresentable side rate"
+    );
+}
+
+#[test]
 fn compiles_clips_gap_and_concat() {
     let p = project_with_two_clips();
     let plan = compile_export(&p).unwrap();
