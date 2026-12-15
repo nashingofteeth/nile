@@ -164,3 +164,18 @@ fn cli_edits_go_through_the_undo_history() {
         "redo reapplies it"
     );
 }
+
+#[test]
+fn show_report_header_counts_text_segments() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![Segment::Text(nle_core::timeline::TextSegment {
+            id: 1,
+            duration: Seconds::from_integer(1),
+            text: "Title".into(),
+            style: nle_core::timeline::TextStyle::default(),
+        })];
+    let report = show_report(&p);
+    assert!(report.contains("0 clip(s) + 1 text · 1 s"), "{report}");
+}
