@@ -149,7 +149,7 @@ by `edl://`, so the monitor proxies it; the proxy hash includes the fit.
   `:sequence regenerate ID [--force] [--preset TIER|--inherit]`. Switching
   resets the active track (tracks are per sequence), adopts the target's
   stored playhead, saves the project, and rebuilds the monitor.
-  `s` and bare `:sequence`/`:seq` open a **snapshot** switcher: rows and
+  `s` (toggle; also closes) and bare `:sequence`/`:seq` open a **snapshot** switcher: rows and
   details are read on open and on `r`, Enter switches through the same
   `select_sequence`, and `a`/`D`/`R` only prefill the add/derive/regenerate
   command — the panel never writes by itself.

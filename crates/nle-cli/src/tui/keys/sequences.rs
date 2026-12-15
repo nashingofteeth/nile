@@ -80,7 +80,7 @@ pub(crate) fn sequences_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     }
 
     match key.code {
-        KeyCode::Esc | KeyCode::Char('q') => close(app),
+        KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('s') => close(app),
         KeyCode::Char('/') => {
             if let Mode::Sequences(state) = &mut app.mode {
                 state.query = Some(String::new());

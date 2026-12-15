@@ -201,7 +201,7 @@ A project can hold several **sequences** — separate timelines with their own
 frame rate, canvas, fit, playhead, export preset and undo stack, sharing one
 media pool. `:sequence ls` lists them sorted by name, `:sequence N` switches
 by sequence id, `:sequence add NAME` creates one; `s` opens the same sorted
-switcher. In the switcher, `/` filters rows by name or id (Enter switches the
+switcher (press `s` again, `q` or Esc to close it). In the switcher, `/` filters rows by name or id (Enter switches the
 match, Esc clears), and digits build a chord — `17` then Enter switches to
 sequence #17. Details: [docs/pitfalls/sequences.md](docs/pitfalls/sequences.md).
 

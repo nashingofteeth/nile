@@ -511,3 +511,23 @@ fn digits_switch_by_id_when_sorted_row_differs() {
     assert_eq!(app.project.active_id(), beta);
     assert_ne!(beta, alpha, "sanity");
 }
+
+// `s` toggles the switcher like the other panel keys, but search mode types
+// it into the query instead of closing.
+#[test]
+fn s_toggles_the_sequence_switcher() {
+    let mut app = sequences_app();
+    let player = FakeMpv::new();
+    handle_key(&mut app, &player, key('s'));
+    assert!(matches!(app.mode, Mode::Sequences(_)), "{:?}", app.mode);
+    handle_key(&mut app, &player, key('s'));
+    assert!(matches!(app.mode, Mode::Normal), "{:?}", app.mode);
+
+    open_sequences(&mut app);
+    handle_key(&mut app, &player, key('/'));
+    handle_key(&mut app, &player, key('s'));
+    let Mode::Sequences(state) = &app.mode else {
+        panic!("search keeps the panel open");
+    };
+    assert_eq!(state.query.as_deref(), Some("s"));
+}

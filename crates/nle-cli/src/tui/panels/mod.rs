@@ -383,7 +383,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     if is_sequences(app) {
         return vec![
             "j/k move · enter switch · / search · <N>enter switch #N",
-            "a add · D derive · R regenerate · r refresh · q close",
+            "a add · D derive · R regenerate · r refresh · s/q close",
         ];
     }
     vec![
