@@ -562,3 +562,111 @@ fn extend_overlays_the_timeline() {
         "span reaches the far end"
     );
 }
+
+// While the crop-key editor is open, its keyframes join the marker row: the
+// chapter diamond in magenta at each key's sequence time, from the same
+// quantizer as the playhead. With the editor closed the same crop draws
+// nothing.
+#[test]
+fn crop_keys_mode_marks_keyframes_on_the_marker_row() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let mut p = asset_project();
+    let TimelineSegment::Clip(clip) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("fixture clip");
+    };
+    clip.effects.push(Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![
+            nle_core::timeline::CropKey {
+                at: Seconds::from_integer(1),
+                x: 10.0,
+                y: 10.0,
+                w: 50.0,
+                h: 80.0,
+                ease: nle_core::timeline::Ease::Linear,
+            },
+            nle_core::timeline::CropKey {
+                at: Seconds::from_integer(2),
+                x: 20.0,
+                y: 20.0,
+                w: 60.0,
+                h: 60.0,
+                ease: nle_core::timeline::Ease::Linear,
+            },
+        ],
+        origin: Seconds::from_integer(0),
+    });
+    let mut app = App::new(p, temp_project_path("crop-key-row"));
+    app.loaded = true;
+    let fake = FakeMpv::new();
+
+    let draw = |app: &App| {
+        let mut term = Terminal::new(TestBackend::new(60, 8)).unwrap();
+        term.draw(|f| {
+            render_timeline(
+                f,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: 60,
+                    height: 8,
+                },
+                app,
+            )
+        })
+        .unwrap();
+        term.backend().buffer().clone()
+    };
+    let diamonds = |buf: &ratatui::buffer::Buffer| -> Vec<(u16, u16, ratatui::style::Color)> {
+        let mut found = Vec::new();
+        for y in 0..8 {
+            for x in 0..60 {
+                if buf[(x, y)].symbol() == "◆" {
+                    found.push((x, y, buf[(x, y)].fg));
+                }
+            }
+        }
+        found
+    };
+
+    // Closed: a keyed crop draws no keyframe glyphs.
+    let buf = draw(&app);
+    assert!(
+        diamonds(&buf).is_empty(),
+        "no keyframe glyphs while the editor is closed"
+    );
+
+    // Open the crop-key editor (x on the clip, Enter on the crop effect):
+    // the two keys at 1 s and 2 s show as magenta diamonds.
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert!(matches!(app.mode, Mode::CropKeys(_)), "{:?}", app.mode);
+    let buf = draw(&app);
+    let found = diamonds(&buf);
+    assert_eq!(found.len(), 2, "both keys marked");
+    assert!(
+        found.iter().all(|&(_, _, fg)| fg == Color::Magenta),
+        "keyframe diamonds are magenta: {found:?}"
+    );
+
+    // Same quantizer as the playhead: a key under the playhead shares its
+    // column, and the playhead keeps the cell.
+    app.playhead = 1.0;
+    let buf = draw(&app);
+    let total = app.total();
+    let col = 1 + marker_col(1.0, total, 58);
+    assert_eq!(
+        buf[(col, 2)].symbol(),
+        "▏",
+        "the playhead wins the shared column:\n{}",
+        (0..60).map(|x| buf[(x, 2)].symbol()).collect::<String>()
+    );
+}

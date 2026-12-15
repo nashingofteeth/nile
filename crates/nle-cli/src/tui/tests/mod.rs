@@ -13,6 +13,7 @@ use nle_core::timeline::{Gap as TimelineGap, Timeline, Track, TrackKind};
 use std::path::PathBuf;
 
 mod command;
+mod crop_keys;
 mod extend;
 mod extend_sides;
 mod filmstrip;
@@ -31,6 +32,7 @@ mod pool_insert;
 mod preview;
 mod render;
 mod sequences_panel;
+mod settings_panel;
 mod status;
 mod sync;
 mod transition_form;

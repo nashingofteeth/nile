@@ -38,6 +38,16 @@ other bumps still rebuild with `./demo.sh`.
   and does not switch the active sequence.
 - `Project::select_sequence` is model-only. Use `Document::select_sequence` in
   a front-end so the history switches too.
+- The TUI switcher (`s`) and `:sequence ls` / `nile sequence ls` sort by name
+  (case-insensitive, id tie-break). Sorting never changes identity: `/`
+  filters by name/id, and digits then Enter (`<N>enter`) switch to the
+  sequence whose **id** is N, not the Nth row. Esc clears a search without
+  switching.
+- `S` toggles the **settings panel** for the active sequence: `j/k` select a
+  row; Enter/Space cycles `fit`, `export_preset`, `audio_source` and
+  `normalize` (the audio write is undoable), while the fade rows prefill
+  `:sequence audio --fade-in|--fade-out`; `fps`, canvas and project counts are
+  read-only. Value reads are live from the session, not a panel copy.
 - `active` is persisted session state, like the playhead: `Document::save`
   writes it, `Document::select_sequence` does not bump `revision`.
 
@@ -144,7 +154,7 @@ by `edl://`, so the monitor proxies it; the proxy hash includes the fit.
   `:sequence regenerate ID [--force] [--preset TIER|--inherit]`. Switching
   resets the active track (tracks are per sequence), adopts the target's
   stored playhead, saves the project, and rebuilds the monitor.
-  `S` and bare `:sequence`/`:seq` open a **snapshot** switcher: rows and
+  `s` (toggle; also closes) and bare `:sequence`/`:seq` open a **snapshot** switcher: rows and
   details are read on open and on `r`, Enter switches through the same
   `select_sequence`, and `a`/`D`/`R` only prefill the add/derive/regenerate
   command — the panel never writes by itself.

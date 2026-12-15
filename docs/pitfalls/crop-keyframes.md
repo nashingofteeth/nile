@@ -35,6 +35,16 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   lattice in the renderer, so a cut still replays the authored line. Author
   it with `--ease linear|smoothstep` (`smooth` is an alias); the TUI panel
   authors linear keys only.
+- **The TUI editor keeps Normal motions.** The crop-key list (`K` on a keyed
+  crop, or Enter on it in the effects panel) forwards every other key to
+  normal: `↑`/`↓` pick a key and jump the playhead to it, `←`/`→` move it a
+  frame (Shift/Ctrl for a second, digits count), `m` snaps it to the
+  playhead, `Enter` edits clip-relative time/x/y/w/h, `a` adds at the
+  playhead, `e` toggles ease, `x` deletes (the last key is kept). While the
+  editor is open each key draws a magenta diamond on the marker row through
+  the same quantizer as the playhead (`crop_key_marks`); a real check verdict
+  or the playhead keeps the shared cell. Editor times are clip-relative
+  (0 = clip start), so a clip that starts later still edits in `0..duration`.
 - **One planner, clamped at every consumer.** `timeline::crop_passes` owns the
   authored ranges, the local visible slice (`render_start`/`render_end`) and
   the origin; `crop_passes_at` densifies size changes for the exporter and the

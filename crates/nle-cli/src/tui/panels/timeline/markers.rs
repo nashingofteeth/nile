@@ -68,6 +68,13 @@ pub(crate) fn draw_marker_row(
             }
         }
     }
+    // The crop-key editor marks its keyframes on the same row: the chapter
+    // diamond in magenta, at each key's sequence time (clip-relative key time
+    // plus the clip's timeline start). It outranks a marker/pass but never a
+    // real check verdict.
+    for (col, rank, glyph) in crop_key_marks(app, view, bar.width) {
+        offer(col, rank, glyph);
+    }
     for (col, mark) in marks.into_iter().enumerate() {
         if let Some(mark) = mark {
             marker_cells[col] = mark.glyph;
@@ -145,6 +152,42 @@ fn marker_glyph() -> (char, Style) {
 /// verdict.
 const MARKER_RANK: u8 = 1;
 
+/// A crop keyframe (only while its editor is open) outranks a marker/pass,
+/// but not a real check verdict.
+const KEYFRAME_RANK: u8 = 2;
+
+/// The crop-key editor's keyframes: one `(col, rank, glyph)` per visible
+/// key, at each key's sequence time (clip-relative key time plus the clip's
+/// timeline start) through the same quantizer as the playhead.
+fn crop_key_marks(app: &App, view: Viewport, width: u16) -> Vec<(u16, u8, (char, Style))> {
+    let Mode::CropKeys(state) = &app.mode else {
+        return Vec::new();
+    };
+    let Some(clip) = clip_by_id(&app.project, state.clip) else {
+        return Vec::new();
+    };
+    let Some((_, _, start)) = clip_location(&app.project, state.clip) else {
+        return Vec::new();
+    };
+    let Some(nle_core::timeline::Effect::Crop { keys, origin, .. }) =
+        clip.effects.get(state.effect)
+    else {
+        return Vec::new();
+    };
+    let span = view.start - 1e-9..=view.start + view.span + 1e-9;
+    keys.iter()
+        .map(|key| secs(&(start + (key.at - *origin))))
+        .filter(|at| span.contains(at))
+        .map(|at| (view.col(at, width), KEYFRAME_RANK, keyframe_glyph()))
+        .collect()
+}
+
+/// The crop-key editor's timeline glyph: the chapter diamond in magenta, so
+/// the same shape reads as a keyframe and never as a cyan chapter marker.
+fn keyframe_glyph() -> (char, Style) {
+    ('◆', Style::default().fg(Color::Magenta))
+}
+
 /// The marker-row glyph and colour for one verdict: the same ✓/✗/? vocabulary
 /// `format_human` prints, so the row and the log never disagree.
 fn check_glyph(result: CheckResult) -> (char, Style) {
@@ -156,13 +199,13 @@ fn check_glyph(result: CheckResult) -> (char, Style) {
 }
 
 /// Severity of a verdict when two land on the same column: `Fail` outranks
-/// `Unverifiable`, which outranks a marker (`MARKER_RANK`), which outranks
-/// `Pass`.
+/// `Unverifiable`, which outranks a crop keyframe (`KEYFRAME_RANK`), a marker
+/// (`MARKER_RANK`), and `Pass`.
 fn rank(result: CheckResult) -> u8 {
     match result {
         CheckResult::Pass => 0,
-        CheckResult::Unverifiable => 2,
-        CheckResult::Fail => 3,
+        CheckResult::Unverifiable => 3,
+        CheckResult::Fail => 4,
     }
 }
 

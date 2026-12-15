@@ -169,18 +169,18 @@ fn the_panel_lists_markers_in_timeline_order() {
 fn m_opens_and_closes_marker_mode_without_quitting() {
     let fake = FakeMpv::new();
     let mut app = markers_app(0.0);
-    handle_key(&mut app, &fake, key('M'));
+    handle_key(&mut app, &fake, key('m'));
     assert!(matches!(app.mode, Mode::Markers(_)), "{:?}", app.mode);
-    handle_key(&mut app, &fake, key('M'));
+    handle_key(&mut app, &fake, key('m'));
     assert!(matches!(app.mode, Mode::Normal));
     assert!(!app.quit, "closing marker mode must not quit nile");
 
-    handle_key(&mut app, &fake, key('M'));
+    handle_key(&mut app, &fake, key('m'));
     handle_key(&mut app, &fake, key('q'));
     assert!(matches!(app.mode, Mode::Normal));
     assert!(!app.quit);
 
-    handle_key(&mut app, &fake, key('M'));
+    handle_key(&mut app, &fake, key('m'));
     handle_key(
         &mut app,
         &fake,

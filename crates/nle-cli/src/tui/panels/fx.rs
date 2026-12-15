@@ -76,6 +76,10 @@ pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
             "crop window % (x/y = top-left, w/h = size)",
             "x/y shrink w/h at the edge when needed; the cut area shows below, else black",
         ],
+        "crop key" => &[
+            "crop key window %; time is clip-relative seconds (0 = clip start)",
+            "x/y/w/h percentages; height snaps to the rung list",
+        ],
         "scale" => &[
             "percent of the picture at this point; 100 keeps the size",
             "(below 100 reveals the track below)",

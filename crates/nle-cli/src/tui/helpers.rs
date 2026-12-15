@@ -25,6 +25,27 @@ pub(crate) fn remember_pool(app: &mut App) {
 /// values and each borrow ends at the statement. That is what lets pool
 /// handlers stay `&mut App` while also touching `project`/`history` — a helper
 /// returning `&mut PoolState` would borrow all of `App` and collide.
+pub(crate) fn is_crop_keys(app: &App) -> bool {
+    matches!(app.mode, Mode::CropKeys(_))
+}
+
+/// The clip's `(track, segment, timeline_start)` on the active sequence.
+pub(crate) fn clip_location(
+    project: &Project,
+    id: u32,
+) -> Option<(usize, usize, nle_core::Seconds)> {
+    for (ti, track) in project.timeline.tracks.iter().enumerate() {
+        for (si, seg) in track.segments.iter().enumerate() {
+            if let TimelineSegment::Clip(c) = seg
+                && c.id == id
+            {
+                return Some((ti, si, track.start_of(si)));
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn is_pool(app: &App) -> bool {
     matches!(app.mode, Mode::Pool(_))
 }
@@ -87,6 +108,10 @@ pub(crate) fn is_sequences(app: &App) -> bool {
 }
 
 /// Whether the marker panel owns the info area.
+pub(crate) fn is_settings(app: &App) -> bool {
+    matches!(app.mode, Mode::Settings(_))
+}
+
 pub(crate) fn is_markers(app: &App) -> bool {
     matches!(app.mode, Mode::Markers(_))
 }

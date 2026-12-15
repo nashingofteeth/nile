@@ -63,7 +63,7 @@ fn filmstrip_command_from_the_pool_keeps_the_pool_open() {
     app.preview_enabled = true;
     app.loaded = true;
     let fake = FakeMpv::new();
-    handle_key(&mut app, &fake, key('m')); // open the pool
+    handle_key(&mut app, &fake, key('M')); // open the pool
     set_pool_pos(&mut app, 2.0);
     handle_key(&mut app, &fake, key(':'));
     // The panel state is captured at `:`, not reconstructed from the reopen
@@ -130,7 +130,7 @@ fn filmstrip_bad_flag_stays_in_the_pool() {
     let mut app = App::new(asset_project(), temp_project_path("filmstrip-pool-bad"));
     app.loaded = true;
     let fake = FakeMpv::new();
-    handle_key(&mut app, &fake, key('m')); // open the pool
+    handle_key(&mut app, &fake, key('M')); // open the pool
     let run = |app: &mut App, line: &str| {
         handle_key(app, &fake, key(':'));
         for c in line.chars() {
@@ -167,7 +167,7 @@ fn filmstrip_command_from_the_pool_refuses_without_a_preview() {
     assert!(!app.preview_enabled);
     app.loaded = true;
     let fake = FakeMpv::new();
-    handle_key(&mut app, &fake, key('m')); // open the pool
+    handle_key(&mut app, &fake, key('M')); // open the pool
     handle_key(&mut app, &fake, key(':'));
     for c in "filmstrip on".chars() {
         handle_key(&mut app, &fake, key(c));

@@ -331,7 +331,203 @@ fn an_empty_snapshot_shows_the_empty_state() {
     app.mode = Mode::Sequences(SequencesState {
         rows: Vec::new(),
         sel: 0,
+        query: None,
+        goto: None,
     });
     let text = grid(&app, 80, 6);
     assert!(text.contains("no sequences — :sequence add NAME"), "{text}");
+}
+
+#[test]
+fn rows_sort_by_name_case_insensitively_and_sequence_ls_agrees() {
+    let mut p = asset_project();
+    let zeta = p.add_sequence("zeta", None, None).unwrap();
+    let alpha = p.add_sequence("Alpha", None, None).unwrap();
+    let beta = p.add_sequence("beta", None, None).unwrap();
+    let mut app = App::new(p, temp_project_path("sequences-sort"));
+
+    let listed = cmd(&mut app, "sequence ls");
+    let pos = |name: &str| {
+        listed
+            .find(name)
+            .unwrap_or_else(|| panic!("{name}: {listed}"))
+    };
+    assert!(
+        pos("Alpha") < pos("beta")
+            && pos("beta") < pos("Sequence 1")
+            && pos("Sequence 1") < pos("zeta"),
+        "sequence ls sorts by name:\n{listed}"
+    );
+
+    open_sequences(&mut app);
+    let Mode::Sequences(state) = &app.mode else {
+        panic!("panel open");
+    };
+    let ids: Vec<u32> = state.rows.iter().map(|row| row.id).collect();
+    assert_eq!(ids, vec![alpha, beta, 1, zeta]);
+}
+
+#[test]
+fn slash_filters_the_panel_and_enter_switches_the_match() {
+    let mut app = sequences_app();
+    open_sequences(&mut app);
+    let player = FakeMpv::new();
+
+    handle_key(&mut app, &player, key('/'));
+    for c in "ver".chars() {
+        handle_key(&mut app, &player, key(c));
+    }
+    let text = grid(&app, 100, 10);
+    assert!(text.contains("Vertical"), "{text}");
+    assert!(!text.contains("Sequence 1"), "filtered out:\n{text}");
+    assert!(
+        text.contains("/ver"),
+        "the query shows in the title:\n{text}"
+    );
+
+    handle_key(
+        &mut app,
+        &player,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert_eq!(app.project.active_id(), 2);
+    assert!(matches!(app.mode, Mode::Normal));
+
+    // Esc clears the filter without leaving the panel.
+    let mut app = sequences_app();
+    open_sequences(&mut app);
+    handle_key(&mut app, &player, key('/'));
+    for c in "nope".chars() {
+        handle_key(&mut app, &player, key(c));
+    }
+    assert!(grid(&app, 100, 10).contains("no sequences match /nope"));
+    handle_key(
+        &mut app,
+        &player,
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    );
+    assert!(matches!(app.mode, Mode::Sequences(_)));
+    assert!(grid(&app, 100, 10).contains("Sequence 1"));
+    assert_eq!(
+        app.project.active_id(),
+        1,
+        "a cancelled search switches nothing"
+    );
+}
+
+#[test]
+fn digits_then_enter_switch_by_sequence_id() {
+    let mut app = sequences_app();
+    open_sequences(&mut app);
+    let player = FakeMpv::new();
+
+    handle_key(&mut app, &player, key('2'));
+    assert!(app.message.contains("go to sequence #2"), "{}", app.message);
+    handle_key(
+        &mut app,
+        &player,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert_eq!(app.project.active_id(), 2);
+    assert!(matches!(app.mode, Mode::Normal));
+
+    // A missing id is a notice, not a close or a switch.
+    open_sequences(&mut app);
+    handle_key(&mut app, &player, key('9'));
+    handle_key(
+        &mut app,
+        &player,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert_eq!(app.project.active_id(), 2);
+    assert!(matches!(app.mode, Mode::Sequences(_)));
+    assert!(app.message.contains("no sequence #9"), "{}", app.message);
+
+    // Moving the selection cancels the pending number and its notice; Enter
+    // then switches the selected row, not the abandoned chord.
+    open_sequences(&mut app);
+    assert_eq!(app.project.active_id(), 2);
+    app.project.select_sequence(1).unwrap();
+    open_sequences(&mut app);
+    handle_key(&mut app, &player, key('1'));
+    handle_key(&mut app, &player, key('j'));
+    assert!(
+        matches!(&app.mode, Mode::Sequences(state) if state.goto.is_none()),
+        "moving the cursor cancels the number chord"
+    );
+    assert!(!app.message.contains("go to sequence"), "{}", app.message);
+    handle_key(
+        &mut app,
+        &player,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert_eq!(app.project.active_id(), 2, "Enter used the selected row");
+}
+
+#[test]
+fn slash_search_matches_only_name_or_id() {
+    let mut app = sequences_app();
+    open_sequences(&mut app);
+    let player = FakeMpv::new();
+    handle_key(&mut app, &player, key('/'));
+    for c in "balanced".chars() {
+        handle_key(&mut app, &player, key(c));
+    }
+    assert!(
+        grid(&app, 100, 10).contains("no sequences match /balanced"),
+        "metadata must not match"
+    );
+    handle_key(
+        &mut app,
+        &player,
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    );
+    handle_key(&mut app, &player, key('/'));
+    for c in "2".chars() {
+        handle_key(&mut app, &player, key(c));
+    }
+    let text = grid(&app, 100, 10);
+    assert!(text.contains("#2 Vertical"), "{text}");
+    assert!(!text.contains("#1 Sequence 1"), "{text}");
+}
+
+#[test]
+fn digits_switch_by_id_when_sorted_row_differs() {
+    let mut p = asset_project();
+    let _zeta = p.add_sequence("zeta", None, None).unwrap(); // #2
+    let alpha = p.add_sequence("Alpha", None, None).unwrap(); // #3
+    let beta = p.add_sequence("beta", None, None).unwrap(); // #4
+    let mut app = App::new(p, temp_project_path("sequences-chord-id"));
+    open_sequences(&mut app);
+    let player = FakeMpv::new();
+    // Sorted rows are [#3 Alpha, #4 beta, #1 Sequence 1, #2 zeta]:
+    // id 4 is row 2, so a row-index implementation would pick #2.
+    handle_key(&mut app, &player, key('4'));
+    handle_key(
+        &mut app,
+        &player,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert_eq!(app.project.active_id(), beta);
+    assert_ne!(beta, alpha, "sanity");
+}
+
+// `s` toggles the switcher like the other panel keys, but search mode types
+// it into the query instead of closing.
+#[test]
+fn s_toggles_the_sequence_switcher() {
+    let mut app = sequences_app();
+    let player = FakeMpv::new();
+    handle_key(&mut app, &player, key('s'));
+    assert!(matches!(app.mode, Mode::Sequences(_)), "{:?}", app.mode);
+    handle_key(&mut app, &player, key('s'));
+    assert!(matches!(app.mode, Mode::Normal), "{:?}", app.mode);
+
+    open_sequences(&mut app);
+    handle_key(&mut app, &player, key('/'));
+    handle_key(&mut app, &player, key('s'));
+    let Mode::Sequences(state) = &app.mode else {
+        panic!("search keeps the panel open");
+    };
+    assert_eq!(state.query.as_deref(), Some("s"));
 }

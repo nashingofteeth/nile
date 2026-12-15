@@ -14,7 +14,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                 project_path.display(),
                 project.sequences.len()
             );
-            for sequence in &project.sequences {
+            for sequence in project.sequences_by_name() {
                 let mark = if sequence.id == project.active_id() {
                     "*"
                 } else {

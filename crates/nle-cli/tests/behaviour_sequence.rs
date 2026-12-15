@@ -714,3 +714,21 @@ fn sequence_audio_source_sets_and_validates() {
         String::from_utf8_lossy(&refused.stderr)
     );
 }
+
+// The CLI list matches the switcher: sorted by name, ids unchanged.
+#[test]
+fn sequence_ls_sorts_by_name() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&["sequence", "add", "zeta"]);
+    s.ok(&["sequence", "add", "Alpha"]);
+    s.ok(&["sequence", "add", "beta"]);
+    let list = s.ok(&["sequence", "ls"]);
+    let pos = |name: &str| list.find(name).unwrap_or_else(|| panic!("{name}: {list}"));
+    assert!(
+        pos("Alpha") < pos("beta")
+            && pos("beta") < pos("Sequence 1")
+            && pos("Sequence 1") < pos("zeta"),
+        "{list}"
+    );
+}

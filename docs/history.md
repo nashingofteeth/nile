@@ -200,7 +200,7 @@ so a 28 s 1080p camera clip no longer renders at full canvas.
 
 ## Marker mode and sequence markers (2026-12-09)
 
-The watch panel is gone; `M`/`:markers` opens a marker panel that follows the
+The watch panel is gone; `m`/`:markers` opens a marker panel that follows the
 playhead, so every Normal navigation key keeps working. `↑`/`↓` select a
 marker, Enter jumps to it, `e` edits its title, `a` composes a new title,
 `x` removes it and `c` resolves it. Point markers are sequence-level
@@ -834,7 +834,7 @@ shared by the TUI and agents — with no clipgen code present.
   check landed with project v19 (see §6 for `analysis detect` and the
   out-of-process detector contract). Chapter markers landed on the same
   `Marker` kind: `nile annotation add --marker [TEXT] --timeline …`,
-  `:marker [TEXT]|ls|next|prev`, the ◆ marker-row glyph, and `}`/`{` to step
+  `:marker [TEXT]|ls|next|prev`, the ◆ marker-row glyph, and `]`/`[` to step
   between chapters in the TUI.
 - **Gate:** ripple/split/trim/undo move timeline annotations while source
   annotations stay put; a note round-trips through the protocol and is

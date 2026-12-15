@@ -4,7 +4,7 @@
 //! meaning (cuts, clips, gaps, frames, zoom, playback), so adding a marker
 //! never turns `j`/`k` into list movement. Only marker-specific keys are
 //! intercepted: `a` compose, Enter retitle the marker at the playhead, `x`
-//! remove it, `c` resolve it, and `q`/Esc/`M` close.
+//! remove it, `c` resolve it, and `q`/Esc/`m` close.
 //!
 //! Point markers are sequence-level (`Anchor::Sequence`): they can sit on a
 //! gap and survive the clip being deleted. A titled marker is feedback for
@@ -40,7 +40,7 @@ pub(crate) fn markers_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         return;
     }
     match key.code {
-        KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('M') => {
+        KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
             app.pending = Pending::None;
             app.mode = Mode::Normal;
             app.set_message("timeline");

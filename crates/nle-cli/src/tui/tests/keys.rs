@@ -170,31 +170,31 @@ fn completes_gg_needs_both_keys() {
 }
 
 #[test]
-fn s_splits_and_shift_s_opens_the_sequence_switcher() {
+fn c_splits_and_s_opens_the_sequence_switcher() {
     let mut app = App::new(asset_project(), temp_project_path("split-key"));
     app.loaded = true;
     app.playhead = 1.0;
     let before = app.project.timeline.video_track().unwrap().segments.len();
     let fake = FakeMpv::new();
-    handle_key(&mut app, &fake, key('s'));
+    handle_key(&mut app, &fake, key('c'));
     assert_eq!(
         app.project.timeline.video_track().unwrap().segments.len(),
         before + 1,
-        "s should split the clip"
+        "c should split the clip"
     );
     assert!(matches!(app.mode, Mode::Normal));
 
     let before = app.project.timeline.video_track().unwrap().segments.len();
-    handle_key(&mut app, &fake, key('S'));
+    handle_key(&mut app, &fake, key('s'));
     assert!(
         matches!(app.mode, Mode::Sequences(_)),
-        "S opens the switcher, got {:?}",
+        "s opens the switcher, got {:?}",
         app.mode
     );
     assert_eq!(
         app.project.timeline.video_track().unwrap().segments.len(),
         before,
-        "S must not split"
+        "s must not split"
     );
 }
 
@@ -238,7 +238,7 @@ fn marker_keys_step_between_chapters() {
     app.playhead = 0.0;
     app.notice_writes = 0;
     let depth = app.project.depth();
-    handle_key(&mut app, &fake, key('}'));
+    handle_key(&mut app, &fake, key(']'));
     assert_eq!(app.playhead, 1.0);
     assert_eq!(
         app.project.depth(),
@@ -256,18 +256,18 @@ fn marker_keys_step_between_chapters() {
         app.message
     );
 
-    handle_key(&mut app, &fake, key('}'));
+    handle_key(&mut app, &fake, key(']'));
     assert_eq!(
         app.playhead, 5.0,
         "the second press reaches the second chapter"
     );
-    handle_key(&mut app, &fake, key('{'));
+    handle_key(&mut app, &fake, key('['));
     assert_eq!(app.playhead, 1.0, "prev steps back");
 
     // Strict, like the command: a miss leaves the playhead (and the monitor)
     // alone.
     let calls = fake.calls().len();
-    handle_key(&mut app, &fake, key('{'));
+    handle_key(&mut app, &fake, key('['));
     assert_eq!(app.playhead, 1.0, "a miss leaves the playhead put");
     assert_eq!(
         fake.calls().len(),
@@ -291,7 +291,7 @@ fn marker_keys_step_between_chapters() {
     // A forward miss is strict too: no move, no monitor call.
     app.playhead = 5.0;
     let calls = fake.calls().len();
-    handle_key(&mut app, &fake, key('}'));
+    handle_key(&mut app, &fake, key(']'));
     assert_eq!(app.playhead, 5.0, "a miss leaves the playhead put");
     assert_eq!(
         fake.calls().len(),
@@ -321,7 +321,7 @@ fn marker_key_refuses_a_foreign_write() {
     shell.save(&path).unwrap();
 
     app.playhead = 0.0;
-    handle_key(&mut app, &fake, key('}'));
+    handle_key(&mut app, &fake, key(']'));
     assert_eq!(app.playhead, 1.0, "the seek still lands in memory");
     assert!(app.reload_pending, "the caller adopts the foreign file");
     assert!(
