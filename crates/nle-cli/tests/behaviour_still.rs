@@ -2,9 +2,11 @@
 
 mod common;
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::symlink;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use common::*;
 
@@ -213,9 +215,72 @@ fn still_formats_by_extension_and_replaces_atomically() {
         .expect("sandbox")
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.contains(".tmp"))
+        .filter(|name| name.contains(".tmp") || name.starts_with(".nile-image-"))
         .collect();
     assert!(leftovers.is_empty(), "no temp files left: {leftovers:?}");
+}
+
+#[test]
+fn still_refuses_a_non_utf8_output_path_without_artifacts() {
+    let s = Sandbox::new();
+    s.base();
+    let name = OsString::from_vec(b"frame\xff.png".to_vec());
+    let out = s.run_os(&[
+        OsStr::new("still"),
+        OsStr::new("--at"),
+        OsStr::new("0.5"),
+        OsStr::new("--out"),
+        name.as_os_str(),
+    ]);
+    let text = merged(&out);
+    assert!(
+        !out.status.success(),
+        "non-UTF-8 --out must refuse:\n{text}"
+    );
+    assert!(text.contains("not valid UTF-8"), "typed refusal:\n{text}");
+    assert!(!text.contains("panicked"), "no panic:\n{text}");
+    let leftovers: Vec<String> = fs::read_dir(s.path())
+        .expect("sandbox")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("frame") || name.starts_with(".nile-image-"))
+        .collect();
+    assert!(leftovers.is_empty(), "no image or temp left: {leftovers:?}");
+}
+
+#[test]
+fn still_does_not_follow_a_planted_temp_symlink() {
+    let s = Sandbox::new();
+    s.base();
+    fs::write(s.file("outside.txt"), b"keep").expect("sentinel");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(s.path())
+        .args(["--project", P, "still", "--at", "0.5", "--out", "frame.png"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn nile");
+    // The old predictable sibling temp name; a planted symlink there must
+    // not be followed or renamed onto the output.
+    let planted = format!(".frame.png.{}.0.tmp.png", child.id());
+    let _ = symlink(s.file("outside.txt"), s.file(&planted));
+    assert!(child.wait().expect("wait").success(), "still succeeds");
+    assert_eq!(
+        fs::read(s.file("outside.txt")).expect("sentinel"),
+        b"keep",
+        "the planted symlink target is untouched"
+    );
+    assert!(
+        !fs::symlink_metadata(s.file("frame.png"))
+            .expect("output metadata")
+            .file_type()
+            .is_symlink(),
+        "the output is a real image, not the planted link"
+    );
+    assert!(
+        near(image_px(&s, "frame.png"), RED),
+        "the output has the frame"
+    );
 }
 
 #[test]

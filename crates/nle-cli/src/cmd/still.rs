@@ -86,26 +86,15 @@ pub(crate) fn cmd_still(project_path: &Path, args: StillArgs<'_>) -> Result<()> 
     let frame = resolve_frame(&project, requested)?;
 
     let out = args.out;
-    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
-    }
-    let file_name = out
-        .file_name()
+    out.file_name()
         .with_context(|| format!("{} names no image file", out.display()))?;
-    let temp = super::image_temp_path(out, file_name);
-    let render = || -> Result<nle_ffmpeg::graph::ExportPlan> {
-        let plan = nle_ffmpeg::still_export_quiet(&project, frame.time, &temp)?;
-        fs::rename(&temp, out)
-            .with_context(|| format!("replacing {} with {}", out.display(), temp.display()))?;
-        Ok(plan)
-    };
-    let plan = match render() {
-        Ok(plan) => plan,
-        Err(error) => {
-            let _ = fs::remove_file(&temp);
-            return Err(error);
-        }
-    };
+    if out.to_str().is_none() {
+        bail!("--out path is not valid UTF-8: {}", out.to_string_lossy());
+    }
+    let (_dir, temp) = super::image_temp(out)?;
+    let plan = nle_ffmpeg::still_export_quiet(&project, frame.time, &temp)?;
+    fs::rename(&temp, out)
+        .with_context(|| format!("replacing {} with {}", out.display(), temp.display()))?;
     let metadata = StillMetadata {
         sequence: frame.sequence,
         timeline_frame: frame.frame as u64,

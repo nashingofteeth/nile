@@ -3,9 +3,8 @@
 //! the TUI can call the same work functions.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use nle_core::{Action, Asset, Target, format_seconds, frame_of, parse_signed_time, secs_f64};
 
@@ -28,21 +27,29 @@ pub(crate) mod sheet;
 pub(crate) mod still;
 pub(crate) mod transcribe;
 
-/// A unique temp beside `out`, keeping the target's extension so ffmpeg
-/// infers the right encoder (`frame.jpg` → `.<pid>.<n>.tmp.jpg`). Image
-/// writers rename the finished temp over `out` so a failed render never
-/// leaves a truncated file or follows a symlink.
-pub(crate) fn image_temp_path(out: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
-    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-    let hit = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let mut name = std::ffi::OsString::from(".");
-    name.push(file_name);
-    name.push(format!(".{}.{hit}.tmp", std::process::id()));
+/// A private sibling temp directory and the image path inside it, keeping
+/// `out`'s extension so ffmpeg infers the right encoder. The directory is
+/// 0700 and randomly named, so a planted symlink in the parent cannot be
+/// followed; dropping the directory removes a failed render. Callers rename
+/// the finished image over `out` so the target itself is replaced, not
+/// written through.
+pub(crate) fn image_temp(out: &Path) -> Result<(tempfile::TempDir, PathBuf)> {
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+    let dir = tempfile::Builder::new()
+        .prefix(".nile-image-")
+        .tempdir_in(parent)
+        .with_context(|| format!("creating a temp directory beside {}", out.display()))?;
+    let mut name = std::ffi::OsString::from("image");
     if let Some(extension) = out.extension() {
         name.push(".");
         name.push(extension);
     }
-    out.with_file_name(name)
+    let image = dir.path().join(name);
+    Ok((dir, image))
 }
 
 /// A CLI time: seconds or timecode, optionally negative (an extend target
