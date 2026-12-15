@@ -331,6 +331,47 @@ pub fn transition_at(
     }
 }
 
+/// The source in/out cuts for a transition side scaled by `factor`, checked
+/// for overflow. Both values are returned so either side arm can take the one
+/// it keeps.
+fn retime_side_cuts(
+    src_in: Seconds,
+    src_out: Seconds,
+    factor: Seconds,
+) -> Result<(Seconds, Seconds), EditError> {
+    let span = checked_sub(&src_out, &src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let cut = checked_mul(&span, &factor).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let new_in = checked_sub(&src_out, &cut).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let new_out = checked_add(&src_in, &cut).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    Ok((new_in, new_out))
+}
+
+/// Replace a neighbour clip with a new out-point for a retimed blend side.
+fn retimed_tail_op(track: usize, index: usize, clip: &Clip, new_out: Seconds) -> EditOp {
+    EditOp::Replace {
+        track,
+        index,
+        before: Segment::Clip(clip.clone()),
+        after: Segment::Clip(Clip {
+            asset_out: new_out,
+            ..clip.clone()
+        }),
+    }
+}
+
+/// Replace a neighbour clip with a new in-point for a retimed blend side.
+fn retimed_head_op(track: usize, index: usize, clip: &Clip, new_in: Seconds) -> EditOp {
+    EditOp::Replace {
+        track,
+        index,
+        before: Segment::Clip(clip.clone()),
+        after: Segment::Clip(Clip {
+            asset_in: new_in,
+            ..clip.clone()
+        }),
+    }
+}
+
 /// Resize an existing transition to `dur`, keeping each clip side's rate.
 /// A longer blend takes more material from both neighbours (and shortens a
 /// clip↔clip timeline by the added length); a shorter one gives it back.
@@ -399,12 +440,7 @@ pub fn retime_transition_on(
             if c.asset != *asset || c.asset_out != *src_in {
                 return Err(EditError::NoClipSide);
             }
-            let span =
-                checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-            let cut =
-                checked_mul(&span, &factor).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-            let new_in =
-                checked_sub(src_out, &cut).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let (new_in, _) = retime_side_cuts(*src_in, *src_out, factor)?;
             if new_in < c.asset_in {
                 return Err(EditError::BlendNoHandle {
                     id: trans.id,
@@ -418,15 +454,7 @@ pub fn retime_transition_on(
                     detail: format!("clip #{} would be under a frame", c.id),
                 });
             }
-            a_op = Some(EditOp::Replace {
-                track,
-                index: si - 1,
-                before: Segment::Clip(c.clone()),
-                after: Segment::Clip(Clip {
-                    asset_out: new_in,
-                    ..c.clone()
-                }),
-            });
+            a_op = Some(retimed_tail_op(track, si - 1, c, new_in));
             TransitionSource::Clip {
                 asset: *asset,
                 src_in: new_in,
@@ -449,12 +477,7 @@ pub fn retime_transition_on(
             if c.asset != *asset || c.asset_in != *src_out {
                 return Err(EditError::NoClipSide);
             }
-            let span =
-                checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-            let cut =
-                checked_mul(&span, &factor).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-            let new_out =
-                checked_add(src_in, &cut).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let (_, new_out) = retime_side_cuts(*src_in, *src_out, factor)?;
             if new_out > c.asset_out {
                 return Err(EditError::BlendNoHandle {
                     id: trans.id,
@@ -468,15 +491,7 @@ pub fn retime_transition_on(
                     detail: format!("clip #{} would be under a frame", c.id),
                 });
             }
-            b_op = Some(EditOp::Replace {
-                track,
-                index: si + 1,
-                before: Segment::Clip(c.clone()),
-                after: Segment::Clip(Clip {
-                    asset_in: new_out,
-                    ..c.clone()
-                }),
-            });
+            b_op = Some(retimed_head_op(track, si + 1, c, new_out));
             TransitionSource::Clip {
                 asset: *asset,
                 src_in: *src_in,

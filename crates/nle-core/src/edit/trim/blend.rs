@@ -300,6 +300,42 @@ fn trim_blend_in_sides(
     Ok((a, b, clip_ops))
 }
 
+/// The blend's side on a ripple-trimmed neighbour: it follows the clip's new
+/// edge while keeping its own rate (`span / dur`). `None` when the side is
+/// black; an overflowing rate or span is refused.
+fn tracked_ripple_side(
+    blend: &Transition,
+    side: &TransitionSource,
+    out: bool,
+    after: &Clip,
+) -> Result<Option<TransitionSource>, EditError> {
+    let TransitionSource::Clip { asset, effects, .. } = side else {
+        return Ok(None);
+    };
+    let rate = side
+        .checked_rate(blend.dur)
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let span = checked_mul(&blend.dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let tracked = if out {
+        TransitionSource::Clip {
+            asset: *asset,
+            src_in: after.asset_out,
+            src_out: checked_add(&after.asset_out, &span)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
+            effects: effects.clone(),
+        }
+    } else {
+        TransitionSource::Clip {
+            asset: *asset,
+            src_in: checked_sub(&after.asset_in, &span)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
+            src_out: after.asset_in,
+            effects: effects.clone(),
+        }
+    };
+    Ok(Some(tracked))
+}
+
 /// A trim on a clip that borders a blend on the trimmed side (`out` = the
 /// clip's tail, `in` = its head). The blend is part of the clip, so its side
 /// on that neighbour follows the new edge instead of a gap opening:
@@ -374,30 +410,8 @@ pub(super) fn trim_beside_blend_on(
         // The side on the trimmed neighbour follows its new edge; the blend's
         // `dur` and its other side stay put, so the rate is unchanged.
         let side = if out { &blend.a } else { &blend.b };
-        let TransitionSource::Clip { asset, effects, .. } = side else {
+        let Some(tracked) = tracked_ripple_side(blend, side, out, &after)? else {
             return Ok(None);
-        };
-        let rate = side
-            .checked_rate(blend.dur)
-            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        let span =
-            checked_mul(&blend.dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        let tracked = if out {
-            TransitionSource::Clip {
-                asset: *asset,
-                src_in: after.asset_out,
-                src_out: checked_add(&after.asset_out, &span)
-                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
-                effects: effects.clone(),
-            }
-        } else {
-            TransitionSource::Clip {
-                asset: *asset,
-                src_in: checked_sub(&after.asset_in, &span)
-                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
-                src_out: after.asset_in,
-                effects: effects.clone(),
-            }
         };
         if out {
             Transition {
