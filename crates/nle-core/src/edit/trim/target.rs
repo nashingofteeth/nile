@@ -172,7 +172,7 @@ fn route_on(
     let far = if out { raw == start } else { raw == end };
     if far {
         return Ok(match segment {
-            Segment::Clip(_) => {
+            Segment::Clip(_) | Segment::Text(_) => {
                 // A blend's outer edge is not the clip's edge: trimming there
                 // is a no-op, not a one-frame clip.
                 let blend = if out {
@@ -239,5 +239,6 @@ fn segment_note(segment: &Segment) -> String {
         Segment::Clip(c) => format!("clip #{}", c.id),
         Segment::Gap(_) => "the gap".to_string(),
         Segment::Transition(t) => format!("transition #{}", t.id),
+        Segment::Text(t) => format!("text #{}", t.id),
     }
 }

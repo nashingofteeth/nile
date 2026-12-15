@@ -190,7 +190,9 @@ fn annotation_point_at(
             clip: clip.id,
             source: clip.source_at(at - track_ref.start_of(index)),
         }),
-        crate::timeline::Segment::Gap(_) => Err(EditError::NoClip),
+        crate::timeline::Segment::Gap(_) | crate::timeline::Segment::Text(_) => {
+            Err(EditError::NoClip)
+        }
         crate::timeline::Segment::Transition(_) => Err(EditError::AnnotationBlend),
     }
 }

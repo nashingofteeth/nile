@@ -119,6 +119,13 @@ pub(crate) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segm
             piece.rebase_crop_keys(offset);
             Segment::Clip(piece)
         }
+        Segment::Text(t) => {
+            // A text slice is its own duration window; its render reads no
+            // source time, only the requested length.
+            let mut piece = t.clone();
+            piece.duration = len;
+            Segment::Text(piece)
+        }
         Segment::Transition(t) => {
             // `composite_spans` widens a span to contain any transition whole,
             // so it arrives uncut (`offset == 0`, `len == dur`); keep it as-is

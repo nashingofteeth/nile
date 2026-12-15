@@ -164,6 +164,9 @@ fn resolve_armed_raw(project: &Project, t: f64, ti: usize) -> Result<(Armed, f64
                     ));
                 }
                 Segment::Gap(_) => return Ok((Armed::GapHead { index: i }, acc)),
+                Segment::Text(_) => {
+                    return Err("a text segment can't be extended — trim it instead".to_string());
+                }
                 // A transition isn't material: the blend is part of the clip
                 // either side, so hop to the far side of it.
                 Segment::Transition(tr) => {
@@ -203,16 +206,22 @@ fn resolve_armed_raw(project: &Project, t: f64, ti: usize) -> Result<(Armed, f64
     let mut acc = 0.0;
     for seg in &track.segments {
         acc += secs_f64(&seg.duration());
-        if let Segment::Clip(c) = seg
-            && (acc - t).abs() < eps
-        {
-            return Ok((
-                Armed::Clip {
-                    id: c.id,
-                    head: false,
-                },
-                acc,
-            ));
+        if (acc - t).abs() < eps {
+            match seg {
+                Segment::Clip(c) => {
+                    return Ok((
+                        Armed::Clip {
+                            id: c.id,
+                            head: false,
+                        },
+                        acc,
+                    ));
+                }
+                Segment::Text(_) => {
+                    return Err("a text segment can't be extended — trim it instead".to_string());
+                }
+                _ => {}
+            }
         }
     }
     // Pass 3: gap ends (the trailing gap at the timeline end).

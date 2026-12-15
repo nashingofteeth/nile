@@ -90,6 +90,9 @@ pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
                 || silenced_embedded_audio(project, c)
         }
         Segment::Transition(_) => true,
+        // Text always renders through the export graph (drawtext is not an
+        // `edl://` entry), so it is always proxied.
+        Segment::Text(_) => true,
         Segment::Gap(_) => false,
     }
 }

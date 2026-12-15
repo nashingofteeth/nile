@@ -24,6 +24,7 @@ pub fn split_on(project: &Project, track: usize, playhead: f64) -> Result<Batch,
         Segment::Clip(c) => c.clone(),
         // A blend is not a gap: say what actually blocks the split.
         Segment::Transition(_) => return Err(EditError::SplitTransition),
+        Segment::Text(_) => return Err(EditError::TextSplit),
         Segment::Gap(_) => return Err(EditError::NoClip),
     };
     let seg_start = tr.start_of(si);

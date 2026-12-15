@@ -133,10 +133,11 @@ pub fn extend_edge_on(
     let ti = track;
     let track = track_at(project, ti)?;
     let si = track
-        .clip_index(clip_id)
+        .clip_or_text_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let c = match &track.segments[si] {
         Segment::Clip(c) => c.clone(),
+        Segment::Text(_) => return Err(EditError::TextExtend),
         Segment::Gap(_) | Segment::Transition(_) => return Err(EditError::ClipNotFound(clip_id)),
     };
     let edge = track.start_of(si)
@@ -247,7 +248,9 @@ pub fn extend_gap_end_on(
         .ok_or(EditError::NoSegment)?;
     let g = match &track.segments[last] {
         Segment::Gap(g) => g.clone(),
-        Segment::Clip(_) | Segment::Transition(_) => return Err(EditError::NoGap),
+        Segment::Clip(_) | Segment::Transition(_) | Segment::Text(_) => {
+            return Err(EditError::NoGap);
+        }
     };
     let gap_start = track.start_of(last);
     if t <= gap_start {
@@ -495,10 +498,11 @@ pub fn absorb_outward_on(
     let ti = track;
     let track = track_at(project, ti)?;
     let si = track
-        .clip_index(clip_id)
+        .clip_or_text_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let c = match &track.segments[si] {
         Segment::Clip(c) => c.clone(),
+        Segment::Text(_) => return Err(EditError::TextExtend),
         Segment::Gap(_) | Segment::Transition(_) => return Err(EditError::ClipNotFound(clip_id)),
     };
     let start = track.start_of(si);

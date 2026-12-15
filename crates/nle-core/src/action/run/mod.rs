@@ -13,6 +13,7 @@ mod annotations;
 mod effect;
 mod ops;
 mod sync;
+mod text;
 mod tracks;
 mod transition;
 
@@ -279,6 +280,19 @@ pub fn run_action(
         }
         Action::AnnotationRemove { id } => annotations::remove(project, history, *id, from),
         Action::AnnotationResolve { id } => annotations::resolve(project, history, *id, from),
+        Action::AddText {
+            track,
+            at,
+            len,
+            text,
+            style,
+        } => text::add(project, history, *track, *at, *len, text, style, from),
+        Action::SetText {
+            track,
+            target,
+            text,
+            style,
+        } => text::set(project, history, *track, *target, text, style, from),
         Action::Undo => {
             let o = history.undo(project)?;
             Ok(Outcome {
@@ -382,7 +396,7 @@ fn trim(
             let index = project
                 .timeline
                 .track(ti)
-                .and_then(|t| t.clip_index(id))
+                .and_then(|t| t.clip_or_text_index(id))
                 .ok_or(EditError::ClipNotFound(id))?;
             Ok((
                 ti,
@@ -434,6 +448,14 @@ fn validate_paste_segment(
                 .ok_or(crate::project::ProjectError::AssetNotFound(clip.asset))?;
             if let Some(reason) = asset.wrong_kind(kind) {
                 return Err(crate::project::ProjectError::Asset(clip.asset, reason).into());
+            }
+        }
+        Segment::Text(text) => {
+            if kind != TrackKind::Video {
+                return Err(EditError::TextNeedsVideo);
+            }
+            if let Some(why) = text.validation_error() {
+                return Err(EditError::InvalidText(why));
             }
         }
         Segment::Transition(transition) => {

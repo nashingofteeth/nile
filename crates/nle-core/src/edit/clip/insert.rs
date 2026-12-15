@@ -178,6 +178,8 @@ fn split_segment_at(
             ))
         }
         Segment::Transition(_) => Err(EditError::Transition),
+        // A text segment cannot be cut in two (v1).
+        Segment::Text(_) => Err(EditError::TextSplit),
     }
 }
 
@@ -262,6 +264,7 @@ pub(super) fn insert_segments_on_with(
         } else {
             match &seg {
                 Segment::Transition(_) => return Err(EditError::PasteTransition),
+                Segment::Text(_) => return Err(EditError::TextSplit),
                 Segment::Gap(g) => {
                     let (head_ok, tail_ok) = split_sides(project, g.duration, offset);
                     if !head_ok {
@@ -458,6 +461,7 @@ fn fresh_payload(segments: &[Segment], next: &mut Option<u32>) -> Result<Vec<Seg
         match &mut segment {
             Segment::Clip(c) => c.id = take_id(next)?,
             Segment::Transition(t) => t.id = take_id(next)?,
+            Segment::Text(t) => t.id = take_id(next)?,
             Segment::Gap(_) => {}
         }
         out.push(segment);

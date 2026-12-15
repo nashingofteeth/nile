@@ -33,6 +33,7 @@ use crate::time::format_seconds;
 mod crop;
 mod effects;
 mod model;
+mod text;
 mod track;
 
 pub(crate) use crop::clamp_crop_window;
@@ -47,6 +48,7 @@ pub use model::{
     Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, checked_offset_of_source,
     checked_source_time, clip_position, offset_of_source, source_time,
 };
+pub use text::{MAX_TEXT_BYTES, Rgb, TextAlign, TextPosition, TextSegment, TextStyle};
 pub use track::{Timeline, Track, TrackKind};
 
 /// The longest timeline we accept, in seconds — a day. Not a workflow

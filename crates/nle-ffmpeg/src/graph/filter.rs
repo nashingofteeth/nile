@@ -134,7 +134,7 @@ pub(super) fn has_audio_material(project: &Project, tracks_only: bool) -> bool {
                     .and_then(|id| project.asset(id))
                     .is_some_and(|asset| asset.probe.has_audio())
             }),
-            Segment::Gap(_) => false,
+            Segment::Gap(_) | Segment::Text(_) => false,
         })
 }
 

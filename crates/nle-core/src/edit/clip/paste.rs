@@ -48,6 +48,10 @@ pub(super) fn pasted_piece(snapshot: &Segment, new_id: u32) -> Segment {
             id: new_id,
             ..t.clone()
         }),
+        Segment::Text(t) => Segment::Text(crate::timeline::TextSegment {
+            id: new_id,
+            ..t.clone()
+        }),
     }
 }
 
@@ -87,7 +91,7 @@ fn pasted_with_id(
 ) -> Result<(Segment, Option<u32>), EditError> {
     match snapshot {
         Segment::Gap(_) => Ok((snapshot.clone(), None)),
-        Segment::Clip(_) | Segment::Transition(_) => {
+        Segment::Clip(_) | Segment::Transition(_) | Segment::Text(_) => {
             let id = ids.take()?;
             Ok((pasted_piece(snapshot, id), Some(id)))
         }
@@ -103,6 +107,7 @@ fn inserted_label(snapshot: &Segment, payload_id: Option<u32>) -> String {
         ),
         Segment::Gap(_) => "gap inserted".to_string(),
         Segment::Transition(_) => "transition inserted".to_string(),
+        Segment::Text(_) => "text inserted".to_string(),
     }
 }
 
@@ -408,6 +413,7 @@ pub fn paste_on(
                         None
                     }
                     Segment::Gap(_) => Some(Segment::Gap(Gap { duration: rem })),
+                    Segment::Text(_) => return Err(EditError::TextSplit),
                     Segment::Clip(c) => {
                         // A split keeps the head's id on the left, so the
                         // tail needs a fresh id only when the same clip
@@ -441,6 +447,7 @@ pub fn paste_on(
             // transition itself is replaced by the payload.
             Segment::Transition(_) => {}
             Segment::Gap(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
+            Segment::Text(_) => return Err(EditError::TextSplit),
             Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(left_len))),
         }
     }
@@ -541,6 +548,7 @@ pub fn paste_ripple_on(
         // so an insert at/over one is refused (as `_` does) rather than
         // consuming it — a ripple paste would have to cut it in two.
         Segment::Transition(_) => return Err(EditError::Transition),
+        Segment::Text(_) => return Err(EditError::TextSplit),
         Segment::Clip(c) => {
             let head_len =
                 checked_sub(&t, &seg_start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;

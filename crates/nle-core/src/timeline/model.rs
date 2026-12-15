@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Effect, Track};
+use super::{Effect, TextSegment, Track};
 use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub, rational_ser};
 
 /// One piece of media on a track. Its timeline position is derived from
@@ -225,7 +225,7 @@ pub struct Transition {
     pub b: TransitionSource,
 }
 
-/// One entry in a track's sequence: a clip, a gap, or a blend.
+/// One entry in a track's sequence: a clip, a gap, a blend, or a text title.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Segment {
     /// Playable media.
@@ -234,6 +234,8 @@ pub enum Segment {
     Gap(Gap),
     /// A crossfade between its neighbours.
     Transition(Transition),
+    /// Rendered text (video tracks only).
+    Text(TextSegment),
 }
 
 impl Segment {
@@ -243,6 +245,7 @@ impl Segment {
             Segment::Clip(c) => c.duration(),
             Segment::Gap(g) => g.duration,
             Segment::Transition(t) => t.dur,
+            Segment::Text(t) => t.duration,
         }
     }
 
@@ -254,6 +257,7 @@ impl Segment {
             Segment::Clip(c) => c.checked_duration(),
             Segment::Gap(g) => Some(g.duration),
             Segment::Transition(t) => Some(t.dur),
+            Segment::Text(t) => Some(t.duration),
         }
     }
 }

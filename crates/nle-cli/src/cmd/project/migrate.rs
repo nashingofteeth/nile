@@ -1,10 +1,10 @@
-//! `nile project migrate`: the explicit v25→v27 anchor/flag conversion.
+//! `nile project migrate`: the explicit v25/v26→v28 anchor/flag conversion.
 //!
 //! There is no silent compatibility: a v25 project is read as raw JSON, point
 //! markers are resolved through its tracks and rewritten as `Anchor::Sequence`
-//! (`{on:"sequence", time}`), and the file is written as v27 after a backup.
+//! (`{on:"sequence", time}`), and the file is written as v28 after a backup.
 //! A v26 project only gains the defaulted track `sync` flag.
-//! The v29 undo sidecar cannot be replayed by v30; it is backed up and reset,
+//! A pre-v31 undo sidecar cannot be replayed by v31; it is backed up and reset,
 //! which is the same manual recovery the version error used to require.
 
 use std::path::{Path, PathBuf};
@@ -117,7 +117,7 @@ fn migrate(project_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Back up and remove a pre-v30 history sidecar, in the current keyed
+/// Back up and remove a pre-v31 history sidecar, in the current keyed
 /// directory and in the old `.nile/<stem>/` layout. A current sidecar is left
 /// alone; a missing one is not an error.
 fn reset_history(project_path: &Path) -> Result<()> {
@@ -263,7 +263,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(27));
+        assert_eq!(value["version"], json!(28));
         for track in value["sequences"][0]["timeline"]["tracks"]
             .as_array()
             .expect("tracks")
@@ -366,7 +366,7 @@ mod tests {
                 .is_symlink(),
             "the alias stays a symlink"
         );
-        assert_eq!(version(&real), 27, "the real file is migrated");
+        assert_eq!(version(&real), 28, "the real file is migrated");
     }
 
     #[cfg(unix)]

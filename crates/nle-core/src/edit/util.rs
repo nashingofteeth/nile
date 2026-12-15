@@ -300,5 +300,6 @@ pub(super) fn segment_note(seg: &Segment) -> String {
         Segment::Gap(_) => "gap".to_string(),
         Segment::Clip(c) => format!("clip #{}", c.id),
         Segment::Transition(t) => format!("transition #{}", t.id),
+        Segment::Text(t) => format!("text #{}", t.id),
     }
 }

@@ -98,6 +98,9 @@ pub enum CompileError {
     /// A keyed-crop pass spans a range the exact rational cannot represent.
     #[error("a keyed crop pass has a span too large to represent")]
     CropSpan,
+    /// Text rendering lands in the next commit's drawtext graph path.
+    #[error("text segments are not rendered by this build yet")]
+    TextUnsupported,
 }
 
 /// Why an export could not start, write its filter script, or finish.

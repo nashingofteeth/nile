@@ -31,8 +31,8 @@ pub(super) fn note_command(app: &mut App, player: &dyn Mpv, cmd: &str) -> Option
     };
     let clip = match &track.segments[index] {
         Segment::Clip(clip) => clip,
-        Segment::Gap(_) => {
-            return Some("the playhead is on a gap — move it onto a clip".to_string());
+        Segment::Gap(_) | Segment::Text(_) => {
+            return Some("the playhead is on a gap or text — move it onto a clip".to_string());
         }
         Segment::Transition(_) => {
             return Some("the playhead is on a blend — move it onto a clip".to_string());

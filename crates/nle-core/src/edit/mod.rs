@@ -20,6 +20,7 @@ mod effects;
 mod extend;
 mod history;
 mod speed;
+mod text;
 mod transitions;
 mod trim;
 mod util;
@@ -47,6 +48,7 @@ pub use history::{
     TrackChange, TracksChange, UndoOutcome,
 };
 pub use speed::{set_speed, set_speed_on};
+pub use text::{add_text_on, set_text_on};
 pub use transitions::{add_transition, retime_transition_on, transition_at};
 pub use trim::{
     is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out, ripple_gap_out_on,
@@ -74,8 +76,8 @@ pub const MAX_HISTORY: usize = 100;
 /// annotations carried inside a change; v27 carries the crop origin that a
 /// split/trim-in advances instead of rewriting keys; v28 carries optional
 /// crop-keyframe easing; v29 carries sequence-level marker anchors; v30 drops
-/// the unused `TrackChange.start_frame`.
-pub const HISTORY_VERSION: u32 = 30;
+/// the unused `TrackChange.start_frame`; v31 adds `Atom::Text`.
+pub const HISTORY_VERSION: u32 = 31;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]
@@ -282,6 +284,30 @@ pub enum EditError {
     /// The timeline has no frame rate yet (no clips imported).
     #[error("no frame rate set — add a clip first")]
     NoFps,
+    /// A text segment cannot be split.
+    #[error("a text segment can't be split — trim it instead")]
+    TextSplit,
+    /// Text segments have no playback speed.
+    #[error("a text segment has no speed")]
+    TextSpeed,
+    /// Effects do not apply to text segments.
+    #[error("a text segment takes no effects — edit its style instead")]
+    TextEffects,
+    /// Transitions need two clips; a text cannot be a blend side.
+    #[error("transitions can't touch a text segment — blends need two clips")]
+    TextTransition,
+    /// Text segments cannot be extended (v1).
+    #[error("a text segment can't be extended — trim it instead")]
+    TextExtend,
+    /// Text segments sit on video tracks only.
+    #[error("text applies to video tracks — that track is audio")]
+    TextNeedsVideo,
+    /// The text/style payload failed validation.
+    #[error("invalid text: {0}")]
+    InvalidText(String),
+    /// No text segment at that target.
+    #[error("no text segment at that target")]
+    NoText,
     /// The timeline model rejected the change.
     #[error(transparent)]
     Timeline(#[from] TimelineError),

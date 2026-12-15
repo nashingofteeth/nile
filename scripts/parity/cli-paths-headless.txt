@@ -80,6 +80,9 @@ nile show
 nile speed
 nile split
 nile still
+nile text
+nile text add
+nile text set
 nile track
 nile track add
 nile track ls

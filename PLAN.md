@@ -3,9 +3,9 @@
 Project and command: **nile**. Status: **M6 shipped; the expert foundation,
 the clipgen port and the keyed-crop renderer are merged.** The landed
 milestone history is in `docs/history.md`; this file is the forward roadmap.
-**Model versions:** Project v27/history v30. Project files are v27 (v27, or
-the build refuses); sidecar v30 (history v30). The schema pair
-(project v27 / history v30) is recorded in `docs/history.md`.
+**Model versions:** Project v28/history v31. Project files are v28 (v28, or
+the build refuses); sidecar v31 (history v31). The schema pair
+(project v28 / history v31) is recorded in `docs/history.md`.
 
 **Next up:** the settled text tool (`T-20261210-text-tool`): `Segment::Text`,
 typed style, `drawtext` export/preview and `nile text`/`:text`. Batch
@@ -95,12 +95,12 @@ nile (process)                       mpv window (child) or Rex pane (kitty VO)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nle-expert-kit` (expert manifest/capability check, intent drafts, stores) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v27, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v28, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
 | Time | `Rational64` everywhere; floats only at ffmpeg/IPC boundaries |
-| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v30 (grouped batches, media groups, annotations, timeline anchors, crop windows, crop keyframes, sequence audio post, subject checks) |
+| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v31 (grouped batches, media groups, annotations, timeline anchors, crop windows, crop keyframes, sequence audio post, subject checks) |
 
 **Lessons banked in comments:** `-filter_complex_script` removed in ffmpeg
 9 → `-/filter_complex`; filter options use `:` not `,`;

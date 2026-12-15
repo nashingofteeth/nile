@@ -43,7 +43,9 @@ pub(super) fn shrink_gap_region(
         for seg in &segs[first..=last] {
             let g_dur = match seg {
                 Segment::Gap(g) => g.duration,
-                Segment::Clip(_) | Segment::Transition(_) => unreachable!("region is gaps"),
+                Segment::Clip(_) | Segment::Transition(_) | Segment::Text(_) => {
+                    unreachable!("region is gaps")
+                }
             };
             if g_dur > remaining {
                 ops.push(EditOp::Replace {
@@ -68,7 +70,9 @@ pub(super) fn shrink_gap_region(
         for k in (first..=last).rev() {
             let g = match &segs[k] {
                 Segment::Gap(g) => g.clone(),
-                Segment::Clip(_) | Segment::Transition(_) => unreachable!("region is gaps"),
+                Segment::Clip(_) | Segment::Transition(_) | Segment::Text(_) => {
+                    unreachable!("region is gaps")
+                }
             };
             let dur = g.duration;
             if dur > remaining {

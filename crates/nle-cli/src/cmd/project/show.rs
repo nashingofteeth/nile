@@ -187,6 +187,18 @@ pub(crate) fn show_report(project: &Project) -> String {
                     );
                     cursor = end;
                 }
+                Segment::Text(t) => {
+                    let end = cursor + t.duration;
+                    out += &format!(
+                        "      [{si}] text #{} \"{}\" {}–{} ({} bytes)\n",
+                        t.id,
+                        t.text.lines().next().unwrap_or(""),
+                        format_seconds(&cursor),
+                        format_seconds(&end),
+                        t.text.len()
+                    );
+                    cursor = end;
+                }
                 Segment::Gap(g) => {
                     let end = cursor + g.duration;
                     out += &format!(

@@ -35,6 +35,7 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         "media",
         "track",
         "annotation",
+        "text",
     ];
 
     // Everything else: no catalog Action, so there is no `:cmd` spelling for

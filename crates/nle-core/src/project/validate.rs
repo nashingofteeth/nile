@@ -12,7 +12,7 @@ use super::{Asset, Project, ProjectError, SequenceOrigin, check_sequence_fps};
 use crate::annotation::{Anchor, Annotation, AnnotationKind, SourceRef};
 use crate::expect::Expectation;
 use crate::time::{Seconds, format_seconds};
-use crate::timeline::{Segment, TrackKind, TransitionSource};
+use crate::timeline::{Segment, TimelineError, TrackKind, TransitionSource};
 
 impl Project {
     /// Structural sanity of the whole project.
@@ -102,6 +102,22 @@ impl Project {
                                 return Err(ProjectError::Asset(clip.asset, reason));
                             }
                         }
+                        Segment::Text(text) => {
+                            // Clips, transitions and texts share one segment id
+                            // space (`next_clip_id`).
+                            id_has_room("clip", text.id)?;
+                            if !segment_ids.insert(text.id) {
+                                return Err(ProjectError::SegmentDuplicate(sequence.id, text.id));
+                            }
+                            if let Some(fps) = sequence.fps {
+                                let frame = Seconds::from_integer(1) / fps;
+                                if text.duration < frame {
+                                    return Err(ProjectError::Timeline(TimelineError::Corrupt(
+                                        format!("text #{}: shorter than one frame", text.id),
+                                    )));
+                                }
+                            }
+                        }
                         // A transition owns its source spans too, so its assets
                         // must be pooled exactly like a clip's (`remove_asset`
                         // already refuses to strand one) — and carry picture: the
@@ -188,7 +204,7 @@ impl Project {
                                 }
                             }
                         }
-                        Segment::Gap(_) => {}
+                        Segment::Gap(_) | Segment::Text(_) => {}
                     }
                 }
             }

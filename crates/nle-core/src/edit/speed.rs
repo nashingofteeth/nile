@@ -238,10 +238,11 @@ pub fn set_speed_on(
     let ti = track;
     let tr = track_at(project, ti)?;
     let si = tr
-        .clip_index(clip_id)
+        .clip_or_text_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let c = match &tr.segments[si] {
         Segment::Clip(c) => c.clone(),
+        Segment::Text(_) => return Err(EditError::TextSpeed),
         Segment::Gap(_) | Segment::Transition(_) => return Err(EditError::ClipNotFound(clip_id)),
     };
 

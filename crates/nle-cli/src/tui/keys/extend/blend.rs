@@ -79,7 +79,7 @@ pub(crate) fn armed_on_side(
             },
             // A gap presents the edge at the cut: its tail where it ends
             // (left side) or its head where it starts (right side).
-            TimelineSegment::Gap(_) => match side {
+            TimelineSegment::Gap(_) | TimelineSegment::Text(_) => match side {
                 Side::Left if (end - t).abs() < eps => {
                     return Some((Armed::GapTail { index: i }, end));
                 }

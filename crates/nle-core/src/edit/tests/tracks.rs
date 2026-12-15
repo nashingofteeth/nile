@@ -23,7 +23,9 @@ fn track_ops_target_the_chosen_track_only() {
     );
     let c = match &audio[1] {
         Segment::Clip(c) => c.clone(),
-        Segment::Gap(_) | Segment::Transition(_) => panic!("expected the trimmed clip"),
+        Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => {
+            panic!("expected the trimmed clip")
+        }
     };
     assert_eq!((c.id, c.asset_in, c.asset_out), (10, 1.into(), 4.into()));
 

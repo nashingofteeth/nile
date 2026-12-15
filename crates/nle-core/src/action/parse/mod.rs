@@ -14,6 +14,7 @@ mod effect;
 mod gap;
 mod media;
 mod sequence;
+mod text;
 mod transition;
 mod trim;
 mod values;
@@ -375,6 +376,7 @@ fn parse_verb(verb: &str, f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
         "transition" => transition::parse(f, d),
         "effect" => effect::parse(f, d),
         "annotation" => annotation::parse(f, d),
+        "text" => text::parse(f, d),
         "delete" | "del" => sequence::delete(f, d),
         "yank" => sequence::yank(f, d),
         "paste" => sequence::paste(f, d),

@@ -163,7 +163,7 @@ fn an_old_stem_history_is_refused_then_migrated() {
     );
 
     let out = s.ok(&["project", "migrate"]);
-    assert!(out.contains("already v27"), "{out}");
+    assert!(out.contains("already v28"), "{out}");
     assert!(!old.exists(), "migrate removed the old-layout sidecar");
     assert!(
         Path::new(&format!("{}.v28.bak", old.display())).exists(),
@@ -251,7 +251,7 @@ fn an_adjacent_old_history_is_reset_by_migrate() {
     let adjacent = s.file("p.history.json");
     std::fs::write(&adjacent, r#"{"version":28,"stacks":{}}"#).expect("old adjacent");
     let out = s.ok(&["project", "migrate"]);
-    assert!(out.contains("already v27"), "{out}");
+    assert!(out.contains("already v28"), "{out}");
     assert!(!adjacent.exists(), "migrate removed the adjacent sidecar");
     assert!(
         Path::new(&format!("{}.v28.bak", adjacent.display())).exists(),

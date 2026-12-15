@@ -117,6 +117,9 @@ pub(crate) fn timeline_stamp(project: &Project) -> TimelineStamp {
                 TimelineSegment::Transition(t) => {
                     stamp.ids.insert(t.id);
                 }
+                TimelineSegment::Text(t) => {
+                    stamp.ids.insert(t.id);
+                }
                 TimelineSegment::Gap(_) => {}
             }
         }
@@ -154,6 +157,7 @@ pub(crate) fn reaction_for(
         Action::TrimIn { .. } | Action::TrimOut { .. } => Some(CrocAct::Nibble),
         Action::Split { .. } => Some(CrocAct::Snap),
         Action::InsertGap { .. }
+        | Action::AddText { .. }
         | Action::Paste { .. }
         | Action::PasteRange { .. }
         | Action::Extend { .. }
@@ -172,6 +176,7 @@ pub(crate) fn reaction_for(
         Action::Transition { .. } => Some(CrocAct::Slither),
         Action::AddEffect { .. }
         | Action::CropKey { .. }
+        | Action::SetText { .. }
         | Action::RemoveEffect { .. }
         | Action::ClearEffects { .. } => Some(CrocAct::Wink),
         Action::TrackMute { .. } => Some(CrocAct::Sleep),

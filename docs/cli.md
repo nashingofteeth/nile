@@ -150,6 +150,9 @@ nile transition --at 3 --frames 20
 nile undo / nile redo
 nile history [--sequence N] [--limit N]   # read-only undo/redo log
 nile purge-stumps
+nile text add "Opening title" --at 1 --dur 2 --color #ffffff --size-pct 10
+nile text add "Card" --at 4 --frames 45 --background #000000 --align center
+nile text set "New title" --clip 4 --position bottom --font /path/to/font.ttf
 ```
 
 `--at` is the playhead in the TUI; `--to` may be negative (a gap head reaching

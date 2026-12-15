@@ -57,6 +57,12 @@ pub(super) fn draw_waveform_row(
                     *cell = ('~', trans_style);
                 }
             }
+            TimelineSegment::Text(_) => {
+                // Text is silent: its span is quiet band, not peaks.
+                for cell in cells.iter_mut().take(x1 as usize).skip(x0 as usize) {
+                    *cell = (' ', gap_style);
+                }
+            }
             TimelineSegment::Clip(c) => {
                 let wave = app.waveforms.get(&c.asset);
                 for x in x0..x1 {
@@ -106,7 +112,7 @@ pub(super) fn draw_waveform_row(
                 let style = match seg {
                     TimelineSegment::Gap(_) => gap_style,
                     TimelineSegment::Transition(_) => trans_style,
-                    TimelineSegment::Clip(_) => divider_style,
+                    TimelineSegment::Clip(_) | TimelineSegment::Text(_) => divider_style,
                 };
                 cells[x as usize] = ('▏', style);
             }

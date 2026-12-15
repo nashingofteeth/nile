@@ -199,8 +199,9 @@ pub fn segments(
                 });
             }
             TimelineSegment::Gap(g) => segs.push(Segment::Gap { length: g.duration }),
-            // `needs_proxy` covers transitions; keep a safe fallback.
+            // `needs_proxy` covers transitions and text; keep a safe fallback.
             TimelineSegment::Transition(tr) => segs.push(Segment::Gap { length: tr.dur }),
+            TimelineSegment::Text(t) => segs.push(Segment::Gap { length: t.duration }),
         }
     }
     let tail = total - track.end();

@@ -66,6 +66,8 @@ fn every_action_is_reachable_from_the_cli() {
         &["annotation", "retitle", "1", "Intro"],
         &["annotation", "rm", "1"],
         &["annotation", "resolve", "1"],
+        &["text", "add", "Hello", "--at", "1", "--dur", "2"],
+        &["text", "set", "New", "--clip", "1"],
     ];
     let mut seen = vec![false; nle_core::action::SLOTS];
     for args in argvs {

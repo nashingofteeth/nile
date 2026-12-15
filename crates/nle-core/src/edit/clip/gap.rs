@@ -196,6 +196,8 @@ pub fn insert_gap_on(
     match &seg {
         // `_` on a transition would split it; refuse (phase 1).
         Segment::Transition(_) => Err(EditError::Transition),
+        // A gap inside a text would need to split the text (v1 refuses).
+        Segment::Text(_) => Err(EditError::TextSplit),
         // Over a gap: add to it.
         Segment::Gap(g) => {
             let grown = checked_add(&g.duration, &gap.duration())

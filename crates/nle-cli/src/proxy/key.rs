@@ -45,7 +45,7 @@ pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u6
                 assets.push(b);
             }
         }
-        Segment::Gap(_) => {}
+        Segment::Gap(_) | Segment::Text(_) => {}
     }
     for id in assets {
         id.hash(&mut hasher);
@@ -81,7 +81,7 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
                 }
             }
         }
-        Segment::Gap(_) => return,
+        Segment::Gap(_) | Segment::Text(_) => return,
     }
     for e in effects {
         if let Effect::Lut { path } = e {
@@ -125,7 +125,7 @@ pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> 
                     assets.extend(t.a.asset());
                     assets.extend(t.b.asset());
                 }
-                Segment::Gap(_) => {}
+                Segment::Gap(_) | Segment::Text(_) => {}
             }
             for id in assets {
                 id.hash(&mut hasher);

@@ -55,12 +55,19 @@ pub fn delete_under_on(project: &Project, track: usize, playhead: f64) -> Result
         // Removing a transition gives its trimmed spans back to the
         // neighbours (see `delete_transition_on`).
         Segment::Transition(_) => delete_segment_ripple(project, ti, si),
-        Segment::Clip(c) => delete_clip_leaving_gap(
+        Segment::Clip(c) => delete_segment_leaving_gap(
             project,
             ti,
             si,
-            c,
+            Segment::Clip(c),
             "delete clip (gap left behind)".to_string(),
+        ),
+        Segment::Text(t) => delete_segment_leaving_gap(
+            project,
+            ti,
+            si,
+            Segment::Text(t),
+            "delete text (gap left behind)".to_string(),
         ),
         Segment::Gap(_) if near_transition(project, ti, si)? => {
             // A gap beside a blend is one of its sides: ripple it away and
@@ -101,11 +108,11 @@ pub fn delete_under_on(project: &Project, track: usize, playhead: f64) -> Result
 /// Delete a clip with `dd` semantics: replace it with a gap, remove any
 /// adjacent transition, and restore the other side's borrowed length. With
 /// no adjacent transition this is the old gap-with-fusing path.
-fn delete_clip_leaving_gap(
+fn delete_segment_leaving_gap(
     project: &Project,
     ti: usize,
     si: usize,
-    clip: Clip,
+    segment: Segment,
     mut desc: String,
 ) -> Result<Batch, EditError> {
     let segs = &track_at(project, ti)?.segments;
@@ -118,7 +125,7 @@ fn delete_clip_leaving_gap(
         end += 1;
     }
     if start == si && end == si {
-        return Ok(delete_clip_plain(ti, si, segs, clip, desc));
+        return Ok(delete_plain_leaving_gap(ti, si, segs, segment, desc));
     }
 
     let before = segs.clone();
@@ -160,7 +167,7 @@ fn delete_clip_leaving_gap(
 
     // The target's visible span becomes a gap. Fold it into neighbouring
     // gaps, including any transition span that had no clip handle.
-    let dur = clip.duration() + edge_span;
+    let dur = segment.duration() + edge_span;
     if let Some(Segment::Gap(gap)) = after.last_mut() {
         gap.duration += dur;
     } else {
@@ -185,20 +192,15 @@ fn delete_clip_leaving_gap(
 /// own duration as a gap, folding it into a gap on either side. Kept out of
 /// [`delete_clip_leaving_gap`] so the transition-restoring path stays the
 /// readable spine.
-fn delete_clip_plain(
+fn delete_plain_leaving_gap(
     ti: usize,
     si: usize,
     segs: &[Segment],
-    clip: Clip,
+    segment: Segment,
     mut desc: String,
 ) -> Batch {
-    let dur = clip.duration();
-    let mut ops = replace_with_many(
-        ti,
-        si,
-        &Segment::Clip(clip),
-        vec![Segment::Gap(Gap { duration: dur })],
-    );
+    let dur = segment.duration();
+    let mut ops = replace_with_many(ti, si, &segment, vec![Segment::Gap(Gap { duration: dur })]);
     let left_gap = si > 0 && matches!(segs[si - 1], Segment::Gap(_));
     let right_gap = si + 1 < segs.len() && matches!(segs[si + 1], Segment::Gap(_));
     let new_gap = Segment::Gap(Gap { duration: dur });
@@ -287,7 +289,7 @@ pub fn delete_clip_ripple_by_id_on(
 ) -> Result<Batch, EditError> {
     let ti = track;
     let si = track_at(project, ti)?
-        .clip_index(clip_id)
+        .clip_or_text_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     delete_segment_ripple(project, ti, si)
 }
@@ -539,6 +541,7 @@ pub(super) fn delete_segment_ripple(
     }];
     let mut desc = match seg {
         Segment::Clip(_) => "ripple delete".to_string(),
+        Segment::Text(_) => "delete text (ripple)".to_string(),
         Segment::Gap(_) => "delete gap (ripple)".to_string(),
         Segment::Transition(_) => unreachable!("handled above"),
     };
@@ -576,10 +579,20 @@ pub fn delete_segment_on(
 ) -> Result<Batch, EditError> {
     let ti = track;
     match track_at(project, ti)?.segments.get(index) {
-        Some(Segment::Gap(_)) | Some(Segment::Clip(_)) if ripple => {
+        Some(Segment::Gap(_)) | Some(Segment::Clip(_)) | Some(Segment::Text(_)) if ripple => {
             delete_segment_ripple(project, ti, index)
         }
         Some(Segment::Clip(c)) => delete_clip_by_id_on(project, ti, c.id),
+        Some(Segment::Text(t)) => {
+            let t = t.clone();
+            delete_segment_leaving_gap(
+                project,
+                ti,
+                index,
+                Segment::Text(t.clone()),
+                format!("delete text #{} (gap left behind)", t.id),
+            )
+        }
         Some(Segment::Gap(_)) => delete_segment_ripple(project, ti, index),
         // Removing a transition gives its trimmed spans back to the
         // neighbours (see `delete_transition_on`).
@@ -597,20 +610,26 @@ pub fn delete_clip_by_id_on(
     let ti = track;
     let track = track_at(project, ti)?;
     let si = track
-        .clip_index(clip_id)
+        .clip_or_text_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let seg = track.segments[si].clone();
     match seg {
-        // Found by clip id, so a transition here is impossible.
-        Segment::Transition(_) => Err(EditError::ClipNotFound(clip_id)),
-        Segment::Clip(c) => delete_clip_leaving_gap(
+        // Found by clip/text id, so a transition here is impossible.
+        Segment::Transition(_) | Segment::Gap(_) => Err(EditError::ClipNotFound(clip_id)),
+        Segment::Clip(c) => delete_segment_leaving_gap(
             project,
             ti,
             si,
-            c,
+            Segment::Clip(c),
             format!("delete clip #{clip_id} (gap left behind)"),
         ),
-        Segment::Gap(_) => Err(EditError::ClipNotFound(clip_id)),
+        Segment::Text(t) => delete_segment_leaving_gap(
+            project,
+            ti,
+            si,
+            Segment::Text(t),
+            format!("delete text #{clip_id} (gap left behind)"),
+        ),
     }
 }
 

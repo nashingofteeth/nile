@@ -114,8 +114,8 @@ checked-in QA fixtures record `clipgen@212d1c6`. Check
 
 | Contract | Version |
 |---|---|
-| `nile.json` / project | **27** |
-| Undo sidecar | **30** |
+| `nile.json` / project | **28** |
+| Undo sidecar | **31** |
 | JSON-RPC protocol (`nle-protocol`) | **6** |
 | Analysis sidecar (NDJSON, host↔analyzer) | **4** |
 | Packed sample format | **2** |

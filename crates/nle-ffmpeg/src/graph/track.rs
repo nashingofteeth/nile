@@ -147,6 +147,7 @@ pub(super) fn compile_single_video(
             Segment::Gap(g) => pieces.push(Piece::Gap {
                 dur: format_seconds(&g.duration),
             }),
+            Segment::Text(_) => return Err(CompileError::TextUnsupported),
         }
     }
 
@@ -563,6 +564,7 @@ pub(super) fn compile_multi_track(
                     }
                     push_audio_silence(&mut graph, &mut a_labels, &dur, ti, idx);
                 }
+                Segment::Text(_) => return Err(CompileError::TextUnsupported),
             }
             idx += 1;
         }

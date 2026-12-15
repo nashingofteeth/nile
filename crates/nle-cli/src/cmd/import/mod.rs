@@ -346,6 +346,7 @@ pub(super) fn append_timeline(
             match segment {
                 Segment::Clip(clip) => clip.id = Project::take_clip_id(&mut next_id)?,
                 Segment::Transition(tr) => tr.id = Project::take_clip_id(&mut next_id)?,
+                Segment::Text(text) => text.id = Project::take_clip_id(&mut next_id)?,
                 Segment::Gap(_) => {}
             }
         }

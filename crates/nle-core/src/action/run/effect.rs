@@ -55,9 +55,14 @@ pub(super) fn crop_key(
         .timeline
         .track(ti)
         .ok_or(EditError::TrackNotFound(ti))?;
-    let si = tr.clip_index(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let si = tr
+        .clip_or_text_index(clip)
+        .ok_or(EditError::ClipNotFound(clip))?;
     let Segment::Clip(c) = &tr.segments[si] else {
-        return Err(EditError::ClipNotFound(clip));
+        return match &tr.segments[si] {
+            Segment::Text(_) => Err(EditError::TextEffects),
+            _ => Err(EditError::ClipNotFound(clip)),
+        };
     };
     let start = tr.start_of(si);
     let at = grid_time(project.fps.as_ref(), at);

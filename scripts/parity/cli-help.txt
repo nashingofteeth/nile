@@ -30,6 +30,7 @@ Commands:
   media         Media pool: list assets and their usage
   group         Logical media groups: list, remove
   annotation    Notes, markers and render expectations
+  text          Rendered text titles: add or edit a text segment on a video track
   analysis      Analysis products stored beside the project: transcripts
   intent        Expert proposals: list, show, approve, skip, reject, apply
   transcribe    Transcribe audio through the Python ML sidecars (ASR + diarization)
@@ -969,14 +970,14 @@ Project-file maintenance (migrate old anchors/history)
 Usage: nile project [OPTIONS] <COMMAND>
 
 Commands:
-  migrate  Convert a v25/v26 project to v27 (anchors and the sync default)
+  migrate  Convert a v25/v26 project to v28 (anchors and the sync default)
   help     Print this message or the help of the given subcommand(s)
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile project migrate ##########
-Convert a v25/v26 project to v27 (anchors and the sync default)
+Convert a v25/v26 project to v28 (anchors and the sync default)
 
 Usage: nile project migrate [OPTIONS]
 
@@ -1337,6 +1338,63 @@ Options:
       --sequence <N>    Export this sequence instead of the active one
       --json            Print a JSON object with frame, time, sequence, output and size
   -h, --help            Print help
+########## nile text ##########
+Rendered text titles: add or edit a text segment on a video track
+
+Usage: nile text [OPTIONS] <COMMAND>
+
+Commands:
+  add   Add a rendered text title on a video track (ripples the track)
+  set   Edit a text segment's content and style (replaces the style wholesale)
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile text add ##########
+Add a rendered text title on a video track (ripples the track)
+
+Usage: nile text add [OPTIONS] --at <TIME> <TEXT>
+
+Arguments:
+  <TEXT>  The text to render (newlines are line breaks)
+
+Options:
+      --at <TIME>                Timeline position (seconds or timecode)
+  -p, --project <FILE>           Project file (default: .nile/config.json, else nile.json)
+      --frames <FRAMES>          Length in frames
+      --dur <TIME>               Length as a time (alternative to --frames)
+      --track <TRACK>            Track number (1-based; default 1) [default: 1]
+      --size-pct <SIZE_PCT>      Font size as a percentage of the frame height (1..=100)
+      --color <COLOR>            Glyph colour, #rrggbb
+      --background <BACKGROUND>  Opaque full-frame background colour, #rrggbb (default: transparent)
+      --box-color <BOX_COLOR>    Filled box colour behind the glyphs, #rrggbb (default: none)
+      --align <ALIGN>            Horizontal alignment: left|center|right
+      --position <POSITION>      Vertical position: top|center|bottom
+      --font <FONT>              Explicit font file path
+  -h, --help                     Print help
+########## nile text set ##########
+Edit a text segment's content and style (replaces the style wholesale)
+
+Usage: nile text set [OPTIONS] <TEXT>
+
+Arguments:
+  <TEXT>  The new text
+
+Options:
+      --clip <CLIP>              Edit the text with this id
+  -p, --project <FILE>           Project file (default: .nile/config.json, else nile.json)
+      --at <TIME>                Edit the text under this timeline position
+      --seg <SEG>                Edit the text at this 0-based segment index
+      --track <TRACK>            Track number (1-based; default 1) [default: 1]
+      --size-pct <SIZE_PCT>      Font size as a percentage of the frame height (1..=100)
+      --color <COLOR>            Glyph colour, #rrggbb
+      --background <BACKGROUND>  Opaque full-frame background colour, #rrggbb (default: transparent)
+      --box-color <BOX_COLOR>    Filled box colour behind the glyphs, #rrggbb (default: none)
+      --align <ALIGN>            Horizontal alignment: left|center|right
+      --position <POSITION>      Vertical position: top|center|bottom
+      --font <FONT>              Explicit font file path
+  -h, --help                     Print help
 ########## nile track ##########
 Timeline tracks: list, add, mute, sync, remove
 
