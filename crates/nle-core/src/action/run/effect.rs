@@ -85,17 +85,24 @@ pub(super) fn crop_key(
         return Err(EditError::NoCropEffect);
     };
     let mut effect = c.effects[pos].clone();
-    let Effect::Crop { keys, origin, .. } = &mut effect else {
-        unreachable!("position found a crop");
+    let origin = match &effect {
+        Effect::Crop { origin, .. } => *origin,
+        _ => unreachable!("position found a crop"),
     };
     // The playhead is local to the visible clip; keys live on the authored
-    // line, which a split/trim-in shifts by `origin`. A head extension has
-    // no authored line before 0 (the base holds there), so a key there has no
-    // representable offset: refuse it instead of letting `InvalidEffect` fire.
-    let authored = at - start + *origin;
+    // line, which a split/trim-in shifts by `origin`. A head extension holds
+    // the base before authored 0; authoring a key there anchors the line at
+    // the visible head first so the whole visible clip stays authorable.
+    let mut authored = at - start + origin;
     if authored < Seconds::from_integer(0) {
-        return Err(EditError::CropKeyOutside);
+        if !effect.rebase_crop_to_head() {
+            return Err(EditError::InvalidEffect("crop key time is out of range"));
+        }
+        authored = at - start;
     }
+    let Effect::Crop { keys, .. } = &mut effect else {
+        unreachable!("position found a crop");
+    };
     let key = CropKey {
         at: authored,
         x,

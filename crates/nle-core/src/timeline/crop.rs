@@ -72,6 +72,39 @@ impl Effect {
             .find(|pass| pass.render_start <= at)
             .map(|pass| pass.window_at(at))
     }
+
+    /// Move a head-extended crop line onto the visible clip head.
+    ///
+    /// A head extension moves `origin` negative: the authored line starts
+    /// `-origin` after the visible head and the static base holds before it.
+    /// Keys cannot be stored at negative offsets, so authoring a key in that
+    /// hold anchors the line at the visible head instead: every key shifts by
+    /// `-origin` and `origin` becomes zero. Visible key times (`at - origin`)
+    /// do not change. Returns false when the line already starts at or after
+    /// the head, or when any shift would overflow the rational time bound
+    /// (the effect is left untouched).
+    pub fn rebase_crop_to_head(&mut self) -> bool {
+        let Effect::Crop { keys, origin, .. } = self else {
+            return false;
+        };
+        let zero = Seconds::from_integer(0);
+        if *origin >= zero {
+            return false;
+        }
+        let shift = -*origin;
+        let Some(shifted): Option<Vec<Seconds>> = keys
+            .iter()
+            .map(|key| checked_add(&key.at, &shift))
+            .collect()
+        else {
+            return false;
+        };
+        for (key, at) in keys.iter_mut().zip(shifted) {
+            key.at = at;
+        }
+        *origin = zero;
+        true
+    }
 }
 
 /// One planned keyed-crop pass. `x`/`y` interpolate from `(x0, y0)` to

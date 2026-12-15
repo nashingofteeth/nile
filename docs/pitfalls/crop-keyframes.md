@@ -13,8 +13,15 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   time at the clip's visible head. A whole clip has `origin = 0`; a split or
   trim-in advances it instead of rewriting keys. The action takes `--at` in
   sequence time, checks it is inside the visible clip, and stores
-  `local + origin`; a key outside the clip — or in a head extension's
-  pre-authored hold — returns `CropKeyOutside`.
+  `local + origin`; a key outside the clip returns `CropKeyOutside`. A key in
+  a head extension's pre-authored hold is authorable: the action and the TUI
+  editor (add, move-to-playhead, key form) rebase the line to the visible head
+  first (`rebase_crop_to_head`: every key shifts by `-origin`, `origin` becomes
+  zero), so the whole visible clip stays keyable and existing keyed frames
+  keep their local times. The former static hold becomes a normal head ramp
+  from the base window to the first key. The shift is atomic and refused
+  (`InvalidEffect` in the action, a notice in the TUI) if any key would
+  overflow the rational time bound.
 - **Keys are sorted and unique per frame.** Adding at an existing authored
   offset replaces that key. Height snaps to the current rung list at authoring
   only; the model accepts any valid height, so loosening later needs no schema
@@ -75,7 +82,8 @@ Read before touching `CropKey`, the keyframe action, or the keyed-crop graph.
   visible window.
 - **The head is the origin.** Split/trim-in/head-extend/paste-head move
   `origin` (negative when material is revealed before the authored head,
-  where the static base holds); retime scales key offsets **and** origin so
+  where the static base holds until a key is authored there; that authoring
+  rebases the line to the visible head as above); retime scales key offsets **and** origin so
   the same source frame keeps its key. No cut samples a window into a new key:
   both halves keep the authored key list and the renderer replays the same
   authored expression with a frame offset. That makes a second/arbitrary cut

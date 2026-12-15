@@ -142,6 +142,120 @@ fn a_crop_key_lands_on_the_authored_line_after_a_cut() {
 }
 
 #[test]
+fn a_crop_key_in_a_head_extension_rebases_the_authored_line() {
+    // Clip #1 sits at timeline 1..4. Its crop has a 0.5 s head extension
+    // (origin -0.5) and one key at authored 0 (local 0.5). Authoring at the
+    // visible head would be a negative authored offset; the line rebases to
+    // the visible head instead, keeping the old key at the same local time.
+    let mut p = fixture();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[1] {
+        c.effects = vec![Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            keys: vec![crate::timeline::CropKey {
+                at: Seconds::from_integer(0),
+                x: 30.0,
+                y: 0.0,
+                w: 50.0,
+                h: 100.0,
+                ease: crate::timeline::Ease::Linear,
+            }],
+            origin: Seconds::new(-1, 2),
+        }];
+    }
+    let mut reg = None;
+    let out = run(
+        &mut p,
+        &mut reg,
+        &Action::CropKey {
+            track: 0,
+            clip: 1,
+            at: 1.0,
+            x: 10.0,
+            y: 0.0,
+            w: 50.0,
+            h: 100.0,
+            ease: crate::timeline::Ease::Linear,
+        },
+    )
+    .unwrap();
+    assert!(out.changed, "{}", out.desc);
+    let Segment::Clip(c) = &p.timeline.video_track().unwrap().segments[1] else {
+        panic!("expected clip #1");
+    };
+    let Effect::Crop { keys, origin, .. } = &c.effects[0] else {
+        panic!("crop");
+    };
+    assert_eq!(
+        *origin,
+        Seconds::from_integer(0),
+        "the line moved to the head"
+    );
+    assert!(
+        keys.iter()
+            .any(|key| key.at == Seconds::from_integer(0) && key.x == 10.0),
+        "the new key lands at local 0: {keys:?}"
+    );
+    assert!(
+        keys.iter()
+            .any(|key| key.at == Seconds::new(1, 2) && key.x == 30.0),
+        "the old key shifts with the line: {keys:?}"
+    );
+    let duration = c.duration();
+    assert_eq!(
+        c.effects[0]
+            .crop_window_at(Seconds::new(1, 2), duration)
+            .map(|w| w.x),
+        Some(30.0),
+        "the old key keeps its local time"
+    );
+}
+
+#[test]
+fn a_head_extension_rebase_refuses_an_overflowing_key() {
+    let mut p = fixture();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[1] {
+        c.effects = vec![Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            keys: vec![crate::timeline::CropKey {
+                at: Seconds::from_integer(i64::MAX),
+                x: 30.0,
+                y: 0.0,
+                w: 50.0,
+                h: 100.0,
+                ease: crate::timeline::Ease::Linear,
+            }],
+            origin: Seconds::new(-1, 2),
+        }];
+    }
+    let mut reg = None;
+    let error = run(
+        &mut p,
+        &mut reg,
+        &Action::CropKey {
+            track: 0,
+            clip: 1,
+            at: 1.0,
+            x: 10.0,
+            y: 0.0,
+            w: 50.0,
+            h: 100.0,
+            ease: crate::timeline::Ease::Linear,
+        },
+    )
+    .expect_err("the overflow must refuse, not panic");
+    assert!(
+        error.to_string().contains("out of range"),
+        "typed refusal: {error}"
+    );
+}
+
+#[test]
 fn a_crop_key_beside_a_blend_names_the_blend_before_asking_for_a_crop() {
     // C1 [0,2) · T [2,3) · C2 [3,5): keying C1 can never succeed, so the
     // message must not send the user to "add a crop first".
