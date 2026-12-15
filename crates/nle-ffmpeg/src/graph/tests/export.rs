@@ -1,6 +1,7 @@
 //! Export plumbing: encoder tails and the ffmpeg-version error.
 
 use super::*;
+use std::path::Path;
 
 #[test]
 fn an_old_ffmpeg_failure_names_the_requirement() {
@@ -76,6 +77,62 @@ fn a_still_renders_one_frame_to_png() {
     still_quiet(&p, Seconds::from_integer(0), &out).unwrap();
     let bytes = std::fs::read(&out).unwrap();
     assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "a PNG frame");
+}
+
+/// The still decide/apply split names one frame and seeks each input to its
+/// in-point; no ffmpeg process is needed to inspect the graph and argv.
+#[test]
+fn a_still_plan_trims_one_frame_at_the_requested_position() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let (asset, _) = p
+        .add_asset(
+            "/media/red.mp4".into(),
+            probe_report("5", 320, 240, "30/1", false),
+        )
+        .unwrap();
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(1),
+        Seconds::from_integer(3),
+    ))];
+
+    let at = Seconds::new(5, 2);
+    let command = still_command(&p, at, false).expect("still graph");
+    let start = nle_core::secs_f64(&at);
+    let frame = nle_core::secs_f64(&Seconds::new(1, 30));
+    let trim = format!("[vout]trim=start={start}:duration={frame}");
+    assert!(
+        command.graph.contains(&trim),
+        "one-frame trim:\n{}",
+        command.graph
+    );
+
+    let script = Path::new("/tmp/still-graph.txt");
+    let output = Path::new("frame.png");
+    let args = still_args(&command, script, output);
+    assert!(
+        args.windows(2).any(|w| w == ["-ss", "1"]),
+        "input seek: {args:?}"
+    );
+    assert!(
+        args.windows(2).any(|w| w == ["-map", "[vout_range]"]),
+        "map the ranged video: {args:?}"
+    );
+    assert!(
+        args.windows(2).any(|w| w == ["-frames:v", "1"]),
+        "one output frame: {args:?}"
+    );
+    assert!(
+        args.windows(2).any(|w| w == ["-update", "1"]),
+        "overwrite image: {args:?}"
+    );
+    assert_eq!(args.last().map(String::as_str), Some("frame.png"));
 }
 
 /// A preview seeks each input to the clip's `asset_in`, not the timeline

@@ -17,7 +17,7 @@ pub use detect::{DetectOptions, detect};
 pub use graph::{
     AudioCodec, ExportError, ExportSpec, audio_post_filter_with_gain, compile_export, export,
     export_audio_quiet, export_quiet, export_quiet_progress, export_quiet_progress_cancel,
-    export_range_quiet, measure_normalize_gain, still_quiet,
+    export_range_quiet, measure_normalize_gain, still_export_quiet, still_quiet,
 };
 pub use paths::{local_path_arg, local_path_arg_os};
 // Media types live in core; re-exported here for callers that treat
