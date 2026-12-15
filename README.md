@@ -180,12 +180,13 @@ the gap), `yank --from-seg A --to-seg B`, and `paste --range`.
 clears. Add crop/scale/eq/offset with `c`/`s`/`e`/`o`; LUTs are
 `:effect lut --path FILE` only for now. A blank field keeps the applied value,
 one effect per kind (adding a kind again edits it). On a crop, `K` opens the
-**crop-key editor** (Enter on a keyed crop does too): `j`/`k` select a key,
-space jumps the playhead to it, `Enter` edits its time/x/y/w/h, `a` adds a
-linear key at the playhead, `e` toggles linear/smoothstep ease, `d` deletes
-(keeping at least one key) and Esc/q returns to the effects panel. Move a key
-in time with `h`/`l` (±1 frame), `H`/`L` (±1 second, digits count: `5L` = 5 s)
-or `m` to snap it to the playhead; collisions and leaving the clip refuse.
+**crop-key editor** (Enter on a keyed crop does too): all Normal motions keep
+working while it is open; `↑`/`↓` select a key (jumping the playhead to it),
+`←`/`→` move it ±1 frame (digits count: `3→` = 3 frames), Shift/Ctrl+`←`/`→`
+move ±1 s, `m` snaps it to the playhead, `Enter` edits time/x/y/w/h, `a` adds
+a linear key at the playhead, `e` toggles linear/smoothstep ease, `x` deletes
+(keeping at least one key) and Esc/q returns to the effects panel. Collisions
+and leaving the clip refuse.
 
 **Transition form.** Inside a blend, `x`/`X` opens the frames field and `r`
 the rate.

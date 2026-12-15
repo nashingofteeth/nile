@@ -73,6 +73,26 @@ fn esc() -> KeyEvent {
     KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)
 }
 
+fn left() -> KeyEvent {
+    KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)
+}
+
+fn right() -> KeyEvent {
+    KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)
+}
+
+fn right_with(modifiers: KeyModifiers) -> KeyEvent {
+    KeyEvent::new(KeyCode::Right, modifiers)
+}
+
+fn up() -> KeyEvent {
+    KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)
+}
+
+fn down() -> KeyEvent {
+    KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)
+}
+
 #[test]
 fn enter_on_a_keyed_crop_lists_its_keys() {
     let (mut app, fake) = keyed_app();
@@ -104,19 +124,23 @@ fn enter_on_a_keyed_crop_lists_its_keys() {
     let hints = hints_for(&app).join(" ");
     assert!(hints.contains("enter edit"), "{hints}");
     assert!(hints.contains("e ease"), "{hints}");
-    assert!(hints.contains("h/l ±1 frame"), "{hints}");
+    assert!(hints.contains("↑/↓ select"), "{hints}");
 }
 
 #[test]
-fn space_jumps_and_e_toggles_ease() {
+fn arrows_select_and_jump_while_normal_motions_still_work() {
     let (mut app, fake) = keyed_app();
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, enter());
-    handle_key(&mut app, &fake, key('j'));
-    handle_key(&mut app, &fake, key(' '));
+    handle_key(&mut app, &fake, down());
     assert!((app.playhead - 1.0).abs() < 1e-9, "{}", app.playhead);
+    // Normal `l` seeks without moving the key or leaving the panel.
+    handle_key(&mut app, &fake, key('l'));
+    assert!((app.playhead - 2.0).abs() < 1e-9, "{}", app.playhead);
+    assert_eq!(crop_keys(&app)[1].at, Seconds::from_integer(1));
+    assert!(matches!(app.mode, Mode::CropKeys(_)));
+    handle_key(&mut app, &fake, up());
 
-    handle_key(&mut app, &fake, key('k'));
     handle_key(&mut app, &fake, key('e'));
     assert_eq!(crop_keys(&app)[0].ease, Ease::Smoothstep);
     handle_key(&mut app, &fake, key('e'));
@@ -124,7 +148,7 @@ fn space_jumps_and_e_toggles_ease() {
 }
 
 #[test]
-fn a_adds_at_the_playhead_and_d_deletes_but_keeps_one() {
+fn a_adds_at_the_playhead_and_x_deletes_but_keeps_one() {
     let (mut app, fake) = keyed_app();
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, enter());
@@ -138,16 +162,16 @@ fn a_adds_at_the_playhead_and_d_deletes_but_keeps_one() {
         "{:?}",
         app.mode
     );
-    handle_key(&mut app, &fake, key('d'));
+    handle_key(&mut app, &fake, key('x'));
     assert_eq!(crop_keys(&app).len(), 2);
     assert_eq!(app.message, "crop key deleted");
-    handle_key(&mut app, &fake, key('d'));
+    handle_key(&mut app, &fake, key('x'));
     assert_eq!(
         crop_keys(&app).len(),
         1,
         "deleting the second key leaves one"
     );
-    handle_key(&mut app, &fake, key('d'));
+    handle_key(&mut app, &fake, key('x'));
     assert_eq!(crop_keys(&app).len(), 1, "the last key is kept");
     assert!(app.message.contains("at least one key"), "{}", app.message);
 }
@@ -181,7 +205,7 @@ fn enter_edits_geometry_and_time_and_esc_returns_to_the_list() {
     assert_eq!(crop_keys(&app)[0].x, 30.0);
 
     // Move key 1 to 0.5 s.
-    handle_key(&mut app, &fake, key('j'));
+    handle_key(&mut app, &fake, down());
     handle_key(&mut app, &fake, enter());
     handle_key(&mut app, &fake, key('0'));
     handle_key(&mut app, &fake, key('.'));
@@ -218,16 +242,16 @@ fn k_opens_the_list_on_a_static_crop_to_add_the_first_key() {
 }
 
 #[test]
-fn h_and_l_move_by_frame_and_honor_counts() {
+fn left_right_move_by_frame_and_honor_counts() {
     let (mut app, fake) = keyed_app();
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, enter());
-    handle_key(&mut app, &fake, key('l'));
+    handle_key(&mut app, &fake, right());
     assert_eq!(crop_keys(&app)[0].at, Seconds::new(1, 30));
     handle_key(&mut app, &fake, key('3'));
-    handle_key(&mut app, &fake, key('l'));
+    handle_key(&mut app, &fake, right());
     assert_eq!(crop_keys(&app)[0].at, Seconds::new(4, 30));
-    handle_key(&mut app, &fake, key('h'));
+    handle_key(&mut app, &fake, left());
     assert_eq!(crop_keys(&app)[0].at, Seconds::new(3, 30));
     assert!(app.message.contains("moved to"), "{}", app.message);
 }
@@ -237,16 +261,16 @@ fn moves_refuse_a_collision_or_leaving_the_clip() {
     let (mut app, fake) = keyed_app();
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, enter());
-    // Key 0 is at 0 s: H/L would cross 1 s where key 1 sits; h would leave.
-    handle_key(&mut app, &fake, key('h'));
+    // Key 0 is at 0 s: Left leaves; Shift+Right crosses 1 s where key 1 sits.
+    handle_key(&mut app, &fake, left());
     assert_eq!(crop_keys(&app)[0].at, Seconds::from_integer(0));
     assert!(app.message.contains("inside the clip"), "{}", app.message);
-    handle_key(&mut app, &fake, key('L'));
+    handle_key(&mut app, &fake, right_with(KeyModifiers::SHIFT));
     assert_eq!(crop_keys(&app)[0].at, Seconds::from_integer(0));
     assert!(app.message.contains("another crop key"), "{}", app.message);
     // Key 1 at 1 s can move later by a second.
-    handle_key(&mut app, &fake, key('j'));
-    handle_key(&mut app, &fake, key('L'));
+    handle_key(&mut app, &fake, down());
+    handle_key(&mut app, &fake, right_with(KeyModifiers::SHIFT));
     assert_eq!(crop_keys(&app)[1].at, Seconds::from_integer(2));
 }
 

@@ -1,7 +1,7 @@
 //! Crop keyframe list: see a keyed crop's keys, jump to one, add at the
 //! playhead, edit geometry/time in the crop-key form, toggle ease or delete.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use nle_core::time::{Seconds, format_seconds, grid_time, secs_f64};
 use nle_core::timeline::{CropKey, Ease, Effect};
@@ -13,6 +13,7 @@ use super::super::actions::run_action;
 use super::super::helpers::{clip_by_id, clip_location};
 use super::super::state::{CropKeysState, FieldKind, FxField, FxForm, FxState, KeyframeForm};
 use super::super::{App, Mode};
+use super::normal_key;
 
 /// Open the crop-key list for crop effect `effect` on `clip`.
 pub(crate) fn open_crop_keys(app: &mut App, clip: u32, effect: usize) {
@@ -26,12 +27,6 @@ pub(crate) fn open_crop_keys(app: &mut App, clip: u32, effect: usize) {
 }
 
 pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
-    if let KeyCode::Char(c @ '0'..='9') = key.code {
-        let d = c.to_digit(10).unwrap_or(0);
-        app.count = Some(app.count.unwrap_or(0).saturating_mul(10).saturating_add(d));
-        return;
-    }
-    let mult = app.count.take().unwrap_or(1).max(1);
     let Mode::CropKeys(state) = app.mode else {
         return;
     };
@@ -42,56 +37,110 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     let len = keys.len();
     let sel = state.sel.min(len.saturating_sub(1));
     match key.code {
-        KeyCode::Esc | KeyCode::Char('q') => back_to_fx(app, state),
-        KeyCode::Char('j') | KeyCode::Down => set_sel(app, (sel + 1).min(len.saturating_sub(1))),
-        KeyCode::Char('k') | KeyCode::Up => set_sel(app, sel.saturating_sub(1)),
-        KeyCode::Home | KeyCode::Char('g') => set_sel(app, 0),
-        KeyCode::End | KeyCode::Char('G') => set_sel(app, len.saturating_sub(1)),
-        // Space jumps the playhead to the key's sequence time so the monitor
-        // shows that frame.
-        KeyCode::Char(' ') => {
-            if let Some(k) = keys.get(sel) {
-                let seq = start + (k.at - origin);
-                app.seek_to(player, secs_f64(&seq));
+        KeyCode::Esc | KeyCode::Char('q') => {
+            app.count = None;
+            back_to_fx(app, state);
+        }
+        // List motion is Up/Down (and Home/End); j/k, h/l and every other
+        // Normal motion forward to normal_key so the timeline still navigates.
+        KeyCode::Up => {
+            app.count = None;
+            set_sel(app, sel.saturating_sub(1));
+            if let Some(k) = keys.get(sel.saturating_sub(1)) {
+                app.seek_to(player, secs_f64(&(start + (k.at - origin))));
+            }
+        }
+        KeyCode::Down => {
+            app.count = None;
+            let next = (sel + 1).min(len.saturating_sub(1));
+            set_sel(app, next);
+            if let Some(k) = keys.get(next) {
+                app.seek_to(player, secs_f64(&(start + (k.at - origin))));
+            }
+        }
+        KeyCode::Home => {
+            app.count = None;
+            set_sel(app, 0);
+            if let Some(k) = keys.first() {
+                app.seek_to(player, secs_f64(&(start + (k.at - origin))));
+            }
+        }
+        KeyCode::End => {
+            app.count = None;
+            set_sel(app, len.saturating_sub(1));
+            if let Some(k) = keys.last() {
+                app.seek_to(player, secs_f64(&(start + (k.at - origin))));
             }
         }
         KeyCode::Enter => {
+            app.count = None;
             if let Some(k) = keys.get(sel).cloned() {
                 open_key_form(app, state.clip, state.effect, Some(&k), sel);
             } else {
                 app.set_message("no key to edit — press a to add one");
             }
         }
-        KeyCode::Char('a') => add_key(app, player, state),
-        KeyCode::Char('e') => toggle_ease(app, player, state, sel),
-        KeyCode::Char('d') => delete_key(app, player, state, sel),
-        // Move the selected key in time: h/l one frame, H/L one second,
-        // counts multiply, m lands on the playhead. Every nudge snaps to the
-        // project frame grid and keeps the list selection on the moved key.
-        KeyCode::Char('h') | KeyCode::Char('H') => {
-            let step = if key.code == KeyCode::Char('h') {
-                frame_delta(app, -(mult as f64))
-            } else {
-                Some(-(mult as f64))
-            };
-            match step {
-                Some(delta) => move_selected(app, player, state, sel, delta),
-                None => app.set_message("sequence has no fps — cannot move by frame"),
-            }
+        KeyCode::Char('a') => {
+            app.count = None;
+            add_key(app, player, state);
         }
-        KeyCode::Char('l') | KeyCode::Char('L') => {
-            let step = if key.code == KeyCode::Char('l') {
-                frame_delta(app, mult as f64)
-            } else {
-                Some(mult as f64)
-            };
-            match step {
-                Some(delta) => move_selected(app, player, state, sel, delta),
-                None => app.set_message("sequence has no fps — cannot move by frame"),
-            }
+        KeyCode::Char('e') => {
+            app.count = None;
+            toggle_ease(app, player, state, sel);
         }
-        KeyCode::Char('m') => move_to_playhead(app, player, state, sel),
-        _ => {}
+        KeyCode::Char('x') => {
+            app.count = None;
+            delete_key(app, player, state, sel);
+        }
+        // Move the selected key in time: arrows are unbound in Normal, so
+        // Left/Right = one frame and Shift/Ctrl+Left/Right = one second; m
+        // lands on the playhead. All other Normal motions stay untouched.
+        KeyCode::Left => {
+            let step = app.count.take().unwrap_or(1).max(1) as f64;
+            let delta = if key
+                .modifiers
+                .intersects(KeyModifiers::SHIFT | KeyModifiers::CONTROL)
+            {
+                -step
+            } else {
+                match frame_delta(app, -step) {
+                    Some(d) => d,
+                    None => {
+                        app.set_message("sequence has no fps — cannot move by frame");
+                        return;
+                    }
+                }
+            };
+            move_selected(app, player, state, sel, delta);
+        }
+        KeyCode::Right => {
+            let step = app.count.take().unwrap_or(1).max(1) as f64;
+            let delta = if key
+                .modifiers
+                .intersects(KeyModifiers::SHIFT | KeyModifiers::CONTROL)
+            {
+                step
+            } else {
+                match frame_delta(app, step) {
+                    Some(d) => d,
+                    None => {
+                        app.set_message("sequence has no fps — cannot move by frame");
+                        return;
+                    }
+                }
+            };
+            move_selected(app, player, state, sel, delta);
+        }
+        KeyCode::Char('m') => {
+            app.count = None;
+            move_to_playhead(app, player, state, sel);
+        }
+        _ => {
+            // Restore a count consumed above? Only the intercepted keys
+            // consume it; forward the event unchanged so Normal sees its own
+            // digits/count semantics.
+            normal_key(app, player, key);
+        }
     }
 }
 
