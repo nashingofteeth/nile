@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: mpv-ffmpeg
 branch: feat/still-frame
 parent:
@@ -23,26 +23,26 @@ by the output extension, and print or record its timeline frame identity.
 
 ## Acceptance
 
-- [ ] `nile still --at 12.5 --out frame.png` writes a PNG of the composite
+- [x] `nile still --at 12.5 --out frame.png` writes a PNG of the composite
       timeline at 12.5 s; `--at` accepts seconds or timecode and is quantized
       to the sequence frame containing it. `--sequence N` selects a
       non-active sequence (default active).
-- [ ] The still is the export graph's frame: topmost unmuted video layer,
+- [x] The still is the export graph's frame: topmost unmuted video layer,
       effects, crops, speed, and a mid-blend transition all match the
       exported frame at the same index; muted tracks drop out. A two-layer
       behaviour test with distinct colours at the same timestamp asserts the
       upper layer, and a mid-dissolve test asserts a blended (not black or
       single-source) frame.
-- [ ] Output format follows the extension (`.png`, `.jpg`/`.jpeg`, `.ppm`
+- [x] Output format follows the extension (`.png`, `.jpg`/`.jpeg`, `.ppm`
       at least), ffmpeg failures are a typed error, and the output is replaced
       atomically so a failed render never leaves a truncated image or follows
       a symlink.
-- [ ] `--json` prints one object naming timeline frame, exact timeline time,
+- [x] `--json` prints one object naming timeline frame, exact timeline time,
       sequence id, output path and pixel dimensions; the image and metadata
       agree on the quantized frame.
-- [ ] `nile still --at` past the end or before 0 refuses with a clear message
+- [x] `nile still --at` past the end or before 0 refuses with a clear message
       (not a black frame), and `--at` inside a gap writes a black frame.
-- [ ] `crates/nle-cli/tests/behaviour_still.rs` (or the image behaviour
+- [x] `crates/nle-cli/tests/behaviour_still.rs` (or the image behaviour
       battery) covers argv → image + metadata, the two-layer/top-layer case,
       the blend case and the out-of-range refusal; the full gate passes on
       both default and `--no-default-features`.
@@ -74,3 +74,36 @@ by the output extension, and print or record its timeline frame identity.
   history version bump: this reads the project and writes an external image.
 
 ## Outcome
+
+Landed on `feat/still-frame` (`cc3ad5cd..09bb0453`, claim at `779f56e1`).
+
+- `nile still --at TIME --out FILE [--sequence N] [--json]` renders one
+  composite frame at deliverable quality on the sequence canvas, quantizing
+  `--at` with exact i128 rational floor into the containing frame. Empty
+  timelines and times outside `[0, dur)` refuse; a gap is black; `--sequence`
+  selects without switching; `--json` reports `sequence`, `timeline_frame`,
+  `timeline_time` (rational), `output`, `width` and `height`.
+- `nle-ffmpeg` factors `still_command`/`still_args` (decide/apply split) and
+  adds `still_export_quiet` (deliverable quality) beside the monitor's
+  preview-quality `still_quiet`.
+- Images encode by extension (`.png`, `.jpg`/`.jpeg`, `.ppm`, …) through a
+  private randomly named sibling temp directory that is renamed over `--out`
+  and dropped on failure; `sheet` shares the helper. Non-UTF-8 `--out` refuses
+  before rendering (deviation from the Plan's `cli_time`/f64 quantization:
+  exact rationals were used instead, and a temp dir replaced the single temp
+  file for symlink safety).
+- `behaviour_still.rs` covers metadata/pixels/quantization, non-active
+  sequence selection, top layer + muted tracks, mid-dissolve (matched against
+  export frame 52), gap/out-of-range, formats, symlink/atomic failure,
+  non-UTF-8 refusal and a planted temp symlink. Docs: `docs/cli.md`,
+  `README.md`, `docs/pitfalls/mpv-ffmpeg.md`, parity help snapshots.
+
+Review S03 at `16ad0c3a` found F03.1 (non-UTF-8 path lossy → leftover temp)
+and F03.2 (predictable temp symlink); both fixed in `09bb0453` with guards.
+F03.3 is this close. Full `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed:
+default 2,984 / headless 720 → `test totals: 3,704 passed, 0 failed,
+0 ignored`; demo completed.
+
+Deferred: a still-vs-export comparison for a speed/effect/crop clip and an
+NTSC sequence; the existing dissolve comparison covers frame-aligned 30 fps
+only.
