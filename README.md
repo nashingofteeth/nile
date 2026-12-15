@@ -145,7 +145,8 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 |---|---|
 | `i` / `o` | Trim in/out; uppercase (`I`/`O`) ripples |
 | `c` | Cut/split at the playhead |
-| `s` | Sequence switcher (also `:seq`) |
+| `s` | Sequence switcher (also `:seq`; toggles) |
+| `S` | Settings panel for the active sequence |
 | `v` | Visual segment selection |
 | `_` | Insert a gap (count = frames) |
 | `dd` / `D` | Delete (leave a gap) / delete and ripple |

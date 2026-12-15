@@ -50,6 +50,13 @@ pub(crate) struct SequenceRow {
     pub details: String,
 }
 
+/// Settings panel state: the selected field row. Values are read live from
+/// the active sequence on render/key; the panel holds no copy.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SettingsState {
+    pub sel: usize,
+}
+
 /// Marker mode state: the open title composer, if any. The panel itself
 /// follows the playhead — it holds no independent cursor, so every timeline
 /// navigation key keeps its Normal meaning.

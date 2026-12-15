@@ -87,6 +87,10 @@ pub(crate) fn is_sequences(app: &App) -> bool {
 }
 
 /// Whether the marker panel owns the info area.
+pub(crate) fn is_settings(app: &App) -> bool {
+    matches!(app.mode, Mode::Settings(_))
+}
+
 pub(crate) fn is_markers(app: &App) -> bool {
     matches!(app.mode, Mode::Markers(_))
 }

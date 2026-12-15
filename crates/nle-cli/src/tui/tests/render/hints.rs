@@ -87,6 +87,11 @@ fn mode_hint_cases() -> Vec<(&'static str, App)> {
             });
             a
         }),
+        ("settings", {
+            let mut a = App::new(asset_project(), temp_project_path("t"));
+            a.mode = Mode::Settings(SettingsState { sel: 0 });
+            a
+        }),
         ("markers list", {
             let mut a = App::new(asset_project(), temp_project_path("t"));
             a.mode = Mode::Markers(MarkersState {

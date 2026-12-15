@@ -31,6 +31,7 @@ mod pool_insert;
 mod preview;
 mod render;
 mod sequences_panel;
+mod settings_panel;
 mod status;
 mod sync;
 mod transition_form;

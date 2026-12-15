@@ -15,11 +15,12 @@ use self::jobs::render_jobs;
 use self::markers::render_markers;
 use self::pool::render_pool;
 use self::sequences::render_sequences;
+use self::settings::render_settings;
 use self::status::render_status;
 use self::timeline::{filmstrip_rows, render_timeline, track_has_audio};
 use super::{
     App, Mode, fx_state, is_fx, is_history, is_intents, is_jobs, is_markers, is_pool, is_sequences,
-    pool_strip_active,
+    is_settings, pool_strip_active,
 };
 
 pub(super) mod fx;
@@ -30,6 +31,7 @@ pub(super) mod jobs;
 pub(super) mod markers;
 pub(super) mod pool;
 pub(super) mod sequences;
+pub(super) mod settings;
 pub(super) mod status;
 pub(super) mod timeline;
 
@@ -135,6 +137,8 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         render_intents(f, info, app);
     } else if is_sequences(app) {
         render_sequences(f, info, app);
+    } else if is_settings(app) {
+        render_settings(f, info, app);
     } else if is_markers(app) {
         render_markers(f, info, app);
     } else {
@@ -384,6 +388,12 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
         return vec![
             "j/k move · enter switch · / search · <N>enter switch #N",
             "a add · D derive · R regenerate · r refresh · s/q close",
+        ];
+    }
+    if is_settings(app) {
+        return vec![
+            "settings — the active sequence (fps/canvas are read-only)",
+            "j/k move · enter/space cycle or edit fades · S/q close",
         ];
     }
     vec![

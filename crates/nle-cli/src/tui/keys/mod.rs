@@ -18,6 +18,7 @@ use self::intent::intent_key;
 use self::jobs::jobs_key;
 use self::pool::{open_pool, pool_key};
 use self::sequences::sequences_key;
+use self::settings::settings_key;
 use super::actions::{edit_delete, edit_yank, run_action, seek_clip_end};
 use super::motion::{
     cut_points, half_frame, next_clip_start, next_cut, next_gap_start, prev_clip_start, prev_cut,
@@ -26,6 +27,7 @@ use super::motion::{
 use super::sequences::open_sequences;
 use super::{
     App, Mode, Pending, is_fx, is_history, is_intents, is_jobs, is_markers, is_pool, is_sequences,
+    is_settings,
 };
 
 pub(crate) mod command;
@@ -38,6 +40,7 @@ pub(crate) mod jobs;
 pub(crate) mod markers;
 pub(crate) mod pool;
 pub(crate) mod sequences;
+pub(crate) mod settings;
 pub(crate) mod visual;
 use self::markers::markers_key;
 
@@ -73,6 +76,8 @@ pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         intent_key(app, player, key);
     } else if is_sequences(app) {
         sequences_key(app, player, key);
+    } else if is_settings(app) {
+        settings_key(app, player, key);
     } else if is_markers(app) {
         markers_key(app, player, key);
     } else {
@@ -101,6 +106,22 @@ pub(crate) fn do_redo(app: &mut App, player: &dyn Mpv) {
 /// (`999999999999f` used to crash the TUI).
 pub(crate) fn count_digit(app: &mut App, d: u32) {
     app.count = Some(app.count.unwrap_or(0).saturating_mul(10).saturating_add(d));
+}
+
+/// `D`: yank first, then ripple-delete; a refused yank means the register
+/// belongs to the shell, so don't delete and overwrite its adoption notice.
+fn edit_delete_ripple(app: &mut App, player: &dyn Mpv) {
+    if edit_yank(app, player) {
+        run_action(
+            app,
+            player,
+            &Action::Delete {
+                track: app.active(),
+                target: Target::At(app.playhead),
+                ripple: true,
+            },
+        );
+    }
 }
 
 pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
@@ -300,21 +321,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                 },
             );
         }
-        KeyCode::Char('D') => {
-            // D yanks too; a refused yank means the register belongs to the
-            // shell, so don't delete and overwrite its adoption notice.
-            if edit_yank(app, player) {
-                run_action(
-                    app,
-                    player,
-                    &Action::Delete {
-                        track: app.active(),
-                        target: Target::At(app.playhead),
-                        ripple: true,
-                    },
-                );
-            }
-        }
+        KeyCode::Char('D') => edit_delete_ripple(app, player),
         KeyCode::Char('p') => {
             run_action(
                 app,
@@ -339,6 +346,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                 },
             );
         }
+        KeyCode::Char('S') => super::settings::open_settings(app),
         KeyCode::Char('v') => visual::enter_visual(app),
         KeyCode::Char('u') => do_undo(app, player),
         KeyCode::Char('M') => open_pool(app, player),

@@ -43,6 +43,11 @@ other bumps still rebuild with `./demo.sh`.
   filters by name/id, and digits then Enter (`<N>enter`) switch to the
   sequence whose **id** is N, not the Nth row. Esc clears a search without
   switching.
+- `S` toggles the **settings panel** for the active sequence: `j/k` select a
+  row; Enter/Space cycles `fit`, `export_preset`, `audio_source` and
+  `normalize` (the audio write is undoable), while the fade rows prefill
+  `:sequence audio --fade-in|--fade-out`; `fps`, canvas and project counts are
+  read-only. Value reads are live from the session, not a panel copy.
 - `active` is persisted session state, like the playhead: `Document::save`
   writes it, `Document::select_sequence` does not bump `revision`.
 
