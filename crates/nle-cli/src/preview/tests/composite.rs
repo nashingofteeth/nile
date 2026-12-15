@@ -528,3 +528,94 @@ fn a_tracks_only_video_track_is_not_an_audible_mix() {
         "tracks drops a video track's embedded sound"
     );
 }
+
+// A transparent text over picture must render as a composite (Mix): the
+// cheap single-segment proxy would be black-backed. On the base track, or
+// with an opaque background card, the text is its own single proxy segment.
+#[test]
+fn transparent_text_over_picture_is_a_mix_window() {
+    use nle_core::timeline::{TextSegment, TextStyle};
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(VideoSettings {
+        width: 640,
+        height: 360,
+    });
+    let probe = nle_core::testing::probe_video("10");
+    p.add_asset("/media/red.mp4".into(), probe).expect("asset");
+    let text = |id: u32, dur: i64, style: TextStyle| {
+        TimelineSegment::Text(TextSegment {
+            id,
+            duration: secs(dur),
+            text: "Title".into(),
+            style,
+        })
+    };
+    let gap = |dur: i64| {
+        TimelineSegment::Gap(TimelineGap {
+            duration: secs(dur),
+        })
+    };
+    // Base track: clip 0..4; upper track: gap 1 s, transparent text 1..2 s.
+    p.timeline.tracks[0].segments = vec![seg_clip(1, 0, 4)];
+    let ti = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![gap(1), text(20, 1, TextStyle::default()), gap(2)];
+    let windows = composite_windows(&p).expect("windows");
+    let at_one = windows
+        .iter()
+        .find(|w| w.start == secs(1) && w.end == secs(2))
+        .expect("window at 1..2");
+    assert!(
+        matches!(at_one.kind, WindowKind::Mix),
+        "transparent text over picture must composite: {:?}",
+        at_one.kind
+    );
+    let at_three = windows
+        .iter()
+        .find(|w| w.start == secs(2) && w.end == secs(4))
+        .expect("window at 2..4");
+    assert!(
+        matches!(at_three.kind, WindowKind::Segment(_, _)),
+        "the base clip alone stays a single segment: {:?}",
+        at_three.kind
+    );
+
+    // Opaque background card: a full-frame picture of its own — no Mix.
+    p.timeline.tracks[ti].segments = vec![
+        gap(1),
+        text(
+            21,
+            1,
+            TextStyle {
+                background: Some(nle_core::timeline::Rgb { r: 0, g: 0, b: 0 }),
+                ..TextStyle::default()
+            },
+        ),
+        gap(2),
+    ];
+    let windows = composite_windows(&p).expect("windows");
+    let at_one = windows
+        .iter()
+        .find(|w| w.start == secs(1) && w.end == secs(2))
+        .expect("window at 1..2");
+    assert!(
+        matches!(at_one.kind, WindowKind::Segment(_, _)),
+        "an opaque title card is its own segment: {:?}",
+        at_one.kind
+    );
+
+    // Transparent text on the base track: no picture below, single segment.
+    p.timeline.tracks[0].segments = vec![gap(1), text(22, 1, TextStyle::default()), gap(2)];
+    p.timeline.tracks[ti].segments = vec![gap(4)];
+    let windows = composite_windows(&p).expect("windows");
+    let at_one = windows
+        .iter()
+        .find(|w| w.start == secs(1) && w.end == secs(2))
+        .expect("window at 1..2");
+    assert!(
+        matches!(at_one.kind, WindowKind::Segment(_, _)),
+        "base-track text is text over black, not a mix: {:?}",
+        at_one.kind
+    );
+}

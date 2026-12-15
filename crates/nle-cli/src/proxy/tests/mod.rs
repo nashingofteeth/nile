@@ -868,3 +868,30 @@ fn a_proxy_ignores_the_sequence_audio_post() {
         "the proxy key follows the cleared post, so an old post-baked entry is not reused"
     );
 }
+
+#[test]
+fn a_text_segment_always_needs_a_proxy_and_keeps_its_trimmed_span() {
+    use nle_core::timeline::{TextSegment, TextStyle};
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    let probe = nle_core::testing::probe_video("10");
+    p.add_asset("/media/red.mp4".into(), probe).expect("asset");
+    let seg = Segment::Text(TextSegment {
+        id: 9,
+        duration: secs(3),
+        text: "Hi".into(),
+        style: TextStyle::default(),
+    });
+    assert!(needs_proxy(&p, &seg), "drawtext is not an edl:// entry");
+    assert!(!needs_proxy(&p, &Segment::Gap(Gap { duration: secs(1) })));
+    let sliced = trim_segment(&seg, secs(1), secs(1));
+    match sliced {
+        Segment::Text(t) => {
+            assert_eq!(t.id, 9);
+            assert_eq!(t.text, "Hi");
+            assert_eq!(t.duration, secs(1));
+        }
+        other => panic!("expected text, got {other:?}"),
+    }
+}
