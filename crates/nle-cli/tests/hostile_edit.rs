@@ -118,6 +118,39 @@ fn an_absurd_sequence_rate_is_refused_before_clips() {
 }
 
 #[test]
+fn an_extreme_accepted_rate_survives_an_interior_edit() {
+    let s = Sandbox::new();
+    s.hostile_base();
+    s.ok(&[
+        "sequence",
+        "add",
+        "Extreme",
+        "--width",
+        "640",
+        "--height",
+        "360",
+        "--fps",
+        "9223372036854775807/86400",
+    ]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["add", "red.mp4", "--out", "1"]);
+    for argv in [
+        &["trim-in", "--at", "0.25"][..],
+        &["split", "--at", "0.25"][..],
+        &["gap", "--at", "0.25", "--frames", "1"][..],
+    ] {
+        let out = s.run(argv);
+        let text = merged(&out);
+        assert!(!text.contains("panicked"), "{argv:?}:\n{text}");
+        assert!(
+            matches!(out.status.code(), Some(0..=2)),
+            "{argv:?} left the CLI contract:\n{text}"
+        );
+    }
+    s.assert_loads("extreme rate interior edits", "");
+}
+
+#[test]
 fn transitions() {
     let s = Sandbox::new();
     run(

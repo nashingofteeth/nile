@@ -561,6 +561,44 @@ fn non_utf8_argv_is_refused_cleanly() {
 }
 
 #[test]
+fn trim_refuses_an_overflowing_exact_rational_span() {
+    let s = Sandbox::new();
+    let out = s.run(&[
+        "trim",
+        "nope.mp4",
+        "--in",
+        "1/4611686018427387903",
+        "--out",
+        "2/4611686018427387901",
+        "--output",
+        "o.mp4",
+    ]);
+    let text = merged(&out);
+    assert!(!text.contains("panicked"), "{text}");
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("too large to represent"), "{text}");
+}
+
+#[cfg(feature = "tui")]
+#[test]
+fn a_dump_refuses_an_oversized_or_invalid_grid() {
+    let s = Sandbox::new();
+    s.base();
+    for (size, needle) in [
+        ("65535x65535", "too large"),
+        ("6000x3000", "too large"),
+        ("abc", "invalid --dump-size"),
+        ("0x30", "non-zero"),
+    ] {
+        let out = s.run(&["edit", "--dump", "--dump-size", size]);
+        let text = merged(&out);
+        assert_eq!(out.status.code(), Some(1), "{size}: {text}");
+        assert!(!text.contains("panicked"), "{size}: {text}");
+        assert!(text.contains(needle), "{size}: {text}");
+    }
+}
+
+#[test]
 fn a_truncated_cache_entry_is_rerendered() {
     let s = Sandbox::new();
     s.base();

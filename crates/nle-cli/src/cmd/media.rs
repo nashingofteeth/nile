@@ -129,7 +129,9 @@ pub(crate) fn cmd_trim(
     let start = parse_time(in_point).with_context(|| format!("invalid --in time: {in_point:?}"))?;
     let end =
         parse_time(out_point).with_context(|| format!("invalid --out time: {out_point:?}"))?;
-    let duration = end - start;
+    let duration = nle_core::time::checked_sub(&end, &start).with_context(|| {
+        format!("--in ({in_point}) / --out ({out_point}) span is too large to represent")
+    })?;
     if duration <= Seconds::from_integer(0) {
         bail!("--out ({out_point}) must be later than --in ({in_point})");
     }

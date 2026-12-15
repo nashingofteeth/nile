@@ -2,6 +2,29 @@
 
 use super::*;
 
+/// The largest dump grid we will allocate: generous for any terminal-sized
+/// diagnostic, while refusing argv like `--dump-size 65535x65535` before
+/// ratatui's `TestBackend` requests hundreds of gigabytes.
+const MAX_DUMP_CELLS: u64 = 1_000_000;
+
+fn parse_dump_size(s: &str) -> Result<(u16, u16)> {
+    let bad = || anyhow::anyhow!("invalid --dump-size {s:?} (expected WxH, e.g. 100x30)");
+    let (w, h) = s.split_once(['x', 'X']).ok_or_else(bad)?;
+    let w: u16 = w.trim().parse().map_err(|_| bad())?;
+    let h: u16 = h.trim().parse().map_err(|_| bad())?;
+    if w == 0 || h == 0 {
+        bail!("--dump-size needs non-zero width and height (got {w}x{h})");
+    }
+    let cells = u64::from(w) * u64::from(h);
+    if cells > MAX_DUMP_CELLS {
+        bail!(
+            "--dump-size {w}x{h} is too large ({} cells, limit {MAX_DUMP_CELLS})",
+            cells
+        );
+    }
+    Ok((w, h))
+}
+
 pub(crate) fn cmd_edit(
     project_path: &Path,
     dump: bool,
@@ -14,14 +37,7 @@ pub(crate) fn cmd_edit(
     // the diagnostic path (a rendering or placement question needs no mpv).
     if dump {
         let project = Project::load(project_path)?;
-        let (w, h) = dump_size
-            .split_once(['x', 'X'])
-            .map_or((100, 30), |(w, h)| {
-                (
-                    w.trim().parse().unwrap_or(100),
-                    h.trim().parse().unwrap_or(30),
-                )
-            });
+        let (w, h) = parse_dump_size(dump_size)?;
         print!(
             "{}",
             tui::dump(project, project_path.to_path_buf(), (w, h), dump_keys)?
