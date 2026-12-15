@@ -58,7 +58,7 @@ invalid params naming that span. It drops the lock and runs the same
 `run_transcribe` body the CLI uses, so words and turns land in the same
 stores and a slow sidecar cannot stall another connection. Relative `audio`
 and `diarization_out` paths are invalid params: the server's cwd is its own.
-The request is additive, so `PROTOCOL_VERSION` stays 5.
+The request is additive, so `PROTOCOL_VERSION` stays 6.
 
 ## Flow
 

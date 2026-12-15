@@ -20,6 +20,7 @@ see "Learning Rust along the way".
 | `edl.rs`, `import-edl` | `docs/pitfalls/edl.md` |
 | `otio.rs`, `import-otio` | `docs/pitfalls/otio.md` |
 | `detect.rs`, `detect-edits` | `docs/pitfalls/detect-edits.md` |
+| `atem.rs`, `import-atem` | `docs/pitfalls/atem.md` |
 | `graph/`, `preview/`, `proxy/`, mpv | `docs/pitfalls/mpv-ffmpeg.md` |
 | actions, trims, playhead | `docs/pitfalls/playhead.md` |
 | transitions, blends | `docs/pitfalls/transitions.md` |
@@ -121,12 +122,12 @@ One slice, one branch; each step is the default, skipping one needs the user to 
 - **A track is a sequence.** A trim that shortens a clip without a gap op ripples
   the followers; gap trims always ripple; inward gap moves ripple, outward growth
   honours `e`/`E`. An append at/past the end is one gap (`append_at_end`);
-  `e`/`E`/`[`/`]` agree on `GapHead` with no redundant variants. Floors are
-  slivers: `insert_from_pool` floors to whole frames; zero-width is skipped.
+  `e`/`E`, Normal `{`/`}` and Extend `[`/`]` agree on `GapHead`, no redundant variants.
+  Floors are slivers: `insert_from_pool` floors to whole frames; zero-width is skipped.
 - **The base video track is the master sequence.** A length-changing edit there
   shifts/removes the same span on every other synced track (`apply_synced`); a non-base
   track opts out with `track sync N off` (the master is clamped on). Overlay/audio
-  edits stay local; a boundary skips with a notice. Seed ids from `plan_sync`.
+  edits stay local; a boundary skips with a notice.
 - **Speed.** `Clip.speed` is a rational rate; timeline duration = source /
   speed. Cross only via `source_time`/`offset_of_source` (`source_at`/
   `timeline_offset_of`, checked `source_span`/`checked_source_span`); a speed change ripples and proxies any non-1× clip;

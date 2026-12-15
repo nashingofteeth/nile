@@ -3,8 +3,8 @@
 //! The panel owns no cursor. Every timeline navigation key keeps its Normal
 //! meaning (cuts, clips, gaps, frames, zoom, playback), so adding a marker
 //! never turns `j`/`k` into list movement. Only marker-specific keys are
-//! intercepted: `a` compose, Enter retitle the marker at the playhead, `x`
-//! remove it, `c` resolve it, and `q`/Esc/`m` close.
+//! intercepted: `a` compose, Enter jump to the selected marker, `e` retitle
+//! it, `x` remove it, `c` resolve it, and `q`/Esc/`m` close.
 //!
 //! Point markers are sequence-level (`Anchor::Sequence`): they can sit on a
 //! gap and survive the clip being deleted. A titled marker is feedback for
