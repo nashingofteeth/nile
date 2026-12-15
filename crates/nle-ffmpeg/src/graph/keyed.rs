@@ -274,12 +274,16 @@ pub(super) fn keyed_crop_video(
         } else {
             format!("[{base}]")
         };
-        let span = pass.end - pass.start;
+        let span =
+            nle_core::time::checked_sub(&pass.end, &pass.start).ok_or(CompileError::CropSpan)?;
         // The authored frame at this pass's local zero. It is zero for a
         // pass wholly after the cut, and the cut's frame offset for the pass
         // straddling it; the expression then evaluates the same authored line
         // as the un-cut clip.
-        let offset = (pass.render_start + pass.origin - pass.start).max(Seconds::from_integer(0));
+        let offset = nle_core::time::checked_add(&pass.render_start, &pass.origin)
+            .and_then(|at| nle_core::time::checked_sub(&at, &pass.start))
+            .map(|offset| offset.max(Seconds::from_integer(0)))
+            .unwrap_or(Seconds::from_integer(0));
         let (pw, ph) = window_size_pixels(canvas, pass.x0, pass.y0, pass.w, pass.h);
         let (pw, ph) = (pw.saturating_mul(factor), ph.saturating_mul(factor));
         // Keep the moving x/y in fractional pixels: rounding the pass endpoint

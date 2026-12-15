@@ -213,7 +213,7 @@ fn plan_transition_side(
         at_least_a_frame(project, &rem)?;
     }
     let span = if full {
-        c.asset_out - c.asset_in
+        checked_sub(&c.asset_out, &c.asset_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
     } else {
         checked_source_span(c, dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
     };
@@ -707,24 +707,28 @@ pub(super) fn ensure_blend_fits(project: &Project, blend: &Transition) -> Result
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| asset.path.display().to_string());
+        let span = side
+            .checked_span()
+            .map(|span| format_seconds(&span))
+            .unwrap_or_else(|| "an unrepresentable span".to_string());
         let zero = Seconds::from_integer(0);
         if *src_in < zero {
             return Err(EditError::BlendNoHandle {
                 id: blend.id,
                 detail: format!(
-                    "{name} has only {} of material before its in-point — the blend needs {}",
-                    format_seconds(src_out),
-                    format_seconds(&(*src_out - *src_in))
+                    "{name} has only {} of material before its in-point — the blend needs {span}",
+                    format_seconds(src_out)
                 ),
             });
         }
         if *src_out > duration {
+            let after = checked_sub(&duration, src_in)
+                .map(|left| format_seconds(&left))
+                .unwrap_or_else(|| "an unrepresentable amount".to_string());
             return Err(EditError::BlendNoHandle {
                 id: blend.id,
                 detail: format!(
-                    "{name} has only {} of material after its out-point — the blend needs {}",
-                    format_seconds(&(duration - *src_in)),
-                    format_seconds(&(*src_out - *src_in))
+                    "{name} has only {after} of material after its out-point — the blend needs {span}"
                 ),
             });
         }

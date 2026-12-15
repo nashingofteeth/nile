@@ -617,6 +617,37 @@ fn a_far_future_crop_key_does_not_densify_past_clip_end() {
 }
 
 #[test]
+fn tiny_first_and_huge_second_crop_keys_do_not_overflow_densify() {
+    let effect = crop_effect(
+        (0.0, 0.0, 100.0, 100.0),
+        vec![
+            CropKey {
+                at: Seconds::new(1, i64::MAX),
+                x: 0.0,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+                ease: Ease::Linear,
+            },
+            CropKey {
+                at: Seconds::from_integer(i64::MAX),
+                x: 50.0,
+                y: 0.0,
+                w: 50.0,
+                h: 50.0,
+                ease: Ease::Linear,
+            },
+        ],
+    );
+    let duration = Seconds::from_integer(2);
+    let dense = crop_passes_at(&effect, duration, Seconds::from_integer(30));
+    assert!(dense.len() <= 61, "densify escaped the clip window");
+    for pass in &dense {
+        let _ = pass.window_at(Seconds::from_integer(1));
+    }
+}
+
+#[test]
 fn a_size_change_densifies_to_one_frame_passes() {
     let effect = crop_effect(
         (0.0, 0.0, 100.0, 100.0),
