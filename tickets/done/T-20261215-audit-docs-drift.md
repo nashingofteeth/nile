@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: docs
 branch: docs/audit-drift
 parent:
@@ -18,16 +18,16 @@ F10.2/4/5, F14.1–8).
 
 ## Acceptance
 
-- [ ] README and docs/cli describe marker `Enter`/`e`, no `:remove` verb and
+- [x] README and docs/cli describe marker `Enter`/`e`, no `:remove` verb and
       the CLI `remove` alias; markers.rs module comment matches.
-- [ ] Crop-keyframes says the TUI toggles ease; transitions cites lowercase
+- [x] Crop-keyframes says the TUI toggles ease; transitions cites lowercase
       `r`; PLAN drops the settled per-track sync decision and fixes the
       AGENTS line count; experts example matches experts/clip/expert.json.
-- [ ] All protocol/sequence/transcribe version phrases name 6; mpv-ffmpeg
+- [x] All protocol/sequence/transcribe version phrases name 6; mpv-ffmpeg
       and proxy/key comments describe the cleared audio post, the
       `composite_proxy_with` and black-cache names, and the audio-master
       measurement exception.
-- [ ] AGENTS adds the ATEM index line and matches the active edge/plan_sync
+- [x] AGENTS adds the ATEM index line and matches the active edge/plan_sync
       rules (requires approval; applied for review).
 
 ## Plan
@@ -36,3 +36,10 @@ F10.2/4/5, F14.1–8).
   merging.
 
 ## Outcome
+
+Commits `dfb7f4d6` plus the review-fix commit on `docs/audit-drift` (ticket
+close follows). Review found and this slice fixed the expert acceptance
+example, the black-cache fps placeholder names, and two lowercase-`r` prompt
+comments. AGENTS.md wording updates are included for explicit approval and
+leave AGENTS at its 250-line budget; markdown/comment-only checks (docs-paths,
+line-budget, tickets, version-check, diff --check) pass.
