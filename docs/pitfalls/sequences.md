@@ -10,8 +10,8 @@ sequence fit modes, v23 crop origins, v24 optional crop-keyframe easing, v25
 the sequence audio source, v26 sequence-level point markers, v27 the per-track
 sync opt-out, v28 text segments); older files are rejected, never silently migrated.
 `nile project migrate` is the explicit one-way rewrite for v25 point markers
-and the v26→v27 sync default (and backs up/resets a v29 history sidecar);
-other bumps still rebuild with `./demo.sh`.
+and the v26→v27 sync default (and backs up/resets a pre-v31 history sidecar);
+v27 files are refused (rebuild), as are later bumps.
 
 ## One active sequence, one undo stack
 

@@ -147,7 +147,7 @@ fn history_read_does_not_migrate_a_legacy_sidecar() {
 
 // The middle `.nile/<stem>/history.json` layout shipped before the keyed
 // state dir. It must not look like "no history": a read refuses it, and
-// migrate backs it up/resets it (the v26→v27 path already runs that).
+// migrate backs it up/resets it (the v26→v28 path already runs that).
 #[test]
 fn an_old_stem_history_is_refused_then_migrated() {
     let s = Sandbox::new();
