@@ -105,6 +105,7 @@ impl Session {
                 save_register(&self.path, value.as_ref())?;
                 self.register_stamp = file_stamp(&register_path(&self.path));
                 self.register_saved = value;
+                self.register_touched = false;
                 Ok(())
             }
             Backend::Remote(remote) => match remote.take_save_error() {
@@ -192,10 +193,10 @@ impl Session {
             // instead of overwriting it. The action that triggered this save
             // loses its register change, which is the no-clobber guarantee.
             self.adopt_register();
-        } else if self.register_dirty() {
-            // Only a register-changing action (a yank, or a register paste
-            // clearing it) writes the sidecar; a project/history save must
-            // leave its inode stamp alone.
+        } else if self.register_dirty() || self.register_touched {
+            // Only a register-writing action (a yank, even to the same value)
+            // writes the sidecar; a project/history save must leave its inode
+            // stamp alone.
             self.save_register()?;
         }
         Ok(())
@@ -238,5 +239,6 @@ impl Session {
         self.set_register(register.clone());
         self.register_saved = register;
         self.register_stamp = file_stamp(&register_path(&self.path));
+        self.register_touched = false;
     }
 }

@@ -31,7 +31,8 @@ use std::time::SystemTime;
 use nle_core::edit::History;
 use nle_core::edit::{Actor, EditError, Histories};
 use nle_core::{
-    Document, Project, ProjectError, Register, load_register_without_migration, register_path,
+    Action, Document, Project, ProjectError, Register, load_register_without_migration,
+    register_path,
 };
 use nle_protocol::ClientError;
 
@@ -128,6 +129,22 @@ impl WriteGuard {
         }
         Ok(())
     }
+
+    /// Accept the history sidecar a legacy copy-in wrote while this process
+    /// was loading. Without this, a guard captured before the load would
+    /// mistake the loader's own migration for a concurrent writer.
+    pub fn accept_history_migration(&mut self, path: &Path) {
+        if self.history.is_none() {
+            self.history = file_stamp(&Histories::sidecar_path(path));
+        }
+    }
+}
+
+/// Whether an action writes the shared yank register. Register-only edits
+/// must still restamp the file when the value is unchanged, so a live server
+/// sees a one-shot CLI yank took ownership.
+pub(crate) fn action_touches_register(action: &Action) -> bool {
+    matches!(action, Action::Yank { .. } | Action::YankRange { .. })
 }
 
 /// Check the guard, then save the project. The raw-path counterpart of
@@ -171,6 +188,9 @@ pub struct Session {
     /// register only when an action actually changed it (a project/history
     /// save must not restamp or steal a live connection's register).
     register_saved: Option<Register>,
+    /// An action in this session wrote the register (even to the same
+    /// value), so the next save must restamp the sidecar.
+    register_touched: bool,
 }
 
 impl Session {
@@ -194,6 +214,7 @@ impl Session {
                 history_stamp: None,
                 register_stamp: None,
                 register_saved: None,
+                register_touched: false,
             }),
             Ok(None) => Self::load(path),
             Err(e) => Err(SessionError::Io(e)),
@@ -221,6 +242,7 @@ impl Session {
             history_stamp,
             register_stamp,
             register_saved,
+            register_touched: false,
         }
     }
 
@@ -243,6 +265,7 @@ impl Session {
             history_stamp: file_stamp(&Histories::sidecar_path(path)),
             register_stamp,
             register_saved,
+            register_touched: false,
         })
     }
 
@@ -318,6 +341,7 @@ impl Session {
         self.history_stamp = history_stamp;
         self.register_stamp = register_stamp;
         self.register_saved = register_saved;
+        self.register_touched = false;
         Ok(true)
     }
 

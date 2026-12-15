@@ -633,6 +633,41 @@ fn otio_import_append_refuses_a_track_mute_mismatch() {
     assert_eq!(s.read(P), before, "the refusal wrote the project");
 }
 
+/// A legacy adjacent history sidecar migrates during import's own load, before
+/// the write guard checks: that copy must not look like a concurrent writer.
+#[test]
+fn import_succeeds_beside_a_legacy_history_sidecar() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["split", "--at", "1"]);
+    let current = nle_core::state::history_path(&s.file(P));
+    let legacy = s.file("p.history.json");
+    assert!(current.is_file(), "the split seeded a current sidecar");
+    fs::rename(&current, &legacy).expect("move history to the legacy path");
+    assert!(!current.exists());
+    fs::copy(s.file("red.mp4"), s.file("extra.mp4")).expect("copy new media");
+    let before_project = s.read(P);
+
+    let out = s.ok(&["import", "extra.mp4"]);
+    assert!(out.contains("asset #"), "{out}");
+    assert!(
+        current.is_file(),
+        "the legacy sidecar was migrated into the state directory"
+    );
+    assert_ne!(
+        s.read(P),
+        before_project,
+        "the import saved the updated project"
+    );
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(
+        project["media"].as_array().expect("media pool").len(),
+        4,
+        "the imported asset entered the pool"
+    );
+}
+
 /// An append keeps the sequence's canvas; asking for a different `--size` is
 /// the size equivalent of a conflicting `--fps`.
 #[test]

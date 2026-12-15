@@ -319,7 +319,9 @@ Multiple projects in one directory get separate `.nile/<project-id>/` folders
 (`<project-id>` is `project-` plus the file name, truncated at a character
 boundary and hash-tagged past 232 bytes so the key stays one path component),
 and symlinked spellings resolve to the real file's folder. Legacy adjacent
-`*.history.json`/`*.clipboard.json` files are copied in on first load. The
+`*.history.json` files are copied in on first load; a legacy `*.clipboard.json`
+is read without writing until the first register write (a yank), so a refused
+command never mutates state. The
 timeline viewport, active track and pool source marks are saved in `view.json`
 and restored next session. `nile cache prune` touches only the current
 project's disposable cache, never `analysis/products/`.

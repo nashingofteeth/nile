@@ -171,6 +171,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
         } => {
             let project = Project::load(project_path)?;
             let histories = edit::Histories::load_project_or_empty(project_path)?;
+            guard.accept_history_migration(project_path);
             let mut doc = Document::with_histories(project, histories);
             let choice = match (preset, inherit) {
                 (Some(preset), false) => Some(nle_core::PresetChoice::Pin((*preset).into())),
@@ -194,6 +195,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
         SequenceCmd::Rm { id } => {
             let project = Project::load(project_path)?;
             let histories = edit::Histories::load_project_or_empty(project_path)?;
+            guard.accept_history_migration(project_path);
             let mut doc = Document::with_histories(project, histories);
             let desc = doc.remove_sequence(*id)?;
             crate::session::save_with_guard(&mut doc, project_path, &mut guard)?;
@@ -230,6 +232,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                     .with_context(|| format!("invalid --fade-out {fade_out:?}"))?;
             }
             let histories = edit::Histories::load_project_or_empty(project_path)?;
+            guard.accept_history_migration(project_path);
             let mut doc = Document::with_histories(project, histories);
             let playhead = frame_of(doc.fps.as_ref(), secs_f64(&doc.playhead));
             let desc = doc.set_audio(audio, playhead)?;
@@ -285,6 +288,7 @@ pub(crate) fn cmd_group(project_path: &Path, action: &GroupCmd) -> Result<()> {
         GroupCmd::Rm { id } => {
             let project = Project::load(project_path)?;
             let histories = edit::Histories::load_project_or_empty(project_path)?;
+            guard.accept_history_migration(project_path);
             let mut doc = Document::with_histories(project, histories);
             let playhead = frame_of(doc.fps.as_ref(), secs_f64(&doc.playhead));
             let desc = doc.remove_group(*id, playhead)?;

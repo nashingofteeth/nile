@@ -129,14 +129,15 @@ pub fn register_path(project_path: &Path) -> PathBuf {
 }
 
 /// The yanked segments a project's register holds, if any. A legacy adjacent
-/// sidecar is copied into the state directory on first read.
+/// sidecar is copied into the state directory on this read.
 pub fn load_register(project_path: &Path) -> Option<Register> {
     load_register_with(project_path, true)
 }
 
 /// Like [`load_register`], but reads a legacy sidecar without copying it into
-/// the state directory. Diagnostics (`edit --dump`) use this so inspecting a
-/// project never writes to it.
+/// the state directory. Sessions and diagnostics (`edit --dump`) use this so
+/// loading or refusing a command never writes; the first register write
+/// migrates the legacy value atomically through [`save_register`].
 pub fn load_register_without_migration(project_path: &Path) -> Option<Register> {
     load_register_with(project_path, false)
 }
