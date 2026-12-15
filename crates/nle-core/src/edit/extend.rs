@@ -214,7 +214,7 @@ pub fn extend_edge_on(
         // can push it past the asset even when the clip itself stays inside.
         // Refuse exactly where the trim path does, instead of letting save's
         // clamp drop the blend (tail) or half-rate its side (head).
-        let shifted = shift_blend_side(t, !head, edge_source);
+        let shifted = shift_blend_side(t, !head, edge_source)?;
         ensure_blend_fits(project, &shifted)?;
         ops.push(EditOp::Replace {
             track: ti,

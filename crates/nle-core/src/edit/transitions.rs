@@ -7,7 +7,8 @@
 
 use crate::project::Project;
 use crate::time::{
-    Seconds, checked_add, checked_frames_to_seconds, checked_mul, checked_sub, format_seconds,
+    Seconds, checked_add, checked_div, checked_frames_to_seconds, checked_mul, checked_sub,
+    format_seconds,
 };
 use crate::timeline::{
     Clip, Effect, MAX_TIMELINE_SECONDS, Segment, Track, TrackKind, Transition, TransitionKind,
@@ -358,7 +359,10 @@ pub fn retime_transition_on(
     let Segment::Transition(trans) = tr.segments[si].clone() else {
         return Err(EditError::NoTransition(stamp(project, &t)));
     };
-    let frames = (dur * fps).round().to_integer();
+    let frames = checked_mul(&dur, &fps)
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
+        .round()
+        .to_integer();
     if frames < 1 {
         return Err(EditError::TooShort);
     }
@@ -376,7 +380,8 @@ pub fn retime_transition_on(
     if transition_only_span(tr, si) {
         return Err(EditError::TransitionOnlySpan);
     }
-    let factor = new_dur / trans.dur;
+    let factor =
+        checked_div(&new_dur, &trans.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
 
     let mut a_op: Option<EditOp> = None;
     let mut b_op: Option<EditOp> = None;
@@ -394,7 +399,12 @@ pub fn retime_transition_on(
             if c.asset != *asset || c.asset_out != *src_in {
                 return Err(EditError::NoClipSide);
             }
-            let new_in = *src_out - (*src_out - *src_in) * factor;
+            let span =
+                checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let cut =
+                checked_mul(&span, &factor).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let new_in =
+                checked_sub(src_out, &cut).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             if new_in < c.asset_in {
                 return Err(EditError::BlendNoHandle {
                     id: trans.id,
@@ -439,7 +449,12 @@ pub fn retime_transition_on(
             if c.asset != *asset || c.asset_in != *src_out {
                 return Err(EditError::NoClipSide);
             }
-            let new_out = *src_in + (*src_out - *src_in) * factor;
+            let span =
+                checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let cut =
+                checked_mul(&span, &factor).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let new_out =
+                checked_add(src_in, &cut).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             if new_out > c.asset_out {
                 return Err(EditError::BlendNoHandle {
                     id: trans.id,
@@ -495,11 +510,21 @@ pub fn retime_transition_on(
 /// so two clip sides change the total by `-delta` and a fade's one clip side
 /// leaves it alone. A grow past the timeline limit is refused up front.
 fn retime_within_limit(tr: &Track, trans: &Transition, new_dur: Seconds) -> Result<(), EditError> {
-    let delta = new_dur - trans.dur;
+    let delta =
+        checked_sub(&new_dur, &trans.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let clip_sides = i64::from(matches!(trans.a, TransitionSource::Clip { .. }))
         + i64::from(matches!(trans.b, TransitionSource::Clip { .. }));
-    let total_delta = delta - delta * clip_sides;
-    if tr.end() + total_delta > Seconds::from_integer(MAX_TIMELINE_SECONDS) {
+    let scaled = checked_mul(&delta, &Seconds::from_integer(clip_sides))
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let total_delta =
+        checked_sub(&delta, &scaled).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let end = checked_add(
+        &tr.checked_end()
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
+        &total_delta,
+    )
+    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    if end > Seconds::from_integer(MAX_TIMELINE_SECONDS) {
         return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
     }
     Ok(())
@@ -539,14 +564,17 @@ pub(super) struct Straddle {
     pub(super) seg: Segment,
 }
 
-/// A transition side's source span, or `None` for black.
-pub(super) fn side_span(side: &TransitionSource) -> Option<Seconds> {
-    match side {
-        TransitionSource::Clip {
-            src_in, src_out, ..
-        } => Some(*src_out - *src_in),
-        TransitionSource::Black => None,
+/// One clip side's rate for a blend of `dur`, with black distinguished from a
+/// clip side whose span or rate overflow. A hostile clip side returns the
+/// typed refusal instead of letting `Ratio` panic or wrap; black simply has
+/// no rate to carry.
+fn clip_side_rate(side: &TransitionSource, dur: Seconds) -> Result<Option<Seconds>, EditError> {
+    if matches!(side, TransitionSource::Black) {
+        return Ok(None);
     }
+    side.checked_rate(dur)
+        .map(Some)
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
 }
 
 /// The blend after one edge moves to `[new_start, new_end)`. `dur` follows the
@@ -560,10 +588,12 @@ pub(super) fn move_blend_edge(
     new_start: Seconds,
     new_end: Seconds,
     left: bool,
-) -> Transition {
-    let dur = new_end - new_start;
-    let a_rate = side_span(&tr.a).map(|s| s / tr.dur);
-    let b_rate = side_span(&tr.b).map(|s| s / tr.dur);
+) -> Result<Transition, EditError> {
+    let dur = checked_sub(&new_end, &new_start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let start_shift =
+        checked_sub(&new_start, &start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let a_rate = clip_side_rate(&tr.a, tr.dur)?;
+    let b_rate = clip_side_rate(&tr.b, tr.dur)?;
     let a = match (tr.a.clone(), a_rate) {
         (
             TransitionSource::Clip {
@@ -573,16 +603,27 @@ pub(super) fn move_blend_edge(
                 effects,
             },
             Some(rate),
-        ) => TransitionSource::Clip {
-            asset,
-            src_in: if left {
-                src_in + (new_start - start) * rate
+        ) => {
+            let mut moved_in = src_in;
+            let mut moved_out = src_out;
+            if left {
+                let shift = checked_mul(&start_shift, &rate)
+                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+                moved_in =
+                    checked_add(&src_in, &shift).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             } else {
-                src_in
-            },
-            src_out: if left { src_out } else { src_in + dur * rate },
-            effects,
-        },
+                let span =
+                    checked_mul(&dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+                moved_out =
+                    checked_add(&src_in, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            }
+            TransitionSource::Clip {
+                asset,
+                src_in: moved_in,
+                src_out: moved_out,
+                effects,
+            }
+        }
         (side, _) => side,
     };
     let b = match (tr.b.clone(), b_rate) {
@@ -594,20 +635,34 @@ pub(super) fn move_blend_edge(
                 effects,
             },
             Some(rate),
-        ) => TransitionSource::Clip {
-            asset,
-            src_in: if left { src_out - dur * rate } else { src_in },
-            src_out: if left { src_out } else { src_in + dur * rate },
-            effects,
-        },
+        ) => {
+            let span = checked_mul(&dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let (moved_in, moved_out) = if left {
+                (
+                    checked_sub(&src_out, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
+                    src_out,
+                )
+            } else {
+                (
+                    src_in,
+                    checked_add(&src_in, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
+                )
+            };
+            TransitionSource::Clip {
+                asset,
+                src_in: moved_in,
+                src_out: moved_out,
+                effects,
+            }
+        }
         (side, _) => side,
     };
-    Transition {
+    Ok(Transition {
         dur,
         a,
         b,
         ..tr.clone()
-    }
+    })
 }
 
 /// Every clip side of `blend` must still fit inside its asset. Growing a blend
@@ -665,25 +720,37 @@ pub(super) fn ensure_blend_fits(project: &Project, blend: &Transition) -> Result
 /// A blend whose neighbouring clip's edge moved *outward* (a ripple extend):
 /// the span is unchanged, so the side on that neighbour follows its new edge
 /// and keeps its rate — otherwise the clip's material would play twice.
-pub(super) fn shift_blend_side(tr: &Transition, a_side: bool, edge_source: Seconds) -> Transition {
-    let rate = |s: &TransitionSource| side_span(s).map(|span| span / tr.dur);
+pub(super) fn shift_blend_side(
+    tr: &Transition,
+    a_side: bool,
+    edge_source: Seconds,
+) -> Result<Transition, EditError> {
     let mut out = tr.clone();
     if a_side {
-        if let (TransitionSource::Clip { asset, effects, .. }, Some(r)) = (&tr.a, rate(&tr.a)) {
+        if let (TransitionSource::Clip { asset, effects, .. }, Some(rate)) =
+            (&tr.a, clip_side_rate(&tr.a, tr.dur)?)
+        {
+            let span =
+                checked_mul(&tr.dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             out.a = TransitionSource::Clip {
                 asset: *asset,
                 src_in: edge_source,
-                src_out: edge_source + tr.dur * r,
+                src_out: checked_add(&edge_source, &span)
+                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
                 effects: effects.clone(),
             };
         }
-    } else if let (TransitionSource::Clip { asset, effects, .. }, Some(r)) = (&tr.b, rate(&tr.b)) {
+    } else if let (TransitionSource::Clip { asset, effects, .. }, Some(rate)) =
+        (&tr.b, clip_side_rate(&tr.b, tr.dur)?)
+    {
+        let span = checked_mul(&tr.dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         out.b = TransitionSource::Clip {
             asset: *asset,
-            src_in: edge_source - tr.dur * r,
+            src_in: checked_sub(&edge_source, &span)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
             src_out: edge_source,
             effects: effects.clone(),
         };
     }
-    out
+    Ok(out)
 }

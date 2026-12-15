@@ -262,17 +262,53 @@ fn range_label(range: &TimeRange) -> String {
 }
 
 /// A speed percentage: `100` = normal, `50` = half, `200` = double. Returns
-/// the model's rate (`percent / 100`, so 1 = normal). The one parser
-/// shared by the `:cmd` grammar and the CLI's `speed` argument.
+/// the model's rate (`percent / 100`, so 1 = normal) parsed from the decimal
+/// text directly into an exact rational — going through `f64`
+/// (`approximate_float`) turned `0.7` into a huge binary fraction instead of
+/// `7/1000`. The one parser shared by the `:cmd` grammar and the CLI's
+/// `speed` argument.
 pub fn parse_speed_percent(s: &str) -> Result<Seconds, ParseError> {
     let bad = || ParseError::Invalid(format!("invalid speed {s:?} (try 100, 200, or 50)"));
-    let percent: f64 = s.parse().map_err(|_| bad())?;
-    if !percent.is_finite() || percent <= 0.0 {
-        return Err(ParseError::Invalid(format!(
-            "speed must be positive (got {s:?})"
-        )));
+    let positive = || ParseError::Invalid(format!("speed must be positive (got {s:?})"));
+    let unsigned = s.strip_prefix('+').unwrap_or(s);
+    let (negative, body) = match unsigned.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, unsigned),
+    };
+    if body.is_empty() {
+        return Err(bad());
     }
-    Seconds::approximate_float(percent / 100.0)
-        .filter(|r| *r > Seconds::from_integer(0))
-        .ok_or_else(bad)
+    let (whole, frac) = match body.split_once('.') {
+        Some((w, f)) => (w, f),
+        None => (body, ""),
+    };
+    if whole.is_empty() && frac.is_empty() {
+        return Err(bad());
+    }
+    if !whole.bytes().all(|b| b.is_ascii_digit())
+        || !frac.bytes().all(|b| b.is_ascii_digit())
+        || (body.contains('.') && frac.is_empty())
+    {
+        return Err(bad());
+    }
+    let whole: i64 = if whole.is_empty() {
+        0
+    } else {
+        whole.parse().map_err(|_| bad())?
+    };
+    let scale = 10i64.checked_pow(frac.len() as u32).ok_or_else(bad)?;
+    let frac: i64 = if frac.is_empty() {
+        0
+    } else {
+        frac.parse().map_err(|_| bad())?
+    };
+    let numerator = whole
+        .checked_mul(scale)
+        .and_then(|w| w.checked_add(frac))
+        .ok_or_else(bad)?;
+    let denominator = scale.checked_mul(100).ok_or_else(bad)?;
+    if negative || numerator == 0 {
+        return Err(positive());
+    }
+    Ok(Seconds::new(numerator, denominator))
 }

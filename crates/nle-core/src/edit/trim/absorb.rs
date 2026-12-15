@@ -53,7 +53,7 @@ pub(in crate::edit) fn trim_or_absorb_head(
                 track: ti,
                 index,
                 before: Segment::Transition(tr.clone()),
-                after: Segment::Transition(move_blend_edge(&tr, start, t, start + tr.dur, true)),
+                after: Segment::Transition(move_blend_edge(&tr, start, t, start + tr.dur, true)?),
             });
             Ok(())
         }
@@ -123,7 +123,7 @@ pub(in crate::edit) fn trim_or_absorb_tail(
                 track: ti,
                 index,
                 before: Segment::Transition(tr.clone()),
-                after: Segment::Transition(move_blend_edge(&tr, start, start, t, false)),
+                after: Segment::Transition(move_blend_edge(&tr, start, start, t, false)?),
             });
             Ok(())
         }

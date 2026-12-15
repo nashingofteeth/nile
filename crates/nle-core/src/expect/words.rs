@@ -172,17 +172,23 @@ fn shown_ranges(project: &Project, sequence: u32, asset: u32) -> Vec<Shown> {
                         else {
                             continue;
                         };
-                        // A degenerate side has no rate to map with; the
-                        // model refuses it, and skipping keeps a hand-edited
-                        // project from dividing by zero here.
-                        if *side_asset != asset || transition.dur <= zero || *src_out <= *src_in {
+                        // A degenerate or overflowing side has no rate to map
+                        // with; the model refuses it, and skipping keeps a
+                        // hand-edited project from panicking in `Ratio`.
+                        let Some(span) = side.checked_span() else {
+                            continue;
+                        };
+                        let Some(speed) = side.checked_rate(transition.dur) else {
+                            continue;
+                        };
+                        if *side_asset != asset || transition.dur <= zero || span <= zero {
                             continue;
                         }
                         shown.push(Shown {
                             src_start: *src_in,
                             src_end: *src_out,
                             tl_start: at,
-                            speed: (*src_out - *src_in) / transition.dur,
+                            speed,
                         });
                     }
                 }

@@ -63,8 +63,12 @@ fn plan_speed(
     // 29 frames and the blend 1, not a clip trimmed to a sliver.
     let mut side_frames: Vec<i64> = adjacent
         .iter()
-        .map(|a| (a.dur * fps).round().to_integer())
-        .collect();
+        .map(|a| {
+            checked_mul(&a.dur, &fps)
+                .map(|frames| frames.round().to_integer())
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let available = total_frames - 1;
     if side_frames.iter().sum::<i64>() > available {
         if available < adjacent.len() as i64 {
@@ -112,6 +116,7 @@ fn retime_transition_side(
     };
     let mut t = t.clone();
     let old_dur = t.dur;
+    let scaled = checked_mul(&new_dur, &speed).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     // The retimed clip's own side: keep its outer cut fixed and play the
     // new duration at the clip's new rate.
     if a.outgoing {
@@ -119,14 +124,15 @@ fn retime_transition_side(
             src_in, src_out, ..
         } = &mut t.a
         {
-            *src_in = *src_out - new_dur * speed;
+            *src_in =
+                checked_sub(src_out, &scaled).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             after.asset_out = *src_in;
         }
     } else if let TransitionSource::Clip {
         src_in, src_out, ..
     } = &mut t.b
     {
-        *src_out = *src_in + new_dur * speed;
+        *src_out = checked_add(src_in, &scaled).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         after.asset_in = *src_out;
     }
     t.dur = new_dur;
@@ -148,7 +154,10 @@ fn retime_transition_side(
                 &old_dur,
             )
             .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-            let new_out = *src_in + new_dur * rate;
+            let extended =
+                checked_mul(&new_dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let new_out =
+                checked_add(src_in, &extended).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             if let Some(Segment::Clip(right)) =
                 a.index.checked_add(1).and_then(|i| tr.segments.get(i))
                 && right.asset == *asset
@@ -179,7 +188,10 @@ fn retime_transition_side(
             &old_dur,
         )
         .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        let new_in = *src_out - new_dur * rate;
+        let extended =
+            checked_mul(&new_dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let new_in =
+            checked_sub(src_out, &extended).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         if let Some(Segment::Clip(left)) = a.index.checked_sub(1).and_then(|i| tr.segments.get(i))
             && left.asset == *asset
             && left.asset_out == *src_in
@@ -204,7 +216,7 @@ fn retime_transition_side(
         after: Segment::Transition(t),
     });
     Ok(if !reclaimed && new_dur != old_dur {
-        old_dur - new_dur
+        checked_sub(&old_dur, &new_dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
     } else {
         Seconds::from_integer(0)
     })

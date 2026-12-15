@@ -4,7 +4,10 @@
 
 use crate::project::Project;
 use crate::time::{Seconds, checked_frames_to_seconds, format_seconds, whole_frames};
-use crate::timeline::{Clip, Gap, Segment, Track, TransitionSource, offset_of_source, source_time};
+use crate::timeline::{
+    Clip, Gap, Segment, Track, TransitionSource, checked_offset_of_source, checked_source_time,
+    source_time,
+};
 
 /// Keep one track's clips inside their media and on the frame grid. The
 /// source range is clamped to `[0, media]` (in-point ≥ 0, out-point ≤ the
@@ -44,20 +47,26 @@ pub fn clamp_to_media(
             // EDL source TC before its offset, say) reads before the file start.
             let in_ = c.asset_in.max(zero);
             let out = c.asset_out.min(d);
-            let mut frames = whole_frames(offset_of_source(in_, c.speed, out), fps);
+            let mut frames = checked_offset_of_source(in_, c.speed, out)
+                .and_then(|span| whole_frames(span, fps));
             let new_out = match frames {
                 Some(n) => match frame_secs(n) {
-                    Some(step) => {
-                        let new_out = source_time(in_, c.speed, step);
-                        if new_out > d {
+                    Some(step) => match checked_source_time(in_, c.speed, step) {
+                        Some(new_out) if new_out <= d => new_out,
+                        Some(_) => {
                             frames = Some(n - 1);
                             frame_secs(n - 1)
-                                .map(|step| source_time(in_, c.speed, step))
+                                .and_then(|step| checked_source_time(in_, c.speed, step))
                                 .unwrap_or(out)
-                        } else {
-                            new_out
                         }
-                    }
+                        // The frame-grid step does not translate back into
+                        // source time at an extreme rate: keep the
+                        // media-clamped out-point rather than panic.
+                        None => {
+                            frames = None;
+                            out
+                        }
+                    },
                     None => out,
                 },
                 // A frame below the `Rational64` grid this timeline can

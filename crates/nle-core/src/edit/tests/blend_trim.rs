@@ -834,6 +834,34 @@ fn clamp_to_media_snaps_transition_dur_and_clamps_sources() {
 }
 
 #[test]
+fn blend_edge_move_refuses_a_hostile_side_rate() {
+    let big = 10_000_000_000_000_000i64;
+    let blend = Transition {
+        id: 1,
+        dur: Seconds::new(1, big - 1),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset: 1,
+            src_in: Seconds::new(1, big),
+            src_out: Seconds::new(big - 1, big),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Black,
+    };
+    let result = crate::edit::transitions::move_blend_edge(
+        &blend,
+        Seconds::from_integer(0),
+        Seconds::new(1, 30),
+        Seconds::from_integer(1),
+        true,
+    );
+    assert!(
+        matches!(result, Err(EditError::TooLong(_))),
+        "an overflowing side rate must be a typed refusal"
+    );
+}
+
+#[test]
 fn a_trim_at_a_blends_outer_edge_never_deletes_the_neighbour_clip() {
     // C1 [0,2) · T [2,3) · C2 [3,5). `o` at the blend's end addresses C2's
     // start, and `i` at its start addresses C1's end: both are no-ops, not a

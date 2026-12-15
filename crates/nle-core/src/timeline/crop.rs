@@ -396,8 +396,21 @@ fn densify_pass(pass: CropPass, w1: f64, h1: f64, fps: Seconds) -> Vec<CropPass>
     if span <= zero {
         return vec![pass];
     }
-    let start_frame = frame_of(Some(&fps), secs_f64(&pass.start));
-    let end_frame = frame_of(Some(&fps), secs_f64(&pass.end));
+    // Only the pass's rendered window exists on the timeline: a key past the
+    // clip end still defines the interpolation slope (`pass.end` can be far
+    // in the future), but densifying must stop at `render_end` or a
+    // hand-edited huge key spins the exporter forever.
+    let visible_start = checked_add(&pass.origin, &pass.render_start)
+        .map(|start| start.max(pass.start))
+        .unwrap_or(pass.start);
+    let visible_end = checked_add(&pass.origin, &pass.render_end)
+        .map(|end| end.min(pass.end))
+        .unwrap_or(pass.end);
+    if visible_end <= visible_start {
+        return vec![pass];
+    }
+    let start_frame = frame_of(Some(&fps), secs_f64(&visible_start));
+    let end_frame = frame_of(Some(&fps), secs_f64(&visible_end));
     if end_frame - start_frame < 2 {
         return vec![pass];
     }
@@ -406,12 +419,12 @@ fn densify_pass(pass: CropPass, w1: f64, h1: f64, fps: Seconds) -> Vec<CropPass>
         // Keep the authored endpoints exact; interior boundaries land on the
         // frame grid.
         let t0 = if frame == start_frame {
-            pass.start
+            visible_start
         } else {
             frame_to_seconds_nearest(frame, fps)
         };
         let t1 = if frame + 1 == end_frame {
-            pass.end
+            visible_end
         } else {
             frame_to_seconds_nearest(frame + 1, fps)
         };

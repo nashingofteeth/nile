@@ -586,6 +586,37 @@ fn a_lone_past_end_key_ramps_and_stops_at_the_duration() {
 }
 
 #[test]
+fn a_far_future_crop_key_does_not_densify_past_clip_end() {
+    // A key at i64::MAX seconds still defines the pass endpoint, but only
+    // the two-second clip's rendered window is materialised.
+    let effect = crop_effect(
+        (0.0, 0.0, 100.0, 100.0),
+        vec![
+            crop_key(0, 0.0, 0.0, 100.0, 100.0),
+            CropKey {
+                at: Seconds::from_integer(i64::MAX),
+                x: 50.0,
+                y: 0.0,
+                w: 50.0,
+                h: 50.0,
+                ease: Ease::Linear,
+            },
+        ],
+    );
+    let duration = Seconds::from_integer(2);
+    let dense = crop_passes_at(&effect, duration, Seconds::from_integer(30));
+    assert!(
+        dense.len() <= 61,
+        "densify escaped the clip window: {} passes",
+        dense.len()
+    );
+    assert!(
+        dense.iter().all(|pass| pass.render_end <= duration),
+        "no rendered pass may extend past the clip"
+    );
+}
+
+#[test]
 fn a_size_change_densifies_to_one_frame_passes() {
     let effect = crop_effect(
         (0.0, 0.0, 100.0, 100.0),
