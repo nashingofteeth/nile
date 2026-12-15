@@ -14,22 +14,13 @@ fn near(got: [u8; 3], want: [u8; 3]) -> bool {
     got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 2)
 }
 
-fn image_px(s: &Sandbox, file: &str) -> [u8; 3] {
+fn image_px_at(s: &Sandbox, file: &str, x: u32, y: u32) -> [u8; 3] {
+    let (x, y) = (x & !1, y & !1);
     let out = Command::new("ffmpeg")
         .current_dir(s.path())
-        .args([
-            "-v",
-            "error",
-            "-i",
-            file,
-            "-frames:v",
-            "1",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-",
-        ])
+        .args(["-v", "error", "-i", file, "-vf"])
+        .arg(format!("crop=2:2:{x}:{y}"))
+        .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
         .output()
         .expect("spawn ffmpeg");
     assert!(
@@ -39,6 +30,62 @@ fn image_px(s: &Sandbox, file: &str) -> [u8; 3] {
     );
     assert!(out.stdout.len() >= 3, "no pixel in {file}");
     [out.stdout[0], out.stdout[1], out.stdout[2]]
+}
+
+fn image_px(s: &Sandbox, file: &str) -> [u8; 3] {
+    image_px_at(s, file, 0, 0)
+}
+
+/// A time-varying test pattern at an arbitrary rational rate, so a wrong
+/// source frame shows different pixels instead of the same solid colour.
+fn testsrc_media(s: &Sandbox, name: &str, rate: &str) {
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("testsrc2=size=320x240:rate={rate}:duration=2.2"),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            name,
+        ])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "testsrc2 generation failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn assert_still_matches_export(
+    s: &Sandbox,
+    still: &str,
+    export: &str,
+    frame: i64,
+    points: &[(u32, u32)],
+) {
+    for &(x, y) in points {
+        let got = image_px_at(s, still, x, y);
+        let want = pixel_at(s, export, frame, x, y);
+        assert!(
+            got.iter()
+                .zip(want)
+                .all(|(still, export)| still.abs_diff(export) <= 8),
+            "still {got:?} != export frame {frame} at ({x},{y}) {want:?}"
+        );
+    }
 }
 
 #[test]
@@ -280,6 +327,84 @@ fn still_does_not_follow_a_planted_temp_symlink() {
     assert!(
         near(image_px(&s, "frame.png"), RED),
         "the output has the frame"
+    );
+}
+
+#[test]
+fn still_matches_export_for_a_speed_effect_crop_clip() {
+    let s = Sandbox::new();
+    testsrc_ramp(&s, "ramp30.mp4", 30);
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "ramp30.mp4"]);
+    s.ok(&["add", "ramp30.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["speed", "1", "200"]); // 2 s source -> 1 s timeline at 2×
+    s.ok(&[
+        "effect",
+        "eq",
+        "--clip",
+        "1",
+        "--brightness",
+        "0.05",
+        "--contrast",
+        "1.2",
+    ]);
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "50", "--w", "50"]);
+
+    let frame = 17;
+    let at = format!("{frame}/30");
+    let json = s.ok(&["still", "--at", &at, "--out", "still.png", "--json"]);
+    let meta: serde_json::Value = serde_json::from_str(&json).expect("json metadata");
+    assert_eq!(meta["timeline_frame"], frame);
+    assert_eq!(meta["timeline_time"], "17/30");
+    // The left half is masked; the right half carries the eq-graded pattern.
+    assert!(near(image_px_at(&s, "still.png", 40, 120), BLACK));
+    assert!(!near(image_px_at(&s, "still.png", 240, 120), BLACK));
+
+    s.ok(&["export", "-o", "export.mp4", "--crf", "0"]);
+    assert_eq!(s.frame_count("export.mp4"), 30, "1 s at 30 fps");
+    assert_still_matches_export(
+        &s,
+        "still.png",
+        "export.mp4",
+        frame,
+        &[(40, 40), (40, 200), (240, 40), (240, 120), (240, 200)],
+    );
+}
+
+#[test]
+fn still_matches_export_on_an_ntsc_sequence() {
+    let s = Sandbox::new();
+    testsrc_media(&s, "ramp_ntsc.mp4", "30000/1001");
+    s.ok(&["init", "--force"]);
+    s.ok(&[
+        "sequence",
+        "add",
+        "NTSC",
+        "--fps",
+        "30000/1001",
+        "--width",
+        "320",
+        "--height",
+        "240",
+    ]);
+    s.ok(&["sequence", "use", "2"]);
+    s.ok(&["import", "ramp_ntsc.mp4"]);
+    s.ok(&["add", "ramp_ntsc.mp4", "--in", "0", "--out", "2"]);
+
+    let frame = 47;
+    let at = format!("{}/30000", frame * 1001);
+    let json = s.ok(&["still", "--at", &at, "--out", "still.png", "--json"]);
+    let meta: serde_json::Value = serde_json::from_str(&json).expect("json metadata");
+    assert_eq!(meta["timeline_frame"], frame);
+    assert_eq!(meta["timeline_time"], "47047/30000");
+
+    s.ok(&["export", "-o", "export.mp4", "--crf", "0"]);
+    assert_still_matches_export(
+        &s,
+        "still.png",
+        "export.mp4",
+        frame,
+        &[(40, 40), (160, 120), (280, 200)],
     );
 }
 

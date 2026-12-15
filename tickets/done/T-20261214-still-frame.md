@@ -104,6 +104,7 @@ F03.3 is this close. Full `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed:
 default 2,984 / headless 720 → `test totals: 3,704 passed, 0 failed,
 0 ignored`; demo completed.
 
-Deferred: a still-vs-export comparison for a speed/effect/crop clip and an
-NTSC sequence; the existing dissolve comparison covers frame-aligned 30 fps
-only.
+Follow-up `test(still)` adds the deferred still-vs-export comparisons on
+`testsrc2` media: a 2× clip with eq and a half-width crop at frame 17, and a
+30000/1001 sequence at frame 47 (`behaviour_still.rs`, lossless export
+fixture).
