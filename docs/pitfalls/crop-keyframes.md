@@ -111,7 +111,9 @@ effect stack compiler. Crop keyframes are one case of this general model.
   deliverables render at 2× and previews at 1×, then concatenate and renumber
   PTS contiguously. Previews
   (proxies, Play stream, stills) render at 1×; deliverables keep the 2× source
-  supersample. `RENDER_VERSION` moved 14→15 for the stack semantics and
+  supersample. Per-pass scale/fit filters pin swscale `threads=1`: each pass
+  renders one frame, and default-threaded contexts across hundreds of passes
+  exhaust the per-user thread limit (`Failed initializing scaling graph`). `RENDER_VERSION` moved 14→15 for the stack semantics and
   canvas-space crop, so old proxy/still cache entries are abandoned; proxy
   hashes include every effect's JSON key list and origin. A transition beside
   an animated effect is still refused for this slice.

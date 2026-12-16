@@ -81,12 +81,15 @@ pub(super) fn keyed_stack_video(args: StackArgs<'_>) -> Result<String, CompileEr
         graph.push_str(&format!("[{base}]split={n}{outputs};\n"));
     }
     let fmt = if args.alpha { "yuva420p" } else { "yuv420p" };
+    // Each pass renders one frame; pin swscale to one thread so a real clip
+    // with hundreds of passes does not exhaust the per-user thread limit.
     let fit = fit_chain_flags(
         args.out.0,
         args.out.1,
         args.fit,
         args.transparent,
         Some("lanczos"),
+        Some(1),
     );
     let mut pass_labels = Vec::with_capacity(n);
     for k in 0..n {

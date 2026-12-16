@@ -161,8 +161,8 @@ fn a_keyed_crop_composes_with_keyed_eq_and_scale() {
         graph.contains(
             "format=yuva420p,crop=320:180:64:36:exact=1,pad=640:360:64:36:color=black@0,\
              eq=brightness=0.5:contrast=1:saturation=1,format=yuva420p,\
-             crop=320:180:64:36:exact=1,scale=160:90,pad=640:360:144:81:color=black@0,\
-             scale=320:180:flags=lanczos"
+             crop=320:180:64:36:exact=1,scale=160:90:threads=1,pad=640:360:144:81:color=black@0,\
+             scale=320:180:flags=lanczos:threads=1"
         ),
         "{graph}"
     );
@@ -201,7 +201,7 @@ fn a_keyed_stack_honours_the_sequence_fit() {
     let graph = compile_export(&p).unwrap().graph;
     assert!(
         graph.contains(
-            "scale=320:180:flags=lanczos:force_original_aspect_ratio=decrease,\
+            "scale=320:180:flags=lanczos:force_original_aspect_ratio=decrease:threads=1,\
              pad=320:180:(ow-iw)/2:(oh-ih)/2:color=black"
         ),
         "each pass applies the sequence fit: {graph}"
@@ -258,7 +258,7 @@ fn a_multitrack_keyed_effect_preserves_source_aspect_under_contain() {
         );
         assert!(
             graph.contains(
-                "scale=640:360:flags=lanczos:force_original_aspect_ratio=decrease,\
+                "scale=640:360:flags=lanczos:force_original_aspect_ratio=decrease:threads=1,\
                  pad=640:360:(ow-iw)/2:(oh-ih)/2:color=black"
             ),
             "{label}: contain letterboxes the source aspect: {graph}"
