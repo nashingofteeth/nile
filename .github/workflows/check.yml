@@ -52,13 +52,20 @@ jobs:
       # `-/filter_complex` (a 9.x option, so every export failed here). BtbN's
       # 9.0 build tracks the 9.0.x release branch; the ~60 MB download is
       # cheaper than building ffmpeg and keeps the tests' pixels stable.
-      # Pin the rolling n9.1 asset: dated autobuilds are deleted, and the 9.0
-      # asset stopped being published (2026-11-28). n9.1 is the current 9.x
-      # line; a patch bump can move pixels, so re-run the demo when it does.
+      # Resolve the rolling n9.1 Linux GPL asset from the latest release: dated
+      # autobuilds are deleted, the 9.0 asset stopped being published
+      # (2026-11-28), and the `-latest-` alias asset was dropped (2026-12-16).
+      # The API lookup with the workflow token finds the current hashed asset;
+      # n9.1 is the current 9.x line (a patch bump can move pixels, so re-run
+      # the demo when it does).
       - name: Install ffmpeg 9
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -o /tmp/ffmpeg.tar.xz \
-            https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/latest/download/ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz
+          url=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/latest \
+            | python3 -c 'import json,re,sys; d=json.load(sys.stdin); u=[a["browser_download_url"] for a in d["assets"] if re.fullmatch(r"ffmpeg-n9\.1-.*-linux64-gpl-9\.1\.tar\.xz", a["name"])]; assert len(u)==1, u; print(u[0])')
+          curl -fsSL -o /tmp/ffmpeg.tar.xz "$url"
           mkdir -p "$HOME/ffmpeg"
           tar -xJf /tmp/ffmpeg.tar.xz -C "$HOME/ffmpeg" --strip-components=1
           "$HOME/ffmpeg/bin/ffmpeg" -version | head -1
