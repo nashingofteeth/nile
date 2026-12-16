@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: crop-keyframes
 branch: feat/clip-expert-reframe
 parent: T-20261215-keyed-effect-stack
@@ -27,17 +27,17 @@ checks; this follow-up adapts the planner, audit and existing plans before the
 new semantics are treated as output-compatible.
 
 ## Acceptance
-- [ ] `experts/clip` portrait/landscape crop planning and reframe helpers
+- [x] `experts/clip` portrait/landscape crop planning and reframe helpers
   compute canvas-space windows (accounting for the sequence fit and the
   picture box at that point in the stack), including subject pans and
   target-aspect windows, without relying on the removed output-picture
   shortcut.
-- [ ] Existing clip-expert plan fixtures/tests and affected Kumquat-style
+- [x] Existing clip-expert plan fixtures/tests and affected Kumquat-style
   deliverables are updated or regenerated for the new semantics, with a
   checked-in before/after render or documented semantic change.
-- [ ] `clipgen audit` reports canvas-space window scaling/positioning
+- [x] `clipgen audit` reports canvas-space window scaling/positioning
   consistently and no longer labels target-aspect windows incorrectly.
-- [ ] `docs/experts/clip.md` and `docs/pitfalls/crop-keyframes.md` describe the
+- [x] `docs/experts/clip.md` and `docs/pitfalls/crop-keyframes.md` describe the
   adapted planner; `subject-in-frame`/`work-in-frame` checks pass on the
   reworked fixture renders under the sequence fit.
 
@@ -76,4 +76,39 @@ new semantics are treated as output-compatible.
 
 ## Outcome
 
-(filled when the work lands)
+Delivered on `feat/clip-expert-reframe` (claims/implementation `fb94335f`,
+`827e09b0`, `2794ff91`; review fixes `38d89292`).
+
+- **Planner (`experts/clip/src/plan/reframe.rs`).** The authored `Crop` stays
+  the canonical canvas-space window (keys unchanged for provenance,
+  `crop-stable` and audit). `stack_for_crop` derives fit-aware placement after
+  it: `Offset` centers the cropped picture box (continuous percentages so 1x
+  preview and 2x deliverable agree), and `Scale` sizes it to the fit viewport
+  (`cover`: centered target-aspect viewport + 2 source-pixel resampling
+  headroom; `stretch`: full source canvas non-uniformly so stretch maps the
+  target window without distortion). Identity placement is omitted. Keyed
+  derived parameters are sampled on the frame lattice (stride-capped at 5000
+  samples for very long clips) and Douglas-Peucker simplified within
+  `KEY_TOLERANCE = 0.005` percentage points; a negative-origin head extension
+  holds the crop's static base placement. A landscape reframe over inherited
+  `contain`, or `stretch` whose scale would exceed the model's 1000% cap,
+  derives `cover` instead. Pixel fixtures prove a panned portrait (cover) and
+  a vertical landscape (stretch) fill the frame on the 2x deliverable path.
+- **Audit.** `clipgen audit` still reads the authored `Crop` window from the
+  stack; target-aspect width and height windows are not labeled scaled, and
+  placement effects do not change the audited source window.
+- **Checks.** `geometry_chain_at` lowers every resolved effect kind through
+  the static tracker, so keyed `scale`/`offset` are modeled per frame.
+  `subject-in-frame` models `cover` via `report.canvas` viewport intersection
+  (missing canvas is unverifiable); `work-in-frame` keeps fit projection.
+  Tests cover keyed scale/offset resolution, cover intersection, a fit-aware
+  cover reframe stack, and zero-margin full-bleed `work-in-frame`.
+- **Docs and fixtures.** Updated `docs/experts/clip.md`,
+  `docs/pitfalls/crop-keyframes.md`, `analysis.md`, `annotations.md`,
+  `render-report.md`, `PLAN.md`, `docs/history.md`, and the clip skill note;
+  old keyed-crop plans authored against the removed reframe path must be
+  re-planned/re-rendered. Existing clip-expert tests/fixtures updated for the
+  stack; integration pixel renders live in `experts/clip/tests/reframe.rs`.
+- **Deferred:** `AGENTS.md` CV rule wording (keyed scale/offset are now
+  modeled; only blends remain unverifiable) needs user approval; apply the
+  one-line change after approval.

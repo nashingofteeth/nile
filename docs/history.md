@@ -22,6 +22,21 @@ renderer with one frame-aligned stack compiler. The schema pair is
 project v29 / history v32; `nile project migrate` converts v28→v29 and resets
 pre-v32 history.
 
+### Clip-expert canvas-space reframe (2026-12-15)
+
+`T-20261215-clip-expert-reframe` adapted the clip planner and CV checks to
+canvas-space crop. Every planned span keeps its authored `Crop` window and
+compiles fit-aware `Offset`/`Scale` placement after it (`cover`: centered
+target-aspect viewport with 2 source-pixel resampling headroom; `stretch`:
+full source canvas non-uniformly), omitting identity placement; keyed derived
+parameters are frame-lattice sampled and tolerance-simplified, a negative
+origin holds the crop's static base placement, and landscape reframes over
+`contain` or over-cap stretch derive `cover` instead. `clipgen audit` reads
+the authored crop window; keyed `scale`/`offset` geometry and `cover`
+`subject-in-frame` are now modeled (remaining unverifiable case: blends).
+Old keyed-crop plans need re-planning / re-rendering under the new semantics;
+pixel fixtures cover a panned portrait and a vertical landscape render.
+
 ## Agentic protocol hardening (2026-12-14)
 
 `T-20261213-agentic-protocol-hardening` landed in three stages. `--stdio`
