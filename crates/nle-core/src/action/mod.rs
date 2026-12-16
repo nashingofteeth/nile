@@ -342,6 +342,28 @@ pub enum Action {
         /// Marker, with its optional title.
         kind: AnnotationKind,
     },
+    /// Retarget an annotation's anchor (for example after a split or
+    /// replace-range moved its clip/source). Validated before saving and
+    /// undoable like any annotation edit.
+    AnnotationRetarget {
+        /// Annotation id.
+        id: u32,
+        /// Replacement anchor (`Source`, `Sequence` or `Timeline`).
+        anchor: Anchor,
+    },
+    /// Replace a timeline interval with explicit segments (clips, gaps,
+    /// text, transitions, effects) in one undo step; track sync/clamping and
+    /// surviving split IDs follow the normal engine edits.
+    ReplaceRange {
+        /// 0-based track index.
+        track: usize,
+        /// Timeline start, in seconds.
+        start: f64,
+        /// Timeline end, in seconds.
+        end: f64,
+        /// Segments inserted in place of the range.
+        segments: Vec<Segment>,
+    },
     /// Replace a note or marker's text (`:annotation retitle`). A blank
     /// marker title makes a bare marker; a note refuses blank text.
     AnnotationRetitle {
@@ -702,6 +724,20 @@ action_table! {
         target: Target::Clip(1),
         text: "new title".into(),
         style: TextStyle::default(),
+    },
+    33 => Action::AnnotationRetarget { .. } => Action::AnnotationRetarget {
+        id: 1,
+        anchor: Anchor::Sequence {
+            time: Seconds::from_integer(0),
+        },
+    },
+    34 => Action::ReplaceRange { .. } => Action::ReplaceRange {
+        track: 0,
+        start: 0.0,
+        end: 1.0,
+        segments: vec![Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        })],
     },
 }
 

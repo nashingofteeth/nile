@@ -29,6 +29,7 @@ impl History {
             actor: Actor::Human,
             defer_cap: false,
             warnings: Vec::new(),
+            defer_annotations: false,
         }
     }
 }

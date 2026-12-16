@@ -9,6 +9,7 @@ mod clip;
 mod effect;
 mod extend;
 mod purge;
+mod replace;
 mod speed;
 mod sync;
 mod sync_blend;

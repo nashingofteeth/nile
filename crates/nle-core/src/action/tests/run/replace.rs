@@ -1,0 +1,434 @@
+//! `ReplaceRange`, explicit insertion ids and annotation retarget/deferral.
+
+use crate::annotation::{Anchor, AnnotationKind, ClipPoint};
+use crate::edit::{EditError, History};
+use crate::project::ProjectError;
+use crate::timeline::{
+    CropKey, Ease, Effect, Segment, TrackKind, Transition, TransitionKind, TransitionSource,
+};
+use crate::Document;
+
+use super::*;
+
+fn clip_at(project: &Project, timeline_start: f64, dur: f64) -> Segment {
+    let asset = project.media[0].id;
+    Segment::Clip(Clip::new(
+        0,
+        asset,
+        Seconds::new((timeline_start * 30.0) as i64, 30),
+        Seconds::new(((timeline_start + dur) * 30.0) as i64, 30),
+    ))
+}
+
+fn set_track_sync(p: &mut Project, track: usize, sync: bool) {
+    let tr = &mut p.timeline.tracks[track];
+    assert_eq!(tr.kind, TrackKind::Video);
+    tr.sync = sync;
+}
+
+#[test]
+fn replace_range_replaces_an_interval_and_preserves_a_surviving_clip_id() {
+    let mut p = fixture(); // gap 0..1, clip #1 1..4, gap 4..6, clip #2 6..8
+    let mut h = History::default();
+    let asset = p.media[0].id;
+    let pieces = vec![
+        Segment::Clip(Clip::new(
+            7,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+        )),
+        Segment::Clip(Clip::new(
+            8,
+            asset,
+            Seconds::from_integer(2),
+            Seconds::from_integer(3),
+        )),
+    ];
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut None,
+        &Action::ReplaceRange {
+            track: 0,
+            start: 1.0,
+            end: 4.0,
+            segments: pieces.clone(),
+        },
+        1.0,
+    )
+    .expect("replace range applies");
+    assert!(out.changed);
+    assert_eq!(h.depth(), 1, "replace range is one undo entry");
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert!(
+        matches!(&segs[1], Segment::Clip(c) if c.id == 7),
+        "the payload id is kept: {segs:?}"
+    );
+    assert!(matches!(&segs[2], Segment::Clip(c) if c.id == 8));
+    assert!(
+        matches!(&segs[4], Segment::Clip(c) if c.id == 2),
+        "the surviving clip keeps its id: {segs:?}"
+    );
+    assert_eq!(p.timeline.video_track().unwrap().end(), Seconds::from_integer(8));
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.timeline.video_track().unwrap().segments, fixture().timeline.video_track().unwrap().segments);
+}
+
+#[test]
+fn replace_range_syncs_only_opted_in_tracks_and_clamps_source_tails() {
+    let mut p = fixture();
+    let mut h = History::default();
+    // Two extra video tracks: one synced follower, one local opt-out.
+    let synced = p.timeline.add_track(TrackKind::Video);
+    let local = p.timeline.add_track(TrackKind::Video);
+    assert_eq!((synced, local), (1, 2));
+    let follower = clip_at(&p, 0.0, 8.0);
+    let mut follower = follower;
+    if let Segment::Clip(c) = &mut follower {
+        c.id = 10;
+    }
+    let mut local_clip = follower.clone();
+    if let Segment::Clip(c) = &mut local_clip {
+        c.id = 11;
+    }
+    p.timeline.tracks[synced].segments = vec![follower];
+    p.timeline.tracks[local].segments = vec![local_clip.clone()];
+    set_track_sync(&mut p, synced, true);
+    set_track_sync(&mut p, local, false);
+
+    // Shrink the base range [1,4] (clip #1) to a 1 s gap: delta -2, and the
+    // synced follower loses the excess tail [2,4] while the local track
+    // keeps its whole clip.
+    run_action(
+        &mut p,
+        &mut h,
+        &mut None,
+        &Action::ReplaceRange {
+            track: 0,
+            start: 1.0,
+            end: 4.0,
+            segments: vec![Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            })],
+        },
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(p.timeline.tracks[0].end(), Seconds::from_integer(6));
+    assert_eq!(
+        p.timeline.tracks[synced].end(),
+        Seconds::from_integer(6),
+        "the synced track ripples with the base shrink"
+    );
+    assert_eq!(
+        p.timeline.tracks[local].segments,
+        vec![local_clip],
+        "a sync-off track stays local"
+    );
+    assert!(
+        p.timeline.tracks[synced]
+            .segments
+            .iter()
+            .any(|s| matches!(s, Segment::Clip(c) if c.asset_in == Seconds::from_integer(4))),
+        "the follower removed [2,4] from its clip: {:?}",
+        p.timeline.tracks[synced].segments
+    );
+
+    // Clamping: an explicit clip tail beyond the asset's 10 s probe is pulled
+    // back to the media end, not saved past EOF.
+    let long = Segment::Clip(Clip {
+        id: 20,
+        asset: p.media[0].id,
+        asset_in: Seconds::from_integer(8),
+        asset_out: Seconds::from_integer(12),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let mut doc = Document::new(fixture());
+    doc.edit_actions(
+        &[Action::ReplaceRange {
+            track: 0,
+            start: 6.0,
+            end: 8.0,
+            segments: vec![long],
+        }],
+        0.0,
+        &mut None,
+    )
+    .expect("the clamped replace applies");
+    let tail = match &doc.project().timeline.video_track().unwrap().segments[3] {
+        Segment::Clip(c) => c,
+        other => panic!("expected the clamped clip, got {other:?}"),
+    };
+    assert_eq!(tail.id, 20);
+    assert!(
+        tail.asset_out <= doc.project().media[0].duration().unwrap(),
+        "the source tail is clamped to the media: {}",
+        tail.asset_out
+    );
+}
+
+#[test]
+fn replace_range_rejects_an_invalid_crop_key_before_any_mutation() {
+    let mut p = fixture();
+    let before = p.clone();
+    let mut h = History::default();
+    let bad_crop = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 50.0,
+        keys: vec![CropKey::of(
+            Seconds::from_integer(2),
+            10.0,
+            0.0,
+            150.0,
+            100.0,
+            Ease::Linear,
+        )],
+        origin: Seconds::from_integer(0),
+    };
+    let bad = Segment::Clip(Clip::new(
+        9,
+        p.media[0].id,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ));
+    let bad = match bad {
+        Segment::Clip(mut c) => {
+            c.effects = vec![bad_crop];
+            Segment::Clip(c)
+        }
+        _ => unreachable!(),
+    };
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut None,
+        &Action::ReplaceRange {
+            track: 0,
+            start: 1.0,
+            end: 4.0,
+            segments: vec![bad],
+        },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::InvalidEffect(_)), "{err}");
+    assert_eq!(p, before, "the refusal mutated nothing");
+    assert_eq!(h.depth(), 0, "no history entry was recorded");
+}
+
+#[test]
+fn explicit_insertion_ids_chain_inside_one_batch_and_refuse_duplicates() {
+    let mut doc = Document::new(fixture());
+    let asset = doc.project().media[0].id;
+    let pasted = Segment::Clip(Clip {
+        id: 42,
+        asset,
+        asset_in: Seconds::from_integer(4),
+        asset_out: Seconds::from_integer(5),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let effect = Effect::eq(-0.2, 1.0, 1.0);
+    let batch = doc
+        .edit_actions(
+            &[
+                Action::Paste {
+                    track: 0,
+                    at: 8.0,
+                    ripple: true,
+                    segment: Some(pasted.clone()),
+                },
+                Action::AddEffect {
+                    track: 0,
+                    clip: 42,
+                    effect: effect.clone(),
+                    index: None,
+                },
+            ],
+            0.0,
+            &mut None,
+        )
+        .expect("the batch targets the explicit clip id");
+    assert!(batch.outcome.changed);
+    assert_eq!(doc.depth(), 1, "one undo entry for paste + effect");
+    let segs = &doc.project().timeline.video_track().unwrap().segments;
+    let created = segs
+        .iter()
+        .find_map(|s| match s {
+            Segment::Clip(c) if c.id == 42 => Some(c),
+            _ => None,
+        })
+        .expect("clip #42 exists");
+    assert_eq!(created.effects, vec![effect]);
+
+    let revision = doc.revision();
+    let depth = doc.depth();
+    let duplicate = Segment::Clip(Clip {
+        id: 42,
+        ..match pasted.clone() {
+            Segment::Clip(c) => c,
+            _ => unreachable!(),
+        }
+    });
+    let err = doc
+        .edit_actions(
+            &[Action::Paste {
+                track: 0,
+                at: 0.0,
+                ripple: true,
+                segment: Some(duplicate),
+            }],
+            0.0,
+            &mut None,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(err, EditError::Project(ProjectError::SegmentDuplicate(1, 42))),
+        "{err}"
+    );
+    assert_eq!(doc.revision(), revision, "refused batch leaves revision");
+    assert_eq!(doc.depth(), depth, "refused batch leaves history");
+
+    // Zero still allocates a fresh id, and u32::MAX is reserved.
+    let mut fresh = match pasted.clone() {
+        Segment::Clip(c) => c,
+        _ => unreachable!(),
+    };
+    fresh.id = 0;
+    doc.edit_actions(
+        &[Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: Some(Segment::Clip(fresh.clone())),
+        }],
+        0.0,
+        &mut None,
+    )
+    .expect("id 0 allocates");
+    fresh.id = u32::MAX;
+    let reserved = doc
+        .edit_actions(
+            &[Action::Paste {
+                track: 0,
+                at: 0.0,
+                ripple: true,
+                segment: Some(Segment::Clip(fresh)),
+            }],
+            0.0,
+            &mut None,
+        )
+        .unwrap_err();
+    assert!(matches!(reserved, EditError::InvalidSegment(_)), "{reserved}");
+}
+
+#[test]
+fn replace_range_rejects_a_transition_payload_at_its_edge() {
+    let mut doc = Document::new(fixture());
+    let asset = doc.project().media[0].id;
+    let transition = Segment::Transition(Transition {
+        id: 51,
+        dur: Seconds::from_integer(1),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset,
+            src_in: Seconds::from_integer(0),
+            src_out: Seconds::from_integer(1),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Clip {
+            asset,
+            src_in: Seconds::from_integer(0),
+            src_out: Seconds::from_integer(1),
+            effects: Vec::new(),
+        },
+    });
+    let before = doc.project().clone();
+    let err = doc
+        .edit_actions(
+            &[Action::ReplaceRange {
+                track: 0,
+                start: 0.0,
+                end: 1.0,
+                segments: vec![transition],
+            }],
+            0.0,
+            &mut None,
+        )
+        .unwrap_err();
+    assert!(matches!(err, EditError::RangeTransition), "{err}");
+    assert_eq!(doc.project(), &before);
+}
+
+#[test]
+fn a_batch_that_shortens_a_clip_refuses_a_dangling_annotation_until_retargeted() {
+    let mut doc = Document::new(fixture());
+    // Clip #1 is timeline 1..4, source 0..3; pin a note at source 2.5.
+    let note = Anchor::Timeline {
+        start: ClipPoint {
+            clip: 1,
+            source: Seconds::new(5, 2),
+        },
+        end: ClipPoint {
+            clip: 1,
+            source: Seconds::new(5, 2),
+        },
+    };
+    let id = doc
+        .add_annotation(AnnotationKind::Note { text: "pin".into() }, note.clone(), 0)
+        .expect("annotation");
+    let before = doc.project().clone();
+    let revision = doc.revision();
+    let depth = doc.depth();
+
+    // Split at timeline 2.5: left #1 keeps source 0..1.5, right #3 owns 2.5.
+    let err = doc
+        .edit_actions(&[Action::Split { track: 0, at: 2.5 }], 0.0, &mut None)
+        .unwrap_err();
+    let message = err.to_string();
+    assert!(message.contains(&format!("annotation #{id}")), "{message}");
+    assert!(message.contains("clip #1 has no media at"), "{message}");
+    assert!(message.contains("2.5"), "{message}");
+    assert_eq!(doc.project(), &before, "refusal is atomic");
+    assert_eq!(doc.revision(), revision);
+    assert_eq!(doc.depth(), depth);
+
+    // With a retarget to the right piece the same batch lands as one step.
+    let retarget = Anchor::Timeline {
+        start: ClipPoint {
+            clip: 3,
+            source: Seconds::new(5, 2),
+        },
+        end: ClipPoint {
+            clip: 3,
+            source: Seconds::new(5, 2),
+        },
+    };
+    doc.edit_actions(
+        &[
+            Action::Split { track: 0, at: 2.5 },
+            Action::AnnotationRetarget {
+                id,
+                anchor: retarget.clone(),
+            },
+        ],
+        0.0,
+        &mut None,
+    )
+    .expect("split + retarget applies");
+    assert_eq!(doc.depth(), depth + 1, "one undo entry");
+    assert_eq!(doc.project().annotation(id).unwrap().anchor, retarget);
+    assert!(doc.project().validate().is_ok());
+    // Undo restores both the timeline and the old anchor in one step.
+    doc.undo().unwrap();
+    assert_eq!(doc.project().annotation(id).unwrap().anchor, note);
+    assert_eq!(
+        doc.project().timeline,
+        before.timeline,
+        "the pre-batch timeline is restored"
+    );
+}

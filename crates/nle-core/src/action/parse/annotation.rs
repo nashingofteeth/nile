@@ -9,7 +9,7 @@ use crate::expect::Expectation;
 use crate::time::Seconds;
 
 use super::super::Action;
-use super::values::{opt_f64, opt_i64, opt_time, opt_u32, parse_exact, parse_track};
+use super::values::{opt_f64, opt_i64, opt_time, opt_u32, parse_exact, parse_json, parse_track};
 use super::{Flags, ParseDefaults, ParseError};
 
 /// The typed inputs of `annotation add`, after a front-end parsed its flags.
@@ -353,8 +353,8 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                  :annotation add --marker [TEXT] --timeline [--at T] | \
                  :annotation add --expect CHECK --timeline [--at T] | \
                  :annotation ls | :annotation check --report FILE | \
-                 :annotation rm N | :annotation resolve N | \
-                 :annotation retitle N TEXT"
+                 :annotation retarget N --anchor JSON | :annotation rm N | \
+                 :annotation resolve N | :annotation retitle N TEXT"
                 .to_string(),
         )
     })?;
@@ -497,6 +497,21 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
             f.finish(add_usage(has_marker, has_expect, timeline))?;
             Ok(action)
         }
+        "retarget" => {
+            let id = f
+                .positional()
+                .ok_or_else(|| ParseError::Invalid(":annotation retarget needs ID".to_string()))?
+                .parse::<u32>()
+                .map_err(|_| {
+                    ParseError::Invalid(":annotation retarget expects a numeric ID".to_string())
+                })?;
+            let raw = f.take("anchor").ok_or_else(|| {
+                ParseError::Invalid(":annotation retarget needs --anchor JSON".to_string())
+            })?;
+            let anchor: Anchor = parse_json(&raw, "--anchor")?;
+            f.finish(":annotation retarget ID --anchor JSON")?;
+            Ok(Action::AnnotationRetarget { id, anchor })
+        }
         "rm" => {
             let id = f
                 .positional()
@@ -543,7 +558,7 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
         // changes the project, so neither is an action.
         "ls" | "check" => Err(ParseError::Unknown("annotation".to_string())),
         other => Err(ParseError::Invalid(format!(
-            "unknown annotation command {other:?} — use add, ls, check, rm, resolve or retitle"
+            "unknown annotation command {other:?} — use add, ls, check, rm, resolve, retitle or retarget"
         ))),
     }
 }

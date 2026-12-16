@@ -2,6 +2,8 @@
 //! snapping, segment search and gap/merge plumbing. Everything here is
 //! `pub(super)`: the operations are the public surface, these are not.
 
+use std::collections::HashSet;
+
 use crate::project::Project;
 use crate::time::{
     Seconds, checked_add, checked_frames_to_seconds, checked_mul, format_seconds,
@@ -38,7 +40,7 @@ pub(super) fn track_at(project: &Project, ti: usize) -> Result<&Track, EditError
 /// are refused *here* — before any duration arithmetic can overflow (a
 /// `--at 1e18` used to saturate to `i64::MAX` frames and wrap the track's
 /// length negative).
-pub(super) fn snap(project: &Project, t: f64) -> Result<Seconds, EditError> {
+pub(crate) fn snap(project: &Project, t: f64) -> Result<Seconds, EditError> {
     let limit = MAX_TIMELINE_SECONDS as f64;
     if !t.is_finite() || t.abs() > limit {
         return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
@@ -301,5 +303,106 @@ pub(super) fn segment_note(seg: &Segment) -> String {
         Segment::Clip(c) => format!("clip #{}", c.id),
         Segment::Transition(t) => format!("transition #{}", t.id),
         Segment::Text(t) => format!("text #{}", t.id),
+    }
+}
+
+/// Segment-id allocator shared by paste/insert/replace payloads.
+///
+/// By default every id carrying payload allocates a fresh id (the historical
+/// register/paste rule). `with_explicit_ids` opts a wire payload into keeping
+/// a nonzero id when it is unused in the active sequence (all tracks), unique
+/// within the payload, and not the reserved `u32::MAX`; `0` still asks for a
+/// fresh id. Explicit ids advance the cursor past themselves so a later
+/// auto-assigned segment in the same payload cannot collide.
+pub(super) struct IdCursor<'a> {
+    project: &'a Project,
+    used: HashSet<u32>,
+    cursor: Option<Option<u32>>,
+    respect_explicit: bool,
+}
+
+impl<'a> IdCursor<'a> {
+    pub(super) fn new(project: &'a Project) -> Self {
+        let mut used = HashSet::new();
+        for segment in project
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|track| &track.segments)
+        {
+            match segment {
+                Segment::Clip(c) => {
+                    used.insert(c.id);
+                }
+                Segment::Text(t) => {
+                    used.insert(t.id);
+                }
+                Segment::Transition(t) => {
+                    used.insert(t.id);
+                }
+                Segment::Gap(_) => {}
+            }
+        }
+        Self {
+            project,
+            used,
+            cursor: None,
+            respect_explicit: false,
+        }
+    }
+
+    pub(super) fn with_explicit_ids(project: &'a Project) -> Self {
+        Self {
+            respect_explicit: true,
+            ..Self::new(project)
+        }
+    }
+
+    fn seed(&mut self) -> Result<(), EditError> {
+        if self.cursor.is_none() {
+            self.cursor = Some(Some(self.project.next_clip_id()?));
+        }
+        Ok(())
+    }
+
+    /// Allocate the next fresh id, skipping any explicitly claimed id.
+    pub(super) fn take(&mut self) -> Result<u32, EditError> {
+        self.seed()?;
+        loop {
+            let cursor = self.cursor.as_mut().expect("the cursor was just seeded");
+            let id = Project::take_clip_id(cursor)?;
+            if self.used.insert(id) {
+                return Ok(id);
+            }
+        }
+    }
+
+    /// Resolve an explicit payload id (`0` allocates a fresh one). Without
+    /// `with_explicit_ids` every payload id allocates fresh.
+    pub(super) fn take_or_explicit(&mut self, requested: u32) -> Result<u32, EditError> {
+        if !self.respect_explicit || requested == 0 {
+            return self.take();
+        }
+        if requested == u32::MAX {
+            return Err(EditError::InvalidSegment(format!(
+                "segment id {requested} is reserved"
+            )));
+        }
+        if !self.used.insert(requested) {
+            return Err(crate::project::ProjectError::SegmentDuplicate(
+                self.project.active_id(),
+                requested,
+            )
+            .into());
+        }
+        if self.cursor.is_none() {
+            self.cursor = self.project.next_clip_id().ok().map(Some);
+        }
+        if let Some(Some(cursor)) = self.cursor
+            && cursor <= requested
+        {
+            self.cursor = Some(requested.checked_add(1).filter(|id| *id != u32::MAX));
+        }
+        Ok(requested)
     }
 }

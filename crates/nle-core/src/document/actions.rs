@@ -90,68 +90,68 @@ impl Document {
         let active = self.project.active_id();
         let depth = self.depth();
         self.histories.get_mut(active).clear_warnings();
-        if actions.len() == 1 {
-            let outcome = self.edit_action(&actions[0], from, register)?;
-            let warnings = self.drain_warnings();
-            return Ok(BatchOutcome { outcome, warnings });
-        }
-
-        self.histories.get_mut(active).begin_batch();
-        let mut descs = Vec::with_capacity(actions.len());
-        let mut changed = false;
-        let mut playhead = None;
-        for action in actions {
-            match self.edit_action(action, from, register) {
-                Ok(outcome) => {
-                    changed |= outcome.changed;
-                    if let Some(frame) = outcome.playhead {
-                        playhead = Some(frame);
-                    }
-                    descs.push(outcome.desc);
-                }
-                Err(e) => {
-                    self.project = project;
-                    self.histories = histories;
-                    *register = saved_register;
-                    return Err(e);
-                }
+        self.histories.get_mut(active).set_defer_annotations(true);
+        let result = (|| -> Result<BatchOutcome, EditError> {
+            if actions.len() == 1 {
+                let outcome = self.edit_action(&actions[0], from, register)?;
+                self.histories.get_mut(active).set_defer_annotations(false);
+                // A dangling timeline annotation is refused with its id and
+                // source/time instead of being silently dropped; a batch can
+                // repair it first with `AnnotationRetarget`.
+                self.project.validate()?;
+                let warnings = self.drain_warnings();
+                return Ok(BatchOutcome { outcome, warnings });
             }
-        }
-        let added = self.depth().saturating_sub(depth);
-        if added > 1 {
-            let desc = format!("batch: {}", descs.join(" · "));
-            let anchor = frame_of(self.project.fps.as_ref(), from);
-            if let Err(e) = self
-                .histories
-                .get_mut(active)
-                .group_newest(added, desc.clone(), anchor)
-            {
-                self.project = project;
-                self.histories = histories;
-                *register = saved_register;
-                return Err(e);
+
+            self.histories.get_mut(active).begin_batch();
+            let mut descs = Vec::with_capacity(actions.len());
+            let mut changed = false;
+            let mut playhead = None;
+            for action in actions {
+                let outcome = self.edit_action(action, from, register)?;
+                changed |= outcome.changed;
+                if let Some(frame) = outcome.playhead {
+                    playhead = Some(frame);
+                }
+                descs.push(outcome.desc);
+            }
+            self.histories.get_mut(active).set_defer_annotations(false);
+            self.project.validate()?;
+            let added = self.depth().saturating_sub(depth);
+            if added > 1 {
+                let desc = format!("batch: {}", descs.join(" · "));
+                let anchor = frame_of(self.project.fps.as_ref(), from);
+                self.histories
+                    .get_mut(active)
+                    .group_newest(added, desc.clone(), anchor)?;
+                self.histories.get_mut(active).end_batch();
+                let warnings = self.drain_warnings();
+                return Ok(BatchOutcome {
+                    outcome: Outcome {
+                        desc,
+                        changed,
+                        playhead,
+                    },
+                    warnings,
+                });
             }
             self.histories.get_mut(active).end_batch();
             let warnings = self.drain_warnings();
-            return Ok(BatchOutcome {
+            Ok(BatchOutcome {
                 outcome: Outcome {
-                    desc,
+                    desc: descs.join(" · "),
                     changed,
                     playhead,
                 },
                 warnings,
-            });
+            })
+        })();
+        if result.is_err() {
+            self.project = project;
+            self.histories = histories;
+            *register = saved_register;
         }
-        self.histories.get_mut(active).end_batch();
-        let warnings = self.drain_warnings();
-        Ok(BatchOutcome {
-            outcome: Outcome {
-                desc: descs.join(" · "),
-                changed,
-                playhead,
-            },
-            warnings,
-        })
+        result
     }
 
     /// Undo the active sequence's newest change.

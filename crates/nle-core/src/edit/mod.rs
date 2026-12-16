@@ -25,15 +25,17 @@ mod transitions;
 mod trim;
 mod util;
 
-pub(crate) use util::raw_index_at;
+pub(crate) use util::{raw_index_at, snap as snap_time};
 
 pub use crate::provenance::{Actor, Provenance};
 pub use clamp::{clamp_project, clamp_project_all, clamp_to_media, purge_stumps};
 pub use clip::{
     delete_clip_by_id, delete_clip_by_id_on, delete_clip_ripple_by_id, delete_clip_ripple_by_id_on,
     delete_range_on, delete_ripple, delete_ripple_on, delete_segment, delete_segment_on,
-    delete_under, delete_under_on, insert_gap, insert_gap_on, insert_segments_on, paste, paste_on,
-    paste_ripple, paste_ripple_on, remove_span_on, ripple_other_tracks, split, split_on,
+    delete_under, delete_under_on, insert_gap, insert_gap_on, insert_segments_on,
+    insert_segments_on_explicit, paste, paste_on, paste_on_explicit, paste_ripple,
+    paste_ripple_on, paste_ripple_on_explicit, remove_span_on, ripple_other_tracks, split,
+    split_on,
 };
 pub use effects::{
     add_effect, add_effect_on, clear_effects_on, remove_effect_on, replace_effect_on,

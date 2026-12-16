@@ -76,14 +76,24 @@ impl History {
                         .unwrap_or(true)
             })
         });
-        let (annotations_after, dropped) = match &before_tracks {
-            Some(tracks) => {
-                reanchor_timeline(&before_annotations, tracks, &project.timeline.tracks)
+        let defer = self.defer_annotations;
+        let (annotations_after, dropped) = if defer {
+            (before_annotations.clone(), Vec::new())
+        } else {
+            match &before_tracks {
+                Some(tracks) => {
+                    reanchor_timeline(&before_annotations, tracks, &project.timeline.tracks)
+                }
+                None => (before_annotations.clone(), Vec::new()),
             }
-            None => (before_annotations.clone(), Vec::new()),
         };
         project.replace_annotations(sequence, annotations_after.clone());
-        if let Err(e) = project.validate() {
+        let validation = if defer {
+            project.validate_without_annotations()
+        } else {
+            project.validate()
+        };
+        if let Err(e) = validation {
             match &before_tracks {
                 Some(tracks) => project.timeline.tracks = tracks.clone(),
                 None => project.timeline.tracks[track].segments = saved,
@@ -161,10 +171,19 @@ impl History {
             return Err(e);
         }
         let notes = clamp_project(project);
-        let (annotations_after, dropped) =
-            reanchor_timeline(&before_annotations, &before, &project.timeline.tracks);
+        let defer = self.defer_annotations;
+        let (annotations_after, dropped) = if defer {
+            (before_annotations.clone(), Vec::new())
+        } else {
+            reanchor_timeline(&before_annotations, &before, &project.timeline.tracks)
+        };
         project.replace_annotations(sequence, annotations_after.clone());
-        if let Err(e) = project.validate() {
+        let validation = if defer {
+            project.validate_without_annotations()
+        } else {
+            project.validate()
+        };
+        if let Err(e) = validation {
             project.timeline.tracks = before;
             project.replace_annotations(sequence, before_annotations);
             return Err(e.into());
@@ -232,6 +251,19 @@ pub(super) fn substitute(
     change: &Change,
     forward: bool,
 ) -> Result<(), EditError> {
+    substitute_inner(project, change, forward)?;
+    project.validate().map_err(EditError::from)
+}
+
+/// Substitute one change without the trailing validation. A group runs every
+/// child through this and validates once at the end, so a transient state
+/// between children (for example undoing a retarget before the timeline
+/// change that made it necessary) is never rejected mid-group.
+fn substitute_inner(
+    project: &mut Project,
+    change: &Change,
+    forward: bool,
+) -> Result<(), EditError> {
     if let Some(sequence) = change.sequence()
         && sequence != project.active_id()
     {
@@ -250,16 +282,16 @@ pub(super) fn substitute(
         Change::Group(c) => {
             if forward {
                 for change in &c.changes {
-                    substitute(project, change, true)?;
+                    substitute_inner(project, change, true)?;
                 }
             } else {
                 for change in c.changes.iter().rev() {
-                    substitute(project, change, false)?;
+                    substitute_inner(project, change, false)?;
                 }
             }
         }
     }
-    project.validate().map_err(EditError::from)
+    Ok(())
 }
 
 fn substitute_tracks(

@@ -195,6 +195,28 @@ impl Project {
         Ok(true)
     }
 
+    /// Replace an annotation's anchor after validation. Returns whether
+    /// anything changed; an unchanged anchor records nothing.
+    pub fn retarget_annotation(
+        &mut self,
+        id: u32,
+        anchor: Anchor,
+    ) -> Result<bool, ProjectError> {
+        let index = self
+            .annotations
+            .iter()
+            .position(|a| a.id == id)
+            .ok_or(ProjectError::AnnotationNotFound(id))?;
+        if self.annotations[index].anchor == anchor {
+            return Ok(false);
+        }
+        let mut next = self.annotations[index].clone();
+        next.anchor = anchor;
+        self.validate_annotation(&next)?;
+        self.annotations[index] = next;
+        Ok(true)
+    }
+
     /// Replace a note or marker's text. A blank marker clears its title (a
     /// bare marker); a note needs text and an expectation has no editable
     /// text. Returns whether anything changed.

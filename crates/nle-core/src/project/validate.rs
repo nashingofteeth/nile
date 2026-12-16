@@ -17,6 +17,18 @@ use crate::timeline::{Segment, TextSegment, TimelineError, TrackKind, Transition
 impl Project {
     /// Structural sanity of the whole project.
     pub fn validate(&self) -> Result<(), ProjectError> {
+        self.validate_impl(true)
+    }
+
+    /// Structural validation without the annotation pass, for an in-flight
+    /// action batch: track edits may temporarily dangle an anchor that a
+    /// later `AnnotationRetarget` in the same batch repairs, and the batch
+    /// validates annotations once at the end.
+    pub(crate) fn validate_without_annotations(&self) -> Result<(), ProjectError> {
+        self.validate_impl(false)
+    }
+
+    fn validate_impl(&self, annotations: bool) -> Result<(), ProjectError> {
         if self.sequences.is_empty() {
             return Err(ProjectError::NoSequences);
         }
@@ -136,20 +148,22 @@ impl Project {
                 }
             }
         }
-        // Annotations resolve through clips, so validate the timelines first:
-        // a zero-speed clip must be a typed error, not a panic in clip_position.
-        for (i, annotation) in self.annotations.iter().enumerate() {
-            id_has_room("annotation", annotation.id)?;
-            if self.annotations[..i]
-                .iter()
-                .any(|other| other.id == annotation.id)
-            {
-                return Err(ProjectError::Annotation(
-                    annotation.id,
-                    "duplicated id".to_string(),
-                ));
+        if annotations {
+            // Annotations resolve through clips, so validate the timelines first:
+            // a zero-speed clip must be a typed error, not a panic in clip_position.
+            for (i, annotation) in self.annotations.iter().enumerate() {
+                id_has_room("annotation", annotation.id)?;
+                if self.annotations[..i]
+                    .iter()
+                    .any(|other| other.id == annotation.id)
+                {
+                    return Err(ProjectError::Annotation(
+                        annotation.id,
+                        "duplicated id".to_string(),
+                    ));
+                }
+                self.validate_annotation(annotation)?;
             }
-            self.validate_annotation(annotation)?;
         }
         Ok(())
     }
@@ -334,8 +348,10 @@ impl Project {
                             ProjectError::Annotation(
                                 annotation.id,
                                 format!(
-                                    "clip #{} not found in sequence #{}",
-                                    point.clip, annotation.sequence
+                                    "clip #{} not found in sequence #{} (source {})",
+                                    point.clip,
+                                    annotation.sequence,
+                                    format_seconds(&point.source)
                                 ),
                             )
                         })?;

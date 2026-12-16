@@ -9,8 +9,8 @@ use crate::timeline::{
 use super::super::extend::extend_gap_ending_at;
 use super::super::transitions::ensure_blend_fits;
 use super::super::util::{
-    at_least_a_frame, checked_source_span, replace_with_many, segment_note, snap, split_sides,
-    stamp, track_at, video_track_index,
+    IdCursor, at_least_a_frame, checked_source_span, replace_with_many, segment_note, snap,
+    split_sides, stamp, track_at, video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
 use super::gap::append_at_end;
@@ -55,44 +55,24 @@ pub(super) fn pasted_piece(snapshot: &Segment, new_id: u32) -> Segment {
     }
 }
 
-/// A lazily seeded cursor for a paste's fresh clip/transition ids.
-///
-/// A gap payload consumes no id, so the cursor stays unseeded and a pure-gap
-/// paste works even when the clip id space is full. The first real request
-/// seeds it from [`Project::next_clip_id`]; [`Project::take_clip_id`] then
-/// enforces the reserved `u32::MAX`.
-struct FreshIds<'a> {
-    project: &'a Project,
-    cursor: Option<Option<u32>>,
-}
-
-impl<'a> FreshIds<'a> {
-    fn new(project: &'a Project) -> Self {
-        Self {
-            project,
-            cursor: None,
-        }
-    }
-
-    fn take(&mut self) -> Result<u32, EditError> {
-        if self.cursor.is_none() {
-            self.cursor = Some(Some(self.project.next_clip_id()?));
-        }
-        let cursor = self.cursor.as_mut().expect("the cursor was just seeded");
-        Ok(Project::take_clip_id(cursor)?)
-    }
-}
-
-/// Paste the snapshot, allocating only when its kind carries an id. Returns
-/// the piece and the id it consumed (a gap consumes none).
+/// Paste the snapshot, allocating only when its kind carries an id. A
+/// nonzero id in the payload is validated and kept; `0` asks for a fresh id.
 fn pasted_with_id(
-    ids: &mut FreshIds<'_>,
+    ids: &mut IdCursor<'_>,
     snapshot: &Segment,
 ) -> Result<(Segment, Option<u32>), EditError> {
     match snapshot {
         Segment::Gap(_) => Ok((snapshot.clone(), None)),
-        Segment::Clip(_) | Segment::Transition(_) | Segment::Text(_) => {
-            let id = ids.take()?;
+        Segment::Clip(c) => {
+            let id = ids.take_or_explicit(c.id)?;
+            Ok((pasted_piece(snapshot, id), Some(id)))
+        }
+        Segment::Transition(t) => {
+            let id = ids.take_or_explicit(t.id)?;
+            Ok((pasted_piece(snapshot, id), Some(id)))
+        }
+        Segment::Text(t) => {
+            let id = ids.take_or_explicit(t.id)?;
             Ok((pasted_piece(snapshot, id), Some(id)))
         }
     }
@@ -319,6 +299,26 @@ pub fn paste_on(
     snapshot: &Segment,
     playhead: f64,
 ) -> Result<Batch, EditError> {
+    paste_on_mode(project, track, snapshot, playhead, false)
+}
+
+/// Wire `Paste.segment`: keep validated explicit payload ids (`0` allocates).
+pub fn paste_on_explicit(
+    project: &Project,
+    track: usize,
+    snapshot: &Segment,
+    playhead: f64,
+) -> Result<Batch, EditError> {
+    paste_on_mode(project, track, snapshot, playhead, true)
+}
+
+fn paste_on_mode(
+    project: &Project,
+    track: usize,
+    snapshot: &Segment,
+    playhead: f64,
+    explicit_ids: bool,
+) -> Result<Batch, EditError> {
     // A transition is an edit at a cut, not material: an overwrite must not
     // create an orphan blend any more than a ripple paste may.
     if matches!(snapshot, Segment::Transition(_)) {
@@ -335,7 +335,11 @@ pub fn paste_on(
         return Ok(batch);
     }
     let dur = snapshot.duration();
-    let mut ids = FreshIds::new(project);
+    let mut ids = if explicit_ids {
+        IdCursor::with_explicit_ids(project)
+    } else {
+        IdCursor::new(project)
+    };
     let (pasted, _) = pasted_with_id(&mut ids, snapshot)?;
 
     if track.segments.is_empty() && t < Seconds::from_integer(0) {
@@ -495,6 +499,26 @@ pub fn paste_ripple_on(
     snapshot: &Segment,
     playhead: f64,
 ) -> Result<Batch, EditError> {
+    paste_ripple_on_mode(project, track, snapshot, playhead, false)
+}
+
+/// Wire `Paste.segment` ripple form: keep validated explicit payload ids.
+pub fn paste_ripple_on_explicit(
+    project: &Project,
+    track: usize,
+    snapshot: &Segment,
+    playhead: f64,
+) -> Result<Batch, EditError> {
+    paste_ripple_on_mode(project, track, snapshot, playhead, true)
+}
+
+fn paste_ripple_on_mode(
+    project: &Project,
+    track: usize,
+    snapshot: &Segment,
+    playhead: f64,
+    explicit_ids: bool,
+) -> Result<Batch, EditError> {
     // A transition is an edit at a cut, not material: copied on its own it
     // would be an orphan blend whose source sides point at clips it is not
     // adjacent to.
@@ -515,7 +539,11 @@ pub fn paste_ripple_on(
     // payload when it is itself a gap), then the payload lands on the playhead.
     if t >= track.end() {
         let void = checked_sub(&t, &track.end()).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        let mut ids = FreshIds::new(project);
+        let mut ids = if explicit_ids {
+        IdCursor::with_explicit_ids(project)
+    } else {
+        IdCursor::new(project)
+    };
         let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
         return Ok(Batch {
             ops: append_at_end(ti, track, void, pasted)?,
@@ -542,7 +570,11 @@ pub fn paste_ripple_on(
 
     // The containing segment splits at t; the paste rides between the
     // pieces. Inserting shifts every follower automatically.
-    let mut ids = FreshIds::new(project);
+    let mut ids = if explicit_ids {
+        IdCursor::with_explicit_ids(project)
+    } else {
+        IdCursor::new(project)
+    };
     let (pieces, payload_id) = match &seg {
         // A transition owns its neighbours' trimmed spans and can't be split,
         // so an insert at/over one is refused (as `_` does) rather than
