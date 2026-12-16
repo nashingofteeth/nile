@@ -230,7 +230,7 @@ impl Session {
                 register_saved: None,
                 register_touched: false,
             }),
-            Ok(None) if readonly => Self::load_readonly(path),
+            Ok(None) if readonly => Self::load_readonly_with_legacy(path),
             Ok(None) => Self::load(path),
             Err(e) => Err(SessionError::Io(e)),
         }
@@ -265,8 +265,22 @@ impl Session {
     /// without the legacy copy-in, so `nile intent ls/show` never writes
     /// `.nile/`.
     pub fn load_readonly(path: &Path) -> Result<Self, SessionError> {
+        Self::load_readonly_mode(path, false)
+    }
+
+    /// Like [`Self::load_readonly`], but reads a legacy adjacent history
+    /// sidecar without migrating it so preview agrees with the write path.
+    fn load_readonly_with_legacy(path: &Path) -> Result<Self, SessionError> {
+        Self::load_readonly_mode(path, true)
+    }
+
+    fn load_readonly_mode(path: &Path, legacy_history: bool) -> Result<Self, SessionError> {
         let project = Project::load(path)?;
-        let histories = Histories::load_current_or_empty(path)?;
+        let histories = if legacy_history {
+            Histories::load_without_migration(path)?
+        } else {
+            Histories::load_current_or_empty(path)?
+        };
         let register = load_register_without_migration(path);
         let register_saved = register.clone();
         let register_stamp = file_stamp(&register_path(path));

@@ -167,18 +167,21 @@ fn the_kumquat_style_batch_previews_applies_reloads_and_undoes() {
 }
 
 #[test]
-fn preview_does_not_migrate_a_legacy_history_sidecar() {
+fn preview_reads_a_legacy_history_sidecar_without_migrating_it() {
     let f = Fixture::new();
+    // Make a real history entry, then move the sidecar to the legacy path.
+    f.ok(&["split", "--at", "6.0"]);
     let revision = f.revision();
+    let current = nle_core::edit::Histories::sidecar_path(&f.project_path());
     let legacy = nle_core::state::legacy_history_path(&f.project_path());
-    nle_core::edit::Histories::default()
-        .save(&legacy)
-        .expect("seed the legacy history sidecar");
+    std::fs::copy(&current, &legacy).expect("seed the legacy history sidecar");
     let state = nle_core::state::state_dir(&f.project_path());
-    assert!(!state.exists(), "the fixture starts without .nile state");
+    let nile_dir = state.parent().expect(".nile root");
+    std::fs::remove_dir_all(nile_dir).expect("remove current state");
+
     let batch = json!({
         "base_revision": revision,
-        "actions": [{"action": "track_mute", "track": 0}],
+        "actions": [{"action": "undo"}],
     });
     let path = f.write("preview-legacy.json", &batch);
     let out = f.ok(&[
@@ -191,10 +194,37 @@ fn preview_does_not_migrate_a_legacy_history_sidecar() {
     let preview: Value = serde_json::from_str(&out).expect("preview JSON");
     assert_eq!(preview["changed"], true, "{preview}");
     assert!(
-        !state.exists(),
+        preview["desc"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("undo:")),
+        "preview sees the legacy stack: {preview}"
+    );
+    assert!(
+        !nile_dir.exists(),
         "preview must not copy the legacy history into .nile/"
     );
     assert!(legacy.exists(), "the legacy sidecar stays in place");
+
+    let out = f.ok(&[
+        "action",
+        "apply",
+        "--file",
+        path.to_str().unwrap(),
+        "--json",
+    ]);
+    let applied: Value = serde_json::from_str(&out).expect("apply JSON");
+    assert_eq!(applied["changed"], true, "{applied}");
+    assert_eq!(applied["desc"], preview["desc"], "preview and apply agree");
+    assert!(nile_dir.exists(), "apply migrates the sidecar on write");
+    let shown = f.show();
+    assert_eq!(
+        shown["sequences"][0]["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4,
+        "undo reverted the split"
+    );
 }
 
 #[cfg(unix)]
