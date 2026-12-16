@@ -9,25 +9,29 @@ the foundation the port builds against.
 Current architecture:
 
 - `nile` is tool-only: project, sequences, exact time, media, analysis,
-  actions, history, intents/approval, jobs/reports, protocol, TUI/CLI/MCP.
+  actions, history, intents, jobs/reports, protocol, TUI/CLI/MCP. Experts apply
+  their own proposed intents directly; the human reviews/adjusts the timeline
+  and leaves notes, and nile renders after review.
 - `nle-expert-kit` owns the manifest/capability check, connected context,
   intent drafts, artifact/case stores and the fake server; experts are clients.
 - `experts/clip` (binary `clipgen`) and `experts/course` (binary `course`) own
   taste/workflow and write only `experts/<name>/` plus nile analysis state via
   the protocol. Clip mining (`select`), JSONL transcript ingest, the chunk
-  cache and selection-driven `plan`/`propose` are ported; the deterministic
-  run picker is the `--no-selection` fallback.
+  cache and selection-driven `plan`/`propose`/`run` are ported; the
+  deterministic run picker is the `--no-selection` fallback. `clipgen run` is
+  the one-command post-review path (`--propose-only` stops before apply) and
+  the expert owns no rendering.
 - A plan that derives from a sequence clears every non-base track (overlays
   and programme audio) so the derived duration is the candidate's; with a
   separate audio track it pastes only the candidate's show-clock mic window.
-  The plan payload (`clip.plan/8`) and delivery report (`clip.report/5`) name
-  the aspect and audio parts; one intent carries the 9:16 primary and the
-  source-aspect alternate. A single base clip normally covers the candidate;
+  The plan payload (`clip.plan/8`) names the aspect and audio parts; one
+  intent carries the 9:16 primary and the source-aspect alternate. A single base clip normally covers the candidate;
   a window across a cut maps through the camera/mic session clock when the
   mic track starts at zero, else it is a typed refusal—not wrong or silent
   audio.
-- Intents live in `.nile/<project-id>/intents/`; approval policy in
-  `.nile/<project-id>/approval.json`; approve/skip stay human/local and out of MCP.
+- Intents live in `.nile/<project-id>/intents/`; proposed intents apply
+  directly from expert runs (`--propose-only` stops before apply). Legacy
+  approve/skip stay optional/human/local and out of MCP.
 - Real-show validation used a 46 min, 8-cam shoot (project supplied at run time,
   `.clipgen` manifest/transcript/selection). Course ingest is ISO/group based;
   the `.drp` switcher edit is optional.
@@ -37,10 +41,11 @@ is supplied at run time and no default points at a sample.
 
 Port status:
 
-- `clipgen`: `select`, `seed`, `plan`/`propose`, `deliver`, `feedback`,
+- `clipgen`: `run` (one-command prompt/selection to applied sequences,
+  `--propose-only` optional), `select`, `seed`, `plan`/`propose`, `feedback`,
   `directives`, `corrections`, `visual-score`, `verify`, `subjects`,
-  `speakers`, `status`, `deliverables`, `audit`, angle judge
-  (fixture/contact-sheet), backstops and corrections.
+  `speakers`, `status`, `audit`, angle judge (fixture/contact-sheet),
+  backstops and corrections. No render/deliverable/job ownership.
 - `course`: `inventory`, `plan`, `outline`, `steps`, `map-prompts`,
   `merge-hits`, `classify-map`, `map`, `steps-run`, `verify-plan`,
   `verify-score`, `verify-cv`, `verify`, audio scan/verify/coverage,
@@ -71,10 +76,10 @@ Port status:
 - `clipgen cv` samples one asset/window through `nile frames`, runs
   `python/ml/visual_cv.py` and writes planner rows plus an optional
   `nile sheet` contact sheet.
-- Remaining: batch `assemble` can drive the
-  deliver → re-propose → re-approve loop: a stale intent's CAS conflict now
-  carries its id, so the driver names exactly the entry to re-propose. The
-  `verify`/`audit` media probes are split — crop stability is nile's
+- Remaining: `clipgen run` applies selected clips in one process, refreshing
+  and rebuilding the next plan after each apply; a stale intent's CAS conflict
+  still carries its id for external drivers. The `verify`/`audit` media probes
+  are split — crop stability is nile's
   `crop-stable` plan check, the rest stay external
   (`docs/pitfalls/analysis.md`); a mic plan sets the derived sequence to
   `audio_source=tracks` (mix/tracks is a per-sequence setting); transcribe now
@@ -227,9 +232,9 @@ returned on the terminal event / record.
 
 1. **No local-model transport.** `opencode run` is the only model boundary;
    nile keeps no HTTP stack, and there is no planned local transport.
-2. **Batch assembly is a driver loop.** An approved intent applies against its
-   base revision; delivering one makes the others stale, and the CAS conflict
-   names the stale id so the driver re-proposes and re-approves it.
+2. **Batch runs replan per clip.** Each clip applies against its own fresh
+   base revision; `clipgen run` refreshes and rebuilds the next plan after
+   apply, and the CAS conflict names the stale intent for other drivers.
 3. **Media probes are split by owner.** Crop stability is nile's in-tree
    `crop-stable` check on the authored plan. `verify` still scores supplied CV
    frames and `audit` checks the plan; duplicate-frame, pumping and
@@ -262,7 +267,8 @@ analysis products/transcripts.
 The toolkit owns planning: selection/candidates, prompts, judge records, edit
 plans and corrections (compiled into nile actions/effects), the case registry
 (`open`/`addressed`/`unresolved`/`dismissed`) and evidence frames. The human
-review surface is nile's `m` marker mode; approval stays in nile.
+review surface is nile's `m` marker mode and timeline adjustments; rendering
+stays in nile after review.
 
 Status mapping: `open` ↔ an open annotation; `addressed` ↔ a passing check
 acknowledged in the toolkit; `unresolved` ↔ an open note/expectation;

@@ -63,7 +63,7 @@ pub struct Intent {
     pub base_revision: u64,
     /// Lifecycle state.
     pub state: IntentState,
-    /// Approval/skip record.
+    /// Legacy approval record (kept as data; expert runs apply directly).
     pub approval: Approval,
     /// Creation time (unix milliseconds).
     pub created: u64,
@@ -262,7 +262,7 @@ pub struct Approval {
 impl Default for Approval {
     fn default() -> Self {
         Self {
-            required: true,
+            required: false,
             skipped: false,
             by: Actor::Human,
             policy: None,

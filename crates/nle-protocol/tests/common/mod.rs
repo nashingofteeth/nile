@@ -522,7 +522,6 @@ pub fn sample_intent(id: u64) -> Intent {
         1,
         "Cut the opener".to_string(),
         7,
-        true,
     );
     intent.id = id;
     intent.brief = "keep the best take".to_string();

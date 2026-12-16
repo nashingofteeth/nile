@@ -169,6 +169,8 @@ pub struct SelectOptions {
     pub use_selection: bool,
     /// Selection path relative to the workspace; `None` uses the default.
     pub selection_path: Option<std::path::PathBuf>,
+    /// Zero-based index into `selection.clips` for a multi-clip selection.
+    pub selection_index: usize,
     /// Subject-box analysis product for a keyed crop.
     pub crop_analysis: Option<String>,
     /// Pan the portrait crop to the per-frame work/motion signal.
@@ -229,6 +231,7 @@ impl Default for SelectOptions {
             padding: Seconds::new(1, 4),
             use_selection: true,
             selection_path: None,
+            selection_index: 0,
             crop_analysis: None,
             crop_motion: false,
             crop_target: CropTarget::Material,

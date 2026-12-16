@@ -117,7 +117,6 @@ impl Handler for FakeNile {
                     *sequence,
                     title.clone(),
                     *base_revision,
-                    true,
                 );
                 intent.id = id;
                 intent.brief = brief.clone();

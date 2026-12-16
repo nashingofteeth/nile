@@ -1,11 +1,8 @@
 //! Read-only workspace status for the clip expert.
 //!
-//! `status` summarizes intents, deliverables, reports, corrections and cases
-//! without writing project state. Opening the expert context may create its
-//! standard workspace directories. Batch assembly is a driver loop: each
-//! intent applies against its own base revision, so a delivery makes the
-//! remaining approved intents stale; the CAS conflict names the intent to
-//! re-propose and re-approve.
+//! `status` summarizes runs, intents, corrections and cases without writing
+//! project state. Rendering belongs to nile; the expert only reports the
+//! sequences it applied and its own workspace records.
 
 use std::collections::BTreeMap;
 
@@ -99,8 +96,7 @@ pub fn status(context: &mut ExpertContext) -> Result<Value, Error> {
         "active_sequence": (!project.sequences.is_empty()).then(|| project.active_id()),
         "intents": intents,
         "intent_states": count_states(&list.intents, |intent| state_name(intent.state)),
-        "deliverables": files_in(&workspace.join("deliverables")),
-        "reports": files_in(&workspace.join("reports")),
+        "runs": files_in(&workspace.join("runs")),
         "cases": count_states(&cases, |case| format!("{:?}", case.state).to_ascii_lowercase()),
         "directives": workspace.join("directives.json").is_file(),
         "corrections": workspace.join("corrections.json").is_file(),

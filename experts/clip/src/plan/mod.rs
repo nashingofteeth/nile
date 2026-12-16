@@ -32,7 +32,9 @@ use crate::error::Error;
 use crate::frames::{FrameSet, read_frames};
 use crate::judge::{plan_judged_angles_full, read_judge_reply};
 use crate::judge_live::{judge_cameras, judge_prompt, run_live_judge};
-use crate::source::{candidate_from_selection, read_selection};
+#[cfg(test)]
+use crate::source::candidate_from_selection;
+use crate::source::{candidate_from_selection_at, read_selection};
 use crate::visual::{PerCam, read_per_cam};
 
 /// The opaque payload schema carried by an intent.
@@ -284,9 +286,13 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         None
     };
     let mut candidate = match selection {
-        Some(selection) => {
-            candidate_from_selection(&selection, &project, context.project_root(), &transcripts)?
-        }
+        Some(selection) => candidate_from_selection_at(
+            &selection,
+            &project,
+            context.project_root(),
+            &transcripts,
+            options.selection_index,
+        )?,
         None => select_candidate(&project, &transcripts, options)?,
     };
     if let Some(corrections) = &options.corrections {
@@ -705,7 +711,7 @@ pub(crate) fn plan_judged_angles_with(
 /// Read the expert's selection, treating an absent file as "no selection".
 pub use self::plan_build::{
     build_plan, build_plan_aspect, build_plan_with_angles, build_plan_with_angles_aspect,
-    build_plan_with_crop, propose,
+    build_plan_with_crop, draft_for_plans, propose,
 };
 
 #[cfg(test)]

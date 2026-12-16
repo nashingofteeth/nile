@@ -38,20 +38,20 @@ fn status_reports_an_empty_workspace() {
     );
     assert_eq!(status["intents"], serde_json::json!([]));
     assert_eq!(status["intent_states"], serde_json::json!({}));
-    assert_eq!(status["deliverables"], serde_json::json!([]));
+    assert_eq!(status["runs"], serde_json::json!([]));
     assert_eq!(status["directives"], false);
 }
 
 #[cfg(unix)]
 #[test]
-fn status_ignores_a_symlinked_deliverables_dir() {
+fn status_ignores_a_symlinked_runs_dir() {
     let show = common::Show::new();
     let workspace = show.root().join("experts/clip");
     std::fs::create_dir_all(&workspace).expect("workspace");
     let outside = tempfile::tempdir().expect("outside");
     std::fs::write(outside.path().join("secret.txt"), b"x").expect("outside file");
-    std::os::unix::fs::symlink(outside.path(), workspace.join("deliverables")).expect("symlink");
+    std::os::unix::fs::symlink(outside.path(), workspace.join("runs")).expect("symlink");
 
     let status = run(&show, &["status"]);
-    assert_eq!(status["deliverables"], serde_json::json!([]));
+    assert_eq!(status["runs"], serde_json::json!([]));
 }

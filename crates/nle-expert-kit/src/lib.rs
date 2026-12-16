@@ -34,6 +34,7 @@ pub mod context;
 mod fake;
 pub mod intent;
 pub mod manifest;
+pub mod run;
 mod store;
 
 pub use artifact::ArtifactStore;
@@ -42,4 +43,5 @@ pub use context::{ContextError, ExpertContext};
 pub use fake::FakeNile;
 pub use intent::IntentDraft;
 pub use manifest::{CapabilityError, Manifest, ManifestError};
+pub use run::{RUN_SCHEMA, Run, RunOutput, RunRecord, RunStatus, apply_built, begin_run};
 pub use store::{StoreError, ensure_dir_inside, fingerprint, workspace_inside};

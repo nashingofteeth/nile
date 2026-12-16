@@ -17,7 +17,7 @@ use crate::candidate::{Candidate, CandidateSource, timeline_fps};
 use crate::crop_plan::crop_effect_for;
 use crate::error::Error;
 use crate::plan::{
-    Aspect, ClipPlan, PLAN_SCHEMA, PlannedAudio, PlannedAudioPart, ProposalPair, plan,
+    Aspect, ClipPlan, PLAN_SCHEMA, PlanPair, PlannedAudio, PlannedAudioPart, ProposalPair, plan,
 };
 use crate::preflight::preflight;
 use nle_expert_kit::ExpertContext;
@@ -845,18 +845,17 @@ fn truncate(text: &str, max_chars: usize) -> String {
     out
 }
 
-/// Propose both aspects as one intent. The expert may propose, never approve;
-/// the human gate covers both deliverables and the primary CAS transaction.
-pub fn propose(
-    context: &mut ExpertContext,
-    options: &SelectOptions,
-) -> Result<ProposalPair, Error> {
-    let plans = plan(context, options)?;
-    let portrait = plans.portrait;
-    let landscape = plans.landscape;
-    let portrait_payload = serde_json::to_value(&portrait)
+/// Build the dual-aspect intent draft from a plan pair. Shared by propose and
+/// the one-command run loop (which applies directly and refreshes on CAS).
+pub fn draft_for_plans(
+    context: &ExpertContext,
+    plans: &PlanPair,
+) -> Result<nle_expert_kit::IntentDraft, Error> {
+    let portrait = &plans.portrait;
+    let landscape = &plans.landscape;
+    let portrait_payload = serde_json::to_value(portrait)
         .map_err(|error| Error::Invalid(format!("serializing the plan payload: {error}")))?;
-    let landscape_payload = serde_json::to_value(&landscape)
+    let landscape_payload = serde_json::to_value(landscape)
         .map_err(|error| Error::Invalid(format!("serializing the plan payload: {error}")))?;
     let title = format!(
         "Pick {} (9x16 + 16x9)",
@@ -871,7 +870,7 @@ pub fn propose(
         scope: landscape.scope.clone(),
         payload: landscape_payload,
     };
-    let draft = context
+    Ok(context
         .draft(portrait.target_sequence, title)
         .brief(brief)
         .scope(portrait.scope.clone())
@@ -879,12 +878,22 @@ pub fn propose(
         .payload(portrait_payload)
         .actions(portrait.actions.clone())
         .expectation(portrait.expectation.clone())
-        .alternate(alternate);
+        .alternate(alternate))
+}
+
+/// Propose both aspects as one intent. `--propose-only` stops here; normal
+/// runs apply the proposal directly.
+pub fn propose(
+    context: &mut ExpertContext,
+    options: &SelectOptions,
+) -> Result<ProposalPair, Error> {
+    let plans = plan(context, options)?;
+    let draft = draft_for_plans(context, &plans)?;
     let intent = context.propose(draft)?;
     Ok(ProposalPair {
         intent,
-        landscape,
-        portrait: portrait.clone(),
-        plan: portrait,
+        landscape: plans.landscape,
+        plan: plans.portrait.clone(),
+        portrait: plans.portrait,
     })
 }

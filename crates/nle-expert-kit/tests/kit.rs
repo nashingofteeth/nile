@@ -9,9 +9,9 @@ use nle_core::{
 };
 use nle_expert_kit::{
     ArtifactStore, CapabilityError, Case, CaseState, CaseStore, ContextError, ExpertContext,
-    FakeNile, Manifest, StoreError,
+    FakeNile, Manifest, RunOutput, RunRecord, RunStatus, StoreError, apply_built, begin_run,
 };
-use nle_protocol::{ClientError, INVALID_PARAMS, REVISION_CONFLICT, RevisionConflict, RpcError};
+use nle_protocol::{ClientError, REVISION_CONFLICT, RevisionConflict, RpcError};
 use serde_json::json;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -104,7 +104,7 @@ fn a_context_records_identity_and_refreshes_the_revision() {
 }
 
 #[test]
-fn a_draft_proposes_previews_and_applies_only_after_approval() {
+fn a_draft_proposes_previews_and_applies_directly() {
     let dir = TempDir::new();
     let fake = FakeNile::new(7);
     let mut context =
@@ -160,18 +160,7 @@ fn a_draft_proposes_previews_and_applies_only_after_approval() {
     assert_eq!(context.intent(1).expect("get"), intent);
     assert!(context.preview_intent(1).expect("preview").outcome.changed);
 
-    let error = context
-        .apply_intent(1)
-        .expect_err("an unapproved intent must not apply");
-    match error {
-        ContextError::Client(ClientError::Server(RpcError { code, .. })) => {
-            assert_eq!(code, INVALID_PARAMS)
-        }
-        other => panic!("expected the server's refusal, got {other:?}"),
-    }
-
-    fake.approve(1).expect("human approval");
-    let applied = context.apply_intent(1).expect("apply");
+    let applied = context.apply_intent(1).expect("direct apply");
     assert_eq!(applied.intent.state, IntentState::Applied);
     assert_eq!(applied.outcome.revision, 8);
     assert_eq!(context.revision(), 8);
@@ -191,7 +180,6 @@ fn a_stale_revision_refuses_apply_until_a_fresh_proposal() {
 
     let draft = context.draft(1, "First");
     let intent = context.propose(draft).expect("propose");
-    fake.approve(intent.id).expect("approval");
     fake.bump();
 
     let stale = conflict(&context.apply_intent(intent.id).expect_err("stale request"));
@@ -211,7 +199,6 @@ fn a_stale_revision_refuses_apply_until_a_fresh_proposal() {
     let draft = context.draft(1, "Second");
     let fresh = context.propose(draft).expect("fresh proposal");
     assert_eq!(fresh.base_revision, 8);
-    fake.approve(fresh.id).expect("approval");
     let applied = context.apply_intent(fresh.id).expect("apply");
     assert_eq!(applied.outcome.revision, 9);
     assert_eq!(context.revision(), 9);
@@ -343,4 +330,40 @@ fn the_expert_api_has_no_approval_surface() {
         assert!(!context.contains(needle), "context.rs exposes {needle}");
         assert!(!intent.contains(needle), "intent.rs exposes {needle}");
     }
+}
+
+#[test]
+fn a_run_records_the_prompt_outputs_and_direct_apply() {
+    let dir = TempDir::new();
+    let fake = FakeNile::new(7);
+    let mut context =
+        ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake).expect("context");
+    let mut run = begin_run(&context, "make social clips", Some(1)).expect("begin run");
+    assert_eq!(run.id(), 1);
+    assert_eq!(run.record().status, RunStatus::Running);
+    assert_eq!(run.record().base_revision, 7);
+
+    let applied =
+        apply_built(&mut context, |ctx| Ok(ctx.draft(1, "first clip"))).expect("apply directly");
+    assert_eq!(applied.intent.state, IntentState::Applied);
+    assert_eq!(applied.outcome.revision, 8);
+    run.add_output(RunOutput {
+        label: "clip_01:9x16".into(),
+        intent: applied.intent.id,
+        sequence: Some(2),
+        state: applied.intent.state,
+        data: json!({"aspect": "9x16"}),
+    });
+    run.finish(RunStatus::Applied, context.revision())
+        .expect("finish run");
+    let bytes = context.artifacts().read("runs/1.json").expect("read run");
+    let record: RunRecord = serde_json::from_slice(&bytes).expect("parse run");
+    assert_eq!(record.schema, nle_expert_kit::RUN_SCHEMA);
+    assert_eq!(record.prompt, "make social clips");
+    assert_eq!(record.source_sequence, Some(1));
+    assert_eq!(record.status, RunStatus::Applied);
+    assert_eq!(record.base_revision, 7);
+    assert_eq!(record.final_revision, 8);
+    assert_eq!(record.outputs.len(), 1);
+    assert_eq!(record.outputs[0].sequence, Some(2));
 }

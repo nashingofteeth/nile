@@ -1,92 +1,79 @@
 # Clip expert
 
-The clip expert turns a show transcript into reviewable social clips. Selection
-is model-driven (`clipgen select`) and falls back to a deterministic run picker
-for `plan`/`propose`; speaker-aware crops, angle cuts, feedback corrections,
-verification, audit, deliverables and the fixture-backed parity harnesses are
-ported. The interactive reviewer is nile's `m` marker mode (or `:markers`).
+The clip expert turns a show transcript into reviewable social clips **applied
+as derived sequences in the nile project**. The normal flow is post-review:
+an agent runs `clipgen run` from the user's instruction, the expert applies
+the clips, the human reviews the timeline in nile's TUI, adjusts or leaves
+notes, and nile renders/exports once the sequence is settled. The expert never
+renders or submits jobs.
 
 ## What it owns
 
 - **Mining** (`clipgen select`): derive whisper-style lines from stored words,
-  annotate silence, split into overlapping chunks, and ask a miner
-  (`opencode run`, or a recorded fixture) for candidates. Normalize each one to
-  sentence edges and a phrase-boundary end, gate by duration and its own quote,
-  gate by duration/quote, and ask a reviewer to rank/veto a pool larger than
-  `--max-clips` (cached under `cache/review/`; a failure is reported in
-  `review_error` and the pool is kept). Then cap and write
-  `selections/selection.json`; a failed chunk is reported in `failed_chunks`.
-  The selection is never pre-approved; `plan`/`propose` read its first
-  single-span clip, refuse changed media metadata/transcript or a
-  composite-only selection, and clamp the window to the asset.
-- **Deterministic fallback** (`clipgen plan`/`propose --no-selection`): read the stored
-  transcripts, group words into contiguous runs, and pick the longest run
-  (ties: earlier start, lower asset id). Pad the run and clamp it to the pooled
-  media; a window shorter than one whole frame on the target sequence is
-  skipped.
-- **Feedback** (`clipgen feedback`): convert note/marker annotations to cases,
-  categorise the text, reopen a case within 250 ms, and mark annotation-owned
-  cases addressed when the note is resolved; never overwrite a human dismissal.
-- **CV evidence** (`clipgen cv`): sample one pooled video window with `nile
-  frames`, run `python/ml/visual_cv.py --frames-dir` (OpenCV YuNet, else Haar;
-  an explicit `--face-model` must load), and write the per-frame rows the
-  planner reads (`--frames`, and the same rows feed `subjects`/`speakers`).
-  Rows carry `luma3` and `vivid`; `--crop-analysis HASH` adds `subject` rows
-  from a fresh subject-box product. `--sheet` tiles a contact sheet through
-  `nile sheet`. A sidecar that reports
-  `facesAvailable:false` is refused unless `--allow-no-faces`; scratch PPMs
-  are removed unless `--keep-frames`/`--frames-dir` names a home for them.
-  `--cv-script`/`CLIPGEN_CV_SCRIPT` and `--python`/`CLIPGEN_PYTHON` pin the
-  sidecar, `NILE_BIN` (or `--nile`) the engine.
-- **Crop**: the default is a centre 9:16 crop. `--crop-analysis HASH` reads a
-  fresh `subject_boxes` product for this asset, votes per half second and
-  emits smoothstep keyed pans clamped to the window and frame grid; no faces
-  keep the centre. The plan emits the canvas-space `Crop` window plus fit-aware
-  `Offset`/`Scale` placement (identity placement omitted) so the window fills
-  the sequence fit; wrong-kind/asset/stale products are refused.
-- **Angles**: `--angles` uses the base program clip containing the selection
-  as the sync origin and alternates pool cameras every `--angle-hold` seconds;
-  a media-group part pins the session when present, and a group-less project
-  uses every covering pooled camera. A window outside one 1× base clip, or
-  fewer than two usable cameras, keeps the single selected angle.
-- **Preflight**: the sequence the intent reads must already have a frame rate
-  for export, from a base clip added with `nile add` (or an import), a pool
-  paste of a video clip (the engine adopts the inserted clip's asset rate), or
-  an explicit sequence fps (`nile sequence add NAME --fps RATE`, then
-  `nile sequence use ID`). An audio-only insert still leaves it unset.
-  `plan`/`propose` check the active sequence because they derive from it;
-  `deliver` checks the approved intent's own source sequence, which may not be
-  active. All refuse with `NoBaseRate` ("the sequence has no frame rate; paste
-  a video clip or set its fps explicitly") before the intent is proposed or
-  applied. Without a rate the export fails with the engine's "add a clip
-  first".
-- **Compilation**: derive a 9:16 `cover` sequence from the active sequence,
-  clear the base video track (the master sequence ripples the other tracks),
-  then paste one selected clip or one clip per angle span, each with its own
-  9:16 crop, and attach one `cam` expectation to the first. Every edit is a
-  catalog `Action`; the expert builds no parallel timeline.
-- **Delivery** (`clipgen deliver`): apply an intent the human gate already
-  approved, submit a preview export job per aspect, wait for each report, run
-  `annotation.check`, and write the portrait `reports/intent-<id>.json` plus
-  the landscape `reports/intent-<id>-16x9.json` through the artifact store.
-  Deliverables are `deliverables/intent-<id>-9x16.mp4` and
-  `deliverables/intent-<id>-16x9.mp4`.
-- **Cases/artifacts**: the kit's stores under the project's `experts/clip/`
-  workspace. The expert writes nothing outside that workspace; nile owns
-  `nile.json`, `.nile/` and the intent store.
+  annotate silence, split into overlapping chunks, ask a miner (`opencode run`
+  or a recorded fixture) for candidates, normalize/gate them, optionally ask a
+  reviewer to rank/veto, then write `selections/selection.json`.
+- **Deterministic fallback** (`--no-selection`): pick the longest contiguous
+  transcript run and pad/clamp it.
+- **Feedback** (`clipgen feedback`): convert note/marker annotations into
+  cases, categorise text, reopen recent cases, and mark annotation-owned cases
+  addressed when resolved. `directives` and `corrections` distil the rules the
+  planner and live judge read.
+- **CV evidence** (`clipgen cv`): sample a pooled video window through
+  `nile frames`, run `python/ml/visual_cv.py`, write per-frame rows for
+  `--frames`, `subjects` and `speakers`; optionally tile a contact sheet with
+  `nile sheet`.
+- **Crop/angles**: portrait 9:16 canvas-space `Crop` plus fit-aware
+  `Offset`/`Scale` placement; centre crop by default, subject-box product or
+  motion rows can pan, diarized turns steer the face camera to seats, and
+  `--angles` cuts between pooled cameras. `plan --frames/--speakers/--subjects`
+  explains each choice; wrong-kind/stale products are refused.
+- **Preflight**: the source sequence must have a frame rate (from a pasted
+  video clip, import, or `nile sequence add NAME --fps RATE`). Refusals are
+  `NoBaseRate` before propose/apply.
+- **Compilation**: derive a 9:16 `cover` sequence and a source-aspect alternate
+  from one dual-aspect intent. Clear the base video track, paste one selected
+  window (or one per angle span) with its crop stack, compose only the
+  candidate's mic audio, and attach one `cam` expectation. Every edit is a
+  catalog `Action`.
+- **Run** (`clipgen run --project DIR [--prompt TEXT] [--propose-only]`): the
+  primary one-command entrypoint. With `--prompt` it mines candidates first
+  (`--max-clips`, `--miner fixture --miner-fixture FILE`); then it walks every
+  selected clip, resets the active scope to the source sequence, builds the
+  dual-aspect draft at the live revision, and **applies the intent directly**.
+  A typed revision conflict refreshes and rebuilds before retry.
+  `--propose-only` stops after proposing without applying. It writes
+  `runs/<id>.json` (`nile.expert-run/1`) and prints a JSON summary with
+  `run_path` and outputs (`clip_01:9x16`, `clip_01:16x9`) carrying intent and
+  sequence ids.
+- **Workspace records**: `experts/clip/` under the project stores `runs/`,
+  `cases/`, `selections/`, `cv/`, plans/caches. The expert writes nothing
+  outside it; nile owns `nile.json` and `.nile/`.
 
 ## What it deliberately does not do
 
-- No approve, skip or reject. The kit has no such API. A human runs
-  `nile intent approve ID` (or a policy skip) between `propose` and `deliver`.
-- No speech-to-text, subject detection or crop policy search. `select` calls a
-  text model through `opencode run`; the miner does not see frames.
-- No media ingest. Use nile's importer for the checked-in 2-cam fixture; a
-  transcript can be ingested with `seed --jsonl`.
-- The reviewer does not invent clips: it only ranks/vetoes the miner's pool,
-  and only the first 30 candidates are eligible.
+- No rendering, job submission, deliverables or render reports. Nile previews
+  edits in its TUI and renders/exports after review.
+- No mandatory pre-apply approval gate. `--propose-only` is the explicit
+  alternative that stops before apply; legacy `nile intent approve`/`skip`
+  remain optional store transitions.
+- No speech-to-text, subject detection or media ingest. Transcripts come from
+  `nile transcribe` or `seed`; CV runs an external Python sidecar.
 
-## Loop on the fixture
+## Contract details
+
+- `plan`/`propose`/`run` read `selections/selection.json` (or `--selection
+  PATH`); `run` walks every selected clip, `plan`/`propose` plan the first.
+- `plan` compiles both aspects from one candidate; one intent carries the 9:16
+  primary and source-aspect alternate. `run` applies it under one CAS check.
+- Manifest discovery: `--manifest FILE`, then
+  `NILE_EXPERT_MANIFEST`, then `expert.json` beside the installed binary, then
+  a project/repo fallback. `NILE_BIN` selects the `nile` server binary.
+- No feed/pre-approval queue: human review is timeline edits and marker notes
+  (`m`/`:markers`) after the run. Feedback can be distilled into
+  `directives.json`/`corrections.json` for the next run.
+
+## Run on the fixture
 
 ```sh
 # 1. Bootstrap the checked-in 2-cam cut (media is generated by the tests).
@@ -98,51 +85,40 @@ clipgen seed --project . --transcript experts/clip/fixtures/transcript.json
 # 2b. Or ingest a real clipgen transcript for the asset its times belong to.
 clipgen seed --project . --jsonl /show/.clipgen/transcript.jsonl --asset cam_a.mp4
 
-# 3. Mine a reviewable selection (model call; records nothing in the project).
-clipgen select --project . --asset cam_a.mp4 --prompt "best self-contained tips"
+# 3. One command: mine from the prompt, plan every candidate, apply sequences.
+clipgen run --project . --prompt "best self-contained tips"
+#    Or from an existing selection/deterministic picker:
+clipgen run --project . --selection selections/selection.json
+clipgen run --project . --no-selection --propose-only
 
-# 3b. CV evidence for a window (rows for --frames/subjects/speakers).
-clipgen cv --project . --asset cam_a.mp4 --start 0 --duration 6 --fps 2 \
-  --out cv/frames.json --cam 1
-#    Paths are workspace-relative; the planner reads experts/clip/cv/frames.json.
+# 4. Review/adjust/leave notes in nile's timeline.
+nile --project nile.json edit
 
-# 4. Propose; the expert only proposes. It plans from the selection above.
-clipgen propose --project .
-#    Add --selection PATH for a non-default selection, or --no-selection to
-#    use the deterministic run picker instead.
-
-# 5. Human gate (separate command, separate process).
-nile --project nile.json intent approve 1
-
-# 6. Apply through the kit, export, check, report, undo.
-clipgen deliver --project . --intent 1
-nile --project nile.json undo   # the active (primary) aspect's batch
+# 5. Render after the sequence is settled.
+nile --project nile.json export --sequence 2 -o clip.mp4
 ```
 
 Invalid transcript words (`end <= start` or outside the asset) are filtered
-with a warning before `analysis.add` (real ASR output often contains a few).
-`clipgen select --miner fixture --miner-fixture FILE` replays a recorded reply
-set; `--no-cache` forces a fresh model call.
+with a warning before `analysis.add`. `clipgen select --miner fixture
+--miner-fixture FILE` replays a recorded reply set; `--no-cache` forces a fresh
+model call.
 
 `NILE_BIN` selects the server binary; without it the caller's `nile` on `PATH`
-is used. If the server's `hello` lacks a required expert method, the kit names
-the method and says the binary is probably old — install the current nile or
-set `NILE_BIN` to it. `clipgen deliver` puts its output and report under
-`<project>/experts/clip/`; a path that would escape is refused.
+is used. A missing `hello` method names the method and suggests installing the
+current nile or setting `NILE_BIN`.
 
-## Reading the report
+## Output files
 
-`reports/intent-<id>.json` (`clip.report/5`) carries the portrait candidate,
-the audio segment composed under the clip, the
-intent's base revision, the durable job record (snapshot revision, output and
-report paths), and the full `CheckReport`. A failed check is still written:
-the report is evidence, not a gate that hides bad renders.
-
-`propose` stores one dual-aspect intent: the 9:16 plan is the primary work,
-the source-aspect plan is the alternate. `deliver` renders both (default
-`intent-<id>-9x16.mp4` and `intent-<id>-16x9.mp4`) and writes the portrait
-report plus `reports/intent-<id>-16x9.json`.
+- `runs/<id>.json` — prompt, expert identity, source sequence, base/final
+  revisions, status (`running`/`applied`/`proposed`/`failed`) and outputs with
+  label, intent id, derived sequence id, state and clip/aspect detail.
+- `selections/selection.json` — mined candidates (previous selection backed up
+  as `selection.previous.json`).
+- `cases/` — feedback cases; `directives.json`/`corrections.json` — distilled
+  planner rules when written.
+- `nile.json` sequences — the actual reviewable output; undo each applied clip
+  per sequence stack.
 
 ## Next slices
 
-Real-media parity as an explicit gate. Approval stays outside the expert.
+Real-media parity as an explicit gate. Automatic feedback ingestion in `run`.

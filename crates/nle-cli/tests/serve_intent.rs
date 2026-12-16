@@ -79,16 +79,8 @@ fn an_intent_is_proposed_previewed_approved_and_applied_once() {
         "intent.preview reports the stored-playhead anchor like action.preview: {preview}"
     );
 
-    // Apply is gated on approval/skip.
-    let refused = call(
-        &mut serve,
-        7,
-        "intent.apply",
-        Some(json!({"id": id, "base_revision": revision})),
-    );
-    assert_eq!(refused["error"]["code"], -32602, "{refused}");
-
-    // Agents may propose but never approve, skip or reject.
+    // Agents may propose but never approve, skip or reject; direct apply is
+    // the default expert path (no human approval step).
     for (n, method) in [
         (8, "intent.approve"),
         (9, "intent.skip"),
@@ -103,23 +95,10 @@ fn an_intent_is_proposed_previewed_approved_and_applied_once() {
         assert_eq!(reply["error"]["code"], -32602, "{method}: {reply}");
     }
 
-    let approved = call(
-        &mut serve,
-        11,
-        "intent.approve",
-        Some(json!({"id": id, "by": "Human"})),
-    );
-    assert_eq!(approved["result"]["state"], "approved");
-    assert_eq!(
-        hello_revision(&mut serve),
-        revision,
-        "approve is store-only"
-    );
-
     // Request CAS is checked before the model is touched.
     let stale = call(
         &mut serve,
-        12,
+        11,
         "intent.apply",
         Some(json!({"id": id, "base_revision": revision - 1})),
     );
@@ -127,7 +106,7 @@ fn an_intent_is_proposed_previewed_approved_and_applied_once() {
 
     let applied = call(
         &mut serve,
-        13,
+        12,
         "intent.apply",
         Some(json!({"id": id, "base_revision": revision})),
     );
@@ -300,7 +279,6 @@ fn the_cli_lists_reviews_and_applies_one_intent() {
         0,
         "CLI apply".into(),
         project.revision,
-        true,
     );
     intent.sequence_plan = Some(IntentSequence::Derive {
         from: 1,
@@ -319,15 +297,12 @@ fn the_cli_lists_reviews_and_applies_one_intent() {
 
     let listed = sandbox.ok(&["intent", "ls"]);
     assert!(listed.contains("CLI apply"), "{listed}");
-    assert!(listed.contains("needs approval"), "{listed}");
+    assert!(listed.contains("not required"), "{listed}");
     let shown = sandbox.ok(&["intent", "show", &intent.id.to_string()]);
     assert!(shown.contains("CLI copy"), "{shown}");
-
-    let approved = sandbox.ok(&["intent", "approve", &intent.id.to_string()]);
-    assert!(approved.contains("approved by human"), "{approved}");
     assert_eq!(
         store.get(intent.id).unwrap().state,
-        nle_core::IntentState::Approved
+        nle_core::IntentState::Proposed
     );
 
     let applied = sandbox.ok(&["intent", "apply", &intent.id.to_string()]);
@@ -366,7 +341,6 @@ fn a_failed_cli_intent_store_save_surfaces_the_saved_project_update() {
         1,
         "CLI apply failure".into(),
         project.revision,
-        true,
     );
     intent.sequence_plan = Some(IntentSequence::Derive {
         from: 1,
@@ -437,7 +411,6 @@ fn a_failed_remote_session_intent_store_save_surfaces_the_warning() {
         1,
         "Remote apply failure".into(),
         project.revision,
-        true,
     );
     intent.sequence_plan = Some(IntentSequence::Derive {
         from: 1,
@@ -680,7 +653,6 @@ fn the_cli_shows_the_alternate_work() {
         1,
         "Dual aspect".into(),
         project.revision,
-        true,
     );
     intent.alternate = Some(IntentWork {
         sequence_plan: Some(IntentSequence::Create {
@@ -725,7 +697,6 @@ fn the_cli_shows_a_no_plan_alternate_target() {
         1,
         "Dual aspect".into(),
         project.revision,
-        true,
     );
     intent.alternate = Some(IntentWork {
         sequence_plan: None,

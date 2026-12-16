@@ -145,8 +145,8 @@ impl Session {
     }
 
     /// Apply an intent under CAS: `base_revision` must match the live project
-    /// and the proposal's own `base_revision`, and approval/skip must be in
-    /// place. One undo batch; then mark and persist the store.
+    /// and the proposal's own `base_revision`. One undo batch; then mark and
+    /// persist the store. Proposed intents may apply directly.
     pub(crate) fn apply_intent(
         &mut self,
         id: u64,
@@ -163,11 +163,6 @@ impl Session {
                 if !matches!(intent.state, IntentState::Proposed | IntentState::Approved) {
                     return Err(SessionError::Intent(nle_core::IntentError::Invalid(
                         format!("cannot apply an intent in state {:?}", intent.state),
-                    )));
-                }
-                if !intent.may_apply() {
-                    return Err(SessionError::Intent(nle_core::IntentError::Invalid(
-                        "intent still requires approval or a policy skip".into(),
                     )));
                 }
                 if intent.base_revision != live {

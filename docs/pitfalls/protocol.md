@@ -384,15 +384,17 @@ sequence_plan?, payload?, actions?, expectations?, alternate?, artifacts?,
 base_revision}`
 stores a `Proposed` intent. The server constructs
 `Actor::Agent("<expert>/<version>")` from the request — never from a client
-string — and takes `default_required` from `.nile/<project-id>/approval.json`.
-Propose, approve, skip and reject never move the project revision.
+string. Propose, approve, skip and reject never move the project revision.
 
 `intent.approve {id, by}`, `intent.skip {id, by, policy?, reason?}` and
-`intent.reject {id, by, reason?}` carry a **trust-based** `by` claim. This is a
-single-user workflow gate, not authentication: `Agent` is refused for all
-three, a human may approve/reject (and skip when the policy's `skip_by` allows
-it), and a `Policy(id)` skip needs a configured policy whose `expert` matches.
-The refusal is invalid params (`-32602`), like any rejected request.
+`intent.reject {id, by, reason?}` are optional legacy store transitions
+carrying a **trust-based** `by` claim (a single-user workflow, not
+authentication): `Agent` is refused for all three, a human may approve/reject
+(and skip when the policy's `skip_by` allows it), and a `Policy(id)` skip needs
+a configured policy whose `expert` matches. The refusal is invalid params
+(`-32602`), like any rejected request. Normal expert runs do not need them:
+a `Proposed` intent applies directly (`--propose-only` is the client choice to
+stop before apply).
 
 `intent.preview {id}` simulates the sequence plan, action batch and
 expectations on a clone and returns the same `preview` shape as
@@ -405,10 +407,10 @@ dual-aspect client can render both. A primary without a plan is not in the
 list; it names its existing sequence in `sequence`. Both the request
 token and the intent's own `base_revision` must equal the live revision; either
 mismatch is `-32001` with `{expected, actual}` (the intent-baseline case also
-carries `intent`, so a batch driver knows which entry to re-propose). The
-intent must be approved or
-skipped (`may_apply`), then the sequence plan (`create`/`derive`) runs first,
-its new sequence becomes the target, and the actions plus expectations form
+carries `intent`, so a batch driver knows which entry to re-propose). A
+`Proposed` or legacy-approved intent may apply, then the sequence plan
+(`create`/`derive`) runs first, its new sequence becomes the target, and the
+actions plus expectations form
 one undo entry on that sequence's stack. An optional `alternate` work item
 (its own plan/actions/expectations/payload) runs after the primary, so a
 dual-aspect intent creates both sequences under one CAS check; the primary is
