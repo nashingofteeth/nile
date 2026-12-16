@@ -105,6 +105,18 @@ pub fn read_turns(path: &Path) -> Result<Vec<Turn>, Error> {
     Ok(turns)
 }
 
+/// Read a show-level map written by `clipgen speakers`.
+pub fn read_speaker_map(path: &Path) -> Result<SpeakerMap, Error> {
+    let bytes = std::fs::read(path).map_err(|error| Error::Io {
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    })?;
+    serde_json::from_slice(&bytes).map_err(|error| Error::Json {
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    })
+}
+
 /// The show-level map.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpeakerMap {

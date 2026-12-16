@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use self::angles::{AngleSpan, plan_angles};
 use self::crop_plan::{CropHint, CropProvenance, crop_provenance, plan_crop_keys};
 use self::pins_apply::apply as apply_corrections;
-use self::speakers::{Side, dominant_side, read_turns, speaker_side_map};
+use self::speakers::{Side, dominant_side, read_speaker_map, read_turns, speaker_side_map};
 use self::subjects::{Seats, Subjects, read_subjects, subjects_from_frames};
 use crate::candidate::{Candidate, SelectOptions, select_candidate};
 use crate::error::Error;
@@ -315,7 +315,10 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         .as_ref()
         .map(|corrections| corrections.crop_anchors_for(active, candidate.asset))
         .unwrap_or_default();
-    let hint = planned_speaker_crop(&project, &candidate, options)?;
+    let mut hint = planned_speaker_crop(&project, &candidate, options)?;
+    if let Some(corrections) = &options.corrections {
+        apply_pin_crop_sides(&project, &mut hint, &candidate, corrections, active);
+    }
     let spliced = !candidate.moments.is_empty();
     let angles = if spliced {
         if options.angles {
@@ -526,6 +529,64 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     })
 }
 
+/// Override the per-turn crop side where a correction pin asks for one
+/// (e.g. "put cam 1 shot in this gap cropped to left side person").
+fn apply_pin_crop_sides(
+    project: &Project,
+    hint: &mut CropHint,
+    candidate: &Candidate,
+    corrections: &crate::pins::Corrections,
+    active: Option<u32>,
+) {
+    let mut pins: Vec<_> = corrections
+        .pins
+        .iter()
+        .filter(|pin| {
+            crate::pins::sequence_applies(project, active, pin.sequence)
+                && pin
+                    .crop_side
+                    .is_some_and(|side| matches!(side, Side::Left | Side::Right))
+        })
+        .collect();
+    if pins.is_empty() {
+        return;
+    }
+    pins.sort_by(|left, right| left.start.total_cmp(&right.start));
+    for pin in pins {
+        let Some(side) = pin.crop_side else {
+            continue;
+        };
+        for (candidate_start, candidate_end) in candidate.spans() {
+            let start = secs_f64(&candidate_start).max(pin.start);
+            let end = secs_f64(&candidate_end).min(pin.end);
+            if end <= start {
+                continue;
+            }
+            let start = seconds_from_f64(start);
+            let end = seconds_from_f64(end);
+            let mut segments = Vec::with_capacity(hint.segments.len() + 1);
+            for (old_start, old_end, old_side) in hint.segments.drain(..) {
+                if old_end <= start || old_start >= end {
+                    segments.push((old_start, old_end, old_side));
+                    continue;
+                }
+                if old_start < start {
+                    segments.push((old_start, start, old_side));
+                }
+                if old_end > end {
+                    segments.push((end, old_end, old_side));
+                }
+            }
+            segments.push((start, end, side));
+            segments.sort_by(|left, right| left.0.cmp(&right.0));
+            hint.segments = segments;
+        }
+        if hint.side.is_none() {
+            hint.side = Some(side);
+        }
+    }
+}
+
 /// Whether sampled rows carry any signal the visual backstops consume.
 fn frames_have_signal(frames: &FrameSet) -> bool {
     frames.values().flatten().any(|frame| {
@@ -584,7 +645,19 @@ fn planned_speaker_crop(
     } else {
         FrameSet::new()
     };
-    let map = speaker_side_map(&turns, &frames, &options.speaker_pins);
+    let map = match &options.speakers {
+        Some(path) => {
+            let mut map = read_speaker_map(path)?;
+            for (speaker, side) in &options.speaker_pins {
+                if side.is_pin() {
+                    map.side_map.insert(speaker.clone(), *side);
+                    map.confidence = map.confidence.max(crate::speakers::CONFIDENCE_FLOOR);
+                }
+            }
+            map
+        }
+        None => speaker_side_map(&turns, &frames, &options.speaker_pins),
+    };
     let side = dominant_side(
         &turns,
         &map,

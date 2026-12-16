@@ -185,7 +185,7 @@ fn turns_need_frames_and_pins_need_turns() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
     assert!(
-        stderr.contains("--speaker-pin/--subjects need --turns"),
+        stderr.contains("--speaker-pin/--speakers/--subjects need --turns"),
         "{stderr}"
     );
 
@@ -193,7 +193,7 @@ fn turns_need_frames_and_pins_need_turns() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
     assert!(
-        stderr.contains("--speaker-pin/--subjects need --turns"),
+        stderr.contains("--speaker-pin/--speakers/--subjects need --turns"),
         "{stderr}"
     );
 

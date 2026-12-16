@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::miner::RawClip;
 use crate::transcript::{
-    Line, PhraseOptions, full_quote, phrase_end_near, quote_coverage_windows, snap_end, snap_start,
+    Line, PhraseOptions, full_quote, pad_sentence_start, phrase_end_near, quote_coverage_windows,
+    snap_end, snap_start,
 };
 
 /// The payload schema of a selection file.
@@ -333,6 +334,7 @@ pub fn finalize(
     candidates: Vec<SelectedClip>,
     constraints: &Constraints,
     asset_duration: Option<Seconds>,
+    words: &[Word],
 ) -> Vec<SelectedClip> {
     if constraints.max_clips == 0 {
         return Vec::new();
@@ -341,13 +343,14 @@ pub fn finalize(
     let mut padded: Vec<SelectedClip> = Vec::new();
     for mut clip in candidates {
         if clip.moments.is_empty() {
-            clip.start = (clip.start - constraints.pad).max(zero);
+            clip.start = pad_sentence_start(words, (clip.start - constraints.pad).max(zero));
             clip.end += constraints.pad;
         } else {
             let last = clip.moments.len() - 1;
             for (index, moment) in clip.moments.iter_mut().enumerate() {
                 if index == 0 {
-                    moment.start = (moment.start - constraints.pad).max(zero);
+                    moment.start =
+                        pad_sentence_start(words, (moment.start - constraints.pad).max(zero));
                 }
                 if index == last {
                     moment.end += constraints.pad;
@@ -680,6 +683,7 @@ mod tests {
             vec![clip(10, 20), clip(19, 30), clip(40, 50)],
             &constraints,
             None,
+            &[],
         );
         assert_eq!(kept.len(), 2, "the overlapping clip is dropped");
         assert_eq!(kept[0].id, "clip_01");
@@ -688,6 +692,56 @@ mod tests {
         assert_eq!(kept[1].id, "clip_02");
         assert_eq!(kept[1].score, 0.95);
         assert!(!kept[0].approved);
+    }
+
+    #[test]
+    fn finalize_padding_expands_to_the_sentence_head() {
+        let constraints = Constraints {
+            max_clips: 1,
+            min_dur: Seconds::from_integer(1),
+            max_dur: Seconds::from_integer(60),
+            pad: Seconds::new(3, 2),
+            ..Constraints::default()
+        };
+        let words = vec![
+            Word {
+                text: "Previous.".into(),
+                start: Seconds::from_integer(2),
+                end: Seconds::new(9, 2),
+            },
+            Word {
+                text: "Target".into(),
+                start: Seconds::from_integer(5),
+                end: Seconds::new(26, 5),
+            },
+            Word {
+                text: "answer.".into(),
+                start: Seconds::new(26, 5),
+                end: Seconds::new(11, 2),
+            },
+        ];
+        let clip = SelectedClip {
+            id: String::new(),
+            start: Seconds::from_integer(5),
+            end: Seconds::new(11, 2),
+            quote: "q".into(),
+            reason: "r".into(),
+            moments: Vec::new(),
+            score: 0.0,
+            approved: false,
+        };
+        let kept = finalize(
+            vec![clip],
+            &constraints,
+            Some(Seconds::from_integer(6)),
+            &words,
+        );
+        assert_eq!(kept.len(), 1);
+        assert_eq!(
+            kept[0].start,
+            Seconds::from_integer(2),
+            "padded 3.5 lies inside the previous sentence, so the clip opens at 2.0"
+        );
     }
 
     #[test]
@@ -712,6 +766,7 @@ mod tests {
             vec![clip(0, 20), clip(100, 110)],
             &constraints,
             Some(Seconds::from_integer(6)),
+            &[],
         );
         assert_eq!(kept.len(), 1, "the window past the asset is dropped");
         assert_eq!(kept[0].end, Seconds::from_integer(6));
@@ -725,6 +780,7 @@ mod tests {
                 ..Constraints::default()
             },
             Some(Seconds::from_integer(6)),
+            &[],
         );
         assert!(
             sliver.is_empty(),
@@ -749,7 +805,7 @@ mod tests {
             score: 0.0,
             approved: false,
         };
-        assert!(finalize(vec![clip], &constraints, None).is_empty());
+        assert!(finalize(vec![clip], &constraints, None, &[]).is_empty());
     }
 
     #[test]
@@ -849,6 +905,7 @@ mod composite_preference_tests {
             vec![single(40, 50), composite(&[(10, 20), (40, 50)])],
             &constraints(true),
             None,
+            &[],
         );
         assert_eq!(kept.len(), 1, "{kept:?}");
         assert_eq!(kept[0].moments.len(), 2, "the join survives: {kept:?}");
@@ -861,6 +918,7 @@ mod composite_preference_tests {
             vec![single(5, 60), composite(&[(10, 20), (30, 40)])],
             &constraints(true),
             None,
+            &[],
         );
         assert_eq!(kept.len(), 1, "{kept:?}");
         assert!(kept[0].moments.is_empty(), "the single stays: {kept:?}");
@@ -876,6 +934,7 @@ mod composite_preference_tests {
             ],
             &constraints(true),
             None,
+            &[],
         );
         assert_eq!(kept.len(), 1, "{kept:?}");
         assert_eq!(kept[0].moments.len(), 2);

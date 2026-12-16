@@ -14,12 +14,12 @@ use cli_args::{
 use clip_expert::{
     Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer,
     JudgeOptions, Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest,
-    Selection, SelectionSource, TranscriptFixture, collect_notes, corrections_from_cases,
-    distill_directives, drop_case_sources, drop_rule_sources, live_annotation_keys,
-    load_directives, merge_corrections, merge_rules, merge_selected_corrections, parse_hands,
-    parse_pins, pick_transcript, read_corrections, read_frames, read_turns, retire_removed_cases,
-    score_samples, select_words, set_case_states, speaker_side_map, status, subjects_from_frames,
-    sync_cases, unresolved_categories,
+    Selection, SelectionSource, TranscriptFixture, collect_notes,
+    corrections_from_cases_with_words, distill_directives, drop_case_sources, drop_rule_sources,
+    live_annotation_keys, load_directives, merge_corrections, merge_rules,
+    merge_selected_corrections, parse_hands, parse_pins, pick_transcript, read_corrections,
+    read_frames, read_turns, retire_removed_cases, score_samples, select_words, set_case_states,
+    speaker_side_map, status, subjects_from_frames, sync_cases, unresolved_categories,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -239,7 +239,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             relative_output(&output)
                 .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
             let cases = choose_cases(context.cases().list()?, &case)?;
-            let fresh = corrections_from_cases(&project, sequence, &cases, face_cam);
+            let transcripts = context.transcripts()?;
+            let words: Vec<nle_core::Word> = transcripts
+                .iter()
+                .max_by_key(|transcript| transcript.words.len())
+                .map(|transcript| transcript.words.clone())
+                .unwrap_or_default();
+            let fresh =
+                corrections_from_cases_with_words(&project, sequence, &cases, face_cam, &words);
             // One workspace file serves every sequence; a write regenerates
             // the written sequence's pins unless the caller drops everything.
             let path = context.artifacts().root().join(&output);
@@ -524,16 +531,20 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
         )
         .into());
     }
-    if (!common.speaker_pin.is_empty() || common.subjects.is_some()) && common.turns.is_none() {
-        return Err(
-            clip_expert::Error::Invalid("--speaker-pin/--subjects need --turns".into()).into(),
-        );
+    if (!common.speaker_pin.is_empty() || common.speakers.is_some() || common.subjects.is_some())
+        && common.turns.is_none()
+    {
+        return Err(clip_expert::Error::Invalid(
+            "--speaker-pin/--speakers/--subjects need --turns".into(),
+        )
+        .into());
     }
     options.per_cam = common.per_cam.clone();
     options.frames = common.frames.clone();
     options.face_cam = common.face_cam;
     options.turns = common.turns.clone();
     options.speaker_pins = parse_pins(&common.speaker_pin)?;
+    options.speakers = common.speakers.clone();
     options.subjects = common.subjects.clone();
     let cams: Vec<u32> = common
         .work_cams

@@ -69,12 +69,13 @@ pub use plan::angles::{AngleSpan, plan_angles};
 pub use plan::crop::{CropChoice, CropWindow, Face, crop_keys, pick_crop_x};
 pub use plan::crop_plan::CropProvenance;
 pub use plan::pins::{
-    Corrections, Pin, corrections_from_cases, merge_corrections, read_corrections,
+    Corrections, Pin, corrections_from_cases, corrections_from_cases_with_words, merge_corrections,
+    read_corrections,
 };
 pub use plan::pins_remove::{drop_case_sources, merge_selected_corrections};
 pub use plan::speakers::{
-    CONFIDENCE_FLOOR, Side, SpeakerMap, Turn, dominant_side, parse_pins, read_turns,
-    speaker_side_map,
+    CONFIDENCE_FLOOR, Side, SpeakerMap, Turn, dominant_side, parse_pins, read_speaker_map,
+    read_turns, speaker_side_map,
 };
 pub use plan::subjects::{
     Seats, Subjects, WorkSample, parse_hands, read_subjects, seats_from_frames,

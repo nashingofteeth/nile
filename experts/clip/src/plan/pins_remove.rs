@@ -110,6 +110,7 @@ mod tests {
             start: 0.0,
             end: 1.0,
             cam: 2,
+            crop_side: None,
             sequence: Some(1),
             sources: vec!["c1".into()],
         });
@@ -160,6 +161,7 @@ mod tests {
             start: 0.0,
             end: 1.0,
             cam: 2,
+            crop_side: None,
             sequence: None,
             sources: Vec::new(),
         });
