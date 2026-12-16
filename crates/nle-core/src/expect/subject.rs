@@ -37,22 +37,12 @@ pub(super) fn check_subject_in_frame(
         return out;
     };
     // The report says how the render fitted; the project may have been
-    // hand-edited since. Exhaustive on purpose: a future fit must decide
-    // whether the source map still describes the delivered picture instead of
-    // falling through.
-    match ctx.report.fit {
-        // These show the whole source, so the source map is still the picture.
-        Fit::Stretch | Fit::Contain => {}
-        // `cover` centre-crops the rendered layer after this check has mapped
-        // the source, so a box outside the crop still looks visible here. The
-        // fit is not part of the source tracker (`Effect::geometry` is effects
-        // only), so answer "unverifiable" rather than a verdict the render can
-        // contradict.
-        Fit::Cover => {
-            out.detail =
-                Some("sequence fit cover is not modeled in the CV source mapping".to_string());
-            return out;
-        }
+    // hand-edited since. Stretch and contain keep the window-relative rule;
+    // cover intersects the clip's visible picture with the centred viewport
+    // before sizing the subject box against it.
+    if ctx.report.fit == Fit::Cover && ctx.report.canvas.is_none() {
+        out.detail = Some("sequence fit cover needs the report canvas; re-export".to_string());
+        return out;
     }
     if !margin.is_finite() || !(0.0..=50.0).contains(&margin) {
         out.detail = Some("margin_pct must be between 0 and 50".to_string());
@@ -176,12 +166,11 @@ pub(super) fn check_subject_in_frame(
         let at = clip.timeline_offset_of(source);
         // Resolve the time-varying stack at this frame. Crop/scale/offset
         // compose through the export's own geometry tracker in list order, so
-        // a keyed crop beside a colour effect (or beside static geometry) is
-        // judged against the picture actually left on the canvas; a keyed
-        // scale/offset is reported unverifiable rather than read statically.
+        // any resolved effect kind is judged against the picture actually left
+        // on the canvas.
         let static_geometry = match geometry_chain_at(&clip.effects, at) {
-            Ok(None) => None,
-            Ok(Some(chain)) => {
+            None => None,
+            Some(chain) => {
                 let Some(canvas) = ctx
                     .project
                     .asset(clip.asset)
@@ -201,12 +190,6 @@ pub(super) fn check_subject_in_frame(
                     );
                 }
                 Some(geometry)
-            }
-            Err(kind) => {
-                out.detail = Some(format!(
-                    "frame {frame}: clip #{clip_id} has {kind} geometry that subject-in-frame does not model"
-                ));
-                return out;
             }
         };
         let Some(index) = grid.index_at(source) else {
@@ -237,29 +220,82 @@ pub(super) fn check_subject_in_frame(
                 continue;
             }
             selected += 1;
-            let (bx, by, bw, bh) = match static_geometry {
-                Some(geometry) => {
-                    let (x, y, w, h) = geometry.project(
-                        f64::from(detected.rect.x) / 1_000_000.0,
-                        f64::from(detected.rect.y) / 1_000_000.0,
-                        f64::from(detected.rect.w) / 1_000_000.0,
-                        f64::from(detected.rect.h) / 1_000_000.0,
+            let rect = (
+                f64::from(detected.rect.x) / 1_000_000.0,
+                f64::from(detected.rect.y) / 1_000_000.0,
+                f64::from(detected.rect.w) / 1_000_000.0,
+                f64::from(detected.rect.h) / 1_000_000.0,
+            );
+            let (bx, by, bw, bh) = if ctx.report.fit == Fit::Cover {
+                let Some(canvas) = ctx.report.canvas.as_ref() else {
+                    unreachable!("cover canvas checked before the loop");
+                };
+                let Some((sw, sh)) = ctx
+                    .project
+                    .asset(clip.asset)
+                    .and_then(|asset| asset.video_size())
+                else {
+                    out.detail = Some(format!(
+                        "frame {frame}: fit cover needs asset #{} frame size for clip #{clip_id}",
+                        clip.asset
+                    ));
+                    return out;
+                };
+                let (sw, sh) = (f64::from(sw), f64::from(sh));
+                let (cw, ch) = (f64::from(canvas.width), f64::from(canvas.height));
+                let scale = (cw / sw).max(ch / sh);
+                let (vw, vh) = (cw / scale, ch / scale);
+                let viewport = ((sw - vw) / 2.0, (sh - vh) / 2.0, vw, vh);
+                let (projected, content) = match static_geometry {
+                    Some(geometry) => {
+                        let pixels = geometry.project(rect.0, rect.1, rect.2, rect.3);
+                        let (vx, vy, vw, vh) = geometry.visible();
+                        (pixels, (vx as f64, vy as f64, vw as f64, vh as f64))
+                    }
+                    None => (
+                        (rect.0 * sw, rect.1 * sh, rect.2 * sw, rect.3 * sh),
+                        (0.0, 0.0, sw, sh),
+                    ),
+                };
+                let rx = content.0.max(viewport.0);
+                let ry = content.1.max(viewport.1);
+                let rr = (content.0 + content.2).min(viewport.0 + viewport.2);
+                let rb = (content.1 + content.3).min(viewport.1 + viewport.3);
+                if rr <= rx || rb <= ry {
+                    return failed(
+                        out,
+                        format!(
+                            "frame {frame}: clip #{clip_id} leaves no picture on the cover canvas"
+                        ),
                     );
-                    let (vx, vy, vw, vh) = geometry.visible();
-                    let (vw, vh) = (vw as f64, vh as f64);
-                    (
-                        (x - vx as f64) * 100.0 / vw,
-                        (y - vy as f64) * 100.0 / vh,
-                        w * 100.0 / vw,
-                        h * 100.0 / vh,
-                    )
                 }
-                None => (
-                    f64::from(detected.rect.x) / 10_000.0,
-                    f64::from(detected.rect.y) / 10_000.0,
-                    f64::from(detected.rect.w) / 10_000.0,
-                    f64::from(detected.rect.h) / 10_000.0,
-                ),
+                let (rw, rh) = (rr - rx, rb - ry);
+                (
+                    (projected.0 - rx) * 100.0 / rw,
+                    (projected.1 - ry) * 100.0 / rh,
+                    projected.2 * 100.0 / rw,
+                    projected.3 * 100.0 / rh,
+                )
+            } else {
+                match static_geometry {
+                    Some(geometry) => {
+                        let (x, y, w, h) = geometry.project(rect.0, rect.1, rect.2, rect.3);
+                        let (vx, vy, vw, vh) = geometry.visible();
+                        let (vw, vh) = (vw as f64, vh as f64);
+                        (
+                            (x - vx as f64) * 100.0 / vw,
+                            (y - vy as f64) * 100.0 / vh,
+                            w * 100.0 / vw,
+                            h * 100.0 / vh,
+                        )
+                    }
+                    None => (
+                        rect.0 * 100.0,
+                        rect.1 * 100.0,
+                        rect.2 * 100.0,
+                        rect.3 * 100.0,
+                    ),
+                }
             };
             let limit = 100.0 - margin;
             if bx < margin || by < margin || bx + bw > limit || by + bh > limit {

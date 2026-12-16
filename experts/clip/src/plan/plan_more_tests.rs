@@ -1,6 +1,7 @@
 use super::tests::{candidate, project_with_video};
 use super::*;
 use nle_core::Anchor;
+use nle_core::Fit;
 use nle_core::VideoSettings;
 use nle_core::timeline::Effect;
 
@@ -106,8 +107,8 @@ fn a_vertical_source_reframes_the_landscape_plan_to_the_sequence_aspect() {
     else {
         unreachable!("the find matched a crop");
     };
-    // 180x320 into 16:9 keeps the full width and crops height: the window is
-    // the output picture, not a box left on the source canvas.
+    // 180x320 into 16:9 keeps the full width and crops height: the canvas-space
+    // window starts the stack, with fit-aware placement after it.
     assert!((x - 0.0).abs() < f64::EPSILON, "x {x}");
     assert!((w - 100.0).abs() < f64::EPSILON, "w {w}");
     assert!((h - 31.640_625).abs() < 0.001, "h {h}");
@@ -164,5 +165,127 @@ fn a_wide_source_reframes_to_a_wider_sequence_aspect() {
     assert!((w - 100.0).abs() < f64::EPSILON, "w {w}");
     assert!((h - 75.0).abs() < 0.001, "h {h}");
     assert!((y - 12.5).abs() < 0.001, "y {y}");
-    assert_eq!(keys.len(), 1, "the window is the output picture");
+    assert_eq!(keys.len(), 1, "one head key for the target-aspect window");
+    let kinds: Vec<&str> = plan
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::AddEffect { effect, .. } => Some(match effect {
+                Effect::Crop { .. } => "crop",
+                Effect::Offset { .. } => "offset",
+                Effect::Scale { .. } => "scale",
+                _ => "other",
+            }),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, vec!["crop", "scale"], "{:?}", plan.actions);
+    let report = crate::audit::audit_plan(&plan, &[], None, 1);
+    assert_eq!(report.crop_windows, 1);
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|finding| finding.contains("scaled")),
+        "a target-aspect window is not a scale: {:?}",
+        report.findings
+    );
+}
+
+#[test]
+fn a_contain_landscape_reframe_overrides_the_fit_to_cover() {
+    let mut project = project_with_video();
+    project.media[0].probe.streams[0].width = Some(320);
+    project.media[0].probe.streams[0].height = Some(240);
+    project.active_sequence_mut().video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    project.active_sequence_mut().fit = Fit::Contain;
+    project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
+    let plan = build_plan_aspect(&project, candidate(), Aspect::Landscape).expect("landscape plan");
+    assert!(
+        matches!(
+            plan.sequence_plan,
+            IntentSequence::Derive {
+                fit: Some(Fit::Cover),
+                ..
+            }
+        ),
+        "a contain sequence cannot fill a different aspect, so the plan derives cover: {:?}",
+        plan.sequence_plan
+    );
+    let kinds: Vec<&str> = plan
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::AddEffect { effect, .. } => Some(match effect {
+                Effect::Crop { .. } => "crop",
+                Effect::Offset { .. } => "offset",
+                Effect::Scale { .. } => "scale",
+                _ => "other",
+            }),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, vec!["crop", "scale"], "{:?}", plan.actions);
+
+    // A matching aspect needs no reframe and keeps the inherited contain fit.
+    let mut matched = project.clone();
+    matched.media[0].probe.streams[0].width = Some(320);
+    matched.media[0].probe.streams[0].height = Some(180);
+    let plan = build_plan_aspect(&matched, candidate(), Aspect::Landscape).expect("matched plan");
+    assert!(matches!(
+        plan.sequence_plan,
+        IntentSequence::Derive { fit: None, .. }
+    ));
+    assert!(
+        !plan
+            .actions
+            .iter()
+            .any(|action| matches!(action, Action::AddEffect { .. })),
+        "no reframe effects for a matching aspect: {:?}",
+        plan.actions
+    );
+}
+
+#[test]
+fn an_extreme_vertical_source_still_plans_a_landscape_reframe() {
+    let mut project = project_with_video();
+    project.media[0].probe.streams[0].width = Some(100);
+    project.media[0].probe.streams[0].height = Some(1000);
+    project.active_sequence_mut().video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
+    let plan = build_plan_aspect(&project, candidate(), Aspect::Landscape).expect("extreme plan");
+    assert!(
+        matches!(
+            plan.sequence_plan,
+            IntentSequence::Derive {
+                fit: Some(Fit::Cover),
+                ..
+            }
+        ),
+        "stretch falls back to cover when the reframe scale would exceed 1000%: {:?}",
+        plan.sequence_plan
+    );
+    let effects: Vec<&Effect> = plan
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::AddEffect { effect, .. } => Some(effect),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(effects.first(), Some(Effect::Crop { .. })));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Scale { .. }))
+    );
+    for effect in effects {
+        assert_eq!(effect.validation_error(), None, "{effect:?}");
+    }
 }

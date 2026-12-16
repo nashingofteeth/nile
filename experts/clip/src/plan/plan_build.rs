@@ -1,8 +1,9 @@
 //! Compile camera spans and crop keys into a reviewable 9:16 plan.
 //!
-//! Every edit is a catalog `Action`; the plan is data. The first span carries
-//! the keyed crop when it is the selected candidate window; later spans keep
-//! the static centre crop until a per-angle crop planner lands.
+//! Every edit is a catalog `Action`; the plan is data. Every span starts with
+//! its canvas-space `Crop` window; fit-aware `Offset`/`Scale` placement follows
+//! it when the sequence fit needs the window centered or resized to fill the
+//! output viewport.
 
 use nle_core::timeline::{Segment, Track};
 use nle_core::{
@@ -124,6 +125,13 @@ pub fn build_plan_with_span_keys_aspect(
     } else {
         None
     };
+    let output_aspect = if aspect == Aspect::Portrait {
+        let size = CanvasPreset::Portrait9x16.size();
+        f64::from(size.width) / f64::from(size.height)
+    } else {
+        landscape_target.unwrap_or_else(|| f64::from(width) / f64::from(height))
+    };
+    let inherited_fit = source.map(|sequence| sequence.fit).unwrap_or(Fit::Stretch);
     let mut actions = Vec::new();
     let (track, existing, base_end) = match source.and_then(|sequence| {
         sequence
@@ -171,6 +179,55 @@ pub fn build_plan_with_span_keys_aspect(
             start: candidate.start,
             end: candidate.end,
         }]
+    };
+    let needs_reframe = aspect == Aspect::Landscape
+        && landscape_target.is_some_and(|target| {
+            spans.iter().any(|span| {
+                let (sw, sh) = project
+                    .media
+                    .iter()
+                    .find(|media| media.id == span.asset)
+                    .and_then(|media| media.video_size())
+                    .unwrap_or((width, height));
+                !crate::crop::CropWindow::for_aspect(sw, sh, target).is_full()
+            })
+        });
+    // `contain` pads the whole source canvas into the output; a different
+    // source aspect can never fill the frame through it, so a landscape
+    // reframe overrides that inherited fit to `cover`. Stretch also falls back
+    // to cover when the source aspect is so extreme that the crop window needs
+    // a scale above the model's 1000% cap (cover does the large scaling itself
+    // and only needs the viewport headroom).
+    let stretch_overflow = needs_reframe
+        && inherited_fit == Fit::Stretch
+        && landscape_target.is_some_and(|target| {
+            spans.iter().any(|span| {
+                let (sw, sh) = project
+                    .media
+                    .iter()
+                    .find(|media| media.id == span.asset)
+                    .and_then(|media| media.video_size())
+                    .unwrap_or((width, height));
+                let base = crate::crop::CropWindow::for_aspect(sw, sh, target);
+                if base.is_full() {
+                    return false;
+                }
+                let headroom = 2.0 * crate::reframe::COVER_HEADROOM;
+                let wx = (f64::from(sw) + headroom) * 100.0 / (f64::from(sw) * base.w / 100.0);
+                let hx = (f64::from(sh) + headroom) * 100.0 / (f64::from(sh) * base.h / 100.0);
+                wx > 1000.0 || hx > 1000.0
+            })
+        });
+    let landscape_cover = needs_reframe && (inherited_fit == Fit::Contain || stretch_overflow);
+    let effective_fit = match aspect {
+        Aspect::Portrait => Fit::Cover,
+        Aspect::Landscape if landscape_cover => Fit::Cover,
+        Aspect::Landscape => inherited_fit,
+    };
+    let plan_fit = match aspect {
+        Aspect::Portrait => Some(Fit::Cover),
+        Aspect::Landscape if landscape_cover => Some(Fit::Cover),
+        Aspect::Landscape => None,
     };
     let multi = spans.len() > 1;
     let clip_id = if multi {
@@ -253,17 +310,18 @@ pub fn build_plan_with_span_keys_aspect(
                 })
                 .collect();
         }
-        if aspect == Aspect::Portrait {
-            let crop = crop_effect_for(span_w, span_h, keys, timeline_fps(project, asset))?;
-            actions.push(Action::AddEffect {
-                track,
-                clip: id,
-                effect: crop,
-                index: None,
-            });
+        let fps = timeline_fps(project, asset);
+        let stack = if aspect == Aspect::Portrait {
+            let crop = crop_effect_for(span_w, span_h, keys, fps)?;
+            crate::reframe::stack_for_crop(span_w, span_h, output_aspect, Fit::Cover, crop, fps)?
         } else if let Some(target) = landscape_target
-            && let Some(effect) = crate::crop_plan::reframe_effect(span_w, span_h, target)
+            && let Some(crop) = crate::crop_plan::reframe_effect(span_w, span_h, target)
         {
+            crate::reframe::stack_for_crop(span_w, span_h, output_aspect, effective_fit, crop, fps)?
+        } else {
+            Vec::new()
+        };
+        for effect in stack {
             actions.push(Action::AddEffect {
                 track,
                 clip: id,
@@ -281,7 +339,7 @@ pub fn build_plan_with_span_keys_aspect(
             name,
             video: None,
             canvas: (aspect == Aspect::Portrait).then_some(CanvasPreset::Portrait9x16),
-            fit: (aspect == Aspect::Portrait).then_some(Fit::Cover),
+            fit: plan_fit,
             fps: None,
             preset: Some(ExportPreset::Preview),
             audio_source: None,
@@ -295,7 +353,7 @@ pub fn build_plan_with_span_keys_aspect(
                 .flatten()
                 .map(|(width, height)| VideoSettings { width, height }),
             canvas: (aspect == Aspect::Portrait).then_some(CanvasPreset::Portrait9x16),
-            fit: (aspect == Aspect::Portrait).then_some(Fit::Cover),
+            fit: plan_fit,
             preset: Some(ExportPreset::Preview),
             audio_source: None,
         },

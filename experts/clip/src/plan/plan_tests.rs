@@ -412,9 +412,37 @@ fn angle_spans_become_sequential_pastes_and_effects() {
             ..
         }
     ));
-    assert!(matches!(plan.actions[3], Action::AddEffect { clip: 1, .. }));
-    assert!(matches!(plan.actions[4], Action::AddEffect { clip: 2, .. }));
-    assert_eq!(plan.actions.len(), 5, "{:?}", plan.actions);
+    let placed: Vec<u32> = plan
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::AddEffect { clip, .. } => Some(*clip),
+            _ => None,
+        })
+        .collect();
+    assert!(placed.contains(&1) && placed.contains(&2), "{placed:?}");
+    assert!(
+        plan.actions[3..]
+            .iter()
+            .all(|action| matches!(action, Action::AddEffect { clip: 1 | 2, .. })),
+        "{:?}",
+        plan.actions
+    );
+    for clip in [1, 2] {
+        assert!(
+            matches!(
+                plan.actions.iter().find(
+                    |action| matches!(action, Action::AddEffect { clip: id, .. } if *id == clip)
+                ),
+                Some(Action::AddEffect {
+                    effect: Effect::Crop { .. },
+                    ..
+                })
+            ),
+            "clip #{clip} starts with its canvas-space crop: {:?}",
+            plan.actions
+        );
+    }
     assert_eq!(
         plan.scope.ranges.len(),
         3,

@@ -64,12 +64,19 @@ picker only when no selection exists or `--no-selection` is passed.
   sequence frame grid; the plan records the product hash and key count in
   `crop`. The landscape alternate reframes any span whose picture differs from
   the sequence aspect — a 4:3 source into 16:9 is a 75% height window, and a
-  vertical camera into a landscape show is the 31.64% case — with a keyed
-  target-aspect window instead of stretching it. Under the generalized
-  keyed-effect stack (`T-20261215-keyed-effect-stack`) crop is an ordinary
-  canvas-space stack effect and the final sequence fit maps the canvas; these
-  planner windows and existing plans need adaptation to that semantics, tracked
-  in `T-20261215-clip-expert-reframe`.
+  vertical camera into a landscape show is the 31.64% case — with a
+  target-aspect window instead of stretching it. The planner authors only the
+  canvas-space `Crop` window; `crop_plan`/`reframe` then append fit-aware
+  placement: an `Offset` centers the cropped picture box on the canvas (the
+  fit viewport is centered), and a `Scale` sizes it to the fit's viewport —
+  `cover` keeps the centered target-aspect viewport with resampling headroom,
+  `stretch` fills the whole source canvas non-uniformly so stretch later maps
+  the window without distortion. Identity placement effects are omitted, and a
+  landscape reframe whose inherited source fit is `contain` derives a `cover`
+  sequence instead (contain pads a differing aspect and can never fill it).
+  Keyed derived parameters are sampled on the frame lattice and simplified
+  piecewise-linearly with a bounded tolerance; the authored `Crop` keys remain
+  the source of truth for `crop`, `crop-stable` and audit.
 - With `--turns FILE` (diarized `start`/`end`/`speaker` rows) and `--frames`
   (faces carrying `mar`; `python/ml/visual_cv.py` emits it when the
   68-landmark model is present, and its `nile frames` manifest supplies each
@@ -437,7 +444,10 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   sentence-onset checks (needs `--words`), crop windows spanning an angle cut
   or a sliver, scaled windows, and CAM1 windows that miss every seat from
   `--subjects`. Camera checks need `CAM n` in the asset names; each pasted
-  angle's static or keyed window is audited inside its own span. It prints
+  angle's static or keyed canvas-space window is audited inside its own span
+  (the fit-aware `Offset`/`Scale` placement does not change which source
+  window is shown). A window that keeps one axis full is target-aspect, not a
+  scale. It prints
   `findings`, `entry_exit`, `crop_windows` and `checked`. With `--rendered`,
   `nile frames --file` samples the export and the audit adds a `media` object:
   duplicate-frame runs, pumping measured **inside each shot** (cut points come

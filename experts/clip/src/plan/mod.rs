@@ -11,6 +11,7 @@ pub(crate) mod pins;
 pub(crate) mod pins_apply;
 pub(crate) mod pins_remove;
 pub(crate) mod plan_build;
+pub(crate) mod reframe;
 pub(crate) mod speaker_crop;
 pub(crate) mod speakers;
 pub(crate) mod subjects;
@@ -42,7 +43,7 @@ pub const PLAN_SCHEMA: &str = "clip.plan/8";
 pub enum Aspect {
     /// The source sequence's aspect. A span whose picture differs (4:3 into
     /// 16:9, or a vertical camera in a landscape show) is reframed with a
-    /// keyed target-aspect crop.
+    /// canvas-space target-aspect crop and fit-aware placement.
     #[serde(rename = "16x9")]
     Landscape,
     /// The 9:16 deliverable, keyed or centre-cropped.

@@ -347,10 +347,9 @@ check, never a sample of the composited render:
    effects for `Effect::geometry`, the export's own `Picture` tracker, to get
    the visible box and source→canvas projection in list order. Colour effects
    leave geometry alone, so a keyed crop beside keyed/static `eq` or static
-   geometry resolves per frame. Keyed `scale`/`offset` geometry is not modeled
-   yet: the check returns **unverifiable** with a detail naming the keyed kind
-   instead of reading static base fields. A stack with no geometry effect
-   keeps the source-percentage window and needs no probe.
+   geometry resolves per frame, and keyed `scale`/`offset` geometry is modeled
+   through the same tracker. A stack with no geometry effect keeps the
+   source-percentage window and needs no probe.
    `work-in-frame` iterates the checked output frames the same way; its margin
    rule applies only when a geometry effect is present, so a plain full-bleed
    clip passes. The fit comes from **`report.fit`**, never the project (a hand
@@ -361,11 +360,15 @@ check, never a sample of the composited render:
    margin-checks the visible intersection with a one-canvas-pixel slack (an
    empty intersection is a fail). A keyed crop is a canvas-space window like a
    static crop (the asset must carry a probed frame size), not an output-picture
-   shortcut; under `cover` a window in a hidden band loses the margin. A
-   `contain`/`cover` report without a canvas is unverifiable for
-   `work-in-frame` ("report carries no canvas; re-export"); `subject-in-frame`
-   needs no canvas because its box/window relation is source-space, and it
-   stays **unverifiable** on `cover` (its rule is window-relative).
+   shortcut; under `cover` a window in a hidden band loses the margin.
+   `subject-in-frame` models `cover` too: it takes `report.canvas`, computes
+   the centered target-aspect viewport in source pixels, intersects it with
+   the clip's visible box, and judges the box inside that visible intersection
+   (window-relative; a box wholly in a hidden band fails). A `cover` report
+   without a canvas is unverifiable for both checks ("report carries no
+   canvas; re-export"); a `contain` report without a canvas is unverifiable
+   for `work-in-frame` only (`subject-in-frame` needs no canvas for contain,
+   which shows the whole source).
 4. `SampleGrid::index_at(source)` floors exactly in `i128`; a source time
    before the grid or past its packed frames is **unverifiable**, never a
    guessed frame.
@@ -607,8 +610,9 @@ Landed with subject detection:
 - **Evaluation:** synthetic `SubjectInFrame` products cover inside/outside
   margin, a crop window, static crop+scale+offset projection, a keyed crop at
   each key, a keyed crop beside a keyed colour effect, keyed scale/offset
-  geometry as unverifiable, no box, another asset, black, blend, grid
-  coverage, incompatible/stale/missing products, label/instance and confidence
+  geometry resolved per frame, a fit-aware cover reframe stack, cover
+  intersection, no box, another asset, black, blend, grid coverage,
+  incompatible/stale/missing products, label/instance and confidence
   filtering.
 - **Geometry:** `EffectGeometry` is the export's own tracker, so
   `Effect::chain`'s final `pad` and `visible`/`project` agree
@@ -618,7 +622,9 @@ Landed with subject detection:
   onto a 4:3 canvas by centre crop: a static or keyed canvas-space window in
   the kept band passes, and one in a cropped-away band leaves no picture (or
   touches the edge) and fails; `work-in-frame` checks a keyed crop at each
-  sampled frame, and keyed `eq` leaves the box alone.
+  sampled frame, keyed offset/scale resolves through the same tracker, and
+  keyed `eq` leaves the box alone. `subject-in-frame` models cover through the
+  same viewport intersection.
 - **End to end:** `behaviour_analysis.rs` runs
   `nile analysis detect --label red`, then
   `annotation add --expect subject-in-frame` and `annotation check` on a real

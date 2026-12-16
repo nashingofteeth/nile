@@ -319,34 +319,53 @@ fn subject_in_frame_fails_when_the_subject_is_absent_or_the_frame_is_wrong() {
 }
 
 #[test]
-fn subject_in_frame_is_unverifiable_on_a_cover_fit() {
+fn subject_in_frame_models_cover_fit() {
     let mut report = report_at(s(5), &[(5, shot(1, 1))]);
     let product = subject_fixture(
         s(5),
         5,
-        vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
+        vec![detected(400_000, 300_000, 200_000, 200_000, 1000)],
     );
     let (_dir, stores) = subject_stores(&product);
     let expect = range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1);
     let project = project_with(vec![track(vec![clip(1, 1, 10)])]);
 
-    // `cover` crops the source after this check reads it; the same box that
-    // passes under stretch cannot be judged from the source alone.
     report.fit = Fit::Stretch;
     let outcome = evaluate_with(&project, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
-    // A canvas does not make `cover` verifiable for this check: the rule is
-    // window-relative and a detection outside the delivered canvas is a
-    // different question from the source-box mapping `work-in-frame` models.
+    // A 16:9 source on a 9:16 cover canvas keeps the centre 31.64% band:
+    // the centred box stays inside the margin.
     report.fit = Fit::Cover;
     report.canvas = Some(VideoSettings {
-        width: 1920,
-        height: 1080,
+        width: 1080,
+        height: 1920,
     });
     let outcome = evaluate_with(&project, &report, &expect, &stores);
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // A box at source x 30..50% straddles the hidden left band; it is not
+    // visible in the cover output and fails the margin.
+    let edge = subject_fixture(
+        s(5),
+        5,
+        vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
+    );
+    let (_dir, edge_stores) = subject_stores(&edge);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&edge.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &edge_stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+
+    // Cover needs the report's output canvas; without it, re-export.
+    report.canvas = None;
+    let outcome = evaluate_with(&project, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("cover"));
+    assert!(outcome.detail.unwrap().contains("canvas"));
 
     // `contain` shows the whole source, just letterboxed, so it still answers.
     report.fit = Fit::Contain;
@@ -408,7 +427,7 @@ fn subject_in_frame_checks_a_keyed_crop_with_a_keyed_colour_effect() {
     let outcome = evaluate_with(
         &project,
         &report,
-        &range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &point(subject(&product.hash(), "face", None, 5.0, 1.0), 0),
         &stores,
     );
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
@@ -423,37 +442,117 @@ fn subject_in_frame_checks_a_keyed_crop_with_a_keyed_colour_effect() {
 }
 
 #[test]
-fn subject_in_frame_is_unverifiable_on_keyed_scale_geometry() {
-    // The checker models keyed crop canvas geometry but not the time-varying
-    // scale pass plan: answer unverifiable instead of reading the static base.
-    let report = report_at(s(5), &[(5, shot(1, 1))]);
+fn subject_in_frame_resolves_keyed_scale_geometry() {
+    // The geometry tracker resolves the keyed scale at each sampled frame:
+    // before the key the box keeps its margin, after the 200% centre zoom
+    // pushes it past the left edge.
+    let report = report_at(s(30), &[(300, shot(1, 1))]);
     let product = subject_fixture(
-        s(5),
-        5,
-        vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
+        s(30),
+        300,
+        vec![detected(60_000, 300_000, 200_000, 200_000, 1000)],
     );
     let (_dir, stores) = subject_stores(&product);
     let project = project_with(vec![track(vec![clip_with(vec![Effect::Scale {
         w: 100.0,
         h: 100.0,
         keys: vec![ScaleKey::new(
-            s(1),
+            s(2),
             Ease::Linear,
-            ScaleParams { w: 80.0, h: 80.0 },
+            ScaleParams { w: 200.0, h: 200.0 },
         )],
         origin: s(0),
     }])])]);
     let outcome = evaluate_with(
         &project,
         &report,
+        &point(subject(&product.hash(), "face", None, 5.0, 1.0), 0),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&product.hash(), "face", None, 5.0, 1.0), 2, 3),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+}
+
+#[test]
+fn subject_in_frame_accepts_a_cover_reframe_stack() {
+    // The clip expert's portrait placement: crop the left 9:16 window on a
+    // 4:3 source canvas, centre it with Offset, and scale it to the cover
+    // viewport with headroom. The subject stays inside the delivered frame.
+    let effects = vec![
+        Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 42.1875,
+            h: 100.0,
+            keys: Vec::new(),
+            origin: s(0),
+        },
+        Effect::offset(28.90625, 0.0),
+        Effect::scale(102.962_96, 102.962_96),
+    ];
+    let project = sized_project((320, 240), (1080, 1920), effects);
+    let report = report_at_fit(
+        Fit::Cover,
+        Some(VideoSettings {
+            width: 1080,
+            height: 1920,
+        }),
+        s(5),
+        &[(5, shot(1, 1))],
+    );
+    let product = subject_product(
+        std::path::Path::new("/media/sized.mp4"),
+        s(0),
+        s(5),
+        0,
+        (0..5)
+            .map(|index| {
+                frame_boxes(
+                    index,
+                    vec![detected(100_000, 400_000, 200_000, 200_000, 1000)],
+                )
+            })
+            .collect(),
+    );
+    let (_dir, stores) = subject_stores(&product);
+    let outcome = evaluate_with(
+        &project,
+        &report,
         &range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1),
         &stores,
     );
-    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
-    assert!(
-        outcome.detail.unwrap().contains("keyed scale"),
-        "the detail names the unmodeled geometry"
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    let hidden = subject_product(
+        std::path::Path::new("/media/sized.mp4"),
+        s(0),
+        s(5),
+        0,
+        (0..5)
+            .map(|index| {
+                frame_boxes(
+                    index,
+                    vec![detected(800_000, 400_000, 150_000, 200_000, 1000)],
+                )
+            })
+            .collect(),
     );
+    let (_dir, stores) = subject_stores(&hidden);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&hidden.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
 }
 
 #[test]

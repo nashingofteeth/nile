@@ -72,9 +72,15 @@ effect stack compiler. Crop keyframes are one case of this general model.
   off-screen); `eq`/`lut` leave geometry alone. Effects compose in the order
   added, and the sequence fit maps the canvas at the end. A static and a keyed
   crop share this meaning — there is no "the window is the output picture"
-  stage. The former reframe path made the clip expert's landscape/portrait
-  keyed-crop plans render differently; adapting that planner and its existing
-  plans is tracked in [T-20261215-clip-expert-reframe](../../tickets/T-20261215-clip-expert-reframe.md).
+  stage. The clip expert's planner now authors the canvas-space window and adds
+  fit-aware placement after it: `Offset` centers the cropped picture box and
+  `Scale` sizes it to the fit's visible viewport (`cover`'s centered
+  target-aspect viewport with resampling headroom, or stretch's full source
+  canvas non-uniformly), omitting identity placement; a landscape reframe over
+  a `contain` derivation overrides that fit to `cover`. The adapted planner is
+  [T-20261215-clip-expert-reframe](../../tickets/done/T-20261215-clip-expert-reframe.md)
+  (the legacy link target moves with the closed ticket); existing keyed-crop
+  plans authored against the old reframe path need re-planning / re-rendering.
 - **Both axes are window axes; neither is fixed at full height.** A crop
   window keeps one axis at 100% to match a wider or narrower target: a 16:9
   source reaches 9:16 with `h=100`, `w=31.64`; a 4:3 source reaches 16:9 with
@@ -84,17 +90,20 @@ effect stack compiler. Crop keyframes are one case of this general model.
   window is placed on the source canvas and the sequence fit then maps that
   canvas, so under `cover` a window in a cropped-away band loses the margin.
   The expert's audit calls a crop that keeps neither axis full "scaled"; a
-  target-aspect window is not one.
+  target-aspect window is not one; the expert audit reads the authored `Crop`
+  window from the stack, not the placement effects.
 - **Checks resolve the stack at each sampled frame.** `subject-in-frame` and
   `work-in-frame` call `Effect::resolved_stack(effects, local)` (via
   `Effect::at`, honoring each effect's origin) at `timeline_offset_of(source)`
   and feed the static-lowered chain to the export's own `Effect::geometry`
   tracker; `crop_stable` reads the authored crop plan. Colour effects leave
   geometry alone, so a keyed crop + keyed `eq` checks correctly at every
-  frame. Keyed `scale`/`offset` geometry is not modeled yet: those checks
-  return the typed `Unverifiable` result with a detail naming the keyed kind
-  instead of silently using its static base fields. Never sample the
-  composited render. Details: `docs/pitfalls/analysis.md`.
+  frame. Keyed `scale`/`offset` geometry lowers through the same static
+  tracker and is modeled per frame; `subject-in-frame` maps `cover` by
+  intersecting the projected box with the fit's centered viewport, and
+  `work-in-frame` projects the resolved box through the fit. Blends remain the
+  unverifiable case; never sample the composited render. Details:
+  `docs/pitfalls/analysis.md`.
 - **Rendering: one stack compiler, frame-aligned passes.** The static no-key
   chain stays byte-identical. Any keyed clip resolves the stack per project
   frame and emits one frame-aligned `select` pass per frame (the deferred

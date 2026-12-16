@@ -102,9 +102,9 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
     `Effect::geometry` in list order and projects through the report's fit
     (stretch/contain/cover); colour effects leave geometry alone, and a no-op
     chain (or a clip with no geometry effect) passes. A keyed crop is an
-    ordinary canvas-space window; keyed `scale`/`offset` geometry is not
-    modeled yet, so the check answers unverifiable naming the keyed kind
-    instead of reading static fields.
+    ordinary canvas-space window; keyed `scale`/`offset` geometry resolves
+    through the same tracker, and `cover` projects the resolved box through
+    its centered viewport.
   - `subject-in-frame --asset N --product a1-… --label NAME [--subject-id ID]
     [--margin P] [--min-confidence F] [--tolerance-frames N]`: every detected
     box of that label (optionally one detector instance) with confidence at
@@ -121,9 +121,12 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
     box through the same `Effect::geometry` tracker the export uses; a keyed
     crop, static geometry and keyed/static colour effects compose in list
     order, and the crop's canvas-space window drives the box (it needs the
-    asset's probed frame size). Keyed `scale`/`offset` geometry is not modeled
-    yet, so the check answers unverifiable naming the kind; it never samples a
-    composite. Details: `docs/pitfalls/analysis.md`.
+    asset's probed frame size). Under `cover` it also reads `report.canvas`,
+    intersects the projected visible picture with the fit's centered
+    target-aspect viewport, and judges the box relative to that visible
+    intersection; a missing canvas is unverifiable. Keyed `scale`/`offset`
+    geometry is modeled the same way. It never samples a composite. Details:
+    `docs/pitfalls/analysis.md`.
   - `words-complete [--min-coverage F] [--transcript HASH]`: without a
     transcript, F of the checked frames carry audio (default 1.0). With a
     `t1-…` hash, F of the relevant words must be whole: a trim, split or span
@@ -196,24 +199,26 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   check is audio coverage.
 
 - **The check reads the render's fit/canvas, not the project's.** Both checks
-  gate on `report.fit`; `work-in-frame` also projects with `report.canvas` for
-  `contain`/`cover`, so a hand-edited `project.fit`/`project.video` cannot
-  change the verdict at the same revision. `subject-in-frame` needs no canvas:
+  gate on `report.fit`; `work-in-frame` projects with `report.canvas` for
+  `contain`/`cover`, and `subject-in-frame` reads it for `cover`, so a
+  hand-edited `project.fit`/`project.video` cannot change the verdict at the
+  same revision. `subject-in-frame` needs no canvas for `stretch`/`contain`:
   its window/box relation is source-space, so `contain` only letterboxes it.
-  A `contain`/`cover` report with no canvas makes `work-in-frame` unverifiable
-  ("report carries no canvas; re-export") for static and keyed geometry alike;
-  a keyed crop is a canvas-space window, not an output-picture shortcut.
-- **`cover` is modeled for `work-in-frame`, not `subject-in-frame`.** Cover
-  scales to fill and centre-crops; `work-in-frame` maps the resolved geometry
-  box (canvas pixels) through that scale/offset, intersects it with the
-  canvas, and margin-checks the visible part (a box wholly in a cropped-away
-  band leaves no picture and fails). A resolved box is exact integer source
-  pixels, so its slack is one **canvas** pixel (`100/cw`, `100/ch`) — the
-  fit's only rounding. `subject-in-frame` stays **unverifiable** on cover: its
-  rule is window-relative, and a detection outside the delivered canvas is a
-  different question. `stretch` keeps its verdicts; `contain` shows the whole
-  source and `work-in-frame` projects the geometry through the contain pad,
-  so a margin kept on the padded canvas passes. `Effect::geometry` is
-  effects-only; do not approximate by pre-cropping the source, because
-  effects run before the fit (a zoom/offset moves the box the fit then
-  crops).
+  A `contain`/`cover` report with no canvas makes `work-in-frame` (and a
+  `cover` `subject-in-frame`) unverifiable ("report carries no canvas;
+  re-export") for static and keyed geometry alike; a keyed crop is a
+  canvas-space window, not an output-picture shortcut.
+- **Both checks model `cover`.** Cover scales to fill and centre-crops;
+  `work-in-frame` maps the resolved geometry box (canvas pixels) through that
+  scale/offset, intersects it with the canvas, and margin-checks the visible
+  part (a box wholly in a cropped-away band leaves no picture and fails).
+  `subject-in-frame` computes the centered viewport in source-canvas pixels,
+  intersects it with the clip's visible box, and judges the projected subject
+  box relative to that visible intersection. A resolved box is exact integer
+  source pixels, so `work-in-frame`'s slack is one **canvas** pixel
+  (`100/cw`, `100/ch`) — the fit's only rounding. `stretch` keeps its
+  verdicts; `contain` shows the whole source and `work-in-frame` projects the
+  geometry through the contain pad, so a margin kept on the padded canvas
+  passes. `Effect::geometry` is effects-only; do not approximate by
+  pre-cropping the source, because effects run before the fit (a zoom/offset
+  moves the box the fit then crops).

@@ -238,6 +238,45 @@ fn a_keyed_crop_is_a_canvas_space_window_under_every_fit() {
 }
 
 #[test]
+fn work_in_frame_accepts_a_cover_reframe_stack_at_zero_margin() {
+    // The clip expert's portrait stack maps the 9:16 source window onto the
+    // whole cover output, so the visible picture fills the frame: margin 0
+    // passes (a positive margin flags the full-bleed edge, as for any crop).
+    let effects = vec![
+        Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 42.1875,
+            h: 100.0,
+            keys: Vec::new(),
+            origin: s(0),
+        },
+        Effect::offset(28.90625, 0.0),
+        Effect::scale(102.962_96, 102.962_96),
+    ];
+    let project = sized_project((320, 240), (1080, 1920), effects);
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.fit = Fit::Cover;
+    report.canvas = Some(VideoSettings {
+        width: 1080,
+        height: 1920,
+    });
+    let outcome = evaluate(
+        &project,
+        &report,
+        &range(Expectation::WorkInFrame { margin_pct: 0.0 }, 0, 5),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    let outcome = evaluate(
+        &project,
+        &report,
+        &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5),
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+}
+
+#[test]
 fn work_in_frame_measures_the_padded_frame_under_contain() {
     let mut report = report(&[(150, shot(1, 1))]);
     report.canvas = Some(VideoSettings {
@@ -494,7 +533,9 @@ fn work_in_frame_resolves_a_keyed_crop_and_colour_across_frames() {
 }
 
 #[test]
-fn work_in_frame_is_unverifiable_on_keyed_offset_geometry() {
+fn work_in_frame_resolves_keyed_offset_geometry() {
+    // Before the key the picture is full-bleed (a no-op chain passes); after
+    // the offset it slides right and touches the right edge, losing the margin.
     let project = project_with(vec![track(vec![clip_with(vec![Effect::Offset {
         x: 0.0,
         y: 0.0,
@@ -509,10 +550,16 @@ fn work_in_frame_is_unverifiable_on_keyed_offset_geometry() {
     let outcome = evaluate(
         &project,
         &report,
-        &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5),
+        &point(Expectation::WorkInFrame { margin_pct: 5.0 }, 0),
     );
-    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("keyed offset"));
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    let outcome = evaluate(
+        &project,
+        &report,
+        &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 1, 2),
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
 }
 
 #[test]

@@ -46,17 +46,9 @@ pub(super) fn check_work_in_frame(
         let at = clip.timeline_offset_of(source);
         // Resolve the time-varying stack at this frame. Crop/scale/offset
         // compose through the export's own tracker; colour effects leave the
-        // geometry alone; keyed scale/offset are unverifiable, never read from
-        // their static base fields.
-        let chain = match geometry_chain_at(&clip.effects, at) {
-            Ok(None) => continue, // no geometry: the whole picture fills the frame
-            Ok(Some(chain)) => chain,
-            Err(kind) => {
-                out.detail = Some(format!(
-                    "frame {frame}: clip #{id} has {kind} geometry that work-in-frame does not model"
-                ));
-                return out;
-            }
+        // geometry alone.
+        let Some(chain) = geometry_chain_at(&clip.effects, at) else {
+            continue; // no geometry: the whole picture fills the frame
         };
         let Some(source_size) = ctx
             .project
