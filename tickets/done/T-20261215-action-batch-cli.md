@@ -227,10 +227,13 @@ budget refactors), and `7f0a45c9` (review fixes), plus this ticket close.
   `docs/pitfalls/protocol.md`, and the MCP action schema points at the
   catalog.
 - Review fixes: `ReplaceRange` plans sync spans from a clamped copy (live
-  clamp warnings still reach the outcome), direct batch yanks mark register
-  ownership, standalone `nile replace-range` anchors undo at its start,
-  transition-side effects are validated before mutation, retarget ordering
-  and single-element protocol annotation deferral are documented and pinned.
+  clamp warnings still reach the outcome), reserves explicit payload ids
+  before split ids are allocated and refuses ranges overlapping existing
+  transitions; direct batch yanks mark register ownership; standalone
+  `nile replace-range` anchors undo at its start; transition-side effects are
+  validated before mutation; preview opens read-only and a past-SUN_LEN
+  socket path falls back to the guarded local session; retarget ordering and
+  single-element protocol annotation deferral are documented and pinned.
 - Proof: `cargo test -p nle-core --lib action::tests::run::replace`,
   `cargo test -p nile --test behaviour_action_batch`, and
   `cargo test -p nile --test serve_apply_shape`. The synthetic fixture argv:
