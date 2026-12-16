@@ -493,11 +493,10 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
         String::from_utf8_lossy(&old_minimal.stderr)
     );
 
-    // The selection travels through propose/deliver and names itself in the
-    // durable report.
-    let proposed = clipgen(
+    // The selection travels through the one-command run and lands as sequences.
+    let ran = clipgen(
         &[
-            "propose",
+            "run",
             "--project",
             root.to_str().expect("utf-8"),
             "--manifest",
@@ -506,38 +505,23 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
         root,
     );
     assert!(
-        proposed.status.success(),
-        "propose: {}",
-        String::from_utf8_lossy(&proposed.stderr)
+        ran.status.success(),
+        "run: {}",
+        String::from_utf8_lossy(&ran.stderr)
     );
-    let proposed: Value = serde_json::from_slice(&proposed.stdout).expect("proposal json");
-    let intent = proposed["intent"]["id"].as_u64().expect("intent id");
-    show.approve(intent);
-    let delivered = clipgen(
-        &[
-            "deliver",
-            "--project",
-            root.to_str().expect("utf-8"),
-            "--manifest",
-            manifest().to_str().expect("utf-8 manifest"),
-            "--intent",
-            &intent.to_string(),
-            "--timeout",
-            "180",
-        ],
-        root,
-    );
+    let summary: Value = serde_json::from_slice(&ran.stdout).expect("run json");
+    assert_eq!(summary["run"]["status"], "applied", "{summary}");
+    assert_eq!(summary["run"]["outputs"].as_array().unwrap().len(), 2);
     assert!(
-        delivered.status.success(),
-        "deliver: {}",
-        String::from_utf8_lossy(&delivered.stderr)
+        summary["run"]["outputs"][0]["sequence"].as_u64().is_some(),
+        "{summary}"
     );
-    let report: Value = serde_json::from_slice(
-        &std::fs::read(root.join(format!("experts/clip/reports/intent-{intent}.json")))
-            .expect("the delivery report"),
+    let run_path = summary["run_path"].as_str().expect("run path");
+    let stored: Value = serde_json::from_slice(
+        &std::fs::read(root.join("experts/clip").join(run_path)).expect("run record"),
     )
-    .expect("report json");
-    assert_eq!(report["selection"], "mined selection; model-assisted");
+    .expect("run json");
+    assert_eq!(stored["status"], "applied");
 
     // A fixture reviewer without its fixture is a visible CLI error.
     let no_review_fixture = clipgen(

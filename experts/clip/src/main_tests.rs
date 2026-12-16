@@ -5,7 +5,7 @@ fn directives_resolve_in_the_workspace() {
     let dir = tempfile::tempdir().expect("temp dir");
     let session = Session {
         project: dir.path().to_path_buf(),
-        manifest: Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json"),
+        manifest: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json")),
     };
     assert_eq!(directives_path(&session, None).expect("none"), None);
     let workspace = dir.path().join("experts/clip");

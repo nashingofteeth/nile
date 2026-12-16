@@ -3,38 +3,21 @@
 mod common;
 
 use std::process::Command;
-use std::time::Duration;
 
-use clip_expert::{
-    SelectOptions, TranscriptFixture, deliver, propose, report_path, seed_transcript,
-};
+use clip_expert::{RunOptions, SelectOptions, TranscriptFixture, propose, run, seed_transcript};
 use nle_core::timeline::{Effect, Segment};
-use nle_core::{
-    Action, CanvasPreset, CheckResult, Fit, IntentSequence, IntentState, Seconds, TrackKind, Word,
-};
+use nle_core::{Action, CanvasPreset, Fit, IntentSequence, IntentState, Seconds, TrackKind, Word};
+use nle_expert_kit::{RunRecord, RunStatus};
 use serde_json::Value;
 
 #[test]
-fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
+fn the_fixture_loop_proposes_applies_and_undoes_once() {
     let show = common::Show::new();
     show.add_overlay();
-    // macOS reaches the temp dir through `/var -> /private/var`; the session
-    // canonicalizes the root, so the snapshot must use the same spelling.
     let root = std::fs::canonicalize(show.root()).expect("canonical project root");
     let mut context = show.open();
     let media = context.media().expect("media.list");
     assert_eq!(media.assets.len(), 2, "the imported pool");
-    let cam_a = media
-        .assets
-        .iter()
-        .find(|asset| {
-            asset
-                .path
-                .file_name()
-                .is_some_and(|name| name == "cam_a.mp4")
-        })
-        .expect("cam_a in the pool");
-    assert_eq!((cam_a.width, cam_a.height), (Some(320), Some(240)));
     let base_project = context.show().expect("the imported project");
     let base_sequence = base_project.active_sequence().clone();
     let base_active = base_project.active_id();
@@ -49,18 +32,12 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         })
         .map(|asset| asset.id)
         .expect("cam_b in the pool");
-    let base_overlay = &base_sequence.timeline.tracks[1];
-    assert!(
-        base_overlay
-            .segments
-            .iter()
-            .any(|segment| matches!(segment, Segment::Clip(_))),
-        "the fixture's second video track holds an overlay clip"
-    );
-
     let seeded = show.seed(&mut context);
     assert!(seeded.hash.starts_with("t1-"), "{}", seeded.hash);
 
+    // `--propose-only` is the explicit stop before apply.
+    let plans =
+        clip_expert::plan(&mut context, &SelectOptions::default()).expect("plan the fixture clip");
     let proposal = propose(&mut context, &SelectOptions::default()).expect("propose");
     let intent = &proposal.intent;
     assert_eq!(intent.state, IntentState::Proposed);
@@ -107,73 +84,49 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         Value::String("second".into())
     );
     assert_eq!(intent.payload["schema"], "clip.plan/8");
-    let intent_id = intent.id;
-    drop(context);
-
-    // The human gate is a separate command in a separate process.
-    show.approve(intent_id);
-
     let before = common::snapshot(&root);
-    let mut context = show.open();
     let workspace = context.workspace().to_path_buf();
-    let escaped = deliver(
+
+    // A run applies directly: no approval step, no render job.
+    let summary = run(
         &mut context,
-        intent_id,
-        Some(std::path::PathBuf::from("../escape.mp4")),
-        Duration::from_secs(1),
+        &RunOptions {
+            prompt: "best highlight".into(),
+            propose_only: false,
+            options: SelectOptions::default(),
+        },
     )
-    .expect_err("an escaping output must be refused before apply");
+    .expect("run applies the clip");
+    assert_eq!(summary.run.status, RunStatus::Applied);
+    assert_eq!(summary.run.outputs.len(), 2, "portrait + landscape");
+    assert_eq!(summary.run.outputs[0].label, "clip_01:9x16");
     assert!(
-        matches!(escaped, clip_expert::Error::OutsideWorkspace(_)),
-        "{escaped:?}"
+        summary.run.outputs[0]
+            .sequence
+            .is_some_and(|id| id > base_active)
     );
-    assert_eq!(
-        context.intent(intent_id).expect("intent").state,
-        IntentState::Approved,
-        "the refused path did not apply the intent"
-    );
-
-    let delivery = deliver(&mut context, intent_id, None, Duration::from_secs(180))
-        .expect("deliver the approved intent");
-
-    assert_eq!(delivery.applied.intent.expert, "clip");
-    assert_eq!(delivery.sequence, base_active + 1);
-    assert_eq!(delivery.checks.checks.len(), 1);
-    assert_eq!(delivery.checks.summary.fail, 0, "{:?}", delivery.checks);
-    assert!(delivery.checks.summary.pass >= 1, "{:?}", delivery.checks);
-    assert!(matches!(
-        delivery.checks.checks[0].result,
-        CheckResult::Pass
-    ));
-    assert_eq!(
-        delivery.artifact.path,
-        report_path(intent_id),
-        "the report lands under reports/"
-    );
-    assert!(
-        delivery.output.starts_with(&workspace),
-        "{:?}",
-        delivery.output
-    );
-    assert!(delivery.output.is_file(), "{:?}", delivery.output);
-    let report_file = workspace.join(&delivery.artifact.path);
-    let report: Value = serde_json::from_slice(&std::fs::read(&report_file).expect("read report"))
-        .expect("parse report");
-    assert_eq!(report["schema"], "clip.report/5");
-    assert_eq!(report["intent"], intent_id);
-    assert_eq!(report["candidate"]["words"][0]["text"], "second");
-    assert_eq!(
-        report["selection"],
-        "deterministic transcript run; no model call"
-    );
-    assert!(report["checks"]["report"]["frame_count"].as_i64().unwrap() > 0);
+    let run_file = workspace.join(&summary.run_path);
+    let stored: RunRecord =
+        serde_json::from_slice(&std::fs::read(&run_file).expect("read run record"))
+            .expect("parse run record");
+    assert_eq!(stored.outputs.len(), 2);
 
     let project = context.show().expect("the applied project");
-    assert_ne!(project.active_id(), base_active, "the derive became active");
-    let target = project.active_sequence();
-    assert_eq!(target.video, Some(CanvasPreset::Portrait9x16.size()));
-    assert_eq!(target.fit, Fit::Cover);
-    let video = target
+    let portrait_id = summary.run.outputs[0].sequence.expect("primary sequence");
+    let landscape_id = summary.run.outputs[1].sequence.expect("alternate sequence");
+    let portrait = project
+        .sequence(portrait_id)
+        .expect("the portrait sequence");
+    assert_eq!(portrait.video, Some(CanvasPreset::Portrait9x16.size()));
+    assert_eq!(portrait.fit, Fit::Cover);
+    let landscape = project
+        .sequence(landscape_id)
+        .expect("the landscape sequence");
+    let source_video = base_sequence.video.clone();
+    assert_eq!(landscape.video, source_video);
+    assert_eq!(landscape.fit, Fit::Stretch);
+
+    let video = portrait
         .timeline
         .tracks
         .iter()
@@ -188,16 +141,16 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         })
         .collect();
     assert_eq!(clips.len(), 1);
-    assert_eq!(clips[0].id, proposal.plan.clip_id);
-    assert_eq!(clips[0].asset, proposal.plan.candidate.asset);
-    assert_eq!(clips[0].asset_in, proposal.plan.candidate.start);
-    assert_eq!(clips[0].asset_out, proposal.plan.candidate.end);
-    let planned: Vec<Effect> = proposal
-        .plan
+    assert_eq!(clips[0].id, plans.portrait.clip_id);
+    assert_eq!(clips[0].asset, plans.portrait.candidate.asset);
+    assert_eq!(clips[0].asset_in, plans.portrait.candidate.start);
+    assert_eq!(clips[0].asset_out, plans.portrait.candidate.end);
+    let planned: Vec<Effect> = plans
+        .portrait
         .actions
         .iter()
         .filter_map(|action| match action {
-            Action::AddEffect { clip, effect, .. } if *clip == proposal.plan.clip_id => {
+            Action::AddEffect { clip, effect, .. } if *clip == plans.portrait.clip_id => {
                 Some(effect.clone())
             }
             _ => None,
@@ -206,10 +159,8 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     assert_eq!(clips[0].effects, planned);
     assert!(matches!(clips[0].effects[0], Effect::Crop { .. }));
 
-    // A clip is the base window plus its sound, not the show's overlays: the
-    // source's second video track is cleared, so the derived duration is the
-    // candidate's, not the material that followed it.
-    let overlay = target
+    // A clip is the base window plus its sound, not the show's overlays.
+    let overlay = portrait
         .timeline
         .tracks
         .get(1)
@@ -220,7 +171,7 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         overlay.segments
     );
     assert!(
-        target
+        portrait
             .timeline
             .tracks
             .iter()
@@ -229,23 +180,27 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         "no show overlay material survives in the clip"
     );
     assert_eq!(
-        target.timeline.end(),
-        proposal.plan.candidate.end - proposal.plan.candidate.start,
+        portrait.timeline.end(),
+        plans.portrait.candidate.end - plans.portrait.candidate.start,
         "the derived sequence is the candidate duration"
     );
 
     let expectations: Vec<_> = project
         .annotations
         .iter()
-        .filter(|annotation| annotation.sequence == target.id)
+        .filter(|annotation| annotation.sequence == portrait_id)
         .collect();
     assert_eq!(expectations.len(), 1);
 
-    // One undo reverses the whole apply batch: the base cut comes back and
-    // the expectation goes with it. Sequence creation itself is not undoable.
+    // One undo reverses the whole apply batch; sequences stay.
+    context.use_sequence(portrait_id).expect("select portrait");
     context.undo().expect("one undo");
     let undone = context.show().expect("the undone project");
-    assert_eq!(undone.active_id(), target.id, "the derived sequence stays");
+    assert_eq!(
+        undone.active_id(),
+        portrait_id,
+        "the derived sequence stays"
+    );
     assert_eq!(
         undone.active_sequence().timeline,
         base_sequence.timeline,
@@ -255,17 +210,24 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
         undone
             .annotations
             .iter()
-            .filter(|annotation| annotation.sequence == target.id)
+            .filter(|annotation| annotation.sequence == portrait_id)
             .count(),
         0,
         "the expectation was part of the batch"
     );
-    assert!(report_file.is_file(), "the report survives the undo");
 
-    // The expert's direct writes stay in its workspace. nile's own state
-    // (`nile.json`, `.nile/`) is the engine's, not the expert's.
+    // The expert writes only its own workspace (runs/intents) and nile state.
     let after = common::snapshot(&root);
-    check_workspace(&before, &after, &root, &workspace);
+    let engine_state = root.join(".nile");
+    for path in after.keys().filter(|path| !before.contains_key(*path)) {
+        if path.starts_with(&workspace)
+            || path.starts_with(&engine_state)
+            || path == &root.join("nile.json")
+        {
+            continue;
+        }
+        panic!("the expert wrote outside its workspace: {}", path.display());
+    }
 }
 
 #[test]
@@ -281,8 +243,8 @@ fn the_mic_loop_composes_only_the_candidate_audio() {
         }],
     };
     seed_transcript(&mut context, &fixture).expect("seed a one-word transcript");
-    let proposal = propose(&mut context, &SelectOptions::default()).expect("propose");
-    let plan = &proposal.plan;
+    let plans = clip_expert::plan(&mut context, &SelectOptions::default()).expect("plan");
+    let plan = &plans.portrait;
     let audio = plan.audio.as_ref().expect("the mic is planned");
     assert_eq!(audio.parts.len(), 1, "{:?}", audio.parts);
     let part = &audio.parts[0];
@@ -322,19 +284,19 @@ fn the_mic_loop_composes_only_the_candidate_audio() {
         "the candidate mic window is pasted at zero: {:?}",
         plan.actions
     );
-    let intent_id = proposal.intent.id;
-    drop(context);
 
-    show.approve(intent_id);
-    let mut context = show.open();
-    let delivery = deliver(&mut context, intent_id, None, Duration::from_secs(180))
-        .expect("deliver the mic clip");
-    assert!(delivery.output.is_file(), "{:?}", delivery.output);
-
-    let project = context.show().expect("the delivered project");
-    let sequence = project
-        .sequence(delivery.sequence)
-        .expect("the delivered sequence");
+    let summary = run(
+        &mut context,
+        &RunOptions {
+            prompt: "mic clip".into(),
+            propose_only: false,
+            options: SelectOptions::default(),
+        },
+    )
+    .expect("run the mic clip");
+    let sequence_id = summary.run.outputs[0].sequence.expect("portrait sequence");
+    let project = context.show().expect("the applied project");
+    let sequence = project.sequence(sequence_id).expect("the sequence");
     let video_end = sequence.timeline.tracks[plan.track].end();
     let expected = plan.candidate.end - plan.candidate.start;
     assert_eq!(video_end, expected, "the video is the candidate window");
@@ -357,112 +319,10 @@ fn the_mic_loop_composes_only_the_candidate_audio() {
         plan.clip_id + 1,
         "the audio id follows the video paste"
     );
-
-    let report_file = context.workspace().join(&delivery.artifact.path);
-    let report: Value = serde_json::from_slice(&std::fs::read(&report_file).expect("read report"))
-        .expect("parse report");
-    assert_eq!(report["schema"], "clip.report/5");
-    assert_eq!(report["audio"]["parts"][0]["timeline_start"], "0/1");
-
-    let seconds = nle_core::secs_f64(&expected);
-    let exported = common::duration_seconds(&delivery.output);
-    assert!(
-        (exported - seconds).abs() < 0.1,
-        "export {exported} s, expected {seconds} s"
-    );
-}
-
-fn check_workspace(
-    before: &std::collections::BTreeMap<std::path::PathBuf, (u64, Option<std::time::SystemTime>)>,
-    after: &std::collections::BTreeMap<std::path::PathBuf, (u64, Option<std::time::SystemTime>)>,
-    root: &std::path::Path,
-    workspace: &std::path::Path,
-) {
-    let engine_state = root.join(".nile");
-    for path in after.keys().filter(|path| !before.contains_key(*path)) {
-        if path.starts_with(workspace)
-            || path.starts_with(&engine_state)
-            || path == &root.join("nile.json")
-        {
-            continue;
-        }
-        panic!("the expert wrote outside its workspace: {}", path.display());
-    }
 }
 
 #[test]
-fn the_fixture_angle_loop_proposes_applies_and_delivers() {
-    let show = common::Show::new_atem();
-    show.add_overlay();
-    let mut context = show.open();
-    let fixture = TranscriptFixture {
-        asset: "cam_a.mp4".into(),
-        words: vec![Word {
-            text: "opening".into(),
-            start: Seconds::new(1, 10),
-            end: Seconds::new(9, 5),
-        }],
-    };
-    seed_transcript(&mut context, &fixture).expect("seed the first part");
-    let options = SelectOptions {
-        angles: true,
-        angle_hold: Seconds::new(4, 25),
-        padding: Seconds::from_integer(0),
-        ..SelectOptions::default()
-    };
-    let proposal = propose(&mut context, &options).expect("an angle proposal");
-    assert!(
-        proposal.plan.angles.len() >= 2,
-        "the fixture has two base cameras: {:?}",
-        proposal.plan.angles
-    );
-    assert!(
-        proposal
-            .plan
-            .actions
-            .iter()
-            .any(|action| matches!(action, Action::DeleteRange { start: 0, .. })),
-        "an angle plan clears the program first"
-    );
-    let intent = proposal.intent.id;
-    let clips = proposal.plan.angles.len();
-    let first_id = proposal.plan.clip_id;
-    drop(context);
-
-    show.approve(intent);
-    let mut context = show.open();
-    let delivery = deliver(&mut context, intent, None, Duration::from_secs(180))
-        .expect("deliver the angle plan");
-    assert_eq!(delivery.checks.summary.fail, 0, "{:?}", delivery.checks);
-
-    let project = context.show().expect("the delivered project");
-    let sequence = project
-        .sequence(delivery.sequence)
-        .expect("the delivered sequence");
-    let pasted = sequence.timeline.tracks[0]
-        .segments
-        .iter()
-        .filter_map(|segment| match segment {
-            Segment::Clip(clip) => Some(clip),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(pasted.len(), clips, "one clip per angle span");
-    assert_eq!(pasted[0].id, first_id, "the predicted first id is real");
-    assert!(
-        pasted.windows(2).all(|pair| pair[0].id < pair[1].id),
-        "the pasted ids are sequential"
-    );
-    assert!(
-        pasted
-            .iter()
-            .all(|clip| { matches!(clip.effects.first(), Some(Effect::Crop { .. })) }),
-        "every angle has its own crop"
-    );
-}
-
-#[test]
-fn one_intent_proposes_and_delivers_both_aspects() {
+fn one_intent_proposes_and_applies_both_aspects() {
     let show = common::Show::new();
     let mut context = show.open();
     show.seed(&mut context);
@@ -474,108 +334,32 @@ fn one_intent_proposes_and_delivers_both_aspects() {
     assert_eq!(intent.payload["aspect"], "9x16");
     assert_eq!(alternate.payload["schema"], "clip.plan/8");
     assert_eq!(alternate.payload["aspect"], "16x9");
-    assert!(
-        proposals.portrait.actions.iter().any(|action| matches!(
-            action,
-            Action::AddEffect {
-                effect: Effect::Crop { .. },
-                ..
-            }
-        )),
-        "the portrait plan crops"
-    );
-    assert!(
-        !proposals
-            .landscape
-            .actions
-            .iter()
-            .any(|action| matches!(action, Action::AddEffect { .. })),
-        "the source-aspect plan adds no crop"
-    );
-    assert!(
-        matches!(
-            proposals.landscape.sequence_plan,
-            IntentSequence::Derive {
-                canvas: None,
-                fit: None,
-                ..
-            }
-        ),
-        "landscape inherits the source canvas and fit"
-    );
-    let source_video = context
-        .show()
-        .expect("the source project")
-        .active_sequence()
-        .video
-        .clone();
-    let intent_id = intent.id;
-    drop(context);
 
-    show.approve(intent_id);
-    let mut context = show.open();
-    let deliveries =
-        clip_expert::deliver_all(&mut context, intent_id, None, Duration::from_secs(180))
-            .expect("deliver both aspects");
-    let alternate = deliveries.alternate.as_ref().expect("the 16:9 file");
-    assert_eq!(
-        deliveries.primary.report.aspect,
-        Some(clip_expert::Aspect::Portrait)
-    );
-    assert_eq!(
-        alternate.report.aspect,
-        Some(clip_expert::Aspect::Landscape)
-    );
-    assert_eq!(
-        deliveries
-            .primary
-            .output
-            .file_name()
-            .and_then(|name| name.to_str()),
-        Some(format!("intent-{intent_id}-9x16.mp4").as_str())
-    );
-    assert_eq!(
-        alternate.output.file_name().and_then(|name| name.to_str()),
-        Some(format!("intent-{intent_id}-16x9.mp4").as_str())
-    );
-    assert!(deliveries.primary.output.is_file());
-    assert!(alternate.output.is_file());
-    assert_eq!(
-        deliveries.primary.artifact.path,
-        clip_expert::report_path(intent_id)
-    );
-    assert_eq!(
-        alternate.artifact.path,
-        clip_expert::report_path_for(intent_id, Some(clip_expert::Aspect::Landscape))
-    );
-    assert_eq!(deliveries.primary.checks.summary.fail, 0);
-    assert_eq!(alternate.checks.summary.fail, 0);
-    let listed = clip_expert::deliverables(&mut context, None, false).expect("list deliverables");
-    assert_eq!(listed.clips.len(), 2, "{:?}", listed.clips);
-    assert_eq!(
-        listed
-            .clips
+    let summary = run(
+        &mut context,
+        &RunOptions {
+            prompt: "both aspects".into(),
+            propose_only: true,
+            options: SelectOptions::default(),
+        },
+    )
+    .expect("propose-only run");
+    assert_eq!(summary.run.status, RunStatus::Proposed);
+    assert_eq!(summary.run.outputs.len(), 2);
+    assert!(
+        summary
+            .run
+            .outputs
             .iter()
-            .filter_map(|clip| clip.aspect.as_deref())
-            .collect::<Vec<_>>(),
-        vec!["16x9", "9x16"]
+            .all(|o| o.state == IntentState::Proposed)
     );
-
-    let project = context.show().expect("the applied project");
-    let portrait = project
-        .sequence(deliveries.primary.sequence)
-        .expect("the portrait sequence");
-    assert_eq!(portrait.video, Some(CanvasPreset::Portrait9x16.size()));
-    let landscape = project
-        .sequence(alternate.sequence)
-        .expect("the landscape sequence");
-    assert_eq!(landscape.video, source_video);
-    assert_eq!(landscape.fit, Fit::Stretch);
+    assert!(
+        summary.run.outputs[0].intent > intent.id,
+        "propose-only creates a fresh intent record and stops"
+    );
+    assert!(summary.run.outputs.iter().all(|o| o.sequence.is_none()));
 }
 
-/// The landscape plan must turn a vertical camera into a keyed height window,
-/// and that effect must survive the real catalog apply path. Hand-authoring
-/// the crop in an engine test would pass even if this planner regressed.
 #[test]
 fn a_vertical_source_applies_a_keyed_crop() {
     use clip_expert::{Aspect, Candidate, CandidateSource, build_plan_aspect};

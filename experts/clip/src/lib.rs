@@ -1,27 +1,23 @@
-//! The clip expert: social-clip selection and delivery over nile's protocol.
+//! The clip expert: social-clip selection and applied sequences over nile's
+//! protocol.
 //!
-//! Selection has two halves. [`select_words`] mines a stored transcript with a model
-//! (or a recorded fixture), normalizes and gates the candidates, and writes an
-//! unapproved `selection.json`. The deterministic picker still backs
-//! `plan`/`propose`: it reads the words, picks one contiguous run, and
-//! compiles a kit intent (a derived 9:16 sequence, one clip with a crop, and a
-//! `cam` expectation). Only after a human approves the intent through nile's
-//! separate gate does delivery apply it, export the sequence, run
-//! `annotation.check`, and write a report under `experts/clip/reports/`.
-//!
-//! There is deliberately **no** approve, skip or reject function here. The
-//! kit exposes `apply_intent`, and the server refuses an unapproved intent.
+//! Selection mines a stored transcript with a model (or recorded fixture),
+//! normalizes and gates candidates, and writes `selection.json`. `run` plans
+//! every selected candidate as a dual-aspect kit intent, applies it directly
+//! into derived sequences, and records the prompt-to-sequence mapping; the
+//! human reviews the timeline in nile afterward. `--propose-only` stops before
+//! apply. The expert never renders: nile owns preview, export and jobs.
 
 #![warn(missing_docs)]
 
-mod deliver;
+mod audit;
 mod judge;
 mod plan;
+mod run;
 mod select;
+mod status;
+mod verify;
 
-// Compatibility aliases for the module paths used across the expert.
-#[cfg(test)]
-pub(crate) use deliver::audit;
 pub(crate) use judge::{judge_live, review, visual};
 pub(crate) use plan::{angles, crop, crop_plan, pins, plan_build, reframe, speakers, subjects};
 #[cfg(test)]
@@ -35,19 +31,12 @@ pub mod media;
 mod preflight;
 mod variety;
 
+pub use audit::{
+    AuditReport, EntryExit, Word, audit_file, audit_plan, entry_exit_report, read_words,
+};
 pub use corrections::{
     Directive, DirectivesFile, distill_directives, drop_rule_sources, load_directives, merge_rules,
     unresolved_categories,
-};
-pub use deliver::audit::{
-    AuditReport, EntryExit, Word, audit_file, audit_plan, entry_exit_report, read_words,
-};
-pub use deliver::deliverables::{DeliverablesReport, Delivered, deliverables};
-pub use deliver::status::status;
-pub use deliver::verify::{VerifyFailure, VerifyReport, score_samples};
-pub use deliver::{
-    Deliveries, Delivery, DeliveryReport, REPORT_SCHEMA, apply_approved, deliver, deliver_all,
-    report_path, report_path_for, wait_for_job,
 };
 pub use error::Error;
 pub use feedback::{
@@ -84,9 +73,10 @@ pub use plan::subjects::{
 pub use plan::{
     Aspect, ClipPlan, PLAN_SCHEMA, PlanPair, PlanProposal, PlannedAudio, PlannedAudioPart,
     ProposalPair, build_plan, build_plan_aspect, build_plan_with_angles,
-    build_plan_with_angles_aspect, build_plan_with_crop, plan, plan_judged_angles, preflight,
-    preflight_sequence, propose,
+    build_plan_with_angles_aspect, build_plan_with_crop, draft_for_plans, plan, plan_judged_angles,
+    preflight, preflight_sequence, propose,
 };
+pub use run::{RunOptions, RunSummary, run};
 pub use select::candidate::CropTarget;
 pub use select::candidate::{
     Candidate, CandidateSource, SelectOptions, rank_candidates, select_candidate,
@@ -99,12 +89,14 @@ pub use select::selection::{
     Constraints, SELECTION_SCHEMA, SelectedClip, SelectedMoment, Selection, SelectionSource,
     finalize, normalize_candidate,
 };
-pub use select::source::candidate_from_selection;
+pub use select::source::{candidate_from_selection, candidate_from_selection_at};
 pub use select::transcript::{
     Line, Silence, annotate_transcript, annotated, chunk_text, full_quote, quote_coverage,
     quote_coverage_windows, silence_inside, snap_end, snap_start, transcript_lines,
 };
 pub use select::{DEFAULT_PROMPT, SelectRequest, pick_transcript, select_words};
+pub use status::status;
+pub use verify::{VerifyFailure, VerifyReport, score_samples};
 
 /// Provenance name nile records: `Agent("clip/<version>")`.
 pub const EXPERT_NAME: &str = "clip";

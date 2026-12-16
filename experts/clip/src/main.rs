@@ -1,4 +1,4 @@
-//! `clipgen`: plan, propose, seed and deliver the clip expert's slice.
+//! `clipgen`: plan, propose, run and audit the clip expert's slice.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -10,7 +10,7 @@ mod cli_args;
 mod cv_command;
 mod select_support;
 use cli_args::{
-    Command, Common, DeliverablesCommand, SelectCommand, Session, SpeakersCommand, SubjectsCommand,
+    Command, Common, RunCommand, SelectCommand, Session, SpeakersCommand, SubjectsCommand,
 };
 use clip_expert::{
     Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, JudgeOptions, Reviewer,
@@ -18,8 +18,9 @@ use clip_expert::{
     corrections_from_cases_with_words, distill_directives, drop_case_sources, drop_rule_sources,
     live_annotation_keys, load_directives, merge_corrections, merge_rules,
     merge_selected_corrections, parse_hands, parse_pins, pick_transcript, read_corrections,
-    read_frames, read_turns, retire_removed_cases, score_samples, select_words, set_case_states,
-    speaker_side_map, status, subjects_from_frames, sync_cases, unresolved_categories,
+    read_frames, read_turns, retire_removed_cases, run as run_clips, score_samples, select_words,
+    set_case_states, speaker_side_map, status, subjects_from_frames, sync_cases,
+    unresolved_categories,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
@@ -30,7 +31,7 @@ use select_support::{build_miner, build_reviewer, miner_label, reviewer_label};
 #[command(
     name = "clipgen",
     version,
-    about = "social-clip selection and delivery expert"
+    about = "social-clip selection and applied-sequence expert"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -287,44 +288,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", serde_json::to_string_pretty(&status(&mut context)?)?);
         }
         Command::Audit(command) => audit_command::run(&command)?,
-        Command::Deliverables(DeliverablesCommand {
-            session,
-            out,
-            prune,
-        }) => {
-            let mut context = open(&session)?;
-            let report = clip_expert::deliverables(&mut context, out.as_deref(), prune)?;
-            println!("{}", serde_json::to_string_pretty(&report)?);
-        }
-        Command::Deliver {
-            session,
-            intent,
-            output,
-            timeout,
-        } => {
-            let mut context = open(&session)?;
-            let deliveries = clip_expert::deliver_all(
-                &mut context,
-                intent,
-                output,
-                Duration::from_secs(timeout),
-            )?;
-            let primary = &deliveries.primary;
-            let alternate = deliveries.alternate.as_ref();
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({
-                    "primary": {
-                        "artifact": primary.artifact,
-                        "report": primary.report,
-                    },
-                    "alternate": alternate.map(|delivery| serde_json::json!({
-                        "artifact": delivery.artifact,
-                        "report": delivery.report,
-                    })),
-                }))?
-            );
-        }
+        Command::Run(command) => run_command(command)?,
         Command::VisualScore { per_cam } => {
             let per_cam = clip_expert::read_per_cam(&per_cam)?;
             println!(
@@ -362,8 +326,30 @@ fn case_set(ids: &[String]) -> std::collections::BTreeSet<String> {
     ids.iter().cloned().collect()
 }
 
+fn manifest_path(session: &Session) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    if let Some(path) = &session.manifest {
+        return Ok(path.clone());
+    }
+    if let Some(path) = std::env::var_os("NILE_EXPERT_MANIFEST") {
+        return Ok(PathBuf::from(path));
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let beside = dir.join("expert.json");
+        if beside.is_file() {
+            return Ok(beside);
+        }
+    }
+    let local = PathBuf::from("experts/clip/expert.json");
+    if local.is_file() {
+        return Ok(local);
+    }
+    Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("expert.json"))
+}
+
 fn open(session: &Session) -> Result<ExpertContext, Box<dyn std::error::Error>> {
-    let manifest = Manifest::load(&session.manifest)?;
+    let manifest = Manifest::load(&manifest_path(session)?)?;
     Ok(ExpertContext::spawn_stdio(manifest, &session.project)?)
 }
 
@@ -390,7 +376,7 @@ fn workspace_file(
     path: Option<&Path>,
     default_name: &str,
 ) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
-    let manifest = Manifest::load(&session.manifest)?;
+    let manifest = Manifest::load(&manifest_path(session)?)?;
     let workspace = manifest.state_dir(&session.project);
     Ok(match path {
         None => {
@@ -598,6 +584,20 @@ fn time(value: &str) -> Result<Seconds, clip_expert::Error> {
 }
 
 fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> {
+    let (root, path, selection) = select_inner(command)?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "path": root.join(&path).display().to_string(),
+            "selection": selection,
+        }))?
+    );
+    Ok(())
+}
+
+fn select_inner(
+    command: SelectCommand,
+) -> Result<(PathBuf, PathBuf, Selection), Box<dyn std::error::Error>> {
     if command.chunk_size == 0 || command.chunk_overlap >= command.chunk_size {
         return Err(clip_expert::Error::Invalid(
             "--chunk-overlap must be smaller than the non-zero --chunk-size".into(),
@@ -686,13 +686,39 @@ fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> 
         .clone()
         .unwrap_or_else(|| PathBuf::from("selections/selection.json"));
     write_selection(&artifacts, &path, &selection)?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&serde_json::json!({
-            "path": artifacts.root().join(&path).display().to_string(),
-            "selection": selection,
-        }))?
-    );
+    Ok((artifacts.root().to_path_buf(), path, selection))
+}
+
+fn run_command(command: RunCommand) -> Result<(), Box<dyn std::error::Error>> {
+    let session = command.common.session.clone();
+    let prompt = command.prompt.clone();
+    if prompt.is_some() && command.common.no_selection {
+        return Err(clip_expert::Error::Invalid(
+            "--prompt mines a selection; drop --no-selection".into(),
+        )
+        .into());
+    }
+    if let Some(text) = &prompt {
+        let select = SelectCommand::for_run(
+            &session,
+            text.clone(),
+            command.max_clips,
+            command.miner.clone(),
+            command.miner_fixture.clone(),
+        );
+        select_inner(select)?;
+    }
+    let options = options(&command.common)?;
+    let mut context = open(&session)?;
+    let summary = run_clips(
+        &mut context,
+        &clip_expert::RunOptions {
+            prompt: prompt.unwrap_or_else(|| "apply selected clip(s)".into()),
+            propose_only: command.propose_only,
+            options,
+        },
+    )?;
+    println!("{}", serde_json::to_string_pretty(&summary)?);
     Ok(())
 }
 

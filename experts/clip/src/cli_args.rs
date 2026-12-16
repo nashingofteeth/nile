@@ -194,26 +194,14 @@ pub(crate) struct AuditCommand {
     pub(crate) probe_fps: f64,
 }
 
-#[derive(clap::Args)]
-pub(crate) struct DeliverablesCommand {
-    #[command(flatten)]
-    pub(crate) session: Session,
-    /// Workspace-relative collection directory
-    #[arg(long, value_name = "PATH")]
-    pub(crate) out: Option<PathBuf>,
-    /// Remove stale `.mp4` files from the collection directory
-    #[arg(long)]
-    pub(crate) prune: bool,
-}
-
-#[derive(clap::Args)]
+#[derive(clap::Args, Clone)]
 pub(crate) struct Session {
     /// Project directory (it must contain nile.json or .nile/config.json)
     #[arg(long, value_name = "DIR")]
     pub(crate) project: PathBuf,
-    /// Expert manifest
-    #[arg(long, value_name = "FILE", default_value = "experts/clip/expert.json")]
-    pub(crate) manifest: PathBuf,
+    /// Expert manifest (default: beside the binary, NILE_EXPERT_MANIFEST, or repo fallback)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) manifest: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -330,6 +318,63 @@ pub(crate) struct Common {
     pub(crate) judge_timeout: u64,
 }
 
+#[derive(clap::Args)]
+pub(crate) struct RunCommand {
+    #[command(flatten)]
+    pub(crate) common: Common,
+    /// Editorial instruction for mining candidates; omit to use existing selection/picker
+    #[arg(long, value_name = "TEXT")]
+    pub(crate) prompt: Option<String>,
+    /// Propose the intents and stop without applying them
+    #[arg(long)]
+    pub(crate) propose_only: bool,
+    /// Keep at most this many mined candidates when --prompt runs the miner
+    #[arg(long, default_value_t = 5)]
+    pub(crate) max_clips: usize,
+    /// Miner when --prompt runs: opencode or fixture
+    #[arg(long, default_value = "opencode")]
+    pub(crate) miner: String,
+    /// Recorded replies for `--miner fixture`
+    #[arg(long, value_name = "FILE")]
+    pub(crate) miner_fixture: Option<PathBuf>,
+}
+
+impl SelectCommand {
+    /// Defaults for `clipgen run --prompt`: mine up to `max_clips` with the
+    /// chosen miner, review automatically, and write the default selection.
+    pub(crate) fn for_run(
+        session: &Session,
+        prompt: String,
+        max_clips: usize,
+        miner: String,
+        miner_fixture: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            session: session.clone(),
+            prompt: Some(prompt),
+            max_clips,
+            min_dur: None,
+            max_dur: None,
+            pad: None,
+            chunk_size: 10_000,
+            chunk_overlap: 600,
+            directives: None,
+            miner,
+            miner_fixture,
+            model: None,
+            miner_timeout: 240,
+            reviewer: "auto".into(),
+            reviewer_fixture: None,
+            reviewer_model: None,
+            reviewer_timeout: 240,
+            no_composite: false,
+            no_cache: false,
+            asset: None,
+            output: None,
+        }
+    }
+}
+
 #[derive(clap::Subcommand)]
 #[allow(clippy::large_enum_variant)] // parsed once at startup; one fat subcommand is fine
 pub(crate) enum Command {
@@ -431,30 +476,15 @@ pub(crate) enum Command {
         #[arg(long, value_name = "CASE")]
         drop_case: Vec<String>,
     },
-    /// Print a read-only summary of intents, deliverables, corrections and cases
+    /// Print a read-only summary of runs, intents, corrections and cases
     Status {
         #[command(flatten)]
         session: Session,
     },
     /// Audit a plan's entry/exit words, crop windows and seat framing
     Audit(AuditCommand),
-    /// List delivered renders, optionally collect them into a clean folder
-    Deliverables(DeliverablesCommand),
-    /// Apply an approved intent, export it, check it, and write the report
-    Deliver {
-        #[command(flatten)]
-        session: Session,
-        /// The intent id from `clipgen propose`
-        #[arg(long)]
-        intent: u64,
-        /// Primary output path relative to the workspace (the alternate is a
-        /// sibling with its aspect)
-        #[arg(long, value_name = "PATH")]
-        output: Option<PathBuf>,
-        /// Seconds to wait for each render job (a dual delivery can wait 2×)
-        #[arg(long, default_value_t = 300)]
-        timeout: u64,
-    },
+    /// Plan and apply every selected clip as derived sequences in one run
+    Run(RunCommand),
     /// Validate and print a sidecar per-camera score document
     VisualScore {
         /// JSON file with `{"per_cam":…}` or a bare camera map

@@ -2,9 +2,12 @@
 
 ## Clip selection
 
-`clipgen select` is the model-driven miner; `plan`/`propose` read its
-`selections/selection.json` when present and fall back to the deterministic run
-picker only when no selection exists or `--no-selection` is passed.
+`clipgen run` is the normal one-command pipeline (prompt/selection → applied
+derived sequences, `--propose-only` to stop before apply); the human reviews
+the timeline in nile and leaves notes, while nile renders/exports later.
+`clipgen select` is the model-driven miner; `plan`/`propose`/`run` read its
+`selections/selection.json` when present and fall back to the deterministic
+run picker only when no selection exists or `--no-selection` is passed.
 
 - The transcript is grouped into whisper-style lines at a 0.8 s pause, then
   annotated with total-second timestamps and `[silence Ns]` marks. Chunks are
@@ -426,16 +429,16 @@ with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
   sequence's pins/avoid/window/cutoff/crop/crop anchors (`--replace` drops
   every sequence's entries).
 
-The loop is then `clipgen select` or `plan --directives directives.json`
-(`--corrections` too; the live judge treats the rules as authoritative),
-human approval, and `clipgen deliver`, which re-renders.
-This is the deterministic annotation path, not clipgen's mpv flag watcher.
+The loop is then `clipgen run` (or `clipgen select` + `plan --directives
+directives.json`, plus `--corrections`; the live judge treats the rules as
+authoritative), direct application into derived sequences, human
+review/adjustment/notes in nile, and nile rendering later. This is the
+deterministic annotation path, not clipgen's mpv flag watcher.
 
 - `clipgen status` prints a read-only workspace summary: intents with state
-  counts, deliverables/reports, directives/corrections presence, case counts
-  and selection files. Batch assembly is not offered: an approved intent
-  applies against its own base revision, so delivering one makes the remaining
-  approved intents stale; re-propose and re-approve each next clip.
+  counts, run records, directives/corrections presence, case counts and
+  selection files. `clipgen run` applies every selected clip in one process,
+  refreshing and replanning after each apply.
 
 - `clipgen audit --plan FILE [--words FILE] [--subjects FILE] [--face-cam N]
   [--rendered FILE [--source FILE --source-start T] [--probe-fps R]
@@ -453,12 +456,6 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
   duplicate-frame runs, pumping measured **inside each shot** (cut points come
   from the plan's video pastes), and, when `--source`/`--source-start` are
   given, the mean absolute luma difference against the source window.
-- `clipgen deliverables [--out PATH] [--prune]` reads `reports/intent-*.json`
-  and lists each recorded output (exists/bytes). `--out` collects the existing
-  renders as `intent-N.mp4` in a workspace-relative folder (hard link, else
-  copy), refusing a report outside the workspace; `--prune` removes stale
-  `.mp4` files in that folder only.
-
 - `clipgen cv --project DIR --asset NAME --start T [--duration D] [--fps R]
   --out PATH [--sheet PATH] [--cam N] [--width N] [--height N]
   [--face-model FILE] [--landmark-model FILE] [--python BIN]
@@ -552,13 +549,10 @@ fills it. An audio-only insert still leaves it unset. Without a rate the intent
 applies but its export fails inside the engine with "no frame rate set — add a
 clip first".
 
-`clip_expert::preflight` checks the **active** sequence in `plan`/`propose`
-(they derive from it). `deliver` checks the approved intent's own `sequence`
-with `preflight_sequence`: that is the derive source and may not be the active
-sequence, so a session pointed at a rate-having sequence must not mask a
-rate-less source. Both refuse with `Error::NoBaseRate` ("the sequence has no
-frame rate; paste a video clip or set its fps explicitly") before the intent is
-proposed or applied.
+`clip_expert::preflight` checks the **active** sequence in
+`plan`/`propose`/`run` (they derive from it) and refuses with
+`Error::NoBaseRate` ("the sequence has no frame rate; paste a video clip or set
+its fps explicitly") before the intent is proposed or applied.
 
 `clipgen seed` filters transcript words whose `end <= start` or that fall
 outside the asset (reporting the count), so a real ASR transcript's few invalid
@@ -567,10 +561,10 @@ fixture shape or a clipgen `transcript.jsonl` (`--jsonl` + `--asset`).
 
 ## Clip audio
 
-`clipgen plan`/`propose` compile **both** aspects from one candidate: the
-9:16 crop is the primary intent work and the source-aspect deliverable is the
-intent's alternate. One approval/CAS transaction creates both sequences;
-`clipgen deliver` renders both files and reports. Each aspect pastes the
+`clipgen plan`/`propose`/`run` compile **both** aspects from one candidate: the
+9:16 crop is the primary intent work and the source-aspect plan is the
+intent's alternate. One CAS transaction creates both sequences; `clipgen run`
+applies them directly (or stops with `--propose-only`). Each aspect pastes the
 candidate, deletes the old base span, clears every non-base track, and then
 composes the sound; only the portrait plan adds crop effects. A clip is the base picture window plus its
 mic, not the show's overlays or the whole programme audio, so the derived
@@ -594,14 +588,12 @@ so off-grid rounding in the payload matches the exported sequence. When a
 mic is composed, the derived sequence's audio source is set to `tracks` so
 camera scratch audio is not mixed in; a show without a separate audio track
 inherits `mix` and keeps the embedded-audio path. The
-plan payload (`clip.plan/8`) and delivery report (`clip.report/5`) record the
-aspect, track, assets, source/timeline ranges and audio rate. Deliverables
-default to `deliverables/intent-<id>-9x16.mp4` and `-16x9.mp4`; the portrait
-report keeps `reports/intent-<id>.json`, the landscape one is
-`reports/intent-<id>-16x9.json`. The intent review panel reports both the
-primary and alternate counts, and `nile intent show` prints both action lists
-and payloads; approve the brief for both. Undo after a dual apply reverses
-the active (primary) aspect only, so reverse the alternate separately.
+plan payload (`clip.plan/8`) records the aspect, track, assets,
+source/timeline ranges and audio rate. The run record `runs/<id>.json` maps
+both aspects to their created sequence ids. The intent review panel reports
+both the primary and alternate counts, and `nile intent show` prints both
+action lists and payloads. Undo after a dual apply reverses the active
+(primary) aspect only, so reverse the alternate separately.
 
 ## Transcripts and diarization
 

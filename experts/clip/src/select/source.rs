@@ -76,6 +76,18 @@ pub fn candidate_from_selection(
     project_root: &std::path::Path,
     transcripts: &[Transcript],
 ) -> Result<Candidate, Error> {
+    candidate_from_selection_at(selection, project, project_root, transcripts, 0)
+}
+
+/// Like [`candidate_from_selection`] but selects slice `index` from a
+/// multi-clip selection.
+pub fn candidate_from_selection_at(
+    selection: &Selection,
+    project: &Project,
+    project_root: &std::path::Path,
+    transcripts: &[Transcript],
+    index: usize,
+) -> Result<Candidate, Error> {
     let wanted = std::path::Path::new(&selection.asset_name)
         .file_name()
         .ok_or_else(|| Error::MissingAsset(selection.asset_name.clone()))?;
@@ -118,7 +130,10 @@ pub fn candidate_from_selection(
             transcript.asset == asset.id && transcript.hash() == selection.transcript_hash
         })
         .ok_or(Error::MissingTranscript)?;
-    let clip: &SelectedClip = selection.clips.first().ok_or(Error::NoSelectionCandidate)?;
+    let clip: &SelectedClip = selection
+        .clips
+        .get(index)
+        .ok_or(Error::NoSelectionCandidate)?;
     let mut moments: Vec<crate::candidate::CandidateMoment> = Vec::new();
     if clip.moments.len() > 1 {
         for moment in &clip.moments {

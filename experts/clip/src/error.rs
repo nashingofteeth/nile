@@ -4,11 +4,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use nle_core::ProjectError;
-use nle_core::jobs::JobState;
 use nle_expert_kit::{ContextError, StoreError};
 use thiserror::Error;
 
-/// Why a selection, proposal or delivery could not finish.
+/// Why a selection, proposal or run could not finish.
 #[derive(Debug, Error)]
 pub enum Error {
     /// The kit's connected session refused or failed the call.
@@ -185,27 +184,6 @@ pub enum Error {
     /// An output path would leave the expert workspace.
     #[error("output {0} must stay inside the expert workspace")]
     OutsideWorkspace(PathBuf),
-    /// The deliverable path is already taken.
-    #[error("deliverable {0:?} already exists; remove it before delivering")]
-    OutputExists(PathBuf),
-    /// Job submission or rendering failed.
-    #[error("job #{id} ended {state:?}{detail}")]
-    JobFailed {
-        /// The job id.
-        id: u64,
-        /// The terminal state.
-        state: JobState,
-        /// The renderer's message, when it left one.
-        detail: String,
-    },
-    /// The job did not reach a terminal state before the deadline.
-    #[error("job #{id} did not finish within {timeout:?}")]
-    JobTimeout {
-        /// The job id.
-        id: u64,
-        /// The caller's deadline.
-        timeout: Duration,
-    },
     /// A command line value was not an exact rational or usable time.
     #[error("{0}")]
     Invalid(String),
