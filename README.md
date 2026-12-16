@@ -61,7 +61,7 @@ If `nile` is not found after installing, `cargo install` put it in
 a binary can be matched to a project file without opening it:
 
 ```text
-nile 0.2.0 (project v28, history v31, protocol v6, render 14, evidence 2)
+nile 0.2.0 (project v29, history v32, protocol v6, render 15, evidence 2)
 ```
 
 Releases are git tags `vX.Y.Z` on `main`. The product follows SemVer `0.x`:
@@ -180,16 +180,16 @@ the gap), `yank --from-seg A --to-seg B`, and `paste --range`.
 **Effects panel.** `j`/`k` select, `Enter` or `1`–`9` edits, `d` drops, `D`
 clears. Add crop/scale/eq/offset with `c`/`s`/`e`/`o`; LUTs are
 `:effect lut --path FILE` only for now. A blank field keeps the applied value,
-one effect per kind (adding a kind again edits it). On a crop, `K` opens the
-**crop-key editor** (Enter on a keyed crop does too): its keyframes appear on
-the marker row as magenta diamonds (same quantizer as the playhead) while it
-is open, and all Normal motions keep working; `↑`/`↓` select a key (jumping the playhead to it),
+one effect per kind (adding a kind again edits it), and every kind can carry
+keyframes. On a keyed effect, `K` opens the **effect-key editor** (Enter on a
+keyed effect does too): its keyframes appear on the marker row as magenta
+diamonds (same quantizer as the playhead) while it is open, and all Normal
+motions keep working; `↑`/`↓` select a key (jumping the playhead to it),
 `←`/`→` move it ±1 frame (digits count: `3→` = 3 frames), Shift/Ctrl+`←`/`→`
-move ±1 s, `m` snaps it to the playhead, `Enter` edits clip-relative
-time/x/y/w/h, `a` adds
-a linear key at the playhead, `e` toggles linear/smoothstep ease, `x` deletes
-(keeping at least one key) and Esc/q returns to the effects panel. Collisions
-and leaving the clip refuse.
+move ±1 s, `m` snaps it to the playhead, `Enter` edits clip-relative time and
+that effect's parameters, `a` adds a linear key at the playhead, `e` toggles
+linear/smoothstep ease, `x` deletes (keeping at least one key) and Esc/q
+returns to the effects panel. Collisions and leaving the clip refuse.
 
 **Text titles.** `:text add "Opening title" --at 1 --dur 2` adds a rendered
 text segment on a video track (the only TUI entry; there is no key); `:text
@@ -284,7 +284,8 @@ Most verbs are `nile <verb>`; these are not: `:detect` (`nile detect-edits`),
   handle is restored.
 - Crop is a window (`x`/`y` top-left, `w`/`h` size), scale a percentage of the
   same box, offset a percentage of the way to the edge (100 = fully
-  off-screen). Effects compose in the order added —
+  off-screen); effects compose in the order added and every kind can carry
+  keyframes (a transition beside an animated effect is refused for now) —
   [docs/pitfalls/crop-keyframes.md](docs/pitfalls/crop-keyframes.md).
 - The first video track is the master: a length-changing edit there shifts the
   same span on every other synced track (a non-base track opts out with

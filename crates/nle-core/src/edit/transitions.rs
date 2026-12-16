@@ -202,7 +202,7 @@ fn plan_transition_side(
         Segment::Gap(_) => return Ok(plan),
         Segment::Clip(c) => c,
     };
-    if c.effects.iter().any(Effect::is_keyed_crop) {
+    if c.effects.iter().any(Effect::is_keyed) {
         return Err(EditError::KeyedCropTransition(c.id));
     }
     let cdur = c

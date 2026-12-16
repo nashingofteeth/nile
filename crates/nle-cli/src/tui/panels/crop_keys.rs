@@ -1,5 +1,5 @@
-//! The crop-keyframe list: one row per authored key, the selected one
-//! highlighted, with the sequence time the key lands on.
+//! The effect-keyframe list: one row per authored key of any effect kind,
+//! the selected one highlighted, with the sequence time the key lands on.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -7,20 +7,23 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
+use nle_core::action::EffectKeyParams;
 use nle_core::time::format_seconds;
-use nle_core::timeline::{Ease, Effect};
+use nle_core::timeline::Ease;
+
+use crate::tui::keys::crop_keys::effect_key_rows;
 
 use super::super::helpers::clip_by_id;
 use super::super::{App, Mode};
 
-pub(crate) fn render_crop_keys(f: &mut Frame, area: Rect, app: &App) {
-    let Mode::CropKeys(state) = &app.mode else {
+pub(crate) fn render_effect_keys(f: &mut Frame, area: Rect, app: &App) {
+    let Mode::EffectKeys(state) = &app.mode else {
         return;
     };
     let clip = clip_by_id(&app.project, state.clip);
-    let title = match clip {
-        Some(c) => format!(" crop keys → clip #{} ", c.id),
-        None => " crop keys ".to_string(),
+    let title = match clip.and_then(|c| c.effects.get(state.effect).map(|e| (c.id, e.kind()))) {
+        Some((id, kind)) => format!(" {kind} keys → clip #{id} "),
+        None => " effect keys ".to_string(),
     };
     let block = Block::bordered().title(title);
     let inner = block.inner(area);
@@ -28,19 +31,21 @@ pub(crate) fn render_crop_keys(f: &mut Frame, area: Rect, app: &App) {
     let Some(clip) = clip else {
         return;
     };
-    let Some(Effect::Crop { keys, origin, .. }) = clip.effects.get(state.effect) else {
+    let Some(effect) = clip.effects.get(state.effect) else {
         return;
     };
-    if keys.is_empty() {
+    let rows = effect_key_rows(effect);
+    if rows.is_empty() {
         f.render_widget(
             Paragraph::new("no keys yet").style(Style::default().fg(Color::DarkGray)),
             inner,
         );
         return;
     }
-    let sel = state.sel.min(keys.len() - 1);
+    let sel = state.sel.min(rows.len() - 1);
+    let origin = effect.origin();
     let mut lines: Vec<Line> = Vec::new();
-    for (index, key) in keys.iter().enumerate() {
+    for (index, key) in rows.iter().enumerate() {
         let style = if index == sel {
             Style::default()
                 .fg(Color::Black)
@@ -49,19 +54,16 @@ pub(crate) fn render_crop_keys(f: &mut Frame, area: Rect, app: &App) {
         } else {
             Style::default()
         };
-        let local = key.at - *origin;
+        let local = key.at - origin;
         let ease = match key.ease {
             Ease::Linear => "linear",
             Ease::Smoothstep => "smoothstep",
         };
         let line = format!(
-            " {:>2}  {:>8} s  x {:.2} y {:.2} w {:.2} h {:.2}  {ease}",
+            " {:>2}  {:>8} s  {}  {ease}",
             index + 1,
             format_seconds(&local),
-            key.x,
-            key.y,
-            key.w,
-            key.h
+            key_params_details(&key.params)
         );
         lines.push(Line::from(Span::styled(line, style)));
     }
@@ -71,4 +73,21 @@ pub(crate) fn render_crop_keys(f: &mut Frame, area: Rect, app: &App) {
         Paragraph::new(lines).scroll((scroll.min(u16::MAX as usize) as u16, 0)),
         inner,
     );
+}
+
+/// The per-kind parameter summary shown after the time column.
+fn key_params_details(params: &EffectKeyParams) -> String {
+    match params {
+        EffectKeyParams::Crop { x, y, w, h } => {
+            format!("x {x:.2} y {y:.2} w {w:.2} h {h:.2}")
+        }
+        EffectKeyParams::Scale { w, h } => format!("w {w:.2}% h {h:.2}%"),
+        EffectKeyParams::Offset { x, y } => format!("x {x:.2}% y {y:.2}%"),
+        EffectKeyParams::Eq {
+            brightness,
+            contrast,
+            saturation,
+        } => format!("b {brightness:.2} c {contrast:.2} s {saturation:.2}"),
+        EffectKeyParams::Lut { path } => format!("path {path}"),
+    }
 }

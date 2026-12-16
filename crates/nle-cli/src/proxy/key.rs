@@ -85,7 +85,7 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
         Segment::Gap(_) | Segment::Text(_) => return,
     }
     for e in effects {
-        if let Effect::Lut { path } = e {
+        if let Effect::Lut { path, .. } = e {
             path.hash(hasher);
             if let Ok(m) = std::fs::metadata(path)
                 && let Ok(t) = m.modified()

@@ -8,8 +8,8 @@ drawtext graph path.
   `TextStyle`; notes and markers stay metadata (`docs/pitfalls/annotations.md`).
   It shares the clip/transition id space (`next_clip_id`), history
   (`Atom::Text`), base-track sync, trim/ripple, yank/paste round-trip, delete
-  (gap left behind / ripple) and one-entry undo. Project v28 / history v31;
-  v27/v30 files are refused (compatibility: none); v25/v26 migrate to v28.
+  (gap left behind / ripple) and one-entry undo. Project v29 / history v32;
+  old files are refused (compatibility: none); v25/v26/v28 migrate to v29.
 - **Style is typed data, never ffmpeg syntax.** `Rgb` bytes, `TextAlign`,
   `TextPosition`, integer `size_pct` (percent of frame height, `1..=100`),
   optional `background`/`box_color` and an optional explicit `font` path.

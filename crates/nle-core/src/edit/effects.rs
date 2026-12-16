@@ -94,11 +94,10 @@ fn sync_effect_sides(
     let Some(tr) = project.timeline.track(track) else {
         return Ok(());
     };
-    if c.effects.iter().any(Effect::is_keyed_crop) {
-        let keyed = c.effects.iter().any(Effect::is_keyed_crop);
+    if c.effects.iter().any(Effect::is_keyed) {
         let next = matches!(tr.segments.get(si + 1), Some(Segment::Transition(_)));
         let prev = si > 0 && matches!(tr.segments.get(si - 1), Some(Segment::Transition(_)));
-        if keyed && (next || prev) {
+        if next || prev {
             return Err(EditError::KeyedCropTransition(c.id));
         }
     }
@@ -208,16 +207,14 @@ pub fn add_effect_on(
     };
     let kind = effect.kind();
     let mut c = c.clone();
-    let existing_keyed = c.effects.iter().any(Effect::is_keyed_crop);
-    let incoming_keyed = effect.is_keyed_crop();
-    if existing_keyed && kind != "crop" {
-        return Err(EditError::KeyedCropExclusive(clip_id));
-    }
-    if existing_keyed && !incoming_keyed {
-        return Err(EditError::CropKeysWouldBeLost);
-    }
-    if incoming_keyed && c.effects.iter().any(|e| e.kind() != "crop") {
-        return Err(EditError::KeyedCropExclusive(clip_id));
+    // One effect per kind: a different kind stacks in order (including a
+    // keyed effect beside others); replacing a row of the same kind keeps
+    // its keys unless the new payload is static, which would drop them.
+    if let Some(existing) = c.effects.iter().find(|e| e.kind() == kind)
+        && existing.is_keyed()
+        && !effect.is_keyed()
+    {
+        return Err(EditError::EffectKeysWouldBeLost(kind));
     }
     let desc = match c.effects.iter().position(|e| e.kind() == kind) {
         Some(i) => {

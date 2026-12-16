@@ -2,16 +2,17 @@
 
 `Project { media, sequences, active }` holds one or more editable timelines.
 The media pool is shared; `fps`, `video`, `timeline`, `playhead` and `audio`
-belong to a `Sequence`. Project files are v28 (v11 added sequences, v12 media
+belong to a `Sequence`. Project files are v29 (v11 added sequences, v12 media
 groups, v13 annotations, v14 clip-relative timeline anchors, v15 crop windows,
 v16 crop keyframes, v17 render expectations, v18 audio post, v19 subject-box
 checks, v20 per-sequence export presets, v21 chapter marker titles, v22
 sequence fit modes, v23 crop origins, v24 optional crop-keyframe easing, v25
 the sequence audio source, v26 sequence-level point markers, v27 the per-track
-sync opt-out, v28 text segments); older files are rejected, never silently migrated.
-`nile project migrate` is the explicit one-way rewrite for v25 point markers
-and the v26→v27 sync default (and backs up/resets a pre-v31 history sidecar);
-v27 files are refused (rebuild), as are later bumps.
+sync opt-out, v28 text segments, v29 generalized effect keyframes); older files
+are rejected, never silently migrated.
+`nile project migrate` is the explicit one-way rewrite for v25 point markers,
+the v26→v27 sync default and v28 effect keys to v29 (and backs up/resets a
+pre-v32 history sidecar); v27 files are refused (rebuild), as are later bumps.
 
 ## One active sequence, one undo stack
 
@@ -22,10 +23,10 @@ v27 files are refused (rebuild), as are later bumps.
 - `Document` owns `Histories` keyed by sequence id and routes every edit,
   asset change, undo and redo through `project.active_id()`. Switching
   sequences switches undo; never share one stack across timelines.
-- History sidecars are v31 (`stacks` keyed by id, plus grouped changes,
-  media groups, annotations, timeline anchors, crop origins/keyframes and
-  their easing, sequence audio settings, subject-box checks and chapter marker
-  titles).
+- History sidecars are v32 (`stacks` keyed by id, plus grouped changes,
+  media groups, annotations, timeline anchors, per-effect keyed stacks and
+  origins/easing, sequence audio settings, subject-box checks and chapter
+  marker titles).
   Pool edits are recorded in the sequence active at the time; undoing one
   still validates against every sequence, so an asset used elsewhere refuses
   loudly.
@@ -134,10 +135,10 @@ because they all run `Action::Paste`.
 canvas, ignoring aspect), `contain` (preserve aspect and pad — transparent on
 an overlay so it does not occlude lower tracks), or `cover` (preserve aspect
 and centre-crop). It applies at each clip layer's scale step, after authored
-effects. A keyed crop is not exempt: its pass graph crops and places the
-window on the *source* canvas, then maps that canvas onto the output with the
-same fit, so a 4:3 asset under `contain` is letterboxed (inside and outside the
-window) rather than stretched.
+effects. A keyed crop is not exempt: it is an ordinary canvas-space window
+resolved per frame, placed on the *source* canvas, and that canvas maps onto
+the output with the same fit, so a 4:3 asset under `contain` is letterboxed
+(inside and outside the window) rather than stretched.
 
 `sequence add/derive --fit`, `:sequence fit ID FIT` and the protocol's
 `sequence.fit` set it. It is a settings write: revision + `manual_edits`, no

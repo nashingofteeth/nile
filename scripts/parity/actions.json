@@ -176,15 +176,18 @@
       "track": 0
     },
     {
-      "action": "crop_key",
+      "action": "effect_key",
       "at": 1.0,
       "clip": 1,
       "ease": "smoothstep",
-      "h": 100.0,
-      "track": 0,
-      "w": 100.0,
-      "x": 0.0,
-      "y": 0.0
+      "params": {
+        "h": 100.0,
+        "kind": "crop",
+        "w": 100.0,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "track": 0
     },
     {
       "action": "annotation_add_sequence",

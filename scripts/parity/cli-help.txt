@@ -436,15 +436,15 @@ Add, remove, or clear a visual effect on a clip (TUI `x`)
 Usage: nile effect [OPTIONS] --clip <CLIP> <KIND>
 
 Arguments:
-  <KIND>  Which effect: crop | scale | eq | lut | rm | clear
+  <KIND>  Which effect: crop | scale | offset | eq | lut | rm | clear
 
 Options:
       --clip <CLIP>     The clip to attach it to
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
       --track <TRACK>   Track number (1-based; default 1) [default: 1]
       --index <N>       `rm`: which effect to drop; add: which row to replace (0-based; default: rm's last row, add appends)
-      --at <TIME>       crop: add/replace a keyframe at this timeline position
-      --ease <EASE>     crop keyframe ease: linear (default) or smoothstep
+      --at <TIME>       add/replace a keyframe at this timeline position for the effect kind
+      --ease <EASE>     keyframe ease: linear (default) or smoothstep
       --w <P>           crop/scale: width as a percentage (crop window; scale 100 = unchanged)
       --h <P>           crop/scale: height as a percentage (crop window; scale 100 = unchanged)
       --x <P>           crop/offset: x percentage (crop top-left; offset shift)
@@ -970,14 +970,14 @@ Project-file maintenance (migrate old anchors/history)
 Usage: nile project [OPTIONS] <COMMAND>
 
 Commands:
-  migrate  Convert a v25/v26 project to v28 (anchors and the sync default)
+  migrate  Convert a v25/v26/v28 project to v29 (anchors, sync default, effect keys)
   help     Print this message or the help of the given subcommand(s)
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile project migrate ##########
-Convert a v25/v26 project to v28 (anchors and the sync default)
+Convert a v25/v26/v28 project to v29 (anchors, sync default, effect keys)
 
 Usage: nile project migrate [OPTIONS]
 

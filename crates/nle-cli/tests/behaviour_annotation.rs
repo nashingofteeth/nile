@@ -360,12 +360,11 @@ fn annotation_check_models_work_in_frame_on_a_cover_fit() {
 }
 
 /// A cover sequence scales a 4:3 source to fill a 16:9 canvas and crops the
-/// top/bottom. A keyed crop's window is scaled/padded directly onto the
-/// output, so a window in the source's cropped-away top band still renders as
-/// the picture; the check must pass for the filled render instead of
-/// intersecting the window with the source canvas (which saw black).
+/// top/bottom. A keyed crop is a canvas-space window like a static crop: it is
+/// placed on the source canvas first and the cover fit then centre-crops that
+/// canvas, so a window in the cropped-away top band loses the margin.
 #[test]
-fn work_in_frame_passes_a_cover_keyed_crop_it_can_fill() {
+fn work_in_frame_judges_a_cover_keyed_crop_in_canvas_space() {
     let s = Sandbox::new();
     s.base();
     s.ok(&[
@@ -397,16 +396,25 @@ fn work_in_frame_passes_a_cover_keyed_crop_it_can_fill() {
     assert!(outcome.contains("work_in_frame"), "{outcome}");
     assert!(outcome.contains("1 pass"), "{outcome}");
 
-    // Source y 0..20% is in the cropped-away top band, but the window is the
-    // output picture now, so the same render path fills the frame.
+    // Source y 0..20% lies in the cover fit's cropped-away top band, so the
+    // window touches the canvas edge and fails the 5% margin.
     s.ok(&[
         "effect", "crop", "--clip", "1", "--at", "0", "--x", "10", "--y", "0", "--w", "50", "--h",
         "20",
     ]);
     s.export("cover-keyed-top.mp4");
-    let outcome = s.ok(&["annotation", "check", "--report", "cover-keyed-top.mp4"]);
-    assert!(outcome.contains("work_in_frame"), "{outcome}");
-    assert!(outcome.contains("1 pass"), "{outcome}");
+    let out = s.run(&[
+        "annotation",
+        "check",
+        "--report",
+        "cover-keyed-top.mp4",
+        "--json",
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{}", merged(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["summary"]["fail"], 1, "{report}");
+    let detail = report["checks"][0]["detail"].as_str().expect("detail");
+    assert!(detail.contains("margin"), "{detail}");
 }
 
 /// `crop-stable` is the in-tree crop probe: it reads the authored pass plan

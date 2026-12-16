@@ -11,7 +11,6 @@ use nle_core::project::Asset;
 use nle_core::timeline::{Clip, Effect};
 
 use super::CompileError;
-use super::keyed::keyed_crop;
 
 /// The per-clip effect filters, joined for the chain — empty when there
 /// are none, otherwise `f1,f2,` (the trailing comma is the separator before
@@ -23,10 +22,18 @@ pub(super) fn clip_effects(
     asset: &Asset,
     fallback: (u32, u32),
 ) -> Result<String, CompileError> {
-    if keyed_crop(c).is_some() {
-        return Err(CompileError::KeyedCropEffects);
-    }
     effect_chain(&c.effects, asset, fallback)
+}
+
+/// Does the chain include a geometry effect (`crop`, `scale`, `offset`) whose
+/// percentages need the source picture size?
+pub(super) fn effects_need_geometry(effects: &[Effect]) -> bool {
+    effects.iter().any(|e| {
+        matches!(
+            e,
+            Effect::Crop { .. } | Effect::Scale { .. } | Effect::Offset { .. }
+        )
+    })
 }
 
 /// The effect filters for a chain, joined and comma-terminated (empty when
@@ -37,24 +44,15 @@ pub(super) fn effect_chain(
     asset: &Asset,
     fallback: (u32, u32),
 ) -> Result<String, CompileError> {
-    if effects.iter().any(|effect| {
-        matches!(
-            effect,
-            Effect::Crop { keys, .. } if !keys.is_empty()
-        )
-    }) {
-        return Err(CompileError::KeyedCropTransition);
+    // Transition sides render their neighbours' material statically; a keyed
+    // effect cannot be blended (the edit paths refuse this first).
+    if effects.iter().any(Effect::is_keyed) {
+        return Err(CompileError::KeyedEffectTransition);
     }
     if effects.is_empty() {
         return Ok(String::new());
     }
-    let needs_geometry = effects.iter().any(|e| {
-        matches!(
-            e,
-            Effect::Crop { .. } | Effect::Scale { .. } | Effect::Offset { .. }
-        )
-    });
-    let canvas = if needs_geometry {
+    let canvas = if effects_need_geometry(effects) {
         asset
             .video_size()
             .ok_or(CompileError::MissingGeometry(asset.id))?

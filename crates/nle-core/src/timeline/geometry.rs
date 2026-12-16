@@ -1,0 +1,335 @@
+//! The effect chain's geometry tracker: the visible box and source projection
+//! shared by the static chain, checks and the monitor.
+
+/// The visible picture and its source projection after an effect chain; see
+/// `Effect::geometry`. Rectangle positions are canvas pixels, and projection
+/// inputs are fractions of the source frame (`0.0..=1.0`). The source frame is
+/// the same size as the canvas: effects run before the output normalize scale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EffectGeometry {
+    pub(super) picture: Picture,
+}
+
+impl EffectGeometry {
+    /// The visible picture box on the canvas: `(x, y, w, h)` in pixels.
+    pub fn visible(&self) -> (i64, i64, i64, i64) {
+        let content = self.picture.content;
+        (content.x, content.y, content.w, content.h)
+    }
+
+    /// No picture pixels reach the canvas; the layer is fully transparent.
+    pub fn is_empty(&self) -> bool {
+        self.picture.content.is_empty()
+    }
+
+    /// Did a geometry effect actually rewrite the picture? A no-op scale or a
+    /// full-window crop leaves the frame untouched, exactly like no effect.
+    pub fn changes_picture(&self) -> bool {
+        self.picture.changed
+    }
+
+    /// Map a source-frame rectangle (fractions, `0.0..=1.0`) to canvas pixels:
+    /// `(x, y, w, h)`.
+    pub fn project(&self, x: f64, y: f64, w: f64, h: f64) -> (f64, f64, f64, f64) {
+        let map = self.picture.map;
+        let x0 = map.scale_x * x + map.offset_x;
+        let y0 = map.scale_y * y + map.offset_y;
+        let x1 = map.scale_x * (x + w) + map.offset_x;
+        let y1 = map.scale_y * (y + h) + map.offset_y;
+        (x0, y0, x1 - x0, y1 - y0)
+    }
+}
+
+/// The chain's source-frame → canvas projection, per axis:
+/// `canvas = scale × source + offset`. `source` is a normalized `[0, 1]`
+/// coordinate, so the identity over a `W`-wide canvas has `scale = W`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Map {
+    scale_x: f64,
+    offset_x: f64,
+    scale_y: f64,
+    offset_y: f64,
+}
+
+impl Map {
+    pub(super) fn full((w, h): (u32, u32)) -> Self {
+        Self {
+            scale_x: f64::from(w),
+            offset_x: 0.0,
+            scale_y: f64::from(h),
+            offset_y: 0.0,
+        }
+    }
+}
+
+/// The chain's working state: the visible box and the projection that put it
+/// there. `changed` separates a no-op chain (full frame, identity projection)
+/// from a zoom that was clipped back to the full canvas.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Picture {
+    pub(super) content: Content,
+    pub(super) map: Map,
+    pub(super) changed: bool,
+}
+
+impl Picture {
+    pub(super) fn full(canvas: (u32, u32)) -> Self {
+        Self {
+            content: Content::full(canvas),
+            map: Map::full(canvas),
+            changed: false,
+        }
+    }
+}
+
+/// The visible picture inside the effect canvas, in canvas pixels. `x`/`y`
+/// are non-negative and the box is clipped to the canvas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Content {
+    pub(super) x: i64,
+    pub(super) y: i64,
+    pub(super) w: i64,
+    pub(super) h: i64,
+}
+
+impl Content {
+    pub(super) fn full((w, h): (u32, u32)) -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            w: i64::from(w),
+            h: i64::from(h),
+        }
+    }
+
+    /// No picture left on the canvas: the frame is fully transparent.
+    fn empty() -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.w == 0 || self.h == 0
+    }
+
+    pub(super) fn is_full(&self, canvas: (u32, u32)) -> bool {
+        *self == Self::full(canvas)
+    }
+}
+
+/// A frame that is entirely transparent black. Used when a geometry effect
+/// leaves nothing on the canvas (e.g. offset 100%). Zeroing RGB as well as
+/// alpha matters: the single-track export drops alpha to black.
+pub(super) fn transparent_filter() -> String {
+    "format=yuva420p,colorchannelmixer=rr=0:gg=0:bb=0:aa=0".to_string()
+}
+
+/// A window inside `content`: `x`/`y` are percentages from its top-left and
+/// `w`/`h` percentages of its size. Clamped so a hand-edited project cannot
+/// crop past the picture.
+pub(super) fn crop_content(x: f64, y: f64, w: f64, h: f64, content: Content) -> Content {
+    if content.is_empty() {
+        return content;
+    }
+    let pct = |size: i64, value: f64| {
+        ((size as f64 * value / 100.0).round() as i64).clamp(0, size.max(0))
+    };
+    let left = pct(content.w, x).min(content.w);
+    let top = pct(content.h, y).min(content.h);
+    let width = pct(content.w, w).clamp(2, content.w.max(2));
+    let height = pct(content.h, h).clamp(2, content.h.max(2));
+    let w = width.min((content.w - left).max(2));
+    let h = height.min((content.h - top).max(2));
+    let l = left;
+    let t = top;
+    Content {
+        x: content.x + l.min((content.w - w).max(0)),
+        y: content.y + t.min((content.h - h).max(0)),
+        w,
+        h,
+    }
+}
+
+/// Resize the current box to `w`/`h` percent of itself, about its centre. The
+/// scaled picture is clipped to the canvas and padded transparently around it,
+/// so a lower track shows through; above 100% it is a centre zoom.
+pub(super) fn scale_content(
+    wpct: f64,
+    hpct: f64,
+    canvas: (u32, u32),
+    picture: Picture,
+    exact: bool,
+) -> (String, Picture) {
+    let content = picture.content;
+    if content.is_empty() {
+        return (String::new(), picture);
+    }
+    let (fw, fh) = (i64::from(canvas.0), i64::from(canvas.1));
+    let size = |base: i64, pct: f64| {
+        ((base as f64 * pct / 100.0).round() as i64).clamp(2, i64::from(u32::MAX / 4))
+    };
+    let (sw, sh) = (size(content.w, wpct), size(content.h, hpct));
+    // Keep the box's centre (doubled, so an odd size stays integral).
+    let sx = (2 * content.x + content.w - sw) / 2;
+    let sy = (2 * content.y + content.h - sh) / 2;
+    // Clip the scaled picture to the canvas.
+    let ix = sx.max(0);
+    let iy = sy.max(0);
+    let w = (sx + sw).min(fw) - ix;
+    let h = (sy + sh).min(fh) - iy;
+    if w < 2 || h < 2 {
+        return (
+            transparent_filter(),
+            Picture {
+                content: Content::empty(),
+                changed: true,
+                ..picture
+            },
+        );
+    }
+    let next = Content {
+        x: ix.min(fw - w),
+        y: iy.min(fh - h),
+        w,
+        h,
+    };
+    // 100% (or a rounding no-op) renders nothing.
+    if sw == content.w && sh == content.h && next == content {
+        return (String::new(), picture);
+    }
+    // Extend the projection by the same resize: the scaled box starts at
+    // `sx`, and a source point already on the canvas moves with it.
+    let kx = sw as f64 / content.w as f64;
+    let ky = sh as f64 / content.h as f64;
+    let map = Map {
+        scale_x: picture.map.scale_x * kx,
+        offset_x: sx as f64 + (picture.map.offset_x - content.x as f64) * kx,
+        scale_y: picture.map.scale_y * ky,
+        offset_y: sy as f64 + (picture.map.offset_y - content.y as f64) * ky,
+    };
+    let mut chain = String::from("format=yuva420p");
+    let exact = if exact { ":exact=1" } else { "" };
+    if !content.is_full(canvas) {
+        chain += &format!(
+            ",crop={}:{}:{}:{}{exact}",
+            content.w, content.h, content.x, content.y
+        );
+    }
+    chain += &format!(",scale={sw}:{sh}");
+    // The scaled picture can stick out of the canvas: crop the overflow.
+    if next.x != sx || next.y != sy || next.w != sw || next.h != sh {
+        chain += &format!(
+            ",crop={}:{}:{}:{}{exact}",
+            next.w,
+            next.h,
+            next.x - sx,
+            next.y - sy
+        );
+    }
+    if !next.is_full(canvas) {
+        chain += &format!(",pad={fw}:{fh}:{}:{}:color=black@0", next.x, next.y);
+    }
+    (
+        chain,
+        Picture {
+            content: next,
+            map,
+            changed: true,
+        },
+    )
+}
+
+/// Move the current box toward an edge by `x`/`y` percent of the distance to
+/// it. 0 is no move, ±100 puts the picture fully off-canvas (a transparent
+/// frame); intermediate values leave the rest of the picture on screen.
+pub(super) fn offset_content(
+    xpct: f64,
+    ypct: f64,
+    canvas: (u32, u32),
+    picture: Picture,
+    exact: bool,
+) -> (String, Picture) {
+    let content = picture.content;
+    if content.is_empty() {
+        return (String::new(), picture);
+    }
+    let (fw, fh) = (i64::from(canvas.0), i64::from(canvas.1));
+    // Right/up use the room to that edge; left/down use the room to the
+    // other one, so ±100 always reaches the edge from where the picture is.
+    let dx = if xpct >= 0.0 {
+        ((fw - content.x) as f64 * xpct / 100.0).round() as i64
+    } else {
+        -(((content.x + content.w) as f64) * -xpct / 100.0).round() as i64
+    };
+    let dy = if ypct >= 0.0 {
+        ((fh - content.y) as f64 * ypct / 100.0).round() as i64
+    } else {
+        -(((content.y + content.h) as f64) * -ypct / 100.0).round() as i64
+    };
+    if dx == 0 && dy == 0 {
+        return (String::new(), picture);
+    }
+    // The casts saturate (a hand-edited `1e300` percent becomes
+    // `i64::MAX`), so the i64 adds must not assume the add stays in range:
+    // `x + i64::MAX` overflow-panicked the debug build and wrapped into
+    // garbage crop/pad coordinates in release. Saturate instead — the
+    // result is "the picture moved to or past the edge", which is what a
+    // huge percentage means.
+    let nx = content.x.saturating_add(dx);
+    let ny = content.y.saturating_add(dy);
+    // The part of the moved picture still on the canvas.
+    let ix = nx.max(0);
+    let iy = ny.max(0);
+    let vw = nx.saturating_add(content.w).min(fw).saturating_sub(ix);
+    let vh = ny.saturating_add(content.h).min(fh).saturating_sub(iy);
+    if vw < 2 || vh < 2 {
+        // Fully (or within a pixel) off canvas: a transparent layer. At
+        // ±100% of the canvas the picture is entirely outside.
+        return (
+            transparent_filter(),
+            Picture {
+                content: Content::empty(),
+                changed: true,
+                ..picture
+            },
+        );
+    }
+    // Source offset inside the picture and destination on the canvas.
+    let sx = ix.saturating_sub(nx);
+    let sy = iy.saturating_sub(ny);
+    let next = Content {
+        x: ix,
+        y: iy,
+        w: vw,
+        h: vh,
+    };
+    let map = Map {
+        offset_x: picture.map.offset_x + dx as f64,
+        offset_y: picture.map.offset_y + dy as f64,
+        ..picture.map
+    };
+    let mut chain = String::from("format=yuva420p");
+    let exact = if exact { ":exact=1" } else { "" };
+    if !content.is_full(canvas) {
+        chain += &format!(
+            ",crop={}:{}:{}:{}{exact}",
+            content.w, content.h, content.x, content.y
+        );
+    }
+    if vw != content.w || vh != content.h {
+        chain += &format!(",crop={vw}:{vh}:{sx}:{sy}{exact}");
+    }
+    chain += &format!(",pad={fw}:{fh}:{}:{}:color=black@0", next.x, next.y);
+    (
+        chain,
+        Picture {
+            content: next,
+            map,
+            changed: true,
+        },
+    )
+}

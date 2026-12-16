@@ -7,14 +7,14 @@ fn crop_origin_omits_zero_and_round_trips_exactly() {
         y: 0.0,
         w: 50.0,
         h: 50.0,
-        keys: vec![CropKey {
-            at: Seconds::from_integer(1),
-            x: 10.0,
-            y: 0.0,
-            w: 50.0,
-            h: 50.0,
-            ease: Ease::Linear,
-        }],
+        keys: vec![CropKey::of(
+            Seconds::from_integer(1),
+            10.0,
+            0.0,
+            50.0,
+            50.0,
+            Ease::Linear,
+        )],
         origin,
     };
     let zero = serde_json::to_string(&crop(Seconds::from_integer(0))).unwrap();
@@ -45,14 +45,7 @@ fn crop_origin_omits_zero_and_round_trips_exactly() {
 
 #[test]
 fn a_crop_key_ease_is_optional_and_round_trips() {
-    let key = |ease| CropKey {
-        at: Seconds::from_integer(1),
-        x: 0.0,
-        y: 0.0,
-        w: 100.0,
-        h: 100.0,
-        ease,
-    };
+    let key = |ease| CropKey::of(Seconds::from_integer(1), 0.0, 0.0, 100.0, 100.0, ease);
     let smooth = key(Ease::Smoothstep);
     let json = serde_json::to_string(&smooth).unwrap();
     assert!(json.contains("\"ease\":\"smoothstep\""), "{json}");
@@ -82,14 +75,14 @@ fn a_crop_origin_beyond_the_timeline_limit_is_rejected() {
             y: 0.0,
             w: 50.0,
             h: 50.0,
-            keys: vec![CropKey {
-                at: Seconds::from_integer(1),
-                x: 10.0,
-                y: 0.0,
-                w: 50.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            }],
+            keys: vec![CropKey::of(
+                Seconds::from_integer(1),
+                10.0,
+                0.0,
+                50.0,
+                50.0,
+                Ease::Linear,
+            )],
             origin,
         };
         assert_eq!(
@@ -168,97 +161,41 @@ fn out_of_range_effect_parameters_report_the_range() {
 #[test]
 fn scale_offset_and_eq_enforce_their_model_bounds() {
     for valid in [
-        Effect::Scale { w: 1.0, h: 1000.0 },
-        Effect::Offset {
-            x: -100.0,
-            y: 100.0,
-        },
-        Effect::Eq {
-            brightness: -1.0,
-            contrast: -1000.0,
-            saturation: 0.0,
-        },
-        Effect::Eq {
-            brightness: 1.0,
-            contrast: 1000.0,
-            saturation: 3.0,
-        },
+        Effect::scale(1.0, 1000.0),
+        Effect::offset(-100.0, 100.0),
+        Effect::eq(-1.0, -1000.0, 0.0),
+        Effect::eq(1.0, 1000.0, 3.0),
     ] {
         assert_eq!(valid.validation_error(), None, "{valid:?}");
     }
 
     for (effect, reason) in [
         (
-            Effect::Scale { w: 0.5, h: 100.0 },
+            Effect::scale(0.5, 100.0),
             "scale width/height must be 1..=1000",
         ),
         (
-            Effect::Scale { w: 100.0, h: 0.5 },
+            Effect::scale(100.0, 0.5),
             "scale width/height must be 1..=1000",
         ),
         (
-            Effect::Scale {
-                w: 1001.0,
-                h: 100.0,
-            },
+            Effect::scale(1001.0, 100.0),
             "scale width/height must be 1..=1000",
         ),
+        (Effect::offset(101.0, 0.0), "offset x/y must be -100..=100"),
+        (Effect::offset(0.0, -101.0), "offset x/y must be -100..=100"),
+        (Effect::eq(2.0, 1.0, 1.0), "eq brightness must be -1..=1"),
+        (Effect::eq(-2.0, 1.0, 1.0), "eq brightness must be -1..=1"),
         (
-            Effect::Offset { x: 101.0, y: 0.0 },
-            "offset x/y must be -100..=100",
-        ),
-        (
-            Effect::Offset { x: 0.0, y: -101.0 },
-            "offset x/y must be -100..=100",
-        ),
-        (
-            Effect::Eq {
-                brightness: 2.0,
-                contrast: 1.0,
-                saturation: 1.0,
-            },
-            "eq brightness must be -1..=1",
-        ),
-        (
-            Effect::Eq {
-                brightness: -2.0,
-                contrast: 1.0,
-                saturation: 1.0,
-            },
-            "eq brightness must be -1..=1",
-        ),
-        (
-            Effect::Eq {
-                brightness: 0.0,
-                contrast: 1001.0,
-                saturation: 1.0,
-            },
+            Effect::eq(0.0, 1001.0, 1.0),
             "eq contrast must be -1000..=1000",
         ),
         (
-            Effect::Eq {
-                brightness: 0.0,
-                contrast: -1001.0,
-                saturation: 1.0,
-            },
+            Effect::eq(0.0, -1001.0, 1.0),
             "eq contrast must be -1000..=1000",
         ),
-        (
-            Effect::Eq {
-                brightness: 0.0,
-                contrast: 1.0,
-                saturation: 4.0,
-            },
-            "eq saturation must be 0..=3",
-        ),
-        (
-            Effect::Eq {
-                brightness: 0.0,
-                contrast: 1.0,
-                saturation: -1.0,
-            },
-            "eq saturation must be 0..=3",
-        ),
+        (Effect::eq(0.0, 1.0, 4.0), "eq saturation must be 0..=3"),
+        (Effect::eq(0.0, 1.0, -1.0), "eq saturation must be 0..=3"),
     ] {
         assert_eq!(effect.validation_error(), Some(reason), "{effect:?}");
     }
@@ -269,11 +206,7 @@ fn scale_offset_and_eq_enforce_their_model_bounds() {
         Segment::Clip(c) => c,
         _ => unreachable!(),
     };
-    c.effects.push(Effect::Eq {
-        brightness: 2.0,
-        contrast: 1.0,
-        saturation: 1.0,
-    });
+    c.effects.push(Effect::eq(2.0, 1.0, 1.0));
     t.tracks[0].segments.push(Segment::Clip(c));
     match t.validate() {
         Err(TimelineError::Corrupt(message)) => {
@@ -285,7 +218,7 @@ fn scale_offset_and_eq_enforce_their_model_bounds() {
 
 #[test]
 fn a_lut_path_survives_the_option_and_graph_parsers() {
-    let chain = |path: &str| Effect::chain(&[Effect::Lut { path: path.into() }], (0, 0));
+    let chain = |path: &str| Effect::chain(&[Effect::lut(path.into())], (0, 0));
     // `:` splits the option list, so the option parser needs a backslash
     // even though the graph is quoted; `,` is graph-level only.
     assert_eq!(
@@ -329,8 +262,8 @@ fn effect_geometry_agrees_with_the_chain_it_renders() {
             keys: Vec::new(),
             origin: Seconds::from_integer(0),
         },
-        Effect::Scale { w: 50.0, h: 50.0 },
-        Effect::Offset { x: 10.0, y: 0.0 },
+        Effect::scale(50.0, 50.0),
+        Effect::offset(10.0, 0.0),
     ];
     let canvas = (1920, 1080);
     let geometry = Effect::geometry(&effects, canvas);
@@ -358,14 +291,14 @@ fn keyed_crop_geometry_is_only_its_static_base() {
         y: 10.0,
         w: 80.0,
         h: 80.0,
-        keys: vec![CropKey {
-            at: Seconds::from_integer(0),
-            x: 0.0,
-            y: 0.0,
-            w: 100.0,
-            h: 100.0,
-            ease: Ease::Linear,
-        }],
+        keys: vec![CropKey::of(
+            Seconds::from_integer(0),
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+            Ease::Linear,
+        )],
         origin: Seconds::from_integer(0),
     }];
     let geometry = Effect::geometry(&effects, (1920, 1080));
@@ -378,7 +311,7 @@ fn no_op_geometry_stays_identity() {
     let canvas = (1920, 1080);
     for effects in [
         Vec::new(),
-        vec![Effect::Scale { w: 100.0, h: 100.0 }],
+        vec![Effect::scale(100.0, 100.0)],
         vec![Effect::Crop {
             x: 0.0,
             y: 0.0,
@@ -403,7 +336,7 @@ fn zoom_and_offset_clip_the_visible_box_to_the_canvas() {
     let canvas = (1920, 1080);
     // A 200% centre zoom keeps the full canvas but maps the source wider
     // than it: the picture is cut on both sides.
-    let zoom = Effect::geometry(&[Effect::Scale { w: 200.0, h: 200.0 }], canvas);
+    let zoom = Effect::geometry(&[Effect::scale(200.0, 200.0)], canvas);
     assert_eq!(zoom.visible(), (0, 0, 1920, 1080));
     assert!(zoom.changes_picture());
     assert_eq!(
@@ -411,7 +344,7 @@ fn zoom_and_offset_clip_the_visible_box_to_the_canvas() {
         (-960.0, -540.0, 3840.0, 2160.0)
     );
 
-    let off = Effect::geometry(&[Effect::Offset { x: 100.0, y: 0.0 }], canvas);
+    let off = Effect::geometry(&[Effect::offset(100.0, 0.0)], canvas);
     assert!(off.is_empty());
     assert!(off.changes_picture());
 }

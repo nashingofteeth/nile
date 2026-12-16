@@ -71,7 +71,7 @@ fn needs_proxy_only_for_what_edl_cant_express() {
     // An effect clip and a transition need rendering.
     let mut c = clip();
     if let Segment::Clip(cl) = &mut c {
-        cl.effects = vec![Effect::Scale { w: 2.0, h: 2.0 }];
+        cl.effects = vec![Effect::scale(2.0, 2.0)];
     }
     assert!(needs_proxy(&p, &c), "effects are rendered");
     // …and so does a retimed clip: an EDL entry plays its source at 1×.
@@ -207,14 +207,7 @@ fn slice_tracks_rebases_crop_keys() {
     let (a, _) = p
         .add_asset("/media/red.mp4".into(), probe_size(320, 240))
         .expect("asset");
-    let key = |at: Seconds, x: f64| CropKey {
-        at,
-        x,
-        y: 0.0,
-        w: 50.0,
-        h: 50.0,
-        ease: Ease::Linear,
-    };
+    let key = |at: Seconds, x: f64| CropKey::of(at, x, 0.0, 50.0, 50.0, Ease::Linear);
     let mut c = Clip::new(1, a, secs(0), secs(3));
     c.effects = vec![Effect::Crop {
         x: 10.0,
@@ -377,11 +370,7 @@ fn slice_tracks_keeps_a_static_crop_static() {
             keys: Vec::new(),
             origin: Seconds::from_integer(0),
         },
-        Effect::Eq {
-            brightness: 0.1,
-            contrast: 1.0,
-            saturation: 1.0,
-        },
+        Effect::eq(0.1, 1.0, 1.0),
     ];
     p.timeline.tracks[0].segments = vec![Segment::Clip(c)];
 
@@ -465,9 +454,7 @@ fn proxy_hash_tracks_lut_files() {
     std::fs::write(&lut, "LUT_3D_SIZE 2\n").unwrap();
     let mut c = clip();
     if let Segment::Clip(cl) = &mut c {
-        cl.effects = vec![Effect::Lut {
-            path: lut.display().to_string(),
-        }];
+        cl.effects = vec![Effect::lut(lut.display().to_string())];
     }
     let p = Project::new();
     let before = proxy_hash(&p, &c, 320, 240);
@@ -488,7 +475,7 @@ fn proxy_hash_tracks_the_segment() {
     let a = clip();
     let mut b = clip();
     if let Segment::Clip(cl) = &mut b {
-        cl.effects = vec![Effect::Scale { w: 2.0, h: 2.0 }];
+        cl.effects = vec![Effect::scale(2.0, 2.0)];
     }
     let ha = proxy_hash(&p, &a, 320, 240);
     assert_eq!(ha, proxy_hash(&p, &a, 320, 240), "stable");
@@ -817,7 +804,7 @@ fn every_proxy_caps_the_long_edge() {
 /// change, or the monitor keeps serving a stale span after an update.
 #[test]
 fn the_render_version_is_pinned() {
-    assert_eq!(RENDER_VERSION, 14);
+    assert_eq!(RENDER_VERSION, 15);
 }
 
 #[test]

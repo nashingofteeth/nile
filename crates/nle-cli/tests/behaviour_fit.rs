@@ -128,9 +128,9 @@ fn a_vertical_source_reframes_to_the_sequence_aspect() {
     ]);
     s.ok(&["sequence", "use", "2"]);
     s.ok(&["add", "vertical.mp4", "--in", "0", "--out", "1"]);
-    // The keyed window is the output picture: full width, a 33% height band
-    // (the nearest authoring rung to 9:16 in 16:9). The pass graph scales it
-    // to the sequence, so the vertical source fills the landscape frame.
+    // The keyed window is a canvas-space 33% height band (the nearest
+    // authoring rung to 9:16 in 16:9); the sequence fit maps the canvas at
+    // the end, so the top band sits over black rather than filling the frame.
     s.ok(&[
         "effect", "crop", "--clip", "1", "--x", "0", "--y", "0", "--w", "100", "--h", "100",
     ]);
@@ -140,28 +140,30 @@ fn a_vertical_source_reframes_to_the_sequence_aspect() {
     ]);
     s.export("reframed.mp4");
     assert_eq!(s.size("reframed.mp4"), (320, 180), "the sequence aspect");
-    // The top band fills every corner: no letterbox, no full-height picture
-    // (whose green bottom would show at the lower samples).
-    for (x, y) in [(0, 0), (160, 0), (0, 90), (319, 90), (0, 179), (319, 179)] {
+    // The top band is kept on the canvas (red across the top); the cropped
+    // lower canvas is black, not green.
+    for (x, y) in [(0, 0), (160, 0), (319, 10)] {
         let got = pixel_at(&s, "reframed.mp4", 0, x, y);
         assert!(
             got[0] > 200 && got[1] < 40 && got[2] < 40,
-            "({x},{y}) is the reframed top band: {got:?}"
+            "({x},{y}) is the kept top band: {got:?}"
+        );
+    }
+    for (x, y) in [(0, 179), (319, 179)] {
+        let got = pixel_at(&s, "reframed.mp4", 0, x, y);
+        assert!(
+            got.iter().all(|&c| c < 40),
+            "({x},{y}) is masked canvas below the band: {got:?}"
         );
     }
 
-    // The guard the reframe relies on: a scale cannot be stacked onto the
-    // keyed crop to "fill" it, so the CV path has one picture to judge.
-    let refused = s.err(&["effect", "scale", "--clip", "1", "--w", "100", "--h", "100"]);
-    assert!(
-        refused.contains("keyframed crop must be the only effect"),
-        "{refused}"
-    );
+    // Keyed crop now stacks with other effects (no keyed-crop exclusivity).
+    s.ok(&["effect", "scale", "--clip", "1", "--w", "100", "--h", "100"]);
 }
 
-/// A keyed crop's window is the output picture and maps through the sequence
-/// fit directly. A 4:3 source in a portrait `contain` canvas gets letterbox
-/// bars; the window itself fills the width.
+/// A keyed crop is a canvas-space window; the sequence fit maps the whole
+/// canvas. A 4:3 source in a portrait `contain` canvas gets letterbox bars
+/// and the masked half of the canvas stays black beside the kept window.
 #[test]
 fn a_keyed_crop_honours_the_sequence_fit() {
     let s = Sandbox::new();
@@ -196,17 +198,18 @@ fn a_keyed_crop_honours_the_sequence_fit() {
         picture[2] > 200 && picture[0] < 60,
         "the keyed window keeps blue picture: {picture:?}"
     );
-    // The window fills the width; there is no black beside it.
-    let filled = pixel_at(&s, "keyed-contain.mp4", 0, 150, 160);
+    // The kept left half stops at half the canvas width; the right side is
+    // masked canvas, not a stretched window.
+    let masked = pixel_at(&s, "keyed-contain.mp4", 0, 150, 160);
     assert!(
-        filled[2] > 200 && filled[0] < 60,
-        "the keyed window fills the width: {filled:?}"
+        masked.iter().all(|&c| c < 40),
+        "the canvas-space crop masks the right side: {masked:?}"
     );
 }
 
-/// Under `cover`, the keyed window is scaled to fill the canvas; the old
-/// source-canvas overlay left black beside an off-centre window. Pan the
-/// window from the left half to the right half and sample both sides.
+/// Under `cover`, the whole canvas is scaled/cropped; a keyed crop pans the
+/// kept band from the left half to the right half and masks the rest of the
+/// canvas.
 #[test]
 fn a_keyed_crop_fills_a_cover_output() {
     let s = Sandbox::new();
@@ -228,21 +231,28 @@ fn a_keyed_crop_fills_a_cover_output() {
     ]);
     s.export("keyed-cover.mp4");
 
-    // The left-half window is 25% red band and 75% blue, filling all 640 px.
+    // The left-half window is the kept canvas half: the red band is on the
+    // left, the masked right half is black.
     let band = pixel_at(&s, "keyed-cover.mp4", 0, 50, 180);
     assert!(
         band[0] > 200 && band[2] < 60,
-        "the red band fills: {band:?}"
+        "the red band is kept: {band:?}"
     );
-    let blue = pixel_at(&s, "keyed-cover.mp4", 0, 500, 180);
+    let masked = pixel_at(&s, "keyed-cover.mp4", 0, 500, 180);
     assert!(
-        blue[2] > 200 && blue[0] < 60,
-        "the window fills the right side, not black: {blue:?}"
+        masked.iter().all(|&c| c < 40),
+        "the masked right half is black: {masked:?}"
     );
-    // The key pans to the source's right half, which has no red band.
+    // The key pans to the source's right half: the left is masked and the
+    // right half (no red band) is blue.
     let panned = pixel_at(&s, "keyed-cover.mp4", 27, 50, 180);
     assert!(
-        panned[2] > 200 && panned[0] < 60,
-        "the panned window is blue: {panned:?}"
+        panned.iter().all(|&c| c < 40),
+        "the panned-away left half is masked: {panned:?}"
+    );
+    let right = pixel_at(&s, "keyed-cover.mp4", 27, 500, 180);
+    assert!(
+        right[2] > 200 && right[0] < 60,
+        "the panned right window is blue: {right:?}"
     );
 }

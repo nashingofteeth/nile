@@ -12,7 +12,7 @@ fn effects_panel_drops_the_selected_row_and_undo_restores_it() {
     let mut app = App::new(asset_project(), temp_project_path("fx-drop"));
     app.loaded = true;
     app.playhead = 1.0;
-    let scale = nle_core::timeline::Effect::Scale { w: 2.0, h: 2.0 };
+    let scale = nle_core::timeline::Effect::scale(2.0, 2.0);
     let crop = nle_core::timeline::Effect::Crop {
         x: 10.0,
         y: 0.0,
@@ -43,11 +43,7 @@ fn effects_panel_clear_is_one_undo_step() {
     let mut app = App::new(asset_project(), temp_project_path("fx-clear"));
     app.loaded = true;
     app.playhead = 1.0;
-    let eff = nle_core::timeline::Effect::Eq {
-        brightness: 0.5,
-        contrast: 1.0,
-        saturation: 1.0,
-    };
+    let eff = nle_core::timeline::Effect::eq(0.5, 1.0, 1.0);
     set_effects(&mut app, 1, vec![eff.clone(), eff.clone()]);
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, key('D'));
@@ -76,12 +72,8 @@ fn effects_panel_digits_open_a_row() {
                 keys: Vec::new(),
                 origin: Seconds::from_integer(0),
             },
-            Effect::Eq {
-                brightness: 0.0,
-                contrast: 1.0,
-                saturation: 1.0,
-            },
-            Effect::Scale { w: 50.0, h: 50.0 },
+            Effect::eq(0.0, 1.0, 1.0),
+            Effect::scale(50.0, 50.0),
         ],
     );
     handle_key(&mut app, &fake, key('x'));
@@ -119,7 +111,7 @@ fn effects_panel_form_takes_values_and_exits() {
     let mut app = App::new(asset_project(), temp_project_path("fx-add"));
     app.loaded = true;
     app.playhead = 1.0;
-    set_effects(&mut app, 1, vec![Effect::Scale { w: 2.0, h: 2.0 }]);
+    set_effects(&mut app, 1, vec![Effect::scale(2.0, 2.0)]);
 
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, key('c'));
@@ -209,11 +201,7 @@ fn effects_panel_eq_form_defaults_are_neutral() {
     handle_key(&mut app, &fake, enter);
     assert_eq!(
         clip_of(&app.project, 1).effects.last(),
-        Some(&Effect::Eq {
-            brightness: 0.0,
-            contrast: 1.0,
-            saturation: 1.0
-        })
+        Some(&Effect::eq(0.0, 1.0, 1.0))
     );
     assert!(matches!(app.mode, Mode::Normal));
 }
@@ -289,7 +277,7 @@ fn offset_form_takes_x_and_y() {
     handle_key(&mut app, &fake, enter);
     assert_eq!(
         clip_of(&app.project, 1).effects.last(),
-        Some(&Effect::Offset { x: 10.0, y: -20.0 })
+        Some(&Effect::offset(10.0, -20.0))
     );
     assert!(matches!(app.mode, Mode::Normal));
 }
@@ -318,7 +306,7 @@ fn scale_form_lock_keeps_the_aspect() {
     handle_key(&mut app, &fake, enter);
     assert_eq!(
         clip_of(&app.project, 1).effects.last(),
-        Some(&Effect::Scale { w: 50.0, h: 50.0 })
+        Some(&Effect::scale(50.0, 50.0))
     );
 }
 
@@ -396,7 +384,7 @@ fn scale_edit_lock_uses_the_applied_ratio() {
     let mut app = App::new(asset_project(), temp_project_path("fx-lock-edit"));
     app.loaded = true;
     app.playhead = 1.0;
-    set_effects(&mut app, 1, vec![Effect::Scale { w: 50.0, h: 25.0 }]);
+    set_effects(&mut app, 1, vec![Effect::scale(50.0, 25.0)]);
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, enter); // edit the scale
     assert!(
@@ -413,7 +401,7 @@ fn scale_edit_lock_uses_the_applied_ratio() {
     handle_key(&mut app, &fake, enter);
     assert_eq!(
         clip_of(&app.project, 1).effects,
-        vec![Effect::Scale { w: 40.0, h: 20.0 }]
+        vec![Effect::scale(40.0, 20.0)]
     );
 }
 
@@ -438,7 +426,7 @@ fn scale_form_without_lock_keeps_axes_independent() {
     handle_key(&mut app, &fake, enter);
     assert_eq!(
         clip_of(&app.project, 1).effects.last(),
-        Some(&Effect::Scale { w: 50.0, h: 100.0 })
+        Some(&Effect::scale(50.0, 100.0))
     );
 }
 
@@ -503,11 +491,7 @@ fn a_blank_edit_form_keeps_the_effect() {
     let mut app = App::new(asset_project(), temp_project_path("fx-noop"));
     app.loaded = true;
     app.playhead = 1.0;
-    let old = Effect::Eq {
-        brightness: 0.2,
-        contrast: 1.0,
-        saturation: 1.0,
-    };
+    let old = Effect::eq(0.2, 1.0, 1.0);
     set_effects(&mut app, 1, vec![old.clone()]);
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, enter);
@@ -527,13 +511,7 @@ fn lut_is_cli_only_in_the_panel_for_now() {
     let mut app = App::new(asset_project(), temp_project_path("fx-lut"));
     app.loaded = true;
     app.playhead = 1.0;
-    set_effects(
-        &mut app,
-        1,
-        vec![Effect::Lut {
-            path: "/luts/a.cube".into(),
-        }],
-    );
+    set_effects(&mut app, 1, vec![Effect::lut("/luts/a.cube".into())]);
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, key('l'));
     assert!(
@@ -689,11 +667,7 @@ fn the_effects_panel_shows_rows_or_an_empty_hint() {
                 keys: Vec::new(),
                 origin: Seconds::from_integer(0),
             },
-            nle_core::timeline::Effect::Eq {
-                brightness: 0.1,
-                contrast: 1.0,
-                saturation: 1.0,
-            },
+            nle_core::timeline::Effect::eq(0.1, 1.0, 1.0),
         ],
     );
     app.mode = Mode::Fx(FxState {
@@ -856,14 +830,14 @@ fn a_keyed_crop_opens_the_key_list_instead_of_the_static_form() {
             y: 0.0,
             w: 100.0,
             h: 100.0,
-            keys: vec![nle_core::timeline::CropKey {
-                at: Seconds::from_integer(1),
-                x: 10.0,
-                y: 0.0,
-                w: 90.0,
-                h: 100.0,
-                ease: Ease::Linear,
-            }],
+            keys: vec![nle_core::timeline::CropKey::of(
+                Seconds::from_integer(1),
+                10.0,
+                0.0,
+                90.0,
+                100.0,
+                Ease::Linear,
+            )],
             origin: Seconds::from_integer(0),
         }],
     );
@@ -871,7 +845,7 @@ fn a_keyed_crop_opens_the_key_list_instead_of_the_static_form() {
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, enter);
     assert!(
-        matches!(app.mode, Mode::CropKeys(state) if state.clip == 1 && state.effect == 0),
+        matches!(app.mode, Mode::EffectKeys(state) if state.clip == 1 && state.effect == 0),
         "{:?}",
         app.mode
     );

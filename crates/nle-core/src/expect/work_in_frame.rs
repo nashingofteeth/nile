@@ -1,11 +1,14 @@
 //! `work_in_frame`: the picture a clip leaves on the canvas must keep the
-//! payload's margin on every side. A keyed crop's window is the output
-//! picture itself, so it has no constraining box to judge.
+//! payload's margin on every side. The clip's effect stack is resolved at each
+//! sampled output frame, so a keyed crop pans and resizes in canvas space like
+//! every other effect.
 
 use crate::project::{Fit, VideoSettings};
+use crate::report::FrameLocation;
 use crate::timeline::Effect;
 
-use super::run::{RunId, clip_start, runs};
+use super::geometry::geometry_chain_at;
+use super::run::clip_start;
 use super::{CheckOutcome, Ctx, failed, passed};
 
 pub(super) fn check_work_in_frame(
@@ -25,46 +28,37 @@ pub(super) fn check_work_in_frame(
     // it, but the crop is deterministic (scale to fill, cut the overflow), so
     // `canvas_box` can still project the source box onto the delivered picture.
     let limit = 100.0 - margin;
-    for run in runs(ctx.report) {
-        if !run.overlaps_timeline(ctx.span) {
-            continue;
-        }
-        let RunId::Clip(id) = run.id else {
-            continue;
+    for frame in ctx.f0..ctx.f1 {
+        let Some(location) = ctx.report.locate(frame) else {
+            out.detail = Some(format!("no frame map entry covers frame {frame}"));
+            return out;
+        };
+        let FrameLocation::Clip {
+            clip: id, source, ..
+        } = location
+        else {
+            continue; // a blend/black run has no single clip geometry to judge
         };
         let Some((clip, _)) = clip_start(sequence, id) else {
             out.detail = Some(format!("clip #{id} is not in sequence #{}", ctx.sequence));
             return out;
         };
-        let keyed_crop = clip.effects.iter().find(|effect| effect.is_keyed_crop());
-        // A keyed crop is the only effect its pass graph can carry; mixing it
-        // with another effect has no single render path to judge (the export's
-        // `effect_chain` refuses it, matching `subject-in-frame`).
-        if keyed_crop.is_some() && clip.effects.len() > 1 {
-            out.detail = Some(format!(
-                "clip #{id}: keyed crop shares the clip with another effect"
-            ));
-            return out;
-        }
-        // A keyed crop's pass graph scales/pads the crop window directly onto
-        // the output: the window *is* the picture, not a box placed on the
-        // source canvas. It fills the fitted axis (contain only adds bars),
-        // exactly like a clip with no geometry, so the margin rule has nothing
-        // to judge. `subject-in-frame` is the window-relative check for pans.
-        if keyed_crop.is_some() {
-            continue;
-        }
-        // Static geometry is time-independent: compose the whole chain with
-        // the export's own tracker and judge the picture left on the canvas.
-        if !clip.effects.iter().any(|effect| {
-            matches!(
-                effect,
-                Effect::Crop { .. } | Effect::Scale { .. } | Effect::Offset { .. }
-            )
-        }) {
-            continue; // no geometry: the whole picture fills the frame
-        }
-        let Some(source) = ctx
+        let at = clip.timeline_offset_of(source);
+        // Resolve the time-varying stack at this frame. Crop/scale/offset
+        // compose through the export's own tracker; colour effects leave the
+        // geometry alone; keyed scale/offset are unverifiable, never read from
+        // their static base fields.
+        let chain = match geometry_chain_at(&clip.effects, at) {
+            Ok(None) => continue, // no geometry: the whole picture fills the frame
+            Ok(Some(chain)) => chain,
+            Err(kind) => {
+                out.detail = Some(format!(
+                    "frame {frame}: clip #{id} has {kind} geometry that work-in-frame does not model"
+                ));
+                return out;
+            }
+        };
+        let Some(source_size) = ctx
             .project
             .asset(clip.asset)
             .and_then(|asset| asset.video_size())
@@ -75,9 +69,12 @@ pub(super) fn check_work_in_frame(
             ));
             return out;
         };
-        let geometry = Effect::geometry(&clip.effects, source);
+        let geometry = Effect::geometry(&chain, source_size);
         if geometry.is_empty() {
-            return failed(out, format!("clip #{id} has no picture left on the canvas"));
+            return failed(
+                out,
+                format!("frame {frame}: clip #{id} has no picture left on the canvas"),
+            );
         }
         // A no-op scale or a full-window crop leaves the frame untouched and
         // is not a crop to judge.
@@ -90,7 +87,7 @@ pub(super) fn check_work_in_frame(
         let Some(projected) = canvas_box(
             fit,
             ctx.report.canvas.as_ref(),
-            source,
+            source_size,
             x as f64,
             y as f64,
             w as f64,
@@ -105,8 +102,8 @@ pub(super) fn check_work_in_frame(
                 format!("clip #{id} leaves no picture on the cover canvas"),
             );
         };
-        // Static geometry is exact integer source pixels under stretch/contain.
-        // Only `cover` re-samples it, and its error is the fit's **canvas**
+        // Geometry is exact integer source pixels under stretch/contain. Only
+        // `cover` re-samples it, and its error is the fit's **canvas**
         // rounding — not a source pixel — so this path gets one canvas pixel
         // of slack.
         let (tol_x, tol_y) = match (fit, ctx.report.canvas.as_ref()) {
@@ -124,7 +121,7 @@ pub(super) fn check_work_in_frame(
             return failed(
                 out,
                 format!(
-                    "clip #{id} picture leaves the {margin}% margin: x {:.1}, y {:.1}, w {:.1}, h {:.1}",
+                    "frame {frame}: clip #{id} picture leaves the {margin}% margin: x {:.1}, y {:.1}, w {:.1}, h {:.1}",
                     projected.left,
                     projected.top,
                     projected.right - projected.left,

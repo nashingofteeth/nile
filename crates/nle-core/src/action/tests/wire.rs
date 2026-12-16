@@ -334,3 +334,44 @@ fn omitted_optional_action_fields_default_to_none() {
     .expect("delete_range without ripple");
     assert!(matches!(range, Action::DeleteRange { ripple: true, .. }));
 }
+
+#[test]
+fn effect_key_keeps_its_typed_params_and_omits_linear_ease() {
+    let linear = round_trip(Action::EffectKey {
+        track: 0,
+        clip: 2,
+        at: 1.5,
+        params: EffectKeyParams::Eq {
+            brightness: 0.5,
+            contrast: 1.0,
+            saturation: 0.8,
+        },
+        ease: Ease::Linear,
+    });
+    assert_eq!(
+        linear,
+        serde_json::json!({
+            "action": "effect_key",
+            "track": 0,
+            "clip": 2,
+            "at": 1.5,
+            "params": {
+                "kind": "eq",
+                "brightness": 0.5,
+                "contrast": 1.0,
+                "saturation": 0.8
+            }
+        }),
+        "the params kind names the effect row; linear ease is the default"
+    );
+
+    let smooth = round_trip(Action::EffectKey {
+        track: 1,
+        clip: 3,
+        at: 2.0,
+        params: EffectKeyParams::Scale { w: 50.0, h: 75.0 },
+        ease: Ease::Smoothstep,
+    });
+    assert_eq!(smooth["params"]["kind"], "scale");
+    assert_eq!(smooth["ease"], "smoothstep");
+}

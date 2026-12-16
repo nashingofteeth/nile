@@ -13,11 +13,12 @@ path.
   one row per frame.
 - **v2 records the fit and canvas.** `fit` and `canvas` say how the render
   mapped each layer onto the output; the CV checks read the fit from the
-  report (`work-in-frame` also reads the canvas for a static chain), so a
-  hand-edited `nile.json` cannot skew a verdict at the same revision. A report
-  without a canvas makes a `contain` or `cover` static `work-in-frame` check
-  unverifiable ("re-export") rather than guessing the pad/centre crop, and a
-  zero canvas is refused on load. (`subject-in-frame` needs no canvas and stays unverifiable on cover.)
+  report (`work-in-frame` also reads the canvas for `contain`/`cover` geometry,
+  static or keyed), so a hand-edited `nile.json` cannot skew a verdict at the
+  same revision. A report without a canvas makes a `contain` or `cover`
+  `work-in-frame` check unverifiable ("re-export") rather than guessing the
+  pad/centre crop, and a zero canvas is refused on load.
+  (`subject-in-frame` needs no canvas and stays unverifiable on cover.)
 - **Frame boundaries use the exporter's rounding**, `round(timeline × fps)`.
   Zero-frame spans are skipped, so a sub-frame sliver cannot create a bogus
   mapping. `frame_count` is probed from the finished file; the map ends at the
@@ -33,10 +34,11 @@ path.
   expectations over the frame map.
 - **Product checks go output → source → sample grid.** A `subject-in-frame`
   check calls `locate(frame)` for `(clip, asset, source)`, then
-  `SampleGrid::index_at(source)` on the `a1-…` product, and applies that
-  clip's crop at `timeline_offset_of(source)`. Never sample the composited
-  render and never index the product by output frame: the detector sampled
-  the source asset on its own clock.
+  `SampleGrid::index_at(source)` on the `a1-…` product, resolves the clip's
+  effect stack at `timeline_offset_of(source)` (`Effect::resolved_stack` /
+  `Effect::at`), and projects the box through the resolved geometry. Never
+  sample the composited render and never index the product by output frame:
+  the detector sampled the source asset on its own clock.
 - **A report write failure must not lose the video.** Log it and keep the
   export; the summary says `report failed`.
 

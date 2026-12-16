@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: done
 area: crop-keyframes
-branch:
+branch: feat/keyed-effect-stack
 parent:
 blocked-by:
 
@@ -173,3 +173,62 @@ docs for the new semantics.
 ## Outcome
 
 (filled when the work lands)
+
+## Outcome
+
+Delivered on `feat/keyed-effect-stack` in five commits on top of the claim
+(`1195f8aa`): `accebc5d` model/v29, `64a7f95a` general stack renderer,
+`59ce95cc` actions/CLI/TUI, `9a58c51b` checks/docs, plus the ticket close.
+
+- **Model**: every `Effect` kind carries `keys: Vec<Keyframe<...>>` + `origin`
+  with one flat serde shape (`at`, `ease`, flattened per-kind params; aliases
+  `CropKey`/`ScaleKey`/`OffsetKey`/`EqKey`/`LutKey` and param structs
+  `CropWindow`/`ScaleParams`/`OffsetParams`/`EqParams`/`LutParams`);
+  `ResolvedEffect`, `Effect::at(local)` and `Effect::resolved_stack(effects,
+  local)` resolve statically/linearly/smoothstep with origin and discrete
+  LUT paths; validation is per kind for every key plus time/origin bounds.
+  Split/trim/head-extend/retime/scale/paste move every keyed effect's origin
+  or keys while static effects stay static (`keyed_effect`, `effect_stack`
+  tests). Project v29 / history v32; `nile project migrate` converts v28 →
+  v29 (flat keys carry over, static effects gain no keys) and resets pre-v32
+  history; v27 still refuses with a rebuild hint.
+- **Renderer**: `graph/stack.rs` is one keyed-stack compiler beside the
+  unchanged byte-identical static chain. Any keyed clip compiles as
+  frame-aligned per-frame passes (deliverables 2× supersampled, previews 1×)
+  resolving the full stack per frame, applying the resolved static chain and
+  sequence fit, concatenating and renumbering PTS; crop is canvas-space in
+  list order, keyed effects from different kinds stack (one per kind), and
+  `RENDER_VERSION` bumps 14→15. `KeyedCropExclusive` is gone; transitions
+  beside animated effects still refuse (generalized `KeyedEffectTransition`
+  compile error; `KeyedCropTransition` edit error keeps its variant name with
+  a generalized message). Hostile key spans/origins still refuse typed via
+  `Effect::key_times_representable` (`CropSpan`). `behaviour_effects.rs`
+  renders keyed crop + keyed eq/scale and asserts 180 frames, size, contiguous
+  PTS and canvas-space pixels; export-crop/fit fixtures were updated for the
+  stated semantic change.
+- **Actions/CLI/TUI**: `Action::EffectKey { track, clip, at, params:
+  EffectKeyParams, ease }` (slot 27) replaces `CropKey`; `:effect`/`nile
+  effect` accept `--at`/`--ease` with each kind's parameters for every kind;
+  the TUI has a generic effect-key list/editor/form and timeline diamonds for
+  crop/scale/offset/eq/lut, `K` opening the selected effect; parity/wire/help
+  snapshots refreshed and cross-kind tests added.
+- **Checks/docs**: `subject-in-frame`/`work-in-frame` resolve each sampled
+  frame's stack (`expect/geometry.rs`) and project through the export tracker;
+  keyed crop + colour is verifiable, keyed scale/offset geometry is typed
+  `Unverifiable` (naming the kind), blends stay unverifiable; tests added.
+  `docs/pitfalls/crop-keyframes.md` (plus annotations/analysis/render-report/
+  sequences/mpv-ffmpeg/cli/clipgen/experts/clip docs, README, PLAN, AGENTS
+  read-first/CV bullets at 249 lines) updated; follow-up filed as
+  `tickets/T-20261215-clip-expert-reframe.md`.
+
+Deviations/notes: the generic key-frame action is named `Action::EffectKey`
+with a tagged `EffectKeyParams` enum; the renderer uses frame-aligned passes
+for all keyed clips (no separate crop-x/y/eq expression fast path yet —
+deferred, functional acceptance met); `KeyedCropTransition`'s variant name was
+kept for the edit error while its message/docs are generalized; static-over-
+keyed same-kind replacement still refuses with `CropKeysWouldBeLost`.
+Residual risk: the old keyed-crop reframe semantics are removed, so the clip
+expert portrait/landscape planner and existing plans need the filed follow-up
+before being output-compatible; keyed geometry with per-frame passes can grow
+the graph on long clips (cap/warn left as a follow-up). Quick gate passed
+(3,875 tests, 0 failed, clippy/rustdoc/budgets/parity/docs/version clean).

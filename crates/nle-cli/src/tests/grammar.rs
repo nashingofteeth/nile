@@ -269,6 +269,40 @@ const EXTRA_CASES: &[&[&str]] = &[
         "smoothstep",
     ],
     &["effect", "lut", "--clip", "1", "--path", "a.cube"],
+    // Keying any effect kind through the same --at/--ease spelling.
+    &[
+        "effect", "scale", "--clip", "1", "--at", "1", "--w", "50", "--h", "75",
+    ],
+    &[
+        "effect", "offset", "--clip", "1", "--at", "1", "--x", "10", "--y", "-5",
+    ],
+    &[
+        "effect",
+        "eq",
+        "--clip",
+        "1",
+        "--at",
+        "1",
+        "--brightness",
+        "0.5",
+    ],
+    &[
+        "effect", "lut", "--clip", "1", "--at", "1", "--path", "a.cube",
+    ],
+    &[
+        "effect",
+        "scale",
+        "--clip",
+        "1",
+        "--at",
+        "1",
+        "--w",
+        "50",
+        "--h",
+        "75",
+        "--ease",
+        "smoothstep",
+    ],
 ];
 
 /// The three layers a front-end shares: clap's spelling, the shared
@@ -831,14 +865,7 @@ fn clap_spellings_map_to_their_values() {
     ]) else {
         panic!("effect eq is not an AddEffect");
     };
-    assert_eq!(
-        effect,
-        nle_core::timeline::Effect::Eq {
-            brightness: 0.5,
-            contrast: 1.0,
-            saturation: 0.8,
-        }
-    );
+    assert_eq!(effect, nle_core::timeline::Effect::eq(0.5, 1.0, 0.8));
     match clap_action(&[
         "effect",
         "crop",
@@ -853,8 +880,17 @@ fn clap_spellings_map_to_their_values() {
         "--ease",
         "smoothstep",
     ]) {
-        Action::CropKey { ease, .. } => {
-            assert_eq!(ease, nle_core::timeline::Ease::Smoothstep)
+        Action::EffectKey { ease, params, .. } => {
+            assert_eq!(ease, nle_core::timeline::Ease::Smoothstep);
+            assert_eq!(
+                params,
+                nle_core::action::EffectKeyParams::Crop {
+                    x: 10.0,
+                    y: 0.0,
+                    w: 90.0,
+                    h: 100.0,
+                }
+            );
         }
         other => panic!("crop --ease parsed as {other:?}"),
     }

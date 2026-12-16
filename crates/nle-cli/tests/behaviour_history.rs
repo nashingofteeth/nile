@@ -147,7 +147,7 @@ fn history_read_does_not_migrate_a_legacy_sidecar() {
 
 // The middle `.nile/<stem>/history.json` layout shipped before the keyed
 // state dir. It must not look like "no history": a read refuses it, and
-// migrate backs it up/resets it (the v26→v28 path already runs that).
+// migrate backs it up/resets it (the v26→v29 path already runs that).
 #[test]
 fn an_old_stem_history_is_refused_then_migrated() {
     let s = Sandbox::new();
@@ -163,7 +163,7 @@ fn an_old_stem_history_is_refused_then_migrated() {
     );
 
     let out = s.ok(&["project", "migrate"]);
-    assert!(out.contains("already v28"), "{out}");
+    assert!(out.contains("already v29"), "{out}");
     assert!(!old.exists(), "migrate removed the old-layout sidecar");
     assert!(
         Path::new(&format!("{}.v28.bak", old.display())).exists(),
@@ -251,11 +251,29 @@ fn an_adjacent_old_history_is_reset_by_migrate() {
     let adjacent = s.file("p.history.json");
     std::fs::write(&adjacent, r#"{"version":28,"stacks":{}}"#).expect("old adjacent");
     let out = s.ok(&["project", "migrate"]);
-    assert!(out.contains("already v28"), "{out}");
+    assert!(out.contains("already v29"), "{out}");
     assert!(!adjacent.exists(), "migrate removed the adjacent sidecar");
     assert!(
         Path::new(&format!("{}.v28.bak", adjacent.display())).exists(),
         "the adjacent sidecar was backed up"
     );
     assert_eq!(s.ok(&["history"]), "no history for sequence #1\n");
+}
+
+#[test]
+fn a_v28_project_migrates_effect_keys_through_the_cli() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1", "--brightness", "0.25"]);
+    let mut v: serde_json::Value = serde_json::from_str(&s.read(P)).expect("project json");
+    v["version"] = serde_json::json!(28);
+    s.write(P, &serde_json::to_string_pretty(&v).expect("json"));
+    let out = s.ok(&["project", "migrate"]);
+    assert!(out.contains("v28") || out.contains("upgraded"), "{out}");
+    let after: serde_json::Value = serde_json::from_str(&s.read(P)).expect("migrated json");
+    assert_eq!(after["version"], 29);
+    assert!(s.file("p.json.v28.bak").exists());
+    let effects = &after["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"];
+    assert_eq!(effects[0]["Eq"]["brightness"], 0.25);
+    assert!(effects[0]["Eq"].get("keys").is_none());
 }

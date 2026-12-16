@@ -2,8 +2,8 @@
 //!
 //! The format is the EDL, JSON with exact rational times. There is no silent
 //! migration: an unknown version is rejected, never misread. `nile project
-//! migrate` is the explicit one-way rewrite for v25/v26 files to v28 (and
-//! backs up/resets a pre-v31 history sidecar).
+//! migrate` is the explicit one-way rewrite for v25/v26/v28 files to v29 (and
+//! backs up/resets a pre-v32 history sidecar).
 
 use std::fs;
 use std::io::Write as _;

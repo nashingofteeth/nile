@@ -24,7 +24,7 @@ use crate::trim::FfmpegError;
 mod effects;
 mod export;
 mod filter;
-mod keyed;
+mod stack;
 mod text;
 mod track;
 pub use export::{
@@ -38,11 +38,7 @@ use filter::audio_post_chain;
 pub use filter::{
     AUDIO_LAYOUT, AUDIO_RATE, LOUDNORM_FILTER, audio_post_filter, audio_post_filter_with_gain,
 };
-#[cfg(test)]
-use keyed::move_expr;
 pub mod normalize;
-#[cfg(test)]
-use nle_core::timeline::window_size_pixels;
 pub use normalize::measure_normalize_gain;
 use track::{compile_multi_track, compile_single_video};
 
@@ -87,17 +83,14 @@ pub enum CompileError {
     /// A percentage crop/scale/offset needs the asset's picture size, which is unknown.
     #[error("asset #{0} has no picture size — cannot resolve a percentage crop")]
     MissingGeometry(u32),
-    /// A keyframed crop shares its clip with another effect.
-    #[error("a keyframed crop must be the only effect on its clip")]
-    KeyedCropEffects,
-    /// A keyframed crop sits inside a transition boundary.
-    #[error("a keyframed crop can't render inside a transition")]
-    KeyedCropTransition,
+    /// A keyframed effect sits inside a transition boundary.
+    #[error("an animated effect can't render inside a transition")]
+    KeyedEffectTransition,
     /// A transition side's source span or rate is not a representable rational.
     #[error("transition #{0}: source span or rate is too large to represent")]
     TransitionRate(u32),
-    /// A keyed-crop pass spans a range the exact rational cannot represent.
-    #[error("a keyed crop pass has a span too large to represent")]
+    /// A keyed-effect pass spans a range the exact rational cannot represent.
+    #[error("a keyed effect pass has a span too large to represent")]
     CropSpan,
     /// A text segment sits on an audio track.
     #[error("a text is on an audio track — text is video-only")]

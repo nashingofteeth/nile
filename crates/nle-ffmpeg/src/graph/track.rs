@@ -18,12 +18,12 @@ use nle_core::{Project, Seconds};
 
 use super::CompileError;
 use super::ExportPlan;
-use super::effects::{clip_effects, effect_chain};
+use super::effects::{clip_effects, effect_chain, effects_need_geometry};
 use super::filter::{
     AUDIO_LAYOUT, AUDIO_RATE, audio_atempo, audio_post_chain, fit_chain, has_audio_material,
     secs_f64, video_setpts,
 };
-use super::keyed::{keyed_crop, keyed_crop_video};
+use super::stack::{StackArgs, has_keyed, keyed_stack_video};
 use super::text::text_chain;
 
 /// Distinct input files with the earliest source time each is used at.
@@ -83,8 +83,8 @@ enum Piece {
         speed: Seconds,
         /// Pre-rendered per-clip effect filters (empty when none).
         effects: String,
-        /// A keyed crop renders as its own pass graph.
-        keyed: Option<Effect>,
+        /// Keyed effects render through the frame-pass stack compiler.
+        keyed_effects: Option<Vec<Effect>>,
         canvas: Option<(u32, u32)>,
         has_audio: bool,
     },
@@ -154,7 +154,7 @@ pub(super) fn compile_single_video(
                 duration,
                 speed,
                 effects,
-                keyed,
+                keyed_effects,
                 canvas,
                 has_audio,
             } => {
@@ -162,24 +162,24 @@ pub(super) fn compile_single_video(
                     graph.push_str(&format!(
                         "color=c=black:s={w}x{h}:r={fps_s}:d={out_dur},format=yuv420p[v{i}];\n"
                     ));
-                } else if let Some(effect) = keyed {
-                    graph.push_str(&keyed_crop_video(
-                        *input,
+                } else if let Some(keyed_fx) = keyed_effects {
+                    graph.push_str(&keyed_stack_video(StackArgs {
+                        input: *input,
                         src_start,
                         src_dur,
-                        *duration,
+                        duration: *duration,
                         speed,
-                        effect,
-                        canvas.unwrap_or((w, h)),
-                        (w, h),
-                        project.fit,
-                        false,
-                        false,
+                        effects: keyed_fx,
+                        canvas: canvas.unwrap_or((w, h)),
+                        out: (w, h),
+                        fit: project.fit,
+                        transparent: false,
+                        alpha: false,
                         preview,
-                        &fps_s,
+                        fps_s: &fps_s,
                         fps,
-                        &format!("v{i}"),
-                    )?);
+                        label: &format!("v{i}"),
+                    })?);
                 } else {
                     graph.push_str(&format!(
                         "[{input}:v]trim=start={src_start}:duration={src_dur},{setpts},{effects}\
@@ -253,9 +253,10 @@ fn single_clip_piece(
     // One -i per distinct asset; the graph is sequential, so inputs are never
     // busy twice.
     let input = inputs.index(c.asset, &asset.path, c.asset_in, asset.is_image());
-    let keyed = keyed_crop(c).cloned();
-    if !audio_only && keyed.is_some() && c.effects.len() > 1 {
-        return Err(CompileError::KeyedCropEffects);
+    let keyed_effects = (!audio_only && has_keyed(&c.effects)).then(|| c.effects.clone());
+    if keyed_effects.is_some() && effects_need_geometry(&c.effects) && asset.video_size().is_none()
+    {
+        return Err(CompileError::MissingGeometry(c.asset));
     }
     Ok(Piece::Clip {
         input,
@@ -264,12 +265,12 @@ fn single_clip_piece(
         out_dur: format_seconds(&c.duration()),
         duration: c.duration(),
         speed: c.speed,
-        effects: if audio_only || keyed.is_some() {
+        effects: if audio_only || keyed_effects.is_some() {
             String::new()
         } else {
             clip_effects(c, asset, size)?
         },
-        keyed,
+        keyed_effects,
         canvas: asset.video_size(),
         has_audio: asset.probe.has_audio(),
     })
@@ -523,38 +524,42 @@ pub(super) fn compile_multi_track(
                                 "color=c=black:s={w}x{h}:r={fps_s}:d={out_dur},\
                                  format=yuva420p[v{ti}_{idx}];\n"
                             ));
-                        } else {
-                            if keyed_crop(c).is_some() && c.effects.len() > 1 {
-                                return Err(CompileError::KeyedCropEffects);
-                            }
-                            if let Some(effect) = keyed_crop(c) {
-                                graph.push_str(&keyed_crop_video(
-                                    input,
-                                    &src_start,
-                                    &src_dur,
-                                    c.duration(),
-                                    &c.speed,
-                                    effect,
-                                    asset
-                                        .video_size()
-                                        .ok_or(CompileError::MissingGeometry(c.asset))?,
-                                    (w, h),
-                                    project.fit,
-                                    transparent,
-                                    true,
-                                    preview,
-                                    &fps_s,
-                                    fps,
-                                    &format!("v{ti}_{idx}"),
-                                )?);
+                        } else if has_keyed(&c.effects) {
+                            // Match the single-track path: the stack runs on
+                            // the asset's own picture box so the sequence fit
+                            // letterboxes/crops from the source aspect, not an
+                            // already-output-sized canvas.
+                            let canvas = if effects_need_geometry(&c.effects) {
+                                asset
+                                    .video_size()
+                                    .ok_or(CompileError::MissingGeometry(c.asset))?
                             } else {
-                                graph.push_str(&format!(
-                                    "[{input}:v]trim=start={src_start}:duration={src_dur},{setpts},{effects}\
-                                     {scale},setsar=1,fps={fps_s},format=yuva420p[v{ti}_{idx}];\n",
-                                    setpts = video_setpts(&c.speed),
-                                    effects = clip_effects(c, asset, (w, h))?,
-                                ));
-                            }
+                                asset.video_size().unwrap_or((w, h))
+                            };
+                            graph.push_str(&keyed_stack_video(StackArgs {
+                                input,
+                                src_start: &src_start,
+                                src_dur: &src_dur,
+                                duration: c.duration(),
+                                speed: &c.speed,
+                                effects: &c.effects,
+                                canvas,
+                                out: (w, h),
+                                fit: project.fit,
+                                transparent,
+                                alpha: true,
+                                preview,
+                                fps_s: &fps_s,
+                                fps,
+                                label: &format!("v{ti}_{idx}"),
+                            })?);
+                        } else {
+                            graph.push_str(&format!(
+                                "[{input}:v]trim=start={src_start}:duration={src_dur},{setpts},{effects}\
+                                 {scale},setsar=1,fps={fps_s},format=yuva420p[v{ti}_{idx}];\n",
+                                setpts = video_setpts(&c.speed),
+                                effects = clip_effects(c, asset, (w, h))?,
+                            ));
                         }
                         v_labels.push(format!("[v{ti}_{idx}]"));
                     }

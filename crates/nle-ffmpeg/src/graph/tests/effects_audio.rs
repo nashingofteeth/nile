@@ -15,14 +15,14 @@ fn audio_only_skips_the_keyed_video_chain() {
         y: 0.0,
         w: 100.0,
         h: 100.0,
-        keys: vec![CropKey {
-            at: Seconds::from_integer(0),
-            x: 10.0,
-            y: 10.0,
-            w: 50.0,
-            h: 50.0,
-            ease: Ease::Linear,
-        }],
+        keys: vec![CropKey::of(
+            Seconds::from_integer(0),
+            10.0,
+            10.0,
+            50.0,
+            50.0,
+            Ease::Linear,
+        )],
         origin: Seconds::from_integer(0),
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];

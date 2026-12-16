@@ -701,13 +701,15 @@ fn a_composite_uses_one_crop_track_per_span() {
             end: Seconds::from_integer(2),
         },
     ];
-    let key = |x: f64| nle_core::timeline::CropKey {
-        at: Seconds::from_integer(0),
-        x,
-        y: 0.0,
-        w: 31.640_625,
-        h: 100.0,
-        ease: nle_core::timeline::Ease::Linear,
+    let key = |x: f64| {
+        nle_core::timeline::CropKey::of(
+            Seconds::from_integer(0),
+            x,
+            0.0,
+            31.640_625,
+            100.0,
+            nle_core::timeline::Ease::Linear,
+        )
     };
     let span_keys = vec![vec![key(10.0)], vec![key(40.0)]];
     let plan = crate::plan_build::build_plan_with_span_keys_aspect(

@@ -7,18 +7,11 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
 use super::super::keys::handle_key;
-use super::super::panels::{crop_keys::render_crop_keys, hints_for};
+use super::super::panels::{crop_keys::render_effect_keys, hints_for};
 use super::*;
 
 fn make_key(at: i64, x: f64, y: f64, w: f64, h: f64, ease: Ease) -> CropKey {
-    CropKey {
-        at: Seconds::from_integer(at),
-        x,
-        y,
-        w,
-        h,
-        ease,
-    }
+    CropKey::of(Seconds::from_integer(at), x, y, w, h, ease)
 }
 
 fn keyed_app() -> (App, FakeMpv) {
@@ -53,7 +46,7 @@ fn crop_keys(app: &App) -> Vec<CropKey> {
 
 fn grid(app: &App, width: u16, height: u16) -> String {
     let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
-    term.draw(|f| render_crop_keys(f, f.area(), app)).unwrap();
+    term.draw(|f| render_effect_keys(f, f.area(), app)).unwrap();
     let buf = term.backend().buffer();
     (0..height)
         .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>())
@@ -100,12 +93,12 @@ fn enter_on_a_keyed_crop_lists_its_keys() {
     assert!(matches!(app.mode, Mode::Fx(_)));
     handle_key(&mut app, &fake, enter());
     assert!(
-        matches!(app.mode, Mode::CropKeys(state) if state.clip == 1 && state.effect == 0),
+        matches!(app.mode, Mode::EffectKeys(state) if state.clip == 1 && state.effect == 0),
         "{:?}",
         app.mode
     );
     assert!(
-        status_row(&app).contains("CROP KEYS"),
+        status_row(&app).contains("EFFECT KEYS"),
         "{}",
         status_row(&app)
     );
@@ -138,7 +131,7 @@ fn arrows_select_and_jump_while_normal_motions_still_work() {
     handle_key(&mut app, &fake, key('l'));
     assert!((app.playhead - 2.0).abs() < 1e-9, "{}", app.playhead);
     assert_eq!(crop_keys(&app)[1].at, Seconds::from_integer(1));
-    assert!(matches!(app.mode, Mode::CropKeys(_)));
+    assert!(matches!(app.mode, Mode::EffectKeys(_)));
     handle_key(&mut app, &fake, up());
 
     handle_key(&mut app, &fake, key('e'));
@@ -158,7 +151,7 @@ fn a_adds_at_the_playhead_and_x_deletes_but_keeps_one() {
     assert_eq!(after.len(), 3, "{after:?}");
     assert_eq!(after[2].at, Seconds::from_integer(2));
     assert!(
-        matches!(&app.mode, Mode::CropKeys(state) if state.sel == 2),
+        matches!(&app.mode, Mode::EffectKeys(state) if state.sel == 2),
         "{:?}",
         app.mode
     );
@@ -248,7 +241,7 @@ fn a_adds_a_key_in_a_head_extended_hold_by_rebasing() {
     assert_eq!(keys.len(), 2, "{keys:?}");
     assert_eq!(keys[0].at, Seconds::from_integer(0));
     assert_eq!(keys[1].at, Seconds::from_integer(1));
-    assert!(matches!(&app.mode, Mode::CropKeys(state) if state.sel == 0));
+    assert!(matches!(&app.mode, Mode::EffectKeys(state) if state.sel == 0));
 }
 
 #[test]
@@ -301,7 +294,7 @@ fn enter_edits_geometry_and_time_and_esc_returns_to_the_list() {
     assert!(form.keyframe.is_some());
     // Esc leaves the form back on the key list.
     handle_key(&mut app, &fake, esc());
-    assert!(matches!(app.mode, Mode::CropKeys(_)), "{:?}", app.mode);
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
 
     // Edit key 0's x: jump to the x field, type 30, apply.
     handle_key(&mut app, &fake, enter());
@@ -311,7 +304,7 @@ fn enter_edits_geometry_and_time_and_esc_returns_to_the_list() {
     handle_key(&mut app, &fake, key('3'));
     handle_key(&mut app, &fake, key('0'));
     handle_key(&mut app, &fake, enter());
-    assert!(matches!(app.mode, Mode::CropKeys(_)), "{:?}", app.mode);
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
     assert_eq!(crop_keys(&app)[0].x, 30.0);
 
     // Move key 1 to 0.5 s.
@@ -345,7 +338,7 @@ fn k_opens_the_list_on_a_static_crop_to_add_the_first_key() {
     let fake = FakeMpv::new();
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, key('K'));
-    assert!(matches!(app.mode, Mode::CropKeys(_)), "{:?}", app.mode);
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
     assert!(grid(&app, 80, 8).contains("no keys yet"));
     handle_key(&mut app, &fake, key('a'));
     assert_eq!(crop_keys(&app).len(), 1);
@@ -395,7 +388,7 @@ fn m_snaps_to_the_playhead_and_follows_the_reordered_key() {
     assert_eq!(after[1].at, Seconds::from_integer(2));
     assert_eq!(after[0].at, Seconds::from_integer(1));
     assert!(
-        matches!(&app.mode, Mode::CropKeys(state) if state.sel == 1),
+        matches!(&app.mode, Mode::EffectKeys(state) if state.sel == 1),
         "selection follows the moved key: {:?}",
         app.mode
     );
@@ -476,5 +469,154 @@ fn a_clip_starting_later_still_uses_clip_relative_key_time() {
     handle_key(&mut app, &fake, key('5'));
     handle_key(&mut app, &fake, enter());
     assert_eq!(crop_keys(&app)[0].at, Seconds::new(1, 2));
-    assert!(matches!(app.mode, Mode::CropKeys(_)), "{:?}", app.mode);
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
+}
+
+#[test]
+fn enter_opens_a_keyed_eq_list_and_edits_its_key() {
+    use nle_core::timeline::{EqKey, EqParams};
+    let mut p = asset_project();
+    let TimelineSegment::Clip(clip) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("fixture clip");
+    };
+    clip.effects.push(Effect::Eq {
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+        keys: vec![
+            EqKey::new(
+                Seconds::from_integer(0),
+                Ease::Linear,
+                EqParams {
+                    brightness: 0.5,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                },
+            ),
+            EqKey::new(
+                Seconds::from_integer(1),
+                Ease::Smoothstep,
+                EqParams {
+                    brightness: -0.5,
+                    contrast: 1.1,
+                    saturation: 0.8,
+                },
+            ),
+        ],
+        origin: Seconds::from_integer(0),
+    });
+    let mut app = App::new(p, temp_project_path("eq-keys"));
+    app.loaded = true;
+    app.playhead = 0.0;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('x'));
+    // Enter on a keyed effect opens its key list (not only crop).
+    handle_key(&mut app, &fake, enter());
+    assert!(
+        matches!(app.mode, Mode::EffectKeys(state) if state.clip == 1 && state.effect == 0),
+        "{:?}",
+        app.mode
+    );
+    assert_eq!(app.message, "eq keys");
+    assert!(
+        status_row(&app).contains("EFFECT KEYS"),
+        "{}",
+        status_row(&app)
+    );
+    let text = grid(&app, 100, 8);
+    for want in ["eq keys", "0 s", "1 s", "0.50", "-0.50", "smoothstep"] {
+        assert!(text.contains(want), "missing {want:?}:\n{text}");
+    }
+
+    // Edit key 0's brightness through the generic eq-key form.
+    handle_key(&mut app, &fake, enter());
+    let Mode::Fx(st) = &app.mode else {
+        panic!("form expected, got {:?}", app.mode);
+    };
+    let form = st.form.as_ref().expect("form");
+    assert_eq!(form.kind, "eq key");
+    assert!(form.keyframe.is_some());
+    handle_key(&mut app, &fake, key('b'));
+    for c in "0.25".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    handle_key(&mut app, &fake, enter());
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
+    let clip = clip_by_id(&app.project, 1).expect("clip");
+    let Effect::Eq { keys, .. } = &clip.effects[0] else {
+        panic!("eq");
+    };
+    assert_eq!(keys[0].brightness, 0.25);
+    assert_eq!(keys[1].brightness, -0.5, "the other key is untouched");
+
+    // Toggle ease on the selected key.
+    handle_key(&mut app, &fake, key('e'));
+    let clip = clip_by_id(&app.project, 1).expect("clip");
+    let Effect::Eq { keys, .. } = &clip.effects[0] else {
+        panic!("eq");
+    };
+    assert_eq!(keys[0].ease, Ease::Smoothstep);
+}
+
+#[test]
+fn a_adds_edits_and_moves_a_key_on_a_static_offset() {
+    use nle_core::timeline::OffsetParams;
+    let mut p = asset_project();
+    let TimelineSegment::Clip(clip) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("fixture clip");
+    };
+    clip.effects.push(Effect::offset(10.0, -5.0));
+    let mut app = App::new(p, temp_project_path("offset-keys"));
+    app.loaded = true;
+    app.playhead = 1.0;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, key('K'));
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
+    assert!(grid(&app, 80, 8).contains("no keys yet"));
+
+    // `a` snapshots the offset's resolved values at the playhead.
+    handle_key(&mut app, &fake, key('a'));
+    assert_eq!(app.message, "offset key added");
+    let clip = clip_by_id(&app.project, 1).expect("clip");
+    let Effect::Offset { keys, .. } = &clip.effects[0] else {
+        panic!("offset");
+    };
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].at, Seconds::from_integer(1));
+
+    // Enter opens the offset-key form (time/x/y); edit x to -20.
+    handle_key(&mut app, &fake, enter());
+    let Mode::Fx(st) = &app.mode else {
+        panic!("form expected, got {:?}", app.mode);
+    };
+    assert_eq!(st.form.as_ref().expect("form").kind, "offset key");
+    handle_key(&mut app, &fake, key('x'));
+    for c in "-20".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    handle_key(&mut app, &fake, enter());
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
+    let clip = clip_by_id(&app.project, 1).expect("clip");
+    let Effect::Offset { keys, .. } = &clip.effects[0] else {
+        panic!("offset");
+    };
+    assert_eq!(
+        keys[0].params,
+        OffsetParams { x: -20.0, y: -5.0 },
+        "edited key keeps its resolved y"
+    );
+
+    // Right/Left nudge the key one frame and keep it selected.
+    handle_key(&mut app, &fake, left());
+    let clip = clip_by_id(&app.project, 1).expect("clip");
+    let Effect::Offset { keys, .. } = &clip.effects[0] else {
+        panic!("offset");
+    };
+    assert_eq!(keys[0].at, Seconds::new(29, 30));
+    assert!(
+        app.message.contains("offset key moved to"),
+        "{}",
+        app.message
+    );
 }

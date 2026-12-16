@@ -175,7 +175,7 @@ pub(crate) fn reaction_for(
         }
         Action::Transition { .. } => Some(CrocAct::Slither),
         Action::AddEffect { .. }
-        | Action::CropKey { .. }
+        | Action::EffectKey { .. }
         | Action::SetText { .. }
         | Action::RemoveEffect { .. }
         | Action::ClearEffects { .. } => Some(CrocAct::Wink),

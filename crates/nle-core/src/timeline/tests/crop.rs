@@ -9,22 +9,8 @@ fn crop_origin_advances_and_scales_with_the_clip() {
         w: 100.0,
         h: 100.0,
         keys: vec![
-            CropKey {
-                at: Seconds::new(1, 2),
-                x: 0.0,
-                y: 0.0,
-                w: 50.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            },
-            CropKey {
-                at: Seconds::new(3, 2),
-                x: 50.0,
-                y: 0.0,
-                w: 50.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            },
+            CropKey::of(Seconds::new(1, 2), 0.0, 0.0, 50.0, 50.0, Ease::Linear),
+            CropKey::of(Seconds::new(3, 2), 50.0, 0.0, 50.0, 50.0, Ease::Linear),
         ],
         origin: Seconds::from_integer(0),
     }];
@@ -58,14 +44,7 @@ fn crop_key(at: i64, x: f64, y: f64, w: f64, h: f64) -> CropKey {
 }
 
 fn crop_key_eased(at: i64, x: f64, y: f64, w: f64, h: f64, ease: Ease) -> CropKey {
-    CropKey {
-        at: Seconds::from_integer(at),
-        x,
-        y,
-        w,
-        h,
-        ease,
-    }
+    CropKey::of(Seconds::from_integer(at), x, y, w, h, ease)
 }
 
 fn crop_effect(base: (f64, f64, f64, f64), keys: Vec<CropKey>) -> Effect {
@@ -505,14 +484,14 @@ fn rebasing_a_head_extend_keeps_visible_key_times() {
 fn rebase_refuses_an_unrepresentable_key_shift() {
     let mut effect = crop_effect(
         (0.0, 0.0, 100.0, 100.0),
-        vec![CropKey {
-            at: Seconds::from_integer(i64::MAX),
-            x: 1.0,
-            y: 0.0,
-            w: 50.0,
-            h: 100.0,
-            ease: Ease::Linear,
-        }],
+        vec![CropKey::of(
+            Seconds::from_integer(i64::MAX),
+            1.0,
+            0.0,
+            50.0,
+            100.0,
+            Ease::Linear,
+        )],
     );
     let Effect::Crop { origin, .. } = &mut effect else {
         panic!("crop");
@@ -664,14 +643,14 @@ fn a_far_future_crop_key_does_not_densify_past_clip_end() {
         (0.0, 0.0, 100.0, 100.0),
         vec![
             crop_key(0, 0.0, 0.0, 100.0, 100.0),
-            CropKey {
-                at: Seconds::from_integer(i64::MAX),
-                x: 50.0,
-                y: 0.0,
-                w: 50.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            },
+            CropKey::of(
+                Seconds::from_integer(i64::MAX),
+                50.0,
+                0.0,
+                50.0,
+                50.0,
+                Ease::Linear,
+            ),
         ],
     );
     let duration = Seconds::from_integer(2);
@@ -692,22 +671,22 @@ fn tiny_first_and_huge_second_crop_keys_do_not_overflow_densify() {
     let effect = crop_effect(
         (0.0, 0.0, 100.0, 100.0),
         vec![
-            CropKey {
-                at: Seconds::new(1, i64::MAX),
-                x: 0.0,
-                y: 0.0,
-                w: 100.0,
-                h: 100.0,
-                ease: Ease::Linear,
-            },
-            CropKey {
-                at: Seconds::from_integer(i64::MAX),
-                x: 50.0,
-                y: 0.0,
-                w: 50.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            },
+            CropKey::of(
+                Seconds::new(1, i64::MAX),
+                0.0,
+                0.0,
+                100.0,
+                100.0,
+                Ease::Linear,
+            ),
+            CropKey::of(
+                Seconds::from_integer(i64::MAX),
+                50.0,
+                0.0,
+                50.0,
+                50.0,
+                Ease::Linear,
+            ),
         ],
     );
     let duration = Seconds::from_integer(2);

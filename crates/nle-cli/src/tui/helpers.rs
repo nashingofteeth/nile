@@ -25,8 +25,8 @@ pub(crate) fn remember_pool(app: &mut App) {
 /// values and each borrow ends at the statement. That is what lets pool
 /// handlers stay `&mut App` while also touching `project`/`history` — a helper
 /// returning `&mut PoolState` would borrow all of `App` and collide.
-pub(crate) fn is_crop_keys(app: &App) -> bool {
-    matches!(app.mode, Mode::CropKeys(_))
+pub(crate) fn is_effect_keys(app: &App) -> bool {
+    matches!(app.mode, Mode::EffectKeys(_))
 }
 
 /// The clip's `(track, segment, timeline_start)` on the active sequence.

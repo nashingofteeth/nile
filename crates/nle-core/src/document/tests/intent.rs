@@ -372,7 +372,7 @@ fn a_dual_apply_records_one_undo_per_aspect() {
         keys: Vec::new(),
         origin: Seconds::from_integer(0),
     };
-    let scale_effect = Effect::Scale { w: 90.0, h: 90.0 };
+    let scale_effect = Effect::scale(90.0, 90.0);
     let crop = Action::AddEffect {
         track: 0,
         clip: 1,
@@ -443,7 +443,7 @@ fn a_work_batch_with_two_effects_is_one_entry() {
     let scale = Action::AddEffect {
         track: 0,
         clip: 1,
-        effect: Effect::Scale { w: 90.0, h: 90.0 },
+        effect: Effect::scale(90.0, 90.0),
         index: None,
     };
     let mut doc = document();
@@ -471,7 +471,7 @@ fn a_dual_aspect_apply_keeps_one_entry_per_sequence_stack() {
         audio_source: None,
         force: false,
     };
-    let scale = Effect::Scale { w: 90.0, h: 90.0 };
+    let scale = Effect::scale(90.0, 90.0);
     let alternate = crate::IntentWork {
         sequence_plan: Some(alternate_plan),
         sequence: 1,
@@ -494,7 +494,7 @@ fn a_dual_aspect_apply_keeps_one_entry_per_sequence_stack() {
         &[Action::AddEffect {
             track: 0,
             clip: 1,
-            effect: Effect::Scale { w: 80.0, h: 80.0 },
+            effect: Effect::scale(80.0, 80.0),
             index: None,
         }],
         &[],

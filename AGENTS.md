@@ -29,7 +29,7 @@ see "Learning Rust along the way".
 | annotations, `nile annotation`, analysis (`nile analysis`); text, `nile text` | `docs/pitfalls/annotations.md`, `docs/pitfalls/text.md` |
 | analysis sampling, cache/analysis | `docs/pitfalls/analysis.md` |
 | render reports, `nile report`, export | `docs/pitfalls/render-report.md` |
-| crop keyframes, keyed crop | `docs/pitfalls/crop-keyframes.md` |
+| effect keyframes, keyed effects, crop | `docs/pitfalls/crop-keyframes.md` |
 | experts, `expert.json`, kit, intents | `docs/experts.md`, `docs/pitfalls/intents.md` |
 | worktrees, parallel agents; fast lane | `docs/worktrees.md`, `docs/fast-lane.md` |
 | the borrow checker or clippy | `docs/rust-notes.md` |
@@ -180,10 +180,9 @@ One slice, one branch; each step is the default, skipping one needs the user to 
 
 - **CV products are source products.** `subject-in-frame` maps each output
   frame through the report to `(clip, source)`, then the product grid and the
-  clip's visible window (`Effect::geometry`: static crop/scale/offset).
-- **Keys and blends are unverifiable.** A keyed crop uses its key window; a
-  keyed crop mixed with another effect is unverifiable, as is a blend frame.
-  Never sample the composited render (`expect/`, `timeline/`).
+  resolved window (`Effect::resolved_stack`/`Effect::at` → `Effect::geometry`).
+- **Unmodeled keyed geometry and blends are unverifiable.** Keyed `scale`/`offset`
+  geometry and blends are unverifiable; never sample a composite (`expect/`, `timeline/`).
 
 ## Editing and TUI conventions
 

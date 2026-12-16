@@ -72,7 +72,7 @@ pub(crate) fn draw_marker_row(
     // diamond in magenta, at each key's sequence time (clip-relative key time
     // plus the clip's timeline start). It outranks a marker/pass but never a
     // real check verdict.
-    for (col, rank, glyph) in crop_key_marks(app, view, bar.width) {
+    for (col, rank, glyph) in effect_key_marks(app, view, bar.width) {
         offer(col, rank, glyph);
     }
     for (col, mark) in marks.into_iter().enumerate() {
@@ -152,15 +152,16 @@ fn marker_glyph() -> (char, Style) {
 /// verdict.
 const MARKER_RANK: u8 = 1;
 
-/// A crop keyframe (only while its editor is open) outranks a marker/pass,
+/// An effect keyframe (only while its editor is open) outranks a marker/pass,
 /// but not a real check verdict.
 const KEYFRAME_RANK: u8 = 2;
 
-/// The crop-key editor's keyframes: one `(col, rank, glyph)` per visible
-/// key, at each key's sequence time (clip-relative key time plus the clip's
-/// timeline start) through the same quantizer as the playhead.
-fn crop_key_marks(app: &App, view: Viewport, width: u16) -> Vec<(u16, u8, (char, Style))> {
-    let Mode::CropKeys(state) = &app.mode else {
+/// The effect-key editor's keyframes: one `(col, rank, glyph)` per visible
+/// key of the selected effect, at each key's sequence time (clip-relative key
+/// time plus the clip's timeline start) through the same quantizer as the
+/// playhead.
+fn effect_key_marks(app: &App, view: Viewport, width: u16) -> Vec<(u16, u8, (char, Style))> {
+    let Mode::EffectKeys(state) = &app.mode else {
         return Vec::new();
     };
     let Some(clip) = clip_by_id(&app.project, state.clip) else {
@@ -169,20 +170,20 @@ fn crop_key_marks(app: &App, view: Viewport, width: u16) -> Vec<(u16, u8, (char,
     let Some((_, _, start)) = clip_location(&app.project, state.clip) else {
         return Vec::new();
     };
-    let Some(nle_core::timeline::Effect::Crop { keys, origin, .. }) =
-        clip.effects.get(state.effect)
-    else {
+    let Some(effect) = clip.effects.get(state.effect) else {
         return Vec::new();
     };
+    let origin = effect.origin();
+    let rows = crate::tui::keys::crop_keys::effect_key_rows(effect);
     let span = view.start - 1e-9..=view.start + view.span + 1e-9;
-    keys.iter()
-        .map(|key| secs(&(start + (key.at - *origin))))
+    rows.iter()
+        .map(|key| secs(&(start + (key.at - origin))))
         .filter(|at| span.contains(at))
         .map(|at| (view.col(at, width), KEYFRAME_RANK, keyframe_glyph()))
         .collect()
 }
 
-/// The crop-key editor's timeline glyph: the chapter diamond in magenta, so
+/// The effect-key editor's timeline glyph: the chapter diamond in magenta, so
 /// the same shape reads as a keyframe and never as a cyan chapter marker.
 fn keyframe_glyph() -> (char, Style) {
     ('◆', Style::default().fg(Color::Magenta))
@@ -199,7 +200,7 @@ fn check_glyph(result: CheckResult) -> (char, Style) {
 }
 
 /// Severity of a verdict when two land on the same column: `Fail` outranks
-/// `Unverifiable`, which outranks a crop keyframe (`KEYFRAME_RANK`), a marker
+/// `Unverifiable`, which outranks an effect keyframe (`KEYFRAME_RANK`), a marker
 /// (`MARKER_RANK`), and `Pass`.
 fn rank(result: CheckResult) -> u8 {
     match result {

@@ -13,6 +13,15 @@ for a schema/protocol/CLI break, patch for fixes); `nile --version` prints
 the product and schema versions together. The schema constants remain
 independent of the product version.
 
+## Text titles and the keyed-effect stack (2026-12-15)
+
+`T-20261210-text-tool` added `Segment::Text` (project v28 / history v31) and
+`T-20261215-keyed-effect-stack` generalized keyframes to every effect kind,
+made crop a canvas-space stack effect, and replaced the keyed-crop reframe
+renderer with one frame-aligned stack compiler. The schema pair is
+project v29 / history v32; `nile project migrate` converts v28→v29 and resets
+pre-v32 history.
+
 ## Agentic protocol hardening (2026-12-14)
 
 `T-20261213-agentic-protocol-hardening` landed in three stages. `--stdio`

@@ -148,7 +148,7 @@ fn mode_hint_cases() -> Vec<(&'static str, App)> {
                     origin: Seconds::from_integer(0),
                 }],
             );
-            a.mode = Mode::CropKeys(CropKeysState {
+            a.mode = Mode::EffectKeys(EffectKeysState {
                 clip: 1,
                 effect: 0,
                 sel: 0,

@@ -27,6 +27,7 @@ use crate::time::Seconds;
 
 mod crop_stable;
 mod evaluate;
+mod geometry;
 mod report;
 mod run;
 mod subject;

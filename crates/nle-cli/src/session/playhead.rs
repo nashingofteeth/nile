@@ -343,7 +343,7 @@ pub fn reanchors(action: &Action) -> bool {
         | Action::AnnotationRetitle { .. }
         | Action::AnnotationRemove { .. }
         | Action::AnnotationResolve { .. }
-        | Action::CropKey { .. }
+        | Action::EffectKey { .. }
         | Action::SetText { .. }
         | Action::Yank { .. }
         | Action::YankRange { .. }
@@ -417,14 +417,16 @@ mod tests {
             },
             Action::AnnotationRemove { id: 1 },
             Action::AnnotationResolve { id: 1 },
-            Action::CropKey {
+            Action::EffectKey {
                 track: 0,
                 clip: 1,
                 at: 1.0,
-                x: 0.0,
-                y: 0.0,
-                w: 50.0,
-                h: 50.0,
+                params: nle_core::action::EffectKeyParams::Crop {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 50.0,
+                    h: 50.0,
+                },
                 ease: Ease::Linear,
             },
             Action::Yank {

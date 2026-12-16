@@ -19,14 +19,8 @@ fn show_report_names_a_clips_effects() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: vec![
-            nle_core::timeline::Effect::Eq {
-                brightness: 0.0,
-                contrast: 1.0,
-                saturation: 1.0,
-            },
-            nle_core::timeline::Effect::Lut {
-                path: "/luts/warm.cube".into(),
-            },
+            nle_core::timeline::Effect::eq(0.0, 1.0, 1.0),
+            nle_core::timeline::Effect::lut("/luts/warm.cube".into()),
         ],
     })];
     let report = show_report(&p);
@@ -178,4 +172,44 @@ fn show_report_header_counts_text_segments() {
         })];
     let report = show_report(&p);
     assert!(report.contains("0 clip(s) + 1 text · 1 s"), "{report}");
+}
+
+#[test]
+fn show_report_shows_keyed_effect_counts_and_parameters() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset(
+            "/media/red.mp4".into(),
+            nle_core::media::RawProbe::default(),
+        )
+        .expect("asset");
+    let mut eq = nle_core::timeline::Effect::eq(0.0, 1.0, 1.0);
+    if let nle_core::timeline::Effect::Eq { keys, .. } = &mut eq {
+        keys.push(nle_core::timeline::EqKey::new(
+            Seconds::from_integer(1),
+            nle_core::timeline::Ease::Linear,
+            nle_core::timeline::EqParams {
+                brightness: 0.5,
+                contrast: 1.0,
+                saturation: 1.0,
+            },
+        ));
+    }
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(2),
+        speed: Seconds::from_integer(1),
+        effects: vec![
+            eq,
+            nle_core::timeline::Effect::lut("/luts/warm.cube".into()),
+        ],
+    })];
+    let report = show_report(&p);
+    assert!(
+        report.contains("eq (b 0 · c 1 · s 1 · 1 key(s)), lut"),
+        "{report}"
+    );
 }

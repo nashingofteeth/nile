@@ -417,11 +417,7 @@ fn shorter_track_pads_with_a_trailing_gap() {
 fn a_clip_with_effects_is_marked_in_the_track_row() {
     let mut p = asset_project();
     if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[0].segments[0] {
-        c.effects = vec![nle_core::timeline::Effect::Eq {
-            brightness: 0.0,
-            contrast: 1.0,
-            saturation: 1.0,
-        }];
+        c.effects = vec![nle_core::timeline::Effect::eq(0.0, 1.0, 1.0)];
     }
     let parts = track_parts(&p, &p.timeline.tracks[0], 7.0);
     assert_eq!(parts[0].1, "*red.mp4", "{parts:?}");
@@ -581,22 +577,22 @@ fn crop_keys_mode_marks_keyframes_on_the_marker_row() {
         w: 100.0,
         h: 100.0,
         keys: vec![
-            nle_core::timeline::CropKey {
-                at: Seconds::from_integer(1),
-                x: 10.0,
-                y: 10.0,
-                w: 50.0,
-                h: 80.0,
-                ease: nle_core::timeline::Ease::Linear,
-            },
-            nle_core::timeline::CropKey {
-                at: Seconds::from_integer(2),
-                x: 20.0,
-                y: 20.0,
-                w: 60.0,
-                h: 60.0,
-                ease: nle_core::timeline::Ease::Linear,
-            },
+            nle_core::timeline::CropKey::of(
+                Seconds::from_integer(1),
+                10.0,
+                10.0,
+                50.0,
+                80.0,
+                nle_core::timeline::Ease::Linear,
+            ),
+            nle_core::timeline::CropKey::of(
+                Seconds::from_integer(2),
+                20.0,
+                20.0,
+                60.0,
+                60.0,
+                nle_core::timeline::Ease::Linear,
+            ),
         ],
         origin: Seconds::from_integer(0),
     });
@@ -648,7 +644,7 @@ fn crop_keys_mode_marks_keyframes_on_the_marker_row() {
         &fake,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     );
-    assert!(matches!(app.mode, Mode::CropKeys(_)), "{:?}", app.mode);
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
     let buf = draw(&app);
     let found = diamonds(&buf);
     assert_eq!(found.len(), 2, "both keys marked");

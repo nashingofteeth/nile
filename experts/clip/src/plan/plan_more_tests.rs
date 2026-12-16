@@ -9,14 +9,14 @@ fn a_derive_plan_aligns_the_keyed_crop_at_29_97() {
     let fps = Seconds::new(30000, 1001);
     let mut project = project_with_video();
     project.active_sequence_mut().fps = Some(fps);
-    let key = nle_core::timeline::CropKey {
-        at: Seconds::new(1, 2),
-        x: 30.0,
-        y: 0.0,
-        w: 31.640_625,
-        h: 100.0,
-        ease: nle_core::timeline::Ease::Smoothstep,
-    };
+    let key = nle_core::timeline::CropKey::of(
+        Seconds::new(1, 2),
+        30.0,
+        0.0,
+        31.640_625,
+        100.0,
+        nle_core::timeline::Ease::Smoothstep,
+    );
     let plan = build_plan_with_crop(&project, candidate(), vec![key]).expect("a keyed plan");
     let Action::AddEffect {
         effect: Effect::Crop { keys, .. },

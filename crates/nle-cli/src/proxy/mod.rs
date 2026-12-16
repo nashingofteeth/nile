@@ -52,7 +52,9 @@ pub use render::{proxy_for, proxy_for_with};
 /// composite instead of painting black over it.
 /// 13→14: preview keyed crops render at 1x the source (proxies, the stream and
 /// stills); a deliverable keeps the 2x supersample.
-pub(crate) const RENDER_VERSION: u64 = 14;
+/// 14→15: the general keyed-effect stack compiler replaces the keyed-crop
+/// reframe path (crop is a canvas-space stack effect; every kind can key).
+pub(crate) const RENDER_VERSION: u64 = 15;
 
 #[derive(Debug, Error)]
 pub enum ProxyError {

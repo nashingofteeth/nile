@@ -111,14 +111,7 @@ fn a_turn_timeline_moves_the_window_between_seats() {
 #[test]
 fn a_frame_tie_keeps_the_later_destination_key() {
     let base = CropWindow::portrait_9x16(1920, 1080);
-    let key = |at: Seconds, x: f64| CropKey {
-        at,
-        x,
-        y: base.y,
-        w: base.w,
-        h: base.h,
-        ease: Ease::Linear,
-    };
+    let key = |at: Seconds, x: f64| CropKey::of(at, x, base.y, base.w, base.h, Ease::Linear);
     let aligned = align_crop_keys(
         vec![
             key(Seconds::new(1, 100), 10.0),
@@ -137,14 +130,7 @@ fn a_frame_tie_keeps_the_later_destination_key() {
 #[test]
 fn a_face_pan_is_turned_into_holds_and_cuts() {
     let base = CropWindow::portrait_9x16(1920, 1080);
-    let key = |at: Seconds, x: f64| CropKey {
-        at,
-        x,
-        y: base.y,
-        w: base.w,
-        h: base.h,
-        ease: Ease::Smoothstep,
-    };
+    let key = |at: Seconds, x: f64| CropKey::of(at, x, base.y, base.w, base.h, Ease::Smoothstep);
     let keys = vec![
         key(Seconds::from_integer(0), 20.0),
         key(Seconds::new(1, 2), 30.0),
@@ -176,14 +162,7 @@ fn a_face_pan_is_turned_into_holds_and_cuts() {
 #[test]
 fn face_tracking_jitter_smaller_than_the_deadband_does_not_cut() {
     let base = CropWindow::portrait_9x16(1920, 1080);
-    let key = |at: Seconds, x: f64| CropKey {
-        at,
-        x,
-        y: base.y,
-        w: base.w,
-        h: base.h,
-        ease: Ease::Linear,
-    };
+    let key = |at: Seconds, x: f64| CropKey::of(at, x, base.y, base.w, base.h, Ease::Linear);
     let keys = (0..10)
         .map(|index| {
             let x = [20.0, 20.6, 21.2, 20.4, 19.8][index % 5];
@@ -210,22 +189,22 @@ fn a_seat_centres_the_static_window() {
 #[test]
 fn an_anchor_pins_the_nearest_measured_window() {
     let mut keys = vec![
-        CropKey {
-            at: Seconds::from_integer(0),
-            x: 20.0,
-            y: 0.0,
-            w: 31.0,
-            h: 100.0,
-            ease: Ease::Linear,
-        },
-        CropKey {
-            at: Seconds::from_integer(10),
-            x: 60.0,
-            y: 0.0,
-            w: 31.0,
-            h: 100.0,
-            ease: Ease::Linear,
-        },
+        CropKey::of(
+            Seconds::from_integer(0),
+            20.0,
+            0.0,
+            31.0,
+            100.0,
+            Ease::Linear,
+        ),
+        CropKey::of(
+            Seconds::from_integer(10),
+            60.0,
+            0.0,
+            31.0,
+            100.0,
+            Ease::Linear,
+        ),
     ];
     let base = CropWindow {
         x: 0.0,
@@ -251,22 +230,22 @@ fn an_anchor_pins_the_nearest_measured_window() {
 #[test]
 fn anchors_use_measured_keys_and_respect_reach_and_duplicates() {
     let mut keys = vec![
-        CropKey {
-            at: Seconds::from_integer(0),
-            x: 20.0,
-            y: 0.0,
-            w: 31.0,
-            h: 100.0,
-            ease: Ease::Linear,
-        },
-        CropKey {
-            at: Seconds::from_integer(3),
-            x: 60.0,
-            y: 0.0,
-            w: 31.0,
-            h: 100.0,
-            ease: Ease::Linear,
-        },
+        CropKey::of(
+            Seconds::from_integer(0),
+            20.0,
+            0.0,
+            31.0,
+            100.0,
+            Ease::Linear,
+        ),
+        CropKey::of(
+            Seconds::from_integer(3),
+            60.0,
+            0.0,
+            31.0,
+            100.0,
+            Ease::Linear,
+        ),
     ];
     let base = CropWindow {
         x: 0.0,
@@ -289,14 +268,14 @@ fn anchors_use_measured_keys_and_respect_reach_and_duplicates() {
     assert_eq!(x_at(1.2), Some(20.0));
     assert_eq!(x_at(1.6), Some(60.0), "nearest measured, not the anchor");
 
-    let mut keys = vec![CropKey {
-        at: Seconds::from_integer(0),
-        x: 20.0,
-        y: 0.0,
-        w: 31.0,
-        h: 100.0,
-        ease: Ease::Linear,
-    }];
+    let mut keys = vec![CropKey::of(
+        Seconds::from_integer(0),
+        20.0,
+        0.0,
+        31.0,
+        100.0,
+        Ease::Linear,
+    )];
     apply_anchors(
         &mut keys,
         &[5.0],
@@ -319,14 +298,14 @@ fn anchors_use_measured_keys_and_respect_reach_and_duplicates() {
 
 #[test]
 fn a_crop_note_shift_moves_and_clamps_keys() {
-    let mut keys = vec![CropKey {
-        at: Seconds::from_integer(0),
-        x: 34.0,
-        y: 0.0,
-        w: 31.0,
-        h: 100.0,
-        ease: Ease::Linear,
-    }];
+    let mut keys = vec![CropKey::of(
+        Seconds::from_integer(0),
+        34.0,
+        0.0,
+        31.0,
+        100.0,
+        Ease::Linear,
+    )];
     shift_keys(&mut keys, 0.05);
     assert!((keys[0].x - 39.0).abs() < 1e-9);
     shift_keys(&mut keys, 1.0);

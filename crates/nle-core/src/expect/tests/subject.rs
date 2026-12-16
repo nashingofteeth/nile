@@ -96,18 +96,16 @@ fn subject_in_frame_composes_static_scale_and_offset() {
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
     // Shrinking keeps the box's place inside the visible window.
-    let shrunk = project_with(vec![track(vec![clip_with(vec![Effect::Scale {
-        w: 50.0,
-        h: 50.0,
-    }])])]);
+    let shrunk = project_with(vec![track(vec![clip_with(vec![Effect::scale(
+        50.0, 50.0,
+    )])])]);
     let outcome = evaluate_with(&shrunk, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
     // A 200% centre zoom pushes that near-edge box outside the frame.
-    let zoomed = project_with(vec![track(vec![clip_with(vec![Effect::Scale {
-        w: 200.0,
-        h: 200.0,
-    }])])]);
+    let zoomed = project_with(vec![track(vec![clip_with(vec![Effect::scale(
+        200.0, 200.0,
+    )])])]);
     let outcome = evaluate_with(&zoomed, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("margin"));
@@ -120,19 +118,17 @@ fn subject_in_frame_composes_static_scale_and_offset() {
     );
     let (_dir, stores) = subject_stores(&centred);
     let expect = range(subject(&centred.hash(), "face", None, 5.0, 1.0), 0, 1);
-    let right = project_with(vec![track(vec![clip_with(vec![Effect::Offset {
-        x: 50.0,
-        y: 0.0,
-    }])])]);
+    let right = project_with(vec![track(vec![clip_with(vec![Effect::offset(
+        50.0, 0.0,
+    )])])]);
     let outcome = evaluate_with(&right, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("margin"));
 
     // A smaller offset keeps it inside.
-    let nudged = project_with(vec![track(vec![clip_with(vec![Effect::Offset {
-        x: 20.0,
-        y: 0.0,
-    }])])]);
+    let nudged = project_with(vec![track(vec![clip_with(vec![Effect::offset(
+        20.0, 0.0,
+    )])])]);
     let outcome = evaluate_with(&nudged, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 }
@@ -172,11 +168,11 @@ fn subject_in_frame_checks_a_keyed_crop_at_each_key() {
 }
 
 #[test]
-fn subject_in_frame_judges_the_rendered_even_window() {
-    // 321 px wide, a 50.3% window rounds down to 160 even pixels, not the
-    // authored 161.46. A box ending at 152 px is exactly the rendered 5%
-    // margin: with the half-pixel reserve it fails, while the authored width
-    // (plus the same reserve) would call it inside.
+fn subject_in_frame_judges_the_canvas_space_crop_window() {
+    // A crop is a canvas-space window quantized to source pixels by the
+    // export's own geometry tracker: 50.3% of a 321-px canvas rounds to 161,
+    // not an even 160. A box ending at 152 px keeps the 5% margin (94.41%),
+    // while one ending at 153 px does not (95.03%).
     let frames = |x: u32| {
         (0..5)
             .map(|index| frame_boxes(index, vec![detected(x, 100_000, 15_576, 100_000, 1000)]))
@@ -193,31 +189,13 @@ fn subject_in_frame_judges_the_rendered_even_window() {
     let project = sized_project((321, 241), (321, 241), vec![crop]);
     let report = report_at(s(5), &[(5, shot(1, 1))]);
 
-    // 147..152 px.
-    let tight = subject_product(
-        Path::new("/media/sized.mp4"),
-        s(0),
-        s(5),
-        0,
-        frames(457_943),
-    );
-    let (_dir, stores) = subject_stores(&tight);
-    let outcome = evaluate_with(
-        &project,
-        &report,
-        &range(subject(&tight.hash(), "face", None, 5.0, 1.0), 0, 1),
-        &stores,
-    );
-    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("margin"));
-
-    // 145..150 px, two pixels further in, passes.
+    // 147..152 px: inside the 5% margin of the 161 px window.
     let inside = subject_product(
         Path::new("/media/sized.mp4"),
         s(0),
         s(5),
         0,
-        frames(451_713),
+        frames(457_943),
     );
     let (_dir, stores) = subject_stores(&inside);
     let outcome = evaluate_with(
@@ -228,92 +206,19 @@ fn subject_in_frame_judges_the_rendered_even_window() {
     );
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
-    // 151.5 px is exactly half a pixel inside the rendered margin: the reserve
-    // is inclusive, so it still passes (a full-pixel reserve would fail it).
-    let half = subject_product(
+    // 148..153 px: just outside the 5% margin.
+    let outside = subject_product(
         Path::new("/media/sized.mp4"),
         s(0),
         s(5),
         0,
-        frames(456_386),
+        frames(461_059),
     );
-    let (_dir, stores) = subject_stores(&half);
+    let (_dir, stores) = subject_stores(&outside);
     let outcome = evaluate_with(
         &project,
         &report,
-        &range(subject(&half.hash(), "face", None, 5.0, 1.0), 0, 1),
-        &stores,
-    );
-    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
-
-    // FFmpeg rounds and chroma-aligns the window start: 60.28% of 321 is
-    // 193.4988 -> 193 (odd) -> 192 even. The right edge is 316 px, so a box
-    // ending at 310 px is 0.2 px outside the 6.2 px margin and must fail.
-    let crop = Effect::Crop {
-        x: 0.0,
-        y: 0.0,
-        w: 39.0,
-        h: 50.0,
-        keys: vec![key(0, 60.28, 0.0, 39.0, 50.0)],
-        origin: Seconds::from_integer(0),
-    };
-    let project = sized_project((321, 241), (321, 241), vec![crop]);
-    let aligned = subject_product(
-        Path::new("/media/sized.mp4"),
-        s(0),
-        s(5),
-        0,
-        (0..5)
-            .map(|index| {
-                frame_boxes(
-                    index,
-                    vec![detected(950_156, 100_000, 15_576, 100_000, 1000)],
-                )
-            })
-            .collect(),
-    );
-    let (_dir, stores) = subject_stores(&aligned);
-    let outcome = evaluate_with(
-        &project,
-        &report,
-        &range(subject(&aligned.hash(), "face", None, 5.0, 1.0), 0, 1),
-        &stores,
-    );
-    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("margin"));
-
-    // 60.4% of 321 is 193.884: ffmpeg rounds to 194 (then even 194), so the
-    // window starts 2 px later than a truncating helper would claim. The left
-    // edge is 194, the 5% margin 200.2, and a box starting at 199 is 1.2 px
-    // outside it.
-    let crop = Effect::Crop {
-        x: 0.0,
-        y: 0.0,
-        w: 39.0,
-        h: 50.0,
-        keys: vec![key(0, 60.4, 0.0, 39.0, 50.0)],
-        origin: Seconds::from_integer(0),
-    };
-    let project = sized_project((321, 241), (321, 241), vec![crop]);
-    let rounded = subject_product(
-        Path::new("/media/sized.mp4"),
-        s(0),
-        s(5),
-        0,
-        (0..5)
-            .map(|index| {
-                frame_boxes(
-                    index,
-                    vec![detected(619_938, 100_000, 15_576, 100_000, 1000)],
-                )
-            })
-            .collect(),
-    );
-    let (_dir, stores) = subject_stores(&rounded);
-    let outcome = evaluate_with(
-        &project,
-        &report,
-        &range(subject(&rounded.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &range(subject(&outside.hash(), "face", None, 5.0, 1.0), 0, 1),
         &stores,
     );
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
@@ -464,15 +369,91 @@ fn subject_in_frame_is_unverifiable_without_a_single_source_picture() {
     let outcome = evaluate_with(&project, &blend, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("blend"));
+}
 
-    let mixed = project_with(vec![track(vec![clip_with(vec![
-        crop(vec![key(0, 10.0, 10.0, 80.0, 80.0)]),
-        Effect::Scale { w: 50.0, h: 50.0 },
+#[test]
+fn subject_in_frame_checks_a_keyed_crop_with_a_keyed_colour_effect() {
+    // A keyed crop beside a keyed eq resolves both at every sampled frame:
+    // eq leaves the geometry alone, while the crop pans from the full frame to
+    // the right half over two seconds, cutting the centred box out late.
+    let report = report_at(s(30), &[(90, shot(1, 1))]);
+    let product = subject_fixture(
+        s(30),
+        90,
+        vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
+    );
+    let (_dir, stores) = subject_stores(&product);
+    let eq = Effect::Eq {
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+        keys: vec![EqKey::new(
+            s(1),
+            Ease::Linear,
+            EqParams {
+                brightness: 0.2,
+                contrast: 1.2,
+                saturation: 0.8,
+            },
+        )],
+        origin: s(0),
+    };
+    let project = project_with(vec![track(vec![clip_with(vec![
+        crop(vec![
+            key(0, 0.0, 0.0, 100.0, 100.0),
+            key(2, 50.0, 0.0, 50.0, 100.0),
+        ]),
+        eq,
     ])])]);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&product.hash(), "face", None, 5.0, 1.0), 2, 3),
+        &stores,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+}
+
+#[test]
+fn subject_in_frame_is_unverifiable_on_keyed_scale_geometry() {
+    // The checker models keyed crop canvas geometry but not the time-varying
+    // scale pass plan: answer unverifiable instead of reading the static base.
     let report = report_at(s(5), &[(5, shot(1, 1))]);
-    let outcome = evaluate_with(&mixed, &report, &expect, &stores);
+    let product = subject_fixture(
+        s(5),
+        5,
+        vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
+    );
+    let (_dir, stores) = subject_stores(&product);
+    let project = project_with(vec![track(vec![clip_with(vec![Effect::Scale {
+        w: 100.0,
+        h: 100.0,
+        keys: vec![ScaleKey::new(
+            s(1),
+            Ease::Linear,
+            ScaleParams { w: 80.0, h: 80.0 },
+        )],
+        origin: s(0),
+    }])])]);
+    let outcome = evaluate_with(
+        &project,
+        &report,
+        &range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1),
+        &stores,
+    );
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("keyed crop"));
+    assert!(
+        outcome.detail.unwrap().contains("keyed scale"),
+        "the detail names the unmodeled geometry"
+    );
 }
 
 #[test]

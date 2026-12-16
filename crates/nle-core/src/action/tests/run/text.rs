@@ -332,11 +332,7 @@ fn split_speed_effects_and_transitions_refuse_a_text_typed() {
             &Action::AddEffect {
                 track: 0,
                 clip: id,
-                effect: Effect::Eq {
-                    brightness: 0.0,
-                    contrast: 1.0,
-                    saturation: 1.0,
-                },
+                effect: Effect::eq(0.0, 1.0, 1.0),
                 index: None,
             },
             0.0

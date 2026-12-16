@@ -1,10 +1,12 @@
-//! `nile project migrate`: the explicit v25/v26→v28 anchor/flag conversion.
+//! `nile project migrate`: the explicit v25/v26/v28→v29 conversion.
 //!
 //! There is no silent compatibility: a v25 project is read as raw JSON, point
 //! markers are resolved through its tracks and rewritten as `Anchor::Sequence`
-//! (`{on:"sequence", time}`), and the file is written as v28 after a backup.
-//! A v26 project only gains the defaulted track `sync` flag.
-//! A pre-v31 undo sidecar cannot be replayed by v31; it is backed up and reset,
+//! (`{on:"sequence", time}`), and the file is written as v29 after a backup.
+//! A v26 project gains the defaulted track `sync` flag; a v28 project's
+//! flat `Crop.keys` already are the generic flat keyframe shape, so its effect
+//! keys carry over and static effects gain no keys.
+//! A pre-v32 undo sidecar cannot be replayed by v32; it is backed up and reset,
 //! which is the same manual recovery the version error used to require.
 
 use std::path::{Path, PathBuf};
@@ -50,12 +52,14 @@ fn migrate(project_path: &Path) -> Result<()> {
     }
     if version == 27 {
         bail!(
-            "project v27 is the previous schema and is not migrated (only v25/v26 are) — \
+            "project v27 is not migrated (only v25/v26/v28 are) — \
              rebuild with ./demo.sh or `nile init` (v{PROJECT_VERSION})"
         );
     }
-    if version != 25 && version != 26 {
-        bail!("only v25/v26→v{PROJECT_VERSION} migration is supported; this file is v{version}");
+    if version != 25 && version != 26 && version != 28 {
+        bail!(
+            "only v25/v26/v28→v{PROJECT_VERSION} migration is supported; this file is v{version}"
+        );
     }
 
     // Load the old body without the version gate. A v25 body converts point
@@ -112,6 +116,8 @@ fn migrate(project_path: &Path) -> Result<()> {
         .with_context(|| format!("write migrated project {}", project_path.display()))?;
     if version == 25 {
         say!("converted {converted_count} point marker(s) to sequence anchors");
+    } else if version == 28 {
+        say!("upgraded the project to v{PROJECT_VERSION} (generic effect keyframes)");
     } else {
         say!("upgraded the project to v{PROJECT_VERSION}");
     }
@@ -123,7 +129,7 @@ fn migrate(project_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Back up and remove a pre-v31 history sidecar, in the current keyed
+/// Back up and remove a pre-v32 history sidecar, in the current keyed
 /// directory and in the old `.nile/<stem>/` layout. A current sidecar is left
 /// alone; a missing one is not an error.
 fn reset_history(project_path: &Path) -> Result<()> {
@@ -269,7 +275,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(28));
+        assert_eq!(value["version"], json!(29));
         for track in value["sequences"][0]["timeline"]["tracks"]
             .as_array()
             .expect("tracks")
@@ -372,7 +378,7 @@ mod tests {
                 .is_symlink(),
             "the alias stays a symlink"
         );
-        assert_eq!(version(&real), 28, "the real file is migrated");
+        assert_eq!(version(&real), 29, "the real file is migrated");
     }
 
     #[cfg(unix)]
@@ -398,5 +404,70 @@ mod tests {
         let err = migrate(&path).unwrap_err().to_string();
         assert!(err.contains("v27"), "{err}");
         assert!(err.contains("rebuild"), "{err}");
+    }
+    #[test]
+    fn a_v28_project_migrates_to_v29_with_generic_effect_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let probe = nle_core::testing::probe_video("10");
+        let (asset, _) = p.add_asset("/media/a.mp4".into(), probe).unwrap();
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: vec![
+                nle_core::timeline::Effect::Crop {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 100.0,
+                    h: 100.0,
+                    keys: vec![nle_core::timeline::CropKey::of(
+                        Seconds::from_integer(1),
+                        10.0,
+                        10.0,
+                        50.0,
+                        50.0,
+                        nle_core::timeline::Ease::Smoothstep,
+                    )],
+                    origin: Seconds::new(-1, 2),
+                },
+                nle_core::timeline::Effect::scale(80.0, 80.0),
+            ],
+        })];
+        let path = dir.path().join("nile.json");
+        let mut value = serde_json::to_value(&p).unwrap();
+        value["version"] = json!(28);
+        // A v31 history sidecar predates the generalized keyframe shape.
+        let sidecar = Histories::sidecar_path(&path);
+        std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+        std::fs::write(&sidecar, r#"{"version":31,"stacks":{}}"#).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+
+        cmd_project(&path, &ProjectCmd::Migrate).unwrap();
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["version"], json!(29));
+        assert!(path.with_extension("json.v28.bak").exists());
+        let effects =
+            &value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"];
+        // The crop key keeps its flat generic shape (at/ease/params).
+        let key = &effects[0]["Crop"]["keys"][0];
+        assert_eq!(key["at"], "1/1");
+        assert_eq!(key["x"], 10.0);
+        assert_eq!(key["y"], 10.0);
+        assert_eq!(key["w"], 50.0);
+        assert_eq!(key["h"], 50.0);
+        assert_eq!(key["ease"], "smoothstep");
+        assert!(key.get("params").is_none(), "flat keyframe: {key}");
+        // A static effect gains no keys and no origin.
+        let scale = &effects[1]["Scale"];
+        assert_eq!(scale["w"], 80.0);
+        assert!(scale.get("keys").is_none(), "{scale}");
+        assert!(scale.get("origin").is_none(), "{scale}");
+        // The old history sidecar is backed up and reset, not replayed.
+        assert!(!sidecar.exists());
+        assert!(sidecar.with_extension("json.v31.bak").exists());
     }
 }

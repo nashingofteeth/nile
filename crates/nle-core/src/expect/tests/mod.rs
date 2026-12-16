@@ -15,8 +15,9 @@ use crate::media::RawProbe;
 use crate::provenance::{Actor, Provenance};
 use crate::report::{FrameSource, REPORT_VERSION, RenderWindow, SourceSide};
 use crate::timeline::{
-    Clip, CropKey, Ease, Effect, Gap, Segment, Track, TrackKind, Transition, TransitionKind,
-    TransitionSource, crop_passes, window_size_pixels, window_start_pixels,
+    Clip, CropKey, Ease, Effect, EqKey, EqParams, Gap, OffsetKey, OffsetParams, ScaleKey,
+    ScaleParams, Segment, Track, TrackKind, Transition, TransitionKind, TransitionSource,
+    crop_passes, window_size_pixels, window_start_pixels,
 };
 use crate::{Fit, VideoSettings};
 use std::path::Path;
@@ -371,14 +372,7 @@ fn dissolve(a: u32, b: Option<u32>, dur: i64) -> Segment {
 }
 
 fn key(at: i64, x: f64, y: f64, w: f64, h: f64) -> CropKey {
-    CropKey {
-        at: s(at),
-        x,
-        y,
-        w,
-        h,
-        ease: Ease::Linear,
-    }
+    CropKey::of(s(at), x, y, w, h, Ease::Linear)
 }
 
 fn with_crop(effect: Effect) -> Project {

@@ -76,8 +76,9 @@ pub const MAX_HISTORY: usize = 100;
 /// annotations carried inside a change; v27 carries the crop origin that a
 /// split/trim-in advances instead of rewriting keys; v28 carries optional
 /// crop-keyframe easing; v29 carries sequence-level marker anchors; v30 drops
-/// the unused `TrackChange.start_frame`; v31 adds `Atom::Text`.
-pub const HISTORY_VERSION: u32 = 31;
+/// the unused `TrackChange.start_frame`; v31 adds `Atom::Text`; v32
+/// generalizes effect keyframes (`Atom` carries keyed effects of every kind).
+pub const HISTORY_VERSION: u32 = 32;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]
@@ -266,20 +267,18 @@ pub enum EditError {
     /// A crop keyframe was added before any crop effect exists.
     #[error("add a crop first — `effect crop --x …`")]
     NoCropEffect,
-    /// A crop keyframe lies outside the clip.
-    #[error("a crop key must be inside the clip")]
-    CropKeyOutside,
+    /// An effect keyframe lies outside the clip.
+    #[error("{0} key must be inside the clip")]
+    EffectKeyOutside(&'static str),
     /// The crop's y inset leaves no room for the keyframe height.
     #[error("crop y leaves no room for a keyframe height")]
     CropKeyHeight,
-    /// The crop has keys and the operation would discard them.
-    #[error("crop has keyframes — add a key with --at, or clear it first")]
-    CropKeysWouldBeLost,
-    /// A keyframed crop must be the clip's only effect.
-    #[error("a keyframed crop must be the only effect on clip #{0}")]
-    KeyedCropExclusive(u32),
-    /// A keyframed crop cannot sit beside a transition.
-    #[error("a keyframed crop can't sit beside a transition (clip #{0})")]
+    /// The effect has keys and the operation would discard them.
+    #[error("{0} has keyframes — add a key with --at, or clear it first")]
+    EffectKeysWouldBeLost(&'static str),
+    /// A keyframed effect cannot sit beside a transition (transitions blend
+    /// static material; keyed-blend support is a follow-up).
+    #[error("an animated effect can't sit beside a transition (clip #{0})")]
     KeyedCropTransition(u32),
     /// The timeline has no frame rate yet (no clips imported).
     #[error("no frame rate set — add a clip first")]

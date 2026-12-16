@@ -337,14 +337,14 @@ fn a_create_plan_aligns_crop_keys_to_the_asset_rate() {
     project.sequences.clear();
     project.media[0].probe.streams[0].r_frame_rate = Some("30000/1001".into());
     let fps = project.media[0].fps().expect("asset fps");
-    let key = nle_core::timeline::CropKey {
-        at: Seconds::new(1, 2),
-        x: 30.0,
-        y: 0.0,
-        w: 31.640_625,
-        h: 100.0,
-        ease: nle_core::timeline::Ease::Smoothstep,
-    };
+    let key = nle_core::timeline::CropKey::of(
+        Seconds::new(1, 2),
+        30.0,
+        0.0,
+        31.640_625,
+        100.0,
+        nle_core::timeline::Ease::Smoothstep,
+    );
     let plan = build_plan_with_crop(&project, candidate(), vec![key]).expect("a create plan");
     assert!(matches!(plan.sequence_plan, IntentSequence::Create { .. }));
     let keys = plan
@@ -478,14 +478,14 @@ fn the_first_angle_keeps_the_keyed_crop() {
     second.id = 2;
     second.path = "cam_b.mp4".into();
     project.media.push(second);
-    let key = nle_core::timeline::CropKey {
-        at: Seconds::from_integer(0),
-        x: 30.0,
-        y: 0.0,
-        w: 31.640_625,
-        h: 100.0,
-        ease: nle_core::timeline::Ease::Smoothstep,
-    };
+    let key = nle_core::timeline::CropKey::of(
+        Seconds::from_integer(0),
+        30.0,
+        0.0,
+        31.640_625,
+        100.0,
+        nle_core::timeline::Ease::Smoothstep,
+    );
     let angles = vec![
         crate::angles::AngleSpan {
             asset: 1,
@@ -554,14 +554,14 @@ fn an_off_grid_candidate_keeps_the_shifted_keyed_crop() {
             end: Seconds::new(5, 3),
         },
     ];
-    let key = nle_core::timeline::CropKey {
-        at: Seconds::from_integer(0),
-        x: 30.0,
-        y: 0.0,
-        w: 31.640_625,
-        h: 100.0,
-        ease: nle_core::timeline::Ease::Smoothstep,
-    };
+    let key = nle_core::timeline::CropKey::of(
+        Seconds::from_integer(0),
+        30.0,
+        0.0,
+        31.640_625,
+        100.0,
+        nle_core::timeline::Ease::Smoothstep,
+    );
     let plan = build_plan_with_angles(&project, off_grid, angles, vec![key])
         .expect("an off-grid angle plan");
     let keys = plan
@@ -600,14 +600,14 @@ fn an_off_grid_candidate_keeps_the_shifted_keyed_crop() {
             end: Seconds::new(5, 3),
         },
     ];
-    let key = nle_core::timeline::CropKey {
-        at: Seconds::from_integer(0),
-        x: 30.0,
-        y: 0.0,
-        w: 31.640_625,
-        h: 100.0,
-        ease: nle_core::timeline::Ease::Smoothstep,
-    };
+    let key = nle_core::timeline::CropKey::of(
+        Seconds::from_integer(0),
+        30.0,
+        0.0,
+        31.640_625,
+        100.0,
+        nle_core::timeline::Ease::Smoothstep,
+    );
     let plan = build_plan_with_angles(&project, shifted, angles, vec![key])
         .expect("a negative-shift angle plan");
     let keys = plan
@@ -628,14 +628,14 @@ fn an_off_grid_candidate_keeps_the_shifted_keyed_crop() {
 
 #[test]
 fn an_out_of_frame_keyed_crop_is_refused_before_proposing() {
-    let key = nle_core::timeline::CropKey {
-        at: Seconds::from_integer(0),
-        x: 68.4,
-        y: 0.0,
-        w: 31.640_625,
-        h: 100.0,
-        ease: nle_core::timeline::Ease::Smoothstep,
-    };
+    let key = nle_core::timeline::CropKey::of(
+        Seconds::from_integer(0),
+        68.4,
+        0.0,
+        31.640_625,
+        100.0,
+        nle_core::timeline::Ease::Smoothstep,
+    );
     let error = build_plan_with_crop(&project_with_video(), candidate(), vec![key])
         .expect_err("x+w exceeds 100");
     assert!(error.to_string().contains("out of range"), "{error}");
