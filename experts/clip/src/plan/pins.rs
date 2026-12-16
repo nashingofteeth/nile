@@ -1020,10 +1020,23 @@ impl Corrections {
 /// Apply start/end trims to the candidate window, never below one frame.
 pub fn adjust_candidate(project: &Project, candidate: &mut Candidate, corrections: &Corrections) {
     let active = (!project.sequences.is_empty()).then(|| project.active_id());
-    let specific = corrections
-        .windows
-        .iter()
-        .find(|window| window.sequence == active);
+    let candidate_start = secs_f64(&candidate.start);
+    let candidate_end = secs_f64(&candidate.end);
+    // A derived sequence's note may target a previous sentence just before
+    // the chosen window; clamp that reach so another clip on the same asset
+    // cannot pull this candidate.
+    let near_candidate =
+        |value: f64| value >= candidate_start - 15.0 && value <= candidate_end + 15.0;
+    let specific = corrections.windows.iter().find(|window| {
+        window.sequence.is_some()
+            && sequence_applies(project, active, window.sequence)
+            && window.asset.is_none_or(|asset| asset == candidate.asset)
+            && window
+                .start
+                .into_iter()
+                .chain(window.end)
+                .any(near_candidate)
+    });
     let global = corrections
         .windows
         .iter()
@@ -1031,11 +1044,16 @@ pub fn adjust_candidate(project: &Project, candidate: &mut Candidate, correction
     let window = specific
         .or(global)
         .filter(|window| window.asset.is_none_or(|asset| asset == candidate.asset));
-    let has_cutoff = corrections.cutoffs.iter().any(|cutoff| {
-        cutoff.asset.is_none_or(|asset| asset == candidate.asset)
-            && (cutoff.sequence.is_none() || cutoff.sequence == active)
-    });
-    if window.is_none() && !has_cutoff {
+    let cutoffs: Vec<&Cutoff> = corrections
+        .cutoffs
+        .iter()
+        .filter(|cutoff| {
+            cutoff.asset.is_none_or(|asset| asset == candidate.asset)
+                && sequence_applies(project, active, cutoff.sequence)
+                && near_candidate(cutoff.at)
+        })
+        .collect();
+    if window.is_none() && cutoffs.is_empty() {
         return;
     }
     let Some(fps) = project.fps else {
@@ -1049,10 +1067,7 @@ pub fn adjust_candidate(project: &Project, candidate: &mut Candidate, correction
     {
         start = value.max(0.0);
     }
-    for cutoff in corrections.cutoffs.iter().filter(|cutoff| {
-        cutoff.asset.is_none_or(|asset| asset == candidate.asset)
-            && (cutoff.sequence.is_none() || cutoff.sequence == active)
-    }) {
+    for cutoff in cutoffs {
         if let Some(word) = candidate
             .words
             .iter()

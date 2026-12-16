@@ -486,6 +486,33 @@ fn writes_keep_another_sequences_window() {
 }
 
 #[test]
+fn a_derived_sequences_window_applies_to_the_active_source() {
+    let mut project = project();
+    let mut derived = project.active_sequence().clone();
+    derived.id = 2;
+    derived.name = "clip 9x16".into();
+    derived.origin = nle_core::SequenceOrigin::Derived {
+        from: 1,
+        spec: serde_json::json!({}),
+    };
+    project.sequences.push(derived);
+    let corrections = Corrections {
+        windows: vec![Window {
+            asset: Some(1),
+            start: Some(8.0),
+            end: None,
+            sequence: Some(2),
+            sources: Vec::new(),
+        }],
+        ..Corrections::default()
+    };
+    let mut trimmed = candidate();
+    adjust_candidate(&project, &mut trimmed, &corrections);
+    assert_eq!(trimmed.start, Seconds::from_integer(8));
+    assert_eq!(trimmed.end, candidate().end);
+}
+
+#[test]
 fn a_window_from_another_sequence_is_ignored() {
     let corrections = Corrections {
         windows: vec![Window {

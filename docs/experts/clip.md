@@ -396,9 +396,9 @@ with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
   A timing/other note ("start with…", "trim the end", "end early") moves the
   candidate start/end to that source time before planning, never below one
   frame; a note whose clock asset is not the candidate does not apply.
-  Corrections attached to a sequence derived from the active source sequence
-  apply when re-planning that source (their source windows still bound them to
-  the clip). A cut-off/clipped note extends the end to the
+  Source-time camera pins, window trims and cutoffs attached to a sequence
+  derived from the active source sequence apply when re-planning that source
+  (their source windows still bound them to the clip). A cut-off/clipped note extends the end to the
   containing transcript word's end (a no-op when the picker's padding already
   ends past that word). A crop note with "crop here", "anchor", "on the
   subject" or "follow the subject" records a measured anchor at that source
