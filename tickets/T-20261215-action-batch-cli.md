@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: protocol
-branch:
+branch: feat/action-batch-cli
 parent:
 blocked-by:
 
@@ -168,6 +168,26 @@ listed above.
 - Raw `nile.json` writes remain possible on the filesystem; this ticket does
   not add a lock against them, but the CLI/protocol path should remove the
   incentive by covering every operation the Kumquat update needed.
+
+### Settled shape during implementation
+
+- Batch-local refs are avoided: explicit nonzero clip/transition/text ids are
+  accepted on insertion payloads (`Paste.segment`, `ReplaceRange.segments`),
+  validated against the sequence (unused, unique, not `u32::MAX`), and the
+  batch cursor skips them; `0` keeps the auto-assign sentinel.
+- `ReplaceRange` uses the normal edit helpers (remove span then insert
+  segments on a simulated clone, then one replace-track batch through
+  `apply_synced`) so clamping, split IDs, blend edges and sync ripples come
+  from the engine rather than a second implementation.
+- `AnnotationRetarget` is a catalog action (`{id, anchor}`); action batches
+  defer annotation dropping until the end, so a retarget can follow a
+  destructive edit and a missing retarget refuses atomically with the
+  annotation id and source/time from `Project::validate` (nested group undo/
+  redo validates once after all child substitutions).
+- `nile action preview|apply` parses the same `{base_revision, actions, from?}`
+  payload; `--revision`/`--from` override; it opens the live socket via
+  `Session::open` when possible and otherwise uses the guarded direct session.
+  `nile action catalog --json` emits `Action::sample_actions()`.
 
 ## Outcome
 
