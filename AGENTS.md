@@ -181,8 +181,8 @@ One slice, one branch; each step is the default, skipping one needs the user to 
 - **CV products are source products.** `subject-in-frame` maps each output
   frame through the report to `(clip, source)`, then the product grid and the
   resolved window (`Effect::resolved_stack`/`Effect::at` → `Effect::geometry`).
-- **Unmodeled keyed geometry and blends are unverifiable.** Keyed `scale`/`offset`
-  geometry and blends are unverifiable; never sample a composite (`expect/`, `timeline/`).
+- **Blends are unverifiable.** Never sample a composite (`expect/`, `timeline/`);
+  keyed crop/scale/offset resolve via `Effect::geometry`, `cover` via report canvas (`expect::tests`).
 
 ## Editing and TUI conventions
 

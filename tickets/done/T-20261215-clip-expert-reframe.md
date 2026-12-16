@@ -109,6 +109,6 @@ Delivered on `feat/clip-expert-reframe` (claims/implementation `fb94335f`,
   old keyed-crop plans authored against the removed reframe path must be
   re-planned/re-rendered. Existing clip-expert tests/fixtures updated for the
   stack; integration pixel renders live in `experts/clip/tests/reframe.rs`.
-- **Deferred:** `AGENTS.md` CV rule wording (keyed scale/offset are now
-  modeled; only blends remain unverifiable) needs user approval; apply the
-  one-line change after approval.
+- **AGENTS:** updated the CV check rule — only blends are unverifiable; keyed
+  crop/scale/offset resolve through `Effect::geometry` and `cover` maps through
+  the report canvas.
