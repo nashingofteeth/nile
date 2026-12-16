@@ -490,7 +490,7 @@ pub(super) fn validate_paste_segment(
                     asset,
                     src_in,
                     src_out,
-                    ..
+                    effects,
                 } = side
                 {
                     if src_out <= src_in {
@@ -504,6 +504,15 @@ pub(super) fn validate_paste_segment(
                         .ok_or(crate::project::ProjectError::AssetNotFound(id))?;
                     if let Some(reason) = asset.wrong_kind(TrackKind::Video) {
                         return Err(crate::project::ProjectError::Asset(id, reason).into());
+                    }
+                    let mut kinds = std::collections::HashSet::new();
+                    for effect in effects {
+                        if let Some(why) = effect.validation_error() {
+                            return Err(EditError::InvalidEffect(why));
+                        }
+                        if !kinds.insert(effect.kind()) {
+                            return Err(EditError::DuplicateEffect(transition.id, effect.kind()));
+                        }
                     }
                 }
             }

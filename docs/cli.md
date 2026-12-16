@@ -225,7 +225,9 @@ nile undo                                      # restores the pre-batch model
 - `annotation_retarget` (`nile annotation retarget ID --anchor JSON`) repairs
   a timeline anchor. A batch that leaves a timeline annotation dangling is
   refused atomically naming the annotation id and offending clip/source time;
-  put the retarget after the edit in the same batch (or retarget first).
+  put the retarget after the edit in the same batch (especially when it targets
+  a clip id created by that edit; a retarget before the edit validates against
+  the pre-edit project).
 - A stale `base_revision` is a CAS refusal (`revision conflict`, `-32001` on
   the wire). `preview` writes nothing; `apply` is atomic and saves the project
   and history once. When `nile serve`/the TUI owns the project socket, the

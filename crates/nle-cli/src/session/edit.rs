@@ -143,7 +143,8 @@ impl Session {
         actions: &[Action],
         from: Option<Seconds>,
     ) -> Result<WireOutcome, SessionError> {
-        match &mut self.backend {
+        let touched = actions.iter().any(super::action_touches_register);
+        let outcome = match &mut self.backend {
             Backend::Direct { document, register } => {
                 let actual = document.revision();
                 if base_revision != actual {
@@ -207,7 +208,11 @@ impl Session {
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
                 Ok(outcome)
             }
+        };
+        if outcome.is_ok() && touched {
+            self.register_touched = true;
         }
+        outcome
     }
 
     /// Run one action against a copy. The clone includes the history, so an

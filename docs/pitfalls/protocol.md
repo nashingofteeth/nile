@@ -46,9 +46,10 @@ session with client id `1`. `Outcome` and the flattened
 ## Actions
 
 `action.preview`/`apply` take an `actions` list. A single-element list keeps
-the normal path: timeline-mutating actions produce one undo entry,
+the normal action semantics (timeline-mutating actions produce one undo entry,
 `Yank`/`YankRange` only change the register, and `Action::Undo`/`Redo` are the
-undo operations themselves. A multi-action batch is atomic and one undo
+undo operations themselves), but it still goes through the batch seam: final
+annotation validation is deferred to the end of the call. A multi-action batch is atomic and one undo
 entry: a failure restores the pre-batch snapshot of the project, histories
 and register, and undo/redo inside a batch is refused. Both preview and apply
 return `diff`, `warnings` and the exact `anchor`; apply additionally returns
@@ -115,14 +116,14 @@ local), and the result is one undo entry with the playhead at `start`. A
 failed batch is atomic — the project, histories and register are restored.
 
 `AnnotationRetarget { id, anchor }` is a catalog action for repairing a
-timeline anchor after a destructive edit. Inside `action.apply`/`preview`,
-annotation dropping is deferred until the batch ends: a dangling anchor is
-refused atomically with `annotation #{id}: clip #{clip} has no media at
-{time}` (or `not found in sequence ... (source {time})`) unless a later
-`AnnotationRetarget` in the same batch repairs it. Single ordinary edits and
-the TUI still auto-re-anchor/drop through `History::apply` as before; only
-the action-batch path defers. Nested undo/redo of a grouped batch validates
-once after all child substitutions.
+timeline anchor after a destructive edit. Inside `action.apply`/`preview`
+(including a single-element `actions` list), annotation dropping is deferred
+until the batch ends: a dangling anchor is refused atomically with
+`annotation #{id}: clip #{clip} has no media at {time}` (or `not found in
+sequence ... (source {time})`) unless a later `AnnotationRetarget` in the same
+batch repairs it. Single ordinary CLI/TUI edits outside the protocol batch
+seam still auto-re-anchor/drop through `History::apply` as before. Nested
+undo/redo of a grouped batch validates once after all child substitutions.
 
 `base_revision` is compare-and-swap: a stale value returns `-32001` with
 `{expected, actual}`. Protocol v4 changed `action` to the `actions` list; v5

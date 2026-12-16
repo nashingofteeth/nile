@@ -374,6 +374,52 @@ fn intent_apply_reports_created_ids_and_accepts_a_validated_paste_id() {
 }
 
 #[test]
+fn a_single_action_protocol_batch_refuses_a_dangling_annotation() {
+    let sandbox = Sandbox::new();
+    sandbox.base(); // red 0-2, green 2-4, blue 4-6
+    sandbox.ok(&["annotation", "add", "pin", "--timeline", "--at", "1.5"]);
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+
+    let preview = call(
+        &mut serve,
+        2,
+        "action.preview",
+        Some(json!({
+            "base_revision": revision,
+            "actions": [{"action": "split", "track": 0, "at": 1.0}]
+        })),
+    );
+    assert_eq!(preview["error"]["code"], -32602, "{preview}");
+    assert_eq!(
+        preview["error"]["data"]["kind"], "annotation_invalid",
+        "{preview}"
+    );
+    assert!(
+        preview["error"]["message"].as_str().is_some_and(
+            |m| m.contains("annotation #1") && m.contains("clip #1 has no media at 1.5")
+        ),
+        "{preview}"
+    );
+
+    let refused = call(
+        &mut serve,
+        3,
+        "action.apply",
+        Some(json!({
+            "base_revision": revision,
+            "actions": [{"action": "split", "track": 0, "at": 1.0}]
+        })),
+    );
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert_eq!(refused["error"]["data"]["kind"], "annotation_invalid");
+    let show = call(&mut serve, 4, "project.show", None);
+    assert_eq!(show["result"]["revision"], revision);
+    assert!(serve.finish().success(), "serve exits cleanly");
+}
+
+#[test]
 fn a_transition_reports_its_created_id() {
     let sandbox = Sandbox::new();
     sandbox.base();

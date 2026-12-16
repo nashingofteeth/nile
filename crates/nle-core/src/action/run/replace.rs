@@ -72,7 +72,12 @@ pub(super) fn run(
     } else {
         Seconds::from_integer(0)
     };
-    let new_total = simulated
+    // Plan the sync span from a clamped copy: a source tail pulled back to
+    // EOF changes the real shrink/growth. The live batch still carries the
+    // raw payload so History::apply's own clamp records the warnings.
+    let mut clamped = simulated.clone();
+    let _ = edit::clamp_project(&mut clamped);
+    let new_total = clamped
         .timeline
         .track(track)
         .ok_or(EditError::TrackNotFound(track))?

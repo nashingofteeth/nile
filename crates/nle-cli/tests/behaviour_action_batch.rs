@@ -625,6 +625,29 @@ fn the_catalog_emits_sample_actions_without_a_project() {
 }
 
 #[test]
+fn standalone_replace_range_undoes_to_the_range_start() {
+    let f = Fixture::new();
+    let segments = "[{\"Gap\":{\"duration\":\"2/1\"}}]";
+    f.ok(&[
+        "replace-range",
+        "--at",
+        "5",
+        "--to",
+        "7",
+        "--segments",
+        segments,
+    ]);
+    let after = f.show();
+    assert_eq!(after["sequences"][0]["playhead"], "5/1", "{after}");
+    f.ok(&["undo"]);
+    let undone = f.show();
+    assert_eq!(
+        undone["sequences"][0]["playhead"], "5/1",
+        "undo returns to the range start anchor"
+    );
+}
+
+#[test]
 fn the_annotation_retarget_subcommand_updates_a_valid_anchor() {
     let f = Fixture::new();
     let anchor = json!({

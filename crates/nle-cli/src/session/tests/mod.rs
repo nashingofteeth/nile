@@ -341,6 +341,51 @@ fn a_stale_local_batch_is_refused_before_it_is_saved() {
 }
 
 #[test]
+fn a_same_value_yank_batch_restamps_the_register() {
+    let (_dir, path) = seeded();
+    let project = Project::load(&path).expect("load");
+    let reg = Register::of(
+        &project,
+        Segment::Gap(Gap {
+            duration: nle_core::Seconds::from_integer(2),
+        }),
+    );
+    nle_core::save_register(&path, Some(&reg)).expect("seed register");
+    let mut session = Session::load(&path).expect("load");
+    let revision = session.revision();
+    #[cfg(unix)]
+    let before = {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(nle_core::register_path(&path))
+            .expect("register metadata")
+            .ino()
+    };
+    session
+        .apply_batch(
+            revision,
+            &[Action::Yank {
+                track: 0,
+                target: nle_core::Target::At(1.0),
+            }],
+            None,
+        )
+        .expect("yank batch applies");
+    assert!(session.register_touched, "a batch yank owns the register");
+    session.save_if(false, false).expect("save register");
+    #[cfg(unix)]
+    assert_ne!(
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            std::fs::metadata(nle_core::register_path(&path))
+                .expect("register metadata")
+                .ino()
+        },
+        before,
+        "a same-value yank still restamps the register"
+    );
+}
+
+#[test]
 fn reload_preserves_the_server_actor() {
     let (_dir, path) = seeded();
     let mut server = Session::load(&path).expect("server load");

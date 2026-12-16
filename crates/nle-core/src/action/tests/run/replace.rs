@@ -152,17 +152,22 @@ fn replace_range_syncs_only_opted_in_tracks_and_clamps_source_tails() {
         effects: Vec::new(),
     });
     let mut doc = Document::new(fixture());
-    doc.edit_actions(
-        &[Action::ReplaceRange {
-            track: 0,
-            start: 6.0,
-            end: 8.0,
-            segments: vec![long],
-        }],
-        0.0,
-        &mut None,
-    )
-    .expect("the clamped replace applies");
+    let batch = doc
+        .edit_actions(
+            &[Action::ReplaceRange {
+                track: 0,
+                start: 6.0,
+                end: 8.0,
+                segments: vec![long],
+            }],
+            0.0,
+            &mut None,
+        )
+        .expect("the clamped replace applies");
+    assert!(
+        !batch.warnings.is_empty(),
+        "the clamp warning reaches the caller: {batch:?}"
+    );
     let tail = match &doc.project().timeline.video_track().unwrap().segments[3] {
         Segment::Clip(c) => c,
         other => panic!("expected the clamped clip, got {other:?}"),
@@ -336,6 +341,186 @@ fn explicit_insertion_ids_chain_inside_one_batch_and_refuse_duplicates() {
         matches!(reserved, EditError::InvalidSegment(_)),
         "{reserved}"
     );
+}
+
+#[test]
+fn replace_range_clamped_shrink_keeps_a_synced_follower_aligned() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let synced = p.timeline.add_track(TrackKind::Video);
+    let follower = Segment::Clip(Clip {
+        id: 10,
+        asset: p.media[0].id,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(8),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    p.timeline.tracks[synced].segments = vec![follower];
+    set_track_sync(&mut p, synced, true);
+    // Nominal 2 s (9..11) clamps to 1 s (9..10) against the 10 s probe, so
+    // the real shrink is 2 s: the follower must match the clamped base.
+    let overlong = Segment::Clip(Clip {
+        id: 20,
+        asset: p.media[0].id,
+        asset_in: Seconds::from_integer(9),
+        asset_out: Seconds::from_integer(11),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    run_action(
+        &mut p,
+        &mut h,
+        &mut None,
+        &Action::ReplaceRange {
+            track: 0,
+            start: 1.0,
+            end: 4.0,
+            segments: vec![overlong],
+        },
+        1.0,
+    )
+    .expect("the clamped replacement applies");
+    let base_end = p.timeline.tracks[0].end();
+    let synced_end = p.timeline.tracks[synced].end();
+    assert_eq!(base_end, Seconds::from_integer(6));
+    assert_eq!(
+        synced_end, base_end,
+        "the follower matches the clamped master"
+    );
+    assert!(
+        p.timeline.tracks[synced].segments.iter().any(
+            |segment| matches!(segment, Segment::Clip(c) if c.asset_in == Seconds::from_integer(4))
+        ),
+        "the follower removed the clamped excess tail: {:?}",
+        p.timeline.tracks[synced].segments
+    );
+}
+
+#[test]
+fn replace_range_refuses_invalid_or_duplicate_transition_side_effects() {
+    let asset = fixture().media[0].id;
+    let transition_with = |effects: Vec<Effect>| {
+        Segment::Transition(Transition {
+            id: 51,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects,
+            },
+            b: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+            },
+        })
+    };
+    let clip_payload = Segment::Clip(Clip::new(
+        52,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+    ));
+    let bad_crop = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 50.0,
+        keys: vec![CropKey::of(
+            Seconds::from_integer(0),
+            10.0,
+            0.0,
+            150.0,
+            100.0,
+            Ease::Linear,
+        )],
+        origin: Seconds::from_integer(0),
+    };
+    for (effects, expect_invalid) in [
+        (vec![bad_crop], true),
+        (
+            vec![Effect::eq(0.0, 1.0, 1.0), Effect::eq(0.0, 1.0, 1.0)],
+            false,
+        ),
+    ] {
+        let mut p = fixture();
+        let before = p.clone();
+        let mut h = History::default();
+        let err = run_action(
+            &mut p,
+            &mut h,
+            &mut None,
+            &Action::ReplaceRange {
+                track: 0,
+                start: 1.0,
+                end: 4.0,
+                segments: vec![
+                    clip_payload.clone(),
+                    transition_with(effects),
+                    clip_payload.clone(),
+                ],
+            },
+            0.0,
+        )
+        .unwrap_err();
+        if expect_invalid {
+            assert!(matches!(err, EditError::InvalidEffect(_)), "{err}");
+        } else {
+            assert!(matches!(err, EditError::DuplicateEffect(51, "eq")), "{err}");
+        }
+        assert_eq!(p, before, "refused before any mutation");
+        assert_eq!(h.depth(), 0);
+    }
+}
+
+#[test]
+fn a_retarget_before_the_edit_cannot_reference_a_new_clip_id() {
+    let mut doc = Document::new(fixture());
+    let note = Anchor::Timeline {
+        start: ClipPoint {
+            clip: 1,
+            source: Seconds::new(5, 2),
+        },
+        end: ClipPoint {
+            clip: 1,
+            source: Seconds::new(5, 2),
+        },
+    };
+    let id = doc
+        .add_annotation(AnnotationKind::Note { text: "pin".into() }, note, 0)
+        .unwrap();
+    let before = doc.project().clone();
+    let new_piece = Anchor::Timeline {
+        start: ClipPoint {
+            clip: 3,
+            source: Seconds::new(5, 2),
+        },
+        end: ClipPoint {
+            clip: 3,
+            source: Seconds::new(5, 2),
+        },
+    };
+    let err = doc
+        .edit_actions(
+            &[
+                Action::AnnotationRetarget {
+                    id,
+                    anchor: new_piece,
+                },
+                Action::Split { track: 0, at: 2.5 },
+            ],
+            0.0,
+            &mut None,
+        )
+        .unwrap_err();
+    let message = err.to_string();
+    assert!(message.contains(&format!("annotation #{id}")), "{message}");
+    assert!(message.contains("clip #3 not found"), "{message}");
+    assert_eq!(doc.project(), &before);
 }
 
 #[test]
