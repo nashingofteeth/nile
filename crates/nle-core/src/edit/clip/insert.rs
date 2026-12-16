@@ -1,5 +1,7 @@
 //! Range inserts, the cross-track ripple, and the span-removal half of a sync.
 
+use std::collections::HashSet;
+
 use crate::project::Project;
 use crate::time::{Seconds, checked_sub};
 use crate::timeline::{Gap, MAX_TIMELINE_SECONDS, Segment, Track};
@@ -56,6 +58,7 @@ pub fn ripple_other_tracks(
             std::slice::from_ref(&gap),
             next,
             false,
+            false,
         )?;
         ops.extend(batch.ops);
     }
@@ -72,6 +75,19 @@ pub fn remove_span_on(
     start: Seconds,
     end: Seconds,
     next_id: &mut Option<u32>,
+) -> Result<Batch, EditError> {
+    remove_span_on_reserving(project, track, start, end, next_id, &HashSet::new())
+}
+
+/// [`remove_span_on`] with ids reserved for payload segments: a split piece
+/// must not consume an explicit id the replacement is about to insert.
+pub fn remove_span_on_reserving(
+    project: &Project,
+    track: usize,
+    start: Seconds,
+    end: Seconds,
+    next_id: &mut Option<u32>,
+    reserved: &HashSet<u32>,
 ) -> Result<Batch, EditError> {
     let tr = track_at(project, track)?;
     let total = tr.end();
@@ -104,12 +120,19 @@ pub fn remove_span_on(
 
     let mut after = before[..si].to_vec();
     if start > si_start {
-        let (left, _) = split_segment_at(project, &before[si], start - si_start, next_id)?;
+        let (left, _) =
+            split_segment_at(project, &before[si], start - si_start, next_id, reserved)?;
         after.push(left);
     }
     let mut suffix = Vec::new();
     if end < total && end > tr.start_of(ei) {
-        let (_, right) = split_segment_at(project, &before[ei], end - tr.start_of(ei), next_id)?;
+        let (_, right) = split_segment_at(
+            project,
+            &before[ei],
+            end - tr.start_of(ei),
+            next_id,
+            reserved,
+        )?;
         suffix.push(right);
         suffix.extend_from_slice(&before[ei + 1..]);
     } else {
@@ -151,6 +174,15 @@ fn take_id(next: &mut Option<u32>) -> Result<u32, EditError> {
     Ok(Project::take_clip_id(next)?)
 }
 
+fn take_id_avoiding(next: &mut Option<u32>, reserved: &HashSet<u32>) -> Result<u32, EditError> {
+    loop {
+        let id = take_id(next)?;
+        if !reserved.contains(&id) {
+            return Ok(id);
+        }
+    }
+}
+
 /// Split one segment at a timeline offset. Transitions cannot be split; the
 /// caller guards those boundaries before calling.
 fn split_segment_at(
@@ -158,6 +190,7 @@ fn split_segment_at(
     seg: &Segment,
     offset: Seconds,
     next_id: &mut Option<u32>,
+    reserved: &HashSet<u32>,
 ) -> Result<(Segment, Segment), EditError> {
     match seg {
         Segment::Clip(c) => {
@@ -165,7 +198,7 @@ fn split_segment_at(
             at_least_a_frame(project, &(c.duration() - offset))?;
             let left = c.split_left_at(offset);
             let mut right = c.split_right_at(offset);
-            right.id = take_id(next_id)?;
+            right.id = take_id_avoiding(next_id, reserved)?;
             Ok((Segment::Clip(left), Segment::Clip(right)))
         }
         Segment::Gap(g) => {
@@ -193,7 +226,17 @@ pub fn insert_segments_on(
     at: f64,
     segments: &[Segment],
 ) -> Result<Batch, EditError> {
-    insert_segments_on_segments(project, track, at, segments, true)
+    insert_segments_on_segments(project, track, at, segments, true, false)
+}
+
+/// Wire `ReplaceRange.segments`: keep validated explicit ids (`0` allocates).
+pub fn insert_segments_on_explicit(
+    project: &Project,
+    track: usize,
+    at: f64,
+    segments: &[Segment],
+) -> Result<Batch, EditError> {
+    insert_segments_on_segments(project, track, at, segments, true, true)
 }
 
 /// [`insert_segments_on`] with explicit blend-boundary handling. A paste range
@@ -205,6 +248,7 @@ fn insert_segments_on_segments(
     at: f64,
     segments: &[Segment],
     reanchor: bool,
+    explicit_ids: bool,
 ) -> Result<Batch, EditError> {
     if matches!(
         (segments.first(), segments.last()),
@@ -215,7 +259,15 @@ fn insert_segments_on_segments(
     // A gap-only payload (or an insert with no split) takes no id; keep the
     // cursor lazy so a full space only refuses when a payload/split needs one.
     let mut next = project.next_clip_id().ok();
-    insert_segments_on_with(project, track, at, segments, &mut next, reanchor)
+    insert_segments_on_with(
+        project,
+        track,
+        at,
+        segments,
+        &mut next,
+        reanchor,
+        explicit_ids,
+    )
 }
 
 /// [`insert_segments_on`] drawing fresh ids from `next` instead of the
@@ -230,6 +282,7 @@ pub(super) fn insert_segments_on_with(
     segments: &[Segment],
     next: &mut Option<u32>,
     reanchor: bool,
+    explicit_ids: bool,
 ) -> Result<Batch, EditError> {
     if segments.is_empty() {
         return Err(EditError::NoSegment);
@@ -239,7 +292,7 @@ pub(super) fn insert_segments_on_with(
     if tr.segments.is_empty() && t < Seconds::from_integer(0) {
         return Err(EditError::NoSegment);
     }
-    let payload = fresh_payload(segments, next)?;
+    let payload = fresh_payload(project, segments, next, explicit_ids)?;
     let desc = format!(
         "pasted {} segment(s) at {}",
         payload.len(),
@@ -475,14 +528,58 @@ pub(super) fn plain_insert(
     }
 }
 
-fn fresh_payload(segments: &[Segment], next: &mut Option<u32>) -> Result<Vec<Segment>, EditError> {
+fn fresh_payload(
+    project: &Project,
+    segments: &[Segment],
+    next: &mut Option<u32>,
+    explicit_ids: bool,
+) -> Result<Vec<Segment>, EditError> {
+    let mut used: HashSet<u32> = project
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.segments)
+        .filter_map(|segment| match segment {
+            Segment::Clip(c) => Some(c.id),
+            Segment::Transition(t) => Some(t.id),
+            Segment::Text(t) => Some(t.id),
+            Segment::Gap(_) => None,
+        })
+        .collect();
+    let resolve = |id: u32,
+                   used: &mut HashSet<u32>,
+                   next: &mut Option<u32>|
+     -> Result<u32, EditError> {
+        if !explicit_ids || id == 0 {
+            loop {
+                let fresh = take_id(next)?;
+                if used.insert(fresh) {
+                    return Ok(fresh);
+                }
+            }
+        }
+        if id == u32::MAX {
+            return Err(EditError::InvalidSegment(format!(
+                "segment id {id} is reserved"
+            )));
+        }
+        if !used.insert(id) {
+            return Err(
+                crate::project::ProjectError::SegmentDuplicate(project.active_id(), id).into(),
+            );
+        }
+        if next.as_ref().is_some_and(|cursor| *cursor <= id) {
+            *next = id.checked_add(1).filter(|id| *id != u32::MAX);
+        }
+        Ok(id)
+    };
     let mut out = Vec::with_capacity(segments.len());
     for segment in segments {
         let mut segment = segment.clone();
         match &mut segment {
-            Segment::Clip(c) => c.id = take_id(next)?,
-            Segment::Transition(t) => t.id = take_id(next)?,
-            Segment::Text(t) => t.id = take_id(next)?,
+            Segment::Clip(c) => c.id = resolve(c.id, &mut used, next)?,
+            Segment::Transition(t) => t.id = resolve(t.id, &mut used, next)?,
+            Segment::Text(t) => t.id = resolve(t.id, &mut used, next)?,
             Segment::Gap(_) => {}
         }
         out.push(segment);

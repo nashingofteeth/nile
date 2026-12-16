@@ -11,6 +11,7 @@ use nle_core::{Action, Asset, Target, format_seconds, frame_of, parse_signed_tim
 use crate::session::{Session, playhead};
 use crate::{edit_message, log, say, say_err};
 
+pub(crate) mod action;
 pub(crate) mod analysis;
 pub(crate) mod check;
 pub(crate) mod detect;
@@ -95,6 +96,7 @@ pub(crate) fn run_cli_action(project_path: &Path, action: &Action) -> Result<()>
         | Action::Paste { at, .. }
         | Action::PasteRange { at, .. }
         | Action::Transition { at, .. } => *at,
+        Action::ReplaceRange { start, .. } => *start,
         Action::AddText { at, .. } => *at,
         Action::Delete { target, .. }
         | Action::Yank { target, .. }

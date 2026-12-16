@@ -13,6 +13,7 @@ mod annotation;
 mod effect;
 mod gap;
 mod media;
+mod replace;
 mod sequence;
 mod text;
 mod transition;
@@ -380,6 +381,7 @@ fn parse_verb(verb: &str, f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
         "delete" | "del" => sequence::delete(f, d),
         "yank" => sequence::yank(f, d),
         "paste" => sequence::paste(f, d),
+        "replace-range" | "replace_range" => replace::replace_range(f, d),
         "speed" => {
             // `:speed 50` (the `r` prompt's spelling) or `:speed --rate 50 --clip 3`.
             // The value is a percentage: 100 = normal, 50 = half, 200 = double.

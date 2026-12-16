@@ -55,6 +55,11 @@ pub struct History {
     /// Clamp notes from the most recent action(s), drained by the preview
     /// path. Session-only: the sidecar stores changes, not transient notes.
     warnings: Vec<String>,
+    /// While an action batch is open, keep annotations exactly as they were
+    /// instead of dropping dangling timeline anchors; the batch's final
+    /// `Project::validate` then either sees a retarget or refuses with the
+    /// annotation id and source/time.
+    defer_annotations: bool,
 }
 
 impl History {
@@ -113,10 +118,18 @@ impl History {
         // clamp repairs the master track's sync flag, so validating only
         // after it would turn a refused `track sync 1 off` into a silent
         // no-op. Reanchor first so dropping a referenced clip stays valid.
-        let (reanchored, _) =
-            reanchor_timeline(&before_annotations, &before, &project.timeline.tracks);
+        let (reanchored, _) = if self.defer_annotations {
+            (before_annotations.clone(), Vec::new())
+        } else {
+            reanchor_timeline(&before_annotations, &before, &project.timeline.tracks)
+        };
         project.replace_annotations(sequence, reanchored);
-        if let Err(e) = project.validate() {
+        let validation = if self.defer_annotations {
+            project.validate_without_annotations()
+        } else {
+            project.validate()
+        };
+        if let Err(e) = validation {
             project.timeline.tracks = before;
             project.replace_annotations(sequence, before_annotations);
             return Err(e.into());
@@ -125,10 +138,18 @@ impl History {
         // so the recorded `after` is the state undo restores and save cannot
         // repair a clip outside the stack.
         let notes = super::clamp::clamp_project(project);
-        let (annotations_after, dropped) =
-            reanchor_timeline(&before_annotations, &before, &project.timeline.tracks);
+        let (annotations_after, dropped) = if self.defer_annotations {
+            (before_annotations.clone(), Vec::new())
+        } else {
+            reanchor_timeline(&before_annotations, &before, &project.timeline.tracks)
+        };
         project.replace_annotations(sequence, annotations_after.clone());
-        if let Err(e) = project.validate() {
+        let validation = if self.defer_annotations {
+            project.validate_without_annotations()
+        } else {
+            project.validate()
+        };
+        if let Err(e) = validation {
             project.timeline.tracks = before;
             project.replace_annotations(sequence, before_annotations);
             return Err(e.into());
@@ -411,6 +432,37 @@ impl History {
         Ok((desc, true))
     }
 
+    /// Replace an annotation's anchor and record the list. An unchanged
+    /// anchor records nothing; an invalid one is refused before mutation.
+    pub fn retarget_annotation(
+        &mut self,
+        project: &mut Project,
+        sequence: u32,
+        id: u32,
+        anchor: Anchor,
+        playhead: i64,
+    ) -> Result<(String, bool), EditError> {
+        check_annotation_sequence(project, sequence, id)?;
+        let before: Vec<Annotation> = project.annotations_for(sequence).cloned().collect();
+        if !project.retarget_annotation(id, anchor)? {
+            return Ok((format!("annotation #{id} unchanged"), false));
+        }
+        let desc = format!("retarget annotation #{id}");
+        self.push_change(
+            project,
+            Change::Annotations(AnnotationsChange {
+                sequence,
+                before,
+                after: project.annotations_for(sequence).cloned().collect(),
+                desc: desc.clone(),
+                playhead,
+                provenance: self.provenance(),
+            }),
+        );
+        project.bump_revision();
+        Ok((desc, true))
+    }
+
     /// Set the active sequence's audio-post settings and record them. A no-op
     /// setting records nothing (no dead undo step); a refused one (a negative
     /// fade from a hand-edited file) leaves the sequence untouched.
@@ -449,6 +501,11 @@ impl History {
     /// Set the actor recorded on subsequent changes.
     pub fn set_actor(&mut self, actor: Actor) {
         self.actor = actor;
+    }
+
+    /// Defer annotation dropping/validation for an in-flight action batch.
+    pub(crate) fn set_defer_annotations(&mut self, defer: bool) {
+        self.defer_annotations = defer;
     }
 
     pub(crate) fn clear_warnings(&mut self) {

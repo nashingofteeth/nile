@@ -51,13 +51,18 @@ pub enum SessionError {
     Io(#[from] std::io::Error),
     #[error("protocol: {0}")]
     Remote(String),
+    #[error(transparent)]
+    Rpc(#[from] nle_protocol::RpcError),
     #[error("{0} changed on disk since it was loaded; retry the command")]
     Stale(String),
 }
 
 impl From<ClientError> for SessionError {
     fn from(error: ClientError) -> Self {
-        Self::Remote(error.to_string())
+        match error {
+            ClientError::Server(rpc) => Self::Rpc(rpc),
+            other => Self::Remote(other.to_string()),
+        }
     }
 }
 
@@ -204,8 +209,17 @@ impl Session {
     /// Open the live server when its socket accepts; otherwise load the file.
     /// A non-connection error (permissions, broken protocol) is reported
     /// rather than silently falling back to a second writer.
-    #[allow(dead_code)] // TUI startup
     pub fn open(path: &Path) -> Result<Self, SessionError> {
+        Self::open_with(path, false)
+    }
+
+    /// Open like [`Session::open`], but a direct load never runs the legacy
+    /// history copy-in: preview and other reads must not create `.nile/`.
+    pub fn open_readonly(path: &Path) -> Result<Self, SessionError> {
+        Self::open_with(path, true)
+    }
+
+    fn open_with(path: &Path, readonly: bool) -> Result<Self, SessionError> {
         match RemoteSession::connect(path) {
             Ok(Some(remote)) => Ok(Self {
                 backend: Backend::Remote(remote),
@@ -216,6 +230,7 @@ impl Session {
                 register_saved: None,
                 register_touched: false,
             }),
+            Ok(None) if readonly => Self::load_readonly_with_legacy(path),
             Ok(None) => Self::load(path),
             Err(e) => Err(SessionError::Io(e)),
         }
@@ -250,8 +265,22 @@ impl Session {
     /// without the legacy copy-in, so `nile intent ls/show` never writes
     /// `.nile/`.
     pub fn load_readonly(path: &Path) -> Result<Self, SessionError> {
+        Self::load_readonly_mode(path, false)
+    }
+
+    /// Like [`Self::load_readonly`], but reads a legacy adjacent history
+    /// sidecar without migrating it so preview agrees with the write path.
+    fn load_readonly_with_legacy(path: &Path) -> Result<Self, SessionError> {
+        Self::load_readonly_mode(path, true)
+    }
+
+    fn load_readonly_mode(path: &Path, legacy_history: bool) -> Result<Self, SessionError> {
         let project = Project::load(path)?;
-        let histories = Histories::load_current_or_empty(path)?;
+        let histories = if legacy_history {
+            Histories::load_without_migration(path)?
+        } else {
+            Histories::load_current_or_empty(path)?
+        };
         let register = load_register_without_migration(path);
         let register_saved = register.clone();
         let register_stamp = file_stamp(&register_path(path));

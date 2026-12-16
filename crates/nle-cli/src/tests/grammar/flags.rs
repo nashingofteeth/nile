@@ -36,6 +36,7 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         "track",
         "annotation",
         "text",
+        "replace-range",
     ];
 
     // Everything else: no catalog Action, so there is no `:cmd` spelling for
@@ -80,6 +81,7 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         ("track ls", "read-only track listing"),
         ("annotation ls", "read-only annotation listing"),
         ("annotation check", "render-report check, not an edit"),
+        ("action", "protocol batch front door and action catalog"),
     ];
 
     // Root-level global args; clap propagates them into every subcommand.
@@ -181,6 +183,8 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         .iter()
         .chain(EXTRA_CASES)
         .chain(super::TEXT_CASES)
+        .chain(super::JSON_CASES)
+        .chain(super::JSON_EXTRA_CASES)
     {
         pin_argv(&root, argv, &mut pinned);
         cases_by_verb

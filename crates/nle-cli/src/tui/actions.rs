@@ -184,6 +184,7 @@ pub(crate) fn reaction_for(
         Action::PurgeStumps { .. } => Some(CrocAct::Nibble),
         Action::Delete { .. }
         | Action::DeleteRange { .. }
+        | Action::ReplaceRange { .. }
         | Action::Yank { .. }
         | Action::YankRange { .. }
         | Action::TrackRm { .. }
@@ -192,6 +193,7 @@ pub(crate) fn reaction_for(
         | Action::AnnotationAddAt { .. }
         | Action::AnnotationAddSequence { .. }
         | Action::AnnotationRetitle { .. }
+        | Action::AnnotationRetarget { .. }
         | Action::AnnotationRemove { .. }
         | Action::AnnotationResolve { .. } => None,
         Action::Undo | Action::Redo => unreachable!("handled above"),

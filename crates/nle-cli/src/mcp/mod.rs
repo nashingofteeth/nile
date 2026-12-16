@@ -240,6 +240,7 @@ fn initialize(params: &Value) -> Value {
         },
         "instructions": "nile's timeline over MCP. Read with project_show and sequence_list, \
                          preview an edit with action_preview, then commit it with action_apply. \
+                         Run `nile action catalog --json` for the action wire examples. \
                          If action_apply reports a revision conflict, call project_show and retry."
     })
 }

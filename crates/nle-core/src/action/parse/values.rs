@@ -4,6 +4,8 @@
 //! the defaults, the 1-based track rule and the "exactly one target" check
 //! live here rather than being repeated per family.
 
+use serde::de::DeserializeOwned;
+
 use crate::expect::TimeRange;
 use crate::time::{Seconds, format_seconds, parse_signed_time, secs_f64};
 
@@ -311,4 +313,21 @@ pub fn parse_speed_percent(s: &str) -> Result<Seconds, ParseError> {
         return Err(positive());
     }
     Ok(Seconds::new(numerator, denominator))
+}
+
+/// Parse a JSON-valued flag. Both the shell (already unquoted) and the
+/// `:cmd` parity harness (where argv tokens may carry outer quotes) reach
+/// this with either shape, so strip one matching outer quote pair first.
+pub(super) fn parse_json<T: DeserializeOwned>(raw: &str, what: &str) -> Result<T, ParseError> {
+    let trimmed = raw.trim();
+    let inner = if trimmed.len() >= 2
+        && ((trimmed.starts_with('\'') && trimmed.ends_with('\''))
+            || (trimmed.starts_with('"') && trimmed.ends_with('"')))
+    {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        trimmed
+    };
+    serde_json::from_str(inner)
+        .map_err(|e| ParseError::Invalid(format!("{what} is not valid JSON: {e}")))
 }

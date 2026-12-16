@@ -12,6 +12,7 @@ use crate::timeline::{Segment, TrackKind, TransitionSource};
 mod annotations;
 mod effect;
 mod ops;
+mod replace;
 mod sync;
 mod text;
 mod tracks;
@@ -278,6 +279,15 @@ pub fn run_action(
         Action::AddText { .. } | Action::SetText { .. } => {
             text::run(project, history, action, from)
         }
+        Action::AnnotationRetarget { id, anchor } => {
+            replace::retarget(project, history, *id, anchor, from)
+        }
+        Action::ReplaceRange {
+            track,
+            start,
+            end,
+            segments,
+        } => replace::run(project, history, *track, *start, *end, segments, from),
         Action::Undo => {
             let o = history.undo(project)?;
             Ok(Outcome {
@@ -319,6 +329,7 @@ fn run_paste(
     let track = *track;
     let at = *at;
     let ripple = *ripple;
+    let explicit_wire = segment.is_some();
     let seg = match segment {
         Some(s) => s.clone(),
         None => register
@@ -343,7 +354,11 @@ fn run_paste(
         from,
         |project| {
             if ripple {
-                let mut batch = edit::paste_ripple_on(project, track, &seg, at)?;
+                let mut batch = if explicit_wire {
+                    edit::paste_ripple_on_explicit(project, track, &seg, at)?
+                } else {
+                    edit::paste_ripple_on(project, track, &seg, at)?
+                };
                 // The base video track is the master sequence: the
                 // other tracks take the *clamped* base growth (a paste
                 // past EOF, or one dropped as sub-frame, must not
@@ -356,7 +371,11 @@ fn run_paste(
                 batch.ops.extend(sync);
                 Ok(batch)
             } else {
-                edit::paste_on(project, track, &seg, at)
+                if explicit_wire {
+                    edit::paste_on_explicit(project, track, &seg, at)
+                } else {
+                    edit::paste_on(project, track, &seg, at)
+                }
             }
         },
     )
@@ -399,7 +418,7 @@ fn trim(
 /// model's invariants *before* any duration arithmetic. The clip duration
 /// divides by speed, so a zero rate from an explicit `Segment::Clip` used to
 /// panic inside `Clip::duration` and poison the serve session.
-fn validate_paste_segment(
+pub(super) fn validate_paste_segment(
     project: &Project,
     track: usize,
     segment: &Segment,
@@ -434,6 +453,15 @@ fn validate_paste_segment(
             if let Some(reason) = asset.wrong_kind(kind) {
                 return Err(crate::project::ProjectError::Asset(clip.asset, reason).into());
             }
+            let mut kinds = std::collections::HashSet::new();
+            for effect in &clip.effects {
+                if let Some(why) = effect.validation_error() {
+                    return Err(EditError::InvalidEffect(why));
+                }
+                if !kinds.insert(effect.kind()) {
+                    return Err(EditError::DuplicateEffect(clip.id, effect.kind()));
+                }
+            }
         }
         Segment::Text(text) => {
             if kind != TrackKind::Video {
@@ -462,7 +490,7 @@ fn validate_paste_segment(
                     asset,
                     src_in,
                     src_out,
-                    ..
+                    effects,
                 } = side
                 {
                     if src_out <= src_in {
@@ -476,6 +504,15 @@ fn validate_paste_segment(
                         .ok_or(crate::project::ProjectError::AssetNotFound(id))?;
                     if let Some(reason) = asset.wrong_kind(TrackKind::Video) {
                         return Err(crate::project::ProjectError::Asset(id, reason).into());
+                    }
+                    let mut kinds = std::collections::HashSet::new();
+                    for effect in effects {
+                        if let Some(why) = effect.validation_error() {
+                            return Err(EditError::InvalidEffect(why));
+                        }
+                        if !kinds.insert(effect.kind()) {
+                            return Err(EditError::DuplicateEffect(transition.id, effect.kind()));
+                        }
                     }
                 }
             }

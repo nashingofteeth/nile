@@ -29,6 +29,7 @@ impl History {
             actor: Actor::Human,
             defer_cap: false,
             warnings: Vec::new(),
+            defer_annotations: false,
         }
     }
 }
@@ -85,8 +86,9 @@ impl Histories {
     }
 
     /// Load only the current sidecar, with no legacy copy-in: a read-only
-    /// command must not create `.nile/`. A missing file is an empty stack; a
-    /// corrupt or older-version one is refused.
+    /// command that does not need the stack must not create `.nile/`. A
+    /// missing file is an empty stack; a corrupt or older-version one is
+    /// refused.
     pub fn load_current_or_empty(project_path: &Path) -> Result<Self, std::io::Error> {
         match Self::load(&Self::sidecar_path(project_path)) {
             Ok(histories) => Ok(histories),
@@ -96,6 +98,28 @@ impl Histories {
                     return Err(old_layout_error(&old_stem));
                 }
                 Ok(Self::default())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Read the stack a write would see without migrating: the current
+    /// sidecar, else an adjacent legacy sidecar, else empty. No `.nile/`
+    /// write happens, so preview can agree with apply on legacy layouts.
+    pub fn load_without_migration(project_path: &Path) -> Result<Self, std::io::Error> {
+        match Self::load(&Self::sidecar_path(project_path)) {
+            Ok(histories) => Ok(histories),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let old_stem = crate::state::legacy_stem_history_path(project_path);
+                if old_stem.exists() {
+                    return Err(old_layout_error(&old_stem));
+                }
+                let legacy = crate::state::legacy_history_path(project_path);
+                match Self::load(&legacy) {
+                    Ok(histories) => Ok(histories),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+                    Err(e) => Err(e),
+                }
             }
             Err(e) => Err(e),
         }

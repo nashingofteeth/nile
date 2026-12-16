@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: done
 area: protocol
-branch:
+branch: feat/action-batch-cli
 parent:
 blocked-by:
 
@@ -34,7 +34,7 @@ protocol and MCP already use.
 
 ## Acceptance
 
-- [ ] `nile action preview` and `nile action apply` accept the protocol batch
+- [x] `nile action preview` and `nile action apply` accept the protocol batch
   JSON from a file or stdin (`-`), with the same `base_revision`, `actions`
   and optional `from` fields as `action.preview` / `action.apply`, and print
   the outcome as JSON (`--json`) or a readable diff. `preview` writes nothing;
@@ -45,14 +45,14 @@ protocol and MCP already use.
   and history depth change only on `apply`; malformed JSON, unknown action
   fields and a stale `base_revision` refuse with typed errors and leave the
   project untouched.
-- [ ] A batch can target clips created earlier in the same batch without
+- [x] A batch can target clips created earlier in the same batch without
   guessing IDs: either explicit validated IDs are accepted on insertion
   actions (unused within the sequence, advancing `next_clip_id`) or a
   batch-local ref resolves to the created clip ID. Proof: one batch splits or
   pastes a clip and then applies `AddEffect`/replacement to that newly created
   clip; `cargo test -p nle-core action` plus a CLI apply test prove preview
   and apply agree and a duplicate/invalid ID is refused.
-- [ ] A semantic range/timeline replacement action (working name
+- [x] A semantic range/timeline replacement action (working name
   `ReplaceRange { track, start, end, segments }`) replaces an interval with
   explicit clips/gaps/effects through `run_action`, preserving engine
   clamping, frame grid, ripple/sync, anchor/playhead behavior and one history
@@ -62,7 +62,7 @@ protocol and MCP already use.
   Proof: `cargo test -p nle-core action` cases for replace-range preserving a
   surviving clip ID, ripple-sync off/on tracks, clamping source tails, and
   rejecting invalid crop keys before any mutation.
-- [ ] Annotation anchors are not silently left dangling: applying a batch
+- [x] Annotation anchors are not silently left dangling: applying a batch
   that splits/replaces a clip either updates expectation anchors explicitly
   via a catalog action (e.g. `AnnotationRetarget` for timeline clip/source
   anchors) or refuses atomically with the annotation ID and offending
@@ -70,7 +70,7 @@ protocol and MCP already use.
   test where a split shortens a clip, the first apply without retarget is
   refused with annotation `#23`, and the batch with retarget applies cleanly
   and loads through `Project::load`.
-- [ ] One CLI apply equals one normal undo step and one saved project +
+- [x] One CLI apply equals one normal undo step and one saved project +
   history write, with no manual `.nile` sidecar copying. `nile history
   --sequence ID` shows one done entry; `nile intent`/TUI/serve reload from the
   foreign write (or receive the action event when connected) and undo restores
@@ -78,14 +78,14 @@ protocol and MCP already use.
   Proof: `cargo test -p nile` action/CLI history tests and
   `cargo test -p clip-expert`-style fixture using a temp project; TUI
   `watch_foreign` test; serve `action.apply` test where a live session exists.
-- [ ] Live co-work is safe: when a server/TUI session owns the project, the
+- [x] Live co-work is safe: when a server/TUI session owns the project, the
   CLI routes the batch through that live session (`Session::open` / RPC), not
   an independent file write; otherwise it uses the guarded local
   `Document`/`Histories` path with `WriteGuard` and refuses a stale snapshot
   with a clear retry error. Proof: serve test applying a CLI batch while the
   server owns the socket and asserting one `project_changed` event; local
   test racing a second writer and asserting refusal without clobbering.
-- [ ] The full Kumquat-style batch is reproducible from one synthetic temp
+- [x] The full Kumquat-style batch is reproducible from one synthetic temp
   fixture file (no sample-specific paths): split a two-shot into three source
   pieces (CAM3/CAM1/CAM2), replace a gap with CAM1, extend video+audio heads,
   append `ReplaceRange` with keyed `Crop` effects on every piece, retarget the
@@ -94,7 +94,7 @@ protocol and MCP already use.
   byte-for-byte with the pre-apply snapshot. Proof: new
   `tests/behaviour_action_batch.rs` (or CLI integration test) plus the exact
   argv documented in the ticket outcome.
-- [ ] Discoverability: `nile action catalog --json` (or schema) emits one
+- [x] Discoverability: `nile action catalog --json` (or schema) emits one
   canonical wire example per action slot from `Action::sample_actions()`, the
   MCP action schema/docs point at it, and docs update
   `docs/pitfalls/protocol.md` and `docs/cli.md` with the workflow
@@ -169,6 +169,86 @@ listed above.
   not add a lock against them, but the CLI/protocol path should remove the
   incentive by covering every operation the Kumquat update needed.
 
+### Settled shape during implementation
+
+- Batch-local refs are avoided: explicit nonzero clip/transition/text ids are
+  accepted on insertion payloads (`Paste.segment`, `ReplaceRange.segments`),
+  validated against the sequence (unused, unique, not `u32::MAX`), and the
+  batch cursor skips them; `0` keeps the auto-assign sentinel.
+- `ReplaceRange` uses the normal edit helpers (remove span then insert
+  segments on a simulated clone, then one replace-track batch through
+  `apply_synced`) so clamping, split IDs, blend edges and sync ripples come
+  from the engine rather than a second implementation.
+- `AnnotationRetarget` is a catalog action (`{id, anchor}`); action batches
+  defer annotation dropping until the end, so a retarget can follow a
+  destructive edit and a missing retarget refuses atomically with the
+  annotation id and source/time from `Project::validate` (nested group undo/
+  redo validates once after all child substitutions).
+- `nile action preview|apply` parses the same `{base_revision, actions, from?}`
+  payload; `--revision`/`--from` override; it opens the live socket via
+  `Session::open` when possible and otherwise uses the guarded direct session.
+  `nile action catalog --json` emits `Action::sample_actions()`.
+
 ## Outcome
 
-(filled when the work lands)
+Landed on branch `feat/action-batch-cli` in commits `61678597` (core action
+model), `afddcf7d` (CLI/protocol/MCP front-ends + parity snapshots),
+`91db78c1` (Kumquat-style integration test + docs), `59f5ba21` (complexity-
+budget refactors), and `7f0a45c9` (review fixes), plus this ticket close.
+
+- `nile action preview|apply --file FILE|- [--json] [--from TIME]
+  [--revision N]` parses `{base_revision?, actions, from?}` (`base_revision`
+  defaults to the live revision, `--revision`/`--from` override), prints the
+  protocol `Outcome` (revision, depth, desc, changed, rational playhead,
+  diff, warnings, created ids, anchor) as JSON or a readable diff. Preview
+  writes nothing; apply saves one project + history write after the
+  `WriteGuard` stale check, routes through `Session::open` when a live
+  server/TUI socket accepts, and falls back to the guarded local session.
+- Explicit nonzero clip/transition/text ids are accepted on `Paste.segment`
+  and `ReplaceRange.segments` when unused in the active sequence, unique in
+  the payload, and not `u32::MAX` (`0` keeps auto-assign); duplicate/reserved
+  ids refuse atomically. Explicit ids advance the id cursor, so one batch can
+  paste clip `42` and add an effect to clip `42`.
+- `Action::ReplaceRange { track, start, end, segments }` (CLI
+  `replace-range --at A --to B --segments JSON [--track N]`) runs through the
+  existing remove/insert helpers on a clone and one synced replace-track
+  batch, preserving surviving ids, clamping source tails, rippling only sync
+  tracks, rejecting invalid effects before mutation, and recording one undo
+  entry with the playhead at `start`.
+- `Action::AnnotationRetarget { id, anchor }` (CLI
+  `annotation retarget ID --anchor JSON`) is a catalog action. Action batches
+  defer annotation dropping until the end and refuse dangling timeline
+  anchors with the annotation id and offending clip/source time unless the
+  same batch retargets them; grouped undo/redo validates once after all
+  child substitutions.
+- `nile action catalog --json` emits `nle_core::action::sample_actions()`;
+  `nile show --json` → prepare batch → `nile action preview` → `nile action
+  apply` → `nile undo` is documented in `docs/cli.md` and
+  `docs/pitfalls/protocol.md`, and the MCP action schema points at the
+  catalog.
+- Review fixes: `ReplaceRange` plans sync spans from a clamped copy (live
+  clamp warnings still reach the outcome), reserves explicit payload ids
+  before split ids are allocated and refuses ranges overlapping existing
+  transitions; direct batch yanks mark register ownership; standalone
+  `nile replace-range` anchors undo at its start; transition-side effects are
+  validated before mutation; preview opens read-only, reads a legacy history
+  sidecar without migrating it (so preview and apply agree), and a
+  past-SUN_LEN socket path falls back to the guarded local session; retarget
+  ordering and single-element protocol annotation deferral are documented and
+  pinned.
+- Proof: `cargo test -p nle-core --lib action::tests::run::replace`,
+  `cargo test -p nile --test behaviour_action_batch`, and
+  `cargo test -p nile --test serve_apply_shape`. The synthetic fixture argv:
+  `nile --project p.json action preview --file batch.json --json` then
+  `nile --project p.json action apply --file batch.json --json`, reload with
+  `nile --project p.json show --json` / `history --json`, and restore with
+  `nile --project p.json undo` (the test compares the model JSON byte-for-byte
+  after undo, ignoring only the monotonic revision/session playhead/manual
+  edit count).
+- Deviation: a multi-action batch still bumps the model revision once per
+  child action (the existing protocol contract; existing tests pin it), while
+  history is one grouped entry and one save. A `ReplaceRange` payload may
+  reuse an id freed by its own removed range (validated after span removal);
+  ids still live elsewhere or duplicated in the payload refuse. Ordinary CLI
+  edits and the TUI keep auto-reanchor/drop-with-warning; only the action-
+  batch path defers and refuses.

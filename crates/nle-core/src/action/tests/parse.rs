@@ -39,6 +39,8 @@ fn every_action_has_a_colon_spelling() {
         "annotation add --marker Intro --timeline --at 2",
         "text add Hello --at 1 --dur 2",
         "text set New --clip 1 --color #ff0000",
+        "annotation retarget 1 --anchor '{\"on\":\"sequence\",\"time\":\"0/1\"}'",
+        "replace-range --at 1 --to 2 --segments '[{\"Gap\":{\"duration\":\"1/1\"}}]'",
     ];
     let mut seen = vec![false; SLOTS];
     for spec in SPECS {

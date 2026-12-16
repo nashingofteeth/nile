@@ -4,61 +4,110 @@ a terminal-native NLE
 Usage: nile [OPTIONS] <COMMAND>
 
 Commands:
-  default       Show or set the directory's default project
-  project       Project-file maintenance (migrate old anchors/history)
-  init          Create an empty project
-  import        Probe files and add them to the media pool
-  add           Place a clip on the video track
-  remove        Remove a clip by id (see `nile show`); `--ripple` closes the gap
-  speed         Change a clip's playback speed (the track ripples to fit)
-  trim-in       Move a segment's in-edge to a position (TUI `i`; `--ripple` = `I`)
-  trim-out      Move a segment's out-edge to a position (TUI `o` / `O`)
-  split         Split the segment under a position (TUI `s`)
-  gap           Insert a gap at a position (TUI `_`)
-  delete        Delete a segment or a whole-segment range (TUI `dd`; `--ripple` = `D`)
-  yank          Yank a segment or a whole-segment range into the shared register (TUI `yy`/`y`)
-  paste         Paste the register at a position (TUI `p`; `--ripple` = `P`)
-  extend        Move one edge of a clip or gap to a position (the extend commit)
-  transition    Add a crossfade at a boundary (TUI `X`; the default kind is a dissolve)
-  effect        Add, remove, or clear a visual effect on a clip (TUI `x`)
-  undo          Undo the last edit (TUI `u`; works on TUI-made edits too)
-  redo          Redo the last undone edit (TUI `Ctrl-r`)
-  purge-stumps  Drop sub-frame stumps and snap a drifted timeline to the frame grid
-  show          Show the timeline
-  history       Show a sequence's undo/redo log (read-only)
-  seek          Show or move the stored playhead (shared with the TUI)
-  media         Media pool: list assets and their usage
-  group         Logical media groups: list, remove
-  annotation    Notes, markers and render expectations
-  text          Rendered text titles: add or edit a text segment on a video track
-  analysis      Analysis products stored beside the project: transcripts
-  intent        Expert proposals: list, show, approve, skip, reject, apply
-  transcribe    Transcribe audio through the Python ML sidecars (ASR + diarization)
-  frames        Write numbered PPM stills plus a JSON manifest for one source window
-  sheet         Write a contact-sheet image (one row per camera, one column per sample)
-  still         Export one composite frame of the timeline as an image
-  report        Print the report written beside an exported file (output-relative)
-  track         Timeline tracks: list, add, mute, sync, remove
-  sequence      Sequences: list, add, derive, switch the active one, audio post
-  cache         On-disk caches: prune old proxy renders (explicit, never automatic)
-  import-edl    Import a CMX3600 EDL, building a project from the listed media
-  import-atem   Import an ATEM switcher-state log (JSON lines)
-  import-otio   Import an OpenTimelineIO (.otio) timeline — e.g. a Kdenlive export
-  detect-edits  Detect the cuts in a rendered file and rebuild an editable timeline
-  bench         Benchmark export presets and report time/fps
-  export        Render the timeline to a file
-  job           Durable render jobs on `nile serve` (submit, list, inspect, cancel)
-  edl           Print the mpv preview URL the monitor plays (the composite), or one track's with `--track N` (debugging)
-  serve         Serve the project over JSON-RPC 2.0 on its Unix socket
-  mcp           Expose the project to an agent over Model Context Protocol on stdio
-  probe         Show what's inside a media file (streams, codecs, rates)
-  trim          Cut [in, out) out of a file into a new file
-  help          Print this message or the help of the given subcommand(s)
+  default        Show or set the directory's default project
+  project        Project-file maintenance (migrate old anchors/history)
+  init           Create an empty project
+  import         Probe files and add them to the media pool
+  add            Place a clip on the video track
+  remove         Remove a clip by id (see `nile show`); `--ripple` closes the gap
+  speed          Change a clip's playback speed (the track ripples to fit)
+  trim-in        Move a segment's in-edge to a position (TUI `i`; `--ripple` = `I`)
+  trim-out       Move a segment's out-edge to a position (TUI `o` / `O`)
+  split          Split the segment under a position (TUI `s`)
+  gap            Insert a gap at a position (TUI `_`)
+  replace-range  Replace a timeline interval with explicit segments (world-writable form for tracked segment kinds; prefer `nile action apply` for keyed plans)
+  delete         Delete a segment or a whole-segment range (TUI `dd`; `--ripple` = `D`)
+  yank           Yank a segment or a whole-segment range into the shared register (TUI `yy`/`y`)
+  paste          Paste the register at a position (TUI `p`; `--ripple` = `P`)
+  extend         Move one edge of a clip or gap to a position (the extend commit)
+  transition     Add a crossfade at a boundary (TUI `X`; the default kind is a dissolve)
+  effect         Add, remove, or clear a visual effect on a clip (TUI `x`)
+  undo           Undo the last edit (TUI `u`; works on TUI-made edits too)
+  redo           Redo the last undone edit (TUI `Ctrl-r`)
+  purge-stumps   Drop sub-frame stumps and snap a drifted timeline to the frame grid
+  show           Show the timeline
+  history        Show a sequence's undo/redo log (read-only)
+  seek           Show or move the stored playhead (shared with the TUI)
+  media          Media pool: list assets and their usage
+  group          Logical media groups: list, remove
+  action         Action batches: preview/apply protocol JSON or print the action catalog
+  annotation     Notes, markers and render expectations
+  text           Rendered text titles: add or edit a text segment on a video track
+  analysis       Analysis products stored beside the project: transcripts
+  intent         Expert proposals: list, show, approve, skip, reject, apply
+  transcribe     Transcribe audio through the Python ML sidecars (ASR + diarization)
+  frames         Write numbered PPM stills plus a JSON manifest for one source window
+  sheet          Write a contact-sheet image (one row per camera, one column per sample)
+  still          Export one composite frame of the timeline as an image
+  report         Print the report written beside an exported file (output-relative)
+  track          Timeline tracks: list, add, mute, sync, remove
+  sequence       Sequences: list, add, derive, switch the active one, audio post
+  cache          On-disk caches: prune old proxy renders (explicit, never automatic)
+  import-edl     Import a CMX3600 EDL, building a project from the listed media
+  import-atem    Import an ATEM switcher-state log (JSON lines)
+  import-otio    Import an OpenTimelineIO (.otio) timeline — e.g. a Kdenlive export
+  detect-edits   Detect the cuts in a rendered file and rebuild an editable timeline
+  bench          Benchmark export presets and report time/fps
+  export         Render the timeline to a file
+  job            Durable render jobs on `nile serve` (submit, list, inspect, cancel)
+  edl            Print the mpv preview URL the monitor plays (the composite), or one track's with `--track N` (debugging)
+  serve          Serve the project over JSON-RPC 2.0 on its Unix socket
+  mcp            Expose the project to an agent over Model Context Protocol on stdio
+  probe          Show what's inside a media file (streams, codecs, rates)
+  trim           Cut [in, out) out of a file into a new file
+  help           Print this message or the help of the given subcommand(s)
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
   -V, --version         Print version
+########## nile action ##########
+Action batches: preview/apply protocol JSON or print the action catalog
+
+Usage: nile action [OPTIONS] <COMMAND>
+
+Commands:
+  preview  Preview a protocol batch against the project without writing anything
+  apply    Apply a protocol batch as one undo step and save once
+  catalog  Print one canonical wire example per action slot
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile action apply ##########
+Apply a protocol batch as one undo step and save once
+
+Usage: nile action apply [OPTIONS]
+
+Options:
+      --file <FILE>     Batch JSON file, or `-` for stdin [default: -]
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --json            Print the protocol outcome as JSON (created ids, diff, warnings)
+      --from <TIME>     Override the undo anchor (seconds or timecode)
+      --revision <N>    Override the CAS base revision (default: the batch's base_revision, else the live revision)
+  -h, --help            Print help
+########## nile action catalog ##########
+Print one canonical wire example per action slot
+
+Usage: nile action catalog [OPTIONS]
+
+Options:
+      --json            Print a JSON array of `Action::sample_actions()`
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile action preview ##########
+Preview a protocol batch against the project without writing anything
+
+Usage: nile action preview [OPTIONS]
+
+Options:
+      --file <FILE>     Batch JSON file, or `-` for stdin [default: -]
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --json            Print the protocol outcome as JSON (including the structural diff)
+      --from <TIME>     Override the undo anchor (seconds or timecode)
+      --revision <N>    Override the CAS base revision (default: the batch's base_revision, else the live revision)
+  -h, --help            Print help
 ########## nile add ##########
 Place a clip on the video track
 
@@ -153,13 +202,14 @@ Notes, markers and render expectations
 Usage: nile annotation [OPTIONS] <COMMAND>
 
 Commands:
-  add      Add a note anchored to a source time or timeline position, a chapter marker, or an expectation a finished render must satisfy
-  ls       List annotations (id, status, anchor, text)
-  check    Check a render's report against the sequence's expectations
-  rm       Remove an annotation
-  resolve  Mark an annotation resolved
-  retitle  Replace a note or marker's text (a blank marker text clears its title)
-  help     Print this message or the help of the given subcommand(s)
+  add       Add a note anchored to a source time or timeline position, a chapter marker, or an expectation a finished render must satisfy
+  ls        List annotations (id, status, anchor, text)
+  check     Check a render's report against the sequence's expectations
+  retarget  Retarget an annotation's clip/source/sequence anchor
+  rm        Remove an annotation
+  resolve   Mark an annotation resolved
+  retitle   Replace a note or marker's text (a blank marker text clears its title)
+  help      Print this message or the help of the given subcommand(s)
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
@@ -283,6 +333,18 @@ Arguments:
   <ID>  Annotation id
 
 Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile annotation retarget ##########
+Retarget an annotation's clip/source/sequence anchor
+
+Usage: nile annotation retarget [OPTIONS] --anchor <JSON> <ID>
+
+Arguments:
+  <ID>  Annotation id
+
+Options:
+      --anchor <JSON>   Replacement anchor as JSON (e.g. {"on":"sequence","time":"0/1"})
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile annotation retitle ##########
@@ -999,6 +1061,18 @@ Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
       --ripple          Ripple: followers slide left instead of leaving a gap
   -h, --help            Print help
+########## nile replace-range ##########
+Replace a timeline interval with explicit segments (world-writable form for tracked segment kinds; prefer `nile action apply` for keyed plans)
+
+Usage: nile replace-range [OPTIONS] --at <TIME> --to <TIME> --segments <JSON>
+
+Options:
+      --at <TIME>        Start of the interval (seconds or timecode)
+  -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --to <TIME>        End of the interval (seconds or timecode)
+      --segments <JSON>  Segments to insert as a JSON array of wire Segment objects
+      --track <TRACK>    Track number (1-based; default 1) [default: 1]
+  -h, --help             Print help
 ########## nile report ##########
 Print the report written beside an exported file (output-relative)
 

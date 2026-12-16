@@ -249,6 +249,27 @@
       },
       "text": "new title",
       "track": 0
+    },
+    {
+      "action": "annotation_retarget",
+      "anchor": {
+        "on": "sequence",
+        "time": "0/1"
+      },
+      "id": 1
+    },
+    {
+      "action": "replace_range",
+      "end": 1.0,
+      "segments": [
+        {
+          "Gap": {
+            "duration": "1/1"
+          }
+        }
+      ],
+      "start": 0.0,
+      "track": 0
     }
   ]
 }

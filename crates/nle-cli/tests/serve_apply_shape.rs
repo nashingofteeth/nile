@@ -108,7 +108,7 @@ fn invalid_params_carry_a_machine_kind() {
 }
 
 #[test]
-fn an_explicit_paste_refuses_a_self_assigned_clip_id() {
+fn an_explicit_paste_accepts_a_validated_clip_id_and_refuses_a_duplicate() {
     let sandbox = Sandbox::new();
     sandbox.base();
     let mut serve = sandbox.serve();
@@ -123,9 +123,9 @@ fn an_explicit_paste_refuses_a_self_assigned_clip_id() {
         .expect("the fixture has a clip")
         .clone();
 
-    let mut hardcoded = clip.clone();
-    hardcoded["id"] = json!(7);
-    let refused = call(
+    let mut explicit = clip.clone();
+    explicit["id"] = json!(7);
+    let applied = call(
         &mut serve,
         3,
         "action.apply",
@@ -136,18 +136,45 @@ fn an_explicit_paste_refuses_a_self_assigned_clip_id() {
                 "track": 0,
                 "at": 1.0,
                 "ripple": true,
-                "segment": {"Clip": hardcoded}
+                "segment": {"Clip": explicit}
             }]
         })),
     );
-    assert_eq!(refused["error"]["code"], -32602, "{refused}");
-    assert_eq!(refused["error"]["data"]["kind"], "paste_explicit_id");
+    let created = applied["result"]["created"]
+        .as_array()
+        .expect("created ids");
+    assert!(
+        created.iter().any(|id| id == 7),
+        "the explicit id is created: {applied}"
+    );
+    let revision = applied["result"]["revision"].as_u64().expect("revision");
+
+    let duplicate = call_past_events(
+        &mut serve,
+        4,
+        "action.apply",
+        Some(json!({
+            "base_revision": revision,
+            "actions": [{
+                "action": "paste",
+                "track": 0,
+                "at": 1.0,
+                "ripple": true,
+                "segment": {"Clip": explicit}
+            }]
+        })),
+    );
+    assert_eq!(duplicate["error"]["code"], -32602, "{duplicate}");
+    assert_eq!(
+        duplicate["error"]["data"]["kind"], "duplicate_segment_id",
+        "a used id is refused: {duplicate}"
+    );
 
     let mut assigned = clip;
     assigned["id"] = json!(0);
-    let applied = call(
+    let applied = call_past_events(
         &mut serve,
-        4,
+        5,
         "action.apply",
         Some(json!({
             "base_revision": revision,
@@ -288,7 +315,7 @@ fn a_noop_reports_no_created_ids() {
 }
 
 #[test]
-fn intent_apply_reports_created_ids_and_refuses_a_paste_id() {
+fn intent_apply_reports_created_ids_and_accepts_a_validated_paste_id() {
     let sandbox = Sandbox::new();
     sandbox.base();
     let mut serve = sandbox.serve();
@@ -332,14 +359,63 @@ fn intent_apply_reports_created_ids_and_refuses_a_paste_id() {
         "intent.approve",
         Some(json!({"id": id, "by": "Human"})),
     );
-    let refused = call(
+    let applied = call(
         &mut serve,
         5,
         "intent.apply",
         Some(json!({"id": id, "base_revision": revision})),
     );
+    let created = applied["result"]["created"].as_array().expect("created");
+    assert!(
+        created.iter().any(|id| id == 7),
+        "the intent's explicit id is created: {applied}"
+    );
+    assert!(serve.finish().success(), "serve exits cleanly");
+}
+
+#[test]
+fn a_single_action_protocol_batch_refuses_a_dangling_annotation() {
+    let sandbox = Sandbox::new();
+    sandbox.base(); // red 0-2, green 2-4, blue 4-6
+    sandbox.ok(&["annotation", "add", "pin", "--timeline", "--at", "1.5"]);
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+
+    let preview = call(
+        &mut serve,
+        2,
+        "action.preview",
+        Some(json!({
+            "base_revision": revision,
+            "actions": [{"action": "split", "track": 0, "at": 1.0}]
+        })),
+    );
+    assert_eq!(preview["error"]["code"], -32602, "{preview}");
+    assert_eq!(
+        preview["error"]["data"]["kind"], "annotation_invalid",
+        "{preview}"
+    );
+    assert!(
+        preview["error"]["message"].as_str().is_some_and(
+            |m| m.contains("annotation #1") && m.contains("clip #1 has no media at 1.5")
+        ),
+        "{preview}"
+    );
+
+    let refused = call(
+        &mut serve,
+        3,
+        "action.apply",
+        Some(json!({
+            "base_revision": revision,
+            "actions": [{"action": "split", "track": 0, "at": 1.0}]
+        })),
+    );
     assert_eq!(refused["error"]["code"], -32602, "{refused}");
-    assert_eq!(refused["error"]["data"]["kind"], "paste_explicit_id");
+    assert_eq!(refused["error"]["data"]["kind"], "annotation_invalid");
+    let show = call(&mut serve, 4, "project.show", None);
+    assert_eq!(show["result"]["revision"], revision);
     assert!(serve.finish().success(), "serve exits cleanly");
 }
 

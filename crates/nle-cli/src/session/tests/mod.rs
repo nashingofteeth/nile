@@ -297,6 +297,95 @@ fn a_write_guard_refuses_a_later_save() {
 }
 
 #[test]
+fn a_stale_local_batch_is_refused_before_it_is_saved() {
+    let (_dir, path) = seeded();
+    let mut guard = WriteGuard::capture(&path);
+    let mut ours = Session::load(&path).expect("load");
+    let revision = ours.revision();
+
+    // A foreign writer lands an edit after our load, before our batch saves.
+    let mut foreign = Session::load(&path).expect("foreign load");
+    foreign
+        .apply_action(
+            &Action::TrackAdd {
+                kind: nle_core::TrackKind::Audio,
+            },
+            0.0,
+        )
+        .expect("foreign edit");
+    foreign.persist().expect("foreign save");
+    let theirs = std::fs::read(&path).expect("foreign bytes");
+    guard.accept_history_migration(&path);
+
+    let outcome = ours
+        .apply_batch(
+            revision,
+            &[Action::TrackAdd {
+                kind: nle_core::TrackKind::Video,
+            }],
+            None,
+        )
+        .expect("the in-memory batch applies to our snapshot");
+    assert!(outcome.changed);
+    // The raw-path guard refuses our stale snapshot; we never call save_if.
+    let refused = guard.check(&path).expect_err("stale guard refuses");
+    assert!(
+        matches!(refused, SessionError::Stale(_)),
+        "clear retry error: {refused}"
+    );
+    assert_eq!(
+        std::fs::read(&path).expect("disk bytes"),
+        theirs,
+        "the foreign writer's project was not clobbered"
+    );
+}
+
+#[test]
+fn a_same_value_yank_batch_restamps_the_register() {
+    let (_dir, path) = seeded();
+    let project = Project::load(&path).expect("load");
+    let reg = Register::of(
+        &project,
+        Segment::Gap(Gap {
+            duration: nle_core::Seconds::from_integer(2),
+        }),
+    );
+    nle_core::save_register(&path, Some(&reg)).expect("seed register");
+    let mut session = Session::load(&path).expect("load");
+    let revision = session.revision();
+    #[cfg(unix)]
+    let before = {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(nle_core::register_path(&path))
+            .expect("register metadata")
+            .ino()
+    };
+    session
+        .apply_batch(
+            revision,
+            &[Action::Yank {
+                track: 0,
+                target: nle_core::Target::At(1.0),
+            }],
+            None,
+        )
+        .expect("yank batch applies");
+    assert!(session.register_touched, "a batch yank owns the register");
+    session.save_if(false, false).expect("save register");
+    #[cfg(unix)]
+    assert_ne!(
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            std::fs::metadata(nle_core::register_path(&path))
+                .expect("register metadata")
+                .ino()
+        },
+        before,
+        "a same-value yank still restamps the register"
+    );
+}
+
+#[test]
 fn reload_preserves_the_server_actor() {
     let (_dir, path) = seeded();
     let mut server = Session::load(&path).expect("server load");

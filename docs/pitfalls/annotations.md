@@ -37,6 +37,13 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   time is half-open `[0, duration)` and a group time must resolve through
   `MediaGroup::group_time`. Removing an anchored asset or group is refused
   (`AssetInAnnotation` / `GroupInAnnotation`), never left dangling.
+- **Action batches defer dropping until the end.** A protocol batch
+  (`action.apply`/`action.preview`) keeps annotations fixed while its actions
+  run, then validates once: a dangling timeline anchor refuses the batch with
+  the annotation id and source/time unless an `AnnotationRetarget` in the same
+  batch repairs it. Ordinary edits and the TUI still auto-reanchor/drop with a
+  warning through `History::apply`. Retarget validates before mutating and is
+  undoable; grouped batch undo validates once after all children.
 - **One sequence's list is the undo unit.** `AnnotationsChange` carries
   `sequence` and only that sequence's before/after annotations, verified by
   exact equality; another sequence's edits cannot invalidate the stack.

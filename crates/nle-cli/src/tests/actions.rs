@@ -68,6 +68,22 @@ fn every_action_is_reachable_from_the_cli() {
         &["annotation", "resolve", "1"],
         &["text", "add", "Hello", "--at", "1", "--dur", "2"],
         &["text", "set", "New", "--clip", "1"],
+        &[
+            "annotation",
+            "retarget",
+            "1",
+            "--anchor",
+            "{\"on\":\"sequence\",\"time\":\"0/1\"}",
+        ],
+        &[
+            "replace-range",
+            "--at",
+            "1",
+            "--to",
+            "2",
+            "--segments",
+            "[{\"Gap\":{\"duration\":\"1/1\"}}]",
+        ],
     ];
     let mut seen = vec![false; nle_core::action::SLOTS];
     for args in argvs {
