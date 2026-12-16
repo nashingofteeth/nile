@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::candidate::CandidateSource;
+use crate::crop_plan::CropHint;
+use crate::speakers::Side;
 use crate::subjects::{Seats, Subjects};
 use nle_core::{Asset, MediaGroup, MediaPart, Project};
 
