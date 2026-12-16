@@ -193,7 +193,8 @@ listed above.
 
 Landed on branch `feat/action-batch-cli` in commits `61678597` (core action
 model), `afddcf7d` (CLI/protocol/MCP front-ends + parity snapshots),
-`91db78c1` (Kumquat-style integration test + docs), plus this ticket close.
+`91db78c1` (Kumquat-style integration test + docs), `59f5ba21` (complexity-
+budget refactors), and `7f0a45c9` (review fixes), plus this ticket close.
 
 - `nile action preview|apply --file FILE|- [--json] [--from TIME]
   [--revision N]` parses `{base_revision?, actions, from?}` (`base_revision`
@@ -225,6 +226,11 @@ model), `afddcf7d` (CLI/protocol/MCP front-ends + parity snapshots),
   apply` → `nile undo` is documented in `docs/cli.md` and
   `docs/pitfalls/protocol.md`, and the MCP action schema points at the
   catalog.
+- Review fixes: `ReplaceRange` plans sync spans from a clamped copy (live
+  clamp warnings still reach the outcome), direct batch yanks mark register
+  ownership, standalone `nile replace-range` anchors undo at its start,
+  transition-side effects are validated before mutation, retarget ordering
+  and single-element protocol annotation deferral are documented and pinned.
 - Proof: `cargo test -p nle-core --lib action::tests::run::replace`,
   `cargo test -p nile --test behaviour_action_batch`, and
   `cargo test -p nile --test serve_apply_shape`. The synthetic fixture argv:
