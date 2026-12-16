@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: crop-keyframes
-branch:
+branch: feat/clip-expert-reframe
 parent: T-20261215-keyed-effect-stack
 blocked-by:
 
@@ -46,9 +46,30 @@ new semantics are treated as output-compatible.
 1. Map the old keyed-crop reframe assumption in `experts/clip` (crop planning,
    landscape alternate, subject steering, audit findings) and identify every
    place that treats the crop window as the output.
-2. Choose the canvas-space crop window + fit-aware placement (or an explicit
-   scale effect where the chain needs one) and update the plan compiler and
-   audit.
+2. Chosen shape: keep `Effect::Crop` as the canonical authored canvas-space
+   window (with its keys), and compile fit-aware placement as a small stack:
+   - `Offset` centers the cropped picture box on the canvas (the fit viewport
+     is centered); its percentage is derived from the picture box after crop.
+   - `Scale` sizes that centered box to the fit's visible canvas viewport
+     (`cover` = centered target-aspect viewport; `stretch` = the full source
+     canvas, non-uniformly so stretch maps the target window without
+     distortion). Identity placement/scale effects are omitted.
+   - The derived parameters are nonlinear in the crop window, so for keyed
+     crops they are keyed on the frame lattice and simplified with a
+     tolerance-bounded piecewise-linear pass; keyed crop keys stay the authored
+     source of truth for audit/crop-stable/provenance.
+   - A landscape reframe whose inherited source fit is `contain` cannot fill
+     a differing-aspect output (the fit itself pads), so the plan overrides
+     that derived sequence fit to `cover` and says so.
+   - Keyed `offset`/`scale` geometry is now resolved per frame by the CV
+     geometry helper (it is the same static tracker after
+     `Effect::resolved_stack`), and `subject-in-frame` models `cover` by
+     intersecting the projected box with the fit viewport instead of returning
+     unverifiable.
+   Rust concept: derive layout parameters from the post-crop picture box
+   instead of hard-coding an output-picture shortcut; a small pure
+   decide/apply split (box math vs effect construction) keeps the planner
+   testable without ffmpeg.
 3. Rework fixtures/tests and regenerate the affected deliverables, verifying
    with `subject-in-frame`, `work-in-frame` and `crop-stable`.
 4. Update the clip expert and keyframe docs and link the outcome back here.
