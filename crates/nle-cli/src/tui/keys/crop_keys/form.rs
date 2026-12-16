@@ -49,20 +49,57 @@ pub(crate) fn open_key_form(
             None,
         )
     };
-    let field = |label, previous: String, kind, key: Option<char>| FxField {
-        label,
-        value: String::new(),
-        previous: Some(previous),
-        kind,
-        key,
-    };
     let mut fields = vec![field(
         "time s",
         format_seconds(&local_time),
         FieldKind::Float,
         Some('t'),
     )];
-    match &params {
+    fields.extend(param_fields(&params));
+    let form_kind = key_form_kind(params.kind());
+    let editing = key.map(|_| effect);
+    app.mode = Mode::Fx(FxState {
+        clip,
+        sel: effect,
+        form: Some(FxForm {
+            kind: form_kind,
+            fields,
+            focus: 0,
+            editing,
+            lock: false,
+            aspect: 1.0,
+            keyframe: Some(KeyframeForm {
+                clip,
+                effect,
+                existing_at,
+                ease,
+                return_sel,
+            }),
+        }),
+    });
+    let notice = if key.is_some() {
+        format!("edit {form_kind}")
+    } else {
+        format!("new {form_kind}")
+    };
+    app.set_message(&notice);
+}
+
+/// One form field: the prior value is the blank-field fallback.
+fn field(label: &'static str, previous: String, kind: FieldKind, key: Option<char>) -> FxField {
+    FxField {
+        label,
+        value: String::new(),
+        previous: Some(previous),
+        kind,
+        key,
+    }
+}
+
+/// The kind-specific parameter fields for a key form, in canonical order.
+fn param_fields(params: &EffectKeyParams) -> Vec<FxField> {
+    let mut fields = Vec::new();
+    match params {
         EffectKeyParams::Crop { x, y, w, h } => {
             fields.push(field("x %", format!("{x}"), FieldKind::Float, Some('x')));
             fields.push(field("y %", format!("{y}"), FieldKind::Float, Some('y')));
@@ -125,33 +162,7 @@ pub(crate) fn open_key_form(
             fields.push(field("path", path.clone(), FieldKind::Path, None));
         }
     }
-    let form_kind = key_form_kind(params.kind());
-    let editing = key.map(|_| effect);
-    app.mode = Mode::Fx(FxState {
-        clip,
-        sel: effect,
-        form: Some(FxForm {
-            kind: form_kind,
-            fields,
-            focus: 0,
-            editing,
-            lock: false,
-            aspect: 1.0,
-            keyframe: Some(KeyframeForm {
-                clip,
-                effect,
-                existing_at,
-                ease,
-                return_sel,
-            }),
-        }),
-    });
-    let notice = if key.is_some() {
-        format!("edit {form_kind}")
-    } else {
-        format!("new {form_kind}")
-    };
-    app.set_message(&notice);
+    fields
 }
 
 fn key_form_kind(kind: &str) -> &'static str {
