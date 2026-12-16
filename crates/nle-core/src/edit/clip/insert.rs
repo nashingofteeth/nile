@@ -76,6 +76,19 @@ pub fn remove_span_on(
     end: Seconds,
     next_id: &mut Option<u32>,
 ) -> Result<Batch, EditError> {
+    remove_span_on_reserving(project, track, start, end, next_id, &HashSet::new())
+}
+
+/// [`remove_span_on`] with ids reserved for payload segments: a split piece
+/// must not consume an explicit id the replacement is about to insert.
+pub fn remove_span_on_reserving(
+    project: &Project,
+    track: usize,
+    start: Seconds,
+    end: Seconds,
+    next_id: &mut Option<u32>,
+    reserved: &HashSet<u32>,
+) -> Result<Batch, EditError> {
     let tr = track_at(project, track)?;
     let total = tr.end();
     let zero = Seconds::from_integer(0);
@@ -107,12 +120,19 @@ pub fn remove_span_on(
 
     let mut after = before[..si].to_vec();
     if start > si_start {
-        let (left, _) = split_segment_at(project, &before[si], start - si_start, next_id)?;
+        let (left, _) =
+            split_segment_at(project, &before[si], start - si_start, next_id, reserved)?;
         after.push(left);
     }
     let mut suffix = Vec::new();
     if end < total && end > tr.start_of(ei) {
-        let (_, right) = split_segment_at(project, &before[ei], end - tr.start_of(ei), next_id)?;
+        let (_, right) = split_segment_at(
+            project,
+            &before[ei],
+            end - tr.start_of(ei),
+            next_id,
+            reserved,
+        )?;
         suffix.push(right);
         suffix.extend_from_slice(&before[ei + 1..]);
     } else {
@@ -154,6 +174,15 @@ fn take_id(next: &mut Option<u32>) -> Result<u32, EditError> {
     Ok(Project::take_clip_id(next)?)
 }
 
+fn take_id_avoiding(next: &mut Option<u32>, reserved: &HashSet<u32>) -> Result<u32, EditError> {
+    loop {
+        let id = take_id(next)?;
+        if !reserved.contains(&id) {
+            return Ok(id);
+        }
+    }
+}
+
 /// Split one segment at a timeline offset. Transitions cannot be split; the
 /// caller guards those boundaries before calling.
 fn split_segment_at(
@@ -161,6 +190,7 @@ fn split_segment_at(
     seg: &Segment,
     offset: Seconds,
     next_id: &mut Option<u32>,
+    reserved: &HashSet<u32>,
 ) -> Result<(Segment, Segment), EditError> {
     match seg {
         Segment::Clip(c) => {
@@ -168,7 +198,7 @@ fn split_segment_at(
             at_least_a_frame(project, &(c.duration() - offset))?;
             let left = c.split_left_at(offset);
             let mut right = c.split_right_at(offset);
-            right.id = take_id(next_id)?;
+            right.id = take_id_avoiding(next_id, reserved)?;
             Ok((Segment::Clip(left), Segment::Clip(right)))
         }
         Segment::Gap(g) => {

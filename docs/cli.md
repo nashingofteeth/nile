@@ -221,7 +221,9 @@ nile undo                                      # restores the pre-batch model
   interval with clips/gaps/text/transitions, preserving surviving ids and using
   the normal sync/ripple and source-tail clamp. Its `segments` carry full
   keyed effects (for example a keyed `Crop` with `keys` and optional
-  `origin`); invalid effect keys are refused before any mutation.
+  `origin`); invalid effect keys are refused before any mutation, and a range
+  overlapping an existing transition is refused rather than cutting its
+  handles.
 - `annotation_retarget` (`nile annotation retarget ID --anchor JSON`) repairs
   a timeline anchor. A batch that leaves a timeline annotation dangling is
   refused atomically naming the annotation id and offending clip/source time;

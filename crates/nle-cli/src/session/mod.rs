@@ -210,6 +210,16 @@ impl Session {
     /// A non-connection error (permissions, broken protocol) is reported
     /// rather than silently falling back to a second writer.
     pub fn open(path: &Path) -> Result<Self, SessionError> {
+        Self::open_with(path, false)
+    }
+
+    /// Open like [`Session::open`], but a direct load never runs the legacy
+    /// history copy-in: preview and other reads must not create `.nile/`.
+    pub fn open_readonly(path: &Path) -> Result<Self, SessionError> {
+        Self::open_with(path, true)
+    }
+
+    fn open_with(path: &Path, readonly: bool) -> Result<Self, SessionError> {
         match RemoteSession::connect(path) {
             Ok(Some(remote)) => Ok(Self {
                 backend: Backend::Remote(remote),
@@ -220,6 +230,7 @@ impl Session {
                 register_saved: None,
                 register_touched: false,
             }),
+            Ok(None) if readonly => Self::load_readonly(path),
             Ok(None) => Self::load(path),
             Err(e) => Err(SessionError::Io(e)),
         }

@@ -478,6 +478,91 @@ fn replace_range_refuses_invalid_or_duplicate_transition_side_effects() {
 }
 
 #[test]
+fn replace_range_explicit_id_is_not_stolen_by_a_split_piece() {
+    let mut p = fixture(); // next_clip_id is 3
+    let before = p.clone();
+    let payload = Segment::Clip(Clip {
+        id: 3,
+        asset: p.media[0].id,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let mut h = History::default();
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut None,
+        &Action::ReplaceRange {
+            track: 0,
+            start: 1.0,
+            // Ends inside clip #1, so its surviving right split wants a new id.
+            end: 2.5,
+            segments: vec![payload],
+        },
+        1.0,
+    )
+    .expect("the split piece must skip the payload's explicit id");
+    assert!(out.changed);
+    let clips: Vec<u32> = p
+        .timeline
+        .video_track()
+        .unwrap()
+        .segments
+        .iter()
+        .filter_map(|segment| match segment {
+            Segment::Clip(c) => Some(c.id),
+            _ => None,
+        })
+        .collect();
+    assert!(clips.contains(&3), "payload clip #3 landed: {clips:?}");
+    assert!(clips.contains(&4), "the split piece took id #4: {clips:?}");
+    assert_ne!(p, before);
+}
+
+#[test]
+fn replace_range_refuses_a_range_that_overlaps_a_transition() {
+    for (start, end) in [(2.5, 4.5), (2.0, 5.0)] {
+        let mut p = fixture();
+        let mut h = History::default();
+        run_action(
+            &mut p,
+            &mut h,
+            &mut None,
+            &Action::Transition {
+                track: 0,
+                at: 4.0,
+                kind: TransitionKind::Dissolve,
+                len: crate::action::TransitionLen::Frames(30),
+            },
+            0.0,
+        )
+        .expect("the fixture gets a blend at [3,4)");
+        assert_eq!(h.depth(), 1);
+        let before = p.clone();
+        let err = run_action(
+            &mut p,
+            &mut h,
+            &mut None,
+            &Action::ReplaceRange {
+                track: 0,
+                start,
+                end,
+                segments: vec![Segment::Gap(Gap {
+                    duration: Seconds::from_integer(1),
+                })],
+            },
+            0.0,
+        )
+        .unwrap_err();
+        assert!(matches!(err, EditError::Transition), "{err}");
+        assert_eq!(p, before, "the blend and neighbours are untouched");
+        assert_eq!(h.depth(), 1, "no history entry for the refusal");
+    }
+}
+
+#[test]
 fn a_retarget_before_the_edit_cannot_reference_a_new_clip_id() {
     let mut doc = Document::new(fixture());
     let note = Anchor::Timeline {

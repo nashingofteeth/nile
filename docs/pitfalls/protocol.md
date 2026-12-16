@@ -113,7 +113,10 @@ explicit clips/gaps/text/transitions through the normal edit helpers: the
 frame grid applies, source tails clamp to the media, a surviving clip keeps
 its id, sync tracks ripple with the base edit (and sync-off tracks stay
 local), and the result is one undo entry with the playhead at `start`. A
-failed batch is atomic — the project, histories and register are restored.
+range that overlaps an existing transition is refused (`Transition`) before
+mutation instead of dropping its borrowed handles; split pieces reserve any
+explicit payload ids first. A failed batch is atomic — the project, histories
+and register are restored.
 
 `AnnotationRetarget { id, anchor }` is a catalog action for repairing a
 timeline anchor after a destructive edit. Inside `action.apply`/`preview`

@@ -6,6 +6,7 @@ use crate::edit::{self, Batch, EditError, EditOp, History};
 use crate::project::Project;
 use crate::time::{Seconds, format_seconds, frame_of, secs_f64};
 use crate::timeline::Segment;
+use std::collections::HashSet;
 
 use super::validate_paste_segment;
 
@@ -40,17 +41,23 @@ pub(super) fn run(
     for segment in segments {
         validate_paste_segment(project, track, segment)?;
     }
+    let remove_end = end.min(tr.end());
+    // A blend is not a plain span: dropping or cutting one through a hard
+    // remove would lose its borrowed handles. Refuse before mutation and let
+    // the caller address the blend explicitly.
+    if start < remove_end && overlaps_transition(tr, start, remove_end) {
+        return Err(EditError::Transition);
+    }
+    // Reserve explicit payload ids so surviving split pieces do not steal one
+    // before the insertion asks for it.
+    let reserved = reserved_ids(segments);
     let before = tr.segments.clone();
     let mut simulated = project.clone();
-    let track_end = simulated
-        .timeline
-        .track(track)
-        .ok_or(EditError::TrackNotFound(track))?
-        .end();
-    let remove_end = end.min(track_end);
     if start < remove_end {
         let mut next = simulated.next_clip_id().ok();
-        let removal = edit::remove_span_on(&simulated, track, start, remove_end, &mut next)?;
+        let removal = edit::remove_span_on_reserving(
+            &simulated, track, start, remove_end, &mut next, &reserved,
+        )?;
         for op in &removal.ops {
             op.apply(&mut simulated)?;
         }
@@ -138,6 +145,26 @@ pub(super) fn run(
         out.playhead = Some(frame_of(project.fps.as_ref(), secs_f64(&start)));
     }
     Ok(out)
+}
+
+fn overlaps_transition(track: &crate::timeline::Track, start: Seconds, end: Seconds) -> bool {
+    track.segments.iter().enumerate().any(|(index, segment)| {
+        matches!(segment, Segment::Transition(_))
+            && track.start_of(index) < end
+            && track.start_of(index) + segment.duration() > start
+    })
+}
+
+fn reserved_ids(segments: &[Segment]) -> HashSet<u32> {
+    segments
+        .iter()
+        .filter_map(|segment| match segment {
+            Segment::Clip(c) if c.id != 0 && c.id != u32::MAX => Some(c.id),
+            Segment::Transition(t) if t.id != 0 && t.id != u32::MAX => Some(t.id),
+            Segment::Text(t) if t.id != 0 && t.id != u32::MAX => Some(t.id),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Run `Action::AnnotationRetarget`.

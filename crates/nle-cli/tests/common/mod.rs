@@ -17,6 +17,7 @@
 
 #![allow(dead_code)] // each test binary uses a different subset
 
+pub mod action_batch;
 pub mod behaviour;
 pub mod fixtures;
 pub mod hostile;
@@ -786,8 +787,7 @@ pub fn merged(out: &Output) -> String {
 pub fn edl_paths(edl: &str) -> Vec<PathBuf> {
     let text = edl.strip_prefix("edl://").expect("an edl:// URL");
     let bytes = text.as_bytes();
-    let mut paths = Vec::new();
-    let mut i = 0;
+    let (mut paths, mut i) = (Vec::new(), 0);
     while i < bytes.len() {
         assert_eq!(bytes[i], b'%', "unexpected EDL quote at {i}");
         let close = i + 1 + text[i + 1..].find('%').expect("a length prefix");

@@ -73,9 +73,14 @@ impl RemoteSession {
             Err(e)
                 if matches!(
                     e.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                    std::io::ErrorKind::NotFound
+                        | std::io::ErrorKind::ConnectionRefused
+                        | std::io::ErrorKind::InvalidInput
                 ) =>
             {
+                // InvalidInput includes a socket path past the platform's
+                // SUN_LEN limit: no server can bind there, so the local
+                // fallback is the only writer.
                 return Ok(None);
             }
             Err(e) => return Err(e),

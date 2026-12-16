@@ -88,10 +88,15 @@ fn run(
     // between this snapshot and our save makes the local path refuse instead
     // of clobbering it. A live socket owns the project and ignores the guard.
     let mut guard = WriteGuard::capture(project_path);
-    let mut session = Session::open(project_path).map_err(session_error)?;
-    if !session.is_remote() {
-        guard.accept_history_migration(project_path);
-    }
+    let mut session = if apply {
+        let session = Session::open(project_path).map_err(session_error)?;
+        if !session.is_remote() {
+            guard.accept_history_migration(project_path);
+        }
+        session
+    } else {
+        Session::open_readonly(project_path).map_err(session_error)?
+    };
     let base_revision = revision_override
         .or(request.base_revision)
         .unwrap_or_else(|| session.revision());

@@ -27,7 +27,8 @@ pub use delete::{
 };
 pub use gap::{insert_gap, insert_gap_on};
 pub use insert::{
-    insert_segments_on, insert_segments_on_explicit, remove_span_on, ripple_other_tracks,
+    insert_segments_on, insert_segments_on_explicit, remove_span_on, remove_span_on_reserving,
+    ripple_other_tracks,
 };
 pub use paste::{
     paste, paste_on, paste_on_explicit, paste_ripple, paste_ripple_on, paste_ripple_on_explicit,
