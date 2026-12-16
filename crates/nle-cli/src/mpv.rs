@@ -162,11 +162,14 @@ fn spawn_args(
     ];
     match output {
         Output::Window => {
-            args.push("--force-window=yes".to_string());
+            // No blank window before the first preview load: the monitor
+            // window opens with the first file instead of scaling the idle
+            // 960x540 window to the screen.
+            args.push("--force-window=no".to_string());
             // Preview files mix resolutions (720-px proxies, sequence-canvas
             // black filler, stills, 16:9 vs 9:16 sequences). mpv's default
             // auto-resize recentres at raw pixel sizes, which can exceed the
-            // screen. Cap to the visible screen at the video aspect and keep
+            // screen. Fit to the visible screen at the video aspect and keep
             // the window centred on every resize.
             args.push("--autofit=100%x100%".to_string());
             args.push("--geometry=50%:50%".to_string());
@@ -691,8 +694,8 @@ mod tests {
                 .any(|arg| arg == "--input-ipc-server=/tmp/nle-mpv-42.sock")
         );
         assert!(
-            args.iter().any(|arg| arg == "--force-window=yes"),
-            "the window branch must ask for a window: {args:?}"
+            args.iter().any(|arg| arg == "--force-window=no"),
+            "the window branch opens its window on the first file, not blank: {args:?}"
         );
         for framed in [
             "--autofit=100%x100%",

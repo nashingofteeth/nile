@@ -16,12 +16,20 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
     connect. `spawn_args` in `crates/nle-cli/src/mpv.rs` is the single list;
     the guard is `spawn_args_ignore_user_config`.
 - **The monitor window fits the visible screen at the video aspect and stays
-  centred.** The window output passes `--autofit=100%x100%`,
-  `--geometry=50%:50%` and `--force-window-position=yes`. Without them mpv's
-  default auto-resize recentres at raw pixel sizes whenever preview loads mix
+  centred.** The window output passes `--force-window=no` (the window opens
+  with the first preview file, so no blank idle window scales to the screen),
+  `--autofit=100%x100%`, `--geometry=50%:50%` and
+  `--force-window-position=yes`. Without the geometry flags mpv's default
+  auto-resize recentres at raw pixel sizes whenever preview loads mix
   resolutions (720-px proxies, sequence-canvas black filler, stills, 9:16 vs
   16:9 sequences) — a 1080×1920 filler exceeded the display and moved the
-  window on every navigation load. The Rex pane has its own fixed kitty box
+  window on every navigation load. On macOS (where `visible` screen
+  calculation is the default) this gives a full-visible-height window at the
+  video aspect, centred; `--force-window-position` covers the VOs that honour
+  it (Windows, X11, macvk, SDL), while Wayland ignores position and X11 window
+  managers may differ. Geometry percentages resolve against mpv's default
+  (primary) screen, so a monitor moved to a secondary display returns there
+  when a load resizes the window. The Rex pane has its own fixed kitty box
   and gets none of these window flags.
 
 ## mpv states
@@ -203,8 +211,9 @@ TUI; without the flag the monitor is a separate window. It requires macOS and
 playback command; Rex only supplies the terminal.
 
 - The pane's mpv must use `--force-window=no --vo=kitty --input-terminal=no`
-  and `--framedrop=vo`; the windowed spawn keeps `--force-window=yes` and must
-  never get `--vo=kitty` (it would draw into ratatui). `--framedrop=vo` keeps
+  and `--framedrop=vo`; the windowed spawn also uses `--force-window=no`
+  (opening its window on the first file) with the autofit/centre flags and
+  must never get `--vo=kitty` (it would draw into ratatui). `--framedrop=vo` keeps
   audio/clock real time when the terminal VO trails; the base `--framedrop=no`
   would play in slow motion. `--input-terminal=no` matters too: mpv otherwise
   enables mouse reporting, and the pane's tty echoes each report as escape
