@@ -12,9 +12,7 @@ use common::{P, merged};
 use nle_core::annotation::{Anchor, Annotation, AnnotationKind, AnnotationStatus, ClipPoint};
 use nle_core::time::Seconds;
 use nle_core::timeline::{Clip, CropKey, Ease, Effect, Gap, Segment, TrackKind};
-use nle_core::{
-    Action, Actor, Edge, Expectation, Project, Provenance, Target, VideoSettings,
-};
+use nle_core::{Action, Actor, Edge, Expectation, Project, Provenance, Target, VideoSettings};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -96,15 +94,21 @@ fn kumquat_project() -> Project {
     assert_eq!((cam3, cam1, cam2, mic), (1, 2, 3, 4));
 
     p.timeline.tracks[0].segments = vec![
-        Segment::Gap(Gap { duration: seconds(1) }),
+        Segment::Gap(Gap {
+            duration: seconds(1),
+        }),
         clip_segment(1, cam3, 1, 4, vec![]),
-        Segment::Gap(Gap { duration: seconds(1) }),
+        Segment::Gap(Gap {
+            duration: seconds(1),
+        }),
         clip_segment(2, cam2, 0, 3, vec![]),
     ];
     let audio = p.timeline.add_track(TrackKind::Audio);
     assert_eq!(audio, 1);
     p.timeline.tracks[audio].segments = vec![
-        Segment::Gap(Gap { duration: seconds(1) }),
+        Segment::Gap(Gap {
+            duration: seconds(1),
+        }),
         clip_segment(10, mic, 1, 8, vec![]),
     ];
 
@@ -380,9 +384,11 @@ fn the_kumquat_style_batch_previews_applies_reloads_and_undoes() {
         before_bytes,
         "preview leaves the project bytes untouched"
     );
-    assert!(f.run(&["history", "--json"]).stdout.is_empty()
-        || serde_json::from_str::<Value>(&f.ok(&["history", "--json"])).unwrap()["depth"] == 0,
-        "preview writes no history");
+    assert!(
+        f.run(&["history", "--json"]).stdout.is_empty()
+            || serde_json::from_str::<Value>(&f.ok(&["history", "--json"])).unwrap()["depth"] == 0,
+        "preview writes no history"
+    );
 
     // Apply: one revision, one history entry, created ids and outcome.
     let applied: Value = serde_json::from_str(&f.ok(&[
@@ -442,9 +448,7 @@ fn the_kumquat_style_batch_previews_applies_reloads_and_undoes() {
     assert_eq!(audio[0]["Clip"]["asset_in"], "0/1");
     assert_eq!(audio[0]["Clip"]["asset_out"], "8/1");
     assert_eq!(after["annotations"][22]["anchor"]["start"]["clip"], 23);
-    assert_eq!(
-        after["annotations"][22]["anchor"]["start"]["source"], "3/1"
-    );
+    assert_eq!(after["annotations"][22]["anchor"]["start"]["source"], "3/1");
 
     // History shows one done entry; undo restores the model byte-for-byte.
     let history: Value = serde_json::from_str(&f.ok(&["history", "--json"])).unwrap();
@@ -476,7 +480,13 @@ fn malformed_unknown_and_stale_batches_refuse_with_typed_errors() {
 
     let bad_json = f.project_path().with_file_name("bad.json");
     std::fs::write(&bad_json, "{not json").unwrap();
-    let refused = f.err(&["action", "apply", "--file", bad_json.to_str().unwrap(), "--json"]);
+    let refused = f.err(&[
+        "action",
+        "apply",
+        "--file",
+        bad_json.to_str().unwrap(),
+        "--json",
+    ]);
     assert!(refused.contains("invalid batch JSON"), "{refused}");
 
     let unknown = json!({
@@ -491,7 +501,10 @@ fn malformed_unknown_and_stale_batches_refuse_with_typed_errors() {
         unknown_path.to_str().unwrap(),
         "--json",
     ]);
-    assert!(refused.contains("unknown field") || refused.contains("invalid batch"), "{refused}");
+    assert!(
+        refused.contains("unknown field") || refused.contains("invalid batch"),
+        "{refused}"
+    );
     assert_eq!(std::fs::read(f.project_path()).unwrap(), before);
 
     // A legitimate CLI edit advances the revision; the old base_revision is a
@@ -579,7 +592,10 @@ fn preview_reads_stdin_and_a_batch_can_chain_explicit_ids_into_an_effect() {
         dup_path.to_str().unwrap(),
         "--json",
     ]);
-    assert!(refused.contains("duplicated") || refused.contains("duplicate"), "{refused}");
+    assert!(
+        refused.contains("duplicated") || refused.contains("duplicate"),
+        "{refused}"
+    );
     assert_eq!(f.revision(), applied["revision"]);
 }
 
@@ -746,6 +762,9 @@ fn a_cli_batch_routes_through_the_live_socket_and_emits_one_project_changed() {
     let out = f.run(&["undo"]);
     assert!(out.status.success(), "{}", merged(&out));
     let final_hello = client.hello().expect("hello after undo");
-    assert_eq!(final_hello.revision, applied2["revision"].as_u64().unwrap() + 1);
+    assert_eq!(
+        final_hello.revision,
+        applied2["revision"].as_u64().unwrap() + 1
+    );
     assert_eq!(final_hello.depth, 2);
 }

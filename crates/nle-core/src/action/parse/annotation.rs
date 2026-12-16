@@ -353,8 +353,7 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                  :annotation add --marker [TEXT] --timeline [--at T] | \
                  :annotation add --expect CHECK --timeline [--at T] | \
                  :annotation ls | :annotation check --report FILE | \
-                 :annotation retarget N --anchor JSON | :annotation rm N | \
-                 :annotation resolve N | :annotation retitle N TEXT"
+                 :annotation retarget N --anchor JSON | :annotation rm N | :annotation resolve N | :annotation retitle N TEXT"
                 .to_string(),
         )
     })?;
@@ -497,21 +496,7 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
             f.finish(add_usage(has_marker, has_expect, timeline))?;
             Ok(action)
         }
-        "retarget" => {
-            let id = f
-                .positional()
-                .ok_or_else(|| ParseError::Invalid(":annotation retarget needs ID".to_string()))?
-                .parse::<u32>()
-                .map_err(|_| {
-                    ParseError::Invalid(":annotation retarget expects a numeric ID".to_string())
-                })?;
-            let raw = f.take("anchor").ok_or_else(|| {
-                ParseError::Invalid(":annotation retarget needs --anchor JSON".to_string())
-            })?;
-            let anchor: Anchor = parse_json(&raw, "--anchor")?;
-            f.finish(":annotation retarget ID --anchor JSON")?;
-            Ok(Action::AnnotationRetarget { id, anchor })
-        }
+        "retarget" => parse_retarget(f),
         "rm" => {
             let id = f
                 .positional()
@@ -561,4 +546,20 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
             "unknown annotation command {other:?} — use add, ls, check, rm, resolve, retitle or retarget"
         ))),
     }
+}
+
+fn parse_retarget(f: &mut Flags) -> Result<Action, ParseError> {
+    let id = f
+        .positional()
+        .ok_or_else(|| ParseError::Invalid(":annotation retarget needs ID".to_string()))?
+        .parse::<u32>()
+        .map_err(|_| {
+            ParseError::Invalid(":annotation retarget expects a numeric ID".to_string())
+        })?;
+    let raw = f.take("anchor").ok_or_else(|| {
+        ParseError::Invalid(":annotation retarget needs --anchor JSON".to_string())
+    })?;
+    let anchor: Anchor = parse_json(&raw, "--anchor")?;
+    f.finish(":annotation retarget ID --anchor JSON")?;
+    Ok(Action::AnnotationRetarget { id, anchor })
 }

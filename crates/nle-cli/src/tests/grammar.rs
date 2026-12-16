@@ -934,4 +934,3 @@ fn ease_is_rejected_on_effect_rm_and_clear() {
         assert!(result.is_err(), "{argv:?} accepted --ease: {result:?}");
     }
 }
-

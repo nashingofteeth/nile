@@ -1,12 +1,12 @@
 //! `ReplaceRange`, explicit insertion ids and annotation retarget/deferral.
 
+use crate::Document;
 use crate::annotation::{Anchor, AnnotationKind, ClipPoint};
 use crate::edit::{EditError, History};
 use crate::project::ProjectError;
 use crate::timeline::{
     CropKey, Ease, Effect, Segment, TrackKind, Transition, TransitionKind, TransitionSource,
 };
-use crate::Document;
 
 use super::*;
 
@@ -70,9 +70,15 @@ fn replace_range_replaces_an_interval_and_preserves_a_surviving_clip_id() {
         matches!(&segs[4], Segment::Clip(c) if c.id == 2),
         "the surviving clip keeps its id: {segs:?}"
     );
-    assert_eq!(p.timeline.video_track().unwrap().end(), Seconds::from_integer(8));
+    assert_eq!(
+        p.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(8)
+    );
     h.undo(&mut p).unwrap();
-    assert_eq!(p.timeline.video_track().unwrap().segments, fixture().timeline.video_track().unwrap().segments);
+    assert_eq!(
+        p.timeline.video_track().unwrap().segments,
+        fixture().timeline.video_track().unwrap().segments
+    );
 }
 
 #[test]
@@ -287,7 +293,10 @@ fn explicit_insertion_ids_chain_inside_one_batch_and_refuse_duplicates() {
         )
         .unwrap_err();
     assert!(
-        matches!(err, EditError::Project(ProjectError::SegmentDuplicate(1, 42))),
+        matches!(
+            err,
+            EditError::Project(ProjectError::SegmentDuplicate(1, 42))
+        ),
         "{err}"
     );
     assert_eq!(doc.revision(), revision, "refused batch leaves revision");
@@ -323,7 +332,10 @@ fn explicit_insertion_ids_chain_inside_one_batch_and_refuse_duplicates() {
             &mut None,
         )
         .unwrap_err();
-    assert!(matches!(reserved, EditError::InvalidSegment(_)), "{reserved}");
+    assert!(
+        matches!(reserved, EditError::InvalidSegment(_)),
+        "{reserved}"
+    );
 }
 
 #[test]

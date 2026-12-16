@@ -56,7 +56,8 @@ pub(super) fn run(
         }
     }
     if !segments.is_empty() {
-        let insertion = edit::insert_segments_on_explicit(&simulated, track, secs_f64(&start), segments)?;
+        let insertion =
+            edit::insert_segments_on_explicit(&simulated, track, secs_f64(&start), segments)?;
         for op in &insertion.ops {
             op.apply(&mut simulated)?;
         }

@@ -20,18 +20,15 @@ pub const SLOT_CASES: &[&[&str]] = &[
     ],
 ];
 
-
 /// Alternate spellings reused across slots; kept out of the one-per-slot sweep.
-pub const EXTRA_CASES: &[&[&str]] = &[
-    &[
-        "replace-range",
-        "--at",
-        "1",
-        "--to",
-        "2",
-        "--segments",
-        "'[{\"Gap\":{\"duration\":\"1/1\"}}]'",
-        "--track",
-        "2",
-    ],
-];
+pub const EXTRA_CASES: &[&[&str]] = &[&[
+    "replace-range",
+    "--at",
+    "1",
+    "--to",
+    "2",
+    "--segments",
+    "'[{\"Gap\":{\"duration\":\"1/1\"}}]'",
+    "--track",
+    "2",
+]];

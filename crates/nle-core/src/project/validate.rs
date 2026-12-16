@@ -149,21 +149,26 @@ impl Project {
             }
         }
         if annotations {
-            // Annotations resolve through clips, so validate the timelines first:
-            // a zero-speed clip must be a typed error, not a panic in clip_position.
-            for (i, annotation) in self.annotations.iter().enumerate() {
-                id_has_room("annotation", annotation.id)?;
-                if self.annotations[..i]
-                    .iter()
-                    .any(|other| other.id == annotation.id)
-                {
-                    return Err(ProjectError::Annotation(
-                        annotation.id,
-                        "duplicated id".to_string(),
-                    ));
-                }
-                self.validate_annotation(annotation)?;
+            self.validate_annotations()?;
+        }
+        Ok(())
+    }
+
+    fn validate_annotations(&self) -> Result<(), ProjectError> {
+        // Annotations resolve through clips, so validate the timelines first:
+        // a zero-speed clip must be a typed error, not a panic in clip_position.
+        for (i, annotation) in self.annotations.iter().enumerate() {
+            id_has_room("annotation", annotation.id)?;
+            if self.annotations[..i]
+                .iter()
+                .any(|other| other.id == annotation.id)
+            {
+                return Err(ProjectError::Annotation(
+                    annotation.id,
+                    "duplicated id".to_string(),
+                ));
             }
+            self.validate_annotation(annotation)?;
         }
         Ok(())
     }
@@ -327,6 +332,10 @@ impl Project {
                 | Expectation::WordsComplete { .. } => {}
             }
         }
+        self.validate_anchor(annotation)
+    }
+
+    fn validate_anchor(&self, annotation: &Annotation) -> Result<(), ProjectError> {
         match &annotation.anchor {
             Anchor::Sequence { time } => {
                 if *time < Seconds::from_integer(0) {

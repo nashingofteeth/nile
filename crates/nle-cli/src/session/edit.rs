@@ -1,3 +1,5 @@
+#[cfg(all(test, feature = "tui"))]
+use nle_core::Batch;
 use nle_core::edit::EditError;
 #[cfg(all(test, feature = "tui"))]
 use nle_core::edit::UndoOutcome;
@@ -5,11 +7,7 @@ use nle_core::{
     Action, BatchOutcome, Document, Outcome as ActionOutcome, PreviewOutcome, Project, Seconds,
     TrackKind, frames_to_seconds, grid_time, secs_f64,
 };
-#[cfg(all(test, feature = "tui"))]
-use nle_core::Batch;
-use nle_protocol::{
-    Outcome as WireOutcome, Preview as WirePreview, RpcError,
-};
+use nle_protocol::{Outcome as WireOutcome, Preview as WirePreview, RpcError};
 
 use super::playhead;
 use super::remote::{remote_action_outcome, remote_edit_error};
@@ -302,7 +300,6 @@ impl Session {
     }
 }
 
-
 fn revision_conflict(expected: u64, actual: u64) -> RpcError {
     RpcError {
         code: nle_protocol::REVISION_CONFLICT,
@@ -311,10 +308,7 @@ fn revision_conflict(expected: u64, actual: u64) -> RpcError {
     }
 }
 
-fn frame_seconds(
-    fps: Option<&Seconds>,
-    frame: i64,
-) -> Result<Seconds, SessionError> {
+fn frame_seconds(fps: Option<&Seconds>, frame: i64) -> Result<Seconds, SessionError> {
     match fps {
         Some(fps) => frames_to_seconds(frame, *fps).ok_or_else(|| {
             SessionError::Rpc(RpcError::internal(format!(

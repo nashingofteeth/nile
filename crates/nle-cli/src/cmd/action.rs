@@ -130,13 +130,12 @@ fn read_request(file: &Path, from_override: Option<&str>) -> Result<Request> {
         std::fs::read_to_string(file)
             .with_context(|| format!("reading batch JSON from {}", file.display()))?
     };
-    let parsed: BatchFile = serde_json::from_str(&text)
-        .map_err(|e| anyhow::anyhow!("invalid batch JSON: {e}"))?;
+    let parsed: BatchFile =
+        serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("invalid batch JSON: {e}"))?;
     let from = match from_override {
-        Some(raw) => Some(
-            parse_time(raw)
-                .map_err(|e| anyhow::anyhow!("invalid --from {raw:?}: {e}"))?,
-        ),
+        Some(raw) => {
+            Some(parse_time(raw).map_err(|e| anyhow::anyhow!("invalid --from {raw:?}: {e}"))?)
+        }
         None => parsed.from,
     };
     if parsed.actions.is_empty() {

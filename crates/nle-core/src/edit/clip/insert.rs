@@ -229,7 +229,15 @@ fn insert_segments_on_segments(
     // A gap-only payload (or an insert with no split) takes no id; keep the
     // cursor lazy so a full space only refuses when a payload/split needs one.
     let mut next = project.next_clip_id().ok();
-    insert_segments_on_with(project, track, at, segments, &mut next, reanchor, explicit_ids)
+    insert_segments_on_with(
+        project,
+        track,
+        at,
+        segments,
+        &mut next,
+        reanchor,
+        explicit_ids,
+    )
 }
 
 /// [`insert_segments_on`] drawing fresh ids from `next` instead of the
@@ -526,11 +534,9 @@ fn fresh_payload(
             )));
         }
         if !used.insert(id) {
-            return Err(crate::project::ProjectError::SegmentDuplicate(
-                project.active_id(),
-                id,
-            )
-            .into());
+            return Err(
+                crate::project::ProjectError::SegmentDuplicate(project.active_id(), id).into(),
+            );
         }
         if next.as_ref().is_some_and(|cursor| *cursor <= id) {
             *next = id.checked_add(1).filter(|id| *id != u32::MAX);

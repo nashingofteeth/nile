@@ -253,7 +253,9 @@ pub(super) fn edit_rpc(error: EditError) -> RpcError {
         EditError::TrimEdgeOutside { .. } => "trim_edge_outside",
         EditError::TrimWouldConsume { .. } => "trim_would_consume",
         EditError::Project(nle_core::ProjectError::SegmentDuplicate(..)) => "duplicate_segment_id",
-        EditError::Project(nle_core::ProjectError::AnnotationNotFound(..)) => "annotation_not_found",
+        EditError::Project(nle_core::ProjectError::AnnotationNotFound(..)) => {
+            "annotation_not_found"
+        }
         EditError::Project(nle_core::ProjectError::Annotation(..)) => "annotation_invalid",
         _ => "edit_refused",
     };

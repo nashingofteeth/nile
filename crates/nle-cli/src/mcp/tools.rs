@@ -44,9 +44,7 @@ pub(super) fn list() -> Value {
             ),
             tool(
                 "action_preview",
-                "Preview catalog actions against the current revision without saving anything. \
-                 Returns the would-be outcome, the structural diff and any clamp warnings. \
-                 Run `nile action catalog --json` for one canonical wire example per action slot.",
+                "Preview catalog actions against the current revision without saving anything. Returns the would-be outcome, the structural diff and any clamp warnings. Run `nile action catalog --json` for one canonical wire example per action slot.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -58,9 +56,7 @@ pub(super) fn list() -> Value {
             ),
             tool(
                 "action_apply",
-                "Apply catalog actions atomically as one undo step, then save. \
-                 A stale base revision is a tool error; call `project_show` and retry. \
-                 Run `nile action catalog --json` for one canonical wire example per action slot.",
+                "Apply catalog actions atomically as one undo step, then save. A stale base revision is a tool error; call `project_show` and retry. Run `nile action catalog --json` for one canonical wire example per action slot.",
                 json!({
                     "type": "object",
                     "properties": {

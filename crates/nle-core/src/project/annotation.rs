@@ -197,11 +197,7 @@ impl Project {
 
     /// Replace an annotation's anchor after validation. Returns whether
     /// anything changed; an unchanged anchor records nothing.
-    pub fn retarget_annotation(
-        &mut self,
-        id: u32,
-        anchor: Anchor,
-    ) -> Result<bool, ProjectError> {
+    pub fn retarget_annotation(&mut self, id: u32, anchor: Anchor) -> Result<bool, ProjectError> {
         let index = self
             .annotations
             .iter()

@@ -91,6 +91,28 @@ fn inserted_label(snapshot: &Segment, payload_id: Option<u32>) -> String {
     }
 }
 
+/// How far an overwrite paste reaches: the straddled segment containing the
+/// paste end (`ei`, offset) and the exclusive segment bound to drop.
+fn overwrite_target(
+    track: &crate::timeline::Track,
+    target: Seconds,
+) -> Result<(Option<(usize, Seconds)>, usize), EditError> {
+    if target < track.end() {
+        let ei = track.index_at(target).ok_or(EditError::NoSegment)?;
+        let off = checked_sub(&target, &track.start_of(ei))
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        if off > Seconds::from_integer(0) || matches!(track.segments[ei], Segment::Gap(_)) {
+            // A gap at the boundary is re-created so the payload's gap can
+            // coalesce with it; a clip or blend survives whole.
+            Ok((Some((ei, off)), ei + 1))
+        } else {
+            Ok((None, ei))
+        }
+    } else {
+        Ok((None, track.segments.len()))
+    }
+}
+
 /// A surviving blend beside the pasted span must stay contiguous with its
 /// neighbour: the layer it now adjoins supplies its near handle. Re-anchor
 /// the side to that clip (same rate and effects), and refuse when the new
@@ -372,20 +394,7 @@ fn paste_on_mode(
     // A paste ending exactly on a boundary straddles nothing: the next
     // segment survives whole (a blend must not become a gap). Only a target
     // strictly inside a segment needs its tail re-created.
-    let (straddle, remove_upto) = if target < track.end() {
-        let ei = track.index_at(target).ok_or(EditError::NoSegment)?;
-        let off = checked_sub(&target, &track.start_of(ei))
-            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        if off > Seconds::from_integer(0) || matches!(track.segments[ei], Segment::Gap(_)) {
-            // A gap at the boundary is re-created so the payload's gap can
-            // coalesce with it; a clip or blend survives whole.
-            (Some((ei, off)), ei + 1)
-        } else {
-            (None, ei)
-        }
-    } else {
-        (None, track.segments.len())
-    };
+    let (straddle, remove_upto) = overwrite_target(track, target)?;
 
     // Wholly-covered segments between the paste and the end boundary go
     // (the straddled segment is re-created as the right piece, so it has
@@ -540,10 +549,10 @@ fn paste_ripple_on_mode(
     if t >= track.end() {
         let void = checked_sub(&t, &track.end()).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         let mut ids = if explicit_ids {
-        IdCursor::with_explicit_ids(project)
-    } else {
-        IdCursor::new(project)
-    };
+            IdCursor::with_explicit_ids(project)
+        } else {
+            IdCursor::new(project)
+        };
         let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
         return Ok(Batch {
             ops: append_at_end(ti, track, void, pasted)?,
