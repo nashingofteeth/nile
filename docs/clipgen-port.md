@@ -217,7 +217,7 @@ returned on the terminal event / record.
 | Audio mining | `analysis.audio` / CLI `nile analysis analyze-audio`; `audio_levels` product | Ready over the protocol; the same allowlist applies. |
 | External expert analysis | Protocol `analysis.run`; `external` product (`schema` + opaque `data`) | Ready. An allowlisted analyzer advertises its own task, writes the product, and nile stores it uninterpreted; `analysis.list` carries the schema and `analysis.get` the payload. |
 | Frame evidence | CLI `nile frames --asset N --out DIR` or `--file FILE`; numbered PPM + JSON manifest | Ready (CLI only, deliberately no wire method). Cache-backed, capped at 1000 frames / 256 MiB (the sampler ceiling). `--file` samples a rendered export without pooling it. |
-| Angle/crop planning | Sequences, `sequence derive`, `sequence regenerate`, `AddEffect` crop/scale/offset, keyed crop with optional easing, undo | Snapshot derive and regeneration exist; a 9x16/crop preset policy stays in the toolkit. |
+| Angle/crop planning | Sequences, `sequence derive`, `sequence regenerate`, `AddEffect` crop/scale/offset/eq/lut with optional keyframes/easing, undo | Snapshot derive and regeneration exist; a 9x16/crop preset policy stays in the toolkit. |
 | Cases/expectations | Catalog actions `AnnotationAddAt` with an `AnnotationKind::Expectation`; `annotation.check` | Ready. `subject-in-frame` is source-product based; `words-complete` uses a transcript. |
 | Verification | `annotation.check` returns `CheckReport` (pass/fail/unverifiable); `nile report` | Ready. Check does not write. |
 | Review/provenance | History actors/labels, annotation status/resolve; nile's `m` marker mode | History/provenance is in the model; marker mode supplies the interactive review and writes annotations. |
@@ -315,7 +315,8 @@ fixture/CLI patterns.
 - **Every write path clamps clips to media.** `Document::save` and
   `History::apply` enforce it; bypassing `Document` can read past EOF.
 - **Project/history versions do not migrate silently.** `nile project migrate`
-  rewrites v25 point markers to v29 and backs up/resets a pre-v32 history sidecar;
+  rewrites v25 point markers and v28 effect keys to v29 and backs up/resets a
+  pre-v32 history sidecar;
   other old local state is rejected with a clear version error, never partially
   read, and must be rebuilt.
 - **Analysis products are content-addressed and self-describing.** A product
@@ -345,7 +346,7 @@ fixture/CLI patterns.
    allowlist key (`NILE_ANALYZER_ALLOW`); the clip/course CV sidecars are
    external Python, not a Rust dependency.
 2. **Crop/9x16 policy.** It is toolkit-side: `sequence derive` plus
-   `AddEffect` crop/scale/offset and keyed crops; no preset in `nle-core`.
+   `AddEffect` crop/scale/offset/eq/lut and keyed effects; no preset in `nle-core`.
 3. **Polling.** `nile job watch`/`job batch` and the job wire calls are
    enough; the wire has no batch submit by design.
 4. **Writers.** One writer per project: `nile serve` owns socket/lock; the

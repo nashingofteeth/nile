@@ -163,12 +163,15 @@ back past time 0). `nile show` prints `[i]` segment indices and `#n` clip ids.
 ```sh
 nile effect crop --clip 3 --x 10 --y 5 --w 80 --h 90
 nile effect crop --clip 3 --at 2 --x 50 --y 0 --w 50 --h 75
-# a crop keyframe: x/y move between keys, w/h step at keys
+# any effect kind can be keyed: --at authors a key for that effect
+# x/y/w/h (scale w/h, offset x/y, eq values) interpolate between keys
 nile effect crop --clip 3 --at 2 --x 50 --w 50 --ease smoothstep
 # the key's ease shapes the move ending there (linear is the default)
 nile effect scale --clip 3 --w 50 --h 50
+nile effect scale --clip 3 --at 1 --w 75 --h 75 --ease smoothstep
 nile effect offset --clip 3 --x 10 --y -5
 nile effect eq --clip 3 --brightness -0.2  # contrast/saturation default to 1
+nile effect eq --clip 3 --at 2 --brightness 0.1  # keyed colour
 nile effect eq --clip 3 --index 0          # replace row 0 (0-based)
 nile effect lut --clip 3 --path grade.cube # 3D LUT (TUI: `:effect lut`)
 nile effect rm --clip 3 [--index N]
@@ -178,8 +181,9 @@ nile effect clear --clip 3
 Effects are rendered at export; the monitor plays a cached proxy for clips
 with effects, speed changes, transitions, or a picture size that differs from
 the sequence. Every unmuted audio-bearing track gets a cached peak waveform
-row directly beneath it (the active track is brighter). Crop, scale and offset
-are percentages of the picture — `docs/pitfalls/crop-keyframes.md`.
+row directly beneath it (the active track is brighter). Effects compose in
+list order; crop, scale and offset are percentages of the picture, every kind
+may carry keyframes, and `docs/pitfalls/crop-keyframes.md` is the model note.
 
 ## Import, detect, and export
 

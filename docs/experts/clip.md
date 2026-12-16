@@ -62,7 +62,11 @@ picker only when no selection exists or `--no-selection` is passed.
   `crop`. The landscape alternate reframes any span whose picture differs from
   the sequence aspect — a 4:3 source into 16:9 is a 75% height window, and a
   vertical camera into a landscape show is the 31.64% case — with a keyed
-  target-aspect window instead of stretching it.
+  target-aspect window instead of stretching it. Under the generalized
+  keyed-effect stack (`T-20261215-keyed-effect-stack`) crop is an ordinary
+  canvas-space stack effect and the final sequence fit maps the canvas; these
+  planner windows and existing plans need adaptation to that semantics, tracked
+  in `T-20261215-clip-expert-reframe`.
 - With `--turns FILE` (diarized `start`/`end`/`speaker` rows) and `--frames`
   (faces carrying `mar`; `python/ml/visual_cv.py` emits it when the
   68-landmark model is present, and its `nile frames` manifest supplies each

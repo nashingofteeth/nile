@@ -15,8 +15,9 @@ use crate::media::RawProbe;
 use crate::provenance::{Actor, Provenance};
 use crate::report::{FrameSource, REPORT_VERSION, RenderWindow, SourceSide};
 use crate::timeline::{
-    Clip, CropKey, Ease, Effect, Gap, Segment, Track, TrackKind, Transition, TransitionKind,
-    TransitionSource, crop_passes, window_size_pixels, window_start_pixels,
+    Clip, CropKey, Ease, Effect, EqKey, EqParams, Gap, OffsetKey, OffsetParams, ScaleKey,
+    ScaleParams, Segment, Track, TrackKind, Transition, TransitionKind, TransitionSource,
+    crop_passes, window_size_pixels, window_start_pixels,
 };
 use crate::{Fit, VideoSettings};
 use std::path::Path;

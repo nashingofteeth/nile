@@ -24,9 +24,9 @@ pre-v32 history sidecar); v27 files are refused (rebuild), as are later bumps.
   asset change, undo and redo through `project.active_id()`. Switching
   sequences switches undo; never share one stack across timelines.
 - History sidecars are v32 (`stacks` keyed by id, plus grouped changes,
-  media groups, annotations, timeline anchors, crop origins/keyframes and
-  their easing, sequence audio settings, subject-box checks and chapter marker
-  titles).
+  media groups, annotations, timeline anchors, per-effect keyed stacks and
+  origins/easing, sequence audio settings, subject-box checks and chapter
+  marker titles).
   Pool edits are recorded in the sequence active at the time; undoing one
   still validates against every sequence, so an asset used elsewhere refuses
   loudly.
@@ -135,10 +135,10 @@ because they all run `Action::Paste`.
 canvas, ignoring aspect), `contain` (preserve aspect and pad — transparent on
 an overlay so it does not occlude lower tracks), or `cover` (preserve aspect
 and centre-crop). It applies at each clip layer's scale step, after authored
-effects. A keyed crop is not exempt: its pass graph crops and places the
-window on the *source* canvas, then maps that canvas onto the output with the
-same fit, so a 4:3 asset under `contain` is letterboxed (inside and outside the
-window) rather than stretched.
+effects. A keyed crop is not exempt: it is an ordinary canvas-space window
+resolved per frame, placed on the *source* canvas, and that canvas maps onto
+the output with the same fit, so a 4:3 asset under `contain` is letterboxed
+(inside and outside the window) rather than stretched.
 
 `sequence add/derive --fit`, `:sequence fit ID FIT` and the protocol's
 `sequence.fit` set it. It is a settings write: revision + `manual_edits`, no

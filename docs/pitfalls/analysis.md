@@ -342,30 +342,30 @@ check, never a sample of the composited render:
    A different asset on screen and a black frame **fail**; a blend frame is
    **unverifiable** (there is no single source picture).
 3. `clip.timeline_offset_of(source)` maps source → clip-relative timeline.
-   A static chain calls `Effect::geometry` (the export's own `Picture`
-   tracker) for the visible box and the source→canvas projection; a keyed
-   crop uses `timeline::crop_passes`/`CropPass::window_at` (the same planner
-   the exporter formats, head ramp included). Static `scale`/`offset` are
-   projected, not skipped; a keyed crop mixed with another effect has no
-   render path and is unverifiable.
-   `work-in-frame` uses the same tracker for a static chain; its margin rule
-   applies only to a clip carrying a static geometry effect, so a plain
-   full-bleed clip passes. The fit comes from **`report.fit`**, never the
-   project (a hand edit cannot skew the verdict), and static `work-in-frame`
-   takes the canvas from **`report.canvas`** for `contain`/`cover`. `contain`
-   projects static boxes through the letterbox pad, so the bars do not turn a
-   kept margin into a failure; `cover` maps the static box through the centre
-   crop and margin-checks the visible intersection with a one-canvas-pixel
-   slack (an empty intersection is a fail). A keyed crop's window is scaled/
-   padded directly onto the output, so it is the picture and fills the fitted
-   axis; `work-in-frame` passes it without a canvas and `subject-in-frame`
-   performs the window-relative pan check against the rendered even `pw:ph`
-   window and its chroma-aligned start (the asset must carry a probed frame
-   size), reserving half a source pixel around the margin. A `contain`/`cover` report without
-   a canvas is unverifiable for a static `work-in-frame` ("report carries no
-   canvas; re-export"); `subject-in-frame` needs no canvas because its
-   box/window relation is source-space, and it stays **unverifiable** on
-   `cover` (its rule is window-relative).
+   Each frame resolves the clip's effect stack through `Effect::resolved_stack`
+   / `Effect::at` (honoring every effect's origin) and lowers it to static
+   effects for `Effect::geometry`, the export's own `Picture` tracker, to get
+   the visible box and source→canvas projection in list order. Colour effects
+   leave geometry alone, so a keyed crop beside keyed/static `eq` or static
+   geometry resolves per frame. Keyed `scale`/`offset` geometry is not modeled
+   yet: the check returns **unverifiable** with a detail naming the keyed kind
+   instead of reading static base fields. A stack with no geometry effect
+   keeps the source-percentage window and needs no probe.
+   `work-in-frame` iterates the checked output frames the same way; its margin
+   rule applies only when a geometry effect is present, so a plain full-bleed
+   clip passes. The fit comes from **`report.fit`**, never the project (a hand
+   edit cannot skew the verdict), and `work-in-frame` takes the canvas from
+   **`report.canvas`** for `contain`/`cover`. `contain` projects the resolved
+   box through the letterbox pad, so the bars do not turn a kept margin into a
+   failure; `cover` maps the resolved box through the centre crop and
+   margin-checks the visible intersection with a one-canvas-pixel slack (an
+   empty intersection is a fail). A keyed crop is a canvas-space window like a
+   static crop (the asset must carry a probed frame size), not an output-picture
+   shortcut; under `cover` a window in a hidden band loses the margin. A
+   `contain`/`cover` report without a canvas is unverifiable for
+   `work-in-frame` ("report carries no canvas; re-export"); `subject-in-frame`
+   needs no canvas because its box/window relation is source-space, and it
+   stays **unverifiable** on `cover` (its rule is window-relative).
 4. `SampleGrid::index_at(source)` floors exactly in `i128`; a source time
    before the grid or past its packed frames is **unverifiable**, never a
    guessed frame.
@@ -392,8 +392,8 @@ uses empty stores, so it stays pure.
 ## Media probes (`verify`/`audit`)
 
 The clip expert's `verify`/`audit` media probes are resolved by owner. Each
-answer names one owner, and no probe samples a keyed crop or a blend frame as
-if it were source.
+answer names one owner, and no probe samples the composited render or a blend
+frame as if it were source.
 
 - **Crop stability — in-tree.** `Expectation::CropStable` (`crop-stable`,
   `crates/nle-core/src/expect/crop_stable.rs`) judges the authored pass plan:
@@ -606,25 +606,26 @@ Landed with subject detection:
   `meta.frames`.
 - **Evaluation:** synthetic `SubjectInFrame` products cover inside/outside
   margin, a crop window, static crop+scale+offset projection, a keyed crop at
-  each key, no box, another asset, black, blend, grid coverage,
-  incompatible/stale/missing products, label/instance and confidence
+  each key, a keyed crop beside a keyed colour effect, keyed scale/offset
+  geometry as unverifiable, no box, another asset, black, blend, grid
+  coverage, incompatible/stale/missing products, label/instance and confidence
   filtering.
 - **Geometry:** `EffectGeometry` is the export's own tracker, so
   `Effect::chain`'s final `pad` and `visible`/`project` agree
   (`effect_geometry_agrees_with_the_chain_it_renders`); a no-op scale stays
   identity, a zoom/offset clips the box, and `work-in-frame` passes a plain
   clip but fails a zoom that fills the frame. A cover fit maps a 16:9 source
-  onto a 4:3 canvas by centre crop: a static window in the kept band passes,
-  and one in a cropped-away band leaves no picture and fails. A keyed window
-  is the output picture under every fit, so it passes even from a former
-  hidden band.
+  onto a 4:3 canvas by centre crop: a static or keyed canvas-space window in
+  the kept band passes, and one in a cropped-away band leaves no picture (or
+  touches the edge) and fails; `work-in-frame` checks a keyed crop at each
+  sampled frame, and keyed `eq` leaves the box alone.
 - **End to end:** `behaviour_analysis.rs` runs
   `nile analysis detect --label red`, then
   `annotation add --expect subject-in-frame` and `annotation check` on a real
   export; a crop that excludes the box flips the check to fail.
-  `behaviour_annotation.rs` runs a cover sequence with a keyed crop: the kept
-  centre passes and moving the key into the cropped band fails, agreeing with
-  the real render.
+  `behaviour_annotation.rs` runs a cover sequence with a keyed crop: a window
+  in the kept band passes and moving the key into the cropped-away band fails
+  the margin, agreeing with the real render.
 
 Landed with audio levels:
 - **Compute:** a known half-scale square wave is 500 000 RMS and peak, full

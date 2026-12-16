@@ -53,8 +53,8 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
     the segment + geometry + fps + fit + `audio_source` + the assets it reads;
   - a *span* where another track is audible (`proxy::composite_proxy_with`): every
     unmuted track's slice of it, hashed the same way over the slices. A slice
-    advances a keyed crop's origin but never rewrites or truncates its keys;
-    the pass plan only clips the visible window.
+    advances each keyed effect's origin but never rewrites or truncates its
+    keys; a slice only moves the visible window.
   - a proxy carries the clip's plain audio; the sequence audio post
     (normalize/fades) belongs to the one continuous master, so changing it
     does not re-render a proxy.
@@ -173,7 +173,10 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client.
   served; 12→13 made an upper-track transition's black side fade into the
   lower composite; 13→14 made preview keyed crops render at 1x (a deliverable
   keeps the 2x supersample), so an old proxy must not be reused by the
-  preview compiler.
+  preview compiler; 14→15 replaced the keyed-crop-only graph with the
+  general keyed-effect stack and canvas-space crop semantics (keyed crop beside
+  other effects, keyed `scale`/`offset`/`eq`/`lut`), so every old keyed-crop
+  proxy must be abandoned.
 
 ## Playback stream (loopback TCP)
 
@@ -374,21 +377,24 @@ just no longer drags the audio clock with it.
 - Crop is a window `{x, y, w, h}` in percentages of the current picture box
   (`x`/`y` top-left, `w`/`h` size), not four independent insets; later
   effects see the cropped box because the chain threads it forward.
-- A keyed crop leaves the normal chain: it splits the clip into constant-size
-  passes, animates x/y with crop+overlay expressions, and concatenates. The
-  pass plan is `nle_core::timeline::crop_passes` (the CV checks sample the
-  same ranges and windows); this module only formats it. Each pass ramps over
-  its authored `start..end` (the interpolation window) but trims to
-  `render_start..render_end` — the visible slice. A split/trim-in advances
-  the crop's `origin`; both halves keep the authored key list and expression,
-  and the renderer evaluates frame `n` on the project lattice (the `fps`
-  filter runs before `crop`). `overlay` counts its main input from 1 while
-  `crop` counts from 0, so the overlay expression uses `n-1`; both still
-  evaluate the same authored frame. It must be the only effect on the clip
-  and cannot sit on a transition side. Keep x/y in fractional pixels (the
-  convex expression keeps a half-pixel author on the correct side of
-  `round`), and wrap both the raw and clamped expressions in `round(...)`.
-  Static crops/scale/offset do not use this formatter.
+- **One stack compiler for static and keyed effects.** A clip resolves its
+  whole effect stack per frame (`Effect::resolved_stack` / `Effect::at`,
+  honoring each effect's `origin`) and composes in list order. The static
+  no-key chain stays byte-identical. Parameters ffmpeg can evaluate
+  continuously use filter expressions; non-expressible changes (geometry
+  sizes, discrete LUT path steps) split the clip into frame-aligned passes
+  and concatenate, renumbering PTS contiguously. Crop is a canvas-space
+  window in both forms, not an output-picture shortcut. A keyed effect may sit
+  beside any other kind (one effect per kind), and a transition beside an
+  animated effect is still refused for this slice. Previews (proxies, the Play
+  stream, stills) render at 1×; deliverables keep the 2× source supersample.
+  `RENDER_VERSION` 14→15 abandons old proxies. Each pass keeps the authored
+  interpolation window and only clips `render_start..render_end` to the
+  visible slice; a split/trim-in advances `origin`, so both halves replay the
+  same authored line. Evaluate frame `n` on the project lattice (the `fps`
+  filter runs before the animated filters); wrap fractional crop coordinates
+  in `round(...)` so an authored half-pixel lands on the correct side.
+  Static crops/scale/offset do not take the pass formatter.
 
 - Export retimes with `setpts=(PTS-STARTPTS)/speed` + `atempo` (chained
   outside [0.5, 2]); the 1× graph stays byte-identical.

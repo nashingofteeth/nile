@@ -6,10 +6,9 @@ use crate::analysis::{ProductResult, SAMPLE_VERSION};
 use crate::project::Fit;
 use crate::report::FrameLocation;
 use crate::time::format_seconds;
-use crate::timeline::{
-    CropWindow, Effect, clamp_crop_window, crop_passes_at, window_size_pixels, window_start_pixels,
-};
+use crate::timeline::Effect;
 
+use super::geometry::geometry_chain_at;
 use super::run::clip_start;
 use super::{CheckOutcome, Ctx, failed, passed};
 
@@ -174,112 +173,41 @@ pub(super) fn check_subject_in_frame(
             ));
             return out;
         };
-        let has_geometry = clip.effects.iter().any(|effect| {
-            matches!(
-                effect,
-                Effect::Crop { .. } | Effect::Scale { .. } | Effect::Offset { .. }
-            )
-        });
-        let keyed_crop = clip.effects.iter().find(|effect| effect.is_keyed_crop());
-        // A keyed crop is the only effect its pass graph can carry, so mixing
-        // it with another effect has no single code path to judge.
-        if keyed_crop.is_some() && clip.effects.len() > 1 {
-            out.detail = Some(format!(
-                "frame {frame}: keyed crop shares clip #{clip_id} with another effect"
-            ));
-            return out;
-        }
-        // Static crop/scale/offset compose through the export's own geometry
-        // tracker, so the box is judged against the picture actually left on
-        // the canvas. A keyed crop and an effect-free clip keep the percentage
-        // window below.
-        let static_geometry = if keyed_crop.is_some() || !has_geometry {
-            None
-        } else {
-            let Some(canvas) = ctx
-                .project
-                .asset(clip.asset)
-                .and_then(|asset| asset.video_size())
-            else {
-                out.detail = Some(format!(
-                    "frame {frame}: clip #{clip_id} has geometry effects but asset #{} has no frame size",
-                    clip.asset
-                ));
-                return out;
-            };
-            let geometry = Effect::geometry(&clip.effects, canvas);
-            if geometry.is_empty() {
-                return failed(
-                    out,
-                    format!("frame {frame}: clip #{clip_id} leaves no picture on the canvas"),
-                );
-            }
-            Some(geometry)
-        };
         let at = clip.timeline_offset_of(source);
-        // A keyed crop's window is the picture; keep the pass so the check can
-        // use the even-pixel size the renderer actually crops.
-        let (window, keyed_pass) = match keyed_crop {
-            None => (
-                CropWindow {
-                    x: 0.0,
-                    y: 0.0,
-                    w: 100.0,
-                    h: 100.0,
-                },
-                None,
-            ),
-            Some(crop) => {
-                let passes = crop_passes_at(crop, clip.duration(), ctx.report.fps);
-                match passes.iter().rev().find(|pass| pass.render_start <= at) {
-                    Some(pass) => {
-                        let window = clamp_crop_window(pass.window_at(at));
-                        if window.w <= 0.0 || window.h <= 0.0 {
-                            out.detail = Some(format!(
-                                "frame {frame}: the crop window is empty at the clip's {} s",
-                                format_seconds(&at)
-                            ));
-                            return out;
-                        }
-                        (window, Some((pass.x0, pass.y0, pass.w, pass.h)))
-                    }
-                    None => {
-                        out.detail = Some(format!(
-                            "frame {frame}: the crop window is empty at the clip's {} s",
-                            format_seconds(&at)
-                        ));
-                        return out;
-                    }
-                }
-            }
-        };
-        // The renderer crops `px:py:pw:ph` (an even source-pixel window), not
-        // the authored float; judge the box against the picture it actually
-        // keeps. The pass fixes the even size, the sampled frame fixes the
-        // chroma-aligned start. Half a source pixel of frame-lattice slack is
-        // reserved, so a box within it of the margin fails rather than a box
-        // the render clearly keeps.
-        let (window_x, window_y, window_w, window_h, tol_x, tol_y) = match keyed_pass {
-            Some((x0, y0, w, h)) => {
-                let Some((sw, sh)) = media.video_size() else {
+        // Resolve the time-varying stack at this frame. Crop/scale/offset
+        // compose through the export's own geometry tracker in list order, so
+        // a keyed crop beside a colour effect (or beside static geometry) is
+        // judged against the picture actually left on the canvas; a keyed
+        // scale/offset is reported unverifiable rather than read statically.
+        let static_geometry = match geometry_chain_at(&clip.effects, at) {
+            Ok(None) => None,
+            Ok(Some(chain)) => {
+                let Some(canvas) = ctx
+                    .project
+                    .asset(clip.asset)
+                    .and_then(|asset| asset.video_size())
+                else {
                     out.detail = Some(format!(
-                        "frame {frame}: clip #{clip_id} has a keyed crop but asset #{} has no frame size",
+                        "frame {frame}: clip #{clip_id} has geometry effects but asset #{} has no frame size",
                         clip.asset
                     ));
                     return out;
                 };
-                let (px, py) = window_start_pixels((sw, sh), window.x, window.y);
-                let (pw, ph) = window_size_pixels((sw, sh), x0, y0, w, h);
-                (
-                    px as f64 * 100.0 / f64::from(sw),
-                    py as f64 * 100.0 / f64::from(sh),
-                    pw as f64 * 100.0 / f64::from(sw),
-                    ph as f64 * 100.0 / f64::from(sh),
-                    50.0 / pw as f64,
-                    50.0 / ph as f64,
-                )
+                let geometry = Effect::geometry(&chain, canvas);
+                if geometry.is_empty() {
+                    return failed(
+                        out,
+                        format!("frame {frame}: clip #{clip_id} leaves no picture on the canvas"),
+                    );
+                }
+                Some(geometry)
             }
-            None => (window.x, window.y, window.w, window.h, 0.0, 0.0),
+            Err(kind) => {
+                out.detail = Some(format!(
+                    "frame {frame}: clip #{clip_id} has {kind} geometry that subject-in-frame does not model"
+                ));
+                return out;
+            }
         };
         let Some(index) = grid.index_at(source) else {
             out.detail = Some(format!(
@@ -327,18 +255,14 @@ pub(super) fn check_subject_in_frame(
                     )
                 }
                 None => (
-                    (f64::from(detected.rect.x) / 10_000.0 - window_x) * 100.0 / window_w,
-                    (f64::from(detected.rect.y) / 10_000.0 - window_y) * 100.0 / window_h,
-                    f64::from(detected.rect.w) / 10_000.0 * 100.0 / window_w,
-                    f64::from(detected.rect.h) / 10_000.0 * 100.0 / window_h,
+                    f64::from(detected.rect.x) / 10_000.0,
+                    f64::from(detected.rect.y) / 10_000.0,
+                    f64::from(detected.rect.w) / 10_000.0,
+                    f64::from(detected.rect.h) / 10_000.0,
                 ),
             };
             let limit = 100.0 - margin;
-            if bx - tol_x < margin
-                || by - tol_y < margin
-                || bx + bw + tol_x > limit
-                || by + bh + tol_y > limit
-            {
+            if bx < margin || by < margin || bx + bw > limit || by + bh > limit {
                 return failed(
                     out,
                     format!(

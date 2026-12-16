@@ -195,12 +195,12 @@ fn work_in_frame_centre_crops_the_source_under_cover() {
     );
 }
 
-/// A keyed crop's window is scaled/padded directly onto the output, so the
-/// window *is* the picture. It fills the fitted axis under every fit — cover
-/// crops inside the window rather than the window out of the canvas — and the
-/// margin rule has nothing to judge (subject-in-frame is the window check).
+/// A keyed crop is a canvas-space window like a static crop: it is placed on
+/// the source canvas first and the sequence fit then maps that canvas, so
+/// `cover` centre-crops the source canvas and can cut a window in a hidden
+/// band.
 #[test]
-fn a_keyed_window_is_the_output_picture_under_every_fit() {
+fn a_keyed_crop_is_a_canvas_space_window_under_every_fit() {
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
     let mut report = report(&[(150, shot(1, 1))]);
     report.canvas = Some(VideoSettings {
@@ -215,22 +215,25 @@ fn a_keyed_window_is_the_output_picture_under_every_fit() {
         keys: vec![key(0, x, y, w, h)],
         origin: s(0),
     };
-    for fit in [Fit::Stretch, Fit::Contain, Fit::Cover] {
+    let cases = [
+        (Fit::Stretch, (20.0, 20.0, 50.0, 50.0), CheckResult::Pass),
+        (Fit::Stretch, (0.0, 20.0, 10.0, 50.0), CheckResult::Fail),
+        (Fit::Stretch, (5.0, 20.0, 20.0, 50.0), CheckResult::Pass),
+        (Fit::Contain, (20.0, 20.0, 50.0, 50.0), CheckResult::Pass),
+        (Fit::Contain, (0.0, 20.0, 10.0, 50.0), CheckResult::Fail),
+        (Fit::Contain, (5.0, 20.0, 20.0, 50.0), CheckResult::Pass),
+        (Fit::Cover, (20.0, 20.0, 50.0, 50.0), CheckResult::Pass),
+        (Fit::Cover, (0.0, 20.0, 10.0, 50.0), CheckResult::Fail),
+        (Fit::Cover, (5.0, 20.0, 20.0, 50.0), CheckResult::Fail),
+    ];
+    for (fit, (x, y, w, h), expected) in cases {
         report.fit = fit;
-        for window in [
-            (20.0, 20.0, 50.0, 50.0),
-            (0.0, 20.0, 10.0, 50.0),
-            (5.0, 20.0, 20.0, 50.0),
-        ] {
-            let (x, y, w, h) = window;
-            let project = sized_project((1280, 720), (640, 480), vec![keyed(x, y, w, h)]);
-            let outcome = evaluate(&project, &report, &expect);
-            assert_eq!(
-                outcome.result,
-                CheckResult::Pass,
-                "{fit:?} {window:?}: {outcome:?}"
-            );
-        }
+        let project = sized_project((1280, 720), (640, 480), vec![keyed(x, y, w, h)]);
+        let outcome = evaluate(&project, &report, &expect);
+        assert_eq!(
+            outcome.result, expected,
+            "{fit:?} ({x}, {y}, {w}, {h}): {outcome:?}"
+        );
     }
 }
 
@@ -342,11 +345,11 @@ fn work_in_frame_reads_the_fit_from_the_report_not_the_project() {
 }
 
 #[test]
-fn work_in_frame_static_geometry_without_a_canvas_is_unverifiable() {
+fn work_in_frame_geometry_without_a_canvas_is_unverifiable() {
     // The report is the render's own account; a hand-built v2 with a fit that
     // needs the canvas but no canvas must not fall back to the project's
-    // (possibly edited) size. A keyed window is the output picture and needs
-    // no canvas, so only the static chain refuses.
+    // (possibly edited) size. Both static and keyed crops are canvas-space
+    // windows now, so both refuse without a canvas under contain/cover.
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
     let mut report = report(&[(150, shot(1, 1))]);
     let static_crop = with_crop(crop(Vec::new()));
@@ -354,19 +357,18 @@ fn work_in_frame_static_geometry_without_a_canvas_is_unverifiable() {
 
     for fit in [crate::Fit::Contain, crate::Fit::Cover] {
         report.fit = fit;
-        let outcome = evaluate(&static_crop, &report, &expect);
-        assert_eq!(
-            outcome.result,
-            CheckResult::Unverifiable,
-            "{fit:?}: {outcome:?}"
-        );
-        assert!(
-            outcome.detail.unwrap().contains("report carries no canvas"),
-            "{fit:?}: the detail says to re-export"
-        );
-
-        let outcome = evaluate(&keyed, &report, &expect);
-        assert_eq!(outcome.result, CheckResult::Pass, "{fit:?}: {outcome:?}");
+        for project in [&static_crop, &keyed] {
+            let outcome = evaluate(project, &report, &expect);
+            assert_eq!(
+                outcome.result,
+                CheckResult::Unverifiable,
+                "{fit:?}: {outcome:?}"
+            );
+            assert!(
+                outcome.detail.unwrap().contains("report carries no canvas"),
+                "{fit:?}: the detail says to re-export"
+            );
+        }
     }
 }
 
@@ -422,14 +424,87 @@ fn work_in_frame_composes_static_scale_and_offset() {
 }
 
 #[test]
-fn work_in_frame_refuses_a_keyed_crop_mixed_with_another_effect() {
-    // The exporter's `effect_chain` refuses this mix, so the check cannot
-    // pick one render path; it must agree with `subject-in-frame` instead of
-    // passing the clip as a full-bleed keyed window.
+fn work_in_frame_composes_a_keyed_crop_with_other_effects() {
+    // A keyed crop is an ordinary stack entry: the 80% window shrunk to 50%
+    // leaves a 30% margin on every side, and a keyed colour effect does not
+    // change the geometry.
+    let report = report(&[(150, shot(1, 1))]);
+    let eq = Effect::Eq {
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+        keys: vec![EqKey::new(
+            s(1),
+            Ease::Linear,
+            EqParams {
+                brightness: 0.3,
+                contrast: 1.1,
+                saturation: 0.9,
+            },
+        )],
+        origin: s(0),
+    };
     let project = project_with(vec![track(vec![clip_with(vec![
         crop(vec![key(0, 10.0, 10.0, 80.0, 80.0)]),
         Effect::scale(50.0, 50.0),
+        eq,
     ])])]);
+    let outcome = evaluate(
+        &project,
+        &report,
+        &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
+fn work_in_frame_resolves_a_keyed_crop_and_colour_across_frames() {
+    // Early frames keep the inset window inside the margin; once the keyed
+    // crop reaches the top-left corner the same clip fails, even with a keyed
+    // eq in the stack.
+    let report = report(&[(90, shot(1, 1))]);
+    let eq = Effect::Eq {
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+        keys: vec![EqKey::new(
+            s(2),
+            Ease::Smoothstep,
+            EqParams {
+                brightness: -0.1,
+                contrast: 1.3,
+                saturation: 0.7,
+            },
+        )],
+        origin: s(0),
+    };
+    let project = project_with(vec![track(vec![clip_with(vec![
+        crop(vec![
+            key(0, 10.0, 10.0, 80.0, 80.0),
+            key(2, 0.0, 0.0, 50.0, 50.0),
+        ]),
+        eq,
+    ])])]);
+    let expect = Expectation::WorkInFrame { margin_pct: 5.0 };
+    let outcome = evaluate(&project, &report, &range(expect.clone(), 0, 1));
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    let outcome = evaluate(&project, &report, &range(expect, 2, 3));
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+}
+
+#[test]
+fn work_in_frame_is_unverifiable_on_keyed_offset_geometry() {
+    let project = project_with(vec![track(vec![clip_with(vec![Effect::Offset {
+        x: 0.0,
+        y: 0.0,
+        keys: vec![OffsetKey::new(
+            s(1),
+            Ease::Linear,
+            OffsetParams { x: 10.0, y: 0.0 },
+        )],
+        origin: s(0),
+    }])])]);
     let report = report(&[(150, shot(1, 1))]);
     let outcome = evaluate(
         &project,
@@ -437,7 +512,7 @@ fn work_in_frame_refuses_a_keyed_crop_mixed_with_another_effect() {
         &range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5),
     );
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("keyed crop"));
+    assert!(outcome.detail.unwrap().contains("keyed offset"));
 }
 
 #[test]
