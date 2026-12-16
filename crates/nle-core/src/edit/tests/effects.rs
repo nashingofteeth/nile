@@ -432,7 +432,7 @@ fn trimming_the_head_moves_the_origin_not_the_keys() {
 }
 
 #[test]
-fn a_keyed_crop_composes_with_other_effects_and_keeps_keys() {
+fn a_keyed_crop_composes_with_other_effects() {
     let mut p = clip_pair();
     let keyed = Effect::Crop {
         x: 0.0,

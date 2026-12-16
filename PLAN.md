@@ -7,13 +7,13 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v32 (history v32). The schema pair
 (project v29 / history v32) is recorded in `docs/history.md`.
 
-**Next up:** the settled text tool (`T-20261210-text-tool`): `Segment::Text`,
-typed style, `drawtext` export/preview and `nile text`/`:text`. The generalized
-keyed-effect stack (`T-20261215-keyed-effect-stack`, branch
-`feat/keyed-effect-stack`) is in progress: every effect kind carries optional
-keyframes/origin and crop is a canvas-space stack effect; adapting the clip
-expert planner and existing keyed-crop plans to that semantics is
-`T-20261215-clip-expert-reframe`. Batch
+**Next up:** adapt the clip expert planner and existing keyed-crop plans to
+the generalized keyed-effect stack's canvas-space crop semantics
+(`T-20261215-clip-expert-reframe`). The text tool (`T-20261210-text-tool`)
+and the keyed-effect stack (`T-20261215-keyed-effect-stack`, branch
+`feat/keyed-effect-stack`) are complete: every effect kind carries optional
+keyframes/origin, crop composes as a canvas-space stack effect, and the
+checks resolve keyed stacks per frame. Batch
 `assemble` is unblocked: the intent CAS conflict names the stale intent so a
 driver can re-propose it (`T-20261210-intent-assemble-cas`). The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
 cached EDL), static/linear audio normalization, `nile project migrate` and the
