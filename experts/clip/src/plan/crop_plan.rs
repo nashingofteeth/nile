@@ -248,11 +248,14 @@ fn window_at_seat(base: CropWindow, seat: f64) -> CropWindow {
 }
 
 /// Ignore target drift smaller than this share of the source width.
-const WORK_DEADBAND: f64 = 3.0;
+const WORK_DEADBAND: f64 = 4.0;
+/// The locked worker's material cluster must remain this visible, otherwise
+/// the wide shot follows the cluster nearest the action instead.
+const WORK_LOCK_MIN_FRAC: f64 = 0.015;
 /// A move must persist this long before the window follows it.
-const WORK_SETTLE: f64 = 0.5;
+const WORK_SETTLE: f64 = 0.6;
 /// Minimum time between two moves on a work camera.
-const WORK_HOLD: f64 = 1.0;
+const WORK_HOLD: f64 = 1.2;
 /// A move slides over this many seconds (the last key holds, then ramps).
 const WORK_RAMP: f64 = 0.75;
 /// A diarized turn shorter than this is a backchannel, not a reason to cut.
@@ -405,11 +408,24 @@ pub(crate) fn motion_keys_for(
                     _ => row.material.as_ref(),
                 };
                 let effective = turn_side.or(locked);
-                let material = match effective {
-                    Some(Side::Left) => row.material_left.as_ref().or(row.material.as_ref()),
-                    Some(Side::Right) => row.material_right.as_ref().or(row.material.as_ref()),
-                    _ => nearest,
+                // Keep the worker lock while that worker's material is still
+                // clearly in frame; when it fades out (frac near zero), follow
+                // the cluster nearest the motion instead of panning to empty
+                // space on the old side.
+                let locked_material = match effective {
+                    Some(side @ (Side::Left | Side::Right)) => {
+                        let point = if side == Side::Left {
+                            row.material_left.as_ref()
+                        } else {
+                            row.material_right.as_ref()
+                        };
+                        point.filter(|point| {
+                            point.x.is_some() && point.frac.unwrap_or(0.0) >= WORK_LOCK_MIN_FRAC
+                        })
+                    }
+                    _ => None,
                 };
+                let material = locked_material.or(nearest).or(row.material.as_ref());
                 // `vivid` is the saturated work object. A speck of colour is
                 // not a subject; require it to cover a little of the frame.
                 let vivid = row

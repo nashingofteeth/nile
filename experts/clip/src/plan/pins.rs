@@ -12,13 +12,47 @@
 
 use std::path::Path;
 
-use nle_core::timeline::{Segment, TrackKind};
-use nle_core::{Project, secs_f64};
-use nle_expert_kit::{Case, CaseState};
+use nle_core::Project;
 use serde::{Deserialize, Serialize};
 
-use crate::candidate::Candidate;
+use super::speakers::Side;
 use crate::error::Error;
+
+/// Whether a correction written for `sequence` applies while planning the
+/// active source sequence.
+///
+/// Notes are authored on the delivered (derived) sequence, while a re-plan
+/// derives from the root source sequence, so a derived sequence whose origin
+/// chain reaches the active sequence shares the same show clock and applies.
+pub(crate) fn sequence_applies(
+    project: &Project,
+    active: Option<u32>,
+    sequence: Option<u32>,
+) -> bool {
+    let Some(id) = sequence else {
+        return true;
+    };
+    if Some(id) == active {
+        return true;
+    }
+    let Some(active) = active else {
+        return false;
+    };
+    let mut current = project.sequence(id);
+    for _ in 0..16 {
+        let Some(sequence) = current else {
+            return false;
+        };
+        match &sequence.origin {
+            nle_core::SequenceOrigin::Root => return false,
+            nle_core::SequenceOrigin::Derived { from, .. } if *from == active => return true,
+            nle_core::SequenceOrigin::Derived { from, .. } => {
+                current = project.sequence(*from);
+            }
+        }
+    }
+    false
+}
 
 /// One hard camera pin in source seconds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,6 +63,9 @@ pub struct Pin {
     pub end: f64,
     /// Camera number.
     pub cam: u32,
+    /// Optional crop side for this shot (e.g. "cropped to left side person").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_side: Option<Side>,
     /// Sequence the pin belongs to; `None` applies globally.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<u32>,
@@ -159,618 +196,6 @@ pub fn read_corrections(path: &Path) -> Result<Corrections, Error> {
     })
 }
 
-struct Note<'a> {
-    id: &'a str,
-    category: &'a str,
-    text: String,
-    time_ms: f64,
-    clock: &'a str,
-}
-
-fn notes(cases: &[Case], sequence: Option<u32>) -> Vec<Note<'_>> {
-    cases
-        .iter()
-        .filter(|case| case.state != CaseState::Dismissed)
-        .filter(|case| {
-            case.data.get("source").and_then(|value| value.as_str()) == Some("annotation")
-        })
-        .filter(|case| case.data.get("retired") != Some(&serde_json::Value::Bool(true)))
-        .filter(|case| {
-            sequence.is_none_or(|sequence| {
-                case.data.get("sequence").and_then(|value| value.as_u64()) == Some(sequence as u64)
-            })
-        })
-        .filter_map(|case| {
-            Some(Note {
-                id: &case.id,
-                category: case.data.get("category")?.as_str()?,
-                text: case.data.get("text")?.as_str()?.to_ascii_lowercase(),
-                time_ms: case.data.get("time_ms")?.as_f64()?,
-                clock: case.data.get("clock")?.as_str()?,
-            })
-        })
-        .collect()
-}
-
-/// Camera numbers named in a note (`cam 2`, `camera#3`), deduplicated.
-fn named_cams(text: &str) -> Vec<u32> {
-    let mut cams = Vec::new();
-    let mut rest = text;
-    while let Some(index) = rest.find("cam") {
-        let mut tail = &rest[index + 3..];
-        tail = tail.strip_prefix("era").unwrap_or(tail);
-        tail = tail.trim_start();
-        tail = tail.strip_prefix('#').unwrap_or(tail);
-        tail = tail.trim_start();
-        let digits: String = tail.chars().take_while(char::is_ascii_digit).collect();
-        if let Ok(cam) = digits.parse::<u32>()
-            && (1..=8).contains(&cam)
-            && !cams.contains(&cam)
-        {
-            cams.push(cam);
-        }
-        rest = &rest[index + 3..];
-    }
-    cams
-}
-
-fn mentions_speaker(text: &str) -> bool {
-    text.contains("speaker") || text.contains("host")
-}
-
-/// Only a hold/back-to-speaker note pins the face camera; a timing or avoid
-/// note that happens to mention the speaker is not a camera instruction.
-fn speaker_hold(text: &str) -> bool {
-    let negated = text.contains("don't start")
-        || text.contains("dont start")
-        || text.contains("do not start")
-        || text.contains("don't open")
-        || text.contains("dont open")
-        || text.contains("do not open")
-        || text.contains("don't begin")
-        || text.contains("dont begin")
-        || text.contains("do not begin")
-        || text.contains("don't stay")
-        || text.contains("dont stay")
-        || text.contains("do not stay")
-        || text.contains("don't hold")
-        || text.contains("dont hold")
-        || text.contains("do not hold")
-        || text.contains("too long")
-        || text.contains("stop holding")
-        || text.contains("not stay");
-    !negated
-        && (text.contains("stay on")
-            || text.contains("hold")
-            || text.contains("speaker angle")
-            || text.contains("back to the speaker")
-            || text.contains("back to speaker"))
-        && mentions_speaker(text)
-}
-
-/// `cam 2 or 3` / `cam 2 and 3` / `cam 2/3` / `cam 2 to 3` is a preference,
-/// not a pin.
-fn ambiguous_cam_list(text: &str) -> bool {
-    let mut rest = text;
-    while let Some(index) = rest.find("cam") {
-        let mut tail = &rest[index + 3..];
-        tail = tail.strip_prefix("era").unwrap_or(tail);
-        tail = tail.trim_start();
-        tail = tail.strip_prefix('#').unwrap_or(tail);
-        tail = tail.trim_start();
-        let digits = tail.chars().take_while(char::is_ascii_digit).count();
-        let after = tail[digits..].trim_start();
-        if (after.starts_with("or ")
-            || after.starts_with("and ")
-            || after.starts_with('/')
-            || after.starts_with("to "))
-            && after.chars().any(|ch| ch.is_ascii_digit())
-        {
-            return true;
-        }
-        rest = &rest[index + 3..];
-    }
-    false
-}
-
-/// The camera right after the first "avoid cam"/"not cam" phrase.
-fn first_avoid_cam(text: &str) -> Option<u32> {
-    let mut best: Option<(usize, u32)> = None;
-    for phrase in ["avoid camera", "avoid cam", "not camera", "not cam"] {
-        let Some(index) = text.find(phrase) else {
-            continue;
-        };
-        let mut tail = &text[index + phrase.len()..];
-        tail = tail.trim_start();
-        tail = tail.strip_prefix('#').unwrap_or(tail);
-        tail = tail.trim_start();
-        let digits: String = tail.chars().take_while(char::is_ascii_digit).collect();
-        if let Ok(cam) = digits.parse::<u32>()
-            && (1..=8).contains(&cam)
-            && best.is_none_or(|(at, _)| index < at)
-        {
-            best = Some((index, cam));
-        }
-    }
-    best.map(|(_, cam)| cam)
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum WindowCue {
-    Start,
-    End,
-}
-
-fn window_cue(text: &str) -> Option<WindowCue> {
-    // "cut off"/"clipped" is a Cutoff, not an edge trim.
-    let negated = [
-        "don't trim",
-        "dont trim",
-        "do not trim",
-        "don't end",
-        "dont end",
-        "do not end",
-        "don't start",
-        "dont start",
-        "do not start",
-        "don't begin",
-        "dont begin",
-        "do not begin",
-        "don't open",
-        "dont open",
-        "do not open",
-    ]
-    .iter()
-    .any(|needle| text.contains(needle));
-    if negated {
-        return None;
-    }
-    let start = [
-        "start with",
-        "start on",
-        "start at",
-        "begin with",
-        "begin on",
-        "open on",
-        "open with",
-    ]
-    .iter()
-    .any(|needle| text.contains(needle));
-    let end = ["trim the end", "trim end", "end early"]
-        .iter()
-        .any(|needle| text.contains(needle));
-    match (start, end) {
-        (true, false) => Some(WindowCue::Start),
-        (false, true) => Some(WindowCue::End),
-        _ => None,
-    }
-}
-
-fn avoid_note(text: &str) -> bool {
-    text.contains("avoid cam")
-        || text.contains("avoid camera")
-        || text.contains("not cam")
-        || text.contains("not camera")
-}
-
-fn cutoff_note(text: &str) -> bool {
-    let negated = text.contains("don't cut")
-        || text.contains("dont cut")
-        || text.contains("do not cut")
-        || text.contains("not cut")
-        || text.contains("isn't cut")
-        || text.contains("not clipped")
-        || text.contains("isn't clipped");
-    let audio = ["mic", "audio", "sound"]
-        .iter()
-        .any(|needle| text.contains(needle));
-    !negated
-        && !audio
-        && [
-            "cut off",
-            "cut short",
-            "clipped",
-            "ends early",
-            "ends too soon",
-        ]
-        .iter()
-        .any(|needle| text.contains(needle))
-}
-
-fn has_word(text: &str, word: &str) -> bool {
-    text.split(|ch: char| !ch.is_ascii_alphanumeric())
-        .any(|part| part == word)
-}
-
-fn crop_adjust_note(text: &str) -> Option<(f64, f64)> {
-    let negated = text.contains("don't")
-        || text.contains("dont")
-        || text.contains("do not")
-        || has_word(text, "not");
-    if negated {
-        return None;
-    }
-    let tighter = ["tighter", "tighten", "zoom in", "closer"]
-        .iter()
-        .any(|needle| text.contains(needle));
-    let looser = ["looser", "loosen", "zoom out", "wider", "widen"]
-        .iter()
-        .any(|needle| text.contains(needle));
-    let left = has_word(text, "left");
-    let right = has_word(text, "right");
-    let scale = if tighter && !looser {
-        0.9
-    } else if looser && !tighter {
-        1.1
-    } else {
-        1.0
-    };
-    let shift = if left && !right {
-        -0.05
-    } else if right && !left {
-        0.05
-    } else {
-        0.0
-    };
-    (scale != 1.0 || shift != 0.0).then_some((scale, shift))
-}
-
-fn crop_negated(text: &str) -> bool {
-    text.contains("don't")
-        || text.contains("dont")
-        || text.contains("do not")
-        || has_word(text, "not")
-}
-
-fn crop_anchor_note(text: &str) -> bool {
-    [
-        "crop here",
-        "anchor",
-        "on the subject",
-        "subject here",
-        "center on",
-        "centre on",
-        "crop the subject",
-        "follow the subject",
-        "keep the crop",
-    ]
-    .iter()
-    .any(|needle| text.contains(needle))
-}
-
-/// Map a case's anchor clock to `(source_start, source_end)` seconds.
-fn source_window(
-    project: &Project,
-    sequence: Option<u32>,
-    note: &Note<'_>,
-) -> Option<(u32, f64, f64)> {
-    let time = note.time_ms / 1000.0;
-    if let Some(id) = note.clock.strip_prefix("source:") {
-        let asset = id.parse::<u32>().ok()?;
-        let duration = project
-            .media
-            .iter()
-            .find(|media| media.id == asset)?
-            .duration()?;
-        return Some((asset, time, secs_f64(&duration)));
-    }
-    if let Some(id) = note.clock.strip_prefix("group:") {
-        let group = project
-            .groups
-            .iter()
-            .find(|group| group.id.to_string() == id)?;
-        for part in &group.parts {
-            let start = secs_f64(&part.group_start);
-            let end = start + secs_f64(&part.duration);
-            if time >= start && time < end {
-                let offset = time - start;
-                return Some((
-                    part.asset,
-                    secs_f64(&part.file_start) + offset,
-                    secs_f64(&part.file_start) + secs_f64(&part.duration),
-                ));
-            }
-        }
-        return None;
-    }
-    let sequence = project.sequence(sequence?)?;
-    for track in &sequence.timeline.tracks {
-        if track.kind != TrackKind::Video {
-            continue;
-        }
-        let mut at = 0.0;
-        for segment in &track.segments {
-            let duration = secs_f64(&segment.duration());
-            if let Segment::Clip(clip) = segment
-                && time >= at
-                && time < at + duration
-            {
-                let offset = (time - at) * secs_f64(&clip.speed);
-                return Some((
-                    clip.asset,
-                    secs_f64(&clip.asset_in) + offset,
-                    secs_f64(&clip.asset_out),
-                ));
-            }
-            // Gaps consume timeline time too; advancing only past clips would
-            // under-count every preceding gap.
-            at += duration;
-        }
-    }
-    None
-}
-
-/// Build pins and avoid-cams from the live annotation cases.
-pub fn corrections_from_cases(
-    project: &Project,
-    sequence: Option<u32>,
-    cases: &[Case],
-    face_cam: u32,
-) -> Corrections {
-    let mut corrections = Corrections::default();
-    let mut window_start: Option<(f64, String)> = None;
-    let mut window_end: Option<(f64, String)> = None;
-    let mut window_asset: Option<u32> = None;
-    let mut crop_scale = 1.0;
-    let mut crop_shift = 0.0;
-    let mut crop_sources: Vec<String> = Vec::new();
-    for note in notes(cases, sequence) {
-        let cams = named_cams(&note.text);
-        if avoid_note(&note.text) {
-            match first_avoid_cam(&note.text) {
-                Some(cam) => corrections.avoid.push(Avoid {
-                    cam,
-                    sequence,
-                    sources: vec![note.id.to_string()],
-                }),
-                None => corrections.unresolved.push(note.category.to_string()),
-            }
-            continue;
-        }
-        let cam = if ambiguous_cam_list(&note.text) {
-            None
-        } else if cams.len() == 1 {
-            Some(cams[0])
-        } else if cams.is_empty() && speaker_hold(&note.text) {
-            Some(face_cam)
-        } else {
-            None
-        };
-        let Some(cam) = cam else {
-            let cue = window_cue(&note.text);
-            let cutoff = cutoff_note(&note.text);
-            if cams.is_empty()
-                && matches!(note.category, "timing" | "other")
-                && (cue.is_some() || cutoff)
-                && let Some((asset, at, _)) = source_window(project, sequence, &note)
-            {
-                if cue.is_some() && cutoff {
-                    corrections.unresolved.push(note.category.to_string());
-                    continue;
-                }
-                if cutoff {
-                    corrections.cutoffs.push(Cutoff {
-                        at,
-                        asset: Some(asset),
-                        sequence,
-                        sources: vec![note.id.to_string()],
-                    });
-                    continue;
-                }
-                if window_asset.is_some_and(|current| current != asset) {
-                    corrections.unresolved.push(note.category.to_string());
-                    continue;
-                }
-                window_asset = Some(asset);
-                match cue.expect("checked above") {
-                    WindowCue::Start => {
-                        if window_start.as_ref().is_none_or(|(value, _)| at < *value) {
-                            window_start = Some((at, note.id.to_string()));
-                        }
-                    }
-                    WindowCue::End => {
-                        if window_end.as_ref().is_none_or(|(value, _)| at > *value) {
-                            window_end = Some((at, note.id.to_string()));
-                        }
-                    }
-                }
-                continue;
-            }
-            if cams.is_empty()
-                && (note.category == "crop"
-                    || ["crop", "framing", "zoom", "reframe"]
-                        .iter()
-                        .any(|word| note.text.contains(word)))
-            {
-                let negated = crop_negated(&note.text);
-                let adjust = if negated {
-                    None
-                } else {
-                    crop_adjust_note(&note.text)
-                };
-                let anchored = !negated && crop_anchor_note(&note.text);
-                if let Some((scale, shift)) = adjust {
-                    crop_scale *= scale;
-                    crop_shift += shift;
-                    crop_sources.push(note.id.to_string());
-                }
-                if anchored {
-                    match source_window(project, sequence, &note) {
-                        Some((asset, at, _)) => corrections.crop_anchors.push(CropAnchor {
-                            at,
-                            asset: Some(asset),
-                            sequence,
-                            sources: vec![note.id.to_string()],
-                        }),
-                        None => {
-                            corrections.unresolved.push(note.category.to_string());
-                            continue;
-                        }
-                    }
-                }
-                if adjust.is_some() || anchored {
-                    continue;
-                }
-            }
-            corrections.unresolved.push(note.category.to_string());
-            continue;
-        };
-        let Some((_, start, end)) = source_window(project, sequence, &note) else {
-            corrections.unresolved.push(note.category.to_string());
-            continue;
-        };
-        if start < end {
-            corrections.pins.push(Pin {
-                start,
-                end,
-                cam,
-                sequence,
-                sources: vec![note.id.to_string()],
-            });
-        }
-    }
-    if window_start.is_some() || window_end.is_some() {
-        let mut sources: Vec<String> = Vec::new();
-        if let Some((_, id)) = &window_start {
-            sources.push(id.clone());
-        }
-        if let Some((_, id)) = &window_end {
-            sources.push(id.clone());
-        }
-        corrections.windows.push(Window {
-            asset: window_asset,
-            start: window_start.map(|(value, _)| value),
-            end: window_end.map(|(value, _)| value),
-            sequence,
-            sources,
-        });
-    }
-    if !crop_sources.is_empty() {
-        corrections.crops.push(CropAdjust {
-            scale: crop_scale,
-            shift_x: crop_shift,
-            sequence,
-            sources: crop_sources,
-        });
-    }
-    corrections.cutoffs.sort_by(|left, right| {
-        left.at
-            .total_cmp(&right.at)
-            .then_with(|| left.sequence.cmp(&right.sequence))
-            .then_with(|| left.asset.cmp(&right.asset))
-    });
-    corrections.cutoffs.dedup_by(|left, right| {
-        left.at == right.at && left.sequence == right.sequence && left.asset == right.asset
-    });
-    corrections.pins.sort_by(|left, right| {
-        left.start
-            .total_cmp(&right.start)
-            .then_with(|| left.cam.cmp(&right.cam))
-    });
-    corrections.avoid.sort_by(|left, right| {
-        left.cam
-            .cmp(&right.cam)
-            .then_with(|| left.sequence.cmp(&right.sequence))
-    });
-    corrections.avoid.dedup();
-    corrections.sequence = sequence;
-    corrections.unresolved.sort();
-    corrections.unresolved.dedup();
-    coalesce(&mut corrections);
-    corrections
-}
-
-fn coalesce(corrections: &mut Corrections) {
-    let mut pins: Vec<Pin> = Vec::new();
-    for pin in corrections.pins.drain(..) {
-        match pins.iter_mut().find(|existing| {
-            existing.start == pin.start
-                && existing.end == pin.end
-                && existing.cam == pin.cam
-                && existing.sequence == pin.sequence
-        }) {
-            Some(existing) => {
-                existing.sources.extend(pin.sources);
-                existing.sources.sort();
-                existing.sources.dedup();
-            }
-            None => pins.push(pin),
-        }
-    }
-    pins.sort_by(|left, right| {
-        left.start
-            .total_cmp(&right.start)
-            .then_with(|| left.cam.cmp(&right.cam))
-    });
-    corrections.pins = pins;
-
-    let mut avoid: Vec<Avoid> = Vec::new();
-    for rule in corrections.avoid.drain(..) {
-        match avoid
-            .iter_mut()
-            .find(|existing| existing.cam == rule.cam && existing.sequence == rule.sequence)
-        {
-            Some(existing) => {
-                existing.sources.extend(rule.sources);
-                existing.sources.sort();
-                existing.sources.dedup();
-            }
-            None => avoid.push(rule),
-        }
-    }
-    avoid.sort_by(|left, right| {
-        left.cam
-            .cmp(&right.cam)
-            .then_with(|| left.sequence.cmp(&right.sequence))
-    });
-    corrections.avoid = avoid;
-}
-
-/// Merge regenerated corrections into an existing file.
-///
-/// One workspace file serves every sequence, so a write regenerates the
-/// written sequence's entries and keeps the others. `--replace` regenerates
-/// from scratch (the caller passes an empty file).
-pub fn merge_corrections(file: &mut Corrections, fresh: Corrections) {
-    let sequence = fresh.sequence;
-    // Regenerating one sequence replaces that sequence's entries, so editing a
-    // note from "use cam 3" to "use cam 2" (or to avoid) retracts the old pin.
-    file.pins.retain(|pin| pin.sequence != sequence);
-    file.avoid.retain(|avoid| avoid.sequence != sequence);
-    file.windows.retain(|window| window.sequence != sequence);
-    file.cutoffs.retain(|cutoff| cutoff.sequence != sequence);
-    file.crops.retain(|crop| crop.sequence != sequence);
-    file.crop_anchors
-        .retain(|anchor| anchor.sequence != sequence);
-    extend_corrections(file, fresh);
-}
-
-pub(crate) fn extend_corrections(file: &mut Corrections, mut fresh: Corrections) {
-    coalesce(&mut fresh);
-    let sequence = fresh.sequence;
-    file.pins.extend(fresh.pins);
-    file.avoid.extend(fresh.avoid);
-    file.windows.extend(fresh.windows);
-    file.cutoffs.extend(fresh.cutoffs);
-    file.crops.extend(fresh.crops);
-    file.crop_anchors.extend(fresh.crop_anchors);
-    file.pins.sort_by(|left, right| {
-        left.start
-            .total_cmp(&right.start)
-            .then_with(|| left.cam.cmp(&right.cam))
-    });
-    file.avoid.sort_by(|left, right| {
-        left.cam
-            .cmp(&right.cam)
-            .then_with(|| left.sequence.cmp(&right.sequence))
-    });
-    file.unresolved.extend(fresh.unresolved);
-    file.unresolved.sort();
-    file.unresolved.dedup();
-    file.sequence = sequence;
-    coalesce(file);
-}
-
 impl Corrections {
     /// Source times of the active sequence's crop anchors for one asset.
     pub fn crop_anchors_for(&self, active: Option<u32>, asset: u32) -> Vec<f64> {
@@ -796,84 +221,18 @@ impl Corrections {
     }
 }
 
-/// Apply start/end trims to the candidate window, never below one frame.
-pub fn adjust_candidate(project: &Project, candidate: &mut Candidate, corrections: &Corrections) {
-    let active = (!project.sequences.is_empty()).then(|| project.active_id());
-    let specific = corrections
-        .windows
-        .iter()
-        .find(|window| window.sequence == active);
-    let global = corrections
-        .windows
-        .iter()
-        .find(|window| window.sequence.is_none());
-    let window = specific
-        .or(global)
-        .filter(|window| window.asset.is_none_or(|asset| asset == candidate.asset));
-    let has_cutoff = corrections.cutoffs.iter().any(|cutoff| {
-        cutoff.asset.is_none_or(|asset| asset == candidate.asset)
-            && (cutoff.sequence.is_none() || cutoff.sequence == active)
-    });
-    if window.is_none() && !has_cutoff {
-        return;
-    }
-    let Some(fps) = project.fps else {
-        return;
-    };
-    let mut start = secs_f64(&candidate.start);
-    let mut end = secs_f64(&candidate.end);
-    if let Some(window) = window
-        && let Some(value) = window.start
-        && value < end
-    {
-        start = value.max(0.0);
-    }
-    for cutoff in corrections.cutoffs.iter().filter(|cutoff| {
-        cutoff.asset.is_none_or(|asset| asset == candidate.asset)
-            && (cutoff.sequence.is_none() || cutoff.sequence == active)
-    }) {
-        if let Some(word) = candidate
-            .words
-            .iter()
-            .filter(|word| secs_f64(&word.start) <= cutoff.at + 0.05)
-            .max_by(|left, right| secs_f64(&left.end).total_cmp(&secs_f64(&right.end)))
-        {
-            let target = secs_f64(&word.end);
-            if target > end {
-                end = target;
-            }
-        }
-    }
-    if let Some(window) = window
-        && let Some(value) = window.end
-        && value > start
-        && value < end
-    {
-        end = value;
-    }
-    if let Some(duration) = project
-        .media
-        .iter()
-        .find(|media| media.id == candidate.asset)
-        .and_then(|media| media.duration())
-    {
-        end = end.min(secs_f64(&duration));
-    }
-    let start = nle_core::grid_time(Some(&fps), start);
-    let end = nle_core::grid_time(Some(&fps), end);
-    let Some(frame) = nle_core::frames_to_seconds(1, fps) else {
-        return;
-    };
-    if end > start && end - start >= frame {
-        candidate.start = start;
-        candidate.end = end;
-        candidate
-            .words
-            .retain(|word| word.end > start && word.start < end);
-        candidate.refresh_rationale();
-    }
-}
+#[path = "pins_adjust.rs"]
+mod adjust;
+#[path = "pins_build.rs"]
+mod build;
 
+pub use adjust::adjust_candidate;
+pub(crate) use build::extend_corrections;
+pub use build::{corrections_from_cases, corrections_from_cases_with_words, merge_corrections};
+
+#[cfg(test)]
+#[path = "pins_marker_tests.rs"]
+mod marker_tests;
 #[cfg(test)]
 #[path = "pins_tests.rs"]
 mod tests;

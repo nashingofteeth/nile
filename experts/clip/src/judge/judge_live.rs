@@ -303,13 +303,13 @@ pub(crate) fn judge_prompt(
          Sheet columns are evenly spaced from the clip start. Measured work coverage: {work}. \
          Measured material coverage (higher usually means a closer shot): {coverage}. \
          {roles}\
-         Read the speech semantically: detailed handwork words (fold, cut, clip, fringe, petal, stem) prefer the CLOSEST camera; layout/whole-table words (table, stack, place, tap, arrange, whole) prefer the WIDER overhead camera. \
+         Read the speech semantically: detailed handwork words (fold, cut, clip, fringe, petal, stem) prefer the CLOSEST camera only when the wider overhead view cannot show the hands/action clearly; otherwise prefer the WIDER overhead work camera; layout/whole-table words (table, stack, place, tap, arrange, whole) prefer the WIDER overhead camera. \
          The clip's speech, with times in seconds from the clip start:\n{transcript}\n\
          Angle policy — the cut should FOLLOW WHAT IS BEING TALKED ABOUT: when the speech refers to the demonstrated work/materials/steps, prefer a work camera ({work_list}) that shows exactly that; when the speech is general (greetings, backstory, addressing the audience, opinions), prefer CAM {face_cam} so we see the speaker — do not linger on a work shot that is irrelevant to the narration. \
          If the speech describes work but NO work camera actually shows it (empty table, hands out of frame), stay on the speaker — never cut to an empty work shot. \
          When a demonstration ends and the next beat is conversational, enter the speaker shot at the first speech pause rather than holding the work shot. \
          Also avoid CAM {face_cam} holds where the speaking host is looking off to the side (at the monitor beside the camera — visible in the sheet) while talking generally; prefer a work camera for that span. \
-         Camera roles: if one row is a tighter close-up of the hands and another is a wide/overhead view of the table, use the close-up for detailed handwork (folding, clipping, cutting) and the wide/overhead only for layout or when the whole table genuinely matters. Do not hold the overhead view for a close-up beat. \
+         Camera roles: if one row is a tighter close-up of the hands and another is a wide/overhead view of the table, prefer the wide/overhead view when it clearly shows the ongoing hands-on work; use the close-up selectively for a detail beat the overhead cannot show (a hand out of frame or a very fine tool), then return to the overhead or the speaker at a pause. Do not hold the tight close-up across unrelated narration. \
          When a camera's brightness is UNSTABLE, weigh that against what it shows. \
          {keep_live} {min_spans}\
          {human}\

@@ -214,6 +214,9 @@ pub struct SelectOptions {
     pub turns: Option<std::path::PathBuf>,
     /// Manual speaker pins, `speaker -> left/right/off`.
     pub speaker_pins: std::collections::BTreeMap<String, crate::speakers::Side>,
+    /// A show-level speaker-to-side map from `clipgen speakers`; without it
+    /// the map is derived from the candidate's `--frames` window.
+    pub speakers: Option<std::path::PathBuf>,
     /// A show-level seats map; without it seats are derived from `--frames`.
     pub subjects: Option<std::path::PathBuf>,
 }
@@ -247,6 +250,7 @@ impl Default for SelectOptions {
             judge_cams: Vec::new(),
             turns: None,
             speaker_pins: std::collections::BTreeMap::new(),
+            speakers: None,
             subjects: None,
         }
     }
@@ -306,6 +310,7 @@ pub fn rank_candidates(
             if start < Seconds::from_integer(0) {
                 start = Seconds::from_integer(0);
             }
+            start = crate::select::transcript::pad_sentence_start(&transcript.words, start);
             let mut end = last.end + options.padding;
             if end > duration {
                 end = duration;
@@ -558,5 +563,30 @@ mod tests {
         project.media[0].probe.streams[0].r_frame_rate = Some("60/1".into());
         project.active_sequence_mut().fps = Some(Seconds::new(24, 1));
         project
+    }
+
+    #[test]
+    fn deterministic_padding_does_not_open_mid_sentence() {
+        let transcript = Transcript::new(
+            1,
+            vec![
+                word("Previous.", (2, 1), (9, 2)),
+                word("Target", (5, 1), (26, 5)),
+                word("answer.", (26, 5), (11, 2)),
+            ],
+        );
+        let options = SelectOptions {
+            max_gap: Seconds::new(2, 5),
+            max_span: Seconds::from_integer(4),
+            padding: Seconds::new(3, 2),
+            ..SelectOptions::default()
+        };
+        let ranked = rank_candidates(&project(), std::slice::from_ref(&transcript), &options);
+        assert_eq!(ranked[0].label(), "Target answer.");
+        assert_eq!(
+            ranked[0].start,
+            Seconds::from_integer(2),
+            "1.5 s of padding before 5.0 lands inside 'Previous.', so open at its head"
+        );
     }
 }

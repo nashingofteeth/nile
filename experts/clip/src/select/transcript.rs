@@ -84,6 +84,71 @@ pub fn transcript_lines(words: &[Word]) -> Vec<Line> {
     lines_from_words(words, Seconds::new(4, 5))
 }
 
+/// One spoken sentence in source seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sentence {
+    /// First word start.
+    pub start: Seconds,
+    /// Last word end.
+    pub end: Seconds,
+}
+
+/// Group words into sentences at terminal punctuation or a long pause.
+///
+/// Whisper lines are breath groups, not sentences: several short sentences
+/// often arrive with less than the 0.8 s line gap between them. Padding a
+/// clip into the middle of one of those sentences reads as cutting someone
+/// off, so sentence boundaries are derived from the words themselves.
+pub fn sentences_from_words(words: &[Word]) -> Vec<Sentence> {
+    let mut sorted: Vec<&Word> = words.iter().collect();
+    sorted.sort_by(|a, b| (&a.start, &a.end, &a.text).cmp(&(&b.start, &b.end, &b.text)));
+    let zero = Seconds::from_integer(0);
+    let pause = Seconds::new(9, 10);
+    let mut out: Vec<Sentence> = Vec::new();
+    let mut current: Option<Sentence> = None;
+    let mut previous_terminal = false;
+    for word in sorted {
+        if word.text.trim().is_empty() || word.end <= word.start || word.start < zero {
+            continue;
+        }
+        let breaks =
+            previous_terminal || current.is_some_and(|sentence| word.start - sentence.end >= pause);
+        match current.as_mut() {
+            Some(sentence) if !breaks => sentence.end = word.end,
+            _ => {
+                if let Some(sentence) = current {
+                    out.push(sentence);
+                }
+                current = Some(Sentence {
+                    start: word.start,
+                    end: word.end,
+                });
+            }
+        }
+        previous_terminal = is_terminal(&word.text);
+    }
+    if let Some(sentence) = current {
+        out.push(sentence);
+    }
+    out
+}
+
+/// Expand a padded start back to the start of the sentence it lands inside.
+///
+/// Padding that falls in the silence before a sentence is left alone; padding
+/// that lands inside a spoken sentence would open mid-thought, so it moves
+/// back to the sentence head. Without words (tests and legacy callers) the
+/// padded time is unchanged.
+pub fn pad_sentence_start(words: &[Word], t: Seconds) -> Seconds {
+    if words.is_empty() {
+        return t;
+    }
+    sentences_from_words(words)
+        .into_iter()
+        .find(|sentence| sentence.start < t && t < sentence.end)
+        .map_or(t, |sentence| sentence.start)
+}
+
 /// Miner context: `[12.3] text` lines with `[silence 2.0s]` marks between them.
 ///
 /// Total seconds, never `MM:SS`: on a show over an hour the clock form made the
@@ -612,5 +677,55 @@ mod tests {
         // Past the next pause is beyond `max_extend`, so it stays put.
         let far = Seconds::from_integer(9);
         assert_eq!(phrase_end_near(far, &words, options), far);
+    }
+
+    #[test]
+    fn sentences_split_at_terminal_punctuation_even_without_a_line_pause() {
+        let words = vec![
+            word("Making", (2, 1), (21, 10)),
+            word("an", (21, 10), (23, 10)),
+            word("oval.", (23, 10), (27, 10)),
+            word("So", (28, 10), (29, 10)),
+            word("press", (29, 10), (3, 1)),
+            word("down.", (3, 1), (32, 10)),
+        ];
+        let sentences = sentences_from_words(&words);
+        assert_eq!(
+            sentences,
+            vec![
+                Sentence {
+                    start: Seconds::new(2, 1),
+                    end: Seconds::new(27, 10),
+                },
+                Sentence {
+                    start: Seconds::new(28, 10),
+                    end: Seconds::new(32, 10),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn padding_inside_a_sentence_moves_back_to_its_head() {
+        let words = vec![
+            word("Previous.", (5, 1), (9, 1)),
+            word("So", (10, 1), (11, 1)),
+            word("now.", (11, 1), (12, 1)),
+        ];
+        // Padding before "So" at 8.0 lands inside "Previous." — open at 5.0.
+        assert_eq!(
+            pad_sentence_start(&words, Seconds::from_integer(8)),
+            Seconds::from_integer(5)
+        );
+        // Padding in the silence before the sentence keeps its value.
+        assert_eq!(
+            pad_sentence_start(&words, Seconds::new(19, 2)),
+            Seconds::new(19, 2)
+        );
+        // Empty words preserve the legacy behaviour.
+        assert_eq!(
+            pad_sentence_start(&[], Seconds::from_integer(8)),
+            Seconds::from_integer(8)
+        );
     }
 }

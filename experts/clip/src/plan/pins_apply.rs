@@ -44,12 +44,12 @@ pub(crate) fn apply(
     let pins: Vec<&Pin> = corrections
         .pins
         .iter()
-        .filter(|pin| pin.sequence.is_none() || pin.sequence == active)
+        .filter(|pin| crate::pins::sequence_applies(project, active, pin.sequence))
         .collect();
     let avoid: Vec<u32> = corrections
         .avoid
         .iter()
-        .filter(|rule| rule.sequence.is_none() || rule.sequence == active)
+        .filter(|rule| crate::pins::sequence_applies(project, active, rule.sequence))
         .map(|rule| rule.cam)
         .collect();
     if pins.is_empty() && avoid.is_empty() {

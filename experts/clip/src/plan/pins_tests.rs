@@ -1,9 +1,10 @@
 use super::*;
 use crate::angles::AngleSpan;
+use crate::candidate::Candidate;
 use crate::pins_apply::apply;
-use nle_core::timeline::{Clip, Gap};
-use nle_core::{Asset, MediaGroup, MediaPart, Seconds};
-use nle_expert_kit::CaseState;
+use nle_core::timeline::{Clip, Gap, Segment, TrackKind};
+use nle_core::{Asset, MediaGroup, MediaPart, Project, Seconds, secs_f64};
+use nle_expert_kit::{Case, CaseState};
 
 fn asset(id: u32, name: &str) -> Asset {
     Asset {
@@ -169,6 +170,7 @@ fn a_pin_splits_and_overrides_the_plan() {
             start: 15.0,
             end: 60.0,
             cam: 3,
+            crop_side: None,
             sequence: None,
             sources: vec!["a".into()],
         }],
@@ -214,6 +216,7 @@ fn avoid_reangles_and_a_pin_wins_over_avoid() {
             start: 10.0,
             end: 20.0,
             cam: 2,
+            crop_side: None,
             sequence: None,
             sources: Vec::new(),
         }],
@@ -345,6 +348,7 @@ fn a_pin_that_ends_mid_span_is_bounded() {
             start: 10.0,
             end: 12.0,
             cam: 2,
+            crop_side: None,
             sequence: None,
             sources: Vec::new(),
         }],
@@ -373,6 +377,7 @@ fn corrections_apply_on_the_deterministic_path() {
                 start: 10.0,
                 end: 20.0,
                 cam: 2,
+                crop_side: None,
                 sequence: None,
                 sources: Vec::new(),
             }],
@@ -396,6 +401,7 @@ fn pins_land_on_the_exact_frame_grid() {
             start: 12.34,
             end: 20.0,
             cam: 2,
+            crop_side: None,
             sequence: None,
             sources: Vec::new(),
         }],
@@ -416,6 +422,7 @@ fn writes_regenerate_one_sequence_and_keep_another() {
             start: 10.0,
             end: 20.0,
             cam: 1,
+            crop_side: None,
             sequence: Some(1),
             sources: vec!["a".into()],
         }],
@@ -432,6 +439,7 @@ fn writes_regenerate_one_sequence_and_keep_another() {
         start: 30.0,
         end: 40.0,
         cam: 1,
+        crop_side: None,
         sequence: Some(2),
         sources: vec!["z".into()],
     });
@@ -443,6 +451,7 @@ fn writes_regenerate_one_sequence_and_keep_another() {
                 start: 20.0,
                 end: 30.0,
                 cam: 2,
+                crop_side: None,
                 sequence: Some(1),
                 sources: vec!["c".into()],
             }],
@@ -487,6 +496,7 @@ fn pins_from_another_sequence_are_ignored() {
             start: 10.0,
             end: 20.0,
             cam: 2,
+            crop_side: None,
             sequence: Some(2),
             sources: Vec::new(),
         }],
@@ -520,6 +530,7 @@ fn a_foreign_pin_does_not_bridge_a_gap() {
             start: 13.0,
             end: 13.5,
             cam: 2,
+            crop_side: None,
             sequence: Some(2),
             sources: Vec::new(),
         }],
@@ -764,6 +775,7 @@ fn selecting_cases_keeps_other_cases_entries() {
         start: 0.0,
         end: 1.0,
         cam: 2,
+        crop_side: None,
         sequence: Some(1),
         sources: vec!["a".into()],
     });
@@ -778,6 +790,7 @@ fn selecting_cases_keeps_other_cases_entries() {
             start: 2.0,
             end: 3.0,
             cam: 3,
+            crop_side: None,
             sequence: Some(1),
             sources: vec!["a".into()],
         }],

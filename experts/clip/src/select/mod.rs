@@ -247,7 +247,12 @@ pub fn select_words(
         failed_chunks: failures.iter().map(|(index, _)| *index).collect(),
         clips: Vec::new(),
     };
-    selection.clips = finalize(normalized, &request.constraints, source.asset_duration);
+    selection.clips = finalize(
+        normalized,
+        &request.constraints,
+        source.asset_duration,
+        words,
+    );
     if let Some(before) = review_before {
         selection.review_note = Some(format!("ranked {before} -> {}", selection.clips.len()));
     }
@@ -399,7 +404,7 @@ mod tests {
             score: 0.0,
             approved: false,
         };
-        let kept = finalize(vec![clip], &constraints, None);
+        let kept = finalize(vec![clip], &constraints, None, &[]);
         assert_eq!(kept[0].moments[0].start, Seconds::from_integer(9));
         assert_eq!(kept[0].moments[0].end, Seconds::from_integer(20));
         assert_eq!(kept[0].moments[1].start, Seconds::from_integer(30));

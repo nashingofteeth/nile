@@ -8,22 +8,23 @@ use clap::Parser;
 mod audit_command;
 mod cli_args;
 mod cv_command;
+mod select_support;
 use cli_args::{
     Command, Common, DeliverablesCommand, SelectCommand, Session, SpeakersCommand, SubjectsCommand,
 };
 use clip_expert::{
-    Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, FixtureMiner, FixtureReviewer,
-    JudgeOptions, Miner, OpencodeMiner, OpencodeReviewer, Reviewer, SelectOptions, SelectRequest,
-    Selection, SelectionSource, TranscriptFixture, collect_notes, corrections_from_cases,
-    distill_directives, drop_case_sources, drop_rule_sources, live_annotation_keys,
-    load_directives, merge_corrections, merge_rules, merge_selected_corrections, parse_hands,
-    parse_pins, pick_transcript, read_corrections, read_frames, read_turns, retire_removed_cases,
-    score_samples, select_words, set_case_states, speaker_side_map, status, subjects_from_frames,
-    sync_cases, unresolved_categories,
+    Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, JudgeOptions, Reviewer,
+    SelectOptions, SelectRequest, Selection, SelectionSource, TranscriptFixture, collect_notes,
+    corrections_from_cases_with_words, distill_directives, drop_case_sources, drop_rule_sources,
+    live_annotation_keys, load_directives, merge_corrections, merge_rules,
+    merge_selected_corrections, parse_hands, parse_pins, pick_transcript, read_corrections,
+    read_frames, read_turns, retire_removed_cases, score_samples, select_words, set_case_states,
+    speaker_side_map, status, subjects_from_frames, sync_cases, unresolved_categories,
 };
 use nle_core::analysis::Transcript;
 use nle_core::{Seconds, parse_time};
 use nle_expert_kit::{ArtifactStore, ExpertContext, Manifest};
+use select_support::{build_miner, build_reviewer, miner_label, reviewer_label};
 
 #[derive(Parser)]
 #[command(
@@ -239,7 +240,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             relative_output(&output)
                 .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
             let cases = choose_cases(context.cases().list()?, &case)?;
-            let fresh = corrections_from_cases(&project, sequence, &cases, face_cam);
+            let transcripts = context.transcripts()?;
+            let words: Vec<nle_core::Word> = transcripts
+                .iter()
+                .max_by_key(|transcript| transcript.words.len())
+                .map(|transcript| transcript.words.clone())
+                .unwrap_or_default();
+            let fresh =
+                corrections_from_cases_with_words(&project, sequence, &cases, face_cam, &words);
             // One workspace file serves every sequence; a write regenerates
             // the written sequence's pins unless the caller drops everything.
             let path = context.artifacts().root().join(&output);
@@ -524,16 +532,20 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
         )
         .into());
     }
-    if (!common.speaker_pin.is_empty() || common.subjects.is_some()) && common.turns.is_none() {
-        return Err(
-            clip_expert::Error::Invalid("--speaker-pin/--subjects need --turns".into()).into(),
-        );
+    if (!common.speaker_pin.is_empty() || common.speakers.is_some() || common.subjects.is_some())
+        && common.turns.is_none()
+    {
+        return Err(clip_expert::Error::Invalid(
+            "--speaker-pin/--speakers/--subjects need --turns".into(),
+        )
+        .into());
     }
     options.per_cam = common.per_cam.clone();
     options.frames = common.frames.clone();
     options.face_cam = common.face_cam;
     options.turns = common.turns.clone();
     options.speaker_pins = parse_pins(&common.speaker_pin)?;
+    options.speakers = common.speakers.clone();
     options.subjects = common.subjects.clone();
     let cams: Vec<u32> = common
         .work_cams
@@ -682,110 +694,6 @@ fn run_select(command: SelectCommand) -> Result<(), Box<dyn std::error::Error>> 
         }))?
     );
     Ok(())
-}
-
-fn build_miner(command: &SelectCommand) -> Result<Box<dyn Miner>, Box<dyn std::error::Error>> {
-    match command.miner.as_str() {
-        "opencode" => Ok(Box::new(OpencodeMiner::new(
-            command.model.clone(),
-            Duration::from_secs(command.miner_timeout),
-        ))),
-        "fixture" => {
-            let path = command.miner_fixture.as_ref().ok_or_else(|| {
-                clip_expert::Error::Invalid("--miner fixture needs --miner-fixture FILE".into())
-            })?;
-            Ok(Box::new(FixtureMiner::load(path)?))
-        }
-        other => Err(clip_expert::Error::Invalid(format!(
-            "--miner must be opencode or fixture (got {other:?})"
-        ))
-        .into()),
-    }
-}
-
-enum ReviewerChoice {
-    Opencode(OpencodeReviewer),
-    Fixture(FixtureReviewer),
-}
-
-impl Reviewer for ReviewerChoice {
-    fn review(
-        &mut self,
-        request: &clip_expert::ReviewRequest,
-    ) -> Result<clip_expert::ReviewReply, clip_expert::Error> {
-        match self {
-            Self::Opencode(reviewer) => reviewer.review(request),
-            Self::Fixture(reviewer) => reviewer.review(request),
-        }
-    }
-}
-
-fn build_reviewer(
-    command: &SelectCommand,
-) -> Result<Option<ReviewerChoice>, Box<dyn std::error::Error>> {
-    match command.reviewer.as_str() {
-        "off" => Ok(None),
-        "auto" if command.miner == "fixture" => Ok(None),
-        "auto" | "opencode" => Ok(Some(ReviewerChoice::Opencode(OpencodeReviewer::new(
-            command
-                .reviewer_model
-                .clone()
-                .or_else(|| command.model.clone()),
-            Duration::from_secs(command.reviewer_timeout),
-        )))),
-        "fixture" => {
-            let path = command.reviewer_fixture.as_ref().ok_or_else(|| {
-                clip_expert::Error::Invalid(
-                    "--reviewer fixture needs --reviewer-fixture FILE".into(),
-                )
-            })?;
-            Ok(Some(ReviewerChoice::Fixture(FixtureReviewer::load(path)?)))
-        }
-        other => Err(clip_expert::Error::Invalid(format!(
-            "--reviewer must be opencode, fixture or off (got {other:?})"
-        ))
-        .into()),
-    }
-}
-
-fn reviewer_label(command: &SelectCommand) -> String {
-    match command.reviewer.as_str() {
-        "off" => "off".into(),
-        "auto" if command.miner == "fixture" => "off".into(),
-        "fixture" => format!(
-            "fixture:{}",
-            command
-                .reviewer_fixture
-                .as_deref()
-                .map(|path| path.display().to_string())
-                .unwrap_or_default()
-        ),
-        _ => format!(
-            "opencode:{}",
-            command
-                .reviewer_model
-                .as_deref()
-                .or(command.model.as_deref())
-                .unwrap_or("configured")
-        ),
-    }
-}
-
-fn miner_label(command: &SelectCommand) -> String {
-    match command.miner.as_str() {
-        "fixture" => format!(
-            "fixture:{}",
-            command
-                .miner_fixture
-                .as_deref()
-                .map(|path| path.display().to_string())
-                .unwrap_or_default()
-        ),
-        _ => format!(
-            "opencode:{}",
-            command.model.as_deref().unwrap_or("configured")
-        ),
-    }
 }
 
 fn resolve_transcript<'a>(

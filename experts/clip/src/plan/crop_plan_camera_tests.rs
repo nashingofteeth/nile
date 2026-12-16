@@ -496,6 +496,59 @@ fn material_center_wins_over_motion() {
 }
 
 #[test]
+fn a_work_lock_follows_the_action_when_the_locked_cluster_fades() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        2,
+        (0..12)
+            .map(|index| {
+                let right_phase = index < 6;
+                Frame {
+                    cam: Some(2),
+                    t: Some(index as f64 * 0.5),
+                    material_left: Some(Point {
+                        x: Some(0.2),
+                        y: Some(0.5),
+                        frac: Some(if right_phase { 0.02 } else { 0.10 }),
+                    }),
+                    material_right: Some(Point {
+                        x: Some(0.8),
+                        y: Some(0.5),
+                        frac: Some(if right_phase { 0.10 } else { 0.008 }),
+                    }),
+                    motion: Some(Point {
+                        x: Some(if right_phase { 0.8 } else { 0.22 }),
+                        y: Some(0.5),
+                        frac: Some(if right_phase { 0.6 } else { 0.2 }),
+                    }),
+                    ..Frame::default()
+                }
+            })
+            .collect(),
+    );
+    let keys = motion_keys_for(
+        &frames,
+        Some(2),
+        None,
+        &[],
+        crate::candidate::CropTarget::Material,
+        Seconds::from_integer(0),
+        Seconds::from_integer(6),
+        1920,
+        1080,
+    );
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    assert!(
+        keys.last().expect("tail").x < 20.0,
+        "locked right while visible, then left when its material fades: {keys:?}"
+    );
+    assert!(
+        (keys.last().expect("tail").x - (20.0 - base.w / 2.0)).abs() < 0.5,
+        "the window follows the cluster nearest the action: {keys:?}"
+    );
+}
+
+#[test]
 fn motion_keys_can_pick_one_camera_from_a_merged_sheet() {
     let mut frames = FrameSet::new();
     frames.insert(
