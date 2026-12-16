@@ -85,23 +85,50 @@ back to the media end). `created` lists the active sequence's new clip and
 transition ids in timeline order (a ripple paste's split half is included);
 `anchor` is the exact rational `from`, or the stored playhead when absent, so
 an agent can attribute the edit without guessing. An explicit
-`Paste.segment` clip must carry `"id": 0`: the project assigns ids, and a
-hard-coded id is `-32602` with `data.kind = "paste_explicit_id"`; read
-`created` instead. A batch that the clamp reduces to the pre-edit project
-reports `changed: false` and records no revision, history entry or manual
-edit; its warnings still describe what was dropped. An explicit
-`Paste.segment` (and a persisted range) is validated before any model call —
-positive speed, representable duration, positive gap/transition lengths,
-pooled assets of the track's kind — so a hostile payload is `-32602` and
-leaves the session writable. Every `-32602` carries `data.kind` for machine
-dispatch (`clip_not_found`, `segment_not_found`, `blend_no_handle`,
-`paste_explicit_id`, `empty_batch`, `register_owned`, …; `invalid_params` is
-the decode default). The reply fields are additive; v6 tightens the explicit paste id, not the shape.
+`Paste.segment` or `ReplaceRange.segments` payload may carry `"id": 0` (the
+project assigns a fresh id) or a nonzero id: a nonzero clip/transition/text
+id is accepted when it is unused in the active sequence (across all tracks),
+unique within the payload, and not the reserved `u32::MAX`; a duplicate or
+reserved id is `-32602` with `data.kind = "duplicate_segment_id"` or
+`"invalid_segment"`. Explicit ids advance the id cursor, so a later
+auto-assigned segment cannot collide, and the same batch can target the new
+clip by its explicit id (`AddEffect`, a later `ReplaceRange`, …). Register and
+range pastes keep allocating fresh ids. A batch that the clamp reduces to the
+pre-edit project reports `changed: false` and records no revision, history
+entry or manual edit; its warnings still describe what was dropped. An
+explicit `Paste.segment` and `ReplaceRange.segments` (and a persisted range)
+is validated before any model call — positive speed, representable duration,
+positive gap/transition lengths, pooled assets of the track's kind, valid
+effect parameters/keyframes and one effect per kind — so a hostile payload is
+`-32602` and leaves the session writable. Every `-32602` carries `data.kind`
+for machine dispatch (`clip_not_found`, `segment_not_found`,
+`blend_no_handle`, `duplicate_segment_id`, `annotation_invalid`,
+`empty_batch`, `register_owned`, …; `invalid_params` is the decode default).
+The reply fields are additive; v6 kept the same shape while the catalog gained
+`replace_range` and `annotation_retarget`.
+
+`ReplaceRange { track, start, end, segments }` swaps `[start, end)` for
+explicit clips/gaps/text/transitions through the normal edit helpers: the
+frame grid applies, source tails clamp to the media, a surviving clip keeps
+its id, sync tracks ripple with the base edit (and sync-off tracks stay
+local), and the result is one undo entry with the playhead at `start`. A
+failed batch is atomic — the project, histories and register are restored.
+
+`AnnotationRetarget { id, anchor }` is a catalog action for repairing a
+timeline anchor after a destructive edit. Inside `action.apply`/`preview`,
+annotation dropping is deferred until the batch ends: a dangling anchor is
+refused atomically with `annotation #{id}: clip #{clip} has no media at
+{time}` (or `not found in sequence ... (source {time})`) unless a later
+`AnnotationRetarget` in the same batch repairs it. Single ordinary edits and
+the TUI still auto-re-anchor/drop through `History::apply` as before; only
+the action-batch path defers. Nested undo/redo of a grouped batch validates
+once after all child substitutions.
 
 `base_revision` is compare-and-swap: a stale value returns `-32001` with
 `{expected, actual}`. Protocol v4 changed `action` to the `actions` list; v5
-gave `action.preview` its `diff`/`warnings` reply; v6 refuses a nonzero explicit
-paste clip id (the project assigns ids).
+gave `action.preview` its `diff`/`warnings` reply; v6 kept the reply shape and
+defined the action catalog's wire form (the explicit-paste-id refusal from v6
+was relaxed to validated nonzero ids in this build).
 
 `from` is the optional rational undo anchor; absent means the shared
 `Project.playhead`. It is an **input**: the returned `Outcome.playhead` is the
@@ -113,7 +140,18 @@ edit's own result, converted from `nle_core::Outcome` frames with
 and emits `playhead`; it returns `{revision, depth, at}`.
 
 The action is the catalog's serde form (`{"action":"split",...}`), not a
-parallel DTO. `crates/nle-core/src/action/tests/wire.rs` pins every slot.
+parallel DTO. `nile action catalog --json` emits one canonical wire example
+per slot from `sample_actions()`; `crates/nle-core/src/action/tests/wire.rs`
+pins every slot.
+
+The CLI front door is `nile action preview|apply --file FILE|- [--json]
+[--from TIME] [--revision N]`: it parses the same `{base_revision, actions,
+from?}` payload, opens the live socket via `Session::open` when a server owns
+the project, and otherwise uses the guarded local session. `preview` writes
+nothing; `apply` saves one project + history write and checks the stale-file
+guard before saving. A live server's `apply` emits one `project_changed` per
+accepted call (plus `playhead` when the cursor moved); a multi-action batch is
+still one event and one undo entry.
 
 `undo`/`redo` are aliases for `action.apply` with `Action::Undo`/`Redo`.
 Both go through one handler function so the revision check and event

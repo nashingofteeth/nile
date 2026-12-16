@@ -70,6 +70,8 @@ nile annotation add --marker "Intro" --timeline --at 0  # sequence marker
 nile annotation add --marker --timeline --at 12.5       # bare marker
 nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # clip-relative range
 nile annotation retitle 3 "New title"   # blank "" clears a marker title
+nile annotation retarget 23 --anchor '{"on":"sequence","time":"2/1"}'
+# repair a timeline clip/source/sequence anchor after destructive edits
 nile project migrate                      # v25/v26/v28 project -> v29; reset pre-v32 history
 # CHECK = cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver
 nile annotation add --expect cam --asset 1 --timeline --at 2 --to 5
@@ -153,6 +155,8 @@ nile purge-stumps
 nile text add "Opening title" --at 1 --dur 2 --color #ffffff --size-pct 10
 nile text add "Card" --at 4 --frames 45 --background #000000 --align center
 nile text set "New title" --clip 4 --position bottom --font /path/to/font.ttf
+nile replace-range --at 4 --to 5 --track 1 --segments '[{"Clip":{...}}]'
+# replace an interval with explicit segments; one undo step, sync/clamp applied
 ```
 
 `--at` is the playhead in the TUI; `--to` may be negative (a gap head reaching
@@ -184,6 +188,50 @@ the sequence. Every unmuted audio-bearing track gets a cached peak waveform
 row directly beneath it (the active track is brighter). Effects compose in
 list order; crop, scale and offset are percentages of the picture, every kind
 may carry keyframes, and `docs/pitfalls/crop-keyframes.md` is the model note.
+
+## Action batches
+
+An action batch is the validated, undoable way to make several timeline edits
+at once (the same JSON `action.preview` / `action.apply` and MCP
+`action_preview` / `action_apply` use). Read the project, prepare a batch, preview,
+apply, then undo if needed:
+
+```sh
+nile show --json > project.json
+# write batch.json: {"base_revision": 7, "from": "0/1", "actions": [...]}
+nile action preview --file batch.json --json   # no writes; prints the diff
+nile action apply --file batch.json --json     # one undo step + one save
+nile history --sequence 1                      # one done "batch: ..." entry
+nile undo                                      # restores the pre-batch model
+```
+
+- `--file -` (or omitting `--file`) reads stdin; `--revision N` overrides the
+  batch `base_revision`; `--from TIME` overrides its optional rational `from`.
+- Every action is a catalog object (`{"action":"replace_range",...}`) and
+  times are exact rationals (`"1/2"`) or seconds; tracks are **0-based** in
+  batches while CLI flags are 1-based; clip ids come from `nile show --json`.
+- `nile action catalog --json` prints one canonical wire example per action
+  slot from `Action::sample_actions()`; MCP's action schema points at it.
+- Explicit ids on `paste` (`segment`) and `replace_range` (`segments`) are
+  accepted when unused, unique in the batch and not `u32::MAX`; `0` keeps the
+  fresh-id sentinel. `preview`/`apply` report `created` ids in timeline order,
+  so a later action in the same batch can target an explicit id:
+  `{"action":"paste","track":0,"at":8,"ripple":true,"segment":{"Clip":{...,"id":42}}}` followed by `{"action":"add_effect","track":0,"clip":42,...}`.
+- `replace_range` (`--at A --to B --segments JSON` on the CLI) replaces an
+  interval with clips/gaps/text/transitions, preserving surviving ids and using
+  the normal sync/ripple and source-tail clamp. Its `segments` carry full
+  keyed effects (for example a keyed `Crop` with `keys` and optional
+  `origin`); invalid effect keys are refused before any mutation.
+- `annotation_retarget` (`nile annotation retarget ID --anchor JSON`) repairs
+  a timeline anchor. A batch that leaves a timeline annotation dangling is
+  refused atomically naming the annotation id and offending clip/source time;
+  put the retarget after the edit in the same batch (or retarget first).
+- A stale `base_revision` is a CAS refusal (`revision conflict`, `-32001` on
+  the wire). `preview` writes nothing; `apply` is atomic and saves the project
+  and history once. When `nile serve`/the TUI owns the project socket, the
+  CLI routes through that live session; otherwise it uses the guarded local
+  session and refuses a file that changed since load instead of clobbering it.
+  Re-read with `nile show --json` and retry after a conflict.
 
 ## Import, detect, and export
 
