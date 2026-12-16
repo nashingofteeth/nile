@@ -201,8 +201,13 @@ fn a_panned_portrait_plan_fills_the_cover_output_without_bars() {
             .expect("apply the planned stack");
     }
     document.save(&path).expect("save");
-    nile(root, &["export", "-o", "panned.mp4"]);
+    nile(
+        root,
+        &["export", "--preset", "balanced", "-o", "panned.mp4"],
+    );
 
+    // `balanced` is the CPU deliverable tier; exports use the 2x keyed-stack
+    // canvas even when the sequence preset is preview.
     let file = root.join("panned.mp4");
     let first = frame_rgb(&file, "0");
     assert_eq!(first.len(), 1080 * 1920 * 3, "portrait output size");
@@ -314,7 +319,7 @@ fn a_vertical_landscape_reframe_fills_the_stretched_output() {
             .expect("apply the planned action");
     }
     document.save(&path).expect("save");
-    nile(root, &["export", "-o", "wide.mp4"]);
+    nile(root, &["export", "--preset", "balanced", "-o", "wide.mp4"]);
 
     let frame = frame_rgb(&root.join("wide.mp4"), "0");
     assert_eq!(frame.len(), 320 * 180 * 3, "landscape output size");

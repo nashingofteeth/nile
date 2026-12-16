@@ -248,3 +248,44 @@ fn a_contain_landscape_reframe_overrides_the_fit_to_cover() {
         plan.actions
     );
 }
+
+#[test]
+fn an_extreme_vertical_source_still_plans_a_landscape_reframe() {
+    let mut project = project_with_video();
+    project.media[0].probe.streams[0].width = Some(100);
+    project.media[0].probe.streams[0].height = Some(1000);
+    project.active_sequence_mut().video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    project.active_sequence_mut().fps = Some(Seconds::from_integer(30));
+    let plan = build_plan_aspect(&project, candidate(), Aspect::Landscape).expect("extreme plan");
+    assert!(
+        matches!(
+            plan.sequence_plan,
+            IntentSequence::Derive {
+                fit: Some(Fit::Cover),
+                ..
+            }
+        ),
+        "stretch falls back to cover when the reframe scale would exceed 1000%: {:?}",
+        plan.sequence_plan
+    );
+    let effects: Vec<&Effect> = plan
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::AddEffect { effect, .. } => Some(effect),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(effects.first(), Some(Effect::Crop { .. })));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Scale { .. }))
+    );
+    for effect in effects {
+        assert_eq!(effect.validation_error(), None, "{effect:?}");
+    }
+}

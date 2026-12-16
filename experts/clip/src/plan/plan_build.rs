@@ -194,8 +194,31 @@ pub fn build_plan_with_span_keys_aspect(
         });
     // `contain` pads the whole source canvas into the output; a different
     // source aspect can never fill the frame through it, so a landscape
-    // reframe overrides that inherited fit to `cover`.
-    let landscape_cover = needs_reframe && inherited_fit == Fit::Contain;
+    // reframe overrides that inherited fit to `cover`. Stretch also falls back
+    // to cover when the source aspect is so extreme that the crop window needs
+    // a scale above the model's 1000% cap (cover does the large scaling itself
+    // and only needs the viewport headroom).
+    let stretch_overflow = needs_reframe
+        && inherited_fit == Fit::Stretch
+        && landscape_target.is_some_and(|target| {
+            spans.iter().any(|span| {
+                let (sw, sh) = project
+                    .media
+                    .iter()
+                    .find(|media| media.id == span.asset)
+                    .and_then(|media| media.video_size())
+                    .unwrap_or((width, height));
+                let base = crate::crop::CropWindow::for_aspect(sw, sh, target);
+                if base.is_full() {
+                    return false;
+                }
+                let headroom = 2.0 * crate::reframe::COVER_HEADROOM;
+                let wx = (f64::from(sw) + headroom) * 100.0 / (f64::from(sw) * base.w / 100.0);
+                let hx = (f64::from(sh) + headroom) * 100.0 / (f64::from(sh) * base.h / 100.0);
+                wx > 1000.0 || hx > 1000.0
+            })
+        });
+    let landscape_cover = needs_reframe && (inherited_fit == Fit::Contain || stretch_overflow);
     let effective_fit = match aspect {
         Aspect::Portrait => Fit::Cover,
         Aspect::Landscape if landscape_cover => Fit::Cover,

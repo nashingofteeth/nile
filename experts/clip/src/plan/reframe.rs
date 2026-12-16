@@ -29,7 +29,7 @@ use crate::error::Error;
 const KEY_TOLERANCE: f64 = 5e-3;
 /// Source-pixel margin the placed box keeps around a cover viewport so the
 /// fit's resampling kernel never touches transparent canvas at the frame edge.
-const COVER_HEADROOM: f64 = 2.0;
+pub(crate) const COVER_HEADROOM: f64 = 2.0;
 
 /// Build the effect stack that renders authored `crop` at `output_aspect`
 /// under `fit`.
@@ -41,6 +41,16 @@ pub(crate) fn stack_for_crop(
     crop: Effect,
     fps: Option<Seconds>,
 ) -> Result<Vec<Effect>, Error> {
+    let static_window = match &crop {
+        Effect::Crop { x, y, w, h, .. } => CropParams {
+            x: *x,
+            y: *y,
+            w: *w,
+            h: *h,
+        },
+        _ => return Err(Error::Invalid("reframe stack expected a crop".into())),
+    };
+    let base = derived(width, height, output_aspect, fit, &static_window);
     let keyed = matches!(&crop, Effect::Crop { keys, .. } if !keys.is_empty());
     let times = if keyed {
         candidate_times(&crop, fps)
@@ -57,13 +67,13 @@ pub(crate) fn stack_for_crop(
         offsets.push((*at, offset));
         scales.push((*at, scale));
     }
-    let offset = derived_effect(offsets, |base, keys| Effect::Offset {
+    let offset = derived_effect(offsets, base.0, |base, keys| Effect::Offset {
         x: base.x,
         y: base.y,
         keys,
         origin: Seconds::from_integer(0),
     })?;
-    let scale = derived_effect(scales, |base, keys| Effect::Scale {
+    let scale = derived_effect(scales, base.1, |base, keys| Effect::Scale {
         w: base.w,
         h: base.h,
         keys,
@@ -96,17 +106,25 @@ fn candidate_times(crop: &Effect, fps: Option<Seconds>) -> Vec<Seconds> {
         .unwrap_or_else(|| Seconds::from_integer(0));
     let mut times = vec![Seconds::from_integer(0)];
     if let Some(fps) = fps {
-        let frames = (secs_f64(&last) * secs_f64(&fps)).ceil() as i64;
-        // A hostile key far in the future must not allocate a huge sample
-        // table; the authored key times below still carry the endpoints.
-        if (0..=frames).count() <= 200_000 {
-            for frame in 0..=frames {
-                let at = frame_to_seconds_nearest(frame, fps);
-                if at > last {
-                    break;
-                }
-                times.push(at);
+        let frames = ((secs_f64(&last) * secs_f64(&fps)).ceil() as i64).max(0);
+        // Sample at most a few thousand lattice points for very long clips;
+        // the derived curve is smooth, so coarser samples still let the
+        // tolerance pass place keys within KEY_TOLERANCE across the pan.
+        const MAX_FRAME_SAMPLES: i64 = 5_000;
+        let stride = ((frames + MAX_FRAME_SAMPLES - 1) / MAX_FRAME_SAMPLES).max(1);
+        let mut frame = 0;
+        while frame <= frames {
+            let at = frame_to_seconds_nearest(frame, fps);
+            if at > last {
+                break;
             }
+            times.push(at);
+            frame += stride;
+        }
+        let floor = (secs_f64(&last) * secs_f64(&fps)).floor() as i64;
+        let at = frame_to_seconds_nearest(floor, fps);
+        if at <= last {
+            times.push(at);
         }
     }
     for key in keys {
@@ -214,22 +232,43 @@ impl DerivedParams for ScaleParams {
 
 fn derived_effect<P: DerivedParams>(
     points: Vec<(Seconds, P)>,
+    base: P,
     build: impl Fn(P, Vec<nle_core::timeline::Keyframe<P>>) -> Effect,
 ) -> Result<Option<Effect>, Error> {
-    let Some(&(_, first)) = points.first() else {
+    let Some(&(first_at, first)) = points.first() else {
         return Ok(None);
     };
+    if base.coords().iter().any(|v| !v.is_finite())
+        || points
+            .iter()
+            .any(|(_, p)| p.coords().iter().any(|v| !v.is_finite()))
+    {
+        return Err(Error::Invalid(
+            "the reframe stack has a non-finite parameter".into(),
+        ));
+    }
     if points
         .iter()
         .all(|(_, p)| within(p.coords(), first.coords()))
     {
-        if first.identity() {
-            return Ok(None);
+        if within(first.coords(), base.coords()) {
+            if first.identity() {
+                return Ok(None);
+            }
+            return Ok(Some(build(base, Vec::new())));
         }
-        return Ok(Some(build(first, Vec::new())));
+        // The authored crop base (used before a negative-origin head) and
+        // the key-0 window differ: keep the base fields and a single key so
+        // a head extension holds the base placement, then switches at the
+        // authored head.
+        let keys = vec![nle_core::timeline::Keyframe::new(
+            first_at,
+            Ease::Linear,
+            first,
+        )];
+        return Ok(Some(build(base, keys)));
     }
     let kept = simplify(&points);
-    let coords0 = points[0].1.coords();
     let keys: Vec<nle_core::timeline::Keyframe<P>> = kept
         .iter()
         .map(|&index| {
@@ -237,15 +276,7 @@ fn derived_effect<P: DerivedParams>(
             nle_core::timeline::Keyframe::new(at, Ease::Linear, params)
         })
         .collect();
-    for key in &keys {
-        let c = key.params.coords();
-        if c.iter().any(|v| !v.is_finite()) || coords0.iter().any(|v| !v.is_finite()) {
-            return Err(Error::Invalid(
-                "the reframe stack has a non-finite parameter".into(),
-            ));
-        }
-    }
-    Ok(Some(build(first, keys)))
+    Ok(Some(build(base, keys)))
 }
 
 fn within(a: [f64; 2], b: [f64; 2]) -> bool {
@@ -438,6 +469,113 @@ mod tests {
             .collect();
         let geometry = Effect::geometry(&resolved, (width, height));
         assert_eq!(geometry.visible(), (0, 0, 180, 320));
+    }
+
+    #[test]
+    fn head_extended_panned_crop_keeps_base_placement() {
+        let (width, height) = (1920, 1080);
+        let base = CropWindow::portrait_9x16(width, height);
+        let key = |at: i64, x: f64| {
+            CropKey::new(
+                Seconds::from_integer(at),
+                Ease::Linear,
+                KeyCrop {
+                    x,
+                    y: base.y,
+                    w: base.w,
+                    h: base.h,
+                },
+            )
+        };
+        let crop = crop_effect(width, height, vec![key(0, 0.0), key(2, 100.0 - base.w)]);
+        let mut stack = stack_for_crop(
+            width,
+            height,
+            9.0 / 16.0,
+            Fit::Cover,
+            crop,
+            Some(Seconds::from_integer(30)),
+        )
+        .expect("stack");
+        // A head extension makes every keyed effect's origin negative: at
+        // local 0 the crop holds its static base window, so placement must
+        // hold the base placement (not key-0's panned offset).
+        let origin = Seconds::new(-1, 4);
+        for effect in &mut stack {
+            if effect.is_keyed() {
+                match effect {
+                    Effect::Crop { origin: at, .. }
+                    | Effect::Offset { origin: at, .. }
+                    | Effect::Scale { origin: at, .. } => *at = origin,
+                    _ => {}
+                }
+            }
+        }
+        let resolved: Vec<Effect> = Effect::resolved_stack(&stack, Seconds::from_integer(0))
+            .into_iter()
+            .map(|effect| effect.to_effect())
+            .collect();
+        let (x, y, w, h) = Effect::geometry(&resolved, (width, height)).visible();
+        let viewport = CropWindow::for_aspect(width, height, 9.0 / 16.0);
+        let vx = f64::from(width) * viewport.x / 100.0;
+        let vw = f64::from(width) * viewport.w / 100.0;
+        assert!(
+            x as f64 <= vx + 1.0 && (x as f64 + w as f64) >= vx + vw - 1.0,
+            "the base placement covers the centered viewport: {x},{w} vs {vx}..{}",
+            vx + vw
+        );
+        assert_eq!((y, h), (0, 1080));
+    }
+
+    #[test]
+    fn a_long_panned_crop_keeps_derived_params_within_tolerance() {
+        let (width, height) = (1920, 1080);
+        let base = CropWindow::portrait_9x16(width, height);
+        let key = |at: i64, x: f64| {
+            CropKey::new(
+                Seconds::from_integer(at),
+                Ease::Linear,
+                KeyCrop {
+                    x,
+                    y: base.y,
+                    w: base.w,
+                    h: base.h,
+                },
+            )
+        };
+        let crop = crop_effect(width, height, vec![key(0, 0.0), key(7_200, 100.0 - base.w)]);
+        let stack = stack_for_crop(
+            width,
+            height,
+            9.0 / 16.0,
+            Fit::Cover,
+            crop,
+            Some(Seconds::from_integer(30)),
+        )
+        .expect("long pan stack");
+        let at = Seconds::from_integer(1_800);
+        let ResolvedEffect::Crop(window) = stack[0].at(at) else {
+            panic!("crop");
+        };
+        let expected = derived(width, height, 9.0 / 16.0, Fit::Cover, &window);
+        let ResolvedEffect::Offset(offset) = stack[1].at(at) else {
+            panic!("offset");
+        };
+        let ResolvedEffect::Scale(scale) = stack[2].at(at) else {
+            panic!("scale");
+        };
+        assert!(
+            (offset.x - expected.0.x).abs() <= 0.02 && (offset.y - expected.0.y).abs() <= 0.02,
+            "long-pan offset {} vs expected {}",
+            offset.x,
+            expected.0.x
+        );
+        assert!(
+            (scale.w - expected.1.w).abs() <= 0.02 && (scale.h - expected.1.h).abs() <= 0.02,
+            "long-pan scale {:?} vs expected {:?}",
+            scale,
+            expected.1
+        );
     }
 
     #[test]
