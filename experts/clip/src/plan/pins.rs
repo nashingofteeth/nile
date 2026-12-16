@@ -221,13 +221,14 @@ impl Corrections {
     }
 }
 
+#[path = "pins_adjust.rs"]
+mod adjust;
 #[path = "pins_build.rs"]
 mod build;
 
+pub use adjust::adjust_candidate;
 pub(crate) use build::extend_corrections;
-pub use build::{
-    adjust_candidate, corrections_from_cases, corrections_from_cases_with_words, merge_corrections,
-};
+pub use build::{corrections_from_cases, corrections_from_cases_with_words, merge_corrections};
 
 #[cfg(test)]
 #[path = "pins_marker_tests.rs"]
